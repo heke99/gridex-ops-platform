@@ -14,13 +14,16 @@ export type ReceivedZ02EndUserAddressFact = Readonly<{
  meteringPointId:string;identityAgency:'9'|'89';endUser:Readonly<{id:string;qualifier:string;agency:string}>;
  availability:'available'|'unavailable';source:Readonly<{kind:'received_z01';companyId:string;originalMessageId:string;originalPayloadHash:string;requestId:string;snapshotId:string}>
 }>
+/** The country we already hold: the site's own (237) and the one in our own Z01 (316). Null when we hold none. */
+export type ReceivedZ02RegisteredCountry = Readonly<{installation:string|null;endUser:string|null}>
 export type ReceivedZ02AddressPolicy = {code:string;subtype:string|null;direction:string;applicationReference:string|null}
 type EvidenceRecord=Record<string,unknown>
-type OwnedContext={scope:string;subtype:'L'|'LK';facts:readonly ReceivedZ02EndUserAddressFact[]}
+type OwnedContext={scope:string;subtype:'L'|'LK';facts:readonly ReceivedZ02EndUserAddressFact[];country:ReceivedZ02RegisteredCountry}
 const contexts=new WeakMap<object,OwnedContext>()
 const invalid=():never=>{throw Error('received_z02_end_user_address_source_invalid')}
 const record=(v:unknown):EvidenceRecord=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as EvidenceRecord:invalid()
 const digest=(v:string)=>createHash('sha256').update(v,'utf8').digest('hex')
+const countryCode=(value:unknown)=>/^[A-Z]{2,3}$/.exec(String(value??'').trim().toUpperCase())?.[0]??null
 /** Retain PostgreSQL microseconds; Date.parse alone would lose clock scope. */
 function clock(value:unknown):bigint{
  if(typeof value!=='string')return invalid()
@@ -119,16 +122,20 @@ export async function fetchReceivedZ02EndUserAddressContext(input:{message:Ediel
  const fact:ReceivedZ02EndUserAddressFact=Object.freeze({meteringPointId:incoming.group.itemId!,identityAgency:incoming.group.identityAgency as '9'|'89',
   endUser:Object.freeze({id:identity[0],qualifier:identity[1],agency:identity[2]}),availability:address.some(line=>line.trim()&&line.trim()!=='.')?'available':'unavailable',
   source:Object.freeze({kind:'received_z01',companyId:m.company_id!,originalMessageId:original.id as string,originalPayloadHash:p.originalPayloadHash as string,requestId:request.id as string,snapshotId:snapshot.id as string})})
+ const country=Object.freeze({installation:countryCode(site.country??'SE'),endUser:countryCode(segmentComposite(parties[0],9,outgoing.una)[0])})
  const context:ReceivedZ02EndUserAddressContext=Object.freeze({kind:'received_z02_end_user_address'})
- contexts.set(context,{scope:scope(m),subtype:incoming.reason==='Z22'?'L':'LK',facts:Object.freeze([fact])})
+ contexts.set(context,{scope:scope(m),subtype:incoming.reason==='Z22'?'L':'LK',facts:Object.freeze([fact]),country})
  return context
 }
-export function redeemReceivedZ02EndUserAddressContext(input:{message:EdielMessageRow;context:ReceivedZ02EndUserAddressContext;policy?:ReceivedZ02AddressPolicy}):readonly ReceivedZ02EndUserAddressFact[]{
+type RedeemInput={message:EdielMessageRow;context:ReceivedZ02EndUserAddressContext;policy?:ReceivedZ02AddressPolicy}
+function redeem(input:RedeemInput):OwnedContext{
  const owned=contexts.get(input.context)
  if(!owned)throw Error('received_z02_end_user_address_context_unqualified')
  let actual:string
  try{actual=scope(input.message)}catch{throw Error('received_z02_end_user_address_context_scope_mismatch')}
  if(owned.scope!==actual)throw Error('received_z02_end_user_address_context_scope_mismatch')
  if(input.policy&&(input.policy.code!=='Z02'||input.policy.direction!=='inbound'||input.policy.subtype!==owned.subtype||input.policy.applicationReference!=='23-DDQ-PRODAT'))throw Error('received_z02_end_user_address_context_policy_mismatch')
- return owned.facts
+ return owned
 }
+export function redeemReceivedZ02EndUserAddressContext(input:RedeemInput):readonly ReceivedZ02EndUserAddressFact[]{return redeem(input).facts}
+export function redeemReceivedZ02RegisteredCountry(input:RedeemInput):ReceivedZ02RegisteredCountry{return redeem(input).country}

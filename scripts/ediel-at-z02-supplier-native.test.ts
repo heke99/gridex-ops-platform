@@ -295,7 +295,7 @@ async function stage(f: Fixture, rawPayload: string, environment: 'test' | 'prod
   // Keep the shared input/parser helper and all custody triggers unchanged.
   const mailbox = await seedOriginalMailboxNative(
     <T = unknown>(statement: string): T => sql<T>(`BEGIN;\nSET LOCAL ROLE service_role;\n${statement}\nCOMMIT;`),
-    literal, { companyId: f.companyId, environment, raw: rawPayload,
+    literal, { companyId: f.companyId, environment, raw: rawPayload, reuseCompanyMailbox: true,
       smtpFrom: edielSmtpConfig().from, senderEmail: 'recipient@example.invalid' })
   const parsed = mailbox.parsed
   const [match, pointMatch] = await Promise.all([
@@ -657,7 +657,7 @@ async function executeSeparateReadiness(f: Fixture, received: Received) {
 // f7fcc4be1ccce6c86a572fd61b0dbfa971d4d3c750a494c13b009ad89e219b4c.
 // Its 5+42+42 logical cases remain. Missing312 uses the current early-refusal
 // oracle below after e641348f removed the old null-version return. Physical
-// 209/314 use their separately qualified structural/profile birth refusal.
+// 209 uses its separately qualified structural/profile birth refusal.
 // Historical later effects are not claimed executed; every early refusal
 // requires its own real control, source cause and complete preserved effects.
 const preBirthAuthorityTables = [
@@ -700,7 +700,8 @@ const stageConfigurationTables = [
 function copyCompleteRows(path: string, tables: readonly string[], excludeNewIngress?: Awaited<ReturnType<typeof seedOriginalMailboxNative>>) {
   if (process.env.NEXT_PUBLIC_SUPABASE_URL !== 'http://127.0.0.1:54321') throw new Error('owned_local_only')
   const exclusions: Record<string, string> = excludeNewIngress ? {
-    'public.ediel_mailboxes': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.mailboxId)}::uuid`,
+    // A reused mailbox is no new ingress: its row must be there before and after, unchanged.
+    ...(excludeNewIngress.mailboxCreated ? { 'public.ediel_mailboxes': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.mailboxId)}::uuid` } : {}),
     'public.inbound_email_messages': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.inboundEmailMessageId)}::uuid`,
     'public.inbound_ediel_parse_results': `r.id IS DISTINCT FROM ${literal(excludeNewIngress.parseResultId)}::uuid`,
     'public.inbound_ediel_match_attempts': `r.inbound_email_message_id IS DISTINCT FROM ${literal(excludeNewIngress.inboundEmailMessageId)}::uuid`,
@@ -807,21 +808,17 @@ async function currentMissingGuideRefusal(f: Fixture, original: Original, comple
   } finally { rmSync(directory, { recursive: true, force: true }) }
 }
 
-async function currentMalformedObjectBirthRefusal(f: Fixture, original: Original, complete: string, omitted: string, field: '209' | '314') {
-  physicalOmission(complete, omitted, field)
+async function currentMalformedObjectBirthRefusal(f: Fixture, original: Original, complete: string, omitted: string) {
+  physicalOmission(complete, omitted, '209')
   const full = tokenizeEdifact(complete), missing = tokenizeEdifact(omitted)
   expect(segmentComposite(missing.segments.find(s => s.tag === 'UNH')!, 2, missing.una))
     .toEqual(segmentComposite(full.segments.find(s => s.tag === 'UNH')!, 2, full.una))
   expect(parseCanonicalEdielPayload({ rawPayload: omitted, direction: 'inbound', standardHint: 'edifact' }).version).toBe('E2SE6A')
   const groups = prodatRegisterGroups(missing.segments, missing.una, 'Z02')
   expect(groups.groups).toHaveLength(1)
-  if (field === '314') {
-    expect(groups.problems).toEqual([expect.objectContaining({ fieldNumber: '314', reason: 'global_sequence_must_increment_from_one' })])
-  } else {
-    const identity = prodatRegisterFieldState('209', groups.groups[0].segments, missing.una)
-    expect(!identity?.present || identity.malformed).toBe(true)
-    expect(groups.problems).toEqual([])
-  }
+  const identity = prodatRegisterFieldState('209', groups.groups[0].segments, missing.una)
+  expect(!identity?.present || identity.malformed).toBe(true)
+  expect(groups.problems).toEqual([])
   // Distinct envelope IDs prevent the public positive control becoming the
   // malformed reply's duplicate. The exact complete twin is never persisted;
   // its real birth witness is read at the actual negative mail's receipt clock.
@@ -914,9 +911,9 @@ async function currentMalformedObjectBirthRefusal(f: Fixture, original: Original
       }
       expectedBirthMessage = `canonical_inbound_rule_profile_resolution_failed:PRODAT:Z02:${fallback.effectiveDate}:2`
       copyCompleteRows(path('authority-staged'), preBirthAuthorityTables)
-      unchangedCompleteRows(path('authority-before'), path('authority-staged'), '209/314 staging preserves all existing authority/business rows')
+      unchangedCompleteRows(path('authority-before'), path('authority-staged'), '209 staging preserves all existing authority/business rows')
       copyCompleteRows(path('old-ingress-staged'), stageIngressTables, mailbox)
-      unchangedCompleteRows(path('ingress-before'), path('old-ingress-staged'), '209/314 staging adds only its declared retained ingress')
+      unchangedCompleteRows(path('ingress-before'), path('old-ingress-staged'), '209 staging adds only its declared retained ingress')
       // Mailbox configuration bookkeeping is an actual declared stage effect.
       // Freeze its complete rows here; do not call it unchanged before stage.
       copyCompleteRows(path('birth-boundary-before'), [...preBirthAuthorityTables, ...stageIngressTables, ...stageConfigurationTables])
@@ -926,9 +923,9 @@ async function currentMalformedObjectBirthRefusal(f: Fixture, original: Original
     expect(staged.birthErrors).toHaveLength(1)
     expect(expectedBirthMessage).toBeDefined()
     expect(staged.birthErrors[0]).toMatchObject({ code: '23514', message: expectedBirthMessage })
-    expect(observed, '209/314 must qualify actual retained ingress, structural cause and exact current profiles first').toBe(true)
+    expect(observed, '209 must qualify actual retained ingress, structural cause and exact current profiles first').toBe(true)
     copyCompleteRows(path('birth-boundary-after'), [...preBirthAuthorityTables, ...stageIngressTables, ...stageConfigurationTables])
-    unchangedCompleteRows(path('birth-boundary-before'), path('birth-boundary-after'), '209/314 creates no source/reception/assessment/business/ACK authority or retained-input mutation')
+    unchangedCompleteRows(path('birth-boundary-before'), path('birth-boundary-after'), '209 creates no source/reception/assessment/business/ACK authority or retained-input mutation')
     expect(smtp.send.mock.calls.length).toBe(sends)
     await rereadControl(f, original, control)
   } finally { rmSync(directory, { recursive: true, force: true }) }
@@ -1196,8 +1193,8 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       const before = protectedEffects(f, original), sealed = frozen(original.originalZ01.id)
       if (field === '312') {
         await currentMissingGuideRefusal(f, original, complete, rawPayload)
-      } else if (field === '209' || field === '314') {
-        await currentMalformedObjectBirthRefusal(f, original, complete, rawPayload, field)
+      } else if (field === '209') {
+        await currentMalformedObjectBirthRefusal(f, original, complete, rawPayload)
       } else {
         const staged = await stage(f, rawPayload)
         if (staged.id) {
@@ -1214,6 +1211,20 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
                 referenceNumber: f.external, lineItemReference: original.wire.lineReference })]) })]))
             expect(decision.responsePlan.filter(p => p.family === 'APERAK' && p.outcome === 'positive')).toEqual([])
             await physicalMissingNameAck(f, original, staged.id, rawPayload)
+          }
+          // R5.22: a missing LIN number rejects the whole message with 41/314 and BGM 27, answered once.
+          if (field === '314') {
+            expect(staged.birthErrors).toEqual([])
+            const answers = () => sql<Row[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('family',message_family,'outcome',ack_outcome,'raw',raw_payload) ORDER BY message_family,id),'[]')
+              FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='outbound' AND related_message_id=${literal(staged.id)}`)
+            const answered = answers()
+            const trail = sql<Row[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('message',message,'reason',payload->'reason') ORDER BY created_at),'[]')
+              FROM public.ediel_message_events WHERE ediel_message_id=${literal(staged.id)}`)
+            expect(answered.map(row => [row.family, row.outcome]), JSON.stringify(trail)).toEqual([['APERAK', 'negative'], ['CONTRL', 'positive']])
+            expect(String(answered[0].raw)).toContain('BGM+++27')
+            expect([...String(answered[0].raw).matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match => `${match[1]}/${match[2]}`)).toEqual(['41/314'])
+            await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: staged.id })
+            expect(answers()).toEqual(answered)
           }
         } else {
           // Only header identity/guide selection may stop before an original.
@@ -1240,6 +1251,9 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
       // D229 is conditioned by the actually accepted own Z01 C059, not a
       // fixture address or a detached policy. A fresh complete reply proves
       // this real source can qualify even when its incoming address changes.
+      // It has its own fixture: a second registration of the same mailbox address
+      // would make the sending mailbox of the replies below ambiguous.
+      const { f, original } = await sent(variant)
       const originalTokens = tokenizeEdifact(original.originalZ01.raw_payload!)
       const originalUd = originalTokens.segments.filter(s => s.tag === 'NAD' && segmentComposite(s, 1, originalTokens.una)[0] === 'UD')
       expect(originalUd).toHaveLength(1)
@@ -1301,6 +1315,39 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
     const beforeReplay = durableReplay(f, original)
     await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: received.id })
     expect(durableReplay(f, original)).toEqual(beforeReplay)
+  })
+
+  it.each([
+    ['316', 'UD', 'empty', "+'", true], ['316', 'UD', 'blank', "+ '", true], ['316', 'UD', 'blank with a tab', "+\t'", true], ['316', 'UD', 'of another country', "+NO'", true],
+    ['316', 'UD', 'right with a trailing blank', "+SE '", false], ['316', 'UD', 'of another country with a trailing blank', "+NO '", true], ['316', 'UD', 'missing after a postcode with a trailing blank', " '", true],
+    ['237', 'IT', 'missing', "'", true], ['237', 'IT', 'blank', "+ '", true], ['237', 'IT', 'released blank', "+? '", true], ['237', 'IT', 'of another country', "+NO'", true],
+    ['237', 'IT', 'right with a trailing blank', "+SE '", false], ['237', 'IT', 'of another country with a trailing blank', "+NO '", true], ['237', 'IT', 'right with a released blank', "+SE? '", false],
+    ['318', 'IV', 'blank', "+12345+ '", false], ['253', 'IV', 'blank', "+ '", false],
+  ] as const)('own Z02 with field %s (NAD+%s) %s is applied like a complete reply', async (field, party, _form, ending, noted) => {
+    const { f, original } = await sent(variant), complete = reply(f, original)
+    const segment = complete.match(new RegExp(`NAD\\+${party === 'IV' ? 'IT' : party}\\+[^']*\\+SE'`))?.[0]
+    expect(segment, complete).toBeDefined()
+    // A Z02 has no invoicee group of its own. One that is sent anyway may never stop it.
+    const rawPayload = party === 'IV'
+      ? complete.replace(segment!, `NAD+IV+199001011234::SVK++Payer+Street+City+${ending}${segment}`)
+        .replace(/'UNT\+(\d+)\+/, (_, count: string) => `'UNT+${Number(count) + 1}+`)
+      : complete.replace(segment!, segment!.replace(/\+SE'$/, ending))
+    expect(rawPayload).not.toBe(complete)
+    const sealed = frozen(original.originalZ01.id), nonActivation = supply(f)
+    const received = await receiveZ01SupplierReply(f, rawPayload)
+    const accepted = await acceptedPhysical(f, received)
+    if (noted) { expectGreyNote(accepted.issues, field); expectStoredGreyNote(received.message.validation_report, field) }
+    const applied = applications(f, original)
+    expect(applied).toHaveLength(1)
+    expect(applied[0]).toMatchObject({ source_message_id: received.id, company_id: f.companyId, source_payload_hash: hash(rawPayload),
+      originating_z01_message_id: original.originalZ01.id, request_id: original.requestId, object_id: f.external, metering_point_id: f.pointId })
+    expect(request(f, original)).toMatchObject({ status: 'ready_for_switch', response_ediel_message_id: received.id, metering_point_id: f.pointId })
+    // The installation country is only traced on the job; a different one never stops the reply.
+    expect(sql<unknown>(`SELECT result->'z02_payload_validation'->'installation_country' FROM public.customer_operation_jobs
+      WHERE company_id=${literal(f.companyId)} AND job_type='apply_inbound_grid_owner_response'
+        AND payload->>'ediel_message_id'=${literal(received.id)}`)).toBe(field !== '237' || ending.startsWith('+SE') ? 'SE' : ending.startsWith('+NO') ? 'NO' : null)
+    expect(supply(f)).toEqual(nonActivation); expect(frozen(original.originalZ01.id)).toEqual(sealed)
+    await physicalReplies(f, original, received)
   })
 
   it.each([

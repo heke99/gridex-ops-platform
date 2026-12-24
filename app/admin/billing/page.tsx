@@ -4,7 +4,9 @@ import { canPresentCompanyOperationalAction, canPresentOperationalAction } from 
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
+import { listCorrectedInvoiceHolds } from '@/lib/billing/correctedInvoiceHolds'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
+import CorrectedInvoiceHolds from './CorrectedInvoiceHolds'
 import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -48,6 +50,7 @@ type PageProps = {
     file_error?: string
     file_month_lock_notice?: string | string[]
     held?: string | string[]
+    corrected?: string | string[]
     restricted_review?: string | string[]
     file_stopped?: string | string[]
     released?: string | string[]
@@ -88,7 +91,7 @@ const FILE_ERRORS: Record<string, string> = {
   invoice_file_selection_too_large: 'Urvalet är större än vad en fakturafil får innehålla.',
   invoice_file_artifacts_too_large: 'Fakturafilen överskrider storleksgränsen.',
   invoice_file_finance_lock_busy: 'Fakturaarkivet är tillfälligt upptaget. Försök igen om en stund.',
-  billing_source_correction_required: 'En mäträttelse är registrerad för en faktura i urvalet. Kontrollera underlaget före ny export. Ingen fil skapades.',
+  billing_source_correction_required: 'Mätvärdena har rättats för en faktura i urvalet. Ingen fil skapades. Fakturan hålls nu utanför, och övriga kan läggas i en ny fil.',
   invoice_correction_source_busy: 'Fakturaunderlaget är tillfälligt låst. Försök igen om en stund. Ingen fil skapades.',
   invoice_file_provider_not_active: 'Filexport är inte vald och aktiverad under Fakturering → Integrationer.',
   nordfin_client_id_missing: 'Nordfins ClientId saknas. Ange det under Fakturering → Integrationer.',
@@ -181,6 +184,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   // GDPR art. 18: invoices held as restricted_review in this batch, file build or stopped handoff.
   const restrictedInBatch = batchResultCount(params.restricted_review)
   const heldFromFile = batchResultCount(params.held)
+  const correctedInFile = batchResultCount(params.corrected)
   const releasedHolds = batchResultCount(params.released)
   const stillRestricted = batchResultCount(params.still_restricted)
   const stoppedFileId = typeof params.file_stopped === 'string' && /^[0-9a-f-]{36}$/i.test(params.file_stopped) ? params.file_stopped : null
@@ -288,6 +292,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         'Godkända fakturor kunde inte hämtas just nu. Ladda om sidan för att försöka igen.'
     }
   }
+  const correctedHolds = companyId && !customerFilter && user && canExport && fileProvider && fileEnvironment
+    ? await listCorrectedInvoiceHolds({ companyId, billingMonth: selectedMonth, provider: fileProvider, environment: fileEnvironment, actorUserId: user.id }).catch(() => null)
+    : undefined
   const { files: invoiceFiles, unavailable: invoiceFilesUnavailable } = await invoiceFilesLookup
   const receipt = await receiptLookup
   const archivedFile = receipt?.file
@@ -390,7 +397,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               <p>Prisgranskning krävs för {approvalsForPriceReview} fakturautkast. Kontrollera nya prisversioner och beräkna om underlaget före godkännande.</p>
             ) : null}
             {approvalsForCorrectionReview > 0 ? (
-              <p>Registrerad mäträttelse behöver granskas för {approvalsForCorrectionReview} fakturautkast. Kontrollera underlagen före nytt godkännande.</p>
+              <p>Registrerad mäträttelse behöver granskas för {approvalsForCorrectionReview} fakturautkast. Avgör rättelsen under <Link href="/admin/operations/tasks" className="underline">Uppgifter</Link>.</p>
             ) : null}
             {approvalsForProviderReview > 0 ? (
               <p>
@@ -425,8 +432,10 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
         {stoppedFileId ? (
           <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-            Fakturafil {stoppedFileId} stoppades före överlämning: {heldFromFile} {heldFromFile === 1 ? 'faktura omfattas' : 'fakturor omfattas'} av en begränsning
-            av behandling (GDPR art. 18) och spärrades för granskning. Filen lämnas inte ut.
+            Fakturafil {stoppedFileId} stoppades före överlämning:{heldFromFile > 0 || correctedInFile === 0
+              ? ` ${heldFromFile} ${heldFromFile === 1 ? 'faktura omfattas' : 'fakturor omfattas'} av en begränsning av behandling (GDPR art. 18) och spärrades för granskning.` : ''}
+            {correctedInFile > 0 ? ` ${correctedInFile} ${correctedInFile === 1 ? 'faktura' : 'fakturor'} har rättade mätvärden och hålls utanför nya filer. Vad som behöver göras står under Rättade mätvärden och i uppgiften.` : ''}
+            {' '}Filen lämnas inte ut.
             {params.file ? ' En ny fil med övriga fakturor har skapats (visas nedan); inga fakturor har skickats om.' : ' Övriga fakturor kan läggas i en ny fil.'}
           </p>
         ) : heldFromFile > 0 && receipt?.file ? (
@@ -444,6 +453,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
         {restrictedHolds !== undefined ? (
           <RestrictedInvoiceHolds holds={restrictedHolds} billingMonth={selectedMonth} canRelease={canExport} />
         ) : null}
+
+        {correctedHolds !== undefined ? <CorrectedInvoiceHolds holds={correctedHolds} /> : null}
 
         {receipt?.file ? (
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900" aria-labelledby="invoice-file-receipt-heading">

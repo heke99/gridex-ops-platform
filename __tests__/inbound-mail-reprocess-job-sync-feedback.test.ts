@@ -3,11 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ jobs: [] as Array<Record<string, unknown>>, process: vi.fn(), redirect: vi.fn((target: string): never => { throw new Error(`REDIRECT:${target}`) }) }))
+const io = vi.hoisted(() => ({ jobs: [] as Array<Record<string, unknown>>, process: vi.fn(), closeCase: vi.fn(), redirect: vi.fn((target: string): never => { throw new Error(`REDIRECT:${target}`) }) }))
 vi.mock('next/navigation', () => ({ redirect: io.redirect }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'synthetic-admin' }) }))
 vi.mock('@/lib/inbound-mail/edielInboundProcessor', () => ({ processInboundEmailMessage: io.process }))
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async original => ({ ...await original<object>(), closeUnreadableMailCase: io.closeCase }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   if (table !== 'inbound_processing_jobs') throw new Error(`unexpected table ${table}`)
   const filters: Array<(row: Row) => boolean> = []
@@ -42,6 +43,7 @@ async function reprocess() {
 
 beforeEach(() => {
   io.redirect.mockClear()
+  io.closeCase.mockReset().mockResolvedValue(undefined)
   io.process.mockReset().mockResolvedValue({ status: 'processed', companyId: null, parseResultId: null })
   io.jobs = [{ id: 'job-1', inbound_email_message_id: MESSAGE, status: 'manual_review', locked_by: null, locked_at: null, updated_at: '2026-11-01T00:00:00Z', created_at: '2026-11-01T00:00:00Z' }]
 })
@@ -67,6 +69,15 @@ describe('OPS-1711-36 reprocess feedback', () => {
   it('reports when no active job exists', async () => {
     io.jobs = []
     expect((await reprocess()).searchParams.get('job_sync')).toBe('no_active_job')
+  })
+
+  it('closes the case about an unreadable mail once it is handled, never while it is under review', async () => {
+    await reprocess()
+    expect(io.closeCase.mock.calls).toEqual([[{ mailId: MESSAGE, companyId: null, resolution: 'mail_became_readable', actorUserId: 'synthetic-admin' }]])
+    io.closeCase.mockClear()
+    io.process.mockResolvedValue({ status: 'manual_review', companyId: null, parseResultId: null })
+    await reprocess()
+    expect(io.closeCase).not.toHaveBeenCalled()
   })
 
   it('describes processing receipt and queue status as separate lines and ignores unknown values', () => {

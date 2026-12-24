@@ -143,10 +143,11 @@ beforeAll(async () => {
     '20261223800000_complaint_block_review_all_users.sql',
     '20261223800100_supplier_termination_complaint_block.sql',
     '20261223810000_contract_terminated_initiator.sql',
+    '20261227600000_complaint_block_same_instant.sql',
   ]) await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   // De nya framåtmigreringarna är omkörbara mot redan tillämpat läge.
   for (const file of ['20261223800000_complaint_block_review_all_users.sql', '20261223800100_supplier_termination_complaint_block.sql',
-    '20261223810000_contract_terminated_initiator.sql'])
+    '20261223810000_contract_terminated_initiator.sql', '20261227600000_complaint_block_same_instant.sql'])
     await db().exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   await db().query(`INSERT INTO grid_owners VALUES ($1,NULL,'Nätägare A',$2),($3,NULL,'Annan nätägare',$4),($5,$6,'Privat nätägare B',$7)`,
     [ownerA, OWNER_A_EDIEL, ownerOther, OTHER_EDIEL, ownerPrivateB, companyB, PRIVATE_B_EDIEL])
@@ -500,6 +501,34 @@ describe('C01/C05: leverantören säger inte upp på en omständighet med obesva
       await complaintReview(contractA, '2027-01-04')
       await expect(register(C05_AT, { review: false })).resolves.toMatchObject({ result: 'created' })
     } finally { await db().exec(clean); await db().exec(`DELETE FROM audit_logs WHERE entity_type = 'customer_cases'`) }
+  }, 30_000)
+
+  it('en ändring med exakt samma tidpunkt som prövningen spärrar tills en ny prövning gjorts', async () => {
+    const clean = `DELETE FROM invoice_export_items; DELETE FROM customer_invoices; DELETE FROM customer_case_events; DELETE FROM customer_cases;
+      DELETE FROM audit_logs WHERE entity_type = 'customer_cases'`
+    const same = `(SELECT created_at FROM customer_disconnection_reviews WHERE superseded_at IS NULL AND contract_id = '${contractA}')`
+    const caseId = '00000000-0000-4000-8000-000000000077'
+    const oldCase = `INSERT INTO customer_cases (id, company_id, customer_id, created_at, updated_at) VALUES ('${caseId}','${companyA}','${customerA}',now() - interval '1 day',now() - interval '1 day')`
+    try {
+      for (const [change, gap] of [
+        [`INSERT INTO invoice_export_items (company_id, customer_id, customer_contract_id, status, provider_status, updated_at) VALUES ('${companyA}','${customerA}','${contractA}','sent','cancelled',${same})`, 'betalningsstatus_andrad_efter_provning'],
+        [`INSERT INTO customer_invoices (company_id, customer_id, contract_id, status, updated_at) VALUES ('${companyA}','${customerA}','${contractA}','paid',${same})`, 'betalningsstatus_andrad_efter_provning'],
+        [`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${companyA}','${customerA}',${same},now() - interval '1 day')`, 'kundarende_efter_provning'],
+        [`INSERT INTO customer_cases (company_id, customer_id, created_at, updated_at) VALUES ('${companyA}','${customerA}',now() - interval '1 day',${same})`, 'kundarende_efter_provning'],
+        [`${oldCase}; INSERT INTO customer_case_events (company_id, customer_case_id, customer_id, message, created_at) VALUES ('${companyA}','${caseId}','${customerA}','nytt klagomål',${same})`, 'kundarende_efter_provning'],
+        [`${oldCase}; INSERT INTO audit_logs (company_id, entity_type, entity_id, action, created_at) VALUES ('${companyA}','customer_cases','${caseId}','customer_cases_update',${same})`, 'kundarende_efter_provning'],
+      ] as const) {
+        await complaintReview(contractA, '2027-01-04')
+        await db().exec(change)
+        await expect(register(C05_AT, { review: false }), change).rejects.toThrow(blocked(gap))
+        await nothingWritten()
+        await db().exec(clean)
+      }
+      await db().exec(`INSERT INTO customer_invoices (company_id, customer_id, contract_id, status, updated_at) VALUES ('${companyA}','${customerA}','${contractA}','paid',clock_timestamp())`)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      await complaintReview(contractA, '2027-01-04')
+      await expect(register(C05_AT, { review: false })).resolves.toMatchObject({ result: 'created' })
+    } finally { await db().exec(clean) }
   }, 30_000)
 
   it('avslut med leverantören som initiativtagare kräver registrerad leverantörsuppsägning; kund och byte spärras inte', async () => {

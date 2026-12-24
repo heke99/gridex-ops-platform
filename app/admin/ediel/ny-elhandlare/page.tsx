@@ -1,7 +1,7 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
-import { onboardingChecklist, onboardingNextStep, type OnboardingState } from '@/lib/ediel/tenant/supplierOnboarding'
+import { agtRowApproved, onboardingChecklist, onboardingNextStep, type AgtApprovalRow, type OnboardingState } from '@/lib/ediel/tenant/supplierOnboarding'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { isUuid } from '@/lib/validation/uuid'
@@ -27,7 +27,7 @@ async function loadState(companyId: string, environment: Env): Promise<{ state: 
       .eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null)
       .order('valid_from', { ascending: false }).limit(1).maybeSingle(),
     scoped('ediel_brp_settings', 'brp_ediel_id').eq('environment', environment).eq('is_active', true).limit(1).maybeSingle(),
-    scoped('ediel_agt_readiness', 'readiness_status,needs_retest'),
+    scoped('ediel_agt_readiness', 'portal_status,evidence_approved_at,needs_retest'),
   ])
   const agentId = (relation.data as { counterparty_actor_id?: string } | null)?.counterparty_actor_id ?? null
   const [routes, certificates, peers] = agentId
@@ -40,12 +40,12 @@ async function loadState(companyId: string, environment: Env): Promise<{ state: 
     : [null, null, null]
   const peerIds = [...new Set(((peers?.data ?? []) as Array<{ company_id: string }>).map((row) => row.company_id))]
   const peerAgt = peerIds.length
-    ? await supabaseService.from('ediel_agt_readiness').select('company_id,readiness_status,needs_retest').in('company_id', peerIds)
+    ? await supabaseService.from('ediel_agt_readiness').select('company_id,portal_status,evidence_approved_at,needs_retest').in('company_id', peerIds)
     : null
   const passedPeers = new Set<string>()
   const failedPeers = new Set<string>()
-  for (const row of (peerAgt?.data ?? []) as Array<{ company_id: string; readiness_status: string; needs_retest: boolean }>) {
-    if (!row.needs_retest && ['approved', 'passed', 'ready'].includes(row.readiness_status)) passedPeers.add(row.company_id)
+  for (const row of (peerAgt?.data ?? []) as unknown as Array<AgtApprovalRow & { company_id: string }>) {
+    if (agtRowApproved(row)) passedPeers.add(row.company_id)
     else failedPeers.add(row.company_id)
   }
   const readError = Boolean(profile.error || identifiers.error || roles.error || relation.error || brp.error || agt.error

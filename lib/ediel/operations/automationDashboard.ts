@@ -222,7 +222,7 @@ export async function getEdielAutomationDashboard(params?: {
     safeTableRows({
       table: 'ediel_unresolved_items',
       unavailableMessage: 'Osäkra matchningar kunde inte läsas.',
-      select: 'id,company_id,source_message_id,ediel_message_id,issue_type,status,environment,created_at',
+      select: 'id,company_id,source_message_id,ediel_message_id,inbound_email_message_id,issue_type,status,reason,environment,created_at',
       orderColumn: 'created_at',
       orderTieBreaker: 'id',
       statusIn: ['open', 'manual_review'],

@@ -125,8 +125,18 @@ export async function loadItemContext(companyId: string, itemId: string, shared?
   }
 }
 
+const CORRECTED_UNDERLAY = ['billing_underlay_correction_review_required', 'billing_underlay_replaced', 'billing_underlay_awaiting_month']
+/** En rättad import märks av databasen. Märkningen står kvar när fakturan får stå fast, men då är underlaget åter klart. */
+function isCorrectedUnderlay(underlay: Row) {
+  return (underlay.status !== 'validated' || underlay.readiness_status !== 'ready') && CORRECTED_UNDERLAY.includes(String(underlay.billing_block_reason))
+}
+
 export async function assertItemStillReady(context: Awaited<ReturnType<typeof loadItemContext>>) {
   await requireInvoiceSourceCopiesAvailable({ companyId: String(context.item.company_id), underlayId: text(context.underlay.id), invoiceId: text(context.invoice.id), exportItemId: text(context.item.id) })
+  if (isCorrectedUnderlay(context.underlay)) {
+    throw Object.assign(new Error('Mätvärdena har rättats efter att fakturan skapades. Avgör rättelsen under Uppgifter innan fakturan skickas.'),
+      { code: 'billing_source_correction_required' })
+  }
   if (context.underlay.status !== 'validated' || context.underlay.readiness_status !== 'ready') throw new Error('Faktureringsunderlaget är inte längre klart.')
   if ((num(context.underlay.missing_values_count) ?? 0) > 0) throw new Error('Mätvärden saknas fortfarande för kunden.')
   if (context.pricingRun.status !== 'locked' || !context.pricingRun.locked_at) throw new Error('Prisberäkningen är inte låst.')
@@ -192,6 +202,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
       || text(context.invoice.calculation_snapshot_sha256) !== entry.calculationSnapshotSha256) {
     throw new InvoiceApprovalSelectionChangedError()
   }
+  if (isCorrectedUnderlay(context.underlay)) return 'metering-correction-review' as const
   await assertItemStillReady(context)
   const calculationHash = text(context.invoice.calculation_snapshot_sha256)
   const reviewHash = sha256({

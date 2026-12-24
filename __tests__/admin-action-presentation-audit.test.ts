@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import path from 'node:path'
 import React from 'react'
+import * as ReactDOM from 'react-dom'
 import * as jsx from 'react/jsx-runtime'
 import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
@@ -75,6 +76,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
   const loadedModule = { exports: {} }
   const requireModule = (name: string): unknown => {
     if (name === 'react') return React
+    if (name === 'react-dom') return ReactDOM
     if (name === 'react/jsx-runtime') return jsx
     if (name === 'server-only') return {}
     if (name === 'node:crypto') return crypto
@@ -174,6 +176,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     }
     if (name === './ConsolidatedInvoiceReview') return load('app/admin/billing/ConsolidatedInvoiceReview.tsx')
     // GDPR art. 18: held invoices ("Spärrad – för granskning") and their release form.
+    if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
+    if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
     if (name === '@/lib/gdpr/invoiceExportRestriction') return {
       INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',
@@ -203,6 +207,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/operations/actionableStatus') return new Proxy({}, { get: () => (v: string) => v })
     if (name === '@/components/admin/outbound/BillingExportQueueForm') return load('components/admin/outbound/BillingExportQueueForm.tsx')
     if (name === '@/components/admin/outbound/ManualOutboundDeliveryForm') return load('components/admin/outbound/ManualOutboundDeliveryForm.tsx')
+    if (name === '@/components/admin/customers/document-card/SubmitButton') return load('components/admin/customers/document-card/SubmitButton.tsx')
+    if (name === '@/lib/billing/rejectedPartnerExport') return load('lib/billing/rejectedPartnerExport.ts')
     if (name === '@/lib/cis/partnerExportHandling') return load('lib/cis/partnerExportHandling.ts')
     if (name === '@/lib/admin/masterdataPermissions') return load('lib/admin/masterdataPermissions.ts')
     if (name === '@/lib/admin/hrefAccess') return load('lib/admin/hrefAccess.ts')
@@ -511,6 +517,46 @@ it('keeps partner exports compact, labelled and free of raw diagnostic identifie
   expect(html).not.toContain('billing_underlay</span>')
   platform = true
   expect(await render('partner-exports')).toContain('customer-a')
+})
+// r4456: E37, SYS-30
+it('offers release and cancellation only for a row the invoice partner did not accept, and only to a writer', async () => {
+  permissions = ['partner_exports.write', 'partner_exports.read']
+  records.exports[0].status = 'failed'
+  expect(await render('partner-exports')).not.toContain('Makulera raden')
+  records.billing_export_run_items = [{ partner_export_id: 'export-a', partner_result_type: 'rejected', status: 'ready_for_retry', retry_count: 0, message: 'Kunden är okänd' }]
+  const html = await render('partner-exports')
+  expect(html).toContain('Släpp för ny sändning')
+  expect(html).toContain('Makulera raden')
+  const confirmation = (page: string) => page.match(/<input[^>]*name="partner_checked"[^>]*>/)![0]
+  // The partner's own reason is shown where the row is settled. One answered attempt needs no confirmation.
+  expect(html).toMatch(/Partnerns skäl: <[^>]*>Kunden är okänd</)
+  expect(confirmation(html)).not.toContain('required')
+  expect(html).toContain('ingenting skickas automatiskt')
+  records.billing_export_run_items[0].retry_count = 1
+  const again = await render('partner-exports')
+  expect(confirmation(again)).toContain('required')
+  expect(again).toContain('Obligatoriskt: ett tidigare försök kan ha nått partnern.')
+  records.billing_export_run_items[0].partner_result_type = 'transport_failed'
+  const unanswered = await render('partner-exports')
+  // A technical error is not the partner's answer.
+  expect(unanswered).not.toContain('Partnerns skäl')
+  expect(unanswered).not.toContain('Släpp för ny sändning')
+  expect(unanswered).toMatch(/<input[^>]*name="partner_checked"[^>]*required|<input[^>]*required[^>]*name="partner_checked"/)
+  // A row the queue stopped after it was queued can only be cancelled, whatever the partner answered before.
+  Object.assign(records.billing_export_run_items[0], { partner_result_type: 'rejected', status: 'blocked' })
+  const stopped = await render('partner-exports')
+  expect(stopped).not.toContain('Släpp för ny sändning')
+  expect(stopped).toMatch(/<input[^>]*name="partner_checked"[^>]*required|<input[^>]*required[^>]*name="partner_checked"/)
+  // The row key is taken, so a new export run for the month cannot carry the same underlay.
+  expect(stopped).toContain('En ny exportkörning för samma månad kan inte ta med underlaget.')
+  expect(await render('partner-exports', { decision: 'cancel' })).toMatch(/role="status"[^>]*>Raden är makulerad och skickas inte\. En ny exportkörning för samma månad kan inte ta med underlaget\.</)
+  expect(await render('partner-exports', { decision: 'release' })).toMatch(/role="status"[^>]*>Raden är släppt och klar för en ny sändning\. Ingenting skickas automatiskt/)
+  // A second click on a settled row is answered calmly.
+  expect(await render('partner-exports', { decision: 'rejected_export_not_applicable' })).toMatch(/role="status"[^>]*>Raden är redan avgjord eller väntar inte längre på ett beslut\. Ingenting har ändrats\.</)
+  expect(await render('operations/tasks', { decision: 'corrected_release_not_applicable' })).toMatch(/role="status"[^>]*>[^<]*Ingenting har ändrats\./)
+  expect(await render('partner-exports', { decision: 'constructor' })).not.toContain('role="status"')
+  permissions = ['partner_exports.read']
+  expect(await render('partner-exports')).not.toContain('Makulera raden')
 })
 it('uses authorized company-scoped customer and facility labels without displaying another customer site', async () => {
   permissions = ['customers.read', 'partner_exports.read']

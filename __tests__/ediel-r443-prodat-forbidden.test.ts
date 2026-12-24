@@ -799,9 +799,10 @@ it('Z14V C829 alone cannot trigger a negative APERAK', () => {
       occurrence: expect.objectContaining({ lineIndex: 0, objectId: '735123456789012345' }),
     }),
   ])
-  // A populated C829 still prevents independent qualification of reporting purpose 323.
-  expect(result.applicationDecision).toBe('manual_review')
-  expect(result.issues.map((i) => i.code)).toEqual(['PRODAT_REPORTING_PURPOSE_SCOPE_UNQUALIFIED'])
+  // FK-PF-Z14V-258, FK-PF-Z14V-323: the ignored C829 says nothing about the reporting purpose, so the sender is answered.
+  expect(result.applicationDecision).toBe('accepted')
+  expect(result.issues).toEqual([])
+  expect(result.responsePlan.find((item) => item.family === 'APERAK')).toMatchObject({ outcome: 'positive' })
 })
 
 it.each(['Z02', 'Z05', 'Z14', 'Z15'])('%s keeps malformed C829 and repeated object errors', (code) => {

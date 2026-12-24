@@ -1,9 +1,11 @@
+// r4456: GR.08, GR.20
 // Cooperative producer regression, not acceptance of the foreign A/D contracts.
 // Actual syntax, canonical runtime, actor/tenant resolution and public receiver
 // execute. Database transport is explicitly finite. The canonical writer refuses
 // persistence and the status port stops execution: no accepted ledger, business
 // capability, native prepare receipt, ACK or real database authority is fabricated.
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
+import {z02ReadingSql} from './helpers/z02ReadingSql'
 import {readFileSync} from 'node:fs'
 import {PGlite} from '@electric-sql/pglite'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -392,6 +394,7 @@ it('the actual captured SQL response validator accepts only the real negative fa
  try{
   await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_received_sources;')
   await db.exec(captured('gridex_utilts_binding.wire_tokens_v1'))
+  await db.exec(z02ReadingSql(schema))
   await db.exec(captured('gridex_received_sources.validate_prodat_responses_v1'))
   const accepts=async(raw:string,facts:string,facet:unknown)=>(await db.query<{accepted:boolean}>(
    'SELECT gridex_received_sources.validate_prodat_responses_v1($1,$2::jsonb,$3::jsonb) AS accepted',[raw,facts,JSON.stringify(facet)])).rows[0].accepted

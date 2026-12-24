@@ -1,9 +1,11 @@
 // masterplan: SC-014
+// r4456: GR.08, GR.20
 // Ordinary SC014 qualification. Actual current admission
 // prospective custody and technical-source functions execute in WASM
 // PostgreSQL. The finite DB/permission/MIME ports do not establish native
 // full-trigger/RLS/FK, mailbox credentials, legal mandate, SMTP or SEND authority.
 import { readFileSync } from 'node:fs'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
@@ -276,6 +278,7 @@ $$;`)
     'gridex_ediel_wire_namespace.legacy_ledger', 'gridex_ediel_wire_namespace.legacy_sources', 'gridex_ediel_wire_namespace.legacy_keys']) {
     for (const match of schema.matchAll(new RegExp(`ALTER TABLE ONLY ${table.replaceAll('.', '\\.') }\\n[\\s\\S]*?;`, 'g'))) if (/ADD CONSTRAINT .* (PRIMARY KEY|UNIQUE) \(/.test(match[0])) await db.exec(match[0])
   }
+  await db.exec(z02ReadingSql(schema))
   for (const name of [...locks, 'gridex_prodat_object_batch.require_service_v1', 'gridex_ack_authority.wire_v1', 'gridex_ediel_duplicate_responses.is_duplicate_ack_v1', 'gridex_ediel_duplicate_responses.allows_message_v1',
     'gridex_ediel_technical_ack.retained_source_v1', 'gridex_ediel_technical_ack.require_contrl_v1', 'gridex_ack_authority.read_outbound_originals_v1', 'gridex_ediel_common_header.require_ack_v1', 'gridex_ediel_source_rules.require_v1',
     'gridex_ediel_duplicate_responses.require_business_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_binding_v1', 'gridex_ediel_duplicate_responses.require_business_creation_outcome_v1',

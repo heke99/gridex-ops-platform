@@ -11,6 +11,8 @@ export type EdielCodeLabelKind =
   | 'installation_status'
   | 'reading_frequency'
   | 'meter_interval'
+  | 'permission_status'
+  | 'permission_end_reason'
 
 const LABELS: Record<EdielCodeLabelKind, Record<string, string>> = {
   prodat_code: {
@@ -87,6 +89,18 @@ const LABELS: Record<EdielCodeLabelKind, Record<string, string>> = {
     '901': '901 – räkneverkskod/tidsintervall enligt Ediel-kodlista',
     '201': '201 – register/tidsintervall enligt Ediel-kodlista',
     '202': '202 – register/tidsintervall enligt Ediel-kodlista',
+  },
+  // PRODAT fält 322 i Z15 och fält 324, samma texter som i lib/ediel/rules/generated.
+  permission_status: {
+    A74: 'A74 – giltigt tillstånd',
+    A75: 'A75 – ogiltigt tillstånd',
+  },
+  permission_end_reason: {
+    B77: 'B77 – syftet uppnått',
+    B78: 'B78 – slutdatum uppnått',
+    B79: 'B79 – slutkunden återkallat tillståndet',
+    B80: 'B80 – tillståndet uppsagt',
+    E37: 'E37 – ej giltigt nätavtal',
   },
 }
 

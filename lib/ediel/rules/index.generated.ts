@@ -70,6 +70,7 @@ import regel_UTILTS_MOTT_PRODUKT_262 from './falt/UTILTS-MOTT-PRODUKT-262'
 import regel_UTILTS_MOTT_PRODUKT_510 from './falt/UTILTS-MOTT-PRODUKT-510'
 import regel_UTILTS_MOTT_S02_TOLV_MANADER from './falt/UTILTS-MOTT-S02-TOLV-MANADER'
 import regel_UTILTS_MOTT_UNH_KATALOG from './falt/UTILTS-MOTT-UNH-KATALOG'
+import regel_AGT_OMTEST_FRIST from './frist/AGT-OMTEST-FRIST'
 import regel_ANVISAD_INFO_FRIST from './frist/ANVISAD-INFO-FRIST'
 import regel_BRP_BORTFALL_FRIST from './frist/BRP-BORTFALL-FRIST'
 import regel_E73_INTERN_SVARSFRIST from './frist/E73-INTERN-SVARSFRIST'
@@ -197,6 +198,7 @@ export const ALL_RULES = [
   regel_UTILTS_MOTT_PRODUKT_510,
   regel_UTILTS_MOTT_S02_TOLV_MANADER,
   regel_UTILTS_MOTT_UNH_KATALOG,
+  regel_AGT_OMTEST_FRIST,
   regel_ANVISAD_INFO_FRIST,
   regel_BRP_BORTFALL_FRIST,
   regel_E73_INTERN_SVARSFRIST,
@@ -261,13 +263,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '097ac18a99a7c98677e0cb7c05e2d5af9b74b78937cd08244446384ab1eed38e'
+export const EDIEL_RULE_EDITION_HASH = 'e3520521e880f9300086272bbd29a3d3aa297f250460c83dbb700e90c8acf9cb'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '2809176c74b6463b149b8ba1ddc2c2e9955bd7f81fddaba22aebb7295d7cea8c'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'a7b42da534a5ee517caf3a470f924a1fb35a5684891dc4369f40b51687b56c67'
+export const EDIEL_RULE_FULL_DATA_HASH = 'b436e9891bc645814d5176b602748e1b0ae8fa5cad64a87b302c5e451f6a4b89'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = '1f244312e52a7f86faec7d0930d346d14d1a3fbc3344f9153b8dfe0d14d6e9cf'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'a8bc4b193d653968467558fa8f10007c44ac312a370895d7166858e02808a3bc'

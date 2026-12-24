@@ -1,3 +1,4 @@
+// r4456: R5.22, NY.21, F37
 // P26.A r3 p20: an own supplied259 declares future UTILTS readings, not receipt
 // of UTILTS or independent inventory. This H-only component regression runs
 // against immutable95 source0ce62698. Named RPC/stored-row ports below model IO;
@@ -7,6 +8,7 @@ import {beforeEach,expect,it,vi} from 'vitest'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {readSourceQualifiedProdatBilateralCapability,sourceQualifiedProdatBilateralCapability} from '@/lib/ediel/core/prodatBilateralSourceCapability'
 import {sourceProdatRegisterReadingDeclarations} from '@/lib/ediel/core/prodatSourceRegisterReadingDeclarations'
+import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {resolveCanonicalMessagePolicy} from '@/lib/ediel/core/messagePolicy'
 import {parseCanonicalMessageRow} from '@/lib/ediel/core/canonicalMessage'
 import {validateCanonicalPolicyFields} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
@@ -21,7 +23,8 @@ const digest=(raw:string)=>createHash('sha256').update(raw).digest('hex')
 type Declaration='valid'|'absent'|'malformed'|'duplicate'|'misplaced'|'header'
 type Options={declaration?:Declaration;measurement?:{field:'214'|'218';kind:'absent'|'malformed'};value?:string;second?:Declaration;poisonFalse?:boolean;code?:'Z04'|'Z05';subtype?:'H'|'LK'}
 
-function fixture(options:Options={}){
+// `lines`: LIN numbers (314) in wire order; omitted means 1, 2.
+function fixture(options:Options&{lines?:readonly string[]}={}){
  const declaration=options.declaration??'valid',code=options.code??'Z04',subtype=options.subtype??'H'
  const measurement=(field:'214'|'218'):Parts[]=>options.measurement?.field===field
   ? options.measurement.kind==='absent'?[]:characteristic(field==='214'?'Z02':'Z05',field==='214'?'1':'6',0)
@@ -44,6 +47,7 @@ function fixture(options:Options={}){
  let raw=guideOrderedFixtureRaw(body,code).replace('+S+R+','+54321:14+12345:14+').replace("+23-DDQ-PRODAT'","+23-DDQ-PRODAT++1++1'")
  // Move after construction so the ordered builder cannot repair this negative.
  if(declaration==='misplaced')raw=raw.replace("NAD+UD+","CCI++Z16'CAV+:::111'NAD+UD+")
+ for(const [index,number] of (options.lines??[]).entries())raw=raw.replace(`LIN+${index+1}++${points[index]}`,`LIN+${number}++${points[index]}`)
  const payloadHash=digest(raw),received='2026-10-01T12:01:00.000001Z'
  const context={version:1,contextOrigin:'database_insert',sourceMessageId:id(1),companyId:id(2),environment:'test',messageCode:code,payloadHash,sourceReceivedAt:received,capturedAt:'2026-10-01T12:01:00.000002Z'}
  const row={id:id(1),company_id:id(2),environment:'test',direction:'inbound',message_standard:'edifact',message_family:'PRODAT',message_code:code,message_version:'E2SE6A',application_reference:'23-DDQ-PRODAT',raw_payload:raw,
@@ -196,4 +200,14 @@ it.each([{name:'association',before:'E2SE6A',after:'E2SE5A'},{name:'application'
 it('the actual H producer rejects a non-birth admission clock after capability redemption',async()=>{
  const f=await qualified()
  expect(()=>sourceProdatRegisterReadingDeclarations({message:f.row,qualification:f.capability,policy:f.policy,admissionAt:'2026-10-01T12:01:00.000002Z'})).toThrow('prodat_source_readings_admission_clock_mismatch')
+})
+
+it.each([[['1'],undefined],[['2'],'42'],[['1','3'],'42'],[['1',''],'41']] as const)('a received Z04H under a bilateral agreement with LIN numbers %j gives the LIN rejection %s',async(lines,erc)=>{
+ const f=fixture({lines,...(lines.length===2?{second:'valid' as const}:{})});install(f)
+ const capability=await readSourceQualifiedProdatBilateralCapability(f.row)
+ expect(capability).not.toBeNull()
+ const aperak=resolveCanonicalRuntimeDecision(f.row,{prodatSourceCapability:capability}).responsePlan.find(plan=>plan.family==='APERAK')
+ const sequence=(aperak?.applicationErrors??[]).filter(error=>error.fieldCode==='314')
+ expect(new Set(sequence.map(error=>error.ercCode))).toEqual(new Set(erc?[erc]:[]))
+ if(erc)expect(aperak?.outcome).toBe('negative')
 })

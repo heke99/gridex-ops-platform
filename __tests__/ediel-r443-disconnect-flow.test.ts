@@ -21,6 +21,7 @@ function from(table: string) {
       if (op === 'is') return `${col} IS NULL`
       if (op === 'in') { params.push(value); return `${col} = ANY($${params.length})` }
       if (op === 'gt') { params.push(value); return `${col} > $${params.length}` }
+      if (op === 'gte') { params.push(value); return `${col} >= $${params.length}` }
       params.push(value); return `${col} = $${params.length}`
     }).join(' AND ')
     if (mode === 'insert') {
@@ -45,6 +46,7 @@ function from(table: string) {
     eq: (col: string, value: unknown) => { filters.push([col, 'eq', value]); return q },
     in: (col: string, value: unknown) => { filters.push([col, 'in', value]); return q },
     gt: (col: string, value: unknown) => { filters.push([col, 'gt', value]); return q },
+    gte: (col: string, value: unknown) => { filters.push([col, 'gte', value]); return q },
     is: (col: string) => { filters.push([col, 'is', null]); return q },
     order: () => q,
     limit: (n: number) => { limit = n; return q },

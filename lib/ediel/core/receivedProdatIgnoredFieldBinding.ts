@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from 'node:util'
-import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
+import {tokenizeEdifact,segmentComposite,segmentElementCount} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {prodatErrorOccurrence} from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import {canonicalProdatFieldWireDescriptor} from '@/lib/ediel/rulebook/canonicalEdielFacade'
@@ -41,4 +41,18 @@ export function bindReceivedProdatIgnoredFields(value:unknown,raw:string):Prodat
   }
   return structuredClone(value) as ProdatIgnoredField[]
  }catch{return null}
+}
+
+/** The stored evidence names a line by exactly what its LIN says. An empty or padded LIN number (314) or an empty
+ * installation (209) reads as missing here but not there, and one such note would refuse the whole evidence and with
+ * it the answer. Those notes stay on the message only; a note never decides an answer. */
+export function storableProdatIgnoredFields(fields:readonly ProdatIgnoredField[],raw:string):ProdatIgnoredField[]{
+ const {segments,una}=tokenizeEdifact(raw),lines=segments.filter(segment=>segment.tag==='LIN')
+ return fields.filter(({occurrence})=>{
+  if(occurrence.scope==='header')return true
+  const line=lines[occurrence.lineIndex??-1]
+  if(!line)return false
+  const own=(element:number,component:number)=>element>segmentElementCount(line,una)?null:segmentComposite(line,element,una)[component]??null
+  return own(1,0)===(occurrence.lineNumber??null)&&own(3,0)===(occurrence.objectId??null)&&own(3,3)===(occurrence.identityAgency??null)
+ })
 }

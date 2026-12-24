@@ -176,14 +176,20 @@ describe('checklistan', () => {
   const base = {
     profile: { is_enabled: false }, identifiers: [{ identifier_type: 'EdielId', identifier_value: '11001' }], roles: ['electricity_supplier'],
     relation: { is_enabled: false, edi_agreement_reference: 'EDI', mandate_roles: ['electricity_supplier'], svk_approved_on: '2026-12-05', svk_approval_reference: 'Svk' },
-    brp: { brp_ediel_id: '30001' }, agentVerifiedRoutes: 2, agentTrusted: true, agt: [{ readiness_status: 'approved', needs_retest: false }], trialRunCompanies: 2,
+    brp: { brp_ediel_id: '30001' }, agentVerifiedRoutes: 2, agentTrusted: true, agt: [{ portal_status: 'approved', evidence_approved_at: '2026-12-22T10:00:00Z', needs_retest: false }], trialRunCompanies: 2,
   }
   it('visar go-live som enda kvarvarande när allt annat är klart', () => {
     expect(onboardingNextStep(onboardingChecklist(base))?.key).toBe('go_live')
   })
   it('AGT med omtest och provkörning med ett bolag är inte klara', () => {
-    const items = onboardingChecklist({ ...base, agt: [{ readiness_status: 'approved', needs_retest: true }], trialRunCompanies: 1 })
+    const items = onboardingChecklist({ ...base, agt: [{ ...base.agt[0], needs_retest: true }], trialRunCompanies: 1 })
     expect(items.filter((i) => !i.done).map((i) => i.key)).toEqual(['agt', 'trial_run', 'go_live'])
+  })
+  // r4456 NY.68: gröna testfall hos oss räcker inte. Portalens status ska vara godkänd av en andra person.
+  it('AGT är inte klart utan portalens status och en andra person', () => {
+    for (const change of [{ portal_status: null }, { portal_status: 'under_test' }, { evidence_approved_at: null }]) {
+      expect(onboardingNextStep(onboardingChecklist({ ...base, agt: [{ ...base.agt[0], ...change }] }))?.key).toBe('agt')
+    }
   })
   it('utan onboarding är identiteten första steget', () => {
     expect(onboardingNextStep(onboardingChecklist({ ...base, profile: null, identifiers: [] }))?.key).toBe('identity')

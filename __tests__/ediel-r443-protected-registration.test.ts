@@ -95,6 +95,8 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   const db = io.db
   await applyForwardMigration(db, '20261223500000_customer_protected_identity_grid_binding')
+  // r4456: R19, F12. Appen frågar efter personens alla kort och skickar skyddstypen; båda kommer med den här migreringen.
+  await applyForwardMigration(db, '20261226600000_protected_person_across_merged_cards')
   // Supabase gives service_role BYPASSRLS and the extensions schema; the stub role has neither.
   await db.exec('alter role service_role with bypassrls; grant usage on schema extensions to service_role; grant execute on all functions in schema extensions to service_role')
   // The correction journal's seed rows are not part of the schema export.

@@ -30880,6 +30880,7 @@ export type Database = {
           id: string
           marked_site_ids: string[]
           metering_point_id: string | null
+          protection_class: string
           registered_at: string
           registered_by: string | null
           revoke_reason: string | null
@@ -30897,6 +30898,7 @@ export type Database = {
           id?: string
           marked_site_ids?: string[]
           metering_point_id?: string | null
+          protection_class?: string
           registered_at?: string
           registered_by?: string | null
           revoke_reason?: string | null
@@ -30914,6 +30916,7 @@ export type Database = {
           id?: string
           marked_site_ids?: string[]
           metering_point_id?: string | null
+          protection_class?: string
           registered_at?: string
           registered_by?: string | null
           revoke_reason?: string | null
@@ -36051,7 +36054,14 @@ export type Database = {
           current_approval_version: string | null
           edi_system_selected: boolean
           ediel_portal_login_confirmed: boolean
+          evidence_approved_at: string | null
+          evidence_approved_by: string | null
+          evidence_links: Json
+          evidence_reference: string | null
+          evidence_registered_at: string | null
+          evidence_registered_by: string | null
           id: string
+          identity_snapshot: Json
           invalidated_at: string | null
           invalidated_by: string | null
           invalidation_source: string | null
@@ -36059,6 +36069,15 @@ export type Database = {
           last_checked_by: string | null
           message_family: string
           needs_retest: boolean
+          portal_ediel_address: string | null
+          portal_legal_ediel_id: string | null
+          portal_status: string | null
+          portal_status_at: string | null
+          portal_system_name: string | null
+          portal_system_version: string | null
+          portal_transport_agent_ediel_id: string | null
+          portal_unb_ediel_id: string | null
+          previously_approved_at: string | null
           readiness_snapshot: Json
           readiness_status: string
           retest_reason: string | null
@@ -36078,7 +36097,14 @@ export type Database = {
           current_approval_version?: string | null
           edi_system_selected?: boolean
           ediel_portal_login_confirmed?: boolean
+          evidence_approved_at?: string | null
+          evidence_approved_by?: string | null
+          evidence_links?: Json
+          evidence_reference?: string | null
+          evidence_registered_at?: string | null
+          evidence_registered_by?: string | null
           id?: string
+          identity_snapshot?: Json
           invalidated_at?: string | null
           invalidated_by?: string | null
           invalidation_source?: string | null
@@ -36086,6 +36112,15 @@ export type Database = {
           last_checked_by?: string | null
           message_family: string
           needs_retest?: boolean
+          portal_ediel_address?: string | null
+          portal_legal_ediel_id?: string | null
+          portal_status?: string | null
+          portal_status_at?: string | null
+          portal_system_name?: string | null
+          portal_system_version?: string | null
+          portal_transport_agent_ediel_id?: string | null
+          portal_unb_ediel_id?: string | null
+          previously_approved_at?: string | null
           readiness_snapshot?: Json
           readiness_status?: string
           retest_reason?: string | null
@@ -36105,7 +36140,14 @@ export type Database = {
           current_approval_version?: string | null
           edi_system_selected?: boolean
           ediel_portal_login_confirmed?: boolean
+          evidence_approved_at?: string | null
+          evidence_approved_by?: string | null
+          evidence_links?: Json
+          evidence_reference?: string | null
+          evidence_registered_at?: string | null
+          evidence_registered_by?: string | null
           id?: string
+          identity_snapshot?: Json
           invalidated_at?: string | null
           invalidated_by?: string | null
           invalidation_source?: string | null
@@ -36113,6 +36155,15 @@ export type Database = {
           last_checked_by?: string | null
           message_family?: string
           needs_retest?: boolean
+          portal_ediel_address?: string | null
+          portal_legal_ediel_id?: string | null
+          portal_status?: string | null
+          portal_status_at?: string | null
+          portal_system_name?: string | null
+          portal_system_version?: string | null
+          portal_transport_agent_ediel_id?: string | null
+          portal_unb_ediel_id?: string | null
+          previously_approved_at?: string | null
           readiness_snapshot?: Json
           readiness_status?: string
           retest_reason?: string | null
@@ -48486,6 +48537,48 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      ediel_new_business_gate_settings: {
+        Row: {
+          enforcement_changed_at: string | null
+          enforcement_changed_by: string | null
+          enforcement_enabled: boolean
+          enforcement_reason: string | null
+          id: boolean
+          prodat_system_name: string | null
+          prodat_system_version: string | null
+          system_changed_at: string | null
+          system_changed_by: string | null
+          utilts_system_name: string | null
+          utilts_system_version: string | null
+        }
+        Insert: {
+          enforcement_changed_at?: string | null
+          enforcement_changed_by?: string | null
+          enforcement_enabled?: boolean
+          enforcement_reason?: string | null
+          id?: boolean
+          prodat_system_name?: string | null
+          prodat_system_version?: string | null
+          system_changed_at?: string | null
+          system_changed_by?: string | null
+          utilts_system_name?: string | null
+          utilts_system_version?: string | null
+        }
+        Update: {
+          enforcement_changed_at?: string | null
+          enforcement_changed_by?: string | null
+          enforcement_enabled?: boolean
+          enforcement_reason?: string | null
+          id?: boolean
+          prodat_system_name?: string | null
+          prodat_system_version?: string | null
+          system_changed_at?: string | null
+          system_changed_by?: string | null
+          utilts_system_name?: string | null
+          utilts_system_version?: string | null
+        }
+        Relationships: []
       }
       ediel_outbound_queue: {
         Row: {
@@ -66483,6 +66576,8 @@ export type Database = {
       invoice_export_file_stops: {
         Row: {
           company_id: string
+          corrected_group_invoice_ids: string[]
+          corrected_item_ids: string[]
           file_id: string
           held_group_invoice_ids: string[]
           held_item_ids: string[]
@@ -66497,6 +66592,8 @@ export type Database = {
         }
         Insert: {
           company_id: string
+          corrected_group_invoice_ids?: string[]
+          corrected_item_ids?: string[]
           file_id: string
           held_group_invoice_ids: string[]
           held_item_ids: string[]
@@ -66511,6 +66608,8 @@ export type Database = {
         }
         Update: {
           company_id?: string
+          corrected_group_invoice_ids?: string[]
+          corrected_item_ids?: string[]
           file_id?: string
           held_group_invoice_ids?: string[]
           held_item_ids?: string[]
@@ -108688,6 +108787,15 @@ export type Database = {
           dry_run: boolean
         }[]
       }
+      company_new_business_decision_v1: {
+        Args: {
+          p_action: string
+          p_actor_role: string
+          p_company_id: string
+          p_message?: Json
+        }
+        Returns: Json
+      }
       dispose_one_audit19_v1: {
         Args: { actor: string; c: string; target: string }
         Returns: Json
@@ -108863,6 +108971,16 @@ export type Database = {
           p_actor_user_id: string
           p_company_id: string
           p_source_message_id: string
+        }
+        Returns: Json
+      }
+      ediel_approve_portal_status_v1: {
+        Args: {
+          p_actor_role: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_evidence_registered_at: string
+          p_message_family: string
         }
         Returns: Json
       }
@@ -109666,6 +109784,18 @@ export type Database = {
           p_company_id: string
           p_operation_id: string
         }
+        Returns: Json
+      }
+      ediel_new_business_message_decision_v1: {
+        Args: {
+          p_company_id: string
+          p_message_id: string
+          p_smtp_from?: string
+        }
+        Returns: Json
+      }
+      ediel_new_business_overview_v1: {
+        Args: { p_actor_user_id: string }
         Returns: Json
       }
       ediel_originate_requested_change_before_scope_fence_v1: {
@@ -110673,6 +110803,16 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_register_portal_status_v1: {
+        Args: {
+          p_actor_role: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_evidence: Json
+          p_message_family: string
+        }
+        Returns: Json
+      }
       ediel_registry_dispatch_source_v1: {
         Args: {
           p_application_reference: string
@@ -111360,6 +111500,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      ediel_save_portal_system_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_message_family: string
+          p_system_name: string
+          p_system_version: string
+        }
+        Returns: number
+      }
       ediel_scoped_capability_readiness_v1: {
         Args: {
           p_actor_role: string
@@ -111434,6 +111583,15 @@ export type Database = {
           p_company_id: string
           p_expected_version: number
           p_permission_id: string
+        }
+        Returns: Json
+      }
+      ediel_set_new_business_gate_v1: {
+        Args: {
+          p_acknowledged_company_ids: string[]
+          p_actor_user_id: string
+          p_enabled: boolean
+          p_reason: string
         }
         Returns: Json
       }
@@ -113431,6 +113589,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_corrected_billing_underlays_v1: {
+        Args: { p_company_id: string; p_underlay_ids: string[] }
+        Returns: Json
+      }
+      gridex_corrected_underlay_exits_v1: {
+        Args: { p_company_id: string; p_underlay_ids: string[] }
+        Returns: Json
+      }
       gridex_correction_combined_snapshot_v1: {
         Args: {
           p_company_id: string
@@ -115115,6 +115281,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_source_decided_without_zero_rule_v1: {
+        Args: { p_payload_sha256: string; p_source_message_id: string }
+        Returns: boolean
+      }
       gridex_ediel_split_interchange_child_v1: {
         Args: {
           p_company_id: string
@@ -115742,6 +115912,14 @@ export type Database = {
         Args: { p_company_id: string; p_permission: string }
         Returns: boolean
       }
+      gridex_hold_corrected_billing_export_items_v1: {
+        Args: {
+          p_actor_user_id?: string
+          p_company_id: string
+          p_export_run_id: string
+        }
+        Returns: Json
+      }
       gridex_hold_e66_request_correlation_v1: {
         Args: {
           p_actor: string
@@ -116205,6 +116383,16 @@ export type Database = {
           p_billing_month: string
           p_company_id: string
           p_customer_id?: string
+        }
+        Returns: Json
+      }
+      gridex_list_corrected_invoice_holds_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_billing_month: string
+          p_company_id: string
+          p_environment: string
+          p_provider: string
         }
         Returns: Json
       }
@@ -117549,6 +117737,10 @@ export type Database = {
       gridex_protected_customer_hidden_rows_v1: {
         Args: { p_ids: string[]; p_table: string }
         Returns: string[]
+      }
+      gridex_protected_customer_ids_v1: {
+        Args: { p_company_id?: string }
+        Returns: Json
       }
       gridex_protected_customer_links_v1: { Args: never; Returns: Json }
       gridex_protected_customer_undecided_v1: {
@@ -119194,12 +119386,25 @@ export type Database = {
           p_customer_id: string
           p_evidence_date: string
           p_evidence_reference: string
+          p_protection_class?: string
         }
         Returns: Json
       }
       gridex_release_automation_lock: {
         Args: { p_lock_key: string; p_lock_token: string }
         Returns: boolean
+      }
+      gridex_release_corrected_underlay_v1: {
+        Args: {
+          p_action: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_partner_checked?: boolean
+          p_reason: string
+          p_task_id: string
+          p_underlay_id: string
+        }
+        Returns: Json
       }
       gridex_release_customer_restriction_outbound_holds_v1: {
         Args: { p_company_id: string; p_customer_id: string }
@@ -120026,6 +120231,17 @@ export type Database = {
           p_company_id: string
           p_retention_months: number
           p_source: string
+        }
+        Returns: Json
+      }
+      gridex_settle_rejected_partner_export_v1: {
+        Args: {
+          p_action: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_export_id: string
+          p_partner_checked?: boolean
+          p_reason: string
         }
         Returns: Json
       }

@@ -75,6 +75,12 @@ it('rejects two active records even if the underlying uniqueness guarantee fails
   await expect(getCustomerExportContext(input)).rejects.toThrow('customer_protected_identity_ambiguous')
   expect(io.masterdata).not.toHaveBeenCalled()
 })
+// r4456: R19. A full page may hide a row that replaces the ordinary id.
+it('stops when the protection rows of the customer may be cut off', async () => {
+  protection = Array.from({ length: 500 }, () => ({ revoked_at: null, grid_owner_id: null, protection_class: 'secrecy_marking' }))
+  await expect(getCustomerExportContext(input)).rejects.toThrow('customer_protected_identity_read_invalid')
+  expect(io.masterdata).not.toHaveBeenCalled()
+})
 it('uses the protection of a customer card merged with this customer, in the same company', async () => {
   merged = { cards: [{ id: 'customer-A', merged_into_customer_id: null }, { id: 'customer-B', merged_into_customer_id: 'customer-A' }],
     protection: [{ grid_owner_customer_id: null, birth_date: '1990-01-01', revoked_at: null, grid_owner_id: null, metering_point_id: null }] }
