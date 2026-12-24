@@ -38,11 +38,37 @@ beforeAll(async () => {
   Object.assign(process.env, BUILD)
   db = await createProductionActivationDatabase(); io.db = db
   await prepareAgentClients(db)
+  // PB.04 (20261229100000) requires receipt terms for each supplier independently.
+  for (const company of [GRIDEX, A.company, B.company]) {
+    await db.query("select public.ediel_save_production_terms_v1($1,$2,'receipt_terms',$3)", [company, APPROVER,
+      JSON.stringify({ termsText: 'Syntetiska mottagningsvillkor', priceModel: { model: 'synthetic' }, validFrom: '2026-01-01', noticeScope: 'none' })])
+  }
   await import('@/app/admin/platform/go-live/approval-actions'); await import('@/app/admin/platform/actor-testing/actions')
 }, 180_000)
 afterAll(async () => { await db?.close() })
 beforeEach(async () => { io.user = APPROVER; await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
+
+// NY.58: the exclusive end is a working day. Use today/tomorrow when possible,
+// otherwise the nearest permitted day on the same side of now.
+async function closeAgent(future: boolean) {
+  const result = await db.query(`with day as (select (now() at time zone 'Europe/Stockholm')::date d),
+    boundary as (select case when $3 then
+      (public.gridex_withdrawal_business_day_end_v1((d+1)::timestamp at time zone 'Europe/Stockholm') at time zone 'Europe/Stockholm')::date
+      else gridex_ediel_readiness.workday_before_v1(d+1) end as stop from day)
+    update tenant_counterparty_relations set valid_to=stop::timestamp at time zone 'Europe/Stockholm',
+      agent_notice_on=stop-14,agent_handover='Överlämnat i provet',agent_closed_at=now(),agent_closed_by=$4
+    from boundary where company_id=$1 and id=$2 returning valid_to > now() as current`, [A.company,A.relation,future,APPROVER])
+  expect(result.rows).toEqual([{ current: future }])
+  const boundary = await db.query(`select gridex_ediel_responses.agent_at_receipt_v1(jsonb_build_object(
+    'companyId',r.company_id,'environment',r.environment,'transportActorId',r.counterparty_actor_id,
+    'transportEdielId',i.identifier_value,'facts',jsonb_build_object('transportRelation',to_jsonb(r)),
+    'assignmentAt',r.valid_to-delta)) as active
+    from tenant_counterparty_relations r join platform_actor_identifiers i on i.actor_id=r.counterparty_actor_id and i.identifier_type='EdielId'
+    cross join (values (interval '1 microsecond'), (interval '0')) moments(delta)
+    where r.company_id=$1 and r.id=$2 order by delta desc`,[A.company,A.relation])
+  expect(boundary.rows).toEqual([{ active: true },{ active: false }])
+}
 
 const quiet = (sql: string) => db.exec(`set local session_replication_role=replica; ${sql}; set local session_replication_role=origin`)
 async function submit(action: (data: FormData) => Promise<unknown>, values: Record<string, string>) {
@@ -197,7 +223,8 @@ describe('omedelbart före sändningen', () => {
     expect(past).toMatch(/^ediel_transport_/); expect(past).not.toBe('ediel_transport_actor_not_authorized')
     expect(await transport(A, mine)).toBe(past)
     const replyPast = await transport(A, reply); expect(replyPast).not.toBe(NOT_AGENT)
-    await db.exec(`update tenant_counterparty_relations set valid_to=now()-interval '1 minute' where id='${A.relation}'`)
+    expect(await attempt("update tenant_counterparty_relations set valid_to=now()-interval '1 minute' where company_id=$1 and id=$2", [A.company,A.relation])).toBe('agent_handover_required')
+    await closeAgent(false)
     expect(await transport(A, mine)).toBe(HELD); expect(await transport(A, reply)).toBe(NOT_AGENT)
     expect(await transport(B, theirs)).toBe(past)
   })
@@ -212,8 +239,6 @@ describe('omedelbart före sändningen', () => {
 
 describe('NY.58: uppdragets slut', () => {
   const G = { company: GRIDEX, ediel: '54321', route: PRODAT_ROUTE } as Client
-  /** Första dygnet utan uppdrag, i svensk tid. 1 betyder att i dag är sista dagen. */
-  const endsIn = (days: number) => db.exec(`update tenant_counterparty_relations set valid_to=((now() at time zone 'Europe/Stockholm')::date+${days})::timestamp at time zone 'Europe/Stockholm' where id='${A.relation}'`)
   async function all() {
     await register(db, GRIDEX); await approve(db, GRIDEX); await live(A, B, G)
     // Spärren för nya affärer (NY.68) är av. Stoppet får inte bero på den.
@@ -222,21 +247,23 @@ describe('NY.58: uppdragets slut', () => {
   }
   it('sista dagen går affärer från alla tre, och från slutdagen stoppas bara det avslutade bolagets', async () => {
     const [a, b, g] = await all()
-    await endsIn(1)
+    await db.exec('savepoint framtid')
+    await closeAgent(true)
     expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual(['gick', 'gick', 'gick'])
-    await endsIn(0)
+    await db.exec('rollback to savepoint framtid')
+    await closeAgent(false)
     expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
   })
   it('ett aktörstest med ombudets id kan inte registreras efter slutet och öppnar inget', async () => {
     const [a, b, g] = await all()
-    await endsIn(0)
+    await closeAgent(false)
     await db.exec('savepoint prov')
     await expect(register(db, A.company, { change: { evidenceReference: 'efter-slutet' } })).rejects.toThrow('ediel_portal_evidence_identity_mismatch')
     await db.exec('rollback to savepoint prov')
     expect([await gate(A, a), await gate(B, b), await gate(G, g)]).toEqual([HELD, 'gick', 'gick'])
   })
   it('bolaget kan inte gå runt slutet med sitt eget id i UNB', async () => {
-    await all(); await endsIn(0)
+    await all(); await closeAgent(false)
     expect(await gate(A, await business(A, 903, { sender: A.ediel }))).toBe(HELD)
   })
 })

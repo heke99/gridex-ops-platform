@@ -12,6 +12,8 @@ const fixture = vi.hoisted(() => ({
   revalidate: vi.fn(),
 }))
 
+// The asynchronous self-billing section has no role in the legal-profile review.
+vi.mock('@/app/admin/companies/[id]/SelfBillingSettings', () => ({ default: () => null }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: fixture.revalidate }))
 vi.mock('next/navigation', () => ({ redirect: (href: string) => { throw new Error(href) } }))

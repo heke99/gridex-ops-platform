@@ -23,7 +23,7 @@ const today = () => value<string>("SELECT gridex_production_settings.stockholm_d
 const decide = (company: string, enabled: boolean, from: string, { to = null, seen = null, actor = PLATFORM, reason = 'Beslut i provet' }: { to?: string | null; seen?: unknown; actor?: string; reason?: string } = {}) =>
   value<{ id: string }>('SELECT public.ediel_set_production_offer_v1($1,$2,$3,$4,$5,$6,$7)', [company, actor, enabled, from, to, reason, seen === null ? null : JSON.stringify(seen)])
 const save = (company: string, kind: string, terms: Json, actor = PLATFORM) =>
-  value<{ id: string }>('SELECT public.ediel_save_production_terms_v1($1,$2,$3,$4)', [company, actor, kind, JSON.stringify({ validFrom: '2026-01-01', ...terms })])
+  value<{ id: string }>('SELECT public.ediel_save_production_terms_v1($1,$2,$3,$4)', [company, actor, kind, JSON.stringify({ noticeScope: 'none', validFrom: '2026-01-01', ...terms })])
 /** The state after the parts that add compensation, self-billing and payout. */
 const flowsExist = () => db.exec("CREATE OR REPLACE FUNCTION gridex_production_settings.missing_flows_v1() RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path TO '' AS $$ SELECT '[]'::jsonb $$")
 const shutdown = (company: string) => value<{ counts: Json; missingFlows: string[] }>('SELECT gridex_production_settings.production_shutdown_check_v1($1)', [company])

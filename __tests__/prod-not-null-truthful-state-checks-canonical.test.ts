@@ -18,6 +18,10 @@ const extension = ['20261227000000_ediel_supply_reception', '20270102100000_edie
 const replyRoute = [...fs.readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8').matchAll(/DO \$migration\$[\s\S]*?END \$migration\$;/g)]
   .map(([block]) => block).filter((block) => block.includes('customer_operation_tasks_customer_id_state_check'))
 
+// 20270120330000 extends the same check once more.
+const productionReference = /DO \$guard\$[\s\S]*?\$guard\$;/.exec(
+  fs.readFileSync('supabase/migrations/20270120330000_ediel_match_production_reference.sql', 'utf8'))![0]
+
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
 
@@ -62,10 +66,12 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     await db.exec(extension)
     expect(replyRoute).toHaveLength(1)
     await db.exec(replyRoute[0])
+    await db.exec(productionReference)
     const rebuilt = await taskCheck()
     expect(rebuilt).toContain('ediel_supply_reception')
     expect(rebuilt).toContain('ediel_actor_test_watch')
     expect(rebuilt).toContain('ediel_reply_route')
+    expect(rebuilt).toContain('ediel_production_reference')
     if (extended) expect(rebuilt).toBe(captured)
     await db.exec(extension)
     expect(await taskCheck()).toBe(rebuilt)
