@@ -1,3 +1,4 @@
+import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
@@ -14,7 +15,7 @@ export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedPr
  try{
   const wire=tokenizeEdifact(raw),{segments,una}=wire
   const unb=segments.filter(row=>row.tag==='UNB'),unh=segments.filter(row=>row.tag==='UNH'),bgm=segments.filter(row=>row.tag==='BGM')
-  if(unb.length!==1||unh.length!==1||bgm.length!==1||segmentComposite(unh[0],2,una).join(':')!=='PRODAT:D:97A:UN:E2SE6A')return null
+  if(unb.length!==1||unh.length!==1||bgm.length!==1||!prodatInboundUnhAccepted(segmentComposite(unh[0],2,una),edifactInterchangeIsoDate(segmentComposite(unb[0],4,una)[0])))return null
   const code=segmentComposite(bgm[0],1,una),app=segmentComposite(unb[0],7,una),document=segmentComposite(bgm[0],2,una)
   if(code.length!==1||app.length!==1||document.length!==1||!document[0]||document[0].length>35)return null
   const groups=prodatRegisterGroups(segments,una,code[0]||undefined)
