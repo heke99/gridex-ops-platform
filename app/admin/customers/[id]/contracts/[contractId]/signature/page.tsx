@@ -314,6 +314,7 @@ export default async function ContractSignatureAdminPage({
           </label>
           <label className="block">Hänvisning till underlaget
             <input className="mt-1 block w-full rounded border p-2" name="reference" required maxLength={500} />
+            <span className="mt-1 block text-xs text-slate-600">Uppgiften kan inte ändras eller tas bort. Skriv inte personnummer eller andra känsliga uppgifter här.</span>
           </label>
           <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-white">Registrera begäran</button>
         </form>

@@ -11,10 +11,7 @@ DECLARE
  release_date boolean;
 BEGIN
  IF p_previous IS NULL OR p_new IS NULL OR p_first IS NULL OR p_previous>=p_first OR p_new<p_first THEN RETURN false; END IF;
- SELECT * INTO c FROM public.customer_contracts WHERE company_id=p_company AND customer_id=p_customer
-   AND id=p_contract AND status='signed' AND coalesce(customer_site_id,site_id)=p_site
-   AND (site_id IS NULL OR site_id=p_site) AND (metering_point_id IS NULL OR metering_point_id=p_point) FOR UPDATE;
- IF NOT FOUND THEN RETURN false; END IF;
+ -- The switch is locked before the contract, like every other path that takes both.
  SELECT * INTO s FROM public.supplier_switch_requests WHERE company_id=p_company AND customer_id=p_customer
    AND site_id=p_site AND (customer_site_id IS NULL OR customer_site_id=p_site) AND metering_point_id=p_point
    AND id=p_request AND coalesce(contract_id,customer_contract_id)=p_contract
@@ -24,6 +21,10 @@ BEGIN
    AND outbound_z03_message_id IS NULL AND submitted_at IS NULL AND completed_at IS NULL AND confirmed_start_date IS NULL FOR UPDATE;
  IF NOT FOUND OR EXISTS (SELECT FROM public.ediel_messages WHERE company_id=p_company AND switch_request_id=p_request
    AND direction='outbound' AND message_code='Z03') THEN RETURN false; END IF;
+ SELECT * INTO c FROM public.customer_contracts WHERE company_id=p_company AND customer_id=p_customer
+   AND id=p_contract AND status='signed' AND coalesce(customer_site_id,site_id)=p_site
+   AND (site_id IS NULL OR site_id=p_site) AND (metering_point_id IS NULL OR metering_point_id=p_point) FOR UPDATE;
+ IF NOT FOUND THEN RETURN false; END IF;
  IF p_confirmed_by IS NULL THEN
    IF c.requested_start_mode IS DISTINCT FROM 'earliest_possible' OR p_new<>p_first
       OR c.requested_start_date>p_first OR c.calculated_earliest_start_date>p_first THEN RETURN false; END IF;
