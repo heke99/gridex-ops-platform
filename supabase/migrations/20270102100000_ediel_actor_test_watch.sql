@@ -16,8 +16,11 @@ SET statement_timeout = '60s';
 -- ---------------------------------------------------------------------------
 -- 1. Uppgiftsslaget
 -- ---------------------------------------------------------------------------
+-- Ett avbrutet ärende saknar resultat och räknas inte. Då får ett nytt öppnas för samma händelse.
 CREATE UNIQUE INDEX customer_operation_tasks_actor_test_watch_uidx ON public.customer_operation_tasks (company_id, (metadata ->> 'eventKey'))
-  WHERE task_type = 'ediel_actor_test_watch';
+  WHERE task_type = 'ediel_actor_test_watch' AND status <> 'cancelled';
+CREATE INDEX customer_operation_tasks_actor_test_cancelled_idx ON public.customer_operation_tasks (company_id, (metadata ->> 'eventKey'))
+  WHERE task_type = 'ediel_actor_test_watch' AND status = 'cancelled';
 
 -- Ärendet gäller ett meddelande eller ett bolag och kan sakna kund. Villkoret byggs på det som redan gäller.
 DO $check$
@@ -56,6 +59,35 @@ CREATE TRIGGER customer_operation_tasks_actor_test_update BEFORE UPDATE ON publi
   FOR EACH ROW WHEN (OLD.task_type = 'ediel_actor_test_watch' OR NEW.task_type = 'ediel_actor_test_watch') EXECUTE FUNCTION gridex_ediel_readiness.actor_test_case_guard_v1();
 CREATE TRIGGER customer_operation_tasks_actor_test_delete BEFORE DELETE ON public.customer_operation_tasks
   FOR EACH ROW WHEN (OLD.task_type = 'ediel_actor_test_watch') EXECUTE FUNCTION gridex_ediel_readiness.actor_test_case_guard_v1();
+
+-- När en kund avslutas eller flyttar avbryts kundens öppna uppgifter. Ärendena här gäller ett meddelande som fortfarande är
+-- stoppat eller avvisat, så de ligger kvar. Bara det villkoret läggs till i funktionen som finns. Ser den ut på något annat sätt stannar migreringen.
+DO $lifecycle$
+DECLARE
+  v_old constant text := $q$  update public.customer_operation_tasks
+  set status = 'cancelled', resolved_at = v_now, updated_by = p_actor_user_id
+  where company_id = p_company_id
+    and customer_id = p_customer_id
+    and status in ('open', 'in_progress', 'blocked');$q$;
+  v_new constant text := $q$  update public.customer_operation_tasks
+  set status = 'cancelled', resolved_at = v_now, updated_by = p_actor_user_id
+  where company_id = p_company_id
+    and customer_id = p_customer_id
+    and task_type is distinct from 'ediel_actor_test_watch'
+    and status in ('open', 'in_progress', 'blocked');$q$;
+  v_functions oid[]; v_definition text;
+BEGIN
+  SELECT array_agg(p.oid) INTO v_functions FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+   WHERE n.nspname = 'public' AND p.proname LIKE 'gridex\_close\_customer\_lifecycle%' AND strpos(p.prosrc, 'customer_operation_tasks') > 0;
+  IF cardinality(v_functions) IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'actor_test_watch_lifecycle_function_unknown'; END IF;
+  v_definition := pg_get_functiondef(v_functions[1]);
+  IF (length(v_definition) - length(replace(v_definition, v_old, ''))) <> length(v_old)
+    OR (SELECT count(*) FROM regexp_matches(v_definition, 'update\s+(only\s+)?(public\.)?customer_operation_tasks', 'gi')) <> 1 THEN
+    RAISE EXCEPTION 'actor_test_watch_lifecycle_body_unknown';
+  END IF;
+  EXECUTE replace(v_definition, v_old, v_new);
+END
+$lifecycle$;
 
 -- ---------------------------------------------------------------------------
 -- 2. Frister
@@ -203,12 +235,12 @@ BEGIN
 END;
 $$;
 
--- Skapar ärendet en gång per meddelande. Ett avslutat ärende öppnas aldrig igen.
+-- Skapar ärendet en gång per meddelande. Ett ärende med resultat öppnas aldrig igen.
 CREATE FUNCTION gridex_ediel_readiness.open_held_message_case_v1(p_company_id uuid, p_message_id uuid, p_refusal text DEFAULT NULL) RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE c jsonb; v_customer uuid; v_responsible uuid;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'ediel_actor_test_watch' AND t.metadata ->> 'eventKey' = 'held:' || p_message_id) THEN RETURN 'exists'; END IF;
+  IF EXISTS (SELECT 1 FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'ediel_actor_test_watch' AND t.status <> 'cancelled' AND t.metadata ->> 'eventKey' = 'held:' || p_message_id) THEN RETURN 'exists'; END IF;
   c := gridex_ediel_readiness.held_message_case_v1(p_company_id, p_message_id, p_refusal, false);
   IF c IS NULL THEN RETURN 'not_held'; END IF;
   SELECT x.id INTO v_customer FROM public.customers x WHERE x.id = (c ->> 'customerId')::uuid AND x.company_id = p_company_id;
@@ -220,7 +252,7 @@ BEGIN
       ELSE gridex_ediel_readiness.stockholm_day_end_v1((c ->> 'legalDay')::date) END,
     (c - ARRAY['text','customerId','name','held']) || jsonb_build_object('source', 'ediel_actor_test_watch', 'kind', 'held_message', 'eventKey', 'held:' || p_message_id, 'edielMessageId', p_message_id,
       'environment', 'production', 'released', false, 'directRefusal', p_refusal, 'responsible', CASE WHEN v_responsible IS NULL THEN 'not_registered' ELSE 'operations_contact' END))
-  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' DO NOTHING;
+  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' AND status <> 'cancelled' DO NOTHING;
   RETURN CASE WHEN FOUND THEN 'opened' ELSE 'exists' END;
 END;
 $$;
@@ -234,27 +266,32 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
 $$;
 
 -- Uppdaterar eller avslutar ett öppet ärende. Ger true när ärendet avslutades.
-CREATE FUNCTION gridex_ediel_readiness.refresh_held_message_case_v1(p_task public.customer_operation_tasks) RETURNS boolean
+-- Raden läses om och låses här. Har handläggaren hunnit avsluta ärendet rörs det inte. Håller någon raden just nu väntar vi till nästa svep.
+CREATE FUNCTION gridex_ediel_readiness.refresh_held_message_case_v1(p_company_id uuid, p_task_id uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
-DECLARE v_message uuid := (p_task.metadata ->> 'edielMessageId')::uuid; m record; c jsonb; v_closed text; v_responsible uuid; v_text text; v_metadata jsonb;
+DECLARE t public.customer_operation_tasks%ROWTYPE; v_message uuid; m record; c jsonb; v_closed text; v_responsible uuid; v_text text; v_metadata jsonb;
 BEGIN
-  SELECT x.id, x.message_sent_at, x.status INTO m FROM public.ediel_messages x WHERE x.id = v_message AND x.company_id = p_task.company_id;
+  SELECT x.* INTO t FROM public.customer_operation_tasks x WHERE x.id = p_task_id AND x.company_id = p_company_id AND x.task_type = 'ediel_actor_test_watch'
+    AND x.metadata ->> 'kind' = 'held_message' AND x.status NOT IN ('done','completed','cancelled') FOR UPDATE SKIP LOCKED;
+  IF NOT FOUND THEN RETURN false; END IF;
+  v_message := (t.metadata ->> 'edielMessageId')::uuid;
+  SELECT x.id, x.message_sent_at, x.status INTO m FROM public.ediel_messages x WHERE x.id = v_message AND x.company_id = t.company_id;
   v_closed := CASE WHEN m.id IS NULL THEN 'message_removed' WHEN m.message_sent_at IS NOT NULL THEN 'sent' WHEN m.status = 'cancelled' THEN 'cancelled'
-    WHEN (SELECT bool_and(o.status IN ('sent','superseded')) FROM public.ediel_outbox o WHERE o.ediel_message_id = v_message AND o.company_id = p_task.company_id) THEN 'superseded' END;
+    WHEN (SELECT bool_and(o.status IN ('sent','superseded')) FROM public.ediel_outbox o WHERE o.ediel_message_id = v_message AND o.company_id = t.company_id) THEN 'superseded' END;
   IF v_closed IS NOT NULL THEN
-    UPDATE public.customer_operation_tasks SET status = 'done', resolved_at = now(), updated_at = now(), metadata = metadata || jsonb_build_object('closedBecause', v_closed) WHERE id = p_task.id;
+    UPDATE public.customer_operation_tasks SET status = 'done', resolved_at = now(), updated_at = now(), metadata = metadata || jsonb_build_object('closedBecause', v_closed) WHERE id = t.id;
     RETURN true;
   END IF;
   -- Skälet från en direktsändning finns inte på någon rad i utkorgen. Därför bär ärendet det tills meddelandet är sänt, spärren är av eller ärendet avslutas.
-  c := gridex_ediel_readiness.held_message_case_v1(p_task.company_id, v_message, p_task.metadata ->> 'directRefusal', true);
+  c := gridex_ediel_readiness.held_message_case_v1(t.company_id, v_message, t.metadata ->> 'directRefusal', true);
   IF c IS NULL THEN RETURN false; END IF;
-  v_responsible := coalesce(p_task.assigned_to, gridex_ediel_readiness.actor_test_responsible_v1(p_task.company_id, p_task.customer_id));
+  v_responsible := coalesce(t.assigned_to, gridex_ediel_readiness.actor_test_responsible_v1(t.company_id, t.customer_id));
   v_text := gridex_ediel_readiness.actor_test_text_v1(c ->> 'text', v_responsible);
   -- Slaget och fristen sätts när ärendet öppnas. Bara orsaken, läget och den ansvariga följer med efteråt.
-  v_metadata := p_task.metadata || jsonb_build_object('released', NOT (c ->> 'held')::boolean, 'reasonCode', c -> 'reasonCode', 'retestUntil', c -> 'retestUntil',
-    'responsible', CASE WHEN v_responsible IS NULL THEN 'not_registered' WHEN p_task.assigned_to IS NULL THEN 'operations_contact' ELSE p_task.metadata ->> 'responsible' END);
+  v_metadata := t.metadata || jsonb_build_object('released', NOT (c ->> 'held')::boolean, 'reasonCode', c -> 'reasonCode', 'retestUntil', c -> 'retestUntil',
+    'responsible', CASE WHEN v_responsible IS NULL THEN 'not_registered' WHEN t.assigned_to IS NULL THEN 'operations_contact' ELSE t.metadata ->> 'responsible' END);
   UPDATE public.customer_operation_tasks SET description = v_text, metadata = v_metadata, assigned_to = v_responsible, updated_at = now()
-   WHERE id = p_task.id AND (description, metadata, assigned_to) IS DISTINCT FROM (v_text, v_metadata, v_responsible);
+   WHERE id = t.id AND (description, metadata, assigned_to) IS DISTINCT FROM (v_text, v_metadata, v_responsible);
   RETURN false;
 END;
 $$;
@@ -274,10 +311,11 @@ $$;
 -- Sant när en APERAK har ERC 40 med koden 110 i samma felgrupp.
 CREATE FUNCTION gridex_ediel_readiness.aperak_rejects_sender_v1(p_raw text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
-  SELECT coalesce(bool_or(x.erc = '40' AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
+  -- Filen tolkas bara när talet finns i den.
+  SELECT CASE WHEN strpos(p_raw, '110') = 0 THEN false ELSE (SELECT coalesce(bool_or(x.erc = '40' AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
     SELECT t ->> 'tag' AS tag, btrim(t #>> '{elements,3,0}') AS code,
       (SELECT btrim(e #>> '{elements,1,0}') FROM jsonb_array_elements(w.tokens) e WHERE e ->> 'tag' = 'ERC' AND (e ->> 'index')::int < (t ->> 'index')::int ORDER BY (e ->> 'index')::int DESC LIMIT 1) AS erc
-      FROM (SELECT coalesce(gridex_utilts_binding.wire_tokens_v1(p_raw), '[]'::jsonb) AS tokens) w, jsonb_array_elements(w.tokens) t WHERE t ->> 'tag' = 'FTX') x
+      FROM (SELECT coalesce(gridex_utilts_binding.wire_tokens_v1(p_raw), '[]'::jsonb) AS tokens) w, jsonb_array_elements(w.tokens) t WHERE t ->> 'tag' = 'FTX') x) END
 $$;
 
 CREATE FUNCTION gridex_ediel_readiness.open_sender_rejected_case_v1(p_company_id uuid, p_aperak_id uuid) RETURNS boolean
@@ -301,12 +339,10 @@ BEGIN
       || CASE WHEN o.id IS NULL THEN ' Avvisningen är inte kopplad till något av bolagets meddelanden.' ELSE '' END, v_responsible), v_responsible,
     jsonb_build_object('source', 'ediel_actor_test_watch', 'kind', 'sender_rejected', 'eventKey', 'sender_rejected:' || a.id, 'aperakMessageId', a.id, 'edielMessageId', o.id, 'code', o.message_code,
       'environment', 'production', 'responsible', CASE WHEN v_responsible IS NULL THEN 'not_registered' ELSE 'operations_contact' END))
-  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' DO NOTHING;
+  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' AND status <> 'cancelled' DO NOTHING;
   RETURN FOUND;
 END;
 $$;
-CREATE INDEX ediel_messages_production_aperak_received_idx ON public.ediel_messages (created_at)
-  WHERE direction = 'inbound' AND message_family = 'APERAK' AND environment = 'production';
 
 -- ---------------------------------------------------------------------------
 -- 5. Två veckor för nytt aktörstest
@@ -334,7 +370,7 @@ BEGIN
       || 'Gör så här: Kör aktörstestet i Edielportalen och registrera beviset på sidan Aktörsberedskap. Blir det inte godkänt i tid ska nya affärer fortsätta att vänta. Kontakta då Svenska kraftnät.', v_responsible), v_responsible, v_until,
     jsonb_build_object('source', 'ediel_actor_test_watch', 'kind', 'retest_deadline', 'eventKey', v_key, 'actorRole', p_actor_role, 'messageFamily', p_message_family, 'environment', 'production',
       'responsible', CASE WHEN v_responsible IS NULL THEN 'not_registered' ELSE 'operations_contact' END))
-  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' DO NOTHING;
+  ON CONFLICT (company_id, (metadata ->> 'eventKey')) WHERE task_type = 'ediel_actor_test_watch' AND status <> 'cancelled' DO NOTHING;
   RETURN CASE WHEN FOUND THEN 'opened' WHEN v_closed > 0 THEN 'closed' ELSE 'none' END;
 END;
 $$;
@@ -342,50 +378,131 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 6. Svepet, som körs varje minut
 -- ---------------------------------------------------------------------------
--- Ett fel i en rad stoppar inte de andra. failed säger hur många som inte kunde prövas, och nästa körning prövar dem igen.
-CREATE FUNCTION public.ediel_actor_test_watch_sweep_v1(p_limit integer DEFAULT 200) RETURNS jsonb
+-- Vad svepet har prövat och när. En APERAK ändras aldrig och prövas en gång (done). Övriga prövas om, den som väntat längst först.
+CREATE TABLE gridex_ediel_readiness.actor_test_watch_checks (
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  part text NOT NULL CHECK (part IN ('held','aperak','cancelled','retest','case')),
+  subject_id uuid NOT NULL,
+  checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  done boolean NOT NULL DEFAULT false,
+  PRIMARY KEY (company_id, part, subject_id)
+);
+ALTER TABLE gridex_ediel_readiness.actor_test_watch_checks ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE gridex_ediel_readiness.actor_test_watch_checks FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION gridex_ediel_readiness.actor_test_checked_v1(p_company_id uuid, p_part text, p_subject_id uuid, p_done boolean DEFAULT false) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+  INSERT INTO gridex_ediel_readiness.actor_test_watch_checks AS k (company_id, part, subject_id, checked_at, done) VALUES (p_company_id, p_part, p_subject_id, clock_timestamp(), p_done)
+  ON CONFLICT (company_id, part, subject_id) DO UPDATE SET checked_at = clock_timestamp(), done = k.done OR EXCLUDED.done
+$$;
+
+-- Ett ärende som avbröts utan resultat öppnas på nytt när meddelandet fortfarande är stoppat eller avvisat.
+CREATE FUNCTION gridex_ediel_readiness.reopen_cancelled_case_v1(p_company_id uuid, p_task_id uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE t public.customer_operation_tasks%ROWTYPE; v_message uuid;
+BEGIN
+  SELECT x.* INTO STRICT t FROM public.customer_operation_tasks x WHERE x.id = p_task_id AND x.company_id = p_company_id AND x.task_type = 'ediel_actor_test_watch' AND x.status = 'cancelled';
+  IF t.metadata ->> 'kind' = 'sender_rejected' THEN RETURN gridex_ediel_readiness.open_sender_rejected_case_v1(p_company_id, (t.metadata ->> 'aperakMessageId')::uuid); END IF;
+  v_message := (t.metadata ->> 'edielMessageId')::uuid;
+  IF NOT EXISTS (SELECT 1 FROM public.ediel_messages m WHERE m.id = v_message AND m.company_id = p_company_id AND m.message_sent_at IS NULL AND m.status <> 'cancelled')
+    OR (SELECT bool_and(o.status IN ('sent','superseded')) FROM public.ediel_outbox o WHERE o.ediel_message_id = v_message AND o.company_id = p_company_id) THEN RETURN false; END IF;
+  RETURN gridex_ediel_readiness.open_held_message_case_v1(p_company_id, v_message, t.metadata ->> 'directRefusal') = 'opened';
+END;
+$$;
+
+-- Fem delar. Varje del prövar högst p_limit rader, hållna meddelanden högst p_limit nya och lika många gamla, och slutar efter en sekund. Resten tas nästa minut.
+-- Nya rader tas i tur och ordning mellan bolagen. Gamla rader tas med den som väntat längst först. En rad som ger fel räknas i failed och ställs
+-- sist i kön, så att den varken stoppar eller tränger undan de andra. Öppna ärenden låses, och därför kommer den delen sist.
+CREATE FUNCTION public.ediel_actor_test_watch_sweep_v1(p_limit integer DEFAULT 100) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
-  s public.ediel_new_business_gate_settings%ROWTYPE; r record; t public.customer_operation_tasks; v_result text;
-  v_opened integer := 0; v_closed integer := 0; v_failed integer := 0; v_error text; v_limit constant integer := least(greatest(coalesce(p_limit, 200), 1), 1000);
+  s public.ediel_new_business_gate_settings%ROWTYPE; r record; f record; v_result text; v_ok boolean; v_stop timestamptz;
+  v_opened integer := 0; v_closed integer := 0; v_failed integer := 0; v_error text; v_limit constant integer := least(greatest(coalesce(p_limit, 100), 1), 500);
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('ediel_actor_test_watch', 0)) THEN RETURN jsonb_build_object('running', true, 'opened', 0, 'closed', 0, 'failed', 0); END IF;
-  FOR t IN SELECT x.* FROM public.customer_operation_tasks x WHERE x.task_type = 'ediel_actor_test_watch' AND x.metadata ->> 'kind' = 'held_message'
-      AND x.status NOT IN ('done','completed','cancelled') ORDER BY x.created_at, x.id LOOP
-    BEGIN
-      IF gridex_ediel_readiness.refresh_held_message_case_v1(t) THEN v_closed := v_closed + 1; END IF;
-    EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
-  END LOOP;
+  -- En rad som inte prövats på 31 dagar är borta eller utanför fönstret på 30 dagar.
+  DELETE FROM gridex_ediel_readiness.actor_test_watch_checks k WHERE k.checked_at < now() - interval '31 days';
+
   SELECT x.* INTO STRICT s FROM public.ediel_new_business_gate_settings x;
   IF s.enforcement_enabled THEN
+    v_stop := clock_timestamp() + interval '1 second';
     -- Rader som stannade före påslaget väntar inte på aktörstestet och tas inte med.
-    FOR r IN SELECT DISTINCT o.company_id, o.ediel_message_id, m.created_at FROM public.ediel_outbox o JOIN public.ediel_messages m ON m.id = o.ediel_message_id AND m.company_id = o.company_id
-       WHERE (o.status IN ('queued','prepared','sending') OR (o.status IN ('blocked','failed','blocked_tenant_state') AND o.updated_at >= s.enforcement_changed_at))
-         AND m.environment = 'production' AND m.direction = 'outbound' AND m.message_family = 'PRODAT' AND m.message_sent_at IS NULL AND m.status <> 'cancelled'
-         AND NOT EXISTS (SELECT 1 FROM public.customer_operation_tasks x WHERE x.company_id = o.company_id AND x.task_type = 'ediel_actor_test_watch' AND x.metadata ->> 'eventKey' = 'held:' || o.ediel_message_id)
-       ORDER BY m.created_at, o.ediel_message_id LOOP
-      EXIT WHEN v_opened >= v_limit;
+    FOR r IN WITH candidate AS MATERIALIZED (
+        SELECT o.company_id, o.ediel_message_id AS id, min(m.created_at) AS created_at, min(k.checked_at) AS checked_at
+          FROM public.ediel_outbox o JOIN public.ediel_messages m ON m.id = o.ediel_message_id AND m.company_id = o.company_id
+          LEFT JOIN gridex_ediel_readiness.actor_test_watch_checks k ON k.company_id = o.company_id AND k.part = 'held' AND k.subject_id = o.ediel_message_id
+         WHERE (o.status IN ('queued','prepared','sending') OR (o.status IN ('blocked','failed','blocked_tenant_state') AND o.updated_at >= s.enforcement_changed_at))
+           AND m.environment = 'production' AND m.direction = 'outbound' AND m.message_family = 'PRODAT' AND m.message_sent_at IS NULL AND m.status <> 'cancelled'
+           AND NOT EXISTS (SELECT 1 FROM public.customer_operation_tasks x WHERE x.company_id = o.company_id AND x.task_type = 'ediel_actor_test_watch' AND x.status <> 'cancelled' AND x.metadata ->> 'eventKey' = 'held:' || o.ediel_message_id)
+         GROUP BY 1, 2),
+      fresh AS (SELECT x.*, row_number() OVER (PARTITION BY x.company_id ORDER BY x.created_at, x.id) AS turn FROM candidate x WHERE x.checked_at IS NULL),
+      queue AS (SELECT x.company_id, x.id, 1 AS slot, row_number() OVER (ORDER BY x.turn, x.created_at, x.id) AS place FROM fresh x
+        UNION ALL SELECT x.company_id, x.id, 2, row_number() OVER (ORDER BY x.checked_at, x.id) FROM candidate x WHERE x.checked_at IS NOT NULL)
+      SELECT q.company_id, q.id FROM queue q WHERE q.place <= v_limit ORDER BY q.place, q.slot LOOP
       BEGIN
-        IF gridex_ediel_readiness.open_held_message_case_v1(r.company_id, r.ediel_message_id) = 'opened' THEN v_opened := v_opened + 1; END IF;
+        IF gridex_ediel_readiness.open_held_message_case_v1(r.company_id, r.id) = 'opened' THEN v_opened := v_opened + 1; END IF;
       EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
+      PERFORM gridex_ediel_readiness.actor_test_checked_v1(r.company_id, 'held', r.id);
+      EXIT WHEN clock_timestamp() >= v_stop;
     END LOOP;
   END IF;
-  -- Mottagna avvisningar från de senaste 30 dagarna som inte redan har ett ärende.
-  FOR r IN SELECT m.company_id, m.id FROM public.ediel_messages m
-     WHERE m.direction = 'inbound' AND m.message_family = 'APERAK' AND m.environment = 'production' AND m.company_id IS NOT NULL AND m.created_at > now() - interval '30 days' AND strpos(m.raw_payload, '110') > 0
-       AND NOT EXISTS (SELECT 1 FROM public.customer_operation_tasks x WHERE x.company_id = m.company_id AND x.task_type = 'ediel_actor_test_watch' AND x.metadata ->> 'eventKey' = 'sender_rejected:' || m.id)
-     ORDER BY m.created_at, m.id LOOP
+
+  -- Mottagna APERAK från de senaste 30 dagarna som inte är färdigprövade. Frågan ställs per bolag, så att befintliga index räcker.
+  -- Varannan ny och varannan som gav fel förut, så att inget av slagen tränger undan det andra.
+  v_stop := clock_timestamp() + interval '1 second';
+  FOR r IN WITH candidate AS MATERIALIZED (
+      SELECT c.id AS company_id, w.* FROM public.companies c CROSS JOIN LATERAL (
+        SELECT m.id, m.created_at, k.checked_at FROM public.ediel_messages m
+          LEFT JOIN gridex_ediel_readiness.actor_test_watch_checks k ON k.company_id = m.company_id AND k.part = 'aperak' AND k.subject_id = m.id
+         WHERE m.company_id = c.id AND m.environment = 'production' AND m.direction = 'inbound' AND m.message_family = 'APERAK' AND m.created_at > now() - interval '30 days'
+           AND m.raw_payload IS NOT NULL AND k.done IS NOT TRUE) w)
+      SELECT n.company_id, n.id FROM (SELECT x.*, row_number() OVER (PARTITION BY x.company_id, x.checked_at IS NULL ORDER BY x.checked_at, x.created_at, x.id) AS turn FROM candidate x) n
+       ORDER BY n.turn, n.checked_at NULLS FIRST, n.created_at, n.id LIMIT v_limit LOOP
+    v_ok := false;
     BEGIN
       IF gridex_ediel_readiness.open_sender_rejected_case_v1(r.company_id, r.id) THEN v_opened := v_opened + 1; END IF;
+      v_ok := true;
     EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
+    PERFORM gridex_ediel_readiness.actor_test_checked_v1(r.company_id, 'aperak', r.id, v_ok);
+    EXIT WHEN clock_timestamp() >= v_stop;
   END LOOP;
-  FOR r IN SELECT DISTINCT a.company_id, gridex_ediel_readiness.new_business_role_v1(a.actor_role) AS actor_role, a.message_family FROM public.ediel_agt_readiness a
-      JOIN public.companies c ON c.id = a.company_id AND c.status = 'active' AND coalesce(c.is_active, true) AND c.archived_at IS NULL
-     WHERE a.message_family IN ('PRODAT','UTILTS') AND gridex_ediel_readiness.new_business_role_v1(a.actor_role) IS NOT NULL ORDER BY 1, 2, 3 LOOP
+
+  v_stop := clock_timestamp() + interval '1 second';
+  FOR r IN SELECT x.company_id, x.id FROM public.customer_operation_tasks x LEFT JOIN gridex_ediel_readiness.actor_test_watch_checks k ON k.company_id = x.company_id AND k.part = 'cancelled' AND k.subject_id = x.id
+     WHERE x.task_type = 'ediel_actor_test_watch' AND x.status = 'cancelled' AND x.metadata ->> 'kind' IN ('held_message','sender_rejected')
+       AND NOT EXISTS (SELECT 1 FROM public.customer_operation_tasks y WHERE y.company_id = x.company_id AND y.task_type = 'ediel_actor_test_watch' AND y.status <> 'cancelled' AND y.metadata ->> 'eventKey' = x.metadata ->> 'eventKey')
+     ORDER BY k.checked_at NULLS FIRST, x.id LIMIT v_limit LOOP
     BEGIN
-      v_result := gridex_ediel_readiness.watch_retest_deadline_v1(r.company_id, r.actor_role, r.message_family);
-      IF v_result = 'opened' THEN v_opened := v_opened + 1; ELSIF v_result = 'closed' THEN v_closed := v_closed + 1; END IF;
+      IF gridex_ediel_readiness.reopen_cancelled_case_v1(r.company_id, r.id) THEN v_opened := v_opened + 1; END IF;
     EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
+    PERFORM gridex_ediel_readiness.actor_test_checked_v1(r.company_id, 'cancelled', r.id);
+    EXIT WHEN clock_timestamp() >= v_stop;
+  END LOOP;
+
+  v_stop := clock_timestamp() + interval '1 second';
+  FOR r IN SELECT c.id FROM public.companies c LEFT JOIN gridex_ediel_readiness.actor_test_watch_checks k ON k.company_id = c.id AND k.part = 'retest' AND k.subject_id = c.id
+     WHERE c.status = 'active' AND coalesce(c.is_active, true) AND c.archived_at IS NULL AND EXISTS (SELECT 1 FROM public.ediel_agt_readiness a WHERE a.company_id = c.id)
+     ORDER BY k.checked_at NULLS FIRST, c.id LIMIT v_limit LOOP
+    FOR f IN SELECT DISTINCT gridex_ediel_readiness.new_business_role_v1(a.actor_role) AS actor_role, a.message_family FROM public.ediel_agt_readiness a
+       WHERE a.company_id = r.id AND a.message_family IN ('PRODAT','UTILTS') AND gridex_ediel_readiness.new_business_role_v1(a.actor_role) IS NOT NULL ORDER BY 1, 2 LOOP
+      BEGIN
+        v_result := gridex_ediel_readiness.watch_retest_deadline_v1(r.id, f.actor_role, f.message_family);
+        IF v_result = 'opened' THEN v_opened := v_opened + 1; ELSIF v_result = 'closed' THEN v_closed := v_closed + 1; END IF;
+      EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
+    END LOOP;
+    PERFORM gridex_ediel_readiness.actor_test_checked_v1(r.id, 'retest', r.id);
+    EXIT WHEN clock_timestamp() >= v_stop;
+  END LOOP;
+
+  v_stop := clock_timestamp() + interval '1 second';
+  FOR r IN SELECT x.company_id, x.id FROM public.customer_operation_tasks x LEFT JOIN gridex_ediel_readiness.actor_test_watch_checks k ON k.company_id = x.company_id AND k.part = 'case' AND k.subject_id = x.id
+     WHERE x.task_type = 'ediel_actor_test_watch' AND x.metadata ->> 'kind' = 'held_message' AND x.status NOT IN ('done','completed','cancelled')
+     ORDER BY coalesce(k.checked_at, x.created_at), x.id LIMIT v_limit LOOP
+    BEGIN
+      IF gridex_ediel_readiness.refresh_held_message_case_v1(r.company_id, r.id) THEN v_closed := v_closed + 1; END IF;
+    EXCEPTION WHEN OTHERS THEN v_failed := v_failed + 1; v_error := coalesce(v_error, SQLERRM); END;
+    PERFORM gridex_ediel_readiness.actor_test_checked_v1(r.company_id, 'case', r.id);
+    EXIT WHEN clock_timestamp() >= v_stop;
   END LOOP;
   RETURN jsonb_build_object('opened', v_opened, 'closed', v_closed, 'failed', v_failed, 'error', v_error);
 END;
@@ -482,7 +599,7 @@ DECLARE f regprocedure;
 BEGIN
   FOREACH f IN ARRAY ARRAY['gridex_ediel_readiness.actor_test_case_guard_v1()','gridex_ediel_readiness.stockholm_day_end_v1(date)','gridex_ediel_readiness.workday_before_v1(date)','gridex_ediel_readiness.wire_day_v1(jsonb,text)',
     'gridex_ediel_readiness.days_before_start_v1(text)','gridex_ediel_readiness.held_message_deadline_v1(uuid,uuid,text,text,boolean)','gridex_ediel_readiness.actor_test_responsible_v1(uuid,uuid)','gridex_ediel_readiness.held_message_case_v1(uuid,uuid,text,boolean)',
-    'gridex_ediel_readiness.open_held_message_case_v1(uuid,uuid,text)','gridex_ediel_readiness.actor_test_text_v1(text,uuid)','gridex_ediel_readiness.refresh_held_message_case_v1(public.customer_operation_tasks)','gridex_ediel_readiness.aperak_rejects_sender_v1(text)',
+    'gridex_ediel_readiness.open_held_message_case_v1(uuid,uuid,text)','gridex_ediel_readiness.actor_test_text_v1(text,uuid)','gridex_ediel_readiness.refresh_held_message_case_v1(uuid,uuid)','gridex_ediel_readiness.actor_test_checked_v1(uuid,text,uuid,boolean)','gridex_ediel_readiness.reopen_cancelled_case_v1(uuid,uuid)','gridex_ediel_readiness.aperak_rejects_sender_v1(text)',
     'gridex_ediel_readiness.open_sender_rejected_case_v1(uuid,uuid)','gridex_ediel_readiness.watch_retest_deadline_v1(uuid,text,text)','public.gridex_actor_test_alarms_v1(timestamptz)','public.gridex_ops_alarm_mail_queue_before_actor_test_v1()']::regprocedure[] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', f);
   END LOOP;

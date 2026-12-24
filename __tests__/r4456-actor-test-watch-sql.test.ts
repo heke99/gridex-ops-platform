@@ -338,6 +338,122 @@ describe('avvisning med kod 110', () => {
   })
 })
 
+describe('kunden avslutas medan ett ärende är öppet', () => {
+  const CUSTOMER = uid(74)
+  /** Ett hållet Z08H och en avvisning med kod 110 för samma kund, båda med öppna ärenden. */
+  const arrange = async () => {
+    await db.exec(`select set_config('request.jwt.claim.role','service_role',true),set_config('request.jwt.claims','{"role":"service_role"}',true)`)
+    await seed(db, `insert into customers(id,company_id,status) values ('${CUSTOMER}','${GRIDEX}','active');
+      insert into customer_operation_tasks(company_id,customer_id,task_type,status,priority,title) values ('${GRIDEX}','${CUSTOMER}','annan_uppgift','open','normal','Vanlig uppgift')`)
+    await setGate(db, true, ALL)
+    await held(971, GRIDEX, 'Z08', 'H', {}, 'blocked', { updated_at: 'clock_timestamp()' }); await message(db, 972, GRIDEX, { code: 'Z03', variant: 'L' })
+    await seed(db, `update ediel_messages set customer_id='${CUSTOMER}' where id in ('${uid(971)}','${uid(972)}')`)
+    await message(db, 973, GRIDEX, { family: 'APERAK', code: '294', direction: 'inbound' })
+    await seed(db, `update ediel_messages set raw_payload=replace(raw_payload,'UNT+',$w$ERC+40::260'FTX+ABO++110::260'UNT+$w$),related_message_id='${uid(972)}' where id='${uid(973)}'`)
+    expect(await sweep()).toMatchObject({ opened: 2 })
+  }
+  const LIFECYCLE = 'select public.gridex_close_customer_lifecycle_v1($1,$2,$3,$4,current_date,$5,$5,false)'
+  const both = ['actor_test_held_handler', 'actor_test_sender_rejected']
+
+  it.each([
+    ['avslut', LIFECYCLE, 'terminate'], ['flytt', LIFECYCLE, 'move_out'],
+    ['ånger', "select public.gridex_register_customer_lifecycle_decision_v1($1,$2,$3,$4,'customer',$2,now(),$5)", 'withdrawal'],
+    ['arkivering', 'select public.gridex_archive_customer_v1($1,$2,$3,$5||left($4,0))', 'archive'],
+  ])('%s lämnar ärendena och larmen kvar', async (name, sql, mode) => {
+    await arrange(); const before = await cases()
+    await rows(sql, [GRIDEX, CUSTOMER, PLATFORM_ADMIN, mode, 'Prov av avslut'])
+    expect(await cases()).toEqual(before); expect(await kinds()).toEqual(both)
+    expect(await sweep()).toMatchObject({ opened: 0, closed: 0 }); expect((await cases()).map((c) => c.status)).toEqual(['open', 'open'])
+    // Kundens vanliga uppgifter avbryts som förut.
+    const cancelled = name === 'avslut' || name === 'flytt'
+    expect(await rows(`select status from customer_operation_tasks where task_type='annan_uppgift'`)).toEqual([{ status: cancelled ? 'cancelled' : 'open' }])
+  })
+
+  it('ett ärende som ändå avbröts utan resultat öppnas på nytt, en gång, och larmar igen', async () => {
+    await arrange(); const old = (await alarms()).map((a) => a.event_key)
+    await seed(db, `update customer_operation_tasks set status='cancelled' where task_type='ediel_actor_test_watch'`)
+    expect(await kinds()).toEqual([])
+    expect(await sweep()).toMatchObject({ opened: 2 }); expect(await sweep()).toMatchObject({ opened: 0 })
+    expect((await cases()).map((c) => c.status).sort()).toEqual(['cancelled', 'cancelled', 'open', 'open'])
+    expect(await kinds()).toEqual(both); expect((await alarms()).some((a) => old.includes(a.event_key))).toBe(false)
+  })
+  it('ett avbrutet ärende från en direktsändning öppnas också, men inte när meddelandet är sänt', async () => {
+    await setGate(db, true, ALL)
+    for (const id of [975, 976]) {
+      await message(db, id, GRIDEX, { code: 'Z03', variant: 'C' })
+      await rows('select public.ediel_record_held_message_v1($1,$2,$3)', [GRIDEX, uid(id), 'ediel_new_business_handler_required: Orsak.'])
+    }
+    await seed(db, `update customer_operation_tasks set status='cancelled' where task_type='ediel_actor_test_watch'; update ediel_messages set message_sent_at=now() where id='${uid(976)}'`)
+    expect(await sweep()).toMatchObject({ opened: 1 })
+    expect((await cases()).filter((c) => c.status === 'open').map((c) => c.metadata.edielMessageId)).toEqual([uid(975)])
+  })
+  it('ett ärende med resultat öppnas inte igen', async () => {
+    await arrange()
+    const own = (await cases()).find((c) => c.metadata.kind === 'held_message')!
+    await close(own.id, { outcome: 'not_needed', note: 'Kunden har redan flyttat' }); await sweep()
+    expect((await cases()).filter((c) => c.metadata.kind === 'held_message').map((c) => c.status)).toEqual(['done'])
+  })
+})
+
+describe('många rader', () => {
+  const limited = async (limit: number) => (await rows<{ v: { opened: number; closed: number; failed: number } }>('select public.ediel_actor_test_watch_sweep_v1($1) as v', [limit]))[0].v
+  const aperaks = (from: number, count: number, company: string, reason: string) => seed(db, `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,created_at)
+    select ('00000000-0000-4000-8000-'||lpad((${from}+n)::text,12,'0'))::uuid,'${company}','production','inbound','edifact','APERAK','294',
+      $w$UNB+UNOC:3+91101:14+54321:14+261222:1200+A1'UNH+1+APERAK:D:96A:UN'ERC+40::260'FTX+ABO++${reason}::260'UNT+4+1'UNZ+1+A1'$w$,now()-interval '1 day'+(${from}+n)*interval '1 second' from generate_series(1,${count}) n`)
+
+  it('varje svep har ett tak, och till slut har alla hållna meddelanden ett ärende', async () => {
+    await setGate(db, true, ALL)
+    for (let n = 0; n < 7; n++) await held(2000 + n, n < 5 ? GRIDEX : CLIENT_A, 'Z03', 'C')
+    expect(await limited(2)).toMatchObject({ opened: 2 })
+    // Turordningen går mellan bolagen: det lilla bolaget väntar inte på det stora.
+    expect(new Set((await cases()).map((c) => c.company_id))).toEqual(new Set([GRIDEX, CLIENT_A]))
+    for (let n = 0; n < 3; n++) { const { opened } = await limited(2); expect(opened).toBeLessThanOrEqual(2) }
+    expect(new Set((await cases()).map((c) => c.metadata.edielMessageId)).size).toBe(7); expect(await cases()).toHaveLength(7)
+  })
+  it('gamla stoppade rader som inte hålls av spärren tränger inte undan nya', async () => {
+    await setGate(db, true, ALL); await approveFully(db, [GRIDEX])
+    for (let n = 0; n < 6; n++) await held(2100 + n, GRIDEX, 'Z03', 'C', {}, 'blocked', { updated_at: 'clock_timestamp()' })
+    for (let n = 0; n < 4; n++) expect(await limited(2)).toMatchObject({ opened: 0 })
+    await held(2110, CLIENT_A, 'Z03', 'C'); expect(await limited(2)).toMatchObject({ opened: 1 })
+    // Gamla rader prövas om i tur och ordning, så en som börjar hållas får sitt ärende.
+    await seed(db, `update ediel_outbox set last_error='ediel_new_business_handler_required: Orsak.' where ediel_message_id='${uid(2103)}'`)
+    for (let n = 0; n < 3; n++) await limited(2)
+    expect((await cases(GRIDEX)).map((c) => c.metadata.edielMessageId)).toEqual([uid(2103)])
+  })
+  it('en APERAK prövas en gång, och avvisningen sist i en lång kö hittas', async () => {
+    await aperaks(3000, 30, GRIDEX, '105'); await aperaks(3100, 1, GRIDEX, '110'); await aperaks(3200, 1, CLIENT_A, '110')
+    expect(await limited(10)).toMatchObject({ opened: 1 }); expect((await cases()).map((c) => c.company_id)).toEqual([CLIENT_A])
+    for (let n = 0; n < 3; n++) await limited(10)
+    expect((await cases()).map((c) => c.metadata.aperakMessageId).sort()).toEqual([uid(3101), uid(3201)])
+    const checks = () => rows(`select subject_id,checked_at::text from gridex_ediel_readiness.actor_test_watch_checks where part='aperak' and done order by 1`)
+    const before = await checks(); expect(before).toHaveLength(32); await limited(500); expect(await checks()).toEqual(before)
+  })
+  it('en APERAK som ger fel prövas igen, utan att stoppa de andra eller tappas', async () => {
+    await aperaks(3300, 6, GRIDEX, '110')
+    await db.exec(`create function pg_temp.fel() returns trigger language plpgsql as $f$ begin if new.metadata->>'aperakMessageId' in ('${uid(3301)}','${uid(3302)}') then raise exception 'prov'; end if; return new; end $f$;
+      create trigger prov before insert on customer_operation_tasks for each row execute function pg_temp.fel()`)
+    for (let n = 0; n < 6; n++) await limited(2)
+    expect((await cases()).map((c) => c.metadata.aperakMessageId).sort()).toEqual([3303, 3304, 3305, 3306].map(uid))
+    await db.exec('drop trigger prov on customer_operation_tasks'); await limited(2)
+    expect(await cases()).toHaveLength(6)
+  })
+  it('öppna ärenden uppdateras i tur och ordning, så att alla avslutas till slut', async () => {
+    await setGate(db, true, ALL)
+    for (let n = 0; n < 6; n++) await held(2200 + n, GRIDEX, 'Z03', 'C')
+    await sweep(); await seed(db, `update ediel_messages set message_sent_at=now() where id>='${uid(2200)}' and id<='${uid(2205)}'`)
+    expect(await limited(2)).toMatchObject({ closed: 2 }); await limited(2); await limited(2)
+    expect((await cases()).map((c) => c.metadata.closedBecause)).toEqual(Array(6).fill('sent'))
+  })
+  it('ett ärende som handläggaren har avslutat rörs aldrig av svepet', async () => {
+    await setGate(db, true, ALL); await held(2300, GRIDEX, 'Z08', 'H', {}, 'blocked', { updated_at: 'clock_timestamp()' }); await sweep()
+    const [own] = await cases(); await close(own.id, { outcome: 'notified_in_writing', notifiedOn: await today(), note: 'Brev 12' }); const [closed] = await cases()
+    await seed(db, `update ediel_messages set message_sent_at=now() where id='${uid(2300)}'`)
+    // Svepet hann läsa ärendet som öppet innan handläggaren sparade.
+    expect(await rows('select gridex_ediel_readiness.refresh_held_message_case_v1($1,$2) as closed', [GRIDEX, own.id])).toEqual([{ closed: false }])
+    expect(await cases()).toEqual([closed]); expect(closed.metadata).toMatchObject({ closedBecause: 'handler', result: { note: 'Brev 12' } })
+  })
+})
+
 describe('två veckor för nytt aktörstest', () => {
   const lapse = async (company: string, daysAgo: number) => {
     await approveFully(db, [company])
