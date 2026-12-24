@@ -1469,7 +1469,7 @@ BEGIN
   FROM public.customer_supply_periods p
   JOIN public.metering_points m ON m.company_id=p.company_id AND m.id=p.metering_point_id
   WHERE p.company_id=c AND m.grid_owner_ediel_id=network_id AND m.grid_area_code=item->>'area'
-    AND coalesce(m.meter_point_id,m.metering_point_id)=item->>'point'
+    AND coalesce(nullif(m.ediel_metering_point_id,''),nullif(m.meter_point_id,''),m.metering_point_id)=item->>'point'
     AND coalesce(p.actual_start_date,p.start_date)<=day
     AND (coalesce(p.actual_end_date,p.end_date) IS NULL OR coalesce(p.actual_end_date,p.end_date)>day)
   HAVING count(*)=1;
@@ -24667,7 +24667,7 @@ BEGIN
  IF (h->>'index')::int<>1 OR (trailer->>'index')::int<>jsonb_array_length(t)-2 OR (end_interchange->>'index')::int<>jsonb_array_length(t)-1
   OR trailer#>'{elements,1}' IS DISTINCT FROM jsonb_build_array(((trailer->>'index')::int-(h->>'index')::int+1)::text) OR trailer#>'{elements,2}' IS DISTINCT FROM h#>'{elements,1}'
   OR end_interchange#>'{elements,1}' IS DISTINCT FROM '["1"]'::jsonb OR end_interchange#>>'{elements,2,0}' IS DISTINCT FROM u->>'interchangeReference'
-  OR h#>'{elements,2}' IS DISTINCT FROM '["PRODAT","D","97A","UN","E2SE6A"]'::jsonb
+  OR gridex_received_sources.prodat_edition_received_v1(h#>'{elements,2}','["PRODAT","D","97A","UN","E2SE6A"]'::jsonb,(SELECT x#>>'{elements,4,0}' FROM jsonb_array_elements(t)x WHERE x->>'tag'='UNB')) IS NOT TRUE
   OR nullif(h#>>'{elements,1,0}','') IS NULL OR length(h#>>'{elements,1,0}')>14
   OR nullif(b#>>'{elements,2,0}','') IS NULL OR length(b#>>'{elements,2,0}')>35
   OR b#>>'{elements,3,0}' IS DISTINCT FROM '9' OR b#>>'{elements,4,0}' IS DISTINCT FROM 'AB'
@@ -34198,6 +34198,37 @@ BEGIN
 END $$;
 
 --
+-- Name: prodat_send_edition_v1(date); Type: FUNCTION; Schema: gridex_ediel_source_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_source_rules.prodat_send_edition_v1(p_day date) RETURNS text
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT CASE WHEN p_day < DATE '2027-04-01' THEN '26.A:r3' WHEN p_day >= DATE '2027-04-01' THEN '27.A:r1' END
+$$;
+
+--
+-- Name: prodat_send_wire_v1(date, jsonb); Type: FUNCTION; Schema: gridex_ediel_source_rules; Owner: -
+--
+
+CREATE FUNCTION gridex_ediel_source_rules.prodat_send_wire_v1(p_day date, p_tokens jsonb) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+ edition CONSTANT text := gridex_ediel_source_rules.prodat_send_edition_v1(p_day);
+ next_type CONSTANT jsonb := '["PRODAT","D","97A","UN"]'::jsonb || (gridex_ediel_rules.param('PRODAT-VERSION-SAND', 'versioner', TIMESTAMP '2027-04-01' AT TIME ZONE 'Europe/Stockholm')->0);
+BEGIN
+ IF edition = '26.A:r3' THEN
+  RETURN NOT EXISTS (SELECT FROM jsonb_array_elements(p_tokens) t WHERE t->>'tag' = 'UNH' AND t#>'{elements,2,4}' = next_type->4);
+ ELSIF edition = '27.A:r1' THEN
+  RETURN coalesce((SELECT count(*) = 1 AND bool_and(t#>'{elements,2}' = next_type) FROM jsonb_array_elements(p_tokens) t WHERE t->>'tag' = 'UNH'), false);
+ END IF;
+ RETURN false;
+END $$;
+
+--
 -- Name: read_ack_source_before_basis_v1(uuid, text, uuid); Type: FUNCTION; Schema: gridex_ediel_source_rules; Owner: -
 --
 
@@ -42334,10 +42365,11 @@ DECLARE
  m public.ediel_messages%rowtype; a gridex_outbound_dispatch.attempts%rowtype; r gridex_outbound_dispatch.reservations%rowtype;
  o gridex_outbound_dispatch.originals%rowtype; e gridex_outbound_dispatch.events%rowtype;
  tokens jsonb; owner jsonb:=p_input->'owner'; binding jsonb:=p_input->'binding'; result jsonb:=p_input->'result';
- observed timestamptz:=clock_timestamp();business_date date;
+ observed timestamptz:=clock_timestamp();business_date date;edition text;
  scoped boolean; event_kind text; body jsonb; classification text; bytes bytea;
 BEGIN
  business_date:=(observed AT TIME ZONE 'Europe/Stockholm')::date;
+ edition:=gridex_ediel_source_rules.prodat_send_edition_v1(business_date);
  IF action='prepare' THEN
   -- Canonical DB row owns eligibility. Caller subtype, status and hash cannot opt out.
   SELECT * INTO m FROM public.ediel_messages WHERE id=mid AND company_id=c AND environment=env FOR SHARE;
@@ -42351,7 +42383,7 @@ BEGIN
   -- A canonical LK wire remains outside this H checkpoint. A caller subtype
   -- cannot hide Z25/H bytes behind a different profile.
   IF o.message_id IS NULL AND m.direction='outbound' AND m.message_family='PRODAT'
-   AND m.message_code='Z08' AND m.rule_profile_key='PRODAT:Z08:LK:26.A:r3'
+   AND m.message_code='Z08' AND m.rule_profile_key='PRODAT:Z08:LK:'||edition AND gridex_ediel_source_rules.prodat_send_wire_v1(business_date,tokens)
    AND EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='BGM' AND t#>>'{elements,1,0}'='Z08')
    AND EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='CAV' AND t#>>'{elements,1,0}'='Z23')
    AND NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='CAV' AND t#>>'{elements,1,0}'='Z25')
@@ -42364,13 +42396,28 @@ BEGIN
  OR NOT EXISTS(SELECT FROM public.canonical_tenant_operation_decision(c,CASE env WHEN 'production' THEN 'ediel.production.send' ELSE 'ediel.test.process' END) d WHERE d.allowed)
  THEN RAISE EXCEPTION 'outbound_dispatch_actor_unavailable' USING ERRCODE='42501'; END IF;
 
+  -- Orsaken till handläggaren när ett original från mars ligger kvar efter bytet.
+  IF edition='27.A:r1' AND m.rule_profile_key IN('PRODAT:Z08:H:26.A:r3','PRODAT:Z08:LK:26.A:r3') THEN
+   -- Är samma original redan utlämnat lämnas bara det sparade beskedet. Inget sänds igen.
+   IF o.message_id IS NOT NULL AND o.company_id=c AND o.environment=env AND o.payload_hash=m.immutable_payload_hash AND o.raw_payload=m.raw_payload THEN
+    SELECT * INTO r FROM gridex_outbound_dispatch.reservations WHERE message_id=mid FOR UPDATE;
+    IF FOUND AND r.state<>'released' THEN
+     SELECT ev.* INTO e FROM gridex_outbound_dispatch.events ev JOIN gridex_outbound_dispatch.witnesses w ON w.event_id=ev.id
+      WHERE ev.attempt_id=r.attempt_id AND ev.kind='provider_result' AND ev.facts->>'classification'='accepted';
+     RETURN jsonb_build_object('scoped',true,'proceed',false,'state',r.state,
+      'acceptedReceipt',CASE WHEN e.id IS NOT NULL THEN (e.facts->'provider')||jsonb_build_object('observedAt',e.observed_at) ELSE NULL END);
+    END IF;
+   END IF;
+   RAISE EXCEPTION 'outbound_dispatch_prodat_edition_expired' USING ERRCODE='23514',HINT='Meddelandet är skrivet med PRODAT 26.A, som inte får sändas från den 1 april 2027. Gör ett nytt underlag med 27.A.';
+  END IF;
   IF m.direction IS DISTINCT FROM 'outbound' OR m.message_standard IS DISTINCT FROM 'edifact' OR m.message_family IS DISTINCT FROM 'PRODAT'
   OR m.raw_payload IS NULL OR m.immutable_rendered_at IS NULL OR m.immutable_payload_hash IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')
-  OR octet_length(m.raw_payload)>262144 OR m.rule_profile_key IS DISTINCT FROM 'PRODAT:Z08:H:26.A:r3'
+  OR octet_length(m.raw_payload)>262144 OR m.rule_profile_key IS DISTINCT FROM 'PRODAT:Z08:H:'||edition
+  OR gridex_ediel_source_rules.prodat_send_wire_v1(business_date,tokens) IS NOT TRUE
   OR NOT EXISTS(SELECT FROM public.ediel_message_profiles p JOIN public.ediel_rule_packs pack ON pack.id=p.rule_pack_id
     WHERE p.id=m.rule_profile_version_id AND p.profile_key=m.rule_profile_key AND p.is_enabled AND pack.id=m.canonical_rule_pack_id
     AND pack.status='active' AND pack.valid_from<=business_date AND (pack.valid_to IS NULL OR pack.valid_to>=business_date)
-    AND pack.family='PRODAT' AND pack.guide_version='26.A' AND pack.guide_revision='3'
+    AND pack.family='PRODAT' AND pack.guide_version||':r'||pack.guide_revision=edition
     AND pack.source_hash=m.rule_pack_checksum AND m.rule_profile_version=pack.guide_version||':r'||pack.guide_revision)
   OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='BGM' AND t#>>'{elements,1,0}'='Z08')
   OR NOT EXISTS(SELECT FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='CAV' AND t#>>'{elements,1,0}'='Z25'
@@ -42446,6 +42493,10 @@ BEGIN
    IF FOUND AND NOT EXISTS(SELECT FROM public.ediel_outbox lease WHERE lease.id=(a.owner->>'outboxId')::uuid AND lease.company_id=c AND lease.ediel_message_id=mid AND lease.environment=env AND lease.locked_at IS NOT NULL AND lease.locked_at<=clock_timestamp() AND lease.locked_at>clock_timestamp()-interval '10 minutes') THEN RAISE EXCEPTION 'outbound_dispatch_worker_fence_lost' USING ERRCODE='42501';END IF;
     IF NOT FOUND THEN RAISE EXCEPTION 'outbound_dispatch_worker_fence_lost' USING ERRCODE='42501'; END IF;
    END IF;
+   -- Dygnet kan ha bytts sedan försöket förbereddes. Då har inget lämnats ut och försöket kan släppas.
+   IF NOT EXISTS(SELECT FROM gridex_outbound_dispatch.originals sealed WHERE sealed.message_id=mid AND sealed.facts->>'profileKey'
+     ='PRODAT:Z08:H:'||gridex_ediel_source_rules.prodat_send_edition_v1((clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date))
+   THEN RAISE EXCEPTION 'outbound_dispatch_prodat_edition_expired' USING ERRCODE='23514',HINT='PRODAT-utgåvan byttes innan meddelandet lämnades ut. Gör ett nytt underlag med den utgåva som gäller.'; END IF;
    UPDATE gridex_outbound_dispatch.reservations SET state='provider_call_entered' WHERE message_id=mid;
    event_kind:='provider_call_entered';body:='{"observation":"provider_entry_authorized_not_acceptance"}';
   ELSIF action='release' THEN
@@ -42685,7 +42736,7 @@ BEGIN
   UNION ALL
   SELECT m.id,m.raw_payload,(m.immutable_rendered_at IS NOT NULL AND m.immutable_payload_hash IS NOT NULL
    AND m.immutable_payload_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')) AS seal_verified FROM public.ediel_messages m WHERE m.company_id=p_company_id AND m.environment=p_environment
-   AND m.direction='outbound' AND (m.message_code='Z08' OR m.rule_profile_key='PRODAT:Z08:H:26.A:r3'
+   AND m.direction='outbound' AND (m.message_code='Z08' OR m.rule_profile_key IN('PRODAT:Z08:H:26.A:r3','PRODAT:Z08:H:27.A:r1')
     OR (m.message_family='PRODAT' AND (gridex_received_sources.closure_wire_tokens_v1(m.raw_payload) IS NULL
       OR EXISTS(SELECT FROM jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v1(m.raw_payload)) t WHERE t->>'tag'='BGM' AND t#>>'{elements,1,0}'='Z08'))))
    AND NOT EXISTS(SELECT FROM gridex_outbound_dispatch.originals o WHERE o.message_id=m.id)
@@ -49249,7 +49300,7 @@ CREATE FUNCTION gridex_received_sources.correction_wire_exact_v1(p_raw text, p_o
 DECLARE decoded jsonb:=gridex_received_sources.z05_wire_structure_v1(p_raw,p_object); wire jsonb;
 BEGIN
  IF decoded IS NULL OR decoded->'syntax' IS DISTINCT FROM '["UNOC","3"]'::jsonb
- OR decoded->'messageType' IS DISTINCT FROM '["PRODAT","D","97A","UN","E2SE6A"]'::jsonb
+ OR gridex_received_sources.prodat_edition_received_v1(decoded->'messageType','["PRODAT","D","97A","UN","E2SE6A"]'::jsonb,(SELECT t#>>'{elements,4,0}' FROM jsonb_array_elements(gridex_received_sources.closure_wire_tokens_v1(p_raw)) t WHERE t->>'tag'='UNB' LIMIT 1)) IS NOT TRUE
  OR decoded->>'objectCount'<>'1' OR decoded#>>'{wire,reason}' IS DISTINCT FROM 'Z24'
  OR decoded#>>'{wire,transportReceiver}' IS DISTINCT FROM decoded#>>'{wire,legalReceiver}'
  THEN RETURN NULL; END IF;
@@ -51348,6 +51399,35 @@ BEGIN
 END $$;
 
 --
+-- Name: prodat_edition_received_v1(jsonb, jsonb, text); Type: FUNCTION; Schema: gridex_received_sources; Owner: -
+--
+
+CREATE FUNCTION gridex_received_sources.prodat_edition_received_v1(p_message_type jsonb, p_known jsonb, p_interchange_date text) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE
+ first_day CONSTANT date := DATE '2027-04-01';
+ day date;
+BEGIN
+ IF p_interchange_date ~ '^(20)?[0-9]{6}$' THEN
+  BEGIN
+   day := make_date(2000 + substr(right(p_interchange_date, 6), 1, 2)::integer, substr(right(p_interchange_date, 6), 3, 2)::integer, right(p_interchange_date, 2)::integer);
+  EXCEPTION WHEN datetime_field_overflow THEN day := NULL;
+  END;
+ END IF;
+ IF p_message_type IS NOT DISTINCT FROM p_known THEN
+  -- Som förut före bytet, och även utan läsbart datum.
+  IF day IS NULL OR day < first_day THEN RETURN true; END IF;
+ ELSE
+  -- Bara den utgåva som tas i bruk den dagen, aldrig en okänd eller senare.
+  IF day IS NULL OR day < first_day OR p_message_type IS DISTINCT FROM
+   jsonb_set(p_known, '{4}', gridex_ediel_rules.param('PRODAT-VERSION-SAND', 'versioner', first_day::timestamp AT TIME ZONE 'Europe/Stockholm')->0) THEN RETURN false; END IF;
+ END IF;
+ RETURN gridex_ediel_rules.param('PRODAT-VERSION-MOTTAG', 'versioner', day::timestamp AT TIME ZONE 'Europe/Stockholm') ? (p_message_type->>4);
+END $_$;
+
+--
 -- Name: prodat_first_register_characteristic_v1(text, jsonb, text); Type: FUNCTION; Schema: gridex_received_sources; Owner: -
 --
 
@@ -52286,7 +52366,7 @@ BEGIN
  SELECT t INTO cci FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='CCI' AND t#>>'{elements,2,0}'='Z13';
  SELECT t INTO cav FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='CAV' AND (t->>'index')::integer=(cci->>'index')::integer+1;
  IF unb#>'{elements,7}' IS DISTINCT FROM '["23-DDQ-PRODAT"]'::jsonb
-  OR unh#>'{elements,2}' IS DISTINCT FROM '["PRODAT","D","97A","UN","E2SE6A"]'::jsonb
+  OR gridex_received_sources.prodat_edition_received_v1(unh#>'{elements,2}','["PRODAT","D","97A","UN","E2SE6A"]'::jsonb,unb#>>'{elements,4,0}') IS NOT TRUE
   OR unh#>>'{elements,1,0}' IS DISTINCT FROM object_scope->>'messageReference'
   OR bgm#>'{elements,1}' IS DISTINCT FROM '["Z04"]'::jsonb OR (bgm->>'index')::integer>=(lin->>'index')::integer
   OR lin->'index' IS DISTINCT FROM object_scope#>'{registers,0,segmentIndex}'
@@ -58920,7 +59000,7 @@ CREATE FUNCTION gridex_supply_rescission.outbound_source_capability_v1(c uuid, a
     SET search_path TO 'pg_catalog'
     SET "TimeZone" TO 'UTC'
     AS $$
-DECLARE m gridex_supply_rescission.mandates%rowtype;s jsonb;w jsonb;o jsonb;profile uuid;BEGIN
+DECLARE m gridex_supply_rescission.mandates%rowtype;s jsonb;w jsonb;o jsonb;profile uuid;send_day date;BEGIN
  PERFORM gridex_supply_rescission.lock_original_v1();
  IF actor IS NULL OR env NOT IN('test','production') OR octet_length(raw) NOT BETWEEN 1 AND 8388608 OR(SELECT count(*) FROM jsonb_array_elements(gridex_received_sources.wire_tokens_bounded_v1(raw,10000))t WHERE t->>'tag'='UNH')<>1 OR gridex_supply_rescission.mandate_current_v1(c,mandate,true) IS NOT TRUE THEN RETURN NULL;END IF;
  SELECT * INTO m FROM gridex_supply_rescission.mandates WHERE id=mandate AND company_id=c AND environment=env;s:=m.scope;w:=gridex_bilateral_prodat.draft_wire_v1(raw);o:=w#>'{objects,0}';
@@ -58931,7 +59011,9 @@ DECLARE m gridex_supply_rescission.mandates%rowtype;s jsonb;w jsonb;o jsonb;prof
   OR o->>'gridArea' IS DISTINCT FROM s->>'gridArea' OR o->>'customerIdentity' IS DISTINCT FROM s#>>'{customerIdentity,id}'
   OR gridex_supply_rescission.own_customer_identity_v1(raw,o) IS DISTINCT FROM s->'customerIdentity'
   OR gridex_received_sources.permission_time_v1(o->>'end') IS DISTINCT FROM(s->>'effectiveAt')::timestamptz THEN RETURN NULL;END IF;
- SELECT(p->>'id')::uuid INTO profile FROM jsonb_array_elements(s#>'{sourceGrammar,profiles}') p WHERE p->>'profile_key'='PRODAT:Z08:H:26.A:r3' AND p->>'direction' IN('outbound','both');IF profile IS NULL THEN RETURN NULL;END IF;
+ send_day:=(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date;
+ IF gridex_ediel_source_rules.prodat_send_wire_v1(send_day,gridex_received_sources.wire_tokens_bounded_v1(raw,10000)) IS NOT TRUE THEN RETURN NULL;END IF;
+ SELECT(p->>'id')::uuid INTO profile FROM jsonb_array_elements(s#>'{sourceGrammar,profiles}') p WHERE p->>'profile_key'='PRODAT:Z08:H:'||gridex_ediel_source_rules.prodat_send_edition_v1(send_day) AND p->>'direction' IN('outbound','both');IF profile IS NULL THEN RETURN NULL;END IF;
  RETURN jsonb_build_object('version',1,'owner','immutable-national-supply-rescission-original-v1','companyId',c,'environment',env,'actorUserId',actor,'mandateId',m.id,'payloadHash',encode(sha256(convert_to(raw,'UTF8')),'hex'),'messageCode','Z08','objects',jsonb_build_array(jsonb_build_object('process','national_supply_rescission','mandateId',m.id,'objectId',s->>'externalPoint','identityAgency',s->>'identityAgency','lineItemReference',o->>'li','firstLineIndex',gridex_bilateral_prodat.first_line_index_v1(raw,o||jsonb_build_object('identityAgency',s->>'identityAgency')),'sourceHash',m.source_hash,'sourceGrammarHash',s->>'sourceGrammarHash','rulePackId',s->>'rulePackId','messageProfileId',profile,'pointId',s->>'pointId','customerId',s->>'customerId','siteId',s->>'siteId','contractId',s->>'contractId','contractHash',s->>'contractHash','eventAt',s->>'effectiveAt','supplyPeriodId',s->>'periodId','marketStateVersion',s->>'stateVersion')));
 END$$;
 
@@ -59201,7 +59283,7 @@ CREATE FUNCTION gridex_supply_rescission.scope_v1(c uuid, selector jsonb) RETURN
     SET "TimeZone" TO 'UTC'
     AS $_$
 DECLARE p public.customer_supply_periods%rowtype;mp public.metering_points%rowtype;customer public.customers%rowtype;contract public.customer_contracts%rowtype;site public.customer_sites%rowtype;
- basis jsonb;env text;sender text;initial public.ediel_messages%rowtype;effective timestamptz;legal uuid;dso uuid;pack public.ediel_rule_packs%rowtype;profiles jsonb;grammar jsonb;identity text;ids uuid[];BEGIN
+ basis jsonb;env text;sender text;initial public.ediel_messages%rowtype;effective timestamptz;legal uuid;dso uuid;pack public.ediel_rule_packs%rowtype;profiles jsonb;grammar jsonb;identity text;ids uuid[];send_day date;send_edition text;BEGIN
  PERFORM gridex_supply_rescission.lock_v1();
  IF jsonb_typeof(selector) IS DISTINCT FROM 'object' OR selector-ARRAY['environment','supplyPeriodId','effectiveAt','rulePackId']<>'{}'::jsonb OR NOT(selector ?& ARRAY['environment','supplyPeriodId','effectiveAt','rulePackId']) THEN RETURN NULL;END IF;
  env:=selector->>'environment';effective:=(selector->>'effectiveAt')::timestamptz;
@@ -59220,10 +59302,11 @@ DECLARE p public.customer_supply_periods%rowtype;mp public.metering_points%rowty
  IF nullif(sender,'') IS NULL OR (SELECT count(DISTINCT(company_id,actor_id)) FROM public.tenant_actor_identifiers WHERE environment=env AND identifier_type='EdielId' AND identifier_value=sender AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to))<>1 OR NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE company_id=c AND environment=env AND actor_id=legal AND identifier_type='EdielId' AND identifier_value=sender AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) OR NOT EXISTS(SELECT FROM public.tenant_actor_roles WHERE company_id=c AND environment=env AND actor_id=legal AND role_code='electricity_supplier' AND valid_from<=clock_timestamp() AND(valid_to IS NULL OR clock_timestamp()<valid_to)) THEN RETURN NULL;END IF;
  SELECT array_agg(DISTINCT actor_id) INTO ids FROM public.platform_actor_identifiers WHERE identifier_value=mp.grid_owner_ediel_id AND lower(identifier_type) IN('edielid','ediel_id') AND is_verified AND(valid_from IS NULL OR valid_from<=(clock_timestamp()::date)) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to);
  IF coalesce(cardinality(ids),0)<>1 THEN RETURN NULL;END IF;dso:=ids[1];
- SELECT * INTO pack FROM public.ediel_rule_packs WHERE id=(selector->>'rulePackId')::uuid AND family='PRODAT' AND market='electricity' AND status='active' AND guide_version='26.A' AND guide_revision='3' AND valid_from<=(clock_timestamp()::date) AND(valid_to IS NULL OR (clock_timestamp()::date)<=valid_to);
+ send_day:=(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date;send_edition:=gridex_ediel_source_rules.prodat_send_edition_v1(send_day);
+ SELECT * INTO pack FROM public.ediel_rule_packs WHERE id=(selector->>'rulePackId')::uuid AND family='PRODAT' AND market='electricity' AND status='active' AND guide_version||':r'||guide_revision=send_edition AND valid_from<=send_day AND(valid_to IS NULL OR send_day<=valid_to);
  IF pack.id IS NULL OR NOT EXISTS(SELECT FROM public.ediel_rule_pack_sources WHERE rule_pack_id=pack.id) THEN RETURN NULL;END IF;
  SELECT jsonb_agg(to_jsonb(selected_profile) ORDER BY selected_profile.id) INTO profiles FROM public.ediel_message_profiles selected_profile WHERE selected_profile.rule_pack_id=pack.id AND selected_profile.is_enabled AND(selected_profile.message_code='Z08' AND selected_profile.transaction_subtype='H' AND selected_profile.direction IN('outbound','both') OR selected_profile.message_code='Z05' AND selected_profile.transaction_subtype='L' AND selected_profile.direction IN('inbound','both'));
- IF jsonb_array_length(profiles)<>2 OR NOT EXISTS(SELECT FROM jsonb_array_elements(profiles) profile WHERE profile->>'profile_key'='PRODAT:Z08:H:26.A:r3') OR NOT EXISTS(SELECT FROM jsonb_array_elements(profiles) profile WHERE profile->>'profile_key'='PRODAT:Z05:L:26.A:r3') THEN RETURN NULL;END IF;
+ IF jsonb_array_length(profiles)<>2 OR NOT EXISTS(SELECT FROM jsonb_array_elements(profiles) profile WHERE profile->>'profile_key'='PRODAT:Z08:H:'||send_edition) OR NOT EXISTS(SELECT FROM jsonb_array_elements(profiles) profile WHERE profile->>'profile_key'='PRODAT:Z05:L:'||send_edition) THEN RETURN NULL;END IF;
  grammar:=jsonb_build_object('pack',to_jsonb(pack),'profiles',profiles,'sources',(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.ediel_rule_pack_sources s WHERE s.rule_pack_id=pack.id),'fields',(SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM public.ediel_field_rules f WHERE f.message_family='PRODAT' AND coalesce(f.is_active,true) AND coalesce(f.enabled,true)
    AND EXISTS(SELECT FROM jsonb_array_elements(profiles) profile WHERE profile->>'message_code'=f.message_code AND (nullif(f.subtype,'') IS NULL OR f.subtype=profile->>'transaction_subtype'))),'segments',(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.ediel_segment_rules s WHERE s.message_profile_id IN(SELECT(profile->>'id')::uuid FROM jsonb_array_elements(profiles) profile)));
  identity:=public.gridex_swedish_legal_identity_v1(customer.org_number,customer.personal_number,(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date);IF nullif(identity,'') IS NULL THEN RETURN NULL;END IF;
@@ -61499,6 +61582,122 @@ CREATE FUNCTION gridex_utilts_binding.application_value_hash_v1(m public.meterin
   ]))::text,'UTF8')) $$;
 
 --
+-- Name: area_owner_ids_v1(uuid, text, jsonb); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.area_owner_ids_v1(p_company uuid, p_environment text, p_identity jsonb) RETURNS text[]
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+ WITH period AS (SELECT ((p_identity->>'periodStart')::timestamptz AT TIME ZONE interval '1 hour')::date a,
+  (((p_identity->>'periodEnd')::timestamptz-interval '1 minute') AT TIME ZONE interval '1 hour')::date z),
+ platform AS (SELECT g.grid_area_code code,g.grid_owner_id owner,
+   (g.valid_from IS NULL OR g.valid_from<=period.a) AND (g.valid_to IS NULL OR g.valid_to>=period.z) whole
+  FROM period, public.platform_grid_areas g WHERE g.is_active AND g.grid_owner_id IS NOT NULL AND p_identity->'areas' ? g.grid_area_code
+   AND (g.valid_from IS NULL OR g.valid_from<=period.z) AND (g.valid_to IS NULL OR g.valid_to>=period.a)),
+ owners AS (
+  SELECT o.ediel_id id FROM public.grid_owners o WHERE o.company_id=p_company AND o.environment=p_environment AND o.is_active
+   AND p_identity->'areas' ? o.owner_code AND NOT EXISTS(SELECT FROM platform WHERE platform.code=o.owner_code)
+  UNION SELECT coalesce(nullif(btrim(p.ediel_id),''),o.ediel_id) FROM platform
+   JOIN public.platform_grid_owners p ON p.id=platform.owner AND p.is_active
+   LEFT JOIN public.grid_owners o ON o.id=p.ops_grid_owner_id AND o.is_active AND (o.company_id IS NULL OR o.company_id=p_company)
+   WHERE platform.whole)
+ SELECT coalesce(array_agg(DISTINCT btrim(id)) FILTER(WHERE nullif(btrim(id),'') IS NOT NULL),'{}') FROM owners
+$$;
+
+--
+-- Name: area_product_v1(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.area_product_v1(p_series text, p_message text) RETURNS TABLE(product_code text, process_type text, product_line text, parties text, value_kind text, exchange boolean)
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+ SELECT v.code,v.process,v.line,v.parties,v.kind,v.exchange FROM (VALUES
+  ('Z58+Z51+Z88+Z55+Z01','5031','S05','A06','8716867000030','','P1',false),('Z58+Z01+Z88+Z55+Z03','5032','S05','A47','8716867000030','','P2',false),
+  ('Z58+Z02+Z88+Z55+Z03','5033','S05','A47','8716867000030','','P2',false),('Z02+U70+X07+Z54+Z04','K120Q','E31',NULL,'8716867000030','','Q',true),
+  ('Z02+U70+Z07+Z54+Z04','L120Q','E31',NULL,'8716867000030','','Q',true),('Z61+Z87+Z04+Z58+Z05','L208','S05',NULL,'8716867000030','DDK','Q',false),
+  ('Z61+Z90+Z64+Z58+Z05','L209','S05',NULL,'8716867000030','BY,SE','A',false),('Z61+Z91+Z64+Z58+Z05','L210','S05',NULL,'8716867000030','BY,SE','A',false),
+  ('Z04+U85+Z04+Z58+Z05','L354','S05',NULL,'8716867000030','DDK','Q',false),('Z04+Z86+Z04+Z58+Z05','L355','S05',NULL,'8716867000030','DDK','Q',false),
+  ('Z04+U46+Z02+Z58+Z05','L359','S05',NULL,'8716867000030','','Q',false),('Z61+Z89+Z04+Z58+Z05','L363','S05',NULL,'8716867000030','DDK','Q',false),
+  ('Z04+X90+Z14+Z54+Z05','L420Q','S05','A08','8716867000030','DDK','Q',false),('Z58+Z75+Z77+Z58+Z05','L427','S05',NULL,'8716867000030','','P1',false),
+  ('Z04+U90+Z04+Z58+Z05','L479','S05',NULL,'8716867000030','DDK','Q',false),('Z04+Z91+Z04+Z58+Z05','L480','S05',NULL,'8716867000030','DDK','Q',false),
+  ('Z61+Z90+Z09+Z58+Z05','L517','S05',NULL,'8716867000030','BY,SE','A',false),('Z61+Z91+Z09+Z58+Z05','L518','S05',NULL,'8716867000030','BY,SE','A',false),
+  ('Z04+U90+Z04+Z54+Z05','L562Q','S05','A08','8716867000030','DDK','Q',false),('Z04+U91+Z04+Z54+Z05','L563Q','S05','A08','8716867000030','DDK','Q',false),
+  ('Z01+U65+Z06+Z54+Z04','L633Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z01+U04+Z06+Z54+Z04','L634Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z01+U02+Z06+Z54+Z04','L635Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z01+U03+Z06+Z54+Z04','L636Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z01+U72+Z06+Z54+Z04','L637Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z01+U73+Z06+Z54+Z04','L638Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z04+U65+Z06+Z54+Z04','L639Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z04+U78+Z06+Z54+Z04','L640Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z01+U84+Z06+Z54+Z04','L641Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z01+U05+Z06+Z54+Z04','L642Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z01+Z87+Z06+Z54+Z04','L651Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z01+X91+Z06+Z54+Z04','L652Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z04+X91+Z06+Z54+Z04','L653Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),('Z04+Z02+Z06+Z54+Z04','L654Q','E31',NULL,'8716867000030','DDK,DDQ','Q',false),
+  ('Z03+Z92+Z14+Z55+Z05','L768','S05','Z05','8716867000030','DDK','Q',false),('Z04+U82+Z06+Z58+Z01','L915','S03',NULL,'8716867000030','DDK,DDQ','N',false),
+  ('Z04+Z83+Z05+Z58+Z01','L916','S03',NULL,'8716867000030','DDQ','Q',false),('Z04+U85+Z06+Z58+Z04','L917','E31',NULL,'8716867000030','DDK,DDQ','N',false),
+  ('Z04+Z86+Z05+Z58+Z04','L918','E31',NULL,'8716867000030','DDQ','Q',false),('Z04+Z76+Z05+Z54+Z04','L919Q','E31',NULL,'8716867000030','DDQ','Q',false),
+  ('Z04+Z91+Z05+Z54+Z04','L920Q','E31',NULL,'8716867000030','DDQ','Q',false),('Z04+Z51+Z02+Z54+Z05','M346Q','S05','A05','8716867000030','','Q',false),
+  ('Z04+Z84+Z02+Z58+Z01','M350','S03',NULL,'8716867000030','','Q',false),('Z04+Z51+Z02+Z54+Z04','M904Q','E31',NULL,'8716867000030','','Q',false),
+  ('Z04+Z79+Z04+Z55+Z04','M908','E31',NULL,'8716867000030','DDK','Q',false),('Z03+Z45+Z15+Z55+Z01','S1027_5','S05','A01','8716867000030','BY,SE','Q',false),
+  ('Z03+Z46+Z15+Z55+Z01','S1027_6','S05','A40','8716867000030','BY,SE','Q',false),('Z51+Z24+Z14+Z55+Z05','S195','S05','A52','8716867000016','DDK','Q',false),
+  ('Z51+Z25+Z14+Z55+Z05','S196','S05',NULL,'8716867000016','DDK','Q',false),('Z51+Z31+Z14+Z55+Z05','S197','S05','A52','8716867000016','DDK','Q',false),
+  ('Z57+Z59+Z60+Z54+Z03','S307','S05','A52','7331507000051','','Q',false),('Z03+Z55+Z17+Z55+Z05','S337_1','S05','Z05','8716867000030','BY,SE','Q',false),
+  ('Z03+Z76+Z17+Z55+Z05','S338_1','S05','Z05','8716867000030','BY,SE','Q',false),('Z03+Z51+X17+Z55+Z05','S342_2','S05','Z05','8716867000030','DDK','Q',false),
+  ('Z54+Z69+X17+Z55+Z05','S398','S05','A51','8716867000030','DDK','A',false),('Z54+Z70+X17+Z55+Z05','S399','S05','A51','8716867000030','DDK','A',false),
+  ('Z51+Z88+X17+Z55+Z05','S402','S05','A52','8716867000030','DDK','A',false),('Z51+Z89+X17+Z55+Z05','S403','S05','A52','8716867000030','DDK','A',false),
+  ('Z54+Z57+X05+Z55+Z05','S427','S05','A51','8716867000016','BY,SE','A',false),('Z54+Z58+X05+Z55+Z05','S428','S05','A51','8716867000016','BY,SE','A',false),
+  ('Z54+Z59+X05+Z55+Z05','S429','S05','A51','8716867000016','BY,SE','A',false),('Z54+Z60+X05+Z55+Z05','S430','S05','A51','8716867000016','BY,SE','A',false),
+  ('Z51+Z07+Z14+Z55+Z05','S437','S05','A52','8716867000016','DDK','Q',false),('Z63+Z94+X05+Z55+Z05','S444','S05','A47','8716867000016','BY,SE','A',false),
+  ('Z63+Z95+X05+Z55+Z05','S445','S05','A47','8716867000016','BY,SE','A',false),('Z63+Z96+X05+Z55+Z05','S446','S05','A47','8716867000016','BY,SE','A',false),
+  ('Z63+Z97+X05+Z55+Z05','S447','S05','A47','8716867000016','BY,SE','A',false),('Z04+U82+Z04+Z58+Z01','U915','S03',NULL,'8716867000030','DDK','N',false),
+  ('Z04+Z83+Z04+Z58+Z01','U916','S03',NULL,'8716867000030','DDK','Q',false),('Z04+U85+Z04+Z58+Z04','U917','E31',NULL,'8716867000030','DDK','N',false),
+  ('Z04+Z86+Z04+Z58+Z04','U918','E31',NULL,'8716867000030','DDK','Q',false)
+ ) v(series,code,message,process,line,parties,kind,exchange) WHERE v.series=p_series AND v.message=p_message
+$$;
+
+--
+-- Name: area_series_may_be_share_v1(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.area_series_may_be_share_v1(p_product_id text, p_message text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+ WITH key AS (SELECT split_part(split_part(p_product_id,'|',1),':',2) series)
+ SELECT NOT EXISTS(SELECT FROM key, gridex_utilts_binding.area_product_v1(key.series,p_message) WHERE p_product_id LIKE '%|T'
+  OR split_part(key.series,'+',4)<>'Z58' OR split_part(key.series,'+',2) NOT IN('U82','U85','Z83','Z86'))
+$$;
+
+--
+-- Name: area_series_state_v1(public.ediel_messages, jsonb, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.area_series_state_v1(p_source public.ediel_messages, p_tokens jsonb, p_transaction text) RETURNS text
+    LANGUAGE plpgsql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE identity jsonb; owners text[];
+BEGIN
+ -- An answer that is already saved does not depend on later changes.
+ IF EXISTS(SELECT FROM public.ediel_ack_transaction_results a WHERE a.company_id=p_source.company_id AND a.environment=p_source.environment
+   AND a.source_message_id=p_source.id AND a.source_transaction_id=p_transaction AND a.disposition='accepted' AND a.persistence_status='persisted') THEN RETURN 'saved'; END IF;
+ IF p_source.customer_id IS NOT NULL OR p_source.site_id IS NOT NULL OR p_source.metering_point_id IS NOT NULL THEN RETURN 'unstorable'; END IF;
+ identity:=gridex_utilts_binding.settlement_area_identity_v1(p_tokens,p_transaction);
+ IF identity IS NULL THEN RETURN 'unstorable'; END IF;
+ IF p_source.message_code='S05' THEN
+  IF gridex_utilts_binding.s05_sender_registered_v1(p_source.company_id,p_source.environment,identity) IS NOT TRUE THEN RETURN 'sender_unknown'; END IF;
+ ELSE
+  owners:=gridex_utilts_binding.area_owner_ids_v1(p_source.company_id,p_source.environment,identity);
+  IF cardinality(owners)=0 THEN RETURN 'area_unknown'; END IF;
+  IF (identity->>'sender'=ANY(owners)) IS NOT TRUE THEN RETURN 'sender_unknown'; END IF;
+ END IF;
+ IF identity->'agreement'<>'null'::jsonb AND NOT coalesce(gridex_utilts_binding.s05_product_agreed_v1(p_source,identity#>>'{agreement,code}'),false)
+  AND NOT EXISTS(SELECT FROM gridex_utilts_binding.area_series_approvals a WHERE a.company_id=p_source.company_id AND a.environment=p_source.environment
+   AND a.source_message_id=p_source.id AND a.transaction_id=p_transaction AND a.series=identity#>>'{agreement,code}'
+   AND a.raw_hash=encode(sha256(convert_to(p_source.raw_payload,'UTF8')),'hex')) THEN RETURN 'not_listed'; END IF;
+ RETURN 'ready';
+END $$;
+
+--
 -- Name: canonical_decimal_v2(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -63066,6 +63265,26 @@ BEGIN
     IF NOT historical THEN RAISE EXCEPTION 'utilts_consumption_identity_unsupported' USING ERRCODE='P0U01'; END IF;
    END IF;
   END IF;
+  -- S05, E31 and S03 for a grid area. The stored series names its product and parties.
+  IF p_message_code IN('S05','E31','S03') AND item->>'disposition'='accepted' THEN
+   area_identity:=gridex_utilts_binding.settlement_area_identity_v1(tokens,item->>'transactionId');
+   IF area_identity IS NOT NULL THEN
+    PERFORM gridex_utilts_binding.require_s01_l359_basis_v1(p_company_id,p_source_message_id);
+    IF source.customer_id IS NOT NULL OR source.site_id IS NOT NULL OR source.metering_point_id IS NOT NULL
+     OR NOT coalesce(gridex_utilts_binding.settlement_area_item_matches_v1(tokens,item),false) THEN
+     RAISE EXCEPTION 'utilts_settlement_area_identity_conflict' USING ERRCODE='P0U01'; END IF;
+    CASE gridex_utilts_binding.area_series_state_v1(source,tokens,item->>'transactionId') WHEN 'saved','ready' THEN NULL;
+     WHEN 'not_listed' THEN RAISE EXCEPTION 'utilts_settlement_area_agreement_missing' USING ERRCODE='P0U01';
+     WHEN 'sender_unknown','area_unknown' THEN RAISE EXCEPTION 'utilts_settlement_area_sender_unknown' USING ERRCODE='P0U01';
+     ELSE RAISE EXCEPTION 'utilts_consumption_identity_unsupported' USING ERRCODE='P0U01'; END CASE;
+    item:=item||jsonb_build_object('gridAreaId',area_identity->'gridAreaId','productId',area_identity->'productId','timeSeriesProduct',area_identity->'timeSeriesProduct');
+   -- A metering point is never a reason to accept these. Only an answer that is already saved can be run again.
+   ELSIF NOT EXISTS(SELECT FROM public.ediel_ack_transaction_results a
+      WHERE a.company_id=p_company_id AND a.environment=p_environment AND a.source_message_id=p_source_message_id
+       AND a.source_transaction_id=item->>'transactionId' AND a.disposition='accepted' AND a.persistence_status='persisted') THEN
+    RAISE EXCEPTION 'utilts_consumption_identity_unsupported' USING ERRCODE='P0U01';
+   END IF;
+  END IF;
   enriched:=enriched||jsonb_build_array(item);
  END LOOP;
  p_transactions:=enriched;
@@ -64455,6 +64674,250 @@ EXCEPTION WHEN OTHERS THEN RETURN false;
 END $$;
 
 --
+-- Name: s05_product_agreed_v1(public.ediel_messages, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.s05_product_agreed_v1(p_source public.ediel_messages, p_code text) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    AS $$
+ WITH received AS (SELECT coalesce(p_source.message_received_at,p_source.created_at) at),
+ actors AS (SELECT DISTINCT i.actor_id FROM public.platform_actor_identifiers i, received r
+  WHERE i.identifier_type IN('EdielId','ediel_id','edielid') AND i.identifier_value=btrim(p_source.sender_ediel_id) AND i.is_verified
+   AND (i.valid_from IS NULL OR i.valid_from<=r.at) AND (i.valid_to IS NULL OR r.at<i.valid_to))
+ SELECT (SELECT count(*) FROM actors)=1 AND EXISTS(SELECT FROM public.tenant_bilateral_agreements b, actors a, received r
+  WHERE b.company_id=p_source.company_id AND b.environment=p_source.environment AND b.capability_code='utilts_s05'
+   AND b.is_enabled AND b.counterparty_actor_id=a.actor_id AND b.valid_from<=r.at AND (b.valid_to IS NULL OR r.at<b.valid_to)
+   AND jsonb_typeof(b.terms->'productCodes')='array' AND (b.terms->'productCodes') @> jsonb_build_array(p_code))
+$$;
+
+--
+-- Name: s05_sender_registered_v1(uuid, text, jsonb); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.s05_sender_registered_v1(p_company uuid, p_environment text, p_identity jsonb) RETURNS boolean
+    LANGUAGE sql STABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+ WITH period AS (SELECT (p_identity->>'periodStart')::timestamptz a,(p_identity->>'periodEnd')::timestamptz z),
+ area AS (SELECT g.brp_ediel_id,g.valid_from<=period.a AND (g.valid_to IS NULL OR g.valid_to>=period.z) whole
+   FROM gridex_brp_changes.registry_grounds g, period
+  WHERE g.company_id=p_company AND g.environment=p_environment AND g.grid_area_code=p_identity->>'gridAreaId'
+   AND g.valid_from<period.z AND (g.valid_to IS NULL OR g.valid_to>period.a)
+   AND NOT EXISTS(SELECT FROM gridex_brp_changes.revocations r WHERE r.target_kind='registry' AND r.target_id=g.id))
+ SELECT CASE WHEN EXISTS(SELECT FROM area) THEN (SELECT bool_and(btrim(area.brp_ediel_id)=p_identity->>'sender') AND bool_or(area.whole) FROM area)
+  ELSE EXISTS(SELECT FROM public.ediel_brp_settings b, period
+   WHERE b.company_id=p_company AND b.environment=p_environment AND btrim(b.brp_ediel_id)=p_identity->>'sender'
+    AND (b.is_active OR b.valid_to<current_date)
+    AND (b.valid_from IS NULL OR b.valid_from<=(period.a AT TIME ZONE interval '1 hour')::date)
+    AND (b.valid_to IS NULL OR b.valid_to>=((period.z-interval '1 minute') AT TIME ZONE interval '1 hour')::date)) END
+$$;
+
+--
+-- Name: settlement_area_identity_v1(jsonb, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.settlement_area_identity_v1(tokens jsonb, transaction_id text) RETURNS jsonb
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $_$
+DECLARE own_start integer; own_end integer; first_seq integer; first_ide integer; n integer; steps integer;
+ envelope jsonb; own jsonb; header jsonb; a jsonb; x jsonb; code text; app text; area text; receivers text[];
+ series text; line text; units text[]; phase text; listed record; product jsonb; quantity text; sender text; areas text[]; lod text; resolution jsonb; reason text; method text; step interval;
+ period text; start_time timestamptz; end_time timestamptz; latest_time timestamptz; parties jsonb:='{}'; agreement jsonb;
+BEGIN
+ IF jsonb_typeof(tokens) IS DISTINCT FROM 'array' THEN RETURN NULL; END IF;
+ SELECT min((t->>'index')::integer) INTO first_ide FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='IDE';
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='IDE' AND t#>>'{elements,2,0}'=transaction_id;
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["24"]'::jsonb
+  OR a#>'{0,elements,2}' IS DISTINCT FROM jsonb_build_array(transaction_id) THEN RETURN NULL; END IF;
+ own_start:=(a#>>'{0,index}')::integer;
+ SELECT min((t->>'index')::integer) INTO own_end FROM jsonb_array_elements(tokens)t WHERE (t->>'index')::integer>own_start AND t->>'tag' IN('IDE','UNT');
+ SELECT jsonb_agg(t ORDER BY (t->>'index')::integer) INTO own FROM jsonb_array_elements(tokens)t WHERE (t->>'index')::integer>own_start AND (t->>'index')::integer<own_end;
+ SELECT min((t->>'index')::integer) INTO first_seq FROM jsonb_array_elements(own)t WHERE t->>'tag'='SEQ';
+ IF own_end IS NULL OR first_seq IS NULL THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t ORDER BY (t->>'index')::integer) INTO header FROM jsonb_array_elements(own)t WHERE (t->>'index')::integer<first_seq;
+ SELECT jsonb_agg(t ORDER BY (t->>'index')::integer) INTO envelope FROM jsonb_array_elements(tokens)t WHERE (t->>'index')::integer<first_ide;
+ -- Message: code, process, issuer role, time zone and receiver.
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='BGM';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+ code:=a#>>'{0,elements,1,0}';
+ IF code IS NULL OR code NOT IN('S05','E31','S03') THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='UNB';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+ receivers:=ARRAY[nullif(btrim(a#>>'{0,elements,3,0}'),'')];
+ app:=upper(btrim(coalesce(a#>>'{0,elements,7,0}','')));
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(envelope)t WHERE t->>'tag'='MKS';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["23"]'::jsonb
+  OR a#>'{0,elements,2}' IS DISTINCT FROM jsonb_build_array(a#>>'{0,elements,2,0}','','260') THEN RETURN NULL; END IF;
+ phase:=a#>>'{0,elements,2,0}';
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(envelope)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='735';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["735","+0100","406"]'::jsonb THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(envelope)t WHERE t->>'tag'='NAD' AND t#>>'{elements,1,0}'='MR';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 THEN RETURN NULL; END IF;
+ IF nullif(btrim(a#>>'{0,elements,2,0}'),'') IS NULL THEN RETURN NULL; END IF;
+ receivers:=receivers||btrim(a#>>'{0,elements,2,0}');
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(envelope)t WHERE t->>'tag'='NAD' AND t#>>'{elements,1,0}'='MS';
+ sender:=nullif(btrim(a#>>'{0,elements,2,0}'),'');
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR sender IS NULL THEN RETURN NULL; END IF;
+ -- Nothing that names a point, a register or a reading time.
+ IF EXISTS(SELECT FROM jsonb_array_elements(own)t WHERE (t->>'index')::integer>first_seq AND t->>'tag' IN('LOC','PIA','LIN','NAD'))
+  OR EXISTS(SELECT FROM jsonb_array_elements(own)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='597') THEN RETURN NULL; END IF;
+ -- Product: the five codes of PIA in their fixed positions, together with LIN.
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='PIA';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR jsonb_array_length(a#>'{0,elements}') IS DISTINCT FROM 7 OR a#>'{0,elements,1}' IS DISTINCT FROM '["1"]'::jsonb THEN RETURN NULL; END IF;
+ product:='{}';
+ FOR x,n IN SELECT e.value,e.nr FROM jsonb_array_elements(a#>'{0,elements}') WITH ORDINALITY e(value,nr) WHERE e.nr>2 ORDER BY e.nr LOOP
+  IF coalesce(x->>0,'') !~ '^[A-Z0-9]{1,3}$' OR x IS DISTINCT FROM jsonb_build_array(x->>0,(ARRAY['PC','PT','OT','LOD','BAP'])[n-2],'SVK','260') THEN RETURN NULL; END IF;
+  product:=product||jsonb_build_object(x->>1,x->>0);
+  series:=concat_ws('+',series,x->>0);
+ END LOOP;
+ SELECT * INTO listed FROM gridex_utilts_binding.area_product_v1(series,code);
+ IF code='S05' THEN
+  IF app<>'23-DDQ-S05-S' AND (listed.process_type IS NULL OR app<>'23-DDQ-S05-'||listed.process_type) THEN RETURN NULL; END IF;
+  IF listed.product_code IS NULL THEN agreement:=jsonb_build_object('code',series); END IF;
+ ELSIF listed.product_code IS NULL OR NOT (app='23-DDQ-'||code||'-S' OR (code='E31' AND app='23-DDQ-E31-T')) THEN RETURN NULL;
+ END IF;
+ -- The phase in MKS. The list has the settlement phase for L920Q, unlike the other E31.
+ IF phase IS DISTINCT FROM (CASE WHEN code='S03' THEN 'E04' WHEN code='S05' OR listed.product_code='L920Q' THEN 'E03' ELSE 'E02' END) THEN RETURN NULL; END IF;
+ -- One area, or the two areas of an exchange. The first of them is where the energy leaves.
+ SELECT jsonb_agg(t ORDER BY t#>>'{elements,1,0}') INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='LOC';
+ IF (SELECT jsonb_agg(t->'elements'->1) FROM jsonb_array_elements(a)t) IS DISTINCT FROM (CASE WHEN listed.exchange THEN '[["232"],["233"]]' ELSE '[["239"]]' END)::jsonb
+  OR EXISTS(SELECT FROM jsonb_array_elements(a)t WHERE coalesce(t#>>'{elements,2,0}','') !~ '^[A-Z0-9]{1,3}$'
+   OR t#>'{elements,2}' IS DISTINCT FROM jsonb_build_array(t#>>'{elements,2,0}','SVK','260')) THEN RETURN NULL; END IF;
+ SELECT array_agg(t#>>'{elements,2,0}' ORDER BY t#>>'{elements,1,0}') INTO areas FROM jsonb_array_elements(a)t;
+ area:=areas[1];
+ IF areas[1]=areas[2] THEN RETURN NULL; END IF;
+ IF EXISTS(SELECT FROM jsonb_array_elements(own)t LEFT JOIN jsonb_array_elements(own)o
+   ON (o->>'index')::integer=(t->>'index')::integer+CASE t->>'tag' WHEN 'CCI' THEN 1 ELSE -1 END
+  WHERE (t->>'index')::integer>first_seq AND t->>'tag' IN('CCI','CAV')
+   AND NOT coalesce(listed.value_kind='N' AND o->>'tag'=CASE t->>'tag' WHEN 'CCI' THEN 'CAV' ELSE 'CCI' END
+    AND (CASE t->>'tag' WHEN 'CCI' THEN t ELSE o END)#>'{elements,3}'='["Z01","SVK","260"]'::jsonb,false)) THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='LIN';
+ line:=coalesce(listed.product_line,a#>>'{0,elements,3,0}');
+ -- The identity in LIN names what is measured, and with it the units.
+ units:=CASE line WHEN '8716867000030' THEN ARRAY['KWH','MWH','GWH'] WHEN '8716867000016' THEN ARRAY['KWT','MAW'] WHEN '7331507000051' THEN ARRAY['HTZ'] END;
+ IF units IS NULL OR jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(line,'','','9') THEN RETURN NULL; END IF;
+ -- Resolution, reason and settlement method follow the level of detail in the list.
+ lod:=product->>'LOD';
+ IF lod='Z58' THEN resolution:='["354","1","802"]';reason:='E43';method:='E01';
+ ELSIF lod='Z54' THEN resolution:='["354","15","806"]';reason:='E44';method:='E02';step:=interval '15 minutes';
+ ELSIF lod='Z55' THEN resolution:='["354","60","806"]';reason:='E44';method:='E02';step:=interval '1 hour';
+ ELSE RETURN NULL; END IF;
+ quantity:='136';
+ IF code='S03' THEN reason:='Z01';quantity:='135'; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='354';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM resolution THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='STS';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["7"]'::jsonb OR a#>'{0,elements,3}' IS DISTINCT FROM jsonb_build_array(reason,CASE reason WHEN 'Z01' THEN 'SVK' ELSE '' END,'260') THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(own)t WHERE t->>'tag'='MEA';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>'{0,elements,1}' IS DISTINCT FROM '["AAZ"]'::jsonb OR (a#>>'{0,elements,3,0}'=ANY(units)) IS NOT TRUE OR jsonb_array_length(a#>'{0,elements,3}')<>1
+  OR (a#>>'{0,index}')::integer>first_seq THEN RETURN NULL; END IF;
+ units:=ARRAY[a#>>'{0,elements,3,0}'];
+ IF (SELECT count(*) FROM jsonb_array_elements(header)t WHERE t->>'tag'='CCI' AND t#>'{elements,3}'='["E02","","260"]'::jsonb)<>1
+  OR NOT EXISTS(SELECT FROM jsonb_array_elements(header)c JOIN jsonb_array_elements(header)v ON (v->>'index')::integer=(c->>'index')::integer+1
+   WHERE c->>'tag'='CCI' AND c#>'{elements,3}'='["E02","","260"]'::jsonb AND v->>'tag'='CAV' AND v#>'{elements,1}'=jsonb_build_array(method,'','260')) THEN RETURN NULL; END IF;
+ -- Period and version.
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='324';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>>'{0,elements,1,2}' IS DISTINCT FROM '719' THEN RETURN NULL; END IF;
+ period:=a#>>'{0,elements,1,1}';
+ IF period IS NULL OR period !~ '^[0-9]{24}$' THEN RETURN NULL; END IF;
+ start_time:=gridex_utilts_binding.esco_local_time_v1(left(period,12),'+0100');end_time:=gridex_utilts_binding.esco_local_time_v1(right(period,12),'+0100');
+ IF start_time IS NULL OR end_time IS NULL OR end_time<=start_time THEN RETURN NULL; END IF;
+ SELECT jsonb_agg(t) INTO a FROM jsonb_array_elements(header)t WHERE t->>'tag'='DTM' AND t#>>'{elements,1,0}'='368';
+ IF jsonb_array_length(a) IS DISTINCT FROM 1 OR a#>>'{0,elements,1,2}' IS DISTINCT FROM '203' THEN RETURN NULL; END IF;
+ latest_time:=gridex_utilts_binding.esco_local_time_v1(a#>>'{0,elements,1,1}','+0100');
+ IF latest_time IS NULL THEN RETURN NULL; END IF;
+ IF step IS NULL THEN
+  IF substring(period,7,6)<>'010000' OR substring(period,19,6)<>'010000'
+   OR end_time IS DISTINCT FROM (start_time+interval '1 hour'+interval '1 month'-interval '1 hour') THEN RETURN NULL; END IF;
+  steps:=1;
+ ELSE
+  IF mod(extract(epoch FROM start_time),extract(epoch FROM step))<>0 OR mod(extract(epoch FROM end_time-start_time),extract(epoch FROM step))<>0 THEN RETURN NULL; END IF;
+  steps:=extract(epoch FROM end_time-start_time)/extract(epoch FROM step);
+ END IF;
+ -- Exactly one value for each part of the period. No status is sent for shares.
+ IF lod='Z58' AND EXISTS(SELECT FROM jsonb_array_elements(own)t WHERE t->>'tag'='STS' AND (t->>'index')::integer>first_seq) THEN RETURN NULL; END IF;
+ SELECT count(*) INTO n FROM jsonb_array_elements(own)t WHERE t->>'tag'='SEQ';
+ IF n<>steps THEN RETURN NULL; END IF;
+ SELECT count(*) INTO n FROM (
+  SELECT s.nr FROM (SELECT t,max((t->>'index')::integer) FILTER(WHERE t->>'tag'='SEQ') OVER(ORDER BY (t->>'index')::integer) nr FROM jsonb_array_elements(own)t) s
+  WHERE s.nr IS NOT NULL AND s.t->>'tag' IN('QTY','PRI','MOA')
+  GROUP BY s.nr HAVING CASE WHEN listed.value_kind IN('P1','P2') THEN count(*)=count(*) FILTER(WHERE s.t->>'tag'='PRI') AND count(*)<=right(listed.value_kind,1)::integer
+   WHEN listed.product_code IS NULL THEN bool_and(s.t->>'tag'<>'QTY' OR s.t#>>'{elements,1,0}'='136')
+   ELSE count(*) FILTER(WHERE s.t->>'tag'='QTY' AND s.t#>>'{elements,1,0}'=quantity)=1
+    AND count(*)<=CASE listed.value_kind WHEN 'A' THEN 2 ELSE 1 END AND bool_and(s.t->>'tag'='QTY' OR (listed.value_kind='A' AND s.t->>'tag'='MOA')) END) v;
+ IF n<>steps THEN RETURN NULL; END IF;
+ -- Named parties are a part of the series, and the list says which ones it needs.
+ -- A supplier in E31 or S03 is the receiver, in the interchange or in the message.
+ FOR x IN SELECT t FROM jsonb_array_elements(header)t WHERE t->>'tag'='NAD' LOOP
+  IF x#>>'{elements,1,0}' IS NULL OR parties ? (x#>>'{elements,1,0}') OR coalesce(x#>>'{elements,2,0}','') !~ '^[A-Z0-9]{1,17}$'
+   OR x#>'{elements,2}' IS DISTINCT FROM jsonb_build_array(x#>>'{elements,2,0}','SVK','260') THEN RETURN NULL; END IF;
+  parties:=parties||jsonb_build_object(x#>>'{elements,1,0}',x#>>'{elements,2,0}');
+ END LOOP;
+ IF EXISTS(SELECT FROM unnest(string_to_array(listed.parties,','))r WHERE NOT parties ? r) THEN RETURN NULL; END IF;
+ IF code<>'S05' AND (parties-string_to_array(listed.parties,',')<>'{}'::jsonb
+  OR (parties ? 'DDQ' AND (parties->>'DDQ'=ANY(receivers)) IS NOT TRUE)) THEN RETURN NULL; END IF;
+ RETURN jsonb_build_object('gridAreaId',area,'timeSeriesProduct',product,'periodStart',start_time,'periodEnd',end_time,'latestUpdateDate',latest_time,
+  'resolutionValue',resolution->>1,'resolutionFormat',resolution->>2,'reason',reason,'productLine',line,'agreement',agreement,
+  'unit',units[1],'sender',sender,'areas',to_jsonb(areas),
+  -- LIN is the same for many products. PIA and the parties keep them apart as versions.
+  -- Daily settlement has its own versions, so that it never replaces the final monthly shares.
+  'productId',line||':'||series||coalesce((SELECT string_agg('|'||e.key||':'||e.value,'' ORDER BY e.key) FROM jsonb_each_text(parties)e),'')||coalesce('|233:'||areas[2],'')||CASE WHEN app LIKE '%-T' THEN '|T' ELSE '' END);
+EXCEPTION WHEN OTHERS THEN RETURN NULL;
+END $_$;
+
+--
+-- Name: settlement_area_item_matches_v1(jsonb, jsonb); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE FUNCTION gridex_utilts_binding.settlement_area_item_matches_v1(tokens jsonb, item jsonb) RETURNS boolean
+    LANGUAGE plpgsql IMMUTABLE
+    SET search_path TO 'pg_catalog'
+    SET "TimeZone" TO 'UTC'
+    AS $$
+DECLARE identity jsonb; c jsonb:=item->'consumptionContract'; code text; sink text; field text;
+BEGIN
+ identity:=gridex_utilts_binding.settlement_area_identity_v1(tokens,item->>'transactionId');
+ SELECT t#>>'{elements,1,0}' INTO code FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='BGM';
+ IF identity IS NULL OR item->>'seriesKind' IS DISTINCT FROM 'aggregate' OR item->>'disposition' IS DISTINCT FROM 'accepted'
+  OR item->>'responseType' IS DISTINCT FROM 'positive_aperak'
+  OR (item->>'productId' IN(identity->>'productLine',identity->>'productId')) IS NOT TRUE
+  OR (item->>'gridAreaId' IS DISTINCT FROM identity->>'gridAreaId' AND NOT (jsonb_array_length(identity->'areas')=2 AND item->>'gridAreaId' IS NULL))
+  OR item->'meteringPointId' IS DISTINCT FROM 'null'::jsonb OR item->'externalMeteringPointId' IS DISTINCT FROM 'null'::jsonb
+  OR (item ? 'timeSeriesProduct' AND item->'timeSeriesProduct' IS DISTINCT FROM identity->'timeSeriesProduct')
+  OR (item ? 'actorContext' AND item->'actorContext' IS DISTINCT FROM '{}'::jsonb)
+  OR (item->>'periodStart')::timestamptz IS DISTINCT FROM (identity->>'periodStart')::timestamptz
+  OR (item->>'periodEnd')::timestamptz IS DISTINCT FROM (identity->>'periodEnd')::timestamptz
+  OR (item->>'latestUpdateDate')::timestamptz IS DISTINCT FROM (identity->>'latestUpdateDate')::timestamptz
+  OR item->>'registrationDate' IS NOT NULL OR item->>'resolution' IS DISTINCT FROM identity->>'resolutionValue'
+  OR item->>'unit' IS DISTINCT FROM identity->>'unit' OR item->>'reasonForTransaction' IS DISTINCT FROM identity->>'reason'
+  OR c->'version' IS DISTINCT FROM '2'::jsonb OR c->>'messageCode' IS DISTINCT FROM code
+  OR c->>'transactionId' IS DISTINCT FROM item->>'transactionId' OR c->>'seriesKind' IS DISTINCT FROM 'aggregate'
+  OR c->'observations' IS DISTINCT FROM '[]'::jsonb OR c->'billingContributionOrdinals' IS DISTINCT FROM '[]'::jsonb
+  OR c#>>'{interpretation,timestampPolicy}' IS DISTINCT FROM 'no-consumption-v1'
+  OR c->>'guideRevision' IS DISTINCT FROM '25-A-5'
+  OR c#>>'{interpretation,resolutionValue}' IS DISTINCT FROM identity->>'resolutionValue'
+  OR c#>>'{interpretation,resolutionFormat}' IS DISTINCT FROM identity->>'resolutionFormat'
+  OR c#>>'{interpretation,timezoneRaw}' IS DISTINCT FROM '+0100'
+  OR c#>>'{interpretation,timezoneFormat}' IS DISTINCT FROM '406'
+  OR c#>'{interpretation,offsetMinutes}' IS DISTINCT FROM '60'::jsonb
+  OR c#>'{interpretation,localRegistration}' IS DISTINCT FROM 'null'::jsonb
+  OR (c#>>'{interpretation,localPeriodStart}')::timestamp IS DISTINCT FROM ((identity->>'periodStart')::timestamptz AT TIME ZONE 'UTC')+interval '1 hour'
+  OR (c#>>'{interpretation,localPeriodEnd}')::timestamp IS DISTINCT FROM ((identity->>'periodEnd')::timestamptz AT TIME ZONE 'UTC')+interval '1 hour' THEN RETURN false; END IF;
+ FOREACH sink IN ARRAY ARRAY['metering','billing'] LOOP
+  IF c#>>ARRAY[sink,'capability'] IS DISTINCT FROM 'skip' THEN RETURN false; END IF;
+  FOREACH field IN ARRAY ARRAY['customerId','siteId','customerSiteId','meteringPointId','gridOwnerId','sourceRequestId'] LOOP
+   IF c#>ARRAY[sink,field] IS DISTINCT FROM 'null'::jsonb THEN RETURN false; END IF;
+  END LOOP;
+ END LOOP;
+ RETURN true;
+EXCEPTION WHEN OTHERS THEN RETURN false;
+END $$;
+
+--
 -- Name: settlement_recipient_review_v1(text, text); Type: FUNCTION; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -64480,7 +64943,8 @@ BEGIN
    open_msg:=false;
    IF utilts AND msg_code IS NOT DISTINCT FROM p_code AND nullif(app,'') IS NOT NULL AND app=ANY(allowed) THEN
     roles:=roles || split_part(app,'-',2);
-    IF p_code='E31' AND right(app,2)='-T' AND roles && ARRAY['DDQ','DDK'] THEN RETURN 'E16'; END IF;
+    IF p_code='E31' AND right(app,2)='-T' AND roles && ARRAY['DDQ','DDK']
+     AND NOT (split_part(app,'-',2)='DDQ' AND array_remove(array_remove(roles,'MS'),'MR')=ARRAY['DDQ','DDQ']) THEN RETURN 'E16'; END IF;
     IF 'DDK'=ANY(roles) THEN RETURN 'E33'; END IF;
    END IF;
   END IF;
@@ -64575,6 +65039,22 @@ BEGIN
    OR v_series.latest_update_date IS DISTINCT FROM (area_identity->>'latestUpdateDate')::timestamptz
    OR v_series.registration_date IS NOT NULL THEN
    RAISE EXCEPTION 'utilts_s01_area_identity_conflict' USING ERRCODE='P0U01'; END IF;
+ ELSIF v_source.message_code IN('S05','E31','S03') AND gridex_utilts_binding.settlement_area_identity_v1(v_tokens,p_transaction) IS NOT NULL THEN
+  area_identity:=gridex_utilts_binding.settlement_area_identity_v1(v_tokens,p_transaction);
+  PERFORM gridex_utilts_binding.require_s01_l359_basis_v1(p_company,p_source);
+  IF v_source.customer_id IS NOT NULL OR v_source.site_id IS NOT NULL OR v_source.metering_point_id IS NOT NULL
+   OR NOT coalesce(gridex_utilts_binding.settlement_area_item_matches_v1(v_tokens,v_series.raw_transaction),false)
+   OR v_series.time_series_product IS DISTINCT FROM area_identity->'timeSeriesProduct'
+   OR v_series.raw_transaction->'timeSeriesProduct' IS DISTINCT FROM area_identity->'timeSeriesProduct'
+   OR v_series.metering_point_id IS NOT NULL OR v_series.external_metering_point_id IS NOT NULL
+   OR v_series.grid_area_id IS DISTINCT FROM area_identity->>'gridAreaId'
+   OR v_series.series_kind IS DISTINCT FROM 'aggregate' OR v_series.product_id IS DISTINCT FROM area_identity->>'productId'
+   OR v_series.resolution IS DISTINCT FROM area_identity->>'resolutionValue' OR v_series.unit IS DISTINCT FROM area_identity->>'unit'
+   OR v_series.period_start IS DISTINCT FROM (area_identity->>'periodStart')::timestamptz
+   OR v_series.period_end IS DISTINCT FROM (area_identity->>'periodEnd')::timestamptz
+   OR v_series.latest_update_date IS DISTINCT FROM (area_identity->>'latestUpdateDate')::timestamptz
+   OR v_series.registration_date IS NOT NULL THEN
+   RAISE EXCEPTION 'utilts_settlement_area_identity_conflict' USING ERRCODE='P0U01'; END IF;
  ELSE
  v_point:=gridex_utilts_binding.supported_point_v1(v_tokens,p_transaction);
  IF v_point IS NULL OR EXISTS(SELECT FROM jsonb_array_elements(v_contract.contract->'observations') o WHERE o->>'externalPoint' IS DISTINCT FROM v_point) THEN
@@ -77036,6 +77516,58 @@ CREATE FUNCTION public.ediel_finish_invoice_file_purge_v1(p_company_id uuid, p_a
   IF other.company_id<>p_company_id OR NOT EXISTS(SELECT FROM gridex_ediel_retention.invoice_file_tombstones WHERE source_id=other.id) OR NOT EXISTS(SELECT FROM gridex_ediel_retention.invoice_file_events WHERE source_id=other.id AND kind='storage_delete_authorized') THEN RAISE EXCEPTION 'invoice_file_authenticated_storage_delete_receipt_required';END IF;
   INSERT INTO gridex_ediel_retention.invoice_file_events(source_id,kind,actor_user_id) VALUES(other.id,'storage_object_absent',p_actor_user_id) ON CONFLICT DO NOTHING;
  END LOOP;RETURN jsonb_build_object('status','purged','sourceId',s.id,'sourceHash',s.source_hash,'byteLength',s.byte_length,'bytesAvailable',false,'replay',false);END$$;
+
+--
+-- Name: ediel_first_production_reference_v1(uuid, uuid, text, text, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ediel_first_production_reference_v1(p_company_id uuid, p_message_id uuid, p_environment text, p_payload_hash text, p_commit boolean) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  saved jsonb;
+  matched jsonb;
+  first_result gridex_received_sources.production_reference_decisions%ROWTYPE;
+BEGIN
+  -- Same row and order as the PRODAT assessment writer. Check again in a
+  -- separate statement after any wait, including assessments made before
+  -- this migration and replies which have no provable application decision.
+  IF p_commit IS TRUE THEN
+    PERFORM FROM public.ediel_messages m
+    WHERE m.company_id=p_company_id AND m.id=p_message_id AND m.environment=p_environment
+      AND m.direction='inbound' AND m.message_standard='edifact' AND m.message_family='PRODAT' AND m.message_code='Z04'
+      AND encode(sha256(convert_to(m.raw_payload,'UTF8')), 'hex')=p_payload_hash
+    FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'production_reference_source_not_owned' USING ERRCODE='42501'; END IF;
+  END IF;
+  saved := public.ediel_read_production_reference_decision_v1(p_company_id,p_message_id,p_environment);
+  IF saved->>'payloadHash' IS DISTINCT FROM p_payload_hash THEN
+    RAISE EXCEPTION 'production_reference_source_not_owned' USING ERRCODE='42501';
+  END IF;
+  IF saved->'decision' <> 'null'::jsonb OR (saved->>'answered')::boolean THEN RETURN saved; END IF;
+  SELECT d.* INTO first_result FROM gridex_received_sources.production_reference_decisions d
+  WHERE d.company_id=p_company_id AND d.source_message_id=p_message_id;
+  IF NOT FOUND THEN
+    -- The database checks reception, source hash and legal recipient.
+    -- No caller can supply a result.
+    matched := public.ediel_match_production_reference_v1(p_company_id,p_message_id);
+    IF matched->>'payloadHash' IS DISTINCT FROM p_payload_hash OR matched->>'environment' IS DISTINCT FROM p_environment
+      OR coalesce(jsonb_array_length(matched->'lines'),0)=0 THEN
+      RAISE EXCEPTION 'production_reference_unavailable';
+    END IF;
+    IF p_commit IS NOT TRUE THEN
+      RETURN jsonb_set(saved, '{decision}', jsonb_build_object('payloadHash',p_payload_hash,'lines',matched->'lines'));
+    END IF;
+    INSERT INTO gridex_received_sources.production_reference_decisions(company_id,source_message_id,environment,payload_hash,lines)
+      VALUES (p_company_id,p_message_id,p_environment,p_payload_hash,matched->'lines')
+      RETURNING * INTO first_result;
+  END IF;
+  IF first_result.environment <> p_environment OR first_result.payload_hash <> p_payload_hash THEN
+    RAISE EXCEPTION 'production_reference_source_not_owned' USING ERRCODE='42501';
+  END IF;
+  RETURN jsonb_set(saved, '{decision}', jsonb_build_object('payloadHash',first_result.payload_hash,'lines',first_result.lines));
+END $$;
 
 --
 -- Name: ediel_fresh_business_incident_access_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -91130,6 +91662,41 @@ begin
   return jsonb_build_object('account_id', v_account_id);
 end
 $$;
+
+--
+-- Name: gridex_approve_utilts_area_series_v1(uuid, text, uuid, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_approve_utilts_area_series_v1(p_company_id uuid, p_environment text, p_actor_user_id uuid, p_source_id uuid, p_transaction_id text, p_reason text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE source public.ediel_messages%rowtype; tokens jsonb; state text; own_series text; own_hash text; saved uuid; receipt jsonb;
+BEGIN
+ IF p_company_id IS NULL OR p_actor_user_id IS NULL OR public.gridex_actor_has_company_permission(p_actor_user_id,p_company_id,'metering.write') IS NOT TRUE THEN
+  RAISE EXCEPTION 'utilts_area_series_operator_required' USING ERRCODE='42501'; END IF;
+ IF p_reason IS NULL OR p_reason<>btrim(p_reason) OR length(p_reason) NOT BETWEEN 1 AND 500 OR p_reason ~ '[[:cntrl:]]' THEN
+  RAISE EXCEPTION 'utilts_area_series_reason_invalid' USING ERRCODE='22023'; END IF;
+ -- The same lock as the storage, so two people cannot decide at the same time.
+ SELECT * INTO source FROM public.ediel_messages WHERE id=p_source_id AND company_id=p_company_id AND environment=p_environment
+  AND direction='inbound' AND message_family='UTILTS' AND message_code='S05' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'utilts_area_series_not_found' USING ERRCODE='P0002'; END IF;
+ SELECT id INTO saved FROM gridex_utilts_binding.area_series_approvals WHERE source_message_id=p_source_id AND transaction_id=p_transaction_id;
+ IF FOUND THEN RETURN jsonb_build_object('approvalId',saved,'replayed',true); END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(source.raw_payload);
+ state:=gridex_utilts_binding.area_series_state_v1(source,tokens,p_transaction_id);
+ IF state<>'not_listed' THEN RAISE EXCEPTION 'utilts_area_series_not_approvable:%',state USING ERRCODE='55000'; END IF;
+ own_series:=gridex_utilts_binding.settlement_area_identity_v1(tokens,p_transaction_id)#>>'{agreement,code}';
+ own_hash:=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex');
+ INSERT INTO gridex_utilts_binding.area_series_approvals(company_id,environment,source_message_id,transaction_id,raw_hash,series,reason,approved_by)
+  VALUES(p_company_id,p_environment,p_source_id,p_transaction_id,own_hash,own_series,p_reason,p_actor_user_id) RETURNING id INTO saved;
+ receipt:=jsonb_build_object('kind','utilts_area_series_approved','approvalId',saved,'transactionId',p_transaction_id,'series',own_series);
+ INSERT INTO public.ediel_message_events(company_id,ediel_message_id,message_id,event_type,event_status,message,payload,event_payload,created_by)
+  VALUES(p_company_id,p_source_id,p_source_id,'manual_note','success','Serien utanför produktlistan är godkänd. Meddelandet kan köras igen.',receipt,receipt,p_actor_user_id);
+ INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,new_values,metadata)
+  VALUES(p_company_id,p_actor_user_id,'utilts_area_series_approval',saved::text,'utilts_area_series_approved',receipt||jsonb_build_object('reason',p_reason),jsonb_build_object('sourceMessageId',p_source_id));
+ RETURN jsonb_build_object('approvalId',saved,'replayed',false);
+END $$;
 
 --
 -- Name: gridex_archive_contract_product(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -111821,7 +112388,12 @@ BEGIN
   PERFORM public.gridex_ediel_smode_repeat_lock_v1(p_company_id, p_environment, v_row.counterpart, v_row.customer_id);
   SELECT * INTO v_row FROM public.ediel_energy_sharing_s_requests r
     WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.id = p_request_id FOR UPDATE;
-  IF v_row.repeat_decision IS NOT NULL THEN
+  IF v_row.status='held' AND EXISTS (
+      SELECT FROM public.ediel_energy_sharing_s_events e
+      WHERE (e.company_id,e.environment,e.request_id)=(p_company_id,p_environment,v_row.id)
+        AND e.reason='repeat_reopened' AND e.fields->>'reference'=p_decision_ref AND e.fields->>'decision'=p_decision
+    ) THEN RETURN jsonb_build_object('result','existing','request',to_jsonb(v_row)); END IF;
+    IF v_row.repeat_decision IS NOT NULL THEN
     IF v_row.repeat_decision = p_decision AND v_row.repeat_decision_ref = p_decision_ref THEN
       RETURN jsonb_build_object('result', 'existing', 'request', to_jsonb(v_row));
     END IF;
@@ -111881,7 +112453,12 @@ BEGIN
   PERFORM public.gridex_ediel_smode_repeat_lock_v1(p_company_id, p_environment, v_row.counterpart, v_row.customer_id);
   SELECT * INTO v_row FROM public.ediel_energy_sharing_s_requests r
     WHERE r.company_id = p_company_id AND r.environment = p_environment AND r.id = p_request_id FOR UPDATE;
-  IF v_row.retro_decision IS NOT NULL THEN
+  IF v_row.status='held' AND EXISTS (
+      SELECT FROM public.ediel_energy_sharing_s_events e
+      WHERE (e.company_id,e.environment,e.request_id)=(p_company_id,p_environment,v_row.id)
+        AND e.reason='retroactive_reopened' AND e.fields->>'reference'=p_decision_ref AND e.fields->>'decision'=p_decision
+    ) THEN RETURN jsonb_build_object('result','existing','request',to_jsonb(v_row)); END IF;
+    IF v_row.retro_decision IS NOT NULL THEN
     IF v_row.retro_decision = p_decision AND v_row.retro_decision_ref = p_decision_ref THEN
       RETURN jsonb_build_object('result', 'existing', 'request', to_jsonb(v_row));
     END IF;
@@ -111895,7 +112472,10 @@ BEGIN
   SELECT * INTO v_review FROM public.ediel_rule_reviews v
     WHERE v.company_id = p_company_id AND v.rule_id = 'Sak.S07' AND v.subject_type = 'sharing_start'
       AND v.subject_key = v_row.case_id::text || ':' || v_row.id::text FOR UPDATE;
-  IF FOUND AND v_review.status = 'resolved' AND v_review.resolution_reference IS DISTINCT FROM p_decision_ref THEN
+  IF FOUND AND v_review.status = 'resolved' AND v_review.resolution_reference IS DISTINCT FROM p_decision_ref
+    AND NOT EXISTS (SELECT FROM public.ediel_energy_sharing_s_events e
+      WHERE (e.company_id,e.environment,e.request_id)=(p_company_id,p_environment,v_row.id)
+      AND e.reason='retroactive_reopened' AND e.fields->>'reference'=v_review.resolution_reference) THEN
     RAISE EXCEPTION 'ediel_smode_s07_reference_mismatch' USING ERRCODE = '55000';
   END IF;
 
@@ -134127,7 +134707,9 @@ CREATE FUNCTION public.gridex_metering_series_candidates_v1(p_now timestamp with
     LEFT JOIN public.ediel_rule_reviews existing ON existing.company_id = s.company_id AND existing.subject_type = 'meter_reading_series'
      AND existing.subject_key = s.id::text
      AND existing.rule_id = CASE s.message_code WHEN 'S03' THEN 'M11' WHEN 'E66' THEN 'M08' ELSE CASE WHEN s.version_no > 1 THEN 'M13' ELSE 'M12' END END
-   WHERE (s.message_code IN ('S03', 'E31') OR (s.message_code = 'E66' AND changed.final > 0))
+   WHERE ((s.message_code IN ('S03', 'E31')
+       AND m.direction = 'inbound' AND m.message_family = 'UTILTS' AND m.message_code = s.message_code
+       AND gridex_utilts_binding.area_series_may_be_share_v1(s.product_id, s.message_code)) OR (s.message_code = 'E66' AND changed.final > 0))
      AND (p_company_id IS NULL OR s.company_id = p_company_id) AND (p_series_id IS NULL OR s.id = p_series_id)
      -- En öppen M08- eller M13-prövning prövas om en gång per dygn, så att en passerad dag syns.
      -- En revision som inte ändrar något fastställt värde får ingen prövning och räknas om i 14 dygn.
@@ -149818,6 +150400,24 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_read_utilts_area_series_v1(uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_read_utilts_area_series_v1(p_company_id uuid, p_environment text, p_source_id uuid) RETURNS jsonb
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE source public.ediel_messages%rowtype; tokens jsonb;
+BEGIN
+ SELECT * INTO source FROM public.ediel_messages WHERE id=p_source_id AND company_id=p_company_id AND environment=p_environment
+  AND direction='inbound' AND message_family='UTILTS' AND message_code IN('S05','E31','S03');
+ IF NOT FOUND THEN RAISE EXCEPTION 'utilts_area_series_not_found' USING ERRCODE='P0002'; END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(source.raw_payload);
+ RETURN (SELECT coalesce(jsonb_object_agg(t#>>'{elements,2,0}',gridex_utilts_binding.area_series_state_v1(source,tokens,t#>>'{elements,2,0}')),'{}')
+  FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='IDE' AND nullif(t#>>'{elements,2,0}','') IS NOT NULL);
+END $$;
+
+--
 -- Name: gridex_read_utilts_issuer_identity_authority_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -163754,6 +164354,98 @@ END;
 $$;
 
 --
+-- Name: gridex_sharing_point_test_v1(uuid, uuid, uuid, text, jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_sharing_point_test_v1(p_company_id uuid, p_case_id uuid, p_point_id uuid, p_environment text, p_evidence jsonb) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+  actor uuid:=auth.uid();
+  customer uuid;
+  kind text;
+  previous public.energy_sharing_point_tests;
+  field text;
+  report boolean;
+BEGIN
+  IF (public.gridex_can_read_company(p_company_id) AND
+      public.gridex_actor_has_company_permission(actor,p_company_id,'ediel.energy_sharing.manage')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'energy_sharing_forbidden' USING ERRCODE='42501';
+  END IF;
+  SELECT c.customer_id,p.point_type INTO customer,kind
+    FROM public.energy_sharing_cases c JOIN public.energy_sharing_case_points p
+    ON (p.company_id,p.case_id)=(c.company_id,c.id)
+    WHERE c.company_id=p_company_id AND c.id=p_case_id AND p.id=p_point_id AND c.status='bekraftad'
+    FOR SHARE OF c FOR UPDATE OF p;
+  IF NOT FOUND THEN RAISE EXCEPTION 'energy_sharing_case_not_found' USING ERRCODE='42501'; END IF;
+  PERFORM gridex_protected_customers.assert_caller_v1(p_company_id,customer);
+
+  IF (p_environment IN ('test','production') AND jsonb_typeof(p_evidence)='object'
+      AND jsonb_typeof(p_evidence->'participant')='boolean') IS NOT TRUE THEN RAISE EXCEPTION 'sharing_test_invalid'; END IF;
+  report:=(p_evidence-ARRAY['participant','scopeDecision'])<>'{}'::jsonb;
+  IF report AND (p_evidence->'participant'='true'::jsonb
+      AND p_evidence-ARRAY['scopeDecision','decision','reference','participant']=jsonb_build_object(
+        'pointFunction',CASE kind WHEN 'uttag' THEN 'consumption' WHEN 'inmatning' THEN 'production' END,
+        'process','measurementAccess','role','DGI','purpose','S19','minutes',15,'prodat','E2SE7A','aperak','E2SE7A')) IS NOT TRUE
+    THEN RAISE EXCEPTION 'sharing_test_invalid'; END IF;
+  FOREACH field IN ARRAY ARRAY['scopeDecision','decision','reference'] LOOP
+    CONTINUE WHEN NOT report AND field<>'scopeDecision';
+    IF (jsonb_typeof(p_evidence->field)='string' AND length(btrim(p_evidence->>field)) BETWEEN 1 AND 256
+        AND p_evidence->>field !~ '[[:cntrl:]]' AND btrim(p_evidence->>field)=p_evidence->>field) IS NOT TRUE
+      THEN RAISE EXCEPTION 'sharing_test_invalid'; END IF;
+  END LOOP;
+  SELECT * INTO previous FROM public.energy_sharing_point_tests
+    WHERE company_id=p_company_id AND case_id=p_case_id AND point_id=p_point_id AND environment=p_environment
+    ORDER BY id DESC LIMIT 1;
+  IF previous.evidence=p_evidence THEN RETURN jsonb_build_object('result','unchanged'); END IF;
+  INSERT INTO public.energy_sharing_point_tests(company_id,case_id,point_id,environment,evidence,recorded_by)
+    VALUES(p_company_id,p_case_id,p_point_id,p_environment,p_evidence,actor);
+  RETURN jsonb_build_object('result','recorded');
+END
+$$;
+
+--
+-- Name: gridex_sharing_point_tests_v1(uuid, uuid[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_sharing_point_tests_v1(p_company_id uuid, p_case_ids uuid[]) RETURNS jsonb
+    LANGUAGE sql STABLE
+    SET search_path TO ''
+    AS $$
+ SELECT coalesce(jsonb_agg(to_jsonb(t)),'[]') FROM (
+   SELECT DISTINCT ON (case_id,point_id,environment) company_id,case_id,point_id,environment,evidence,recorded_at
+   FROM public.energy_sharing_point_tests WHERE company_id=p_company_id AND case_id=ANY(p_case_ids)
+   ORDER BY case_id,point_id,environment,id DESC
+ ) t
+$$;
+
+--
+-- Name: gridex_sharing_reopen_hold_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_sharing_reopen_hold_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+ IF NEW.hold_reason='retroactive_sak_s07' AND NEW.retro_decision='approved' THEN
+   INSERT INTO public.ediel_energy_sharing_s_events
+     (company_id,environment,request_id,profile,outcome,reason,source_reference,actor_user_id,decided_at,fields)
+   VALUES (NEW.company_id,NEW.environment,NEW.id,'Z13S','recorded','retroactive_reopened',
+     NULL,NEW.retro_decided_by,NEW.retro_decided_at,jsonb_build_object('decision',NEW.retro_decision,'reference',NEW.retro_decision_ref));
+   NEW.retro_decision:=NULL; NEW.retro_decision_ref:=NULL; NEW.retro_decided_by:=NULL; NEW.retro_decided_at:=NULL;
+ ELSIF NEW.hold_reason='repeat_answer_pending' AND NEW.repeat_decision='release' THEN
+   INSERT INTO public.ediel_energy_sharing_s_events
+     (company_id,environment,request_id,profile,outcome,reason,source_reference,actor_user_id,decided_at,fields)
+   VALUES (NEW.company_id,NEW.environment,NEW.id,'Z13S','recorded','repeat_reopened',
+     NULL,NEW.repeat_decided_by,NEW.repeat_decided_at,jsonb_build_object('decision',NEW.repeat_decision,'reference',NEW.repeat_decision_ref));
+   NEW.repeat_decision:=NULL; NEW.repeat_decision_ref:=NULL; NEW.repeat_decided_by:=NULL; NEW.repeat_decided_at:=NULL;
+ END IF;
+ RETURN NEW;
+END $$;
+
+--
 -- Name: gridex_sharing_start_basis_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -163871,6 +164563,42 @@ CREATE FUNCTION public.gridex_sharing_start_question_open_v1(p_company_id uuid, 
        AND r.status IN ('watch', 'action_required', 'late') AND c.customer_id = p_customer_id
        AND left(r.locked_facts ->> 'requestedStart', 8) = to_char(p_start_date, 'YYYYMMDD'))
 $$;
+
+--
+-- Name: gridex_sharing_v_scope_lock_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_sharing_v_scope_lock_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+DECLARE
+ dso text;
+ wanted text[];
+ customer uuid;
+ env text;
+ day_at_request date:=(public.gridex_ediel_smode_now_v1() AT TIME ZONE 'Europe/Stockholm')::date;
+BEGIN
+ SELECT a.customer_id,a.environment INTO customer,env FROM public.ediel_service_assignments a
+ JOIN public.energy_sharing_service_links l ON (l.company_id,l.assignment_id)=(a.company_id,a.id)
+ WHERE (a.company_id,a.id,a.mode)=(NEW.company_id,NEW.assignment_id,'V');
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ wanted:=ARRAY(SELECT public.gridex_normalize_metering_point_id(x) FROM jsonb_array_elements_text(NEW.scope->'objects') x);
+ FOR dso IN SELECT DISTINCT i.identifier_value FROM public.ediel_service_assignments a
+    JOIN public.platform_actor_identifiers i ON i.actor_id=a.dso_actor_id
+    WHERE a.company_id=NEW.company_id AND a.id=NEW.assignment_id
+      AND lower(i.identifier_type) IN ('edielid','ediel_id') AND i.is_verified
+      AND (i.valid_from IS NULL OR i.valid_from<=day_at_request) AND (i.valid_to IS NULL OR i.valid_to>=day_at_request)
+    ORDER BY 1
+ LOOP
+   PERFORM public.gridex_ediel_smode_repeat_lock_v1(NEW.company_id,env,dso,customer);
+   IF cardinality(wanted)>0 AND NOT EXISTS (
+     SELECT unnest(wanted) EXCEPT SELECT unnest(b.points) FROM public.gridex_ediel_sharing_prior_v1(
+       NEW.company_id,env,dso,customer,NULL,NEW.assignment_id) b WHERE b.kind IN ('approved','pending')
+   ) THEN RAISE EXCEPTION 'energy_sharing_request_held:z13_same_sites_open_or_approved' USING ERRCODE='55000'; END IF;
+ END LOOP;
+ RETURN NEW;
+END $$;
 
 --
 -- Name: company_monthly_metrics; Type: TABLE; Schema: public; Owner: -
@@ -183683,6 +184411,22 @@ CREATE TABLE gridex_received_sources.production_contract_revocations (
 );
 
 --
+-- Name: production_reference_decisions; Type: TABLE; Schema: gridex_received_sources; Owner: -
+--
+
+CREATE TABLE gridex_received_sources.production_reference_decisions (
+    company_id uuid NOT NULL,
+    source_message_id uuid NOT NULL,
+    environment text NOT NULL,
+    payload_hash text NOT NULL,
+    lines jsonb NOT NULL,
+    CONSTRAINT production_reference_decisions_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT production_reference_decisions_lines_check CHECK ((jsonb_array_length(lines) > 0))
+);
+
+ALTER TABLE ONLY gridex_received_sources.production_reference_decisions FORCE ROW LEVEL SECURITY;
+
+--
 -- Name: regulated_supply_ground_versions; Type: TABLE; Schema: gridex_received_sources; Owner: -
 --
 
@@ -185260,6 +186004,30 @@ CREATE TABLE gridex_unsigned_contract_revision.price_revisions (
 );
 
 ALTER TABLE ONLY gridex_unsigned_contract_revision.price_revisions FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: area_series_approvals; Type: TABLE; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE TABLE gridex_utilts_binding.area_series_approvals (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    environment text NOT NULL,
+    source_message_id uuid NOT NULL,
+    transaction_id text NOT NULL,
+    raw_hash text NOT NULL,
+    series text NOT NULL,
+    reason text NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT area_series_approvals_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text]))),
+    CONSTRAINT area_series_approvals_raw_hash_check CHECK ((raw_hash ~ '^[a-f0-9]{64}$'::text)),
+    CONSTRAINT area_series_approvals_reason_check CHECK (((reason = btrim(reason)) AND ((length(reason) >= 1) AND (length(reason) <= 500)))),
+    CONSTRAINT area_series_approvals_series_check CHECK ((length(series) > 0)),
+    CONSTRAINT area_series_approvals_transaction_id_check CHECK ((length(transaction_id) > 0))
+);
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals FORCE ROW LEVEL SECURITY;
 
 --
 -- Name: metering_application_receipts; Type: TABLE; Schema: gridex_utilts_binding; Owner: -
@@ -197620,6 +198388,37 @@ CREATE TABLE public.energy_sharing_case_points (
 );
 
 ALTER TABLE ONLY public.energy_sharing_case_points FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: energy_sharing_point_tests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.energy_sharing_point_tests (
+    id bigint NOT NULL,
+    company_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    point_id uuid NOT NULL,
+    environment text NOT NULL,
+    evidence jsonb NOT NULL,
+    recorded_by uuid NOT NULL,
+    recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT energy_sharing_point_tests_environment_check CHECK ((environment = ANY (ARRAY['test'::text, 'production'::text])))
+);
+
+ALTER TABLE ONLY public.energy_sharing_point_tests FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: energy_sharing_point_tests_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.energy_sharing_point_tests ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.energy_sharing_point_tests_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 --
 -- Name: energy_sharing_service_links; Type: TABLE; Schema: public; Owner: -
@@ -212022,6 +212821,13 @@ ALTER TABLE ONLY gridex_received_sources.production_contract_revocations
     ADD CONSTRAINT production_contract_revocations_pkey PRIMARY KEY (event_id);
 
 --
+-- Name: production_reference_decisions production_reference_decisions_pkey; Type: CONSTRAINT; Schema: gridex_received_sources; Owner: -
+--
+
+ALTER TABLE ONLY gridex_received_sources.production_reference_decisions
+    ADD CONSTRAINT production_reference_decisions_pkey PRIMARY KEY (company_id, source_message_id);
+
+--
 -- Name: regulated_supply_ground_versions regulated_supply_ground_versi_company_id_environment_legal__key; Type: CONSTRAINT; Schema: gridex_received_sources; Owner: -
 --
 
@@ -212965,6 +213771,20 @@ ALTER TABLE ONLY gridex_unsigned_contract_revision.price_revisions
 
 ALTER TABLE ONLY gridex_unsigned_contract_revision.price_revisions
     ADD CONSTRAINT price_revisions_pkey PRIMARY KEY (snapshot_id);
+
+--
+-- Name: area_series_approvals area_series_approvals_pkey; Type: CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals
+    ADD CONSTRAINT area_series_approvals_pkey PRIMARY KEY (id);
+
+--
+-- Name: area_series_approvals area_series_approvals_source_message_id_transaction_id_key; Type: CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals
+    ADD CONSTRAINT area_series_approvals_source_message_id_transaction_id_key UNIQUE (source_message_id, transaction_id);
 
 --
 -- Name: contracts contracts_company_id_environment_source_message_id_transact_key; Type: CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
@@ -216681,6 +217501,13 @@ ALTER TABLE ONLY public.energy_sharing_cases
 
 ALTER TABLE ONLY public.energy_sharing_cases
     ADD CONSTRAINT energy_sharing_cases_pkey PRIMARY KEY (id);
+
+--
+-- Name: energy_sharing_point_tests energy_sharing_point_tests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_point_tests
+    ADD CONSTRAINT energy_sharing_point_tests_pkey PRIMARY KEY (id);
 
 --
 -- Name: energy_sharing_service_links energy_sharing_service_links_assignment_key; Type: CONSTRAINT; Schema: public; Owner: -
@@ -230404,6 +231231,12 @@ CREATE UNIQUE INDEX public_contract_offers_series_version_uidx ON public.public_
 CREATE INDEX route_decision_logs_current_supplier_idx ON public.route_decision_logs USING btree (company_id, current_supplier_id, created_at DESC) WHERE (current_supplier_id IS NOT NULL);
 
 --
+-- Name: sharing_point_tests_latest; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sharing_point_tests_latest ON public.energy_sharing_point_tests USING btree (company_id, case_id, point_id, environment, id DESC);
+
+--
 -- Name: spot_price_import_jobs_due_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -237085,6 +237918,12 @@ CREATE TRIGGER service_permission_origin_immutable BEFORE DELETE OR UPDATE ON gr
 CREATE TRIGGER service_permission_origin_no_truncate BEFORE TRUNCATE ON gridex_service_permission.origins FOR EACH STATEMENT EXECUTE FUNCTION gridex_service_permission.origin_immutable_v1();
 
 --
+-- Name: request_timing_receipts sharing_v_scope_lock; Type: TRIGGER; Schema: gridex_service_permission; Owner: -
+--
+
+CREATE TRIGGER sharing_v_scope_lock BEFORE INSERT ON gridex_service_permission.request_timing_receipts FOR EACH ROW EXECUTE FUNCTION public.gridex_sharing_v_scope_lock_v1();
+
+--
 -- Name: artifacts artifacts_immutable; Type: TRIGGER; Schema: gridex_supply_rescission; Owner: -
 --
 
@@ -237425,6 +238264,18 @@ CREATE TRIGGER retained_smime_recovery_no_truncate BEFORE TRUNCATE ON gridex_una
 --
 
 CREATE TRIGGER unsigned_contract_price_revision_immutable BEFORE DELETE OR UPDATE ON gridex_unsigned_contract_revision.price_revisions FOR EACH ROW EXECUTE FUNCTION gridex_unsigned_contract_revision.immutable_v1();
+
+--
+-- Name: area_series_approvals area_series_approvals_immutable; Type: TRIGGER; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE TRIGGER area_series_approvals_immutable BEFORE DELETE OR UPDATE ON gridex_utilts_binding.area_series_approvals FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.permission_transition_immutable_v1();
+
+--
+-- Name: area_series_approvals area_series_approvals_no_truncate; Type: TRIGGER; Schema: gridex_utilts_binding; Owner: -
+--
+
+CREATE TRIGGER area_series_approvals_no_truncate BEFORE TRUNCATE ON gridex_utilts_binding.area_series_approvals FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.permission_transition_immutable_v1();
 
 --
 -- Name: contracts gridex_history_truncate_guard; Type: TRIGGER; Schema: gridex_utilts_binding; Owner: -
@@ -243085,6 +243936,12 @@ CREATE TRIGGER settlement_recipient_ack_guard BEFORE INSERT OR UPDATE OF company
 --
 
 CREATE TRIGGER settlement_recipient_series_guard BEFORE INSERT OR UPDATE OF company_id, source_ediel_message_id, message_code, is_current ON public.meter_reading_series FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.guard_settlement_recipient_v1();
+
+--
+-- Name: ediel_energy_sharing_s_requests sharing_reopen_hold; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sharing_reopen_hold BEFORE UPDATE OF hold_reason ON public.ediel_energy_sharing_s_requests FOR EACH ROW WHEN ((new.status = 'held'::text)) EXECUTE FUNCTION public.gridex_sharing_reopen_hold_v1();
 
 --
 -- Name: spot_price_daily_summaries spot_price_daily_locked_immutable; Type: TRIGGER; Schema: public; Owner: -
@@ -249739,6 +250596,13 @@ ALTER TABLE ONLY gridex_received_sources.production_contract_revocations
     ADD CONSTRAINT production_contract_revocations_event_id_fkey FOREIGN KEY (event_id) REFERENCES gridex_received_sources.production_contract_events(id);
 
 --
+-- Name: production_reference_decisions production_reference_decision_company_id_source_message_id_fkey; Type: FK CONSTRAINT; Schema: gridex_received_sources; Owner: -
+--
+
+ALTER TABLE ONLY gridex_received_sources.production_reference_decisions
+    ADD CONSTRAINT production_reference_decision_company_id_source_message_id_fkey FOREIGN KEY (company_id, source_message_id) REFERENCES public.ediel_messages(company_id, id) ON DELETE CASCADE;
+
+--
 -- Name: regulated_supply_ground_versions regulated_supply_ground_versi_consumption_supply_period_id_fkey; Type: FK CONSTRAINT; Schema: gridex_received_sources; Owner: -
 --
 
@@ -251053,6 +251917,27 @@ ALTER TABLE ONLY gridex_unsigned_contract_revision.price_revisions
 
 ALTER TABLE ONLY gridex_unsigned_contract_revision.price_revisions
     ADD CONSTRAINT price_revisions_snapshot_id_fkey FOREIGN KEY (snapshot_id) REFERENCES public.contract_price_snapshots(id) DEFERRABLE INITIALLY DEFERRED;
+
+--
+-- Name: area_series_approvals area_series_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals
+    ADD CONSTRAINT area_series_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES auth.users(id);
+
+--
+-- Name: area_series_approvals area_series_approvals_company_id_fkey; Type: FK CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals
+    ADD CONSTRAINT area_series_approvals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+--
+-- Name: area_series_approvals area_series_approvals_source_message_id_fkey; Type: FK CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE ONLY gridex_utilts_binding.area_series_approvals
+    ADD CONSTRAINT area_series_approvals_source_message_id_fkey FOREIGN KEY (source_message_id) REFERENCES public.ediel_messages(id);
 
 --
 -- Name: contracts contracts_company_id_environment_source_message_id_fkey; Type: FK CONSTRAINT; Schema: gridex_utilts_binding; Owner: -
@@ -257082,6 +257967,20 @@ ALTER TABLE ONLY public.energy_sharing_cases
     ADD CONSTRAINT energy_sharing_cases_customer_id_fkey FOREIGN KEY (customer_id) REFERENCES public.customers(id) ON DELETE RESTRICT;
 
 --
+-- Name: energy_sharing_point_tests energy_sharing_point_tests_company_id_case_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_point_tests
+    ADD CONSTRAINT energy_sharing_point_tests_company_id_case_id_fkey FOREIGN KEY (company_id, case_id) REFERENCES public.energy_sharing_cases(company_id, id) ON DELETE CASCADE;
+
+--
+-- Name: energy_sharing_point_tests energy_sharing_point_tests_point_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.energy_sharing_point_tests
+    ADD CONSTRAINT energy_sharing_point_tests_point_id_fkey FOREIGN KEY (point_id) REFERENCES public.energy_sharing_case_points(id) ON DELETE CASCADE;
+
+--
 -- Name: energy_sharing_service_links energy_sharing_service_links_assignment_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -262809,6 +263708,12 @@ ALTER TABLE gridex_received_sources.production_contract_periods ENABLE ROW LEVEL
 ALTER TABLE gridex_received_sources.production_contract_revocations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: production_reference_decisions; Type: ROW SECURITY; Schema: gridex_received_sources; Owner: -
+--
+
+ALTER TABLE gridex_received_sources.production_reference_decisions ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: epoch received_sources_epoch_read; Type: POLICY; Schema: gridex_received_sources; Owner: -
 --
 
@@ -263359,6 +264264,12 @@ ALTER TABLE gridex_underlay_generation.receipts ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE gridex_unsigned_contract_revision.price_revisions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: area_series_approvals; Type: ROW SECURITY; Schema: gridex_utilts_binding; Owner: -
+--
+
+ALTER TABLE gridex_utilts_binding.area_series_approvals ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: contracts; Type: ROW SECURITY; Schema: gridex_utilts_binding; Owner: -
@@ -267759,6 +268670,12 @@ CREATE POLICY energy_sharing_cases_company_read ON public.energy_sharing_cases F
 --
 
 CREATE POLICY energy_sharing_cases_permission_fence ON public.energy_sharing_cases AS RESTRICTIVE FOR SELECT TO authenticated USING (public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'ediel.energy_sharing.manage'::text));
+
+--
+-- Name: energy_sharing_point_tests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.energy_sharing_point_tests ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: energy_sharing_service_links; Type: ROW SECURITY; Schema: public; Owner: -
@@ -275805,7 +276722,7 @@ ALTER TABLE public.pricing_runs ENABLE ROW LEVEL SECURITY;
 -- Name: ediel_producer_handlers producer_handlers_read; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY producer_handlers_read ON public.ediel_producer_handlers FOR SELECT TO authenticated USING ((public.gridex_actor_has_company_permission(auth.uid(), company_id, 'metering.write'::text) AND (EXISTS ( SELECT
+CREATE POLICY producer_handlers_read ON public.ediel_producer_handlers FOR SELECT TO authenticated USING ((public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'metering.write'::text) AND (EXISTS ( SELECT
    FROM public.ediel_producer_mandates m
   WHERE ((m.company_id = ediel_producer_handlers.company_id) AND (m.id = ediel_producer_handlers.mandate_id))))));
 
@@ -277642,6 +278559,18 @@ ALTER TABLE public.roles ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.route_decision_logs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: energy_sharing_point_tests sharing_point_tests_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sharing_point_tests_company ON public.energy_sharing_point_tests FOR SELECT TO authenticated USING (public.gridex_can_read_company(company_id));
+
+--
+-- Name: energy_sharing_point_tests sharing_point_tests_fence; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sharing_point_tests_fence ON public.energy_sharing_point_tests AS RESTRICTIVE TO authenticated USING ((public.gridex_can_read_company(company_id) AND public.gridex_actor_has_company_permission(( SELECT auth.uid() AS uid), company_id, 'ediel.energy_sharing.manage'::text) AND (NOT (case_id IN ( SELECT gridex_protected_customers.hidden_owned_from_caller_v1(false) AS hidden_owned_from_caller_v1))))) WITH CHECK (false);
 
 --
 -- Name: spot_price_daily_summaries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -291319,6 +292248,18 @@ REVOKE ALL ON FUNCTION gridex_ediel_source_rules.probe_v1(p_company_id uuid, p_m
 GRANT ALL ON FUNCTION gridex_ediel_source_rules.probe_v1(p_company_id uuid, p_message_id uuid) TO service_role;
 
 --
+-- Name: FUNCTION prodat_send_edition_v1(p_day date); Type: ACL; Schema: gridex_ediel_source_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_source_rules.prodat_send_edition_v1(p_day date) FROM PUBLIC;
+
+--
+-- Name: FUNCTION prodat_send_wire_v1(p_day date, p_tokens jsonb); Type: ACL; Schema: gridex_ediel_source_rules; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_ediel_source_rules.prodat_send_wire_v1(p_day date, p_tokens jsonb) FROM PUBLIC;
+
+--
 -- Name: FUNCTION read_ack_source_before_basis_v1(p_company_id uuid, p_environment text, p_ack_message_id uuid); Type: ACL; Schema: gridex_ediel_source_rules; Owner: -
 --
 
@@ -294094,6 +295035,12 @@ REVOKE ALL ON FUNCTION gridex_received_sources.prelock_recovery_source_cohort_v1
 REVOKE ALL ON FUNCTION gridex_received_sources.prodat_application_object_accepted_v1(c uuid, source_id uuid, canonical_id uuid, object_scope jsonb) FROM PUBLIC;
 
 --
+-- Name: FUNCTION prodat_edition_received_v1(p_message_type jsonb, p_known jsonb, p_interchange_date text); Type: ACL; Schema: gridex_received_sources; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_received_sources.prodat_edition_received_v1(p_message_type jsonb, p_known jsonb, p_interchange_date text) FROM PUBLIC;
+
+--
 -- Name: FUNCTION prodat_first_register_characteristic_v1(raw text, scope jsonb, qualifier text); Type: ACL; Schema: gridex_received_sources; Owner: -
 --
 
@@ -296024,6 +296971,30 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.application_normalized_hash_v1(n pu
 REVOKE ALL ON FUNCTION gridex_utilts_binding.application_value_hash_v1(m public.metering_values) FROM PUBLIC;
 
 --
+-- Name: FUNCTION area_owner_ids_v1(p_company uuid, p_environment text, p_identity jsonb); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.area_owner_ids_v1(p_company uuid, p_environment text, p_identity jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION area_product_v1(p_series text, p_message text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.area_product_v1(p_series text, p_message text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION area_series_may_be_share_v1(p_product_id text, p_message text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.area_series_may_be_share_v1(p_product_id text, p_message text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION area_series_state_v1(p_source public.ediel_messages, p_tokens jsonb, p_transaction text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.area_series_state_v1(p_source public.ediel_messages, p_tokens jsonb, p_transaction text) FROM PUBLIC;
+
+--
 -- Name: FUNCTION canonical_decimal_v2(value text, decimal_mark text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
 --
 
@@ -296299,6 +297270,30 @@ REVOKE ALL ON FUNCTION gridex_utilts_binding.s01_l359_area_identity_v1(tokens js
 --
 
 REVOKE ALL ON FUNCTION gridex_utilts_binding.s01_l359_item_matches_v1(tokens jsonb, item jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION s05_product_agreed_v1(p_source public.ediel_messages, p_code text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.s05_product_agreed_v1(p_source public.ediel_messages, p_code text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION s05_sender_registered_v1(p_company uuid, p_environment text, p_identity jsonb); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.s05_sender_registered_v1(p_company uuid, p_environment text, p_identity jsonb) FROM PUBLIC;
+
+--
+-- Name: FUNCTION settlement_area_identity_v1(tokens jsonb, transaction_id text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.settlement_area_identity_v1(tokens jsonb, transaction_id text) FROM PUBLIC;
+
+--
+-- Name: FUNCTION settlement_area_item_matches_v1(tokens jsonb, item jsonb); Type: ACL; Schema: gridex_utilts_binding; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_utilts_binding.settlement_area_item_matches_v1(tokens jsonb, item jsonb) FROM PUBLIC;
 
 --
 -- Name: FUNCTION settlement_recipient_review_v1(p_raw text, p_code text); Type: ACL; Schema: gridex_utilts_binding; Owner: -
@@ -297788,6 +298783,13 @@ GRANT ALL ON FUNCTION public.ediel_finish_contract_document_retention_v1(p_compa
 
 REVOKE ALL ON FUNCTION public.ediel_finish_invoice_file_purge_v1(p_company_id uuid, p_actor_user_id uuid, p_decision_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.ediel_finish_invoice_file_purge_v1(p_company_id uuid, p_actor_user_id uuid, p_decision_id uuid) TO authenticated;
+
+--
+-- Name: FUNCTION ediel_first_production_reference_v1(p_company_id uuid, p_message_id uuid, p_environment text, p_payload_hash text, p_commit boolean); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.ediel_first_production_reference_v1(p_company_id uuid, p_message_id uuid, p_environment text, p_payload_hash text, p_commit boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.ediel_first_production_reference_v1(p_company_id uuid, p_message_id uuid, p_environment text, p_payload_hash text, p_commit boolean) TO service_role;
 
 --
 -- Name: FUNCTION ediel_fresh_business_incident_access_v1(p_company_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
@@ -300686,6 +301688,13 @@ GRANT ALL ON FUNCTION public.gridex_approve_invoice_test_item_v1(p_company_id uu
 
 REVOKE ALL ON FUNCTION public.gridex_approve_portal_claim_v1(p_company_id uuid, p_customer_id uuid, p_user_id uuid, p_account jsonb, p_claim jsonb, p_event jsonb) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_approve_portal_claim_v1(p_company_id uuid, p_customer_id uuid, p_user_id uuid, p_account jsonb, p_claim jsonb, p_event jsonb) TO service_role;
+
+--
+-- Name: FUNCTION gridex_approve_utilts_area_series_v1(p_company_id uuid, p_environment text, p_actor_user_id uuid, p_source_id uuid, p_transaction_id text, p_reason text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_approve_utilts_area_series_v1(p_company_id uuid, p_environment text, p_actor_user_id uuid, p_source_id uuid, p_transaction_id text, p_reason text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_approve_utilts_area_series_v1(p_company_id uuid, p_environment text, p_actor_user_id uuid, p_source_id uuid, p_transaction_id text, p_reason text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_archive_contract_product(p_company_id uuid, p_offer_id uuid, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
@@ -307756,6 +308765,13 @@ REVOKE ALL ON FUNCTION public.gridex_read_underlay_generation_receipt_v1(p_compa
 GRANT ALL ON FUNCTION public.gridex_read_underlay_generation_receipt_v1(p_company_id uuid, p_actor_user_id uuid, p_intent_key text, p_scope jsonb) TO service_role;
 
 --
+-- Name: FUNCTION gridex_read_utilts_area_series_v1(p_company_id uuid, p_environment text, p_source_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_read_utilts_area_series_v1(p_company_id uuid, p_environment text, p_source_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_read_utilts_area_series_v1(p_company_id uuid, p_environment text, p_source_id uuid) TO service_role;
+
+--
 -- Name: FUNCTION gridex_read_utilts_issuer_identity_authority_v1(p_company_id uuid, p_message_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -309314,6 +310330,26 @@ REVOKE ALL ON FUNCTION public.gridex_settle_rescission_notices_v1(p_checked_at t
 GRANT ALL ON FUNCTION public.gridex_settle_rescission_notices_v1(p_checked_at timestamp with time zone, p_limit integer) TO service_role;
 
 --
+-- Name: FUNCTION gridex_sharing_point_test_v1(p_company_id uuid, p_case_id uuid, p_point_id uuid, p_environment text, p_evidence jsonb); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_sharing_point_test_v1(p_company_id uuid, p_case_id uuid, p_point_id uuid, p_environment text, p_evidence jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_sharing_point_test_v1(p_company_id uuid, p_case_id uuid, p_point_id uuid, p_environment text, p_evidence jsonb) TO authenticated;
+
+--
+-- Name: FUNCTION gridex_sharing_point_tests_v1(p_company_id uuid, p_case_ids uuid[]); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_sharing_point_tests_v1(p_company_id uuid, p_case_ids uuid[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_sharing_point_tests_v1(p_company_id uuid, p_case_ids uuid[]) TO authenticated;
+
+--
+-- Name: FUNCTION gridex_sharing_reopen_hold_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_sharing_reopen_hold_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_sharing_start_basis_v1(p_company_id uuid, p_case_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -309340,6 +310376,12 @@ GRANT ALL ON FUNCTION public.gridex_sharing_start_locked_v1() TO service_role;
 
 REVOKE ALL ON FUNCTION public.gridex_sharing_start_question_open_v1(p_company_id uuid, p_customer_id uuid, p_start_date date) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_sharing_start_question_open_v1(p_company_id uuid, p_customer_id uuid, p_start_date date) TO service_role;
+
+--
+-- Name: FUNCTION gridex_sharing_v_scope_lock_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_sharing_v_scope_lock_v1() FROM PUBLIC;
 
 --
 -- Name: TABLE company_monthly_metrics; Type: ACL; Schema: public; Owner: -
@@ -313623,6 +314665,18 @@ GRANT ALL ON TABLE public.energy_service_permission_events TO service_role;
 
 GRANT SELECT ON TABLE public.energy_sharing_case_points TO authenticated;
 GRANT SELECT ON TABLE public.energy_sharing_case_points TO service_role;
+
+--
+-- Name: TABLE energy_sharing_point_tests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT ON TABLE public.energy_sharing_point_tests TO authenticated;
+
+--
+-- Name: SEQUENCE energy_sharing_point_tests_id_seq; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON SEQUENCE public.energy_sharing_point_tests_id_seq TO service_role;
 
 --
 -- Name: TABLE energy_sharing_service_links; Type: ACL; Schema: public; Owner: -

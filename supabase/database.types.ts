@@ -60783,6 +60783,54 @@ export type Database = {
           },
         ]
       }
+      energy_sharing_point_tests: {
+        Row: {
+          case_id: string
+          company_id: string
+          environment: string
+          evidence: Json
+          id: number
+          point_id: string
+          recorded_at: string
+          recorded_by: string
+        }
+        Insert: {
+          case_id: string
+          company_id: string
+          environment: string
+          evidence: Json
+          id?: never
+          point_id: string
+          recorded_at?: string
+          recorded_by: string
+        }
+        Update: {
+          case_id?: string
+          company_id?: string
+          environment?: string
+          evidence?: Json
+          id?: never
+          point_id?: string
+          recorded_at?: string
+          recorded_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "energy_sharing_point_tests_company_id_case_id_fkey"
+            columns: ["company_id", "case_id"]
+            isOneToOne: false
+            referencedRelation: "energy_sharing_cases"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "energy_sharing_point_tests_point_id_fkey"
+            columns: ["point_id"]
+            isOneToOne: false
+            referencedRelation: "energy_sharing_case_points"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       energy_sharing_service_links: {
         Row: {
           assignment_id: string
@@ -112590,6 +112638,16 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_first_production_reference_v1: {
+        Args: {
+          p_commit: boolean
+          p_company_id: string
+          p_environment: string
+          p_message_id: string
+          p_payload_hash: string
+        }
+        Returns: Json
+      }
       ediel_fresh_business_incident_access_v1: {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
@@ -115838,6 +115896,17 @@ export type Database = {
           p_customer_id: string
           p_event: Json
           p_user_id: string
+        }
+        Returns: Json
+      }
+      gridex_approve_utilts_area_series_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_environment: string
+          p_reason: string
+          p_source_id: string
+          p_transaction_id: string
         }
         Returns: Json
       }
@@ -122716,6 +122785,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_read_utilts_area_series_v1: {
+        Args: {
+          p_company_id: string
+          p_environment: string
+          p_source_id: string
+        }
+        Returns: Json
+      }
       gridex_read_utilts_issuer_identity_authority_v1: {
         Args: { p_company_id: string; p_message_id: string }
         Returns: Json
@@ -124546,6 +124623,20 @@ export type Database = {
       }
       gridex_settle_rescission_notices_v1: {
         Args: { p_checked_at: string; p_limit: number }
+        Returns: Json
+      }
+      gridex_sharing_point_test_v1: {
+        Args: {
+          p_case_id: string
+          p_company_id: string
+          p_environment: string
+          p_evidence: Json
+          p_point_id: string
+        }
+        Returns: Json
+      }
+      gridex_sharing_point_tests_v1: {
+        Args: { p_case_ids: string[]; p_company_id: string }
         Returns: Json
       }
       gridex_sharing_start_basis_v1: {
