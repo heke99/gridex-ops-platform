@@ -5,10 +5,11 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn() }))
+const io = vi.hoisted(() => ({ drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn(), startDay: vi.fn() }))
 vi.mock('@/lib/ediel/ops/driftAlarms', () => ({ runEdielDriftAlarms: io.drift }))
 vi.mock('@/lib/ediel/retention/operationalLogRetention', () => ({ purgeEdielOperationalLogs: io.purge }))
 vi.mock('@/lib/ediel/services/heldDgiE66Sweep', () => ({ sweepHeldDgiE66: io.sweep, raiseHeldDgiE66SweepAlarms: io.alarms }))
+vi.mock('@/lib/ediel/energySharing/serviceRequest', () => ({ runDefaultEnergySharingStartDay: io.startDay }))
 
 import { POST } from '@/app/api/cron/ediel/drift-alarms/route'
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.stubEnv('CRON_SECRET', 'cron-secret'); vi.stubEnv('EDIEL_CRON_SECRET', '')
   io.drift.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, alarms: [], unavailable: {}, failedWrites: 0 }))
   io.purge.mockResolvedValue({})
+  io.startDay.mockResolvedValue({ skipped: null, failedWrites: 0, runs: [] })
   io.sweep.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, status: 'done', heldFound: 1,
     runs: [{ companyId: 'c1', assignmentId: 'a1', decision: 'approved', result: run }], companyIssues: [] }))
   io.alarms.mockResolvedValue({ raised: 0, resolved: 0, failedWrites: 0 })
@@ -58,6 +60,15 @@ it.each([
   expect(response.status).toBe(200)
   expect(io.alarms).toHaveBeenCalledExactlyOnceWith(sweep)
   expect(await response.json()).toMatchObject({ ok: true, heldDgiE66: [{ status, reason, companyIssues: [{ companyId: 'c1', reason }], alarms: { raised: 1 } }] })
+})
+
+it('energidelningens startdag körs för den begärda miljön och redovisas, även när den misslyckas', async () => {
+  const startDay = { skipped: null, failedWrites: 0, runs: [{ companyId: 'c1', assignmentId: 'a1', status: 'held', missing: ['z13_repeat_within_21_days'] }] }
+  io.startDay.mockResolvedValue(startDay)
+  expect(await (await POST(request())).json()).toMatchObject({ ok: true, energySharingStartDay: startDay })
+  expect(io.startDay.mock.calls).toEqual([[['production']]])
+  io.startDay.mockRejectedValue(new Error('x'))
+  expect(await (await POST(request())).json()).toMatchObject({ energySharingStartDay: { error: 'energy_sharing_start_day_failed' } })
 })
 
 it('the drift checks alone still decide a degraded run', async () => {

@@ -32,7 +32,8 @@ import {
 } from '@/lib/ediel/energySharing/manualCases'
 import { runEnergySharingRetentionForCompanies } from '@/lib/gdpr/energySharingRetention'
 import { assertEdielFutureCapabilityHeld, requestedEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
-import { addEnergySharingPointAction, linkEnergySharingServiceAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
+import { addEnergySharingPointAction, linkEnergySharingServiceAction, setEnergySharingStartAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from '@/app/admin/ediel/energy-sharing/actions'
+import { SModeActivationForm } from '@/app/admin/ediel/energy-sharing/SModeActivationForm'
 import { ServiceLinks } from '@/app/admin/ediel/energy-sharing/ServiceLinks'
 
 beforeEach(() => { io.permissions = []; io.rpcCalls.length = 0; io.redirects.length = 0 })
@@ -181,17 +182,44 @@ describe('koppling av tjänsteuppdrag', () => {
     expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_link_service_v1', args: { p_company_id: 'company-A', p_case_id: caseId, p_assignment_id: assignmentId } }])
   })
 
+  it('sparar ärendets startdatum för valt bolag och nekar utan behörighet', async () => {
+    const data = new FormData(); data.set('case_id', caseId); data.set('sharing_start_date', '2027-02-01')
+    io.permissions = ['customers.write']
+    await expect(setEnergySharingStartAction(data)).rejects.toThrow('Forbidden')
+    io.permissions = [ENERGY_SHARING_PERMISSION]
+    await expect(setEnergySharingStartAction(data)).rejects.toThrow('redirect:/admin/ediel/energy-sharing?ok=1')
+    expect(io.rpcCalls).toEqual([{ fn: 'gridex_energy_sharing_set_start_v1', args: { p_company_id: 'company-A', p_case_id: caseId, p_sharing_start_date: '2027-02-01' } }])
+  })
+
   it('visar när begäran sänds, eller varför den hålls, för rätt ärende', () => {
-    const show = (link: { status: string, missing?: string[], sendDay?: string }, own = caseId) => renderToStaticMarkup(createElement(ServiceLinks, { caseId, failed: false,
-      overview: { links: [{ caseId: own, assignmentId, startDate: '2027-03-01', missing: [], sendDay: null, ...link }], options: [] } }))
+    const show = (link: { status: string, missing?: string[], sendDay?: string, reason?: string, lastHold?: string[] }, own = caseId) => renderToStaticMarkup(createElement(ServiceLinks, { caseId, failed: false,
+      overview: { links: [{ caseId: own, assignmentId, startDate: '2027-03-01', caseStartDate: null, missing: [], sendDay: null, reason: null, lastAttemptAt: null, lastHold: [], ...link }], options: [] } }))
     const waiting = 'energy_sharing_waiting_for_start_day'
     expect(show({ status: 'authorized' })).toContain('Begäran kan sändas i dag')
     expect(show({ status: 'held', missing: [waiting], sendDay: '2027-03-01' })).toContain('Begäran sänds tidigast')
     expect(show({ status: 'held', missing: [waiting, 'energy_sharing_activation_required'], sendDay: '2027-03-01' })).toMatch(/kan sändas tidigast.*Energidelning är inte aktiverad/)
+    expect(show({ status: 'requested' })).toContain('Mätvärden är begärda')
+    const stopped = show({ status: 'stopped', missing: ['sharing_s19_required'] })
+    expect(stopped).toMatch(/stoppad och har inte sänts.*Start i ärendet: saknas\. Start i uppdraget: .*2027/)
+    expect(stopped).not.toContain('Mätvärden är begärda')
+    expect(show({ status: 'cancelled', reason: 'fel kund' })).toMatch(/annullerad och har inte sänts.*Orsak: (<!-- -->)?fel kund/)
+    expect(show({ status: 'failed' })).toMatch(/Mätvärden är inte begärda.*ingen orsak är sparad/)
+    expect(show({ status: 'authorized', lastHold: ['z13_repeat_within_21_days'] })).toMatch(/hölls:.*inte upprepas inom 21 dagar/)
+    // Från april sänds den aldrig, så sidan säger inte att den väntar på en dag.
+    const april = show({ status: 'held', missing: [waiting, 'sharing_s19_required'], sendDay: '2027-05-01' })
+    expect(april).toContain('Begäran hålls')
+    expect(april).not.toContain('tidigast')
+    expect(show({ status: 'authorized' }, 'ett-annat-arende')).toContain('Ärendet är inte kopplat till något uppdrag')
     expect(show({ status: 'held', missing: ['okänd_kod'] })).not.toContain('okänd_kod')
-    expect(show({ status: 'authorized' }, assignmentId)).not.toContain('<p')
+    expect(show({ status: 'authorized' }, assignmentId)).not.toContain('Start i ärendet')
     expect(renderToStaticMarkup(createElement(ServiceLinks, { caseId, overview: null, failed: true }))).toContain('kunde inte läsas')
   })
+})
+
+it('aktiveringens text säger vad P26 och P27 öppnar, och att begäran kan sändas automatiskt', () => {
+  const html = renderToStaticMarkup(createElement(SModeActivationForm))
+  expect(html).toMatch(/P26-bevis öppnar.*Z13V från den 1 januari till och med den 31 mars 2027.*sändas automatiskt på startdagen.*P27-bevis öppnar Z13S från den 1 april 2027/)
+  expect(html).not.toContain('öppnas tidigast 2027-04-01')
 })
 
 describe('energidelning med svenska kalendergränser', () => {

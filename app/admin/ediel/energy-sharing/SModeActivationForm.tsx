@@ -1,6 +1,6 @@
 // R44.3 rad 127, 128, 132, 270: plattformsadmins formulär för det valda bolagets
 // aktiveringsbevis för S-läget. Inga standardvärden: varje uppgift anges uttryckligen och
-// databasen avvisar ett ofullständigt bevis. Bevisen öppnar ingenting före 2027-04-01.
+// databasen avvisar ett ofullständigt bevis. P26 öppnar Z13V januari till mars 2027, P27 öppnar Z13S från den 1 april.
 import { recordSModeActivationAction, revokeSModeActivationAction } from './s-mode-actions'
 
 const input = 'block w-full rounded border px-2 py-1'
@@ -8,8 +8,8 @@ const input = 'block w-full rounded border px-2 py-1'
 export function SModeActivationForm() {
   return (
     <section className="space-y-3 rounded border p-4">
-      <h2 className="text-lg font-medium">S-läge: bolagets aktiveringsbevis (endast plattformsadmin)</h2>
-      <p>Beviset gäller bara det valda bolaget och den valda miljön. Energidelning på tråden öppnas tidigast 2027-04-01 00:00 svensk tid och bara med ett gällande P27-bevis.</p>
+      <h2 className="text-lg font-medium">Energidelning: bolagets aktiveringsbevis (endast plattformsadmin)</h2>
+      <p>Beviset gäller bara det valda bolaget och den valda miljön. Ett P26-bevis öppnar begäran om mätvärden som Z13V från den 1 januari till och med den 31 mars 2027. Bekräftade ärenden som är kopplade till ett uppdrag kan då sändas automatiskt på startdagen. Ett P27-bevis öppnar Z13S från den 1 april 2027 kl. 00.00 svensk tid.</p>
       <form action={recordSModeActivationAction} className="grid gap-2 sm:grid-cols-2">
         <label>Miljö<select name="environment" required defaultValue="" className={input}>
           <option value="" disabled>Välj miljö</option><option value="test">Test</option><option value="production">Produktion</option>

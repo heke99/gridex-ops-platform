@@ -5,6 +5,7 @@
 // renderare och kontrollen före sändning. Ersatta portar mot andra ägare: vägvalet, lagringen av
 // avsikt och utkast och styrkandet av uppdraget. Databasens klocka följer provets. Påhittade parter, inget sänds.
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
@@ -22,7 +23,7 @@ vi.mock('@/lib/ediel/flows/shared', () => ({ finalizeOutboundDraft: ports.finali
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: ports.message }))
 
 import { prepareAndQueueServicePermissionZ13 } from '@/lib/ediel/flows/prodatServicePermission'
-import { runDefaultEnergySharingStartDay } from '@/lib/ediel/energySharing/serviceRequest'
+import { runEnergySharingStartDay, type DueEnergySharingRequest, runDefaultEnergySharingStartDay } from '@/lib/ediel/energySharing/serviceRequest'
 import { energySharingStartWindow } from '@/lib/ediel/energySharing/startWindow'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -44,7 +45,7 @@ async function seed(sql: string, args: unknown[] = []) {
   await db.exec('set session_replication_role = replica')
   try { return await db.query(sql, args) } finally { await db.exec('set session_replication_role = origin') }
 }
-const SETS = ['gridex_energy_sharing_due_requests_v1']
+const SETS = ['gridex_energy_sharing_due_requests_v1', 'gridex_sharing_start_candidates_v1']
 /** Som service_role. */
 async function rpc(name: string, args: Record<string, unknown>) {
   const call = `public.${name}(${Object.keys(args).map((key, i) => `${key} => $${i + 1}`).join(',')})`
@@ -89,13 +90,13 @@ const addRole = (t: Tenant, sharingCase: string, point: string, type: string) =>
   [t.company, sharingCase, point, type, t.actor])
 
 type Sharing = { tenant: Tenant, assignment: string, case: string, point: string }
-type Own = { tenant?: Tenant, start?: string, network?: string | null, method?: string, mode?: 'V' | 'VH', role?: string | null, status?: string, customer?: string, environment?: string, link?: boolean }
+type Own = { tenant?: Tenant, start?: string, network?: string | null, method?: string, mode?: 'V' | 'VH', role?: string | null, status?: string, customer?: string, environment?: string, link?: boolean, caseStart?: string | null }
 /** Ett ärende och ett uppdrag för samma anläggning. `start` är dagen i fält 302 (UTC+1). */
 async function sharing(own: Own = {}): Promise<Sharing> {
   const t = own.tenant ?? A, assignment = randomUUID(), sharingCase = randomUUID(), point = newPoint(), customer = own.customer ?? t.customer, start = `${own.start ?? '2027-02-01'}T00:00:00+01:00`
   await addPoint(t, point)
-  await seed(`insert into energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,confirmed_at,created_by) values($1,$2,$3,$4,$5,'2026-12-01Z','2026-12-02Z',$6)`,
-    [sharingCase, t.company, t.customer, point, own.status ?? 'bekraftad', t.actor])
+  await seed(`insert into energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,confirmed_at,created_by,sharing_start_date) values($1,$2,$3,$4,$5,'2026-12-01Z','2026-12-02Z',$6,$7)`,
+    [sharingCase, t.company, t.customer, point, own.status ?? 'bekraftad', t.actor, own.caseStart === undefined ? own.start ?? '2027-02-01' : own.caseStart])
   if (own.role !== null) await addRole(t, sharingCase, point, own.role ?? 'uttag')
   await seed(`insert into ediel_service_assignments(id,company_id,beneficiary_company_id,provider_actor_id,actor_profile_id,customer_id,dso_actor_id,environment,mode,purpose,object_ids,product_ids,field_sets,data_start,data_end,valid_from,status,scope_basis_version)
     values($1,$2,$3,$4,$5,$6,$7,$8,$9,'energidelning',$10,$11,array['quantity'],$12,null,'2026-01-01Z','active',1)`,
@@ -129,6 +130,9 @@ const send = async (m: Sharing, id: string) => { return query(`select gridex_edi
 const maySend = async (m: Sharing, id: string) => { return query('select public.gridex_energy_sharing_require_send_v1($1,$2)', [m.tenant.company, id]) }
 const receipts = (m: Sharing) => query('select request_day::text from gridex_service_permission.request_timing_receipts where assignment_id=$1', [m.assignment])
 
+const setStart = (m: Sharing, date: string | null, user = m.tenant.actor) => asUser(user, 'select public.gridex_energy_sharing_set_start_v1($1,$2,$3)', [m.tenant.company, m.case, date])
+const shown = async (m: Sharing) => (await asUser<{ o: { links: { assignmentId: string }[] } }>(m.tenant.actor, 'select public.gridex_energy_sharing_link_overview_v1($1) o', [m.tenant.company]))[0].o.links.find(own => own.assignmentId === m.assignment)
+
 type Intent = Parameters<typeof createEdielMessageIntent>[0] & { id: string }
 const intents = new Map<string, Intent>()
 
@@ -143,6 +147,8 @@ beforeAll(async () => {
     alter table public.ediel_messages enable trigger ediel_service_permission_requested_method_source;
     create or replace function gridex_ediel_services.review_current_v1(e public.ediel_service_evidence) returns boolean language sql stable as $$ select true $$;
     create or replace function public.ediel_service_assignment_assessment_v1(p_provider_company_id uuid,p_assignment_id uuid) returns jsonb language sql as $$ select '{"status":"authorized"}'::jsonb $$;`)
+  // Saknas i schemafilen tills den fångas efter 2.20. Migreringen går att köra om.
+  await db.exec(readFileSync('supabase/migrations/20261227800000_ediel_z18v_send_date_z13_subtype.sql', 'utf8'))
   await applyForwardMigration(db, MIGRATION)
   // Granskningsraden för underlaget finns inte här. Resten av tidskvittot är det verkliga.
   for (const name of ['current_request_timing_v1', 'request_timing_source_v1']) {
@@ -251,6 +257,9 @@ describe('SV.10, D26: ett kopplat uppdrag', () => {
   it.each([
     ['före den 1 januari 2027', { start: '2026-12-15', network: '2026-01-01' }, '2027-02-04T09:00:00Z', ['energy_sharing_start_outside_window']],
     ['före nätavtalet', { start: '2027-02-01', network: '2027-02-10' }, '2027-02-15T09:00:00Z', ['energy_sharing_start_outside_window']],
+    ['ärendet börjar senare än uppdraget', { caseStart: '2027-03-10' }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_mismatch']],
+    ['ärendet börjar tidigare än uppdraget', { caseStart: '2027-01-31' }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_mismatch']],
+    ['ärendet saknar startdatum', { caseStart: null }, '2027-02-04T09:00:00Z', ['energy_sharing_case_start_missing']],
     ['obekräftat ärende', { status: 'granskning' }, '2027-02-04T09:00:00Z', ['energy_sharing_case_not_confirmed']],
     ['inte kvart', { method: 'Z03' }, '2027-02-04T09:00:00Z', ['energy_sharing_quarter_metering_required']],
     ['okänd roll', { role: null }, '2027-02-04T09:00:00Z', ['energy_sharing_role_unknown']],
@@ -306,6 +315,47 @@ describe('SV.10, D26: ett kopplat uppdrag', () => {
     await seed(`update energy_sharing_cases set status='avslutad',closed_at=now(),retain_until=now() where id=$1`, [m.case])
     await expect(send(m, id)).rejects.toThrow('energy_sharing_case_not_confirmed')
   })
+  it('ett startdatum som ändras efter köläggningen stoppar begäran, och samma datum släpper den', async () => {
+    await activate(A)
+    const m = await sharing(), id = await queued(m)
+    expect(await shown(m)).toMatchObject({ status: 'queued', caseStartDate: '2027-02-01', startDate: '2027-02-01' })
+    await setStart(m, '2027-03-10')
+    await expect(send(m, id)).rejects.toThrow('energy_sharing_request_held:["energy_sharing_case_start_mismatch"]')
+    expect(await shown(m)).toMatchObject({ status: 'stopped', missing: ['energy_sharing_case_start_mismatch'], caseStartDate: '2027-03-10', startDate: '2027-02-01' })
+    await setStart(m, '2027-02-01')
+    await expect(maySend(m, id)).resolves.toHaveLength(1)
+    await seed(`update ediel_messages set status='sent',message_sent_at=now() where id=$1`, [id])
+    at('2027-04-01T09:00:00Z')
+    expect(await shown(m)).toMatchObject({ status: 'requested' })
+  })
+  it('sidan skiljer på sänd, i kö, stoppad, misslyckad och annullerad begäran', async () => {
+    await activate(A)
+    const m = await sharing(), id = await queued(m)
+    expect(await shown(m)).toMatchObject({ status: 'queued', missing: [], reason: null })
+    // En Z13V som ligger kvar i kön får inte sändas från april.
+    at('2027-04-02T09:00:00Z')
+    expect(await shown(m)).toMatchObject({ status: 'stopped', missing: ['sharing_s19_required'] })
+    at('2027-02-04T09:00:00Z')
+    await seed(`update ediel_messages set status='failed',failure_reason='mottagaren saknas' where id=$1`, [id])
+    expect(await shown(m)).toMatchObject({ status: 'failed', reason: 'mottagaren saknas' })
+    await seed(`update ediel_messages set status='cancelled',failure_reason='fel kund' where id=$1`, [id])
+    expect(await shown(m)).toMatchObject({ status: 'cancelled', reason: 'fel kund' })
+    await seed(`update ediel_messages set status='sent',message_sent_at=now(),failure_reason=null where id=$1`, [id])
+    expect(await shown(m)).toMatchObject({ status: 'requested', reason: null })
+  })
+  it('handläggaren fyller i ett datum som saknas. Annat bolag, stängt ärende och orimligt datum nekas', async () => {
+    await activate(A)
+    const m = await sharing({ caseStart: null })
+    await expect(setStart(m, '2027-02-01', B.actor)).rejects.toThrow('energy_sharing_forbidden')
+    await expect(asUser(B.actor, 'select public.gridex_energy_sharing_set_start_v1($1,$2,$3)', [B.company, m.case, '2027-02-01'])).rejects.toThrow('energy_sharing_case_not_found')
+    for (const date of ['infinity', '290000-01-01', null]) await expect(setStart(m, date)).rejects.toThrow('energy_sharing_start_date_invalid')
+    await setStart(m, '2027-02-01')
+    expect(await query(`select actor_user_id,old_values,new_values from audit_logs where entity_id=$1 and action='energy_sharing.start_date_set'`, [m.case]))
+      .toEqual([{ actor_user_id: A.actor, old_values: { sharing_start_date: null }, new_values: { sharing_start_date: '2027-02-01' } }])
+    await queued(m)
+    await seed(`update energy_sharing_cases set status='avslutad',closed_at=now(),retain_until=now() where id=$1`, [m.case])
+    await expect(setStart(m, '2027-02-02')).rejects.toThrow('energy_sharing_case_closed')
+  })
   it('databasen vägrar en avsikt som går förbi prövningen', async () => {
     const m = await sharing()
     await expect(db.query(`insert into gridex_service_permission.origins(intent_id,company_id,assignment_id,permission_id,actor_user_id,message_code,command_key,basis) values($1,$2,$3,$1,$4,'Z13','original','{}')`,
@@ -355,11 +405,11 @@ describe('SV.10: startdagen', () => {
     expect(await request(m)).toEqual({ status: 'held', missing: ['energy_sharing_waiting_for_start_day'], sendDay: '2027-03-01' })
     expect(await receipts(m)).toEqual([])
     at('2027-02-28T22:59:59Z')
-    expect(await sweep()).toEqual({ skipped: null, runs: [] })
+    expect(await sweep()).toEqual({ skipped: null, failedWrites: 0, runs: [] })
     at('2027-02-28T23:00:00Z')
-    expect(await sweep()).toEqual({ skipped: null, runs: [{ companyId: A.company, assignmentId: m.assignment, status: 'queued' }] })
+    expect(await sweep()).toEqual({ skipped: null, failedWrites: 0, runs: [{ companyId: A.company, assignmentId: m.assignment, status: 'queued' }] })
     expect(await receipts(m)).toEqual([{ request_day: '2027-03-01' }])
-    expect(await sweep()).toEqual({ skipped: null, runs: [] })
+    expect(await sweep()).toEqual({ skipped: null, failedWrites: 0, runs: [] })
   })
   it('i sommartid är startdagen svensk dag: släpps 22:00Z, inte 21:59:59Z, och kräver då Z13S', async () => {
     await activate(A)
@@ -369,13 +419,61 @@ describe('SV.10: startdagen', () => {
     expect(await state()).toEqual(['energy_sharing_waiting_for_start_day', 'sharing_s19_required'])
     at('2027-04-30T22:00:00Z')
     expect(await state()).toEqual(['sharing_s19_required'])
-    expect(await sweep()).toEqual({ skipped: null, runs: [] })
+    expect(await sweep()).toEqual({ skipped: null, failedWrites: 0, runs: [] })
   })
   it('en start som redan hade passerat vid kopplingen sänds bara av handläggaren', async () => {
     await activate(A)
     const m = await sharing()
-    expect(await sweep()).toEqual({ skipped: null, runs: [] })
+    expect(await sweep()).toEqual({ skipped: null, failedWrites: 0, runs: [] })
     await queued(m)
+  })
+  it('begäranden som hålls varje dag tränger inte undan nya, och orsaken sparas och visas', async () => {
+    await activate(A)
+    at('2027-02-10T09:00:00Z')
+    const old = [await sharing({ start: '2027-02-15' }), await sharing({ start: '2027-02-15' })], today = await sharing({ start: '2027-03-01' })
+    const first = async () => ((await rpc('gridex_energy_sharing_due_requests_v1', { p_environment: 'test', p_limit: 1 })).data as { assignment_id: string }[])[0].assignment_id
+    at('2027-02-15T09:00:00Z')
+    vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', A.actor)
+    // Spärren mot upprepning och de andra hållen svarar så här från flödet.
+    await runEnergySharingStartDay({ actorUserId: () => A.actor, listDue: async () => (await rpc('gridex_energy_sharing_due_requests_v1', { p_environment: 'test', p_limit: 50 })).data as DueEnergySharingRequest[],
+      request: async () => ({ status: 'held', missing: ['z13_repeat_within_21_days'] }), alarm: async () => undefined,
+      record: async (due, hold) => { expect((await rpc('gridex_energy_sharing_record_attempt_v1', { p_company_id: due.company_id, p_assignment_id: due.assignment_id, p_hold: hold })).error).toBeNull() } }, ['test'])
+    for (const m of old) expect(await shown(m)).toMatchObject({ status: 'authorized', lastHold: ['z13_repeat_within_21_days'], lastAttemptAt: expect.any(String) })
+    at('2027-03-01T09:00:00Z')
+    expect(await first()).toBe(today.assignment)
+    await rpc('gridex_energy_sharing_record_attempt_v1', { p_company_id: A.company, p_assignment_id: today.assignment, p_hold: ['z13_repeat_within_21_days'] })
+    expect(old.map(m => m.assignment)).toContain(await first())
+    // Ett annat bolag kan inte skriva på raden, och klientroller når inte funktionen.
+    await rpc('gridex_energy_sharing_record_attempt_v1', { p_company_id: B.company, p_assignment_id: today.assignment, p_hold: null })
+    expect(await shown(today)).toMatchObject({ lastHold: ['z13_repeat_within_21_days'] })
+    await expect(asUser(A.actor, 'select public.gridex_energy_sharing_record_attempt_v1($1,$2,null)', [A.company, today.assignment])).rejects.toThrow('permission denied')
+  })
+  it('ett orimligt datum i ett bolag stoppar varken startfrågorna eller startdagen för ett annat', async () => {
+    await activate(B)
+    at('2027-02-20T09:00:00Z')
+    const b = await sharing({ tenant: B, start: '2027-03-01' }), outside = await sharing({ tenant: B, caseStart: '2026-12-15', link: false })
+    const broken = [await sharing({ caseStart: 'infinity' }), await sharing({ caseStart: '300000-01-01' }), await sharing({ caseStart: '-infinity' })]
+    const late = await sharing({ caseStart: '2027-02-01' }), network = await sharing({ start: '2027-02-25', network: 'infinity' })
+    await seed(`update energy_sharing_cases set notified_at='infinity' where id=$1`, [late.case])
+    const { data, error } = await rpc('gridex_sharing_start_candidates_v1', { p_limit: 100 })
+    expect(error).toBeNull()
+    const order = (data as { case_id: string }[]).map(row => row.case_id)
+    expect(order).toContain(outside.case)
+    // De som inte går att pröva kommer sist.
+    for (const m of [...broken, late]) expect(order.indexOf(m.case)).toBeGreaterThan(order.indexOf(outside.case))
+    at('2027-03-01T09:00:00Z')
+    const due = await rpc('gridex_energy_sharing_due_requests_v1', { p_environment: 'test', p_limit: 50 })
+    expect(due).toMatchObject({ error: null, data: [{ assignment_id: b.assignment }] })
+    expect(await shown(network)).toMatchObject({ status: 'held', missing: expect.arrayContaining(['energy_sharing_start_outside_window']) })
+    await seed('delete from energy_sharing_cases where id=any($1)', [[...broken, late].map(m => m.case)])
+  })
+  it('registreringen nekar orimliga datum', async () => {
+    const register = (notified: string, start: string | null) => asUser(A.actor, 'select public.gridex_energy_sharing_register_v1($1,$2,$3,$4,$5,null)', [A.company, A.customer, newPoint(), notified, start])
+    for (const date of ['infinity', '-infinity', '290000-01-01', '1999-12-31']) {
+      await expect(register('2027-02-01T09:00:00Z', date)).rejects.toThrow('energy_sharing_start_date_invalid')
+      await expect(register(date, '2027-02-01')).rejects.toThrow('energy_sharing_notified_at_invalid')
+    }
+    await expect(register('2027-02-01T09:00:00Z', null)).resolves.toHaveLength(1)
   })
   it('saknar automationsaktören behörighet sänds inget, och sidan visar att begäran kan sändas i dag', async () => {
     await activate(A)
@@ -386,9 +484,16 @@ describe('SV.10: startdagen', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     expect(await sweep()).toMatchObject({ runs: [{ assignmentId: m.assignment, status: 'failed' }] })
     vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', '')
-    expect(await runDefaultEnergySharingStartDay(['test'])).toEqual({ skipped: 'automation_actor_missing', runs: [] })
-    const [{ o }] = await asUser<{ o: { links: unknown[] } }>(A.actor, 'select public.gridex_energy_sharing_link_overview_v1($1) o', [A.company])
-    expect(o.links).toEqual([{ caseId: m.case, assignmentId: m.assignment, startDate: '2027-03-01', status: 'authorized', missing: [], sendDay: '2027-03-01' }])
+    expect(await runDefaultEnergySharingStartDay(['test'])).toEqual({ skipped: 'automation_actor_missing', failedWrites: 0, runs: [] })
+    // Båda felen larmas för bolaget, och larmen stängs när inget längre väntar.
+    const alarms = () => query(`select company_id,alarm_key,severity,status from ediel_drift_alarms where alarm_kind='energy_sharing_start_day' order by alarm_key`)
+    const alarm = { company_id: A.company, severity: 'critical', status: 'open' }
+    expect(await alarms()).toEqual([{ ...alarm, alarm_key: 'ediel_automation_actor_unavailable' }, { ...alarm, alarm_key: 'energy_sharing_request_failed' }])
+    expect(await shown(m)).toMatchObject({ status: 'authorized', lastHold: ['energy_sharing_request_failed'] })
+    ports.actor.mockResolvedValue(undefined)
+    expect(await sweep()).toMatchObject({ runs: [{ status: 'queued' }] })
+    expect(await shown(m)).toMatchObject({ status: 'queued', lastHold: [] })
+    expect(await alarms()).toEqual(['ediel_automation_actor_unavailable', 'energy_sharing_request_failed'].map(alarm_key => ({ ...alarm, alarm_key, status: 'resolved' })))
   })
 })
 
@@ -447,7 +552,7 @@ describe('kopplingen', () => {
     expect(await link(m)).toBe(await link(m))
     await addPoint(A, other)
     await seed('update ediel_service_assignments set object_ids=$2 where id=$1', [m.assignment, [m.point, other]])
-    await seed(`insert into energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,confirmed_at,created_by) values($1,$2,$3,$4,'bekraftad','2027-01-01Z','2027-01-02Z',$5)`, [next, A.company, A.customer, other, A.actor])
+    await seed(`insert into energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,confirmed_at,created_by,sharing_start_date) values($1,$2,$3,$4,'bekraftad','2027-01-01Z','2027-01-02Z',$5,'2027-02-01')`, [next, A.company, A.customer, other, A.actor])
     await addRole(A, next, m.point, 'uttag')
     await expect(link(m, { case: next })).rejects.toThrow('energy_sharing_already_linked')
     await seed(`update energy_sharing_cases set status='avvisad',closed_at=now(),retain_until=now() where id=$1`, [m.case])

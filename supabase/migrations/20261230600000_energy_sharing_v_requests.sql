@@ -2,8 +2,8 @@
 --
 -- En begäran om energidelning sänds som Z13V med S17 till och med den 31 mars 2027. S17 visar inte
 -- ändamålet, så handläggaren kopplar delningsärendet till tjänsteuppdraget. Ett kopplat uppdrag får
--- sändas först när ärendet är bekräftat, bolaget har en gällande aktivering för P26, mätningen är
--- per kvart, rollen är känd och starten ligger i fönstret. Från den 1 april krävs Z13S med S19 och
+-- sändas först när ärendet är bekräftat med samma startdatum som uppdraget, bolaget har en gällande
+-- aktivering för P26, mätningen är per kvart, rollen är känd och starten ligger i fönstret. Från den 1 april krävs Z13S med S19 och
 -- begäran hålls. Uppdrag utan koppling påverkas inte.
 --
 -- Startfönstret (tolkning): tidigast det senaste av tre år bakåt, nätavtalets start och 2027-01-01,
@@ -23,7 +23,8 @@ BEGIN
     ('public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid)', '0c6386f1e50f9a48b3e5436644c667a19e8a3af4b98edd9c6c597ebd11afccec'),
     ('gridex_ediel_transport.mutate_before_source_retry_v1(jsonb)', '969bdb3cfa624d51daf32ef20c6977c6ae571db4eae122060ebf4ba0c5a1791f'),
     ('public.gridex_sharing_start_basis_v1(uuid,uuid)', 'f609397e83c90d2371374c353e8ed9d488a0c5d6a2d13e693ea1feffc2ce43f4'),
-    ('public.gridex_sharing_start_candidates_v1(integer)', 'cbb98239b026335167dbb466d2d895ff7ce26dc604046661f15540ba495dec95')
+    ('public.gridex_sharing_start_candidates_v1(integer)', 'cbb98239b026335167dbb466d2d895ff7ce26dc604046661f15540ba495dec95'),
+    ('public.gridex_energy_sharing_register_v1(uuid,uuid,text,timestamptz,date,text)', 'c9fd6866f117197907e4c359041094b8047757c339fdc7bae17828a45ed88d8f')
   ) AS pins(signature, body_hash) LOOP
     IF (SELECT encode(sha256(convert_to(p.prosrc, 'UTF8')), 'hex') FROM pg_catalog.pg_proc p WHERE p.oid = v_pin.signature::regprocedure)
        IS DISTINCT FROM v_pin.body_hash THEN
@@ -80,6 +81,9 @@ CREATE TABLE public.energy_sharing_service_links (
   assignment_id uuid NOT NULL,
   created_by uuid NOT NULL,
   created_at timestamp with time zone DEFAULT now() NOT NULL,
+  -- Startdagens senaste försök, och varför det hölls. Tomt när begäran gick iväg.
+  last_attempt_at timestamp with time zone,
+  last_hold text[],
   -- Ett uppdrag gäller ett ärende. Ett ärende kan få ett nytt uppdrag när det gamla har upphört.
   CONSTRAINT energy_sharing_service_links_assignment_key UNIQUE (company_id, assignment_id),
   -- Kopplingen gallras med ärendet, som punkterna.
@@ -209,11 +213,19 @@ BEGIN
   SELECT a.* INTO STRICT v_assignment FROM public.ediel_service_assignments a WHERE a.company_id = p_company_id AND a.id = p_assignment_id;
   -- Fält 302 har fast normaltid (UTC+1). Dagen jämförs med dagens datum i Sverige.
   v_start := (v_assignment.data_start AT TIME ZONE INTERVAL '01:00')::date;
-  v_window := public.gridex_energy_sharing_start_window_v1(v_start, v_day, public.gridex_energy_sharing_network_start_v1(p_company_id, p_assignment_id));
+  BEGIN
+    v_window := public.gridex_energy_sharing_start_window_v1(v_start, v_day, public.gridex_energy_sharing_network_start_v1(p_company_id, p_assignment_id));
+  EXCEPTION WHEN data_exception THEN
+    -- Ett orimligt datum håller den egna begäran. Det får inte stoppa svepet för andra bolag.
+    v_window := '{"result":"outside","sendDay":null}'::jsonb;
+  END;
   v_send := coalesce((v_window ->> 'sendDay')::date, v_day);
   v_direction := public.gridex_energy_sharing_direction_v1(p_company_id, v_case.id, v_send);
 
   IF v_case.status <> 'bekraftad' THEN v_missing := array_append(v_missing, 'energy_sharing_case_not_confirmed'); END IF;
+  -- Mätvärden begärs från den dag delningen börjar, varken tidigare eller senare.
+  IF v_case.sharing_start_date IS NULL THEN v_missing := array_append(v_missing, 'energy_sharing_case_start_missing');
+  ELSIF v_case.sharing_start_date IS DISTINCT FROM v_start THEN v_missing := array_append(v_missing, 'energy_sharing_case_start_mismatch'); END IF;
   IF NOT public.gridex_energy_sharing_link_fits_v1(v_case, v_assignment) THEN v_missing := array_append(v_missing, 'energy_sharing_link_scope_mismatch'); END IF;
   IF v_window ->> 'result' = 'outside' THEN v_missing := array_append(v_missing, 'energy_sharing_start_outside_window'); END IF;
   IF v_window ->> 'result' = 'wait' THEN v_missing := array_append(v_missing, 'energy_sharing_waiting_for_start_day'); END IF;
@@ -426,7 +438,7 @@ BEGIN
     IF EXISTS (SELECT FROM public.energy_sharing_cases c WHERE c.company_id = p_company_id AND c.id = v_link.case_id AND c.status NOT IN ('avvisad', 'avslutad')) THEN
       RAISE EXCEPTION 'energy_sharing_already_linked' USING ERRCODE = '23505';
     END IF;
-    UPDATE public.energy_sharing_service_links SET case_id = p_case_id, created_by = v_actor, created_at = now() WHERE id = v_link.id;
+    UPDATE public.energy_sharing_service_links SET case_id = p_case_id, created_by = v_actor, created_at = now(), last_attempt_at = NULL, last_hold = NULL WHERE id = v_link.id;
   ELSE
     INSERT INTO public.energy_sharing_service_links (company_id, case_id, assignment_id, created_by)
     VALUES (p_company_id, p_case_id, p_assignment_id, v_actor) RETURNING * INTO v_link;
@@ -456,11 +468,25 @@ BEGIN
       ORDER BY c.notified_at DESC, c.id LIMIT 200)
     SELECT jsonb_build_object(
       'links', coalesce((SELECT jsonb_agg(jsonb_build_object('caseId', l.case_id, 'assignmentId', l.assignment_id,
-          'startDate', (a.data_start AT TIME ZONE INTERVAL '01:00')::date, 'status', g.gate ->> 'status',
-          'missing', coalesce(g.gate -> 'missing', '[]'::jsonb), 'sendDay', g.gate -> 'sendDay') ORDER BY l.created_at, l.id)
+          'startDate', (a.data_start AT TIME ZONE INTERVAL '01:00')::date, 'caseStartDate', v.sharing_start_date,
+          -- 'requested' är sänd. En begäran som inte har lämnat oss är 'queued', 'stopped' (får inte
+          -- sändas), 'failed' (sändningen misslyckades) eller 'cancelled'.
+          'status', CASE WHEN g.unsent IS NULL THEN g.gate ->> 'status' WHEN g.unsent = 'cancelled' THEN g.unsent
+            WHEN g.gate ->> 'status' = 'held' THEN 'stopped' ELSE g.unsent END,
+          'missing', coalesce(g.gate -> 'missing', '[]'::jsonb), 'sendDay', g.gate -> 'sendDay',
+          'reason', CASE WHEN g.unsent IS NOT NULL THEN g.reason END, 'lastAttemptAt', l.last_attempt_at, 'lastHold', coalesce(to_jsonb(l.last_hold), '[]'::jsonb)) ORDER BY l.created_at, l.id)
         FROM visible v JOIN public.energy_sharing_service_links l ON l.company_id = v.company_id AND l.case_id = v.id
         JOIN public.ediel_service_assignments a ON a.company_id = l.company_id AND a.id = l.assignment_id
-        CROSS JOIN LATERAL (SELECT public.gridex_energy_sharing_request_gate_v1(l.company_id, l.assignment_id) AS gate) g), '[]'::jsonb),
+        CROSS JOIN LATERAL (SELECT CASE WHEN bool_or(gridex_service_permission.message_may_have_left_v1(o.company_id, o.message_id)) THEN NULL
+              WHEN bool_and(m.status = 'cancelled') THEN 'cancelled'
+              WHEN bool_or(m.status IN ('failed', 'validation_failed') OR x.failed) THEN 'failed'
+              WHEN count(*) > 0 THEN 'queued' END AS unsent, max(coalesce(m.failure_reason, x.reason)) AS reason
+            FROM gridex_service_permission.origins o JOIN public.ediel_messages m ON m.company_id = o.company_id AND m.id = o.message_id
+            CROSS JOIN LATERAL (SELECT coalesce(bool_or(b.status IN ('failed', 'blocked', 'blocked_tenant_state')) AND NOT bool_or(b.status IN ('prepared', 'queued', 'sending')), false) AS failed, max(coalesce(b.last_error, b.blocked_reason)) AS reason
+              FROM public.ediel_outbox b WHERE b.company_id = o.company_id AND b.ediel_message_id = o.message_id) x
+           WHERE o.company_id = l.company_id AND o.assignment_id = l.assignment_id AND o.message_code = 'Z13' AND m.status <> 'draft') q
+        CROSS JOIN LATERAL (SELECT q.unsent, q.reason, CASE WHEN q.unsent IS NOT NULL THEN public.gridex_energy_sharing_request_state_v1(l.company_id, l.assignment_id)
+            ELSE public.gridex_energy_sharing_request_gate_v1(l.company_id, l.assignment_id) END AS gate) g), '[]'::jsonb),
       'options', coalesce((SELECT jsonb_agg(jsonb_build_object('caseId', v.id, 'assignmentId', a.id, 'environment', a.environment,
           'startDate', (a.data_start AT TIME ZONE INTERVAL '01:00')::date) ORDER BY a.data_start, a.id)
         FROM visible v JOIN public.ediel_service_assignments a ON a.company_id = v.company_id AND a.customer_id = v.customer_id
@@ -469,6 +495,79 @@ BEGIN
             WHERE l.company_id = a.company_id AND l.assignment_id = a.id AND c.status NOT IN ('avvisad', 'avslutad'))
           AND NOT EXISTS (SELECT FROM gridex_service_permission.origins o WHERE o.company_id = a.company_id AND o.assignment_id = a.id AND o.message_code = 'Z13')
           AND public.gridex_energy_sharing_link_fits_v1((SELECT c FROM public.energy_sharing_cases c WHERE c.id = v.id), a)), '[]'::jsonb)));
+END
+$$;
+
+-- Registreringen, oförändrad förutom att orimliga datum nekas.
+CREATE OR REPLACE FUNCTION public.gridex_energy_sharing_register_v1(p_company_id uuid, p_customer_id uuid, p_metering_point_id text, p_notified_at timestamp with time zone, p_sharing_start_date date, p_note text) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $_$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_id uuid;
+BEGIN
+  IF p_company_id IS NULL OR p_notified_at IS NULL OR p_metering_point_id IS NULL
+     OR p_metering_point_id !~ '^[0-9]{18}$' OR length(coalesce(p_note, '')) > 1000 THEN
+    RAISE EXCEPTION 'energy_sharing_invalid_command' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.gridex_actor_has_company_permission(v_actor, p_company_id, 'ediel.energy_sharing.manage') THEN
+    RAISE EXCEPTION 'energy_sharing_forbidden' USING ERRCODE = '42501';
+  END IF;
+  -- Ett oändligt eller orimligt datum kan inte prövas mot startfönstret.
+  IF p_notified_at NOT BETWEEN '2000-01-01Z' AND '2100-01-01Z' THEN
+    RAISE EXCEPTION 'energy_sharing_notified_at_invalid' USING ERRCODE = '22023';
+  END IF;
+  IF p_sharing_start_date NOT BETWEEN DATE '2000-01-01' AND DATE '2100-01-01' THEN
+    RAISE EXCEPTION 'energy_sharing_start_date_invalid' USING ERRCODE = '22023';
+  END IF;
+  PERFORM gridex_protected_customers.assert_caller_v1(p_company_id, p_customer_id);
+  IF p_customer_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM public.customers c WHERE c.id = p_customer_id AND c.company_id = p_company_id
+  ) THEN
+    RAISE EXCEPTION 'energy_sharing_customer_not_in_company' USING ERRCODE = '42501';
+  END IF;
+  INSERT INTO public.energy_sharing_cases (company_id, customer_id, metering_point_id, notified_at,
+    sharing_start_date, handler_note, created_by)
+  VALUES (p_company_id, p_customer_id, p_metering_point_id, p_notified_at, p_sharing_start_date,
+    nullif(btrim(p_note), ''), v_actor)
+  RETURNING id INTO v_id;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, new_values, metadata)
+  VALUES (p_company_id, v_actor, 'energy_sharing_case', v_id::text, 'energy_sharing.registered',
+    jsonb_build_object('status', 'anmald', 'metering_point_id', p_metering_point_id),
+    jsonb_build_object('finding', 'V2-ED-DDQ', 'manual', true));
+  RETURN v_id;
+END
+$_$;
+
+-- Handläggaren fyller i eller rättar startdatumet. Så länge en fråga om datumet är öppen är det
+-- låst av triggern energy_sharing_cases_start_question_tg.
+CREATE FUNCTION public.gridex_energy_sharing_set_start_v1(p_company_id uuid, p_case_id uuid, p_sharing_start_date date) RETURNS uuid
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'pg_temp'
+    AS $$
+DECLARE
+  v_actor uuid := auth.uid();
+  v_case public.energy_sharing_cases%ROWTYPE;
+BEGIN
+  IF p_company_id IS NULL OR p_case_id IS NULL THEN RAISE EXCEPTION 'energy_sharing_invalid_command' USING ERRCODE = '22023'; END IF;
+  IF public.gridex_actor_has_company_permission(v_actor, p_company_id, 'ediel.energy_sharing.manage') IS NOT TRUE THEN
+    RAISE EXCEPTION 'energy_sharing_forbidden' USING ERRCODE = '42501';
+  END IF;
+  IF (p_sharing_start_date BETWEEN DATE '2000-01-01' AND DATE '2100-01-01') IS NOT TRUE THEN
+    RAISE EXCEPTION 'energy_sharing_start_date_invalid' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_case FROM public.energy_sharing_cases WHERE id = p_case_id AND company_id = p_company_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'energy_sharing_case_not_found' USING ERRCODE = 'P0002'; END IF;
+  PERFORM gridex_protected_customers.assert_caller_v1(p_company_id, v_case.customer_id);
+  IF v_case.status IN ('avvisad', 'avslutad') THEN RAISE EXCEPTION 'energy_sharing_case_closed' USING ERRCODE = '23514'; END IF;
+  IF v_case.sharing_start_date IS NOT DISTINCT FROM p_sharing_start_date THEN RETURN v_case.id; END IF;
+  UPDATE public.energy_sharing_cases SET sharing_start_date = p_sharing_start_date, updated_at = now() WHERE id = v_case.id;
+  INSERT INTO public.audit_logs (company_id, actor_user_id, entity_type, entity_id, action, old_values, new_values, metadata)
+  VALUES (p_company_id, v_actor, 'energy_sharing_case', v_case.id::text, 'energy_sharing.start_date_set',
+    jsonb_build_object('sharing_start_date', v_case.sharing_start_date), jsonb_build_object('sharing_start_date', p_sharing_start_date),
+    jsonb_build_object('finding', 'SV.10', 'manual', true));
+  RETURN v_case.id;
 END
 $$;
 
@@ -487,9 +586,27 @@ CREATE FUNCTION public.gridex_energy_sharing_due_requests_v1(p_environment text,
    WHERE (l.created_at AT TIME ZONE 'Europe/Stockholm')::date < (a.data_start AT TIME ZONE INTERVAL '01:00')::date
      AND (a.data_start AT TIME ZONE INTERVAL '01:00')::date <= (public.gridex_ediel_smode_now_v1() AT TIME ZONE 'Europe/Stockholm')::date
      AND public.gridex_energy_sharing_request_gate_v1(l.company_id, l.assignment_id) ->> 'status' = 'authorized'
-   ORDER BY a.data_start, l.created_at, l.id
+   -- Den som senast prövades går sist, så att begäranden som hålls varje dag, till exempel av
+   -- spärren mot upprepning, inte tränger undan nya.
+   ORDER BY l.last_attempt_at NULLS FIRST, a.data_start, l.created_at, l.id
    LIMIT least(greatest(coalesce(p_limit, 50), 1), 200)
 $$;
+
+-- Utfallet av startdagens försök: null när begäran gick iväg, annars varför den hölls.
+CREATE FUNCTION public.gridex_energy_sharing_record_attempt_v1(p_company_id uuid, p_assignment_id uuid, p_hold text[]) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  UPDATE public.energy_sharing_service_links SET last_attempt_at = now(), last_hold = p_hold
+   WHERE company_id = p_company_id AND assignment_id = p_assignment_id
+$$;
+
+-- Startdagens problem larmas som andra driftlarm, alltid för bolaget. Bara larmtypen läggs till.
+ALTER TABLE public.ediel_drift_alarms DROP CONSTRAINT ediel_drift_alarms_alarm_kind_check;
+ALTER TABLE public.ediel_drift_alarms ADD CONSTRAINT ediel_drift_alarms_alarm_kind_check CHECK (alarm_kind IN (
+  'cron_missed', 'poll_failed', 'queue_growing', 'ack_deadline_overdue', 'negative_ack_ratio', 'smtp_from_fallback',
+  'crl_send_stopped', 'rule_reserve_hold', 'held_dgi_e66_sweep', 'energy_sharing_start_day'
+));
 
 -- 6. Sak.S07 bara utanför fönstret ------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.gridex_sharing_start_basis_v1(p_company_id uuid, p_case_id uuid) RETURNS jsonb
@@ -533,6 +650,18 @@ BEGIN
 END;
 $_$;
 
+-- Null när datumen inte går att pröva. Ett sådant ärende får inte fälla svepet för alla bolag.
+CREATE FUNCTION public.gridex_energy_sharing_start_outside_v1(p_start text, p_day date, p_network_start date) RETURNS boolean
+    LANGUAGE plpgsql STABLE
+    SET search_path TO ''
+    AS $$
+BEGIN
+  RETURN public.gridex_energy_sharing_start_window_v1(p_start::date, p_day, p_network_start) ->> 'result' = 'outside';
+EXCEPTION WHEN data_exception THEN
+  RETURN NULL;
+END;
+$$;
+
 -- Ärenden med en start utanför fönstret, S-begäranden som hålls för Sak.S07 med en start utanför
 -- fönstret och öppna frågor att pröva om. Äldst prövad först. En start före anmälan räcker inte.
 CREATE OR REPLACE FUNCTION public.gridex_sharing_start_candidates_v1(p_limit integer)
@@ -548,9 +677,9 @@ BEGIN
     EXECUTE $q$ SELECT coalesce(array_agg(DISTINCT r.case_id), '{}') FROM public.ediel_energy_sharing_s_requests r
       WHERE r.hold_reason = 'retroactive_sak_s07' AND NOT EXISTS (SELECT FROM public.ediel_rule_reviews v WHERE v.company_id = r.company_id
         AND v.rule_id = 'Sak.S07' AND v.subject_type = 'sharing_start' AND v.subject_key = r.case_id::text || ':' || r.id::text)
-        AND public.gridex_energy_sharing_start_window_v1(to_date(left(r.requested_start, 8), 'YYYYMMDD'),
+        AND public.gridex_energy_sharing_start_outside_v1(left(r.requested_start, 8),
           (coalesce(r.sent_at, r.prepared_at) AT TIME ZONE 'Europe/Stockholm')::date,
-          public.gridex_energy_sharing_case_network_start_v1(r.company_id, r.case_id)) ->> 'result' = 'outside' $q$ INTO v_held;
+          public.gridex_energy_sharing_case_network_start_v1(r.company_id, r.case_id)) IS DISTINCT FROM false $q$ INTO v_held;
   END IF;
   RETURN QUERY
   SELECT c.company_id, c.id
@@ -561,11 +690,12 @@ BEGIN
        WHERE r.company_id = c.company_id AND r.rule_id = 'Sak.S07' AND r.subject_type = 'sharing_start'
          AND split_part(r.subject_key, ':', 1) = c.id::text
     ) known ON true
-   WHERE known.open > 0 OR c.id = ANY (v_held)
-      OR CASE WHEN known.n = 0 AND c.status NOT IN ('avvisad', 'avslutad') AND c.sharing_start_date IS NOT NULL THEN
-        public.gridex_energy_sharing_start_window_v1(c.sharing_start_date, (c.notified_at AT TIME ZONE 'Europe/Stockholm')::date,
-          public.gridex_energy_sharing_case_network_start_v1(c.company_id, c.id)) ->> 'result' = 'outside' ELSE false END
-   ORDER BY known.reviewed_at NULLS FIRST, c.notified_at, c.id
+    CROSS JOIN LATERAL (SELECT CASE WHEN known.n = 0 AND c.status NOT IN ('avvisad', 'avslutad') AND c.sharing_start_date IS NOT NULL THEN
+        public.gridex_energy_sharing_start_outside_v1(c.sharing_start_date::text, (c.notified_at AT TIME ZONE 'Europe/Stockholm')::date,
+          public.gridex_energy_sharing_case_network_start_v1(c.company_id, c.id)) ELSE false END AS outside) start
+   WHERE known.open > 0 OR c.id = ANY (v_held) OR start.outside IS DISTINCT FROM false
+   -- Ett ärende som inte går att pröva kommer sist, så att det inte tränger undan andra.
+   ORDER BY (start.outside IS NULL), known.reviewed_at NULLS FIRST, c.notified_at, c.id
    LIMIT least(greatest(coalesce(p_limit, 100), 1), 500);
 END;
 $$;
@@ -586,5 +716,10 @@ REVOKE ALL ON FUNCTION public.gridex_energy_sharing_due_requests_v1(text, intege
 GRANT EXECUTE ON FUNCTION public.gridex_energy_sharing_due_requests_v1(text, integer) TO service_role;
 REVOKE ALL ON FUNCTION public.gridex_energy_sharing_link_service_v1(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_energy_sharing_link_service_v1(uuid, uuid, uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.gridex_energy_sharing_start_outside_v1(text, date, date) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.gridex_energy_sharing_record_attempt_v1(uuid, uuid, text[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_energy_sharing_record_attempt_v1(uuid, uuid, text[]) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_energy_sharing_set_start_v1(uuid, uuid, date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.gridex_energy_sharing_set_start_v1(uuid, uuid, date) TO authenticated;
 REVOKE ALL ON FUNCTION public.gridex_energy_sharing_link_overview_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_energy_sharing_link_overview_v1(uuid) TO authenticated;

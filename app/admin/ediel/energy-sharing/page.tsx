@@ -10,7 +10,7 @@ import {
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
 import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
-import { addEnergySharingPointAction, registerEnergySharingCaseAction, transitionEnergySharingCaseAction } from './actions'
+import { addEnergySharingPointAction, registerEnergySharingCaseAction, setEnergySharingStartAction, transitionEnergySharingCaseAction } from './actions'
 import { SModeActivationForm } from './SModeActivationForm'
 import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
 import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SModeRequestList'
@@ -25,6 +25,7 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_point_type_invalid: 'Välj om punkten tar ut eller matar in el.',
   energy_sharing_share_invalid: 'Andelen måste vara större än 0 och högst 1, till exempel 0.25.',
   energy_sharing_start_date_invalid: 'Startdatumet är inte giltigt.',
+  sharing_start_question_open: 'Startdatumet är låst medan frågan om starten är öppen. Avgör frågan först.',
   energy_sharing_validity_invalid: 'Ange ett giltigt från-datum och ett till-datum som inte är före från-datumet.',
   energy_sharing_invalid_command: 'Ärendet kunde inte ändras. Ladda om sidan och försök igen.',
   energy_sharing_share_total_exceeded: 'Andelarna för ärendets punkter får tillsammans vara högst 1.',
@@ -129,7 +130,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
-      <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart och DGI är fortfarande spärrade och görs inte automatiskt. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
+      <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart görs inte automatiskt. Mätvärden begärs bara när bolaget har ett gällande aktiveringsbevis och ärendet är kopplat till ett uppdrag. Ligger starten framåt sänds begäran automatiskt på startdagen. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
       {params.ok ? <p role="status">Sparat.</p> : null}
       {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
@@ -197,6 +198,13 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                   <label className="text-sm">Giltig från<input name="valid_from" type="date" required className="block rounded border px-2 py-1" /></label>
                   <label className="text-sm">Giltig till (valfritt)<input name="valid_to" type="date" className="block rounded border px-2 py-1" /></label>
                   <button type="submit" className="rounded border px-3 py-1">Lägg till punkt</button>
+                </form>
+              )}
+              {closed(row.status) ? null : (
+                <form action={setEnergySharingStartAction} className="flex flex-wrap items-end gap-2">
+                  <input type="hidden" name="case_id" value={row.id} />
+                  <label className="text-sm">Delning från<input name="sharing_start_date" type="date" required defaultValue={row.sharing_start_date ?? ''} className="block rounded border px-2 py-1" /></label>
+                  <button type="submit" className="rounded border px-3 py-1">Spara startdatum</button>
                 </form>
               )}
               {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} />}

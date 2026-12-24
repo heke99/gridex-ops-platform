@@ -12,7 +12,7 @@ import { energySharingStartWindow } from './startWindow'
 
 const requestSchema = z.object({
   status: z.literal('authorized'), caseId: z.string().uuid(), environment: z.enum(['test', 'production']),
-  dgiEdielId: z.string().min(1), installationDirection: z.enum(['E17', 'E18', 'E19']),
+  dgiEdielId: z.string().min(1), startDate: z.string(), installationDirection: z.enum(['E17', 'E18', 'E19']),
 })
 export type EnergySharingRequest = Pick<z.infer<typeof requestSchema>, 'caseId' | 'installationDirection'>
 
@@ -26,6 +26,8 @@ Promise<{ status: 'held', missing: string[], sendDay?: string } | { status: 'aut
   const missing: string[] = []
   if (basis.mode !== 'V') missing.push('energy_sharing_link_scope_mismatch')
   if (basis.requestedMethod !== 'Z04') missing.push('energy_sharing_quarter_metering_required')
+  // Databasen har jämfört ärendets start med uppdragets. Begäran måste bära samma dag.
+  if (basis.objects.some(object => f302Day(object.reportStart!) !== request.startDate)) missing.push('energy_sharing_case_start_mismatch')
   // Beviset gäller bolagets eget Ediel-id och miljö.
   if (request.environment !== basis.environment || request.dgiEdielId !== basis.legalSenderId) missing.push('energy_sharing_activation_required')
   const windows = basis.objects.map(object => energySharingStartWindow({ start: f302Day(object.reportStart!), day, networkStart: basis.requestTiming?.networkStart ?? null }))
@@ -44,45 +46,73 @@ Promise<{ status: 'held', missing: string[], sendDay?: string } | { status: 'aut
 }
 
 export type DueEnergySharingRequest = { company_id: string, assignment_id: string, assignment_version: number }
+type Environment = 'test' | 'production'
+type StartDayIssue = 'ediel_automation_actor_unavailable' | 'energy_sharing_request_failed'
+const ISSUE_SUMMARY: Record<StartDayIssue, string> = {
+  ediel_automation_actor_unavailable: 'Begäran om mätvärden för energidelning sändes inte på startdagen: Ediels automationsaktör är inte konfigurerad.',
+  energy_sharing_request_failed: 'Begäran om mätvärden för energidelning kunde inte sändas på startdagen. Kontrollera att automationsaktören är aktiv i bolaget och får begära mätvärden, och sänd begäran manuellt.',
+}
 export type EnergySharingStartDayDeps = {
-  /** Automationsaktören. Saknas den sänds ingenting; sidan visar då att begäran kan sändas i dag. */
+  /** Automationsaktören. Saknas den sänds ingenting, och varje bolag som väntar får ett larm. */
   actorUserId: () => string | null
-  listDue: (environment: 'test' | 'production') => Promise<readonly DueEnergySharingRequest[]>
+  listDue: (environment: Environment) => Promise<readonly DueEnergySharingRequest[]>
   request: (input: { providerCompanyId: string, assignmentId: string, actorUserId: string, expectedVersion: number }) => Promise<{ status: string, missing?: string[] }>
+  /** Sparar varför begäran hölls, eller null när den gick iväg. Sidan visar orsaken. */
+  record: (due: DueEnergySharingRequest, hold: string[] | null) => Promise<void>
+  /** Larmar bolagen i `issues`. Utan problem stängs de öppna larmen. */
+  alarm: (environment: Environment, issues: readonly { companyId: string, reason: StartDayIssue }[]) => Promise<void>
 }
 
 /** Startdagens svep: provar väntande kopplingar igen. Ett fel stoppar inte de övriga. */
-export async function runEnergySharingStartDay(deps: EnergySharingStartDayDeps, environments: readonly ('test' | 'production')[]) {
-  const runs: { companyId: string, assignmentId: string, status: string }[] = []
+export async function runEnergySharingStartDay(deps: EnergySharingStartDayDeps, environments: readonly Environment[]) {
+  const runs: { companyId: string, assignmentId: string, status: string, missing?: string[] }[] = []
+  let failedWrites = 0
+  const write = async (action: Promise<void>) => { try { await action } catch (error) { failedWrites += 1; warn('Utfallet kunde inte sparas', error) } }
   const actorUserId = deps.actorUserId()
-  if (!actorUserId) return { skipped: 'automation_actor_missing' as const, runs }
   for (const environment of environments) {
+    const issues = new Map<string, StartDayIssue>()
     for (const due of await deps.listDue(environment)) {
       const run = { companyId: due.company_id, assignmentId: due.assignment_id }
+      if (!actorUserId) { issues.set(due.company_id, 'ediel_automation_actor_unavailable'); continue }
       try {
         const result = await deps.request({ providerCompanyId: due.company_id, assignmentId: due.assignment_id, actorUserId, expectedVersion: Number(due.assignment_version) })
-        runs.push({ ...run, status: result.status })
+        const hold = result.status === 'held' ? result.missing ?? [] : null
+        runs.push({ ...run, status: result.status, ...(hold ? { missing: hold } : {}) })
+        await write(deps.record(due, hold))
       } catch (error) {
-        // Orsaken stannar i serverloggen. Begäran ligger kvar och visas som "kan sändas i dag".
-        console.warn('[energy-sharing] Begäran kunde inte sändas på startdagen', due.assignment_id, error instanceof Error ? error.message : (error as { code?: string } | null)?.code)
+        // Orsaken stannar i serverloggen. Begäran ligger kvar och bolaget får ett larm.
+        warn(`Begäran kunde inte sändas på startdagen ${due.assignment_id}`, error)
+        issues.set(due.company_id, 'energy_sharing_request_failed')
         runs.push({ ...run, status: 'failed' })
+        await write(deps.record(due, ['energy_sharing_request_failed']))
       }
     }
+    await write(deps.alarm(environment, [...issues].map(([companyId, reason]) => ({ companyId, reason }))))
   }
-  return { skipped: null, runs }
+  return { skipped: actorUserId ? null : 'automation_actor_missing' as const, runs, failedWrites }
 }
+const warn = (text: string, error: unknown) => console.warn(`[energy-sharing] ${text}`, error instanceof Error ? error.message : (error as { code?: string } | null)?.code)
 
 /** Cron-ingången. */
-export async function runDefaultEnergySharingStartDay(environments: readonly ('test' | 'production')[]) {
+export async function runDefaultEnergySharingStartDay(environments: readonly Environment[]) {
   const [{ supabaseService }, { configuredEdielAutomationActorId }] = await Promise.all([import('@/lib/supabase/service'), import('@/lib/ediel/automationActor')])
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    const { data, error } = await supabaseService.rpc(name as never, args as never)
+    if (error) throw error
+    return data as unknown
+  }
   return runEnergySharingStartDay({
     actorUserId: () => { try { return configuredEdielAutomationActorId() } catch { return null } },
-    listDue: async environment => {
-      const { data, error } = await supabaseService.rpc('gridex_energy_sharing_due_requests_v1' as never, { p_environment: environment, p_limit: 50 } as never)
-      if (error) throw error
-      return (data ?? []) as unknown as DueEnergySharingRequest[]
-    },
+    listDue: async environment => (await rpc('gridex_energy_sharing_due_requests_v1', { p_environment: environment, p_limit: 50 }) ?? []) as DueEnergySharingRequest[],
     // Flödet laddas först när det finns något att sända.
     request: async input => (await import('@/lib/ediel/flows/prodatServicePermission')).prepareAndQueueServicePermissionZ13(input),
+    record: async (due, hold) => { await rpc('gridex_energy_sharing_record_attempt_v1', { p_company_id: due.company_id, p_assignment_id: due.assignment_id, p_hold: hold }) },
+    alarm: async (environment, issues) => {
+      const at = new Date().toISOString(), kind = { p_environment: environment, p_alarm_kind: 'energy_sharing_start_day' }
+      for (const { companyId, reason } of issues) {
+        await rpc('gridex_raise_ediel_drift_alarm_v1', { ...kind, p_company_id: companyId, p_alarm_key: reason, p_severity: 'critical', p_summary: ISSUE_SUMMARY[reason], p_details: { reason }, p_raised_at: at })
+      }
+      if (!issues.length) await rpc('gridex_resolve_ediel_drift_alarms_v1', { ...kind, p_active_keys: [], p_resolved_at: at })
+    },
   }, environments)
 }

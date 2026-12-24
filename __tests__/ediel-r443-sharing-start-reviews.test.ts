@@ -72,7 +72,7 @@ beforeAll(async () => {
   const sharing = migration('20261230600000_energy_sharing_v_requests.sql')
   await db.exec(ruleEditionBlock(sharing))
   await db.exec(`CREATE FUNCTION public.gridex_energy_sharing_case_network_start_v1(uuid, uuid) RETURNS date LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('test.network', true), '')::date $$`)
-  for (const name of ['gridex_energy_sharing_start_window_v1', 'gridex_sharing_start_basis_v1', 'gridex_sharing_start_candidates_v1']) {
+  for (const name of ['gridex_energy_sharing_register_v1', 'gridex_energy_sharing_start_window_v1', 'gridex_energy_sharing_start_outside_v1', 'gridex_sharing_start_basis_v1', 'gridex_sharing_start_candidates_v1']) {
     const statement = topLevelStatements(sharing).find(sql => new RegExp(`CREATE (OR REPLACE )?FUNCTION public\\.${name}\\(`).test(sql))
     if (!statement) throw Error(name)
     await db.exec(statement)
