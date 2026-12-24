@@ -148,3 +148,86 @@ it('captures a second accepted grant at receipt and respects its scope',async()=
     update ediel_data_access_grants set status='revoked',revoked_at=now() where id='${id(61)}'`)
   expect(await visible()).toEqual([1,1,1])
 })
+
+// r4456: NY.46, NY.42. Simulate the storage rows and receipt in separate
+// statements in the same transaction. The production lock and source triggers
+// run between statements, including before the receipt resolves the scope.
+async function periodReading(n: number, ref: number, supplier = false) {
+  const company = id(n), customer = id(n+10), meter = id(n+110)
+  const message = id(ref), series = id(ref+1), value = id(ref+2), normalized = id(ref+3), source = id(ref+4)
+  const app = supplier ? '23-DDQ-E66-S' : '23-DGI-E66-T'
+  const start = supplier ? '2024-12-01T11:00Z' : '2024-12-01T10:00Z'
+  const end = supplier ? '2024-12-01T11:15Z' : '2024-12-01T10:15Z'
+  const quantity = supplier ? 3 : 7
+  await db.exec(`
+    insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,application_reference,status)
+      values('${message}','${company}','test','inbound','UTILTS','E66','${app}','received');
+    insert into meter_reading_series(id,company_id,source_ediel_message_id,external_metering_point_id,dedupe_key,source_transaction_reference,product_id,period_start,period_end)
+      values('${series}','${company}','${message}','${point}','S${ref}','T','${product}','${start}','${end}');
+    insert into meter_reading_values(company_id,series_id,quantity,reading_at)
+      values('${company}','${series}',${quantity},'${start}');
+    insert into metering_values(id,company_id,customer_id,metering_point_id,source_message_id,read_at,period_start,period_end,quantity_kwh)
+      values('${value}','${company}','${customer}','${meter}','${message}','${end}','${start}','${end}',${quantity});
+    insert into normalized_metering_values(id,company_id,customer_id,metering_point_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,facility_id)
+      values('${normalized}','${company}','${customer}','${meter}','${start}','${end}',${quantity},'ediel_utilts','${message}','${value}','${point}');
+  `)
+  const linkSource = () => db.exec(`insert into metering_value_sources(id,company_id,metering_value_id,normalized_metering_value_id,source_ediel_message_id,source_transaction_reference)
+    values('${source}','${company}','${value}','${normalized}','${message}','T')`)
+  const receipt = () => db.exec(`insert into gridex_ediel_ack_replay.positive_service_scope_receipts(company_id,environment,source_message_id,actor_user_id,ack_raw_hash,projection)
+    values('${company}','test','${message}','${id(5)}',repeat('b',64),'${projection(n).replace(id(100+n),series)}')`)
+  return { linkSource, receipt, source, value, normalized, series }
+}
+
+async function monthly(n: number, kwh: number) {
+  for (const table of ['public.metering_point_monthly_consumption','gridex_ediel_ack_replay.readable_months_v1']) {
+    expect(await scalar(`(select jsonb_build_array(kwh,value_count) from ${table}
+      where company_id=$1 and metering_point_id=$2 and month='2024-12-01')`,[id(n),id(n+110)])).toEqual([kwh,1])
+  }
+}
+
+it.each([false,true])('NY.46 keeps Sunday sealed from arrival after Wednesday closure (Monday revocation: %s)', async revoked => {
+  await db.exec(`update metering_permission_sites set start_at='2024-11-01' where id in ('${id(31)}','${id(32)}')`)
+  if (revoked) await db.exec(`update ediel_data_access_grants set status='revoked',revoked_at='2024-12-02T09:00+01' where id='${id(61)}'`)
+  await db.exec(`update metering_permission_sites set status='ended',end_at='2024-12-04T00:00+01',
+    permission_end_at='2024-12-04T00:00+01' where id='${id(31)}';
+    update metering_permissions set status='ended' where id='${id(21)}'`)
+  // A also buys electricity on its own account. B has an active DGI on
+  // the same facility and C receives an independent supplier series.
+  const own = await periodReading(1, 210, true)
+  await own.linkSource()
+  const other = await periodReading(3, 230, true)
+  await other.linkSource()
+  const b = await periodReading(2, 240)
+  await b.linkSource()
+  await b.receipt()
+  for (const n of [1,2,3]) await scalar("public.gridex_rebuild_metering_monthly_consumption($1,'2024-12-01','2024-12-01')",[id(n)])
+  const check = async () => {
+    await db.exec('set local role service_role')
+    try {
+      expect(await scalar(`jsonb_build_array(
+        (select id from public.metering_values_readable_v1 where company_id=$1),
+        (select id from public.normalized_metering_values_readable_v1 where company_id=$1),
+        (select series_id from public.meter_reading_values_readable_v1 where company_id=$1))`, [id(1)]))
+        .toEqual([own.value,own.normalized,own.series])
+    } finally { await db.exec('reset role') }
+    await monthly(1,3)
+    expect(await visible(2)).toEqual([2,2,2])
+    await monthly(2,7)
+    expect(await visible(3)).toEqual([2,2,2])
+    await monthly(3,3)
+  }
+  await check()
+  const late = await periodReading(1, 250)
+  await check()
+  await late.linkSource()
+  await check()
+  await late.receipt()
+  await check()
+  expect(await scalar(`(select jsonb_build_array(l.permission_id,l.permission_site_id,l.grant_id,l.series_id,l.normalized_metering_value_id,v.quantity_kwh)
+    from gridex_ediel_ack_replay.metering_value_permission_links l
+    join metering_values v on v.company_id=l.company_id and v.id=l.metering_value_id
+    where l.company_id=$1 and l.source_id=$2 and l.metering_value_id=$3 and l.permission_id is not null)`,
+  [id(1),late.source,late.value])).toEqual([id(21),id(31),id(61),late.series,late.normalized,7])
+  await scalar("public.gridex_rebuild_metering_monthly_consumption($1,'2024-12-01','2024-12-01')",[id(1)])
+  await check()
+})

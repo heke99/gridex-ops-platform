@@ -1,3 +1,4 @@
+// r4456: NY.42, NY.46
 // ediel-defect: G2-DGI-HOLD (steg 9)
 // AGT UTILTS UE1/UE2 och matris v55 E14: E66 till energitjänsteföretaget för en
 // anläggning utan uppdrag ger positivt CONTRL och negativ UTILTS-ERR (E10), och
@@ -40,6 +41,12 @@ describe('G2-DGI-HOLD: E66 för anläggning utan uppdrag',()=>{
   expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(false)
   expect(runtime.validation.issues.some(x=>x.utiltsErrCode)).toBe(false)
   expect(runtime.validation.issues.find(x=>x.code==='UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL')).toMatchObject({severity:'warning',kind:'application'})
+ })
+ it('mellanperioden går till handläggare utan ny svarskod',async()=>{
+  const row=source(),selected=policy(row);io.rpc.mockResolvedValue({data:native(row,'E23',{status:'held',expectedReasons:[],holdReason:'ediel_periodic_reason_permission_review'}),error:null})
+  const authority=await readPeriodicReasonAuthority({message:row,policy:selected}),runtime=runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})
+  expect(runtime.transactionDispositions[0]).toMatchObject({disposition:'internal_review',responseType:'none'})
+  expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(false)
  })
  it('annan hållning (avtalsunderlag saknas) förblir intern utan nationell felkod',async()=>{
   const row=source(),selected=policy(row);io.rpc.mockResolvedValue({data:native(row,'E23',{status:'held',expectedReasons:[],holdReason:'ediel_periodic_reason_current_contract_source_fact_required'}),error:null})
