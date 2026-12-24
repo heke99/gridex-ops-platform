@@ -202808,7 +202808,7 @@ ALTER TABLE ONLY public.ediel_switch_t24_processes
 --
 
 ALTER TABLE ONLY public.ediel_switch_t24_steps
-    ADD CONSTRAINT ediel_switch_t24_steps_corrected_once UNIQUE (corrects_step_id);
+    ADD CONSTRAINT ediel_switch_t24_steps_corrected_once UNIQUE (company_id, corrects_step_id);
 
 --
 -- Name: ediel_switch_t24_steps ediel_switch_t24_steps_pkey; Type: CONSTRAINT; Schema: public; Owner: -
