@@ -20,6 +20,9 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { assessSwitchWithdrawal, type SwitchWithdrawalContract } from './switchWithdrawal'
 import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
 
+// NY.12: ägaren har inte beslutat att bytet ska stoppas. Tills dess varnas handläggaren bara.
+const WITHDRAWAL_REVIEW_BLOCKS: boolean = false
+
 /**
  * Unified supplier switch readiness.
  *
@@ -424,7 +427,7 @@ export async function checkSupplierSwitchReadiness(
     ? assessSwitchWithdrawal(withdrawalContract, selectedSwitch ? selectedSwitch.requested_start_date : input.requestedStartDate ?? null, customerType)
     : null
   if (withdrawal?.blocked) {
-    blockers.push({
+    (WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push({
       code: 'switch_withdrawal_review_required',
       message: withdrawal.lastWithdrawalDay
         ? `Ångerrätten gäller till ${withdrawal.lastWithdrawalDay}. Bytet måste kunna återtas senast ${withdrawal.lastRecallDay}. Kontrollera startdatumet och välj en senare dag.`

@@ -589,14 +589,15 @@ it('compares the contract with the selected switch date even when the caller sug
   }
   const input = { ...BASE_INPUT, switchRequestId: 'switch-1', requestedStartDate: '2026-07-01' }
   const held = await checkSupplierSwitchReadiness(input)
-  expect(held.ready).toBe(false)
-  expect(held.blockers.map(b => b.code)).toContain('switch_withdrawal_review_required')
+  expect(held.ready).toBe(true)
+  expect(held.warnings.map(b => b.code)).toContain('switch_withdrawal_review_required')
+  expect(held.blockers.map(b => b.code)).not.toContain('switch_withdrawal_review_required')
   expect(held.readinessSnapshot.switch_withdrawal).toMatchObject({
     lastWithdrawalDay: '2026-06-12', lastRecallDay: '2026-06-11', blocked: true,
   })
   contractRow.current.withdrawal_information_sent_at = '2026-05-28T10:00:00Z'
   const released = await checkSupplierSwitchReadiness(input)
-  expect(released.blockers.map(b => b.code)).not.toContain('switch_withdrawal_review_required')
+  expect([...released.blockers, ...released.warnings].map(b => b.code)).not.toContain('switch_withdrawal_review_required')
   expect(released.readinessSnapshot.switch_withdrawal).toMatchObject({ blocked: false })
   const other = await checkSupplierSwitchReadiness({ ...input, companyId: 'company-2' })
   expect(other.ready).toBe(false)
