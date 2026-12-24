@@ -1,3 +1,4 @@
+import {withHeldReplyReceipts,type HeldProdatReply} from '@/lib/ediel/ack/heldProdatReply'
 import {buildAperakDraft,type EdielAperakApplicationError} from '@/lib/ediel/ack'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
@@ -14,7 +15,7 @@ import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
  * outbox identity is immutable; retries repair only an absent prepared outbox. */
 export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId:string;companyId:string;sourceMessageId:string;objectLineIndices?:readonly number[]
  /** The source's own qualified negatives (initial mixed reply only). */
- ownNegativeErrors?:readonly EdielAperakApplicationError[]}):Promise<string[]>{
+ heldReply?:HeldProdatReply;ownNegativeErrors?:readonly EdielAperakApplicationError[]}):Promise<string[]>{
  await assertEdielTenantActor({companyId:input.companyId,actorUserId:input.actorUserId,permission:'communication.send'})
  const source=await getEdielMessageById(input.sourceMessageId)
  if(!source||source.company_id!==input.companyId||!source.raw_payload||source.direction!=='inbound'||source.message_family!=='PRODAT'||!['Z04','Z05','Z06','Z10','Z14','Z15'].includes(source.message_code))throw new Error('prodat_structural_response_source_required')
@@ -52,7 +53,7 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
   const whole=await readReceivedProdatFinalResponsePlan({companyId:input.companyId,sourceMessageId:source.id,rawPayload:source.raw_payload})
   if(whole?.plans.length===physical.length)final=whole
  }
- // A mixed source is answered once, completely: its own qualified negatives
+ // A mixed source answers its own qualified negatives
  // and ERC 100 for exactly the objects whose committed effect receipts the
  // final response plan returns. No sibling is answered without its receipt.
  if(input.ownNegativeErrors?.length&&input.objectLineIndices===undefined&&!fixed.size){
@@ -67,7 +68,7 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
   const retained=ack!==null
   if(!ack){
    const qualification=await readSourceBoundOutboundAckRulePackEvidence({companyId:input.companyId,environment:source.environment,sourceMessageId:source.id})
-   const draft=buildAperakDraft({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,outcome:'negative',ackScope:'object',ackSourceQualification:qualification,applicationErrors})
+   const draft=buildAperakDraft({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,outcome:'negative',ackScope:'object',ackSourceQualification:qualification,applicationErrors,heldReply:input.heldReply?await withHeldReplyReceipts(input.heldReply,final.sourceMessage,final.plans):undefined})
    ack=await createCanonicalAckMessage({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,ackFamily:'APERAK',outcome:'negative',draft})
   }
   await createOutboxItem({actorUserId:input.actorUserId,message:ack,sourceMessageId:source.id,status:retained?'prepared':'queued',queueOnlyIfInserted:true,

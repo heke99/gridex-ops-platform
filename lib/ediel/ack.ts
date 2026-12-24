@@ -1,3 +1,4 @@
+import {checkedHeldReply,type HeldProdatReply} from './ack/heldProdatReply'
 import { EDIFACT_UNB_POSITIONS as UNB } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { EDIEL_TGT_TESTSYSTEM_EDIEL_ID } from '@/lib/ediel/fileEngineConstants'
 import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
@@ -372,6 +373,7 @@ function buildAperakSegments(params: {
   applicationErrors?: readonly EdielAperakApplicationError[] | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
+  heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
 }) {
   const sourceDocument = usesUtiltsAperakProfile(params.sourceMessage.message_family)
@@ -408,6 +410,7 @@ function buildAperakSegments(params: {
     applicationErrors: params.applicationErrors ?? null,
     utiltsAcknowledgementReference: params.relatedTransactionReference ?? null,
     utiltsHeaderRejected: params.utiltsHeaderRejected,
+    heldReply:checkedHeldReply(params.heldReply,params.sourceMessage),
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
   })
 
@@ -794,6 +797,7 @@ function buildAckDraft(params: {
   ackScope?: EdielAckScope | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
+  heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
@@ -881,7 +885,8 @@ function buildAckDraft(params: {
             applicationErrors: params.applicationErrors ?? null,
             relatedTransactionReference: params.relatedTransactionReference ?? null,
             utiltsHeaderRejected: params.utiltsHeaderRejected,
-    prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+            heldReply:params.heldReply,
+            prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
           })
         : buildUtiltsErrSegments({
             sourceMessage: params.sourceMessage,
@@ -1084,6 +1089,7 @@ export function buildAperakDraft(params: {
   ackScope?: EdielAckScope | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
+  heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
@@ -1100,6 +1106,7 @@ export function buildAperakDraft(params: {
     ackScope: params.ackScope ?? null,
     relatedTransactionReference: params.relatedTransactionReference ?? null,
     utiltsHeaderRejected: params.utiltsHeaderRejected,
+    heldReply:params.heldReply,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
   })
 }
@@ -1132,6 +1139,7 @@ export function buildAckDraftForSource(params: {
   ackScope?: EdielAckScope | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
+  heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
@@ -1155,6 +1163,7 @@ export function buildAckDraftForSource(params: {
       ackScope: params.ackScope ?? null,
       relatedTransactionReference: params.relatedTransactionReference ?? null,
       utiltsHeaderRejected: params.utiltsHeaderRejected,
+    heldReply:params.heldReply,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
       ackSourceQualification:params.ackSourceQualification,
     prodatCommonHeaderRejectionEvidence:params.prodatCommonHeaderRejectionEvidence,

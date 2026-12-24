@@ -6,8 +6,7 @@ import { createEdielMessageEvent } from '@/lib/ediel/db'
 import type { SupplyObjectPartition } from '@/lib/ediel/flows/supplyMarketTransition'
 import { recordRuleReview, reviewRpc } from '@/lib/ediel/reviews/ruleReviewStore'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-
-const HELD_REASONS: readonly string[] = ['z05_accepted_relationship_baseline_required', 'z05_original_object_mismatch']
+import { heldSupplyReasons } from '@/lib/ediel/ack/heldProdatReply'
 
 type Input = {
   actorUserId: string
@@ -33,7 +32,7 @@ export async function recordHeldSupplyReplies(input: Input): Promise<number> {
   if (!companyId || message.message_code !== 'Z05') return 0
   let saved = 0
   for (const entry of input.partition ?? []) {
-    if (entry.disposition !== 'held' || !HELD_REASONS.includes(entry.reason)) continue
+    if (entry.disposition !== 'held' || !heldSupplyReasons.includes(entry.reason)) continue
     const segmentIndex = entry.object.registers[0]?.segmentIndex ?? null
     try {
       const received = new Date(message.message_received_at ?? '')
