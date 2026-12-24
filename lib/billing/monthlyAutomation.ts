@@ -140,7 +140,7 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
               freshPriceableUnderlayIds: underlayResult.results.flatMap(row =>
                 row.status === 'ready_for_pricing' && row.underlayId ? [row.underlayId] : []),
             } : {}),
-          })
+          }, { id: automationRunId, lockToken: lock.lockToken })
           const meteringBlockers = metering.review + metering.stopped + metering.requested
           // Historic locked estimates have no draft in the month being prepared.
           const reconciliationBlockers = underlayResult.lockedEstimateReconciliationReviewCount ?? 0

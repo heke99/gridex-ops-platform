@@ -79,6 +79,10 @@ vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => builder(table),
     rpc: (fn: string, args: Row) => {
+      if (fn === 'gridex_billing_month_ready_v1') {
+        expect(args).toMatchObject({ p_company_id: C, p_period_month: '2026-09', p_run_id: uuid(73), p_lock_token: uuid(75) })
+        return Promise.resolve({ data: true, error: null })
+      }
       rpcCalls.push({ fn, args })
       if (fn === effectiveTimelineRpc) {
         return Promise.resolve(effectivePriceTimelines.get(String(args.p_contract_id)) ?? { data: { kind: 'legacy' }, error: null })

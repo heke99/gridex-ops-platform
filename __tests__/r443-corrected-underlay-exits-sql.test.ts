@@ -43,7 +43,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/platform/outboundFreeze', () => ({ assertOutboundAllowed: async () => undefined }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))
-vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: ({ run }: { run: () => unknown }) => run() }))
+vi.mock('@/lib/automation/locks', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/automation/locks')>()
+  return { withAutomationLock: (input: Parameters<typeof actual.withAutomationLock>[0]) =>
+    input.lockKey.startsWith('billing-monthly-prepare:') ? actual.withAutomationLock(input) : (input.run as () => unknown)() }
+})
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageKeyAccess: async () => ({ userId: '82000000-0000-4000-8000-000000000003', permissions: ['billing_underlay.export'] }) }))
 // Skyddad kund prövas i ediel-r443-protected-billing-partner.test.ts.
 vi.mock('@/lib/customers/protectedIdentity', async (original) => ({ ...await original<typeof import('@/lib/customers/protectedIdentity')>(),
@@ -60,6 +64,7 @@ const REVIEW = 'billing_underlay_correction_review_required', JOURNAL = 'billing
 
 beforeAll(async () => {
   await bootUnderlayDatabase()
+  await applyForwardMigration(db, '20270120000001_billing_month_preparation_guard')
   scope.client = pgliteServiceClient(() => db, { fault: ({ target }) => scope.fault?.(target) })
   await db.exec(SERVICE_CLAIMS)
   await db.exec('grant usage on schema auth to authenticated')

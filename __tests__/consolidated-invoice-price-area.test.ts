@@ -1,6 +1,9 @@
+// r4456: F1
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+vi.mock('server-only', () => ({}))
 
 const fixture = vi.hoisted(() => ({
+  monthStatus: "completed",
   tables: {} as Record<string, Record<string, unknown>[]>,
   calls: [] as { name: string; args: Record<string, unknown> }[],
 }))
@@ -48,6 +51,16 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (init?.method === 'POST' && target.startsWith('rpc/')) {
     const name = target.slice(4)
     const args: Row = JSON.parse(String(init.body))
+    if (name === 'gridex_release_automation_lock') return Promise.resolve(json(true))
+    if (name === 'gridex_acquire_automation_lock' || name === 'gridex_billing_month_ready_v1') {
+      expect(args.p_company_id).toBe(companyId)
+      if (name === 'gridex_acquire_automation_lock') {
+        expect(args.p_lock_key).toBe(`billing-monthly-prepare:${companyId}:${billingMonth}`)
+        return Promise.resolve(json(true))
+      }
+      expect(args.p_period_month).toBe(billingMonth)
+      return Promise.resolve(json(fixture.monthStatus === 'completed'))
+    }
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {
@@ -111,8 +124,10 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   return Promise.resolve(json(rows, headers.get('prefer')?.includes('count=exact') ? total : undefined))
 }
 
-beforeEach(() => {
-  const sites = ['A', 'B'].map(site => ({
+beforeEach(() => seedSites(['A', 'B']))
+function seedSites(ids: string[]) {
+  fixture.monthStatus = 'completed'
+  const sites = ids.map(site => ({
     company_id: companyId, customer_id: customerId, customer_site_id: `site-${site}`,
     metering_point_id: `meter-${site}`, contract_id: `contract-${site}`,
     contract_price_snapshot_id: `snapshot-${site}`,
@@ -149,7 +164,7 @@ beforeEach(() => {
     pricing_preview_lines: [],
     pricing_interval_evidence: [],
   }
-})
+}
 
 const calculate = (billingUnderlayId: string) => calculateUnderlayPricingWithCore({ companyId, billingUnderlayId })
 const locked = (billingUnderlayId: string) => loadLockedUnderlayPricingWithCore({ companyId, billingUnderlayId })
@@ -241,3 +256,49 @@ describe('consolidated invoice pricing area', () => {
     expect(fixture.tables.pricing_runs).toMatchObject([{ id: 'run-underlay-A', status: 'locked' }])
   })
 })
+
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(url) } }))
+vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => ({ userId: actorUserId }) }))
+vi.mock('@/lib/admin/apiGuards', () => ({
+  requireAdminApiAccess: async () => ({ guard: { userId: actorUserId } }),
+  requireAdminOperationalCompany: async () => companyId,
+}))
+vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: async () => ({ companyId }) }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
+  from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({
+    data: { billing_provider_environment: 'test', invoice_export_target_system: 'file_export' }, error: null,
+  }) }) }) }),
+}) }))
+
+it('stoppar båda manuella vägarna efter två punkter och bereder alla tre tillsammans efter omstart', async () => {
+  seedSites(['A', 'B', 'C'])
+  const { prepareInvoiceDraftsAction } = await import('@/app/admin/billing/actions')
+  const { POST } = await import('@/app/api/internal/invoice-exports/create/route')
+  const form = new FormData()
+  for (const [key, value] of Object.entries({ billing_month: billingMonth, expected_company_id: companyId,
+    expected_actor_user_id: actorUserId, expected_provider: 'file_export', expected_environment: 'test' })) form.set(key, value)
+  const internal = () => POST(new Request('https://example.invalid/', { method: 'POST', body: JSON.stringify({ billingMonth }) }))
+  await calculateAndLock('underlay-A', 80, 100)
+  await calculateAndLock('underlay-B', 95, 118.75)
+  const third = new Map<string, Row>()
+  for (const name of ['customer_sites', 'customer_contracts', 'contract_price_snapshots', 'billing_underlays']) {
+    const row = fixture.tables[name].pop()!
+    third.set(name, row)
+  }
+  for (const state of ['running', 'failed']) {
+    fixture.monthStatus = state
+    await expect(prepareInvoiceDraftsAction(form)).rejects.toThrow('month_incomplete=1')
+    const response = await internal()
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining('Månadskörningen') })
+    expect(fixture.tables.invoice_export_items).toEqual([])
+  }
+  for (const [name, row] of third) fixture.tables[name].push(row)
+  await calculateAndLock('underlay-C', 95, 118.75)
+  fixture.monthStatus = 'completed'
+  expect((await internal()).status).toBe(200)
+  const writes = fixture.calls.filter(call => call.name === 'gridex_prepare_consolidated_invoice_v1')
+  expect(writes).toHaveLength(1)
+  expect(writes[0].args.p_sources).toHaveLength(3)
+}, 30_000)

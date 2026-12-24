@@ -1,6 +1,7 @@
 'use server'
 
 import { InvoiceProviderConfigError, requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
+import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
@@ -80,6 +81,9 @@ export async function prepareInvoiceDraftsAction(formData: FormData) {
     environment,
     provider,
     actorUserId: actor.userId,
+  }).catch((error: unknown) => {
+    if (error instanceof MonthIncompleteError) redirect(`/admin/billing?month=${billingMonth}&month_incomplete=1`)
+    throw error
   })
   revalidatePath('/admin/billing')
   const query = new URLSearchParams({ month: billingMonth, prepared: '1' })

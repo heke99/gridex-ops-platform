@@ -1,3 +1,4 @@
+import { monthIncompleteMessage } from '@/lib/billing/monthIncomplete'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
 import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
@@ -44,6 +45,7 @@ type PageProps = {
     approval_scope_changed?: string | string[]
     approval_month_invalid?: string | string[]
     approval_selection_changed?: string | string[]
+    month_incomplete?: string | string[]
     prepared?: string | string[]
     mode?: string
     file?: string | string[]
@@ -376,6 +378,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
+        {params.month_incomplete === '1' ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">{monthIncompleteMessage}</p>
+        ) : null}
         {params.prepared === '1' ? (
           <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
             Fakturaunderlagen har uppdaterats. Nya utkast godkänns först när de har visats i listan.
