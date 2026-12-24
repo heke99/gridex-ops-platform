@@ -1,3 +1,4 @@
+// r4456: NY.42, R5.15
 // masterplan: AT-Z14VH-ESCO, AT-Z15V-ESCO, SC-031
 // Genuine full-schema PostgreSQL/PostgREST consumers after canonical clean
 // replay. Only upstream legal/issuer/mail input and the SMTP provider are
@@ -465,6 +466,16 @@ it('Z14VH history: confirmed E66 inside the approved window reaches the benefici
  for(const [change,code] of [[{startInclusive:'2026-05-01T00:00:00Z'},'ediel_projection_outside_grant'],[{endExclusive:'2026-09-01T00:00:00Z'},'ediel_projection_outside_grant'],[{purpose:'ungranted billing'},'ediel_projection_outside_grant'],[{fields:['secret'] as never},'ediel_projection_outside_grant'],[{expectedGrantVersion:grantVersion()+1},'ediel_grant_not_current'],[{beneficiaryCompanyId:outsider.f.ids.beneficiary},'query returned no rows']] as const){
   await expect(projectEdielSeriesToBeneficiary({...request(),...change}),JSON.stringify(change)).rejects.toMatchObject({message:expect.stringContaining(code)})
  }
+ setOwnAckApplication(f,f.app)
+ const closing=await receive(f,z15vh(p,'B77'),'Z15','PRODAT:Z15:VH:26.A:r3')
+ await processed(f,closing)
+ await ownAcks(f,closing,p.profile)
+ expect(positiveAperaks(f,closing)).toBe(1)
+ expect(historyRows(p.permissionId).jobs[0]).toMatchObject({state:'historical_delivery_closed'})
+ expect(market(f,p.permissionId).permission.status).toBe('ended')
+ expect((await projectEdielSeriesToBeneficiary(request())).rows).toEqual(page.rows)
+ await expect(projectEdielSeriesToBeneficiary({...request(),purpose:'ungranted billing'}))
+  .rejects.toMatchObject({message:expect.stringContaining('ediel_projection_outside_grant')})
  expect(market(outsider.f,outsider.permissionId)).toEqual(outsiderBefore)
 })
 
@@ -491,13 +502,13 @@ it('Z15V/S17 ends the V permission and leaves a coexisting VH history permission
 
 // Source-bound SC-023 hooks: actual mailbox/validation/writer/ACK consumers.
 // History jobs never confer beneficiary, DDQ, send or automatic Z13 authority.
-function z15vh(p:PendingVH){
+function z15vh(p:PendingVH,reason:'B77'|'B79'='B79'){
  const {f}=p,permission=market(f,p.permissionId).permission
  const rendered=renderProdat({code:'Z15',variant:'VH',mode:'test',actor:{senderEdielId:f.receiver,receiverEdielId:f.sender},route:{applicationReference:f.app},version,
   context:{code:'Z15',bgmReference:randomUUID().replaceAll('-','').slice(0,20),transactionReference:String(permission.rff_li_reference),senderEdielId:f.receiver,receiverEdielId:f.sender,
    legalSenderId:f.receiver,legalReceiverId:f.sender,customerName:'Synthetic Customer',customerId:'199001011234',customerIdCodeListQualifier:'SE2',customerIdAgency:'260',customerCountry:'SE',
-   meterPointId:f.point,siteIdAgency:'9',gridAreaId:'TES',reasonForTransaction:'S18',permissionStatus:'A74',permissionId:String(permission.permission_id),
-   permissionEndDate:f.fields.data_end,permissionEndReason:'B79'}})
+   meterPointId:f.point,siteIdAgency:'9',gridAreaId:'TES',reasonForTransaction:'S18',permissionStatus:reason==='B77'?'A75':'A74',permissionId:String(permission.permission_id),
+   permissionEndDate:f.fields.data_end,permissionEndReason:reason}})
  expect(rendered.issues.filter(x=>x.severity==='error'&&!/_UNDETERMINED$/.test(x.code)),JSON.stringify(rendered.issues)).toEqual([])
  return envelope(f,rendered.segments)
 }
