@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { isTransferredFinalDebit } from './transferFinalDebit'
 import { underlayIntervalPeriod } from '@/lib/billing/underlayIntervals'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { parseBillingMonth, stockholmMonthBounds } from '@/lib/time/stockholm'
@@ -618,7 +619,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   if (meteringPointIds.length > 0) {
     const supplyResult = await supabaseService
       .from('customer_supply_periods')
-      .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,actual_start_date,actual_end_date')
+      .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,actual_start_date,actual_end_date,market_start_at,market_end_at')
       .eq('company_id', input.companyId)
       .in('metering_point_id', meteringPointIds)
       .lte('start_date', bounds.end)
@@ -688,6 +689,11 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
           message: `Faktureringsunderlagets operativa områdesdata motsäger avtalets låsta prisområde ${priceArea ?? 'okänt'} (${canonicalArea.conflicts.join(', ')}).`,
         }]
       : []
+    const transferred = site?.company_id === input.companyId && site?.customer_id === customerId && isTransferredFinalDebit({
+      companyId: input.companyId, customerId, siteId, meter, contract,
+      periods: supplyPeriodsByMeter.get(meterId) ?? [], terminated: terminatedSupplyByUnderlay.get(underlayId),
+      end: object(underlay.payload).billing_period_end_instant,
+    })
     const readiness = evaluateBillingReadinessCore({
       companyId: input.companyId,
       customerId,
@@ -698,8 +704,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       meteringPoint: meter ? {
         id: String(meter.id),
         company_id: String(meter.company_id ?? ''),
-        customer_id: String(meter.customer_id ?? ''),
-        site_id: String(meter.customer_site_id ?? meter.site_id ?? ''),
+        customer_id: transferred ? customerId : String(meter.customer_id ?? ''),
+        site_id: transferred ? siteId : String(meter.customer_site_id ?? meter.site_id ?? ''),
         meter_point_id: meterPointIdentity,
       } : null,
       supplyPeriods: (supplyPeriodsByMeter.get(meterId) ?? []) as Array<{

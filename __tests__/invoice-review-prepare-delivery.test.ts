@@ -1045,3 +1045,29 @@ describe('single invoice preparation freezes the company billing terms and profi
         expect(state.calls).toEqual([]);
     });
 });
+
+it('14.1 prepares one final and one first invoice for different customers on the transferred meter', async () => {
+    const t = state.tables
+    Object.assign(t.metering_points[0], { customer_id: 'customer-C', customer_site_id: 'site-C', site_id: 'site-C' })
+    Object.assign(t.customer_contracts[0], {
+        status: 'terminated', billing_address_same_as_site: false, invoice_email: 'former@example.invalid',
+        invoice_recipient: 'Former customer',
+    })
+    Object.assign(t.billing_underlays[0], { billing_period_start: '2026-11-01', billing_period_end: '2026-11-16', total_kwh: 360 })
+    t.customers.push({ ...t.customers[0], id: 'customer-C', full_name: 'Current customer' })
+    t.customer_sites.push({ ...t.customer_sites[1], id: 'site-C', customer_id: 'customer-C', street: 'New address' })
+    t.customer_contracts.push({ ...t.customer_contracts[0], id: 'contract-C', customer_id: 'customer-C', status: 'active',
+        site_id: 'site-C', customer_site_id: 'site-C', invoice_email: 'next@example.invalid', invoice_recipient: 'Current customer' })
+    t.contract_price_snapshots.push({ ...t.contract_price_snapshots[0], id: 'price-C', contract_id: 'contract-C' })
+    t.billing_underlays.push({ ...t.billing_underlays[0], id: 'underlay-C', customer_id: 'customer-C', customer_contract_id: 'contract-C',
+        customer_site_id: 'site-C', contract_price_snapshot_id: 'price-C', billing_period_start: '2026-11-16', billing_period_end: '2026-12-01' })
+    const prepared = await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', provider: 'file_export' })
+    expect(prepared.errors).toEqual([])
+    expect(prepared.created).toBe(2)
+    const drafts = state.calls.flatMap(call => call.args.p_run.legacy_items)
+    expect(drafts).toHaveLength(2)
+    expect(drafts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ billing_underlay_id: 'underlay-A', customer_id: 'customer-A', contract_id: 'contract-A', invoice_email: 'former@example.invalid' }),
+        expect.objectContaining({ billing_underlay_id: 'underlay-C', customer_id: 'customer-C', contract_id: 'contract-C', invoice_email: 'next@example.invalid' }),
+    ]))
+})
