@@ -5,6 +5,7 @@
 // av ansökan och mottagarens juridiska sammanhang (i läsprovet även källans roll). Påhittade
 // parter, inget sänds.
 import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/ruleReviewText'
@@ -931,7 +932,13 @@ describe('migreringen', () => {
 /** NY.42, R5.15: ett Z13VH som har stängts hos oss. Nätföretagets meddelanden tas emot som vanligt. */
 describe('ett Z13VH som en handläggare har stängt hos oss', () => {
   beforeAll(async () => {
-    for (const file of ['20261227800000_ediel_z18v_send_date_z13_subtype', '20261231000000_ediel_close_history_permission_locally']) await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+    // Bara det som schemaexporten saknar körs. Äldre migreringar godtar inte en funktion som redan är nyare.
+    const steps = [['gridex_service_permission.z13_sites_covered_v1(public.ediel_service_assignments,public.metering_permissions)', '20261227800000_ediel_z18v_send_date_z13_subtype'],
+      ['public.gridex_energy_sharing_request_gate_v1(uuid,uuid)', '20261230600000_energy_sharing_v_requests'],
+      ['public.ediel_close_history_permission_locally_v1(uuid,uuid,uuid,text)', '20261231000000_ediel_close_history_permission_locally']]
+    for (const [signature, file] of steps) {
+      if (!(await query<{ found: boolean }>('select to_regprocedure($1) is not null found', [signature]))[0].found) await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
+    }
   }, 120_000)
   const VH = { mode: 'S18', end: '202612010000' }
   const close = async (permission: Permission, company = permission.company) => (await asService<{ r: { status: string, missing?: string[], alreadyClosed?: boolean } }>('select public.ediel_close_history_permission_locally_v1($1,$2,$3,$4) r',
