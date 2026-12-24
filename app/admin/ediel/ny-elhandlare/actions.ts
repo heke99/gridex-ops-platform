@@ -1,5 +1,6 @@
 'use server'
 
+import {isPlatformSuperAdminRole} from '@/lib/rbac/roleKeys'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -16,9 +17,11 @@ export async function onboardSupplierAction(form: FormData) {
   const environment = String(form.get('environment'))
   if (!isUuid(company) || !['test','production'].includes(environment)) redirect(PAGE)
   const url = PAGE+'?company='+company+'&environment='+environment
+  const day = String(form.get('valid_from') ?? '')
+  try { if (day) strictIsoDate(day) } catch { redirect(url+'&error=identity') }
   const draft = {
     path: String(form.get('path') ?? ''),
-    validFrom: String(form.get('valid_from') ?? ''),
+    validFrom: day,
     roles: form.getAll('roles').filter(role => role==='electricity_supplier'||role==='energy_service_company'),
   }
   if (!['new','transfer'].includes(draft.path)) redirect(url+'&error=path')
@@ -41,4 +44,16 @@ export async function onboardSupplierAction(form: FormData) {
   if (result.error) redirect(url+'&error=identity')
   revalidatePath(PAGE)
   redirect(url+'&prepared=1')
+}
+
+export async function saveAgentSetting(form: FormData) {
+  const {roles,userId} = await requirePlatformAdminActionAccess()
+  const env = String(form.get('environment'))
+  const id = String(form.get('ediel_id')).trim()
+  if (!roles.some(isPlatformSuperAdminRole) || !['test','production'].includes(env)) redirect(PAGE)
+  const {error} = await db.rpc('gridex_admin_set_platform_agent_v1',{
+    p_environment:env,p_ediel_id:id,p_actor_user_id:userId,
+  })
+  revalidatePath(PAGE)
+  redirect(PAGE+'?environment='+env+(error?'&agentError=1':'&agentSaved=1'))
 }

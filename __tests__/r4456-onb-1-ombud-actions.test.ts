@@ -83,3 +83,31 @@ it('förklarar att ett avslutat uppdrag inte kan öppnas igen', async () => {
   await expect(saveAgentMandateAction(form(1))).rejects.toThrow('Uppdraget har redan avslutats.')
   expect(mocks.audit).not.toHaveBeenCalled()
 })
+
+it('visar första möjliga bytesdag från databasen',async()=>{
+  const {saveStartNoticeAction} = await import('@/app/admin/ediel/ombud/actions')
+  const data = form(1)
+  data.set('notice_on','2027-01-01')
+  mocks.rpc.mockResolvedValueOnce({error:{message:'agent_first_possible_day 2027-01-15'}})
+  await expect(saveStartNoticeAction(data)).rejects.toThrow('Första möjliga bytesdag är 2027-01-15')
+})
+
+it('sparar endast bolagets bevis när ombudets uppgifter inte ändras',async()=>{
+  const {saveEvidenceAction} = await import('@/app/admin/ediel/ombud/actions')
+  const data = form(1)
+  data.set('assignment_reference','Eget')
+  mocks.rpc.mockResolvedValueOnce({error:null})
+  await expect(saveEvidenceAction(data)).rejects.toThrow('status=ok')
+  expect(mocks.rpc).toHaveBeenCalledWith('gridex_admin_set_agent_evidence_v1',{
+    p_company_id:id(1),p_relation_id:id(4),p_actor_user_id:id(9),p_evidence:{assignment_reference:'Eget'},
+  })
+})
+
+it('kvitterar uppgiften bara för valt bolag och uppdrag',async()=>{
+  const {completeHandoverAction} = await import('@/app/admin/ediel/ombud/actions')
+  mocks.rpc.mockResolvedValueOnce({error:null})
+  await expect(completeHandoverAction(form(2))).rejects.toThrow('status=ok')
+  expect(mocks.rpc).toHaveBeenCalledWith('gridex_complete_agent_handover_v1',{
+    p_company_id:id(2),p_relation_id:id(5),p_actor_user_id:id(9),
+  })
+})
