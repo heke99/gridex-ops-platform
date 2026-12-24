@@ -895,6 +895,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     parseResultId,
   })
   const meteringPointMatch = testSystem ? unmatched : await matchMeteringPointForInbound({
+    receivedAt: text(row.received_at),
     companyId: tenant.companyId,
     parsed,
     inboundEmailMessageId: input.inboundEmailMessageId,

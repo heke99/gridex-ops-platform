@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { createHash } from 'node:crypto'
 import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegistry'
 import { supabaseService } from '@/lib/supabase/service'
@@ -60,17 +61,21 @@ export async function prepareDuplicate103Response(input: Input): Promise<Result>
   // kommer ur samma egna objekt — ett eget ERC 40/103 per objekt.
   const groups = duplicate103ErcGroups(duplicate103ObjectReferences(wire))
   const reference = buildEdielInterchangeReference()
+  // The qualified server timestamp is standard time (UTC+1) all year.
+  const day = q.serverDate203
+  const asOf = new Date(`${day.slice(0,4)}-${day.slice(4,6)}-${day.slice(6,8)}T${day.slice(8,10)}:${day.slice(10,12)}:00+01:00`)
+  const { messageTypeToken } = selectRulebookVersion({ family: 'APERAK', sourceMessageFamily: 'PRODAT', asOf })
   const built = buildEdifactEnvelope({ companyId: input.companyId, ackSourceQualification: source,
     senderEdielId: route.senderEdielId, senderQualifier: route.senderQualifier, senderSubAddress: route.senderSubAddress,
     receiverEdielId: route.receiverEdielId, receiverQualifier: route.receiverQualifier, receiverSubAddress: route.receiverSubAddress,
     applicationReference: route.applicationReference, acknowledgementRequest: false, testFlag: q.sourceMessage.environment === 'production' ? 0 : 1,
-    interchangeReference: reference, messageReference: '1', messageTypeToken: 'APERAK:D:96A:UN:E2SE6A', segments: [
+    interchangeReference: reference, messageReference: '1', messageTypeToken, segments: [
       `BGM+++27`, `DTM+137:${q.serverDate203}:203`, `DTM+178:${q.sourceReceivedDate203}:203`, `RFF+ACW:${escapeEdifactValue(document[0])}`,
       originalAckLegalNadSegment('FR', parties.legalReceiver), originalAckLegalNadSegment('DO', parties.legalSender),
       ...groups,
     ] })
   const { data, error } = await supabaseService.rpc('ediel_commit_duplicate_103_response_v1', { ...args, p_smtp: { from: smtp.from, host: smtp.host, port: smtp.port }, p_draft: {
-    rawPayload: built.raw, messageVersion: 'D:96A:UN:E2SE6A', transportType: 'smtp', mailbox: route.mailbox,
+    rawPayload: built.raw, messageVersion: messageTypeToken.slice('APERAK:'.length), transportType: 'smtp', mailbox: route.mailbox,
     senderEmail: route.senderEmail, receiverEmail: route.receiverEmail, communicationRouteId: route.route.id, routeProfileId: route.routeRuntime.route_profile_id,
     subject: 'APERAK – Dubblett av meddelandet', fileName: `APERAK-${reference}.edi`, mimeType: 'application/EDIFACT',
     parsedPayload: {}, validationReport: built.payloadPreflight, syntaxCheckStatus: 'ok', functionalCheckStatus: 'ok',

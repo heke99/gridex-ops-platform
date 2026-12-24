@@ -1,3 +1,4 @@
+import { receivedProdatEditionDate } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
@@ -16,7 +17,7 @@ export async function resolveCancellationBirthProfile(input: {
   const canonical = parseCanonicalEdielPayload({ rawPayload: input.rawPayload, direction: 'inbound', standardHint: 'edifact' })
   const applicationReference = input.messageCode === 'Z15' ? '23-DGI-PRODAT' : '23-DDQ-PRODAT'
   if (!['Z04', 'Z05', 'Z15'].includes(input.messageCode) || canonical.messageCode !== input.messageCode ||
-    canonical.family !== 'PRODAT' || canonical.applicationReference !== applicationReference || canonical.version !== 'E2SE6A') return null
+    canonical.family !== 'PRODAT' || canonical.applicationReference !== applicationReference || !canonical.version) return null
   const { segments, una } = tokenizeEdifact(input.rawPayload)
   const positions = ['UNB', 'UNH', 'BGM', 'UNT', 'UNZ'].map(tag => {
     const own = segments.filter(token => token.tag === tag)
@@ -24,7 +25,7 @@ export async function resolveCancellationBirthProfile(input: {
   })
   if (positions.some((position, index) => position < 0 || index > 0 && position <= positions[index - 1])) return null
   const messageType = segmentComposite(segments[positions[1]], 2, una)
-  if (messageType.length !== 5 || messageType.some((part, index) => part !== ['PRODAT', 'D', '97A', 'UN', 'E2SE6A'][index])) return null
+  if (messageType.length !== 5 || messageType[4] !== canonical.version) return null
   if (segments.some((token, index) => token.tag === 'LIN' && (index <= positions[2] || index >= positions[3]))) return null
   const grouped = prodatRegisterGroups(segments, una, input.messageCode)
   if (!grouped.groups.length || blockingRegisterProblems(grouped, input.messageCode, una).length || !grouped.groups.every(group => {
@@ -42,8 +43,10 @@ export async function resolveCancellationBirthProfile(input: {
   if (evaluateProdatTransactionReason({ rawSegments: canonical.rawSegments, una, code: input.messageCode }).issues.length) return null
   const received = new Date(input.receivedAt)
   if (!Number.isFinite(received.getTime())) throw new Error('cancellation_birth_receipt_clock_invalid')
+  const businessDate = receivedProdatEditionDate(messageType, stockholmBusinessDate(received))
+  if (!businessDate) return null
   const evidence = await resolveCanonicalRulePack({ family: 'PRODAT', messageCode: input.messageCode, transactionSubtype: 'Z24',
-    applicationReference: canonical.applicationReference, direction: 'inbound', businessDate: stockholmBusinessDate(received) })
+    applicationReference: canonical.applicationReference, direction: 'inbound', businessDate })
   if (canonical.version !== evidence.unhAssociationCode) throw new Error('cancellation_birth_association_mismatch')
   if (!evidence.databaseProfileKey) throw new Error('cancellation_birth_database_profile_key_missing')
   return {

@@ -1,3 +1,4 @@
+import { prodatRulePackEdition } from './prodatRulePackEdition'
 export {canonicalMessageCode,canonicalLogicalMessageCodeProjection} from '@/lib/ediel/core/messageIdentity'
 export {EDIFACT_MESSAGE_REFERENCE_CONSTRAINTS as canonicalEdifactMessageReferenceConstraints} from '@/lib/ediel/core/edifactReferenceConstraints'
 export { EDIEL_ENERGY_SHARING_CAPABILITY } from '@/lib/ediel/rulebook/guideRegistry'
@@ -88,7 +89,8 @@ export function canonicalProdatProfileForMessage(
 }
 
 export function canonicalProdatProfiles(): readonly ProdatCanonicalProfile[] {
-  return PRODAT_CANONICAL_PROFILES
+  const asOf = new Date()
+  return PRODAT_CANONICAL_PROFILES.map(entry => getCanonicalProdatProfile(entry.messageCode, asOf)!)
 }
 
 export function canonicalProdatApplicationReferenceForProcess(
@@ -207,7 +209,7 @@ export function canonicalAiListProfile(){return AUTHORITATIVE_AI_LIST_PROFILE}
  * never current-date selection or evidence for an old message. */
 export function canonicalRegisteredEdielGuideScopes(){
  return Object.freeze(AUTHORITATIVE_EDIEL_GUIDES.filter(guide=>['PRODAT','UTILTS','CONTRL'].includes(guide.family)).map(guide=>{
-  const prodat=guide.family==='PRODAT'?PRODAT_CANONICAL_PROFILES.find(profile=>profile.associationAssignedCode===guide.associationAssignedCode):null
+  const prodat=guide.family==='PRODAT'?prodatRulePackEdition(new Date(guide.effectiveFrom+'T12:00:00Z')):null
   const guideVersion=prodat?.guideVersion??guide.guideRevision
   const guideRevision=prodat?.guideRevision??(guide.family==='UTILTS'?/-(\d+)$/.exec(guide.guideRevision)?.[1]??null:null)
   return Object.freeze({family:guide.family,guideVersion,guideRevision,version:guideRevision?`${guideVersion}:r${guideRevision}`:guideVersion,

@@ -1,3 +1,4 @@
+import { prodatCatalogEdition } from './prodatRulePackEdition'
 export type ProdatSubtype = 'L' | 'LK' | 'C' | 'A' | 'B' | 'M' | 'D' | 'E' | 'F' | 'G' | 'H' | 'N' | 'V' | 'VH'
 export type ProdatTransactionReasonCode = 'Z22' | 'Z23' | 'Z24' | 'Z26' | 'Z27' | 'E58' | 'Z70' | 'E34' | 'E64' | 'E32' | 'Z25' | 'Z96' | 'S17' | 'S18'
 export type ProdatMessageCode = 'Z01' | 'Z02' | 'Z03' | 'Z04' | 'Z05' | 'Z06' | 'Z08' | 'Z09' | 'Z10' | 'Z13' | 'Z14' | 'Z15' | 'Z18'
@@ -9,12 +10,12 @@ export type ProdatSubtypeRule = {
   allowedMessageCodes: readonly ProdatMessageCode[]
   bilateralOnlyFor?: readonly ProdatMessageCode[]
   source: {
-    document: '260630_Ediel_PRODAT_APERAK_Anvisning_version_26-A_16-B'
-    version: '26.A'
-    revision: '3'
-    effectiveFrom: '2026-04-01'
+    document: string
+    version: string
+    revision: string
+    effectiveFrom: string
     fieldNumber: '223'
-    page: 122
+    page: 122 | 124
   }
 }
 
@@ -121,14 +122,23 @@ export function canonicalProdatTransactionReason(
   return findProdatSubtypeRule(value, messageCode)?.transactionReasonCode ?? null
 }
 
+export function prodatSubtypeEdition(rule: ProdatSubtypeRule, edition: ReturnType<typeof prodatCatalogEdition>): ProdatSubtypeRule {
+  if (edition.guideVersion === rule.source.version) return rule
+  if (edition.guideVersion !== '27.A') throw new Error('prodat_subtype_edition_unknown')
+  return { ...rule, source: { document: edition.document, version: edition.guideVersion,
+    revision: edition.guideRevision, effectiveFrom: edition.effectiveFrom, fieldNumber: '223', page: 124 } }
+}
+
 export function resolveProdatSubtype(input: {
+  asOf?: Date
   messageCode: string | null | undefined
   subtypeOrReasonCode: string | null | undefined
   bilateralCapabilityVerified?: boolean
 }): ProdatSubtypeResolution {
   const messageCode = normalize(input.messageCode) as ProdatMessageCode
   const token = stripCompositeMessageCode(normalize(input.subtypeOrReasonCode), messageCode)
-  const rule = findProdatSubtypeRule(token, messageCode)
+  const base = findProdatSubtypeRule(token, messageCode)
+  const rule = base && prodatSubtypeEdition(base, prodatCatalogEdition(input.asOf))
 
   if (!rule) {
     return { ok: false, subtype: null, transactionReasonCode: null, bilateralRequired: false, reason: `prodat_subtype_unknown:${token || 'missing'}`, source: null }
@@ -156,6 +166,7 @@ export function resolveProdatSubtype(input: {
  *   authorize another actor.
  */
 export function resolveProdatBusinessContext(input: {
+  asOf?: Date
   messageCode: string | null | undefined
   subtypeOrReasonCode: string | null | undefined
   businessContext?: ProdatBusinessContext | null
@@ -163,6 +174,7 @@ export function resolveProdatBusinessContext(input: {
   bilateralCapabilityVerified?: boolean
 }): ProdatBusinessContextResolution {
   const base = resolveProdatSubtype({
+    asOf: input.asOf,
     messageCode: input.messageCode,
     subtypeOrReasonCode: input.subtypeOrReasonCode,
     bilateralCapabilityVerified: input.bilateralCapabilityVerified,

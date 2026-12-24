@@ -1,4 +1,5 @@
-import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
+import { AUTHORITATIVE_EDIEL_GUIDES } from './guideRegistry'
+import { prodatInboundUnhAccepted, prodatFieldRuleDate, selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 
 /** Databasens nycklar för de PRODAT-utgåvor som finns. En ny utgåva läggs till här och i databasens prodat_send_edition_v1. */
 const RULE_PACK_KEYS = { '26A': '26.A:r3', '27A': '27.A:r1' } as const
@@ -22,4 +23,26 @@ export function prodatEditionExpired(error: unknown): string | null {
   const { code, message, hint } = error as { code?: unknown; message?: unknown; hint?: unknown }
   if (code !== '23514' || message !== 'outbound_dispatch_prodat_edition_expired') return null
   return `${message}: ${typeof hint === 'string' && hint.trim() ? hint.trim() : 'Meddelandet är skrivet med en PRODAT-utgåva som inte gäller i dag. Gör ett nytt underlag.'}`
+}
+
+/** One catalog view for a chosen day, including historical guide scopes. */
+export function prodatCatalogEdition(asOf: Date = new Date()) {
+  const pack = prodatRulePackEdition(asOf)
+  const guide = AUTHORITATIVE_EDIEL_GUIDES.find(g => g.family === 'PRODAT' && g.guideRevision.replace('-', '.') === pack.guideVersion)
+  if (!guide?.associationAssignedCode) throw new Error('prodat_catalog_guide_missing')
+  return { ...pack, associationAssignedCode: guide.associationAssignedCode, effectiveFrom: guide.effectiveFrom, document: guide.documentName }
+}
+
+/** The physical UNH edition selects the original's fields only after receipt
+ * qualifies. During the overlap this can differ from today's send edition. */
+export function receivedProdatEditionDate(type: readonly string[], receivedDay: string): string | null {
+  if (!prodatInboundUnhAccepted(type, receivedDay)) return null
+  return prodatFieldRuleDate(type[4], receivedDay) ?? receivedDay
+}
+
+/** Only a registered pair can attest a received original. No date selection here. */
+export function registeredProdatGuide(guide: { guideRevision: string; associationAssignedCode: string | null }, association: string | null): boolean {
+  return !!association && guide.associationAssignedCode === association
+    && AUTHORITATIVE_EDIEL_GUIDES.some(g => g.family === 'PRODAT' && g.guideRevision === guide.guideRevision
+      && g.associationAssignedCode === association)
 }

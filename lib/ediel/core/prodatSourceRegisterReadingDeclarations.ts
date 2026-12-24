@@ -1,3 +1,5 @@
+import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
+import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {CanonicalEdielPolicy,ProdatDependentConditionFacts} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -62,14 +64,14 @@ export function sourceProdatRegisterReadingDeclarations(input:{
   ||message.message_code!=='Z04'||policy.family!=='PRODAT'||policy.code!=='Z04'||policy.subtype!==qualification.subtype)return null
  const explicit=input.admissionAt instanceof Date?input.admissionAt.toISOString():input.admissionAt
  if(explicit!==undefined&&explicit!==''&&parseSourceReceiptInstant(explicit)!==parseSourceReceiptInstant(message.message_received_at))throw Error('prodat_source_readings_admission_clock_mismatch')
- if(policy.guide.guideRevision!=='26-A'||policy.guide.associationAssignedCode!=='E2SE6A'||policy.associationAssignedCode!=='E2SE6A'
+ if(!registeredProdatGuide(policy.guide,policy.associationAssignedCode)
   ||policy.guide.fieldMatrixStatus!=='certified'||policy.direction!=='inbound'||policy.applicationReference!==SUPPLIER_REFERENCE)throw Error('prodat_source_readings_guide_unqualified')
  const wire=tokenizeEdifact(message.raw_payload!),headers=wire.segments.filter(token=>token.tag==='UNH'),interchanges=wire.segments.filter(token=>token.tag==='UNB'),documents=wire.segments.filter(token=>token.tag==='BGM')
  const identity=headers.length===1?segmentComposite(headers[0],2,wire.una):[]
  const application=interchanges.length===1?segmentComposite(interchanges[0],7,wire.una):[]
  // A supplied canonical projection cannot replace the original association,
  // application reference or function when qualifying physical declarations.
- if(identity.slice(0,5).join(':')!=='PRODAT:D:97A:UN:E2SE6A'||identity.slice(5).some(value=>value!=='')
+ if(!prodatInboundUnhAccepted(identity.slice(0,5),policy.referenceDate)||identity[4]!==policy.associationAssignedCode||identity.slice(5).some(value=>value!=='')
   ||application.length!==1||application[0]!=='23-DDQ-PRODAT'||documents.length!==1||segmentComposite(documents[0],1,wire.una)[0]!=='Z04')throw Error('prodat_source_readings_wire_guide_unqualified')
  const grouped=prodatRegisterGroups(wire.segments,wire.una,'Z04')
  const first=grouped.groups.filter(group=>group.firstLineIndex===group.lineIndex),firstLine=wire.segments.findIndex(token=>token.tag==='LIN')

@@ -6,7 +6,7 @@ import type {
   EdielMessageStandard,
 } from '@/lib/ediel/types'
 import { canonicalAckRequirements } from '@/lib/ediel/ack/canonicalAckEngine'
-import { PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
+import { getCanonicalProdatProfile, PRODAT_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/prodatRulebook'
 import { UTILTS_CANONICAL_PROFILES } from '@/lib/ediel/rulebook/utiltsRulebook'
 import { EDIEL_ACK_DEADLINE_RULE_ID, edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 
@@ -71,6 +71,13 @@ function canonicalAckFields(family: string, code: string) {
   }
 }
 
+// The exported catalog can live across the Stockholm edition change.
+function currentProdatInstruction(code: string) {
+  const profile = getCanonicalProdatProfile(code)
+  if (!profile) throw new Error(`canonical_prodat_profile_missing:${code}`)
+  return { currentVersion: profile.guideVersion, validFrom: profile.effectiveFrom }
+}
+
 /**
  * PRODAT and UTILTS rows are projections only. Version, validity, support and
  * ACK semantics come from the canonical rulebooks; this registry must never
@@ -82,8 +89,8 @@ const CANONICAL_PRODAT_INSTRUCTION_SPECS: EdielInstructionSpec[] = [...PRODAT_CA
     family: 'PRODAT',
     code: profile.messageCode,
     standard: 'edifact',
-    currentVersion: profile.guideVersion,
-    validFrom: profile.effectiveFrom,
+    get currentVersion() { return currentProdatInstruction(profile.messageCode).currentVersion },
+    get validFrom() { return currentProdatInstruction(profile.messageCode).validFrom },
     previousVersion: null,
     direction:
       profile.direction === 'actor_to_portal'
@@ -94,8 +101,8 @@ const CANONICAL_PRODAT_INSTRUCTION_SPECS: EdielInstructionSpec[] = [...PRODAT_CA
     ...canonicalAckFields('PRODAT', profile.messageCode),
     status: 'runtime_ready',
     sourceTitle: 'Canonical PRODAT guide',
-    sourceVersion: profile.guideVersion,
-    sourceDate: profile.effectiveFrom,
+    get sourceVersion() { return currentProdatInstruction(profile.messageCode).currentVersion },
+    get sourceDate() { return currentProdatInstruction(profile.messageCode).validFrom },
     operationalNote: `${profile.processGroup}; varianter ${profile.allowedVariants.join(', ')}. Status härleds från kanoniskt PRODAT-register.`,
   }))
 

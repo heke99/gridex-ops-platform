@@ -1,3 +1,4 @@
+import { prodatAssociationCodes } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { segmentComposite, tokenizeEdifact } from './edifactTokenizer'
 
 export const prodatAperakDualReferenceConflict = {
@@ -46,9 +47,10 @@ export function diagnoseProdatAperakOwnReferenceConflict(ackRaw: string, sourceR
   const sourceUnh = one('UNH', source)
   const sourceBgm = one('BGM', source)
   const ackBgm = one('BGM', ack)
+  const editions = prodatAssociationCodes()
   if (ackUnh.length !== 1 || sourceUnh.length !== 1 || sourceBgm.length !== 1 || ackBgm.length !== 1
-    || segmentComposite(ackUnh[0], 2, ack.una).join(':') !== 'APERAK:D:96A:UN:E2SE6A'
-    || segmentComposite(sourceUnh[0], 2, source.una).join(':') !== 'PRODAT:D:97A:UN:E2SE6A'
+    || !editions.some(code => segmentComposite(ackUnh[0], 2, ack.una).join(':') === 'APERAK:D:96A:UN:' + code)
+    || !editions.some(code => segmentComposite(sourceUnh[0], 2, source.una).join(':') === 'PRODAT:D:97A:UN:' + code)
     || segmentComposite(ackBgm[0], 3, ack.una)[0] !== '34') return []
   const headerEnd = ack.segments.find(segment => segment.tag === 'ERC')?.index ?? Infinity
   const documentRefs = ack.segments.filter(segment => segment.tag === 'RFF' && segment.index < headerEnd

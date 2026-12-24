@@ -1,3 +1,5 @@
+import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
+import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 // Unapplied candidate: protected original/source READs only; no sender authority.
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
@@ -71,11 +73,11 @@ function physicalSource(source:EdielMessageRow){
  if(!validateEdifactSyntax({...source,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok)return null
  const wire=tokenizeEdifact(source.raw_payload!),unh=wire.segments.filter(row=>row.tag==='UNH'),unb=wire.segments.filter(row=>row.tag==='UNB')
  const bgm=wire.segments.filter(row=>row.tag==='BGM'),canonical=parseCanonicalMessageRow(source)
- if(unh.length!==1||unb.length!==1||bgm.length!==1||segmentComposite(unh[0],2,wire.una).join(':')!=='PRODAT:D:97A:UN:E2SE6A'
+ if(unh.length!==1||unb.length!==1||bgm.length!==1||!prodatInboundUnhAccepted(segmentComposite(unh[0],2,wire.una),stockholmBusinessDate(new Date(source.message_received_at!)))
   ||segmentComposite(unb[0],7,wire.una).join(':')!=='23-DDQ-PRODAT'||segmentComposite(bgm[0],1,wire.una).join(':')!=='Z04'
   ||source.environment!==(segmentComposite(unb[0],11,wire.una)[0]==='1'?'test':'production')
   ||canonical.family!=='PRODAT'||canonical.messageCode!=='Z04'||canonical.subtype!=='Z25'
-  ||canonical.version!=='E2SE6A'||canonical.applicationReference!=='23-DDQ-PRODAT')return null
+  ||canonical.version!==segmentComposite(unh[0],2,wire.una)[4]||canonical.applicationReference!=='23-DDQ-PRODAT')return null
  const grouped=prodatRegisterGroups(wire.segments,wire.una,'Z04'),first=grouped.groups.filter(group=>group.registerPosition===1)
  if(grouped.problems.length||!first.length||grouped.groups.some(group=>group.messageIndex!==0||!group.validRegisterChain)
   ||first.some(group=>!group.itemId||!['9','89'].includes(group.identityAgency??'')||prodatEndUserWireSubtype('Z04',group.segments,wire.una)!=='H'))return null
@@ -225,8 +227,7 @@ export function bindReceivedZ04HAddressPolicy(policy:CanonicalEdielPolicy,source
  if(context)contexts.delete(context)
  if(!state||!fresh(state.readAt)||state.actor!==actor||state.sourceIdentity!==identity(source)
   ||!sourceQualifiedProdatBilateralCapability(source,state.qualification)||policy.family!=='PRODAT'||policy.code!=='Z04'
-  ||policy.direction!=='inbound'||policy.subtype!=='H'||policy.guide.guideRevision!=='26-A'
-  ||policy.associationAssignedCode!=='E2SE6A'||policy.applicationReference!=='23-DDQ-PRODAT')return
+  ||policy.direction!=='inbound'||policy.subtype!=='H'||!registeredProdatGuide(policy.guide,policy.associationAssignedCode)||policy.applicationReference!=='23-DDQ-PRODAT')return
  const physical=physicalSource(state.source)
  if(!physical)return
  const expected=resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:'Z04',subtypeOrReasonCode:physical.canonical.subtype,
