@@ -1,3 +1,4 @@
+import { CREDIT_CONDITIONS } from './feedback'
 import type { LastResortState } from '@/lib/ediel/lastResort/caseModel'
 
 const control = 'mt-1 block min-h-11 w-full min-w-0 rounded border border-slate-400 bg-white px-3 font-normal'
@@ -29,6 +30,24 @@ export function ForecastFields({ value }: { value: LastResortState['forecast'] }
       <label className={field.label}>Prognosens referens
         <input name="forecast_reference" autoComplete="off" maxLength={200} defaultValue={value?.reference ?? ''} className={control} />
       </label>
+    </fieldset>
+  )
+}
+
+export function RequestFields({ agreement, condition }: { agreement?: string | null; condition?: keyof typeof CREDIT_CONDITIONS }) {
+  return (
+    <fieldset className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+      <legend className="font-medium">Vid begäran om leverans</legend>
+      <label className={field.label}>Referens till nätavtalet för uttagspunkten
+        <input name="grid_agreement_reference" defaultValue={agreement ?? ''} maxLength={500} autoComplete="off" className={field.control} />
+      </label>
+      <label className={field.label}>Betalningsvillkor efter kreditprövning
+        <select name="credit_condition" defaultValue={condition ?? ''} className={field.control}>
+          <option value="" disabled={!!condition}>Ej angivet</option>
+          {Object.entries(CREDIT_CONDITIONS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      <p className="text-sm sm:col-span-2">En negativ kreditprövning får aldrig leda till avslag. Bolaget kan begära säkerhet eller förskott.</p>
     </fieldset>
   )
 }

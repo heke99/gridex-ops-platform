@@ -90,6 +90,21 @@ async function finish(form: FormData, fallback: string, work: () => Promise<{ pa
   redirect(target)
 }
 
+function requestEvidence(form: FormData) {
+  const values: Pick<LastResortState, 'gridAgreementReference' | 'creditCondition'> = {}
+  if (form.has('grid_agreement_reference')) {
+    values.gridAgreementReference = text(form, 'grid_agreement_reference', 'last_resort_grid_agreement_required')
+  }
+  const condition = text(form, 'credit_condition', 'last_resort_credit_condition_invalid')
+  if (condition !== null) {
+    if (condition !== 'none' && condition !== 'security' && condition !== 'advance') {
+      throw new LastResortError('last_resort_credit_condition_invalid')
+    }
+    values.creditCondition = condition
+  }
+  return values
+}
+
 export async function openLastResortCaseAction(form: FormData): Promise<void> {
   const by = await actor()
   await finish(form, LAST_RESORT_PATH, async () => {
@@ -108,6 +123,7 @@ export async function openLastResortCaseAction(form: FormData): Promise<void> {
       basis: { source, reference },
       sourceMessageId: source === 'ediel' ? reference.toLowerCase() : null,
       forecast: forecast(form),
+      ...(!section ? requestEvidence(form) : {}),
       compensationReference: section ? null : text(form, 'compensation_reference', 'last_resort_basis_invalid'),
       notifyingGridOwnerId: section ? uuid(form, 'notifying_grid_owner_id', 'last_resort_notifier_missing') : null,
       responsibleUserId: uuid(form, 'responsible_user_id', 'last_resort_responsible_invalid'),
@@ -124,6 +140,7 @@ export async function reviewLastResortCaseAction(form: FormData): Promise<void> 
     const { caseId, revision } = caseTarget(form)
     await reviewStoredCase(by, caseId, revision, {
       forecast: forecast(form),
+      ...requestEvidence(form),
       ...(form.has('compensation_reference') ? { compensationReference: text(form, 'compensation_reference', 'last_resort_basis_invalid') } : {}),
       ...(form.has('notifying_grid_owner_id') ? { notifyingGridOwnerId: uuid(form, 'notifying_grid_owner_id', 'last_resort_notifier_missing') } : {}),
       responsibleUserId: uuid(form, 'responsible_user_id', 'last_resort_responsible_invalid'),

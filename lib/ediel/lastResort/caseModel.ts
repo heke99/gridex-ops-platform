@@ -106,9 +106,11 @@ export type LastResortState = {
   gridAreaCode: string | null
   basis: { source: string; reference: string }
   forecast: { kwh: string; source: string; reference: string } | null
+  gridAgreementReference?: string | null
+  creditCondition?: 'none' | 'security' | 'advance'
   compensationReference: string | null
   notifyingGridOwnerId: string | null
-  choice: { offerId: string; selectedOn: string; reference: string } | null
+  choice: { offerId: string; selectedOn: string; reference: string; offeredIds?: string[] } | null
   responsibleUserId: string
   dueOn: string
   steps: LastResortSteps
@@ -144,6 +146,8 @@ export const LAST_RESORT_EFFECT_LABELS: Record<LastResortEffect, string> = {
 
 export const LAST_RESORT_REASONS = {
   before_effective_date: 'Reglerna om sistahandsleverans gäller från 1 juli 2027. Pröva tidigare regler för den här dagen.',
+  grid_agreement_missing: 'Kontrollera nätavtalet för uttagspunkten och ange en referens.',
+  request_role_inactive: 'Kontrollera bolagets roll för området på dagen för begäran och pröva ärendet igen.',
   grid_area_missing: 'Anläggningen saknar nätområde (F260). Komplettera anläggningen.',
   area_link_missing: 'Det finns ingen områdeskoppling för anläggningen som gällde händelsedagen.',
   area_link_ambiguous: 'Flera områdeskopplingar gäller händelsedagen. Återta den felaktiga.',
@@ -315,6 +319,9 @@ export function reviewCase(caseId: string, state: LastResortStateInput, context:
   if (state.kind === 'takeover') return identity === 'own'
     ? result('takeover', [], link.id, publication.id)
     : result('urgent', ['takeover_names_other_supplier'], link.id, publication.id)
+  if (identity === 'own' && !state.gridAgreementReference?.trim()) {
+    return result('urgent', ['grid_agreement_missing'], link.id, publication.id)
+  }
   return result(identity === 'own' ? 'deliver_on_request' : 'other_supplier', [], link.id, publication.id)
 }
 
@@ -369,7 +376,7 @@ export function planTasks(state: LastResortState, context: LastResortContext): L
   if (effect === 'deliver_on_request') return [{
     type: 'last_resort_request', dueOn, title: 'Hantera begäran om sistahandsleverans',
     description: agreementChoiceStatus(state.review) === 'matched'
-      ? 'Användarens val är registrerat. Ingå leveransavtalet i det vanliga avtalsflödet och koppla det till ärendet.'
+      ? 'Användarens val är registrerat. Koppla det tecknade avtalet till ärendet. Följ upp Z03L eller Z03LK i det vanliga avtalsflödet före leveransstart.'
       : 'Bolaget är leveransskyldigt. Låt användaren fritt välja ett avtal ur det marknadsförda utbudet och registrera valet (12 kap. 6 §).',
   }]
   if (effect === 'no_duty') return [{

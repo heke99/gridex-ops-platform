@@ -4,7 +4,18 @@ export const BASIS_SOURCES: Record<string, string> = {
   ediel: 'Ediel-meddelande', email: 'E-post', letter: 'Brev', phone: 'Telefon', portal: 'Mina sidor eller webb', other: 'Annan källa',
 }
 
+export const CREDIT_CONDITIONS = {
+  none: 'Inget krav på säkerhet eller förskott',
+  security: 'Säkerhet',
+  advance: 'Förskott',
+}
+
 const ERRORS: Record<string, string> = {
+  last_resort_credit_condition_invalid: 'Kontrollera betalningsvillkoret. En negativ kreditprövning får aldrig leda till avslag.',
+  last_resort_offers_invalid: 'Kontrollera att kunden har fått välja bland alla avtal som bolaget marknadsförde på valdagen. Registrera valet på nytt.',
+  last_resort_contract_offer_mismatch: 'Det tecknade avtalet måste motsvara kundens registrerade val.',
+  last_resort_grid_agreement_required: 'Ange en referens till nätavtalet för uttagspunkten.',
+  last_resort_role_inactive: 'Kontrollera att bolagets roll gällde i området när begäran kom in.',
   last_resort_basis_invalid: 'Ange hur begäran eller anmälan kom in och en referens till originalet.',
   last_resort_case_closed: 'Ärendet är avslutat och kan inte ändras.',
   last_resort_case_not_found: 'Ärendet hittades inte i valt bolag.',
