@@ -50,6 +50,7 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
 
 const HELD_REPLY_DEVIATIONS: Readonly<Record<string, string>> = {
   caseReference: 'ärendereferensen finns inte hos oss', permissionId: 'tillståndets id saknas eller finns inte hos oss', meteringPoint: 'anläggningen finns inte hos oss',
+  meteringPointWithoutPermission: 'anläggningen ingår inte i något tillstånd eller någon begäran hos oss',
   combination: 'uppgifterna finns hos oss men hör inte ihop', customer: 'kunden saknas eller är en annan än hos oss', permissionType: 'typen av tillstånd är en annan än i vår begäran',
   status: 'statusen är okänd eller passar inte beskedet', endReason: 'orsaken till avslutet är okänd', endDate: 'slutdatumet saknas eller är fel', period: 'perioden saknas eller är fel',
   decided: 'ärendet är redan avgjort hos oss', purpose: 'ändamålet är ett annat än i vår begäran', gridArea: 'nätområdet är ett annat än i den bekräftade leveransen',

@@ -264,6 +264,16 @@ describe('vad larmet säger om ett besked (Z14) som inte stämmer', () => {
 })
 
 describe('uppgifter som inte ska förväxlas', () => {
+  it.each(['Z14', 'Z15'])('%s för en anläggning vi känner till men som saknar tillstånd och begäran: larmet säger det', async code => {
+    const known = `7359990000${String(++serial).padStart(8, '0')}`, foreign = `7359990000${String(++serial).padStart(8, '0')}`, permission = code === 'Z14' ? await requested() : await openPermission()
+    for (const [company, point] of [[A, known], [B, foreign]]) await seed(`insert into metering_points(id,company_id,site_id,metering_point_id) values($1,$2,$1,$3)`, [randomUUID(), company, point])
+    const own = (point: string) => code === 'Z14' ? { point, status: 'A74' } : ending(point, { permissionId: `PERM-${permission.points[0].slice(-5)}` })
+    const alarm = await held(code, permission, [own(known)])
+    expect(alarm).toMatchObject({ answered: [], waiting: [late('meteringPointWithoutPermission')] })
+    expect(await query(`select m.metering_point_id point from ediel_rule_reviews r join metering_points m on m.id=r.metering_point_id where r.rule_id='KQ7' and r.input_refs->>'edielMessageId'=$1`, [alarm.message])).toEqual([{ point: known }])
+    expect(heldReplyFacts({ messageCode: code, deviations: alarm.waiting[0].deviations })).toBe(`${code}: anläggningen ingår inte i något tillstånd eller någon begäran hos oss.`)
+    expect(await held(code, permission, [own(foreign)])).toMatchObject({ answered: [], waiting: [late('meteringPoint')] })
+  })
   it.each(['test', 'production'])('ett utkast utan sänd begäran räknas inte som känt i %s', async environment => {
     const li = `LI-DRAFT-${++serial}`
     await seed(`insert into metering_permissions(id,company_id,customer_id,status,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'draft',$4,$5)`, [randomUUID(), A, CUSTOMER_A, li, DSO])
@@ -389,7 +399,7 @@ describe('kvittot', () => {
   it('kan inte läsas eller skrivas av någon roll och inte ändras', async () => {
     const [{ open }] = await query<{ open: boolean }>(`select bool_or(has_table_privilege(r,'gridex_received_sources.permission_held_answer_receipts','select,insert,update,delete')) open from unnest(array['anon','authenticated','service_role']) r`)
     expect(open).toBe(false)
-    for (const name of ['permission_held_answerable_v1', 'permission_held_deviations_v1', 'permission_held_failure_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
+    for (const name of ['permission_held_answerable_v1', 'permission_held_deviations_v1', 'permission_held_failure_v1', 'permission_held_request_v1', 'held_reply_metering_points_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
       expect(await query(`select bool_or(has_function_privilege(r,p.oid,'execute')) open from pg_proc p, unnest(array['anon','authenticated','service_role']) r where p.proname=$1`, [name])).toEqual([{ open: false }])
     }
     const permission = await openPermission()
@@ -465,9 +475,9 @@ describe('vad larmet säger om ett leveransslut (Z05) som hålls', () => {
   }
   const newPoint = () => `7359990000${String(++serial).padStart(8, '0')}`
   /** Mätpunkten hos bolaget och, om den finns, leveransen som nätföretagets Z04 bekräftade. */
-  async function supplied(own: Partial<Supply> & { status?: string, company?: string, environment?: string, origin?: boolean, ended?: boolean } = {}) {
+  async function supplied(own: Partial<Supply> & { columns?: string, status?: string, company?: string, environment?: string, origin?: boolean, ended?: boolean } = {}) {
     const company = own.company ?? A, point = own.point ?? newPoint(), metering = randomUUID()
-    await seed(`insert into metering_points(id,company_id,site_id,meter_point_id,metering_point_id,ediel_metering_point_id) values($1,$2,$1,$3,$3,$3)`, [metering, company, point])
+    await seed(`insert into metering_points(id,company_id,site_id,meter_point_id,metering_point_id,ediel_metering_point_id) values($1,$2,$1,${own.columns ?? '$3,$3,$3'})`, [metering, company, point])
     if (own.status) {
       const origin = own.origin === false ? null : await supplyMessage('Z04', { ...own, point }, company, own.environment)
       await seed(`insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status,source_message_id,source_end_message_id) values($1,$2,$3,'2026-01-01',$4,$5,$6)`,
@@ -499,9 +509,20 @@ describe('vad larmet säger om ett leveransslut (Z05) som hålls', () => {
       expect(await deviations({ point, ...own }), reason).toEqual({ deviations: wrong, meteringPointId: metering })
     }
   })
+  it.each(['null,$3,null', '$3,$3,null', "$3,'INTERN-1',null", "null,'INTERN-2',$3", "null,substr($3,1,6)||' '||substr($3,7),null"])('mätpunkten är känd oavsett vilket fält som bär den (%s), men bara i bolaget', async columns => {
+    const { point, metering } = await supplied({ status: 'active', columns }), other = await supplied({ status: 'active', columns, company: B })
+    expect(await deviations({ point, customer: 'PERSON-B' })).toEqual({ deviations: ['customer'], meteringPointId: metering })
+    expect(await deviations({ point: other.point })).toEqual({ deviations: ['meteringPoint'], meteringPointId: null })
+  })
   it('en leverans utan nätföretagets bekräftelse sägs finnas', async () => {
     const { point } = await supplied({ status: 'active', origin: false })
     expect((await deviations({ point })).deviations).toEqual(['supplyUnconfirmed'])
+  })
+  it.each(['test', 'production'])('en leverans utan källmeddelande räknas inte till någon miljö (%s)', async environment => {
+    const { point } = await supplied({ status: 'ended', origin: false }), both = await supplied({ status: 'ended', environment })
+    expect((await deviations({ point }, A, environment)).deviations).toEqual(['supplyUnconfirmed'])
+    await seed(`insert into customer_supply_periods(company_id,customer_id,metering_point_id,start_date,status) values($1,$2,$3,'2026-06-01','active')`, [A, CUSTOMER_A, both.metering])
+    expect((await deviations({ point: both.point }, A, environment)).deviations).toEqual(['supplyEnded'])
   })
   it('en leverans i en annan miljö räknas inte', async () => {
     const { point } = await supplied({ status: 'active', environment: 'production' })
