@@ -136,6 +136,7 @@
     "/api/ediel/outbox/process-company",
     "/api/ediel/regulated-supply-sources",
     "/api/ediel/regulated-supply-sources/[artifactId]",
+    "/api/ediel/regulated-supply-sources/[artifactId]/link",
     "/api/ediel/regulated-supply-sources/[artifactId]/review",
     "/api/ediel/regulated-supply-sources/[artifactId]/source",
     "/api/ediel/regulated-supply-sources/scope",

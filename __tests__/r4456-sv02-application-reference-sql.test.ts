@@ -243,3 +243,16 @@ it.each([
   expect(await aperak()).toEqual([])
   expect(await s.visibleTo(company === B ? MEMBER_A : MEMBER_B, 'customer_operation_tasks')).not.toContain(message.id)
 }, 120_000)
+
+// r4456: 12.4b, 13.2b
+it('Z04A med fel i både 311 och avsändarens land ger en uppgift för varje fel och inget svar', async () => {
+  const raw = wire(ID_A, 'Z04', 'Z26', '').split("'").map(part => part.startsWith('NAD+FR+') ? part.replace(/\+SE$/, '+  ') : part).join("'")
+  expect(raw).not.toBe(wire(ID_A, 'Z04', 'Z26', ''))
+  s.deliver(raw)
+  expect((await s.runJob()).debug.autoProcessErrors).toEqual([])
+  const tasks = await s.rows<{ company_id: string; description: string }>('select company_id,description from customer_operation_tasks')
+  expect(tasks.map(task => task.company_id)).toEqual([A, A])
+  expect(tasks.some(task => task.description.includes('311'))).toBe(true)
+  expect(tasks.some(task => task.description.includes('avsändarens land (FR)'))).toBe(true)
+  expect(await aperak()).toEqual([])
+}, 120_000)
