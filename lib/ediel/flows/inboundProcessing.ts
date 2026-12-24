@@ -35,6 +35,7 @@ import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
@@ -1235,6 +1236,10 @@ export async function processInboundEdielMessage(params: {
     });
     return tenantResolvedMessage;
   }
+
+  // A missing physical country blocks either APERAK outcome. The interchange CONTRL is independent.
+  if (selectedSyntax.ok && await holdMissingPartyCountry(tenantResolvedMessage, actorUserId, tenantResolution.companyId))
+    return tenantResolvedMessage;
 
   const canonicalRuntime = await applyCanonicalRuntimeDecision({
     actorUserId,

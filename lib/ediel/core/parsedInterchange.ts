@@ -74,7 +74,7 @@ export function splitMessageSegments(message: ParsedInterchangeMessage): string[
   const code = message.family === 'PRODAT' ? message.segments.find(s => s.tag === 'BGM')?.elements[1] : null
   return message.segments.map(segment => {
     const retain = (code === 'Z14' && segment.tag === 'LIN') ||
-      ((code === 'Z04' || code === 'Z14') && segment.tag === 'NAD' && ['UD', 'IT', 'IV'].includes(segment.elements[1]))
+      ((code === 'Z04' || code === 'Z14') && segment.tag === 'NAD' && ['UD', 'IT', 'IV', 'FR', 'DO'].includes(segment.elements[1]))
     return retain ? segmentUntrimmedRaw(segment) : segment.raw
   })
 }
