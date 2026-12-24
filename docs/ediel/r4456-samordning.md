@@ -379,6 +379,15 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Codex 1, ny del 9.4 (efter 9.1, före 9.2): "snarast möjligt" och ångerrätt vid leverantörsbyte.** Beslut av ägaren 2026-12-24.
+1. **Snarast ska vara snarast.** I dag räknar `calculatedEarliestStartDate` i `lib/website/customerApplicationShared.ts` 14 arbetsdagar från ansökan, alltså cirka 20 dagar. Sändfönstret för `Z03L` är 14 kalenderdagar från sändningsdagen. Läs dagarna ur regeln (`canonicalSupplierSwitchSendPolicy`), skriv dem inte i koden.
+2. **Datumet räknas om när bytet skapas.** Gäller `earliest_possible`: har det sparade datumet hunnit bli för nära flyttas starten fram till första tillåtna dag, med en rad i händelseloggen. Ett meddelande som redan är skapat ändras aldrig.
+3. **Valt datum (`specific_date`) flyttas aldrig av systemet.** Bytet begärs från det datumet och sänds så snart allt är klart, även när starten ligger en månad fram. Är datumet för nära får handläggaren en uppgift med första möjliga dag som förslag.
+4. **Välj i admin.** När en handläggare registrerar en kund ska det finnas "Snarast möjligt" och "Valt datum", samma som på webbansökan. Tomt datum får inte gissas.
+5. **Ångerrätt varnar, stoppar aldrig.** Ägaren har bestämt att `WITHDRAWAL_REVIEW_BLOCKS` förblir falskt. Lägg till en egen varning när starten ligger under ångertiden och kundens uttryckliga begäran om tidig start inte är sparad. Se fältet i `lib/customer-legal/obligations.ts`. Kontrollera var kunden kan lämna begäran. Saknas platsen: skriv `FRÅGA 9.4`, hitta inte på avtalstext.
+6. **Svar till bolaget.** Visa att bindningstid och brytavgift från nuvarande leverantör når rätt bolags handläggare som information och inte stoppar bytet, och att nej från nätägaren ger en uppgift. Bygg bara det som saknas.
+- Ändra inte sändningskoden, `z03StartAuthority` eller fönsterreglerna. Prova inflytt (`Z03LK`) för sig: där gäller ett annat fönster. Prova med två uppdragsbolag och Gridex egen elhandel.
+
 **Codex 1 därefter, del 9.2 (efterarbete i egna delar):** en gräns för antal rader när en stor BI-fil prövas under lås (6.2), ta bort `gridex_bi_reconciliation_role_v1` om inget anropar den, och mät 2.23 med stor PRODAT-historik per bolag. Läs bara så mycket historik som behövs.
 
 **Codex 2, del 9.3 (före allt annat): två fynd från granskningen.**
