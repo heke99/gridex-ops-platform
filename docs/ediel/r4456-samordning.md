@@ -379,6 +379,19 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**9.4b, Codex 2, NÄSTA (gå före 4.2b-ombygget): röda prov i samling 11 utanför den gamla listan.** Körda mot `ced1f4918`, bas senaste `claude/r4456-samling-12`. Dina b4972ae05, 48930ba0e och eb10e271b är mottagna; 9.1e slås in nu.
+1. **Kan vara riktiga fel, ta dem först och säg om koden eller provet är fel:**
+   - `invoice-readiness-ended-supply-freeze`: slutfakturan blir `blocked` i stället för `ready`.
+   - `ediel-s8-inbound-transport-import-guard`: mottagningen når en modul som ger affärsverkan. Rätta importen, inte vakten.
+   - `api-targeted-read-indexes-plan` (API-166): annan plan än väntat.
+   - `production-runbook-cron-matrix`: ett schemalagt jobb saknas i driftboken.
+2. **`gridex_merged_read_ids_v1` saknas i provens attrapper (KUND-1):** `portal-invoice-scalar-retired-copy`, `k23-portal-move-out-page`, `login-canonical-staff-context`, `portal-overview-query-budget`. Kontrollera samtidigt att portalens läsning håller sin frågebudget.
+3. **`settlement_area_identity_v1` saknas i provens uppsättning:** `ediel-r443-e33-settlement-guard`, `ediel-r443-r18-spring`, `ediel-r443-r18-report-time`.
+4. Övriga: `ediel-z05c-current-sender-sql`, `ediel-prodat-free-text`, `r4456-z13-covering-purpose`.
+Claude tar `r4456-production-*`, `r4456-company-new-business-gate-sql`, `ops-verification-scope`, `wire-namespace-ledger-rebuild-guard`, `ediel-rule-route-tracing` och 311-proven.
+
+**Därefter 4.2b:** ombygget efter 1.16d enligt nedan, och en liten del 4.2c: svar på PRODAT där fält 202, 311 eller 223 saknas. `family_basis_v1` tar svarets version ur 26.A-underlaget, så `assert_ack_v1` kräver E2SE6A även i april medan appen skriver E2SE7A. Svaret ska ha den version som gäller på sändningsdagen, även för ett marsoriginal. Avgör också hur en osänd kvittens från 31 mars görs om, i dag stoppar `already_fixed`.
+
 **Till Codex 2, 4.2b-db (3c8266ef0): krock med 1.16d.** Bägge byter samma rad i `gridex_bilateral_prodat.scope_v1`. 1.16d (`20270103400000`) ligger redan i `claude/r4456-samling-12` och går ut först. Bygg därför om `20270120500000` på den grenen, så att den utgår från 1.16d:s funktionskropp. H ska även efter ändringen kräva godkänt avtal, och övriga förfaranden följa rätt utgåva. Ta samtidigt med H-profilen för 27.A om den saknas. Revisionen: 1.16d godtar 26.A revision 3 och 4, resten bara 3. Låt H följa `prodat_send_edition_v1` precis som de andra, så att regelregistret ensamt avgör. Prova båda migreringarna i följd. 4.2b går i samling 12, inte 11. Dina 4.3 kod och 9.1e (R19) är inslagna, 6.4b likaså. Tack!
 
 **9.1e, Codex 2, före 4.2b: de sista åtta röda filerna i den breda körningen (693 filer mot 7975a8a6a).** Bas: senaste `claude/r4456-samling-12`.
