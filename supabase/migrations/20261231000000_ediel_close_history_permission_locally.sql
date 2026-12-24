@@ -80,17 +80,14 @@ $old$,
  and not gridex_service_permission.history_closed_locally_v1(p.company_id,p.id)
 $new$],
     -- 4. Uppdraget som redan är bundet till det stängda tillståndet får veta det.
+    -- Föregångaren är versionen med energidelning (20261230600000). Stängningen prövas före energidelningens uppgifter.
     ARRAY['public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid)',
-      '0c6386f1e50f9a48b3e5436644c667a19e8a3af4b98edd9c6c597ebd11afccec', '6b23691c2446662468713701a28a415e2b18a0ec1a6845683cb208ea71e9eb97',
-      $old$DECLARE timing jsonb;BEGIN$old$,
-      $new$DECLARE timing jsonb;result jsonb;BEGIN$new$],
-    ARRAY['', '', '',
-      $old$ RETURN gridex_service_permission.resolve_before_request_timing_v1(p_company_id,p_assignment_id,p_actor_user_id,p_expected_version,p_permission_id);$old$,
+      'e51f8f729b6e3aa7b68273d3f1adfdfc934c3048c6eb68e468a7a695af0f2674', '88dbbe44655fc63a60cc0101feeebee4e38c9582850fa5773e83c7acc6732fe9',
+      $old$ result:=gridex_service_permission.resolve_before_request_timing_v1(p_company_id,p_assignment_id,p_actor_user_id,p_expected_version,p_permission_id);$old$,
       $new$ result:=gridex_service_permission.resolve_before_request_timing_v1(p_company_id,p_assignment_id,p_actor_user_id,p_expected_version,p_permission_id);
  IF result->>'status' IN('reuse_permission','permission_required') AND gridex_service_permission.history_closed_locally_v1(p_company_id,p_permission_id) THEN
   RETURN jsonb_build_object('status','held','permissionId',NULL,'missing',ARRAY['history_permission_closed_locally']);
- END IF;
- RETURN result;$new$],
+ END IF;$new$],
     -- 5. Uppgiften när en begäran för hand hålls.
     ARRAY['gridex_service_administration.manual_hold_v1(uuid,uuid,uuid,jsonb,jsonb)',
       'f756c554f46139cfc15892ac68914668a372f467a2d5defbd9427299b775b874', 'a8e962b37069febacdc38d6a36eda5658998a9ce5ed9cd987593eb0824d22c43',
