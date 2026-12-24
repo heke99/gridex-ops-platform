@@ -575,3 +575,15 @@ Oförändrat: ingen merge till main, inga utskick, inga ändringar i staging ell
 - Fortsätt sedan med 6.3.
 
 **Codex 2:** fortsätt med 2.22d och 4.4 enligt målet i omgång 27.
+
+### Granskning 2026-12-24, omgång 29
+
+**Godkända av båda granskarna:** 5.3, 4.1, 2.29, KUND-1, 2.27, 3.8, 3.7, 3.6 och 2.19. Godkända av regelgranskaren: 2.24 (b4926aaca). Godkänd av databasgranskaren: 3.3-kopplingen (8a001f1e6).
+
+**Codex 1, liten rättning på 2.29:** saknas numret under "Fullmaktstagare" och kundens organisationsnummer kommer direkt efter, larmar systemet om en avvikelse som inte finns. Saknat nummer ska ge "uppgift saknas". Ta den efter 6.4.
+
+**Codex 2, ny del 3.13 (efter 2.22d och 4.4): koppla in 3.6, 3.7 och 3.8.** De är godkända beräkningar som inget anropar.
+- Visa planen som ett förslag på produktionsanläggningens sida och i ärendet: vilket meddelande, varför, vilket datum och vad som saknas. Handläggaren granskar och sparar förslaget. **Inget sänds och ingen sändningskod ändras.** Claude kopplar in sändningen efteråt.
+- Rättigheter prövas i databasen per bolag. Ett sparat förslag är låst till det underlag det byggde på. Ändras underlaget blir förslaget inaktuellt och ska göras om.
+- Rätta först i 3.8: avslutas åtagandet med `Z05C` och kunden saknar nytt avtal blir svaret "behåll" utan uppgift om kontakt, fast leveransen ändå upphör. Handläggaren ska då få en uppgift om att kontakta kunden.
+- 3.3, liten rättning: två samtidiga första prövningar kan spara varsitt beslut om registret ändras emellan. Det första sparade beslutet ska gälla, så att svar och uppgift alltid säger samma sak. Prov med två samtidiga körningar.
