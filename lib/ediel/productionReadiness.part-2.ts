@@ -541,7 +541,22 @@ export async function getCompanyProductionReadiness(
       "Subaddress saknas",
       "Ingen sender/receiver subaddress är konfigurerad. Verifiera om aktören behöver subaddress.",
     );
-  if (brpEdielId)
+  const { data: canonicalGoLiveReadinessData, error: canonicalGoLiveReadinessError } =
+    await supabaseService.rpc('gridex_company_go_live_readiness', {
+      p_company_id: companyId,
+    });
+  // Only energy service tests are approved: balance responsibility and eSett belong to the supplier role and are not
+  // recorded as passed. Without a readable answer the supplier requirements apply.
+  const supplierRequired = Boolean(canonicalGoLiveReadinessError) ||
+    (canonicalGoLiveReadinessData as { supplier_required?: unknown } | null)?.supplier_required !== false;
+  if (!supplierRequired)
+    pass(
+      "actor",
+      "supplier_requirements_not_applicable",
+      "Elhandlarkraven gäller inte",
+      "Bolaget har bara godkänt aktörstest som energitjänsteföretag. Balansansvarig och eSett krävs först när elhandlarrollen ingår.",
+    );
+  else if (brpEdielId)
     pass(
       "actor",
       "brp_configured",
@@ -555,7 +570,9 @@ export async function getCompanyProductionReadiness(
       "BRP Ediel-ID saknas",
       "BRP/balance responsible party måste vara konfigurerad innan production.",
     );
-  if (productionBrp)
+  if (!supplierRequired) {
+    // Covered above.
+  } else if (productionBrp)
     pass(
       "actor",
       "brp_active",
@@ -569,7 +586,9 @@ export async function getCompanyProductionReadiness(
       "Production-BRP saknas",
       "BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.",
     );
-  if (String(company.esett_status ?? "").toLowerCase() === "ready")
+  if (!supplierRequired) {
+    // Covered above.
+  } else if (String(company.esett_status ?? "").toLowerCase() === "ready")
     pass("actor", "esett_ready", "eSett är klar", "eSett-status är ready.");
   else
     block(
@@ -878,10 +897,6 @@ export async function getCompanyProductionReadiness(
   const requiredTests = ACTOR_TEST_CASES.filter((testCase) => testCase.required);
   const expectedProdatTests = requiredTests.filter((testCase) => testCase.messageFamily === "PRODAT").length;
   const expectedUtiltsTests = requiredTests.filter((testCase) => testCase.messageFamily === "UTILTS").length;
-  const { data: canonicalGoLiveReadinessData, error: canonicalGoLiveReadinessError } =
-    await supabaseService.rpc('gridex_company_go_live_readiness', {
-      p_company_id: companyId,
-    });
   if (canonicalGoLiveReadinessError) {
     block(
       "tests",

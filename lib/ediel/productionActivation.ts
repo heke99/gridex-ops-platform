@@ -24,6 +24,7 @@ const MISSING: Readonly<Record<string, string>> = {
   production_profile_missing: 'aktiv Ediel-profil för produktion',
   legal_identity_ambiguous: 'ett entydigt Ediel-id i produktion',
   production_role_missing: 'rollen registrerad i produktion',
+  supplier_requirements_not_approved: 'ett nytt godkännande med balansansvarig och eSett: pausa bolaget och återuppta det',
   transport_agent_agreement_missing: 'ombudets avtal, fullmakt för rollen och Svenska kraftnäts godkännande',
   message_code_missing: 'minst en meddelandekod som bolaget får sända i rollen',
   production_route_missing: 'en aktiv produktionsrutt för meddelandetypen',

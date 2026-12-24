@@ -9,6 +9,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { topLevelStatements } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 import { ALIGNMENT } from './helpers/r443ProductionForm'
@@ -109,6 +110,7 @@ beforeAll(async () => {
   for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
+  await io.db.exec(topLevelStatements(readFileSync('supabase/migrations/20261231886000_ediel_tenant_tables_forced_row_security.sql', 'utf8')).filter(statement => /^CREATE FUNCTION gridex_unattributed_intake\./.test(statement)).join('\n').replaceAll('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
@@ -426,6 +428,8 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     expect(vi.mocked(console.warn).mock.calls.filter(([text]) => String(text).startsWith('[wrong-recipient-erasure]'))).toEqual([])
     return result.erased
   }
+  /** Mätningen inför produktion räknar bara rader utan bolag som mottagningen inte håller (1.16e). */
+  const unregistered = async () => (await rows<{ n: number }>('select gridex_unattributed_intake.unregistered_tenantless_messages_v1()::int n'))[0].n
   const mails = () => rows<Record<string, unknown>>(`select raw_email, raw_edifact_payload, body_text, body_html, match_status, raw_message_sha256 is not null hash, received_at is not null received, sender_ediel_id, receiver_ediel_id from inbound_email_messages`)
 
   it('är av från början, och sidan säger vad som tas bort och vad loggen behåller', async () => {
@@ -469,7 +473,9 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await enable()
     await markSent()
     expect((await traces()).length).toBeGreaterThan(3)
+    expect(await unregistered()).toBe(0)
     expect(await erase()).toBe(1)
+    expect(await unregistered()).toBe(0)
     expect(await traces()).toEqual([])
     expect(await rows(`select message, payload->>'redactedLogRows' is not null counted from ediel_message_events where message like 'Innehållet är borttaget%'`))
       .toEqual([{ message: 'Innehållet är borttaget ur meddelandet, mejlet och ändringsloggen, för mottagaren var fel och svaret är sänt.', counted: true }])

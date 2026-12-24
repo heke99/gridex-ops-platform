@@ -8,7 +8,7 @@ import { applyForwardMigration, topLevelStatements } from './forwardMigration'
 import { loadRetentionCatalogs } from './registeredSupplyBasisFixture'
 import { APPROVER, CLIENT_B, GRIDEX, GRIDEX_ACTOR, CLIENT_A, approve, createNewBusinessDatabase, register, saveSystem, seed, uid } from './newBusinessGateDatabase'
 
-export const BUILD = { EDIEL_CAPABILITY_MIGRATION_HEAD: '20261231885000', EDIEL_CAPABILITY_BUNDLE_HASH: 'b'.repeat(64) }
+export const BUILD = { EDIEL_CAPABILITY_MIGRATION_HEAD: '20261231887000', EDIEL_CAPABILITY_BUNDLE_HASH: 'b'.repeat(64) }
 export const FINGERPRINT = computeEdielCapabilityFingerprint({ editionHash: EDIEL_RULE_EDITION_PUBLISHED.dataHash, migrationHead: BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD, bundleHash: BUILD.EDIEL_CAPABILITY_BUNDLE_HASH })
 export const ACTOR_SETTING = uid(201), PRODAT_ROUTE = uid(211), UTILTS_ROUTE = uid(212), TEST_ROUTE = uid(213), OTHER_ROUTE = uid(214)
 export const PACK = uid(221), MAILBOX = uid(41)
@@ -20,9 +20,6 @@ const routes = (company: string, setting: string, sender: string, rows: Array<[s
   values ('${route}','${company}','${env === 'production' ? setting : uid(202)}','${route.replace(/^0{8}/, '00000001')}','${family} ${env} ${n}','${env}','edifact','${family}','${family}','${sender}',true,true,${env === 'production'},${env !== 'production'},'${env === 'production' ? 'shadow' : 'disabled'}',
     '${family === 'PRODAT' ? 'smime' : 'none'}',true,${env === 'production' ? `'${MAILBOX}'` : 'null'},'selected_metering_point_grid_owner','resolve_from_selected_metering_point_grid_owner','smtp','{}')`).join(';')
 
-const COMPLIANT = ['customers', 'customer_sites', 'metering_points', 'customer_contracts', 'ediel_messages', 'ediel_outbox', 'metering_values', 'billing_underlays', 'customer_invoices', 'grid_owner_information_requests', 'manual_email_outbox']
-  .map(table => `alter table public.${table} force row level security;`).join('') + 'revoke insert,update,delete,truncate,references,trigger on ediel_messages,ediel_outbox,metering_values,billing_underlays,customer_invoices from anon,authenticated;'
-
 export async function createProductionActivationDatabase(): Promise<PGlite> {
   const db = await createNewBusinessDatabase()
   await loadRetentionCatalogs(db)
@@ -30,15 +27,16 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
   for (const [file, name] of [['20260903160000_ediel_send_lock_state_convergence', 'ediel_send_lock_state_convergence_trigger'], ['20260903161000_ediel_send_lock_release_requeues_outbox', 'ediel_requeue_outbox_after_send_lock_release_trigger']]) {
     await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(new RegExp(`^create or replace function private\\.${name}[\\s\\S]*?^\\$\\$;`, 'm'))![0])
   }
+  // schema.sql stänger av kontrollen av funktionernas innehåll för hela sessionen. I drift är den på när migreringarna körs.
+  await db.exec('set check_function_bodies = on')
   await applyForwardMigration(db, '20261231880000_ediel_own_changes_block_production')
   await applyForwardMigration(db, '20261231881000_ediel_production_activation_options')
   await applyForwardMigration(db, '20261231882000_ediel_actor_test_opens_send_gate')
   await applyForwardMigration(db, '20261231883000_ediel_production_one_way_live')
   await applyForwardMigration(db, '20261231884000_ediel_production_evidence_sources')
   await applyForwardMigration(db, '20261231885000_ediel_message_own_sender')
-  // Mätningen av bolagens åtskillnad underkänner schemafångsten: elva tabeller saknar tvingande radskydd och fem går att skriva
-  // till för inloggade användare. Här rättas det, så att resten går att prova. Proven av mätningen tar tillbaka ett fel i taget.
-  await db.exec(COMPLIANT)
+  await applyForwardMigration(db, '20261231886000_ediel_tenant_tables_forced_row_security')
+  await applyForwardMigration(db, '20261231887000_ediel_energy_service_only_production')
   // Regelutgåvans riktiga förteckning över koder och roller.
   await db.exec(topLevelStatements(readFileSync('supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql', 'utf8'))
     .find(statement => statement.startsWith('INSERT INTO gridex_ediel_readiness.source_editions'))!)
@@ -62,8 +60,8 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
     insert into ediel_message_profiles(id,rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled) values
       ('${uid(223)}','${PACK}','Z03','L','outbound','x','a','{"reasonForTransaction":"Z22"}',true),('${uid(226)}','${PACK}','Z03','H','outbound','x','d','{"reasonForTransaction":"Z25"}',true),('${uid(224)}','${PACK}','Z13','V','outbound','x','b','{"reasonForTransaction":"S17"}',true),('${uid(225)}','${uid(222)}','E73','','outbound','x','c','{}',true);
     insert into platform_release_receipts(release_sha,ci_run_id,deployment_id,environment,schema_migration_version,status,verified_at,capability_fingerprint,capability_components)
-      values ('${'c'.repeat(40)}','1','1','production','20261231885000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
-    insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231885000') on conflict (id) do update set is_ready=true;
+      values ('${'c'.repeat(40)}','1','1','production','20261231887000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
+    insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231887000') on conflict (id) do update set is_ready=true;
     ${platformEvidence('TGT')};${platformEvidence('RESTORE_REPLAY')};
     insert into ediel_production_state(company_id,state,state_version,blocked_reason,approved_at) values ('${GRIDEX}','blocked',7,'configuration_changed','2026-09-01');
     insert into ediel_send_locks(company_id,environment,lock_key,locked,locked_reason) values ('${GRIDEX}','production','a',true,'configuration_changed')`)

@@ -33,7 +33,8 @@ end $$;
 do $$
 declare v_count bigint;
 begin
-  select count(*) into v_count from public.ediel_messages where company_id is null;
+  -- Inbound originals held without a company on purpose are registered in the unattributed intake and do not count.
+  v_count := gridex_unattributed_intake.unregistered_tenantless_messages_v1();
   if v_count>0 then raise exception 'tenantless_ediel_messages:%',v_count; end if;
   select count(*) into v_count from public.ediel_outbox where company_id is null;
   if v_count>0 then raise exception 'tenantless_ediel_outbox:%',v_count; end if;

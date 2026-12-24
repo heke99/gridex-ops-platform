@@ -182,6 +182,13 @@ DO $migration$
 DECLARE
   transition CONSTANT text := 'public.canonical_transition_ediel_production(uuid,text,bigint,uuid,uuid,uuid,text,uuid,text)';
 BEGIN
+  -- Deklarationen först. Varje byte skapar funktionen på nytt, och Postgres kontrollerar innehållet varje gång.
+  PERFORM pg_temp.replace_once(transition, $old$  v_result jsonb;
+begin
+$old$, $new$  v_result jsonb;
+  v_evidence jsonb;
+begin
+$new$);
   -- Vid godkännandet prövas allt mot dagens uppgifter, och mätningen sparas tillsammans med övergången.
   PERFORM pg_temp.replace_once(transition, $old$    if coalesce((public.canonical_ediel_production_evidence_readiness(p_company_id)->>'ready')::boolean, false) is not true then
       raise exception 'ediel_production_evidence_not_ready:%', public.canonical_ediel_production_evidence_readiness(p_company_id)->'missing';
@@ -190,12 +197,6 @@ $old$, $new$    v_evidence := gridex_ediel_readiness.evidence_summary_v1(gridex_
     if coalesce((v_evidence->>'ready')::boolean, false) is not true then
       raise exception 'ediel_production_evidence_not_ready:%', v_evidence->'missing';
     end if;
-$new$);
-  PERFORM pg_temp.replace_once(transition, $old$  v_result jsonb;
-begin
-$old$, $new$  v_result jsonb;
-  v_evidence jsonb;
-begin
 $new$);
   PERFORM pg_temp.replace_once(transition, $old$  perform set_config('gridex.ediel_production_going_live', '', true);
 $old$, $new$  perform set_config('gridex.ediel_production_going_live', '', true);
