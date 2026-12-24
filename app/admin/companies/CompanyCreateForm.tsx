@@ -60,7 +60,7 @@ export default function CompanyCreateForm({ owners, createAction }: {
       <label className="grid gap-2 text-sm">
         <span className="font-medium text-slate-700">Kundnummerprefix</span>
         <input {...field('customer_number_prefix')} className="min-w-0 rounded-2xl border border-slate-300 px-4 py-3 uppercase" placeholder="Ex. DX, GDX eller NIB" />
-        <span className="text-xs leading-5 text-slate-500">Valfritt. Används för kundnummer som DX-100001 per bolag. Om fältet lämnas tomt skapas prefix från bolagets namn.</span>
+        <span className="text-xs leading-5 text-slate-500">Kundnumret, till exempel DX-100001, ingår i avtalsnumret som får ha högst 35 tecken. Lämna tomt för ett prefix från bolagets namn.</span>
       </label>
 
       <label className="grid gap-2 text-sm">
