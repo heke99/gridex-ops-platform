@@ -1,0 +1,762 @@
+{
+ "changed": [
+  [
+   "-",
+   "ACL",
+   "SCHEMA gridex_unattributed_intake"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "assert_ack_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "require_current_scope_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_before_source_retry_v1(jsonb)"
+  ],
+  [
+   "gridex_service_permission",
+   "TRIGGER",
+   "origins service_permission_origin_energy_sharing"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION answered_before_erasure_v1(m public.ediel_messages)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION close_wrong_recipient_case_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION close_wrong_recipient_cases_v1(p_source uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION encoded_wire_view_v1(m public.inbound_email_messages, p_wire text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION guard_wrong_recipient_erasure_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION is_wrong_recipient_erasure_v1(p_table text, p_old jsonb, p_new jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION mail_is_only_message_v1(p_mail uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION message_parts_v1(m public.inbound_email_messages, p_part text, p_wire text, p_depth integer)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION own_party_v1(p_ediel_id text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION prodat_receiver_v1(p_raw text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION redact_wrong_recipient_log_v1(p_source uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION redact_wrong_recipient_values_v1(p_values jsonb, p_at timestamp with time zone)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION refuse_erased_answer_queue_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION same_org_number_v1(p_left text, p_right text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION wrong_recipient_copies_v1(p_source uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION wrong_recipient_erasure_due_v1(p_mail uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ACL",
+   "FUNCTION wrong_recipient_kept_case_v1(p_mail uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "CONSTRAINT",
+   "wrong_recipient_erasure_failures wrong_recipient_erasure_failures_pkey"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "CONSTRAINT",
+   "wrong_recipient_erasures wrong_recipient_erasures_pkey"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "answered_before_erasure_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "close_wrong_recipient_case_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "close_wrong_recipient_cases_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "encoded_wire_view_v1(public.inbound_email_messages, text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "guard_original_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "guard_wrong_recipient_erasure_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "is_wrong_recipient_erasure_v1(text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "mail_is_only_message_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "message_parts_v1(public.inbound_email_messages, text, text, integer)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "own_party_v1(text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "prodat_receiver_v1(text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "redact_wrong_recipient_log_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "redact_wrong_recipient_values_v1(jsonb, timestamp with time zone)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "refuse_erased_answer_queue_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "same_org_number_v1(text, text)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "selection_v1(public.inbound_ediel_parse_results)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "wrong_recipient_copies_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "wrong_recipient_erasure_due_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "wrong_recipient_kept_case_v1(uuid)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "INDEX",
+   "wrong_recipient_erasures_original_uidx"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "INDEX",
+   "wrong_recipient_erasures_source_idx"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ROW SECURITY",
+   "wrong_recipient_erasure_failures"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "ROW SECURITY",
+   "wrong_recipient_erasures"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "TABLE",
+   "wrong_recipient_erasure_failures"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "TABLE",
+   "wrong_recipient_erasures"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "TRIGGER",
+   "wrong_recipient_erasures immutable_receipt"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "TRIGGER",
+   "wrong_recipient_erasures immutable_receipt_truncate"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_confirm_wrong_recipient_mail_removed_v1(p_mailbox uuid, p_worker text, p_claimed_at timestamp with time zone, p_mail uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_decide_prodat_wrong_recipient_v1(p_source_message_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_erase_wrong_recipient_content_v1(p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_read_wrong_recipient_erasure_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_set_wrong_recipient_erasure_v1(p_actor_user_id uuid, p_enabled boolean, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_wrong_recipient_mail_due_v1(p_mailbox uuid, p_worker text, p_claimed_at timestamp with time zone, p_scope text, p_folder text, p_validity bigint, p_known bigint[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_case_network_start_v1(p_company_id uuid, p_case_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_direction_v1(p_company_id uuid, p_case_id uuid, p_day date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_due_requests_v1(p_environment text, p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_link_fits_v1(p_case public.energy_sharing_cases, p_assignment public.ediel_service_assignments)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_link_overview_v1(p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_link_service_v1(p_company_id uuid, p_case_id uuid, p_assignment_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_network_start_v1(p_company_id uuid, p_assignment_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_origin_gate_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_own_points_v1(p_company_id uuid, p_case_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_record_attempt_v1(p_company_id uuid, p_assignment_id uuid, p_hold text[])"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_request_gate_v1(p_company_id uuid, p_assignment_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_request_state_v1(p_company_id uuid, p_assignment_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_requested_v1(p_company_id uuid, p_assignment_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_require_send_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_set_start_v1(p_company_id uuid, p_case_id uuid, p_sharing_start_date date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_start_outside_v1(p_start text, p_day date, p_network_start date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_energy_sharing_start_window_v1(p_start date, p_day date, p_network_start date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_refuse_client_termination_notice_task_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE ediel_wrong_recipient_erasure_settings"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE energy_sharing_service_links"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "FUNCTION ediel_decide_prodat_wrong_recipient_v1(p_source_message_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_corrected_once"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_wrong_recipient_erasure_settings ediel_wrong_recipient_erasure_settings_pkey"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "energy_sharing_service_links energy_sharing_service_links_assignment_key"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "energy_sharing_service_links energy_sharing_service_links_pkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "energy_sharing_service_links energy_sharing_service_links_assignment_fkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "energy_sharing_service_links energy_sharing_service_links_case_fkey"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_confirm_wrong_recipient_mail_removed_v1(uuid, text, timestamp with time zone, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_coordinate_service_permission_v1(uuid, uuid, uuid, bigint, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_decide_prodat_wrong_recipient_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_erase_wrong_recipient_content_v1(integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_is_qualified_retention_transition_v1(public.ediel_messages, public.ediel_messages)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_wrong_recipient_erasure_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_resolve_service_permission_command_v1(uuid, uuid, uuid, bigint, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_set_wrong_recipient_erasure_v1(uuid, boolean, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_wrong_recipient_mail_due_v1(uuid, text, timestamp with time zone, text, text, bigint, bigint[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_case_network_start_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_direction_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_due_requests_v1(text, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_link_fits_v1(public.energy_sharing_cases, public.ediel_service_assignments)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_link_overview_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_link_service_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_network_start_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_origin_gate_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_own_points_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_record_attempt_v1(uuid, uuid, text[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_register_v1(uuid, uuid, text, timestamp with time zone, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_request_gate_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_request_state_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_requested_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_require_send_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_set_start_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_start_outside_v1(text, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_start_window_v1(date, date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_notify_unattributed_ediel_original_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_sources_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_refuse_client_termination_notice_task_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_outbound_reply_basis_v1(public.ediel_messages)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_basis_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_candidates_v1(integer)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "energy_sharing_service_links_case_idx"
+  ],
+  [
+   "public",
+   "POLICY",
+   "ediel_wrong_recipient_erasure_settings ediel_wrong_recipient_erasure_settings_service_role_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "energy_sharing_service_links energy_sharing_service_links_company_guard"
+  ],
+  [
+   "public",
+   "POLICY",
+   "energy_sharing_service_links energy_sharing_service_links_company_read"
+  ],
+  [
+   "public",
+   "POLICY",
+   "energy_sharing_service_links energy_sharing_service_links_permission_fence"
+  ],
+  [
+   "public",
+   "POLICY",
+   "energy_sharing_service_links protected_customer_select_guard"
+  ],
+  [
+   "public",
+   "POLICY",
+   "energy_sharing_service_links protected_customer_update_guard"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "ediel_wrong_recipient_erasure_settings"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "energy_sharing_service_links"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_drift_alarms"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_wrong_recipient_erasure_settings"
+  ],
+  [
+   "public",
+   "TABLE",
+   "energy_sharing_service_links"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_tasks customer_operation_tasks_termination_notice_insert"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_operation_tasks customer_operation_tasks_termination_notice_retype"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_messages gridex_close_wrong_recipient_case"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_outbox ediel_wrong_recipient_answer_not_requeued"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_wrong_recipient_erasure_settings gridex_audit_ediel_wrong_recipient_erasure_settings"
+  ]
+ ],
+ "modified": [
+  [
+   "-",
+   "ACL",
+   "SCHEMA gridex_unattributed_intake"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "assert_ack_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "require_current_scope_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_before_source_retry_v1(jsonb)"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "guard_original_v1()"
+  ],
+  [
+   "gridex_unattributed_intake",
+   "FUNCTION",
+   "selection_v1(public.inbound_ediel_parse_results)"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "ediel_switch_t24_steps ediel_switch_t24_steps_corrected_once"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_coordinate_service_permission_v1(uuid, uuid, uuid, bigint, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_is_qualified_retention_transition_v1(public.ediel_messages, public.ediel_messages)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_resolve_service_permission_command_v1(uuid, uuid, uuid, bigint, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_register_v1(uuid, uuid, text, timestamp with time zone, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_notify_unattributed_ediel_original_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_sources_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_require_outbound_reply_basis_v1(public.ediel_messages)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_basis_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_candidates_v1(integer)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_drift_alarms"
+  ]
+ ],
+ "removed": []
+}

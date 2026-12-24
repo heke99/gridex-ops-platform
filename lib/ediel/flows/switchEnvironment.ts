@@ -21,6 +21,7 @@ export async function resolveSwitchRuntimeEnvironment(params: {
 }
 
 async function companyEnvironment(params: { companyId: string; preferredRouteId?: string | null }): Promise<EdielEnvironment> {
+  // service-role-undantag PLATTFORMSTABELL_UTAN_COMPANY_ID: bolagsregistret har ingen company_id; bolagets egen rad läses per id för driftläget.
   const { data: company, error } = await supabaseService
     .from('companies')
     .select('id,operating_environment,ediel_production_status,ediel_production_enabled,live_ediel_enabled,live_approved_at')

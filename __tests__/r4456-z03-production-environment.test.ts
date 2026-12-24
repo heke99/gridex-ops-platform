@@ -22,7 +22,9 @@ vi.mock('@/lib/supabase/service', () => {
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', async original => ({ ...await original<object>(), resolveCanonicalRulePack: async () => ({
   originalVersion: '26.A:r3', unhAssociationCode: 'E2SE6A', fieldMatrixVersion: '26.A', rulePackId: id(70), messageProfileId: id(71), profileKey: 'PRODAT:Z03:L:26.A:r3' }) }))
 // Den riktiga slutkontrollen och kön har egna prov. Här skrivs samma rader, med tabellernas villkor och index.
-vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: storeOriginal }))
+vi.mock('@/lib/ediel/intent/switchRenderGateway', () => ({ renderAndQueueNormalSwitch: storeOriginal, assertSwitchRenders: async () => undefined }))
+// Underlaget för Z03 prövas i r4456-z03-replace-queued. Prövningen av ett köat Z03 körs på riktigt.
+vi.mock('@/lib/ediel/production/switchBasisPreflight', async original => ({ ...await original<object>(), assertSwitchBasisAvailable: async () => undefined }))
 vi.mock('@/lib/ediel/db', async original => ({ ...await original<object>(), linkEdielMessage: vi.fn() }))
 vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requireAdminActionAccess: io.access }))
 // Medlemskap och bolagets drift har egna prov. Här syns vilket bolag som prövas.
@@ -64,10 +66,12 @@ async function storeOriginal(input: { intentId: string; outboundRequestId: strin
 
 async function seedCompany(db: PGlite, c: Company) {
   await db.exec(`
-    insert into auth.users(id, email) values ('${c.actor}', '${c.sender}@person.test');
+    insert into auth.users(id, email, email_confirmed_at) values ('${c.actor}', '${c.sender}@person.test', now());
     insert into public.user_profiles(id, email, user_status) values ('${c.actor}', '${c.sender}@person.test', 'active');
     insert into public.companies(id, name, status, is_active) values ('${c.company}', 'Syntetiskt bolag ${c.sender}', 'active', true);
     insert into public.company_memberships(company_id, user_id, membership_role, status, is_active, accepted_at) values ('${c.company}', '${c.actor}', 'admin', 'active', true, now());
+    insert into public.permissions(key, name, is_active) select 'communication.write', 'communication.write', true where not exists (select from public.permissions where key = 'communication.write');
+    insert into public.user_permissions(user_id, company_id, permission_id, permission_key, effect, status, is_active) select '${c.actor}', '${c.company}', p.id, p.key, 'allow', 'active', true from public.permissions p where p.key = 'communication.write';
     insert into public.customers(id, company_id, full_name) values ('${c.customer}', '${c.company}', 'Syntetisk kund');
     insert into public.customer_sites(id, company_id, customer_id, facility_id) values ('${c.site}', '${c.company}', '${c.customer}', '${POINT}');
     insert into public.metering_points(id, company_id, customer_id, site_id, metering_point_id, meter_point_id, grid_area_code) values ('${c.point}', '${c.company}', '${c.customer}', '${c.site}', '${POINT}', '${POINT}', 'TES');
@@ -170,8 +174,6 @@ describe('bolagets läge avgör', () => {
     await live(A)
     const first = await prepare(A)
     expect((await prepare(A)).id).toBe(first.id)
-    // Från den andra knappen skiljer sig begäran. Den stoppas hellre än skapar ett Z03 till.
-    await expect(prepare(A, { forceRegenerate: true })).rejects.toThrow('normal_switch_intent_source_conflict')
     expect(await stored(A)).toEqual(complete('production'))
   })
 })
@@ -267,12 +269,7 @@ describe('knappen "Förbered Z03"', () => {
     await press(A, A, { environment: 'production' })
     expect(await stored(A)).toEqual(complete('test'))
   })
-  it('två tryck ger ett Z03, och det köade avbryts inte', async () => {
-    await live(A)
-    await press(A, A); await press(A, A)
-    expect(await stored(A)).toEqual(complete('production'))
-    expect((await db.query(`select status from public.ediel_messages where company_id = $1`, [A.company])).rows).toEqual([{ status: 'queued' }])
-  })
+  // Ett nytt tryck ersätter det köade. Det provas i båda miljöerna i r4456-z03-replace-queued.
   it('når inte ett annat bolags ärende', async () => {
     await live(A); await live(B)
     await prepare(B)

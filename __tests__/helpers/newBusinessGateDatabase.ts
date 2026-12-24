@@ -19,6 +19,7 @@ export async function createNewBusinessDatabase(): Promise<PGlite> {
   await prepareServiceRole(db)
   await applyForwardMigration(db, '20261226400000_company_new_business_gate')
   await applyForwardMigration(db, '20261226410000_ediel_rule_edition_agt_retest_window')
+  await applyForwardMigration(db, '20261231870000_ediel_portal_proof_super_admin_approval')
   const people = [[REGISTRAR, 'ett'], [APPROVER, 'tva'], [PLATFORM_ADMIN, 'plattform'], [OUTSIDER, 'annan']]
   await seed(db, `
     ${people.map(([id, name]) => `insert into auth.users(id,email) values ('${id}','${name}@person.test'); insert into user_profiles(id,email,full_name,user_status) values ('${id}','${name}@person.test','Person ${name}','active')`).join(';')};

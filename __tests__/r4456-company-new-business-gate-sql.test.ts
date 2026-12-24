@@ -23,11 +23,11 @@ afterAll(async () => { await db.close() })
 beforeEach(() => begin(db))
 afterEach(() => rollback(db))
 
-describe('NY.68: godkänd först med bevis och två personer', () => {
-  it('släpper fram bolaget när två olika personer har registrerat och godkänt beviset', async () => {
+describe('NY.68: godkänd först med bevis och en superadmins godkännande', () => {
+  it('släpper fram bolaget när beviset är registrerat och en superadmin har godkänt det', async () => {
     await saveSystem(db)
     expect(await decide(db, GRIDEX)).toMatchObject({ outcome: 'stoppa', status: 'not_approved', reasonCode: 'portal_status_missing' })
-    expect(await register(db, GRIDEX)).toMatchObject({ outcome: 'stoppa', status: 'not_approved', reasonCode: 'second_person_missing', missing: ['second_person_approval'] })
+    expect(await register(db, GRIDEX)).toMatchObject({ outcome: 'stoppa', status: 'not_approved', reasonCode: 'super_admin_approval_missing', missing: ['super_admin_approval'] })
     expect(await approve(db, GRIDEX)).toMatchObject({ outcome: 'tillåt', proceed: true, status: 'approved', missing: [], deadlineAt: null })
     const log = await rows<{ action: string; actor_user_id: string }>(`select action, actor_user_id from audit_logs where entity_type='ediel_agt_readiness' order by created_at, action desc`)
     expect(log).toEqual([{ action: 'ediel_portal_status_registered', actor_user_id: REGISTRAR }, { action: 'ediel_portal_status_approved', actor_user_id: APPROVER }])
@@ -38,41 +38,34 @@ describe('NY.68: godkänd först med bevis och två personer', () => {
     expect(await decide(db, GRIDEX)).toMatchObject({ outcome: 'stoppa', status: 'not_approved', reasonCode: 'portal_status_missing' })
   })
 
-  it('nekar samma person att registrera och godkänna, även vid direkt skrivning i tabellen', async () => {
+  // Ägarens beslut 2026-12-24.
+  it('en superadmin får både registrera och godkänna, och loggen visar båda stegen', async () => {
     await saveSystem(db)
-    await register(db, GRIDEX)
-    expect((await refusal(db, () => approve(db, GRIDEX, { by: REGISTRAR })))?.message).toBe('ediel_portal_approval_requires_second_person')
-    expect((await refusal(db, () => db.query(`update ediel_agt_readiness set evidence_approved_by=evidence_registered_by, evidence_approved_at=clock_timestamp()`)))?.message).toContain('two_persons_check')
+    await register(db, GRIDEX, { by: REGISTRAR })
     expect((await decide(db, GRIDEX)).outcome).toBe('stoppa')
+    expect(await approve(db, GRIDEX, { by: REGISTRAR })).toMatchObject({ outcome: 'tillåt', status: 'approved', message: 'Godkänd med bevis, godkänt av en superadmin.' })
+    expect(await rows(`select action, actor_user_id from audit_logs where entity_type='ediel_agt_readiness' order by created_at, action desc`))
+      .toEqual([{ action: 'ediel_portal_status_registered', actor_user_id: REGISTRAR }, { action: 'ediel_portal_status_approved', actor_user_id: REGISTRAR }])
   })
 
-  it('nekar den som saknar behörighet, både att registrera och att godkänna', async () => {
+  it('nekar alla andra än en superadmin att godkänna, även med attesträtt i bolaget', async () => {
+    await seed(db, `insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ('${GRIDEX}','${OUTSIDER}','admin','active',true,now());
+      update auth.users set email_confirmed_at=now() where id='${OUTSIDER}';
+      insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select '${OUTSIDER}','${GRIDEX}',id,key,'allow','active',true from permissions where key in ('ediel_testing.write','ediel_testing.attest')`)
     await saveSystem(db)
-    expect((await refusal(db, () => register(db, GRIDEX, { by: OUTSIDER })))?.code).toBe('42501')
-    await register(db, GRIDEX)
-    expect((await refusal(db, () => approve(db, GRIDEX, { by: OUTSIDER })))?.code).toBe('42501')
-    // En plattformsadministratör utan attesträtt i bolaget får registrera men inte godkänna.
-    expect((await refusal(db, () => approve(db, GRIDEX, { by: PLATFORM_ADMIN })))?.code).toBe('42501')
-  })
-
-  it('rätten att registrera räcker inte för att godkänna', async () => {
-    await seed(db, `insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at) values ('${GRIDEX}','${OUTSIDER}','admin','active',true,now())`)
-    await seed(db, `update auth.users set email_confirmed_at=now() where id='${OUTSIDER}'`)
-    const grant = (key: string) => seed(db, `insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select '${OUTSIDER}','${GRIDEX}',id,key,'allow','active',true from permissions where key='${key}'`)
-    await saveSystem(db)
-    await register(db, GRIDEX)
-    await grant('ediel_testing.write')
-    expect((await refusal(db, () => approve(db, GRIDEX, { by: OUTSIDER })))?.code).toBe('42501')
-    await register(db, GRIDEX, { by: OUTSIDER, change: { evidenceReference: 'bevis/annan' } })
+    expect((await refusal(db, () => register(db, CLIENT_A, { by: OUTSIDER })))?.code).toBe('42501')
+    await register(db, GRIDEX, { by: OUTSIDER })
+    for (const by of [OUTSIDER, PLATFORM_ADMIN]) expect(await refusal(db, () => approve(db, GRIDEX, { by })), by).toMatchObject({ code: '42501', message: 'ediel_portal_approval_requires_super_admin' })
     expect((await approve(db, GRIDEX)).status).toBe('approved')
-    // Attesträtten gäller bara det egna bolaget.
-    await grant('ediel_testing.attest')
-    await register(db, CLIENT_A)
-    expect((await refusal(db, () => approve(db, CLIENT_A, { by: OUTSIDER })))?.code).toBe('42501')
-    await approveFully(db, [CLIENT_B])
-    await register(db, GRIDEX, { change: { portalStatus: 'under_test', evidenceReference: null } })
-    await register(db, GRIDEX, { change: { evidenceReference: 'bevis/tredje' } })
-    expect((await approve(db, GRIDEX, { by: OUTSIDER })).status).toBe('approved')
+  })
+
+  it.each([
+    ['en avstängd superadmin', `update admin_users set is_active=false where user_id='${APPROVER}'`],
+    ['en spärrad användare', `update auth.users set banned_until=now()+interval '1 day' where id='${APPROVER}'`],
+    ['en superadmin i bara ett bolag', `delete from admin_users where user_id='${APPROVER}'; insert into user_roles(user_id,company_id,role,status,is_active) values ('${APPROVER}','${GRIDEX}','super_admin','active',true)`],
+  ])('nekar %s', async (_, change) => {
+    await saveSystem(db); await register(db, GRIDEX); await seed(db, change)
+    expect((await refusal(db, () => approve(db, GRIDEX)))?.message).toBe('ediel_portal_approval_requires_super_admin')
   })
 
   it('nekar en färdiggodkänd rad som skrivs direkt, och byte av bevis efter godkännandet', async () => {
@@ -221,7 +214,7 @@ describe('NY.68: Under test sätts av ändringen själv', () => {
     expect(later.deadlineAt).toBe(decision.deadlineAt)
     expect(new Date(later.evidenceAfter!).getTime()).toBeGreaterThan(new Date(decision.lapsedAt!).getTime())
     const waiting = await register(db, CLIENT_A, { change: { edielAddress: 'ny@plattform.test', unbEdielId: '11001', transportAgentEdielId: null, evidenceReference: 'bevis/nytt' } })
-    expect(waiting).toMatchObject({ reasonCode: 'second_person_missing', status: 'under_test', deadlineAt: decision.deadlineAt })
+    expect(waiting).toMatchObject({ reasonCode: 'super_admin_approval_missing', status: 'under_test', deadlineAt: decision.deadlineAt })
   })
 
   it.each([
@@ -419,7 +412,7 @@ describe('NY.68: en ändring som började gälla på ett bestämt datum', () => 
     await db.query(`update tenant_actor_identifiers set identifier_value='11009' where id='${uid(52)}'`)
     const change = { legalEdielId: '11009', evidenceReference: 'bevis/nytt-id' }
     expect((await refusal(db, async () => register(db, CLIENT_A, { at: await at(`now() - interval '1 hour'`), change })))?.message).toBe('ediel_portal_evidence_older_than_change')
-    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'second_person_missing' })
+    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'super_admin_approval_missing' })
   })
 
   it('ett datum som har passerat och en ändring som görs nu: tidsgränsen från datumet, beviset efter ändringen', async () => {
@@ -428,7 +421,7 @@ describe('NY.68: en ändring som började gälla på ett bestämt datum', () => 
     expect(await decide(db, CLIENT_A)).toMatchObject({ status: 'under_test', lapsedAt: await at(`now() - interval '1 day'`) })
     const change = { unbEdielId: '11001:SUB9', transportAgentEdielId: null, evidenceReference: 'bevis/ny-subadress' }
     expect((await refusal(db, async () => register(db, CLIENT_A, { at: await at(`now() - interval '1 hour'`), change })))?.message).toBe('ediel_portal_evidence_older_than_change')
-    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'second_person_missing' })
+    expect(await register(db, CLIENT_A, { change })).toMatchObject({ reasonCode: 'super_admin_approval_missing' })
   })
 })
 
@@ -456,7 +449,7 @@ describe('NY.68: Under test hävs bara med nytt bevis efter ändringen', () => {
     const [{ at }] = await rows<{ at: string }>(`select (portal_status_at + (invalidated_at - portal_status_at) / 2)::text at from ediel_agt_readiness where company_id='${CLIENT_A}'`)
     expect((await refusal(db, () => register(db, CLIENT_A, { at, change: change_ })))?.message).toBe('ediel_portal_evidence_older_than_change')
     expect((await refusal(db, () => register(db, CLIENT_A)))?.message).toBe('ediel_portal_evidence_identity_mismatch')
-    expect(await register(db, CLIENT_A, { change: change_ })).toMatchObject({ outcome: 'stoppa', status: 'under_test', reasonCode: 'second_person_missing' })
+    expect(await register(db, CLIENT_A, { change: change_ })).toMatchObject({ outcome: 'stoppa', status: 'under_test', reasonCode: 'super_admin_approval_missing' })
     expect(await approve(db, CLIENT_A)).toMatchObject({ outcome: 'tillåt', status: 'approved' })
     expect(await statuses()).toEqual(['under_test', 'approved', 'under_test'])
   })
@@ -566,7 +559,7 @@ describe('NY.68: en adress som sparas i samma ögonblick som den första registr
     await unseen()
     const at = (await rows<{ at: string }>('select clock_timestamp()::text at'))[0].at
     expect((await refusal(db, () => register(db, CLIENT_A, { at, change })))?.message).toBe('ediel_portal_evidence_older_than_change')
-    // Inte heller medan ett nytt bevis väntar på den andra personen.
+    // Inte heller medan ett nytt bevis väntar på godkännande.
     await register(db, CLIENT_A, { change: { portalStatus: 'under_test', edielAddress: 'ny@plattform.test', evidenceReference: 'bevis/test' } })
     await register(db, CLIENT_A, { change })
     await seed(db, `update ediel_mailboxes set email_address='tredje@plattform.test' where id='${uid(41)}'`)
