@@ -4,14 +4,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import {
   CLIENT_A as A, CLIENT_B as B, GRIDEX, REGISTRAR, approveFully, createNewBusinessDatabase,
-  decide, refusal, setGate, uid,
+  decide, refusal, seed, setGate, uid,
 } from './helpers/newBusinessGateDatabase'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const migration of ['20270110000000_agent_mandate', '20270110001000_agent_notice', '20270110002000_agent_evidence', '20270110003000_agent_handover_task','20270110004000_current_handover','20270110005000_lock_active_evidence','20270110006000_publication_deadline', '20270110010000_agent_handover', '20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas']) {
+  for (const migration of ['20270110000000_agent_mandate', '20270110001000_agent_notice', '20270110002000_agent_evidence', '20270110003000_agent_handover_task','20270110004000_current_handover','20270110005000_lock_active_evidence','20270110006000_publication_deadline', '20270110010000_agent_handover', '20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas','20270110163000_agent_notice_readiness']) {
     await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
   }
 }, 180000)
@@ -57,4 +57,32 @@ it('prövar hela avslutet mot anmälningsdagen och skapar en bolagsuppgift',asyn
   await close(A,'2026-03-16')
   expect((await db.query('select company_id,relation_id,status from ediel_agent_handover_tasks')).rows)
     .toEqual([{company_id:A,relation_id:uid(61),status:'open'}])
+})
+
+it('NY.58 behåller godkännandet när slutdagen ligger tjugo dagar framåt eller senare', async () => {
+  await approveFully(db,[A,B,GRIDEX])
+  await setGate(db,true)
+  const {rows:[{today,last}]} = await db.query<{today:string;last:string}>(`
+    with d as (select (now() at time zone 'Europe/Stockholm')::date as today)
+    select today::text, ((gridex_withdrawal_business_day_end_v1((today+21)::timestamp at time zone 'Europe/Stockholm')
+      at time zone 'Europe/Stockholm')::date-1)::text as last from d`)
+  await close(A,today,last)
+  for(const company of [A,B,GRIDEX]) expect((await decide(db,company)).proceed).toBe(true)
+  expect((await db.query('select * from ediel_agt_readiness where needs_retest')).rows).toEqual([])
+})
+
+it('NY.53, NY.58 mandat och avslut i test lämnar produktionens godkännanden i fred', async () => {
+  await approveFully(db,[A,B,GRIDEX])
+  await setGate(db,true)
+  await seed(db,`insert into tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,mandate_roles,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on)
+    select '${uid(63)}',company_id,'test',counterparty_actor_id,relation_type,is_enabled,valid_from,mandate_roles,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on
+    from tenant_counterparty_relations where id='${uid(61)}'`)
+  const change = (id:string) => db.query("select gridex_admin_set_agent_mandate_v1($1,$2,'A','Prov',null,$3)", [A,id,REGISTRAR])
+  await change(uid(63))
+  expect((await db.query('select * from ediel_agt_readiness where needs_retest')).rows).toEqual([])
+  await db.query("select gridex_admin_close_agent_mandate_v1($1,$2,'2026-03-15','2026-03-29','Prov',$3)",[A,uid(63),REGISTRAR])
+  for(const company of [A,B,GRIDEX]) expect((await decide(db,company)).proceed).toBe(true)
+  await change(uid(61))
+  expect((await decide(db,A)).proceed).toBe(false)
+  for(const company of [B,GRIDEX]) expect((await decide(db,company)).proceed).toBe(true)
 })
