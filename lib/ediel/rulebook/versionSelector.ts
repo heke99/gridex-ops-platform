@@ -112,6 +112,9 @@ export function selectRulebookVersion(input: {
   const acceptance = resolveEdielGuideAcceptance({ family: guideFamily, referenceDate, associationAssignedCode })
   const guide = acceptance.current
   const selectedVersion = runtimeVersionForGuide(family, guide, referenceDate)
+  if (family === 'UTILTS_ERR' && selectedVersion !== edielSendVersion('UTILTS', referenceDate)) {
+    throw new Error('utilts_err_version_guide_mismatch')
+  }
   const acceptedVersions = [...new Set(acceptance.acceptedInbound.map((accepted) => runtimeVersionForGuide(family, accepted, referenceDate)))]
   const previousVersion = acceptedVersions.find((version) => version !== selectedVersion) ?? null
   const prodatScoped = family === 'PRODAT' || (family === 'APERAK' && aperakVersionFamily(input.sourceMessageFamily) === 'PRODAT')
