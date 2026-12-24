@@ -250,3 +250,13 @@ it('saves covered delivery after the appointment ends, but rechecks any uncovere
   expect(calculateStatement(gap).invoiceable).toBe(false)
   await expect(save(gap,2,result)).rejects.toThrow(/result_invalid/)
 })
+
+it('reads the production scope and agent days in a read-only transaction for three companies', async () => {
+  await db.exec('set transaction read only')
+  expect(await value('show transaction_read_only')).toBe('on')
+  for (const n of [1,2,3]) {
+    expect(await value('select id from gridex_production_settings.compensation_scope_v1($1,$2,null)', [id(n),'2027-01'])).toBe(id(n+50))
+    expect(await value("select gridex_production_settings.agent_coverage_v1($1,'2027-01-01','2027-01-01')", [id(n)]))
+      .toEqual({ '2027-01-01':n===1 ? null : expect.any(String) })
+  }
+})
