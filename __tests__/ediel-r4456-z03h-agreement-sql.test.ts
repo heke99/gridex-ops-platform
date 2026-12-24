@@ -11,7 +11,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const COMPANY = id(1), OTHER = id(2), HANDLER = id(3), REVIEWER = id(4), GRID = id(5), OTHER_GRID = id(6), DSO = id(7), OTHER_DSO = id(8)
 const CUSTOMER = id(9), SITE = id(10), POINT = id(11), CONTRACT = id(12), SWITCH = id(13), LEGAL = id(14), PACK = id(15), NEXT_PACK = id(16)
 const OBJECT = '735999000000000011', KEY = 'synthetic issuer key for tests only, 32+ bytes'
-const MIGRATION = 'supabase/migrations/20261231900000_ediel_z03h_bilateral_agreement.sql'
+const MIGRATION = 'supabase/migrations/20270103400000_ediel_z03h_bilateral_agreement.sql'
 const READ = ['communication.read', 'communication.write', 'contracts.read', 'metering.read', 'metering.write']
 
 let db: PGlite
