@@ -1225,7 +1225,7 @@ export async function listAllOperationTasks(
   let taskQuery = supabase
     .from("customer_operation_tasks")
     .select("*")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: true });
 
   if (options.taskId) taskQuery = taskQuery.eq("id", options.taskId);
   if (options.status && options.status !== "all") {

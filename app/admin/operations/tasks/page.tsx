@@ -139,11 +139,13 @@ function TerminationNoticeLink() {
 }
 
 function ActionButton({
+ editionVersion,
  taskId,
  status,
  label,
  canWrite = false,
 }: {
+ editionVersion?: string
  taskId: string
  status: string
  label: string
@@ -154,6 +156,10 @@ function ActionButton({
  <form action={updateOperationTaskStatusFromAdminAction}>
  <input type="hidden" name="task_id" value={taskId} />
  <input type="hidden" name="status" value={status} />
+ {editionVersion ? <label>Skäl utan personuppgifter
+ <input type="hidden" name="version" value={editionVersion} />
+ <textarea required name="reason" maxLength={1000} className="block rounded border p-2" />
+ </label> : null}
  <button className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">
  {label}
  </button>
@@ -355,7 +361,7 @@ export default async function AdminOperationsTasksPage({
  if (byPriority !== 0) return byPriority
 
  return (
- new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+ new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
  )
  })
 
@@ -541,7 +547,7 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
+ <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined} label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
  <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
@@ -604,7 +610,7 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-4 flex flex-wrap gap-2">
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />
+ <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined} label="Markera klar" />
  {task.status !== 'in_progress' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
@@ -774,7 +780,7 @@ export default async function AdminOperationsTasksPage({
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
- status="done"
+ status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined}
  label={reviewCopy ? 'Markera uppgiften som klar' : likelyResolved ? 'Stäng som löst' : 'Klar'}
  />
  ) : null}

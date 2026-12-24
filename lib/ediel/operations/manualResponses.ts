@@ -71,7 +71,7 @@ export async function listManualResponses(companyId: string, page = 1) {
   const rows = data.slice(0,100) as unknown as Item[]
   if (rows.some(item => item.company_id !== companyId || !Object.hasOwn(labels,item.issue_type))) throw new Error('Fel uppgift.')
   const messages = await sources(companyId,rows)
-  const writable = rows.some(item => item.issue_type===STOPPED_RESPONSE)
+  const writable = rows.length > 0
     && await canWriteOperationTaskCompany(await createSupabaseServerClient(),companyId)
   const decisions = writable ? await decidable(companyId,rows,messages) : new Set<string>()
   const items = rows.flatMap(item => {
@@ -84,15 +84,23 @@ export async function listManualResponses(companyId: string, page = 1) {
       catch { /* No inferred time when the anchor or the rule is missing. */ }
     }
     return [{ id:item.id, messageId:message.id, label:labels[item.issue_type], dueAt, expired:item.issue_type === STOPPED_RESPONSE,
-      version:item.updated_at, canDecide:decisions.has(item.id) }]
+      version:item.updated_at, issueType:item.issue_type,
+      canDecide:decisions.has(item.id) || (writable && message.message_family==='PRODAT' &&
+        ((item.issue_type===unanswered && message.direction==='inbound') ||
+          (item.issue_type===expired && message.direction==='outbound'))) }]
   })
   return { items, page, hasNext:data.length>100 }
 }
 
-export async function verifyStoppedResponse(companyId: string, id: string, messageId: string, version: string) {
+export async function verifyManualResponse(companyId: string, id: string, messageId: string, version: string, type: string) {
   const { data, error } = await tenantSelect(companyId,'ediel_manual_review_items',fields)
-    .eq('id',id).eq('ediel_message_id',messageId).eq('updated_at',version).eq('issue_type',STOPPED_RESPONSE).in('status',open).maybeSingle()
+    .eq('id',id).eq('ediel_message_id',messageId).eq('updated_at',version).eq('issue_type',type).in('status',open).maybeSingle()
   const item = data as unknown as Item | null
   if (error || !item || item.company_id !== companyId || item.id !== id || item.ediel_message_id !== messageId) return false
-  return (await decidable(companyId,[item],await sources(companyId,[item]))).has(item.id)
+  const messages = await sources(companyId,[item])
+  const message = messages.get(messageId)
+  if (!message || item.issue_type!==type) return false
+  if (type===STOPPED_RESPONSE) return (await decidable(companyId,[item],messages)).has(item.id)
+  return message.message_family==='PRODAT' && ((type===unanswered && message.direction==='inbound') ||
+    (type===expired && message.direction==='outbound'))
 }

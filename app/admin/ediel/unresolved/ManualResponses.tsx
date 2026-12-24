@@ -18,11 +18,16 @@ export default function ManualResponses({ items, companyId }: {
     {items.items.map(item => <article key={item.id} className="space-y-2 border-t pt-3">
       <h3 className="font-medium">{item.label}</h3>
       <p>{item.dueAt ? 'Svar senast '+formatAdminDateTime(item.dueAt) : item.expired
-        ? 'Den ursprungliga svarsfristen har gått ut.' : 'Ingen säker frist finns för uppgiften.'}</p>
+        ? 'Den ursprungliga svarsfristen har gått ut.' : 'Ingen fastställd frist'}</p>
       <Link href={'/admin/ediel/messages/'+item.messageId} className="underline">Öppna meddelandet</Link>
       {item.canDecide ? <details>
-        <summary className="cursor-pointer">Dokumentera att inget nytt utskick behövs</summary>
+        <summary className="cursor-pointer">{item.issueType==='response_stopped_by_company_status' ? 'Dokumentera att inget nytt utskick behövs' : 'Avsluta med motivering'}</summary>
         <form action={closeStoppedResponse} className="mt-2 space-y-2">
+          <input type="hidden" name="type" value={item.issueType} />
+          {item.issueType==='ediel_prodat_311_unanswered' ? <>
+            <p>Före svarsfristen eller när en frist saknas kan du bara avsluta om svar inte kan lämnas.</p>
+            <label><input type="checkbox" name="cannotReply" value="yes" /> Svar kan inte lämnas</label>
+          </> : null}
           <input type="hidden" name="companyId" value={companyId} />
           <input type="hidden" name="itemId" value={item.id} />
           <input type="hidden" name="messageId" value={item.messageId} />

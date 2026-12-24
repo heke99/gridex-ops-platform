@@ -2,13 +2,13 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createFakeSupabase } from './helpers/supabaseMock'
 
-const io = vi.hoisted(() => ({ from: vi.fn(), access: vi.fn(), writable: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc:vi.fn(), from: vi.fn(), access: vi.fn(), writable: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: io.access, requirePlatformAdminAccess: io.access }))
 vi.mock('@/lib/operations/db', () => ({ canWriteOperationTaskCompany: io.writable }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ from: io.from }) }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from,rpc:io.rpc } }))
 
 import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
 import { closeStoppedResponse } from '@/app/admin/ediel/unresolved/manualActions'
@@ -39,6 +39,14 @@ function form(n: number, i=0, note='Kontrollerat mot ärende 42') {
 beforeEach(() => {
   rows = tables()
   io.from.mockReset().mockImplementation(createFakeSupabase({ tables: rows }).client.from)
+  io.rpc.mockReset().mockImplementation(async (name,p) => {
+    expect(name).toBe('gridex_resolve_ediel_review_v1')
+    const row = rows.ediel_manual_review_items.find(r=>r.id===p.p_item && r.company_id===p.p_company &&
+      r.ediel_message_id===p.p_message && r.status==='open' && r.updated_at===p.p_version)
+    if (!row) return {data:false}
+    Object.assign(row,{status:'resolved',reviewed_by:p.p_actor,reviewed_at:new Date().toISOString(),resolution_notes:p.p_note})
+    return {data:true}
+  })
   io.access.mockReset()
   selectCompany(1)
   io.writable.mockResolvedValue(true)
@@ -74,7 +82,7 @@ it('refuses a stale, unreasoned or unrelated decision and evidence of an attempt
   await expect(closeStoppedResponse(form(1))).rejects.toThrow()
   io.writable.mockResolvedValue(true)
   rows.ediel_outbox[0].send_attempt_count=1
-  expect((await listManualResponses(id(1))).items.some(i => i.canDecide)).toBe(false)
+  expect((await listManualResponses(id(1))).items.some(i => i.issueType==='response_stopped_by_company_status' && i.canDecide)).toBe(false)
   await expect(closeStoppedResponse(form(1))).rejects.toThrow()
   rows.ediel_outbox[0].send_attempt_count=0
   rows.ediel_manual_review_items[0].updated_at='2027-01-03T23:30:00Z'
@@ -85,13 +93,14 @@ it('refuses a stale, unreasoned or unrelated decision and evidence of an attempt
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ManualResponses from '@/app/admin/ediel/unresolved/ManualResponses'
-it('limits decision controls to the stopped response and shows no internal notes',async () => {
+it('offers exactly the three authorized decisions and shows no internal notes',async () => {
   const render = async () => renderToStaticMarkup(React.createElement(ManualResponses,{companyId:id(1),items:await listManualResponses(id(1))}))
   const html = await render()
   expect(html).toContain('/admin/ediel/messages/'+id(101))
   expect(html).toContain('2027-01-04 00:15')
   expect(html).not.toContain('private fixture')
-  expect(html.match(/<form/g)).toHaveLength(1)
+  expect(html.match(/<form/g)).toHaveLength(3)
+  expect(html).toContain('Svar kan inte lämnas')
   io.writable.mockResolvedValue(false)
   expect(await render()).not.toContain('<form')
 })
@@ -104,4 +113,14 @@ it('offers another page when open items exceed the display limit', async () => {
   const items = await listManualResponses(id(1))
   expect(items.items).toHaveLength(100)
   expect(renderToStaticMarkup(React.createElement(ManualResponses,{companyId:id(1),items}))).toContain('?responses=2#stoppade')
+})
+
+it('forwards an explicit refusal only for 311 and requires the database decision',async()=>{
+  const values = form(1,1)
+  values.set('type',types[1])
+  values.set('cannotReply','yes')
+  io.rpc.mockResolvedValueOnce({data:false})
+  await expect(closeStoppedResponse(values)).rejects.toThrow()
+  expect(io.rpc).toHaveBeenCalledWith('gridex_resolve_ediel_review_v1',expect.objectContaining({p_cannot_reply:true,p_actor:id(77),p_message:id(101)}))
+  expect(rows.ediel_manual_review_items.every(i=>i.status==='open')).toBe(true)
 })

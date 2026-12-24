@@ -27,19 +27,21 @@ export async function listUnattributedNotices(limit = 100): Promise<Unattributed
   })
 }
 
-export type UnattributedCase = { id: string; environment: string | null; issueType: string; reason: string | null; mailId: string | null; messageId: string | null; createdAt: string }
+export type UnattributedCase = { id: string; environment: string | null; issueType: string; contrlVersion?: string; reason: string | null; mailId: string | null; messageId: string | null; createdAt: string }
 
 /** Öppna ärenden utan bolag som inte är en avisering om svarstid, till exempel ett oläsbart mejl. De hör till
  * plattformen och följer inte det valda bolaget. Även här avgör RLS: ett bolags användare får inga rader. */
 export async function listUnattributedCases(limit = 100): Promise<{ items: UnattributedCase[]; total: number }> {
   const { data, error, count } = await (await createSupabaseServerClient()).from('ediel_unresolved_items')
-    .select('id,environment,issue_type,reason,inbound_email_message_id,source_message_id,ediel_message_id,extracted_identifiers,created_at', { count: 'exact' })
+    .select('id,environment,issue_type,reason,inbound_email_message_id,source_message_id,ediel_message_id,extracted_identifiers,created_at,updated_at', { count: 'exact' })
     .is('company_id', null).in('status', ['open', 'manual_review']).is('extracted_identifiers->>responseRisk', null)
-    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit)
+    .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(limit)
   if (error || !Array.isArray(data)) throw new Error('unattributed_cases_unavailable')
   const items = data.map((row): UnattributedCase => {
     const named = (row.extracted_identifiers as { inboundEmailMessageId?: unknown } | null)?.inboundEmailMessageId
-    return { id: row.id, environment: row.environment, issueType: row.issue_type, createdAt: row.created_at,
+    const flag = (row.extracted_identifiers as { wrongRecipientContrl?: unknown } | null)?.wrongRecipientContrl
+    const contrlVersion = row.issue_type==='ediel_unmatched_ack' && flag===true ? row.updated_at : undefined
+    return { id: row.id, environment: row.environment, contrlVersion, issueType: row.issue_type, createdAt: row.created_at,
       // Orsaken visas för oläsbara mejl och för uppgifterna om fel mottagare. Övriga ärendetyper har tekniska orsakstexter.
       reason: REASON_SHOWN.includes(row.issue_type) ? row.reason : null,
       mailId: row.inbound_email_message_id ?? (typeof named === 'string' ? named : null),

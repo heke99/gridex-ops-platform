@@ -51,6 +51,6 @@ it('uses the specific switch, production and evidence routes and avoids fabricat
   expect(guide('customer_data_review',{supplier_switch_request_id:id(12)},['switching.read'])).toContain('/admin/operations/switches/'+id(12))
   expect(guide('ediel_brp_loss_obstacle',{},['communication.read'])).toContain('/admin/ediel/brp-bortfall')
   expect(guide('production_vat_limit_near',{},['customers.read'])).toContain('/admin/customers/'+id(7)+'?tab=profile')
-  expect(guide('production_vat_limit_over',{},[])).toContain('Ingen frist')
+  expect(guide('production_vat_limit_over',{},[])).toContain('Ingen fastställd frist')
   expect(guide('ediel_actor_test_watch',{},['communication.read'])).toContain('/admin/ediel/anslutningsstatus')
 })

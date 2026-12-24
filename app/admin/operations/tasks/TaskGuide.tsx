@@ -14,7 +14,7 @@ export default function TaskGuide({ task, access }: { task: CustomerOperationTas
   return <div className="mt-2 space-y-1 text-xs text-slate-800">
     <p>{taskResponsibility(task.task_type)}{dedicatedOwner ? '' : task.assigned_to === access.userId
       ? ' · tilldelad dig' : task.assigned_to ? ' · tilldelad en annan användare' : ' · ingen person tilldelad'}</p>
-    <p>{valid ? <>Senast <time dateTime={due}>{formatAdminDateTime(due)}</time></> : 'Ingen frist är registrerad för uppgiften.'}</p>
+    <p>{valid ? <>Senast <time dateTime={due}>{formatAdminDateTime(due)}</time></> : 'Ingen fastställd frist'}</p>
     {destination && canOpenAdminHref(access, destination.href)
       ? <Link className="inline-block font-semibold underline" href={destination.href}>{destination.label}</Link> : null}
   </div>

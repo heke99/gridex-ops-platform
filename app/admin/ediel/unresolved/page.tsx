@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { closeWrongRecipientContrl } from './manualActions'
 import ManualResponses from './ManualResponses'
 import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -51,12 +52,12 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
     <section id="arenden-utan-bolag" aria-labelledby="arenden-utan-bolag-rubrik" className="space-y-3 rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950 shadow-sm">
       <h2 id="arenden-utan-bolag-rubrik" className="text-lg font-black">Ärenden utan bolag{cases ? ` (${cases.total})` : ''}</h2>
       <p>Plattformsadministratören följer upp ärendet. Underrätta avsändaren direkt vid fel mottagare.</p>
-      {cases && cases.total > cases.items.length ? <p className="text-sm">De {cases.items.length} senaste visas.</p> : null}
+      {cases && cases.total > cases.items.length ? <p className="text-sm">De {cases.items.length} äldsta visas.</p> : null}
       {cases === null ? <p role="alert">Ärenden utan bolag kunde inte läsas.</p> : cases.items.map((item) => (
         <article key={item.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-white p-4 text-sm">
           <div>
-            <p className="font-semibold">{item.reason ?? 'Säker automatisk matchning saknas.'}</p>
-            {item.issueType === UNREADABLE_MAIL_ISSUE_TYPE || item.issueType === 'ediel_unmatched_ack' || item.issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE ? <p>Ingen särskild frist är registrerad för granskningen.</p> : null}
+            <p className="font-semibold">{item.contrlVersion ? 'Granska motpartens CONTRL vid fel mottagare.' : item.reason ?? 'Säker automatisk matchning saknas.'}</p>
+            {item.issueType === UNREADABLE_MAIL_ISSUE_TYPE || item.issueType === 'ediel_unmatched_ack' || item.issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE ? <p>Ingen fastställd frist</p> : null}
             <p className="mt-2 text-xs text-slate-500">{item.issueType} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -66,6 +67,12 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
                 <button type="submit" className="rounded-2xl border border-slate-950 px-4 py-2 text-sm font-bold text-slate-950">{item.issueType === WRONG_RECIPIENT_NOTICE_ISSUE_TYPE ? 'Avsändaren är underrättad' : 'Mejlet är hanterat'}</button>
               </form>
             ) : null}
+            {item.contrlVersion ? <form action={closeWrongRecipientContrl}>
+              <input type="hidden" name="itemId" value={item.id} />
+              <input type="hidden" name="version" value={item.contrlVersion} />
+              <label>Skäl utan personuppgifter<textarea className="block rounded border" name="note" maxLength={1000} required /></label>
+              <button type="submit" className="font-bold underline">Avsluta granskningen</button>
+            </form> : null}
             <CaseLink issueType={item.issueType} mailId={item.mailId} messageId={item.messageId} />
           </div>
         </article>
