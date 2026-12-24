@@ -545,6 +545,8 @@ export default function CustomerIntakeForm({
   );
 
   const formRef = useRef<HTMLFormElement>(null);
+  const [flow, setFlow] = useState(state.values.intakeFlowType ?? "switch");
+  const [startMode, setStartMode] = useState(state.values.requestedStartMode ?? "earliest_possible");
   const [selectedOfferId, setSelectedOfferId] = useState(state.values.contractOfferId ?? "");
   const [contractTypeOverride, setContractTypeOverride] = useState(state.values.contractTypeOverride ?? "");
   const [customerEmail, setCustomerEmail] = useState(state.values.email ?? "");
@@ -552,6 +554,8 @@ export default function CustomerIntakeForm({
   const [syncedValues, setSyncedValues] = useState(state.values);
   if (syncedValues !== state.values) {
     setSyncedValues(state.values);
+    setFlow(state.values.intakeFlowType ?? "switch");
+    setStartMode(state.values.requestedStartMode ?? "earliest_possible");
     setSelectedOfferId(state.values.contractOfferId ?? "");
     setContractTypeOverride(state.values.contractTypeOverride ?? "");
     setCustomerEmail(state.values.email ?? "");
@@ -655,7 +659,8 @@ export default function CustomerIntakeForm({
             <span className="text-slate-700">Flöde</span>
             <select
               name="intakeFlowType"
-              defaultValue={state.values.intakeFlowType ?? "switch"}
+              value={flow}
+              onChange={(event) => setFlow(event.target.value)}
               className={inputClassName(state, "intakeFlowType")}
             >
               <option value="switch">Byte av leverantör</option>
@@ -992,16 +997,18 @@ export default function CustomerIntakeForm({
             <FieldError state={state} name="annualConsumptionKwh" />
           </label>
 
-          <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-            <span className="text-slate-700">Önskat startdatum</span>
-            <input
-              type="date"
-              name="moveInDate"
-              defaultValue={state.values.moveInDate ?? ""}
-              className={inputClassName(state, "moveInDate")}
-            />
-            <FieldError state={state} name="moveInDate" />
-          </label>
+          {flow !== "switch" || !hasContract ? (
+            <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+              <span className="text-slate-700">Önskat startdatum</span>
+              <input
+                type="date"
+                name="moveInDate"
+                defaultValue={state.values.moveInDate ?? ""}
+                className={inputClassName(state, "moveInDate")}
+              />
+              <FieldError state={state} name="moveInDate" />
+            </label>
+          ) : null}
 
           <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
             <span className="text-slate-700">Nuvarande leverantör</span>
@@ -1105,16 +1112,34 @@ export default function CustomerIntakeForm({
 
           {hasContract ? (
             <>
-              <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
-                <span className="text-slate-700">Avtalsstart</span>
-                <input
-                  type="date"
-                  name="contractStartDate"
-                  defaultValue={state.values.contractStartDate ?? ""}
-                  className={inputClassName(state, "contractStartDate")}
-                />
-                <FieldError state={state} name="contractStartDate" />
-              </label>
+              {flow === "switch" ? (
+                <label className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                  <span className="text-slate-700">Önskad start för leverantörsbytet</span>
+                  <select
+                    name="requestedStartMode"
+                    value={startMode}
+                    onChange={(event) => setStartMode(event.target.value)}
+                    className={inputClassName(state, "requestedStartMode")}
+                  >
+                    <option value="earliest_possible">Snarast möjligt</option>
+                    <option value="specific_date">Valt datum</option>
+                  </select>
+                  <FieldError state={state} name="requestedStartMode" />
+                </label>
+              ) : null}
+              {flow !== "switch" || startMode === "specific_date" ? (
+                <label key={flow} className="grid min-w-0 grid-cols-1 gap-1 text-sm">
+                  <span className="text-slate-700">Avtalsstart</span>
+                  <input
+                    type="date"
+                    name="contractStartDate"
+                    required={flow === "switch"}
+                    defaultValue={flow === state.values.intakeFlowType ? state.values.contractStartDate ?? "" : ""}
+                    className={inputClassName(state, "contractStartDate")}
+                  />
+                  <FieldError state={state} name="contractStartDate" />
+                </label>
+              ) : null}
 
               <ContractSigningMethodFields
                 state={state}

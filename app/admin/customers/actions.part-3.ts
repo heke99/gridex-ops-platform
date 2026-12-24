@@ -55,6 +55,7 @@ export function buildAdminIntakeIdempotencyKey(
     params.city ?? "",
     params.siteName ?? "",
     params.contractOfferId ?? "",
+    ...(params.requestedStartMode ? [params.requestedStartMode] : []),
     params.contractStartDate ?? "",
     String(params.monthlyFeeSek ?? ""),
     String(params.invoiceFeeSek ?? ""),
