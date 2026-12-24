@@ -84,6 +84,8 @@ export const RULE_REVIEW_ERRORS: Readonly<Record<string, string>> = {
   ediel_rule_review_responsible_invalid: 'Den ansvariga personen måste ha behörighet i bolaget.',
   ediel_rule_review_resolved: 'Prövningen är redan avgjord.',
   ediel_rule_review_stopped: 'Ärendet är stoppat eftersom mandatet inte gäller. Det kan bara avslutas.',
+  producer_mandate_handlers_required: 'Välj minst en handläggare. Välj en ersättare innan du tar bort den sista.',
+  producer_mandate_handler_forbidden: 'Välj en handläggare med behörighet i bolaget.',
   producer_mandate_exists: 'Det finns redan ett gällande mandat med samma dokument för mätpunkten.',
   producer_mandate_not_in_company: 'Producenten eller mätpunkten hör inte till valt bolag.',
   producer_mandate_not_found: 'Mandatet hittades inte i valt bolag. Ladda om sidan.',

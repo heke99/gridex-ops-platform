@@ -6,12 +6,17 @@ import { ruleReviewError } from '@/lib/ediel/reviews/ruleReviewText'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
 import { formatAdminDate } from '@/lib/ui/format'
-import { applyForProducerAction, recordProducerProgressAction, registerProducerMandateAction, revokeProducerMandateAction } from './actions'
+import { setProducerHandlersAction, applyForProducerAction, recordProducerProgressAction, registerProducerMandateAction, revokeProducerMandateAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 const title = 'Uppdrag från elproducenter'
 const field = 'block w-full rounded border px-2 py-1'
 
+type Staff = {
+  users: { id: string, name: string }[]
+  assignments: { mandateId: string, handlers: string[] }[]
+  alerts: { reviewId: string, mandateId: string, subjectType: string, dueOn: string | null }[]
+}
 type Mandate = { id: string, environment: string, producer_customer_id: string, metering_point_id: string, operations: string[], scope_description: string
   document_reference: string, valid_from: string, valid_to: string | null, revoked_at: string | null, revocation_reference: string | null }
 type Case = { id: string, status: string, due_on: string | null, locked_facts: { mandateId?: string, operation?: string, requestedOn?: string }
@@ -28,7 +33,8 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
   if (!guard.companyId) return <main className="p-6"><h1 className="text-2xl font-semibold">{title}</h1><p>Välj ett bolag.</p></main>
   const supabase = await createSupabaseServerClient()
   const companyId = guard.companyId
-  const [mandateRead, caseRead, pointRead] = await Promise.all([
+  const [staffRead, mandateRead, caseRead, pointRead] = await Promise.all([
+    supabase.rpc('gridex_producer_handlers_v1' as never, { p_company_id: companyId } as never),
     supabase.from('ediel_producer_mandates' as never).select('id,environment,producer_customer_id,metering_point_id,operations,scope_description,document_reference,valid_from,valid_to,revoked_at,revocation_reference')
       .eq('company_id', companyId).order('recorded_at', { ascending: false }).limit(200),
     supabase.from('ediel_rule_reviews' as never).select('id,status,due_on,locked_facts,outcome,documentation,resolution')
@@ -44,7 +50,9 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
     supabase.from('customer_authorization_documents').select('id,customer_id,title,file_name').eq('company_id', companyId).in('customer_id', customerIds)
       .is('archived_reason', null).order('uploaded_at', { ascending: false }).limit(300),
   ]) : [{ data: [], error: null }, { data: [], error: null }]
-  const failed = [mandateRead, caseRead, pointRead, customerRead, documentRead].some(read => read.error)
+  const staff = staffRead.data as Staff | null
+  const assignments = new Map(staff?.assignments.map(row => [row.mandateId, row.handlers]))
+  const failed = [staffRead, mandateRead, caseRead, pointRead, customerRead, documentRead].some(read => read.error)
   const names = new Map(((customerRead.data ?? []) as Customer[]).map(row => [row.id, row.company_name ?? row.full_name ?? 'Kund utan namn']))
   const pointNumber = new Map(points.map(row => [row.id, row.metering_point_id ?? row.meter_point_id ?? row.id]))
   const documents = (documentRead.data ?? []) as Document[]
@@ -57,6 +65,21 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
       {params.ok ? <p role="status">Sparat.</p> : null}
       {failed ? <p role="alert">Uppgifterna kunde inte läsas med aktuell bolagsbehörighet.</p> : null}
 
+      {staff?.alerts.length ? (
+        <section className="rounded border p-4">
+          <h2 className="font-medium">Mina öppna bevakningar</h2>
+          <ul>{staff.alerts.map(item => {
+            const mandate = mandates.find(row => row.id === item.mandateId)
+            return <li key={item.reviewId}>
+              <Link className="underline" href={`/admin/ediel/rule-reviews?id=${item.reviewId}`}>
+                {item.subjectType === 'producer_mandate_end' ? 'Mandatets slut' : 'Ansökan'}
+                {' · '}{mandate?.document_reference ?? item.mandateId}
+                {item.dueOn ? ` · följ upp ${formatAdminDate(item.dueOn)}` : ''}
+              </Link>
+            </li>
+          })}</ul>
+        </section>
+      ) : null}
       <form action={registerProducerMandateAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
         <h2 className="text-lg font-medium sm:col-span-2">Registrera mandat</h2>
         <label className="sm:col-span-2">Producent och inmatningspunkt
@@ -91,6 +114,21 @@ export default async function ProducerMandatesPage({ searchParams }: { searchPar
               <li key={row.id} className="space-y-2 p-3">
                 <p className="font-medium">{names.get(row.producer_customer_id) ?? 'Producent'} · {pointNumber.get(row.metering_point_id) ?? 'inmatningspunkt'} · {state}</p>
                 <p className="text-sm">{row.scope_description} · dokument {row.document_reference} · {formatAdminDate(row.valid_from)}–{row.valid_to ? formatAdminDate(row.valid_to) : 'tills vidare'} · {row.environment === 'test' ? 'test' : 'produktion'}{row.revocation_reference ? ` · återkallat enligt ${row.revocation_reference}` : ''}</p>
+                {staff ? (
+                  <form action={setProducerHandlersAction} className="space-y-2 text-sm">
+                    <input type="hidden" name="mandate_id" value={row.id} />
+                    <fieldset className="flex flex-wrap gap-3">
+                      <legend>Handläggare som får bevakningar här</legend>
+                      {staff.users.map(user => (
+                        <label key={user.id}>
+                          <input type="checkbox" name="handlers" value={user.id}
+                            defaultChecked={assignments.get(row.id)?.includes(user.id) ?? false} /> {user.name}
+                        </label>
+                      ))}
+                    </fieldset>
+                    <button className="rounded border px-3 py-1" type="submit">Spara handläggare</button>
+                  </form>
+                ) : null}
                 {cases.filter(item => item.locked_facts.mandateId === row.id).map(item => (
                   <div key={item.id} className="space-y-2 rounded border p-3 text-sm">
                     <p className="font-medium">Ansökan om {operationLabel(item.locked_facts.operation)} från {formatAdminDate(item.locked_facts.requestedOn ?? null)}: {item.status === 'resolved' ? 'avgjord' : item.outcome.result === 'stopped' ? 'stoppad, mandatet gäller inte' : 'handläggs med nätföretaget'}{item.due_on ? ` · följs upp ${formatAdminDate(item.due_on)}` : ''}</p>
