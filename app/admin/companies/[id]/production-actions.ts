@@ -50,6 +50,7 @@ export async function saveProductionTermsAction(form: FormData) {
     return supabaseService.rpc('ediel_save_production_terms_v1' as never, {
       p_company_id: companyId, p_actor_user_id: admin.userId, p_kind: kind,
       p_terms: {
+        noticeScope: text(form, 'notice_scope') || null, notifiedOn: text(form, 'notified_on') || null,
         termsText: text(form, 'terms_text') || null, priceModel: price.model ?? current?.price_model ?? null,
         originGuaranteesIncluded: text(form, 'origin_guarantees') === 'yes', originGuaranteesTerms: text(form, 'origin_guarantees_terms') || null,
         selfBillingTerms: text(form, 'self_billing_terms') || null, mandate, validFrom: text(form, 'valid_from') || null,
