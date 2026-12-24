@@ -1779,14 +1779,14 @@ jobs:
                   ]
               if corrected_sources_schema:
                   # history_closed_locally_v1 comes first: the SQL functions z13_covering_v1 and z13_sites_covered_v1, which are
-                  # already listed above with supply_network_v1, call it.
+                  # already listed above with supply_network_v1, call it. reject_overlapping_declaration_v1 is not here: the later
+                  # declaration guard forward creates it, and apply_current_declaration_guard_body then installs its ROOT body.
                   keys=[('gridex_service_permission', 'FUNCTION', 'history_closed_locally_v1(uuid, uuid)')]+keys+[
                     ('gridex_customer_masterdata', 'FUNCTION', 'declaration_at_v1(uuid, uuid, text, timestamp with time zone)'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'replaced_from_v1(uuid)'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'stopped_from_v1(uuid)'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'sent_basis_v1(gridex_customer_masterdata.preparations, public.ediel_messages)'),
                     ('gridex_contract_source_intake', 'FUNCTION', 'claims_valid_v1(gridex_contract_source_intake.artifacts)'),
-                    ('gridex_customer_masterdata', 'FUNCTION', 'reject_overlapping_declaration_v1()'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'basis_v1(uuid, uuid, uuid, timestamp with time zone, text, text, timestamp with time zone, jsonb)'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'require_current_v1(uuid, uuid, uuid, text)'),
                     ('gridex_customer_masterdata', 'FUNCTION', 'bind_original_v1()'),
@@ -2228,14 +2228,16 @@ jobs:
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
                   if process.returncode:sys.exit(process.returncode)
 
+          declaration_guard_function=('gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()')
+          earlier_declaration_guard_body='269ec479afe84c432bdbe92dae4655a0735a67dcb849deeae72159603a33d88c'
+
           def qualify_declaration_guard_delta(before,after):
               additions=set(declaration_guard_relations)|{
                   ('gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()'),
                   ('gridex_customer_masterdata','ACL','FUNCTION reject_overlapping_declaration_v1()')}
-              # 1017ed72 changes the guard function again (20261230000000). This forward installs the earlier body, pinned here; the
-              # guard replacements then install the ROOT body, which mode 'after' compares exactly.
-              earlier={('gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()'):
-                  '269ec479afe84c432bdbe92dae4655a0735a67dcb849deeae72159603a33d88c'} if corrected_sources_schema else {}
+              # 1017ed72 changes the guard function again (20261230000000). This forward installs the earlier body, pinned here;
+              # apply_current_declaration_guard_body then installs the ROOT body, which mode 'after' compares exactly.
+              earlier={declaration_guard_function:earlier_declaration_guard_body} if corrected_sources_schema else {}
               changed={key for key in set(before)|set(after) if before.get(key)!=after.get(key)}
               if changed!=additions or any(key in before or key not in after or
                   sha(after[key])!=earlier.get(key,sha(expected[key])) for key in additions):
@@ -2259,6 +2261,38 @@ jobs:
                   schemas.update(earlier_schemas)
               if after_db!=before_db:fail('DB01 declaration guard database identity changed')
               qualify_declaration_guard_delta(before,after)
+
+          def apply_current_declaration_guard_body():
+              # 20261230000000 replaces the body which the declaration guard forward has just created. Install exactly the ROOT
+              # body over exactly that earlier body. Nothing else in the schema, its access or the database may change.
+              key=declaration_guard_function
+              if not corrected_sources_schema or key not in function_keys or not expected.get(key,'').startswith('CREATE FUNCTION '):
+                  fail('DB01 guard definition missing: '+repr(key))
+              statements='BEGIN;\n'+expected[key].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)+'\nCOMMIT;\n'
+              earlier_schemas=set(schemas)
+              try:
+                  schemas.clear()
+                  schemas.add(key[0])
+                  before,before_db=observe()
+                  if sha(before.get(key,''))!=earlier_declaration_guard_body:
+                      fail('DB01 declaration guard body has an unqualified predecessor')
+                  with (private/'current-declaration-guard-body.private.log').open('ab') as log:
+                      code=subprocess.run(['psql',url,'-X','-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose'],
+                          input=statements.encode(),stdout=log,stderr=log,timeout=120).returncode
+                  result={'identity':list(key),'before_sha256':sha(before[key]),'sql_sha256':sha(statements),'exit_code':code,
+                    'status':'FAIL' if code else 'EXECUTED_UNQUALIFIED','source_sha':receipt['checkout_sha'],'source_schema_sha256':sha(schema_source)}
+                  receipt['current_declaration_guard_body']=result
+                  receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
+                  if code:sys.exit(code)
+                  after,after_db=observe()
+              finally:
+                  schemas.clear()
+                  schemas.update(earlier_schemas)
+              if after_db!=before_db:fail('DB01 declaration guard body database identity changed')
+              if {item for item in set(before)|set(after) if before.get(item)!=after.get(item)}!={key} or after.get(key)!=expected[key]:
+                  fail('DB01 declaration guard body differs from the exact ROOT replacement')
+              result.update(status='PASS',after_sha256=sha(after[key]))
+              receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
 
           def mark_guard_preparation(stage):
               # Only fixed stage names enter evidence. The driver log stays private.
@@ -2329,6 +2363,7 @@ jobs:
                   apply_current_guard_donors()
                   apply_provider_status_donor()
                   if declaration_guard_schema:apply_current_declaration_guard()
+                  if corrected_sources_schema:apply_current_declaration_guard_body()
               finally:
                   receipt['current_read_forward_executions']=executed
                   receipt_path.write_text(json.dumps(receipt,indent=2)+'\n')
@@ -2763,6 +2798,16 @@ jobs:
           registered_basis_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('86d9716aa012f5a66036a93bb2bdf9c6e2bf07902e876b82c3c474fce4c9a608','2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6')
           wrong_recipient_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256'] in ('2c968466a09631f1a11c594559c2a10c8081cda97b31029baae26dcd5f9dac02','1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6')
           corrected_sources_schema=receipt['root_source']['blobs']['supabase/schema.sql']['sha256']=='1017ed7259f95b859d273553ecd1975c8d8fde1541244898632a0ed2086ee5a6'
+          declaration_guard_body=receipt.get('current_declaration_guard_body')
+          if corrected_sources_schema:
+              if declaration_guard_body!={'identity':['gridex_customer_masterdata','FUNCTION','reject_overlapping_declaration_v1()'],
+                  'before_sha256':'269ec479afe84c432bdbe92dae4655a0735a67dcb849deeae72159603a33d88c',
+                  'sql_sha256':'9ea49eb44c61cdfa5f804033e76486586170bb0c77f3e3d6940e6e2a05205bbc','exit_code':0,'status':'PASS',
+                  'source_sha':receipt['checkout_sha'],'source_schema_sha256':receipt['root_source']['blobs']['supabase/schema.sql']['sha256'],
+                  'after_sha256':'4b1145febe18daa08cd0bdec3c44ef66e860b150bb4f04e48f1e819ddf8a0fda'}:
+                  raise RuntimeError('JUnit qualification requires the exact ROOT declaration-guard body after its forward')
+          elif declaration_guard_body is not None:
+              raise RuntimeError('JUnit qualification refuses an unexpected declaration-guard body')
           guard_functions,guard_relations,guard_objects=(420,22,947) if corrected_sources_schema else (414,22,935) if wrong_recipient_schema else (409,22,925) if registered_basis_schema else (395,22,893) if supply_reception_schema else (390,22,883) if z02_readable_schema else (389,22,881) if s1_identity_schema else (386,22,875) if utilts_missing_bgm_schema else (384,22,871) if declaration_guard_schema else (383,18,864)
           guard_readers=262 if corrected_sources_schema else 259 if wrong_recipient_schema else 255 if registered_basis_schema else 241 if supply_reception_schema else 240 if z02_readable_schema else 239 if s1_identity_schema else 236 if utilts_missing_bgm_schema else 235
           if database.get('kind')!='BASE56_repair_two_forwards_plus_delivered_reader_guard_closure' or \

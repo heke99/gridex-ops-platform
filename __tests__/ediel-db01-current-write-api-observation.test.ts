@@ -626,10 +626,11 @@ with tempfile.TemporaryDirectory(prefix='db01-current-contrl-unit-') as folder:
    namespace.update(sys=sys,forward_prerequisites={},apply_current_api_projection=lambda:events.append('api'),
                     apply_s01_current_source=lambda:events.append('s01'),
                     apply_current_guard_donors=lambda:events.append('guard-donors'),
-                    apply_provider_status_donor=lambda:events.append('provider-status'),**dependency_values)
+                    apply_provider_status_donor=lambda:events.append('provider-status'),
+                    apply_current_declaration_guard_body=lambda:events.append('declaration-guard-body'),**dependency_values)
    profile=[n for n in tree.body if isinstance(n,ast.Assign) and isinstance(n.targets[0],ast.Name)
-    and n.targets[0].id in {'declaration_guard_capture','declaration_guard_schema'}]
-   assert len(profile)==2
+    and n.targets[0].id in {'declaration_guard_capture','declaration_guard_schema','corrected_sources_schema'}]
+   assert len(profile)==3
    namespace['schema_source']=schema_file.read_text()
    modes=next(n for n in tree.body if isinstance(n,ast.If) and ast.unparse(n.test)=="mode == 'before'")
    phase=modes.orelse[0];assert ast.unparse(phase.test)=="mode == 'forwards'"
@@ -747,7 +748,10 @@ for name in ['supply_reception','supplier_termination_anchor','registered_supply
   sql='BEGIN;\n'+'\n'.join(parts)+'\nCOMMIT;'
   assert hashlib.sha256(sql.encode()).hexdigest()==item['installed_sql_sha256']
   tables.append(sql)
-print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'tables':tables,'guards':e['current_guard_replacements']()}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; tables: string[]; guards: string[] }
+# The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
+root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
+assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
+print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered_basis_schema'],'recipient':e['wrong_recipient_schema'],'corrected':e['corrected_sources_schema'],'tables':tables,'guards':e['current_guard_replacements']()+root_body}))`], { encoding: 'utf8', maxBuffer: 32 << 20 })) as { reception: boolean; basis: boolean; recipient: boolean; corrected: boolean; tables: string[]; guards: string[] }
     if (!plan.reception) return
     const tables = ['gridex_received_sources.supply_reception_receipts', ...(plan.basis ? ['public.customer_contract_events',
       'gridex_brp_changes.registry_grounds', 'gridex_brp_changes.registry_registrations', 'gridex_brp_changes.registry_registration_reviews',
@@ -883,7 +887,10 @@ for name in ['operations_tables_replay','new_business_gate','wrong_recipient_era
     sql='BEGIN;\n'+'\n'.join(parts)+'\nCOMMIT;'
     assert hashlib.sha256(sql.encode()).hexdigest()==item['installed_sql_sha256']
   tables.append(sql)
-guards=e['current_guard_replacements']()
+# The ROOT body of the declaration guard is a step of its own, after the forward that creates the function (ediel-db01-forward-order.test.ts).
+root_body=[e['expected'][e['declaration_guard_function']].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)] if e['corrected_sources_schema'] else []
+assert not any('.reject_overlapping_declaration_v1(' in g for g in e['current_guard_replacements']())
+guards=e['current_guard_replacements']()+root_body
 start=next((i for i,g in enumerate(guards) if '.same_org_number_v1(' in g),len(guards))
 # The guards of both captures which exist in BASE56 or need nothing else than these tables.
 scope=['gridex_unattributed_intake','gridex_ediel_common_header','gridex_ediel_retention_owner','gridex_customer_masterdata','gridex_switch_cancellations','contract_copy_preparation_intact_v1','history_closed_locally_v1']

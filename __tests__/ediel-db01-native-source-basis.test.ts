@@ -637,6 +637,40 @@ if guard_profile:
    try:qualify_delta(before,{**after,guard_body:drift})
    except RuntimeError:pass
    else:raise AssertionError('unpinned declaration guard body')
+  # The ROOT body is a step of its own: only over exactly the body of the forward, and with no other effect.
+  import copy,tempfile,types
+  installed={**{key:value for key,value in expected.items() if key[0]==ns},guard_body:captured[guard_body]}
+  settled={**installed,guard_body:expected[guard_body]}
+  acl=(ns,'ACL','FUNCTION reject_overlapping_declaration_v1()')
+  def install(states,code=0,databases=('same','same')):
+   with tempfile.TemporaryDirectory() as folder:
+    calls=[];answers=iter(zip(states,databases));kept=e['receipt']
+    names=['receipt','private','receipt_path','observe','subprocess'];saved={name:e[name] for name in names}
+    def execute(args,**options):calls.append(options['input'].decode());return types.SimpleNamespace(returncode=code)
+    e.update(receipt={**copy.deepcopy(kept),'checkout_sha':'0'*40},private=pathlib.Path(folder),receipt_path=pathlib.Path(folder)/'receipt.json',
+     observe=lambda:next(answers),subprocess=types.SimpleNamespace(run=execute))
+    schemas=set(e['schemas'])
+    try:
+     try:e['apply_current_declaration_guard_body']();error=None
+     except (RuntimeError,SystemExit) as problem:error=str(problem)
+     assert set(e['schemas'])==schemas
+     return error,calls,e['receipt'].get('current_declaration_guard_body')
+    finally:e.update(saved)
+  error,calls,record=install([installed,settled])
+  assert error is None and calls==['BEGIN;\n'+expected[guard_body].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1)+'\nCOMMIT;\n']
+  # The final qualification of the workflow accepts exactly this record.
+  workflow=pathlib.Path('.github/workflows/ediel-db01-current-native.yml').read_text()
+  assert record=={'identity':list(guard_body),'before_sha256':e['sha'](captured[guard_body]),'sql_sha256':e['sha'](calls[0]),'exit_code':0,'status':'PASS',
+   'source_sha':'0'*40,'source_schema_sha256':e['sha'](e['schema_source']),'after_sha256':e['sha'](expected[guard_body])}
+  final=workflow.split("if declaration_guard_body!={",1)[1].split("}:",1)[0]
+  for name in ('before_sha256','sql_sha256','after_sha256'):assert "'"+name+"':'"+record[name]+"'" in final,name
+  absent={key:value for key,value in installed.items() if key!=guard_body}
+  for states in ([absent,settled],[settled,settled],[{**installed,guard_body:captured[guard_body]+'\n'},settled]):
+   error,calls,record=install(states);assert 'unqualified predecessor' in error and calls==[] and record is None
+  for later in (installed,{**settled,acl:'GRANT ALL'},{**settled,(ns,'FUNCTION','unexpected_v1()'):'x'},{**settled,guard_body:expected[guard_body]+'\n'},{key:value for key,value in settled.items() if key!=acl}):
+   error,calls,record=install([installed,later]);assert 'differs from the exact ROOT replacement' in error and record['status']=='EXECUTED_UNQUALIFIED'
+  error,calls,record=install([installed,settled],databases=('same','other'));assert 'identity changed' in error and record['status']=='EXECUTED_UNQUALIFIED'
+  error,calls,record=install([installed,settled],code=3);assert error=='3' and record['status']=='FAIL'
  for key in new_keys:
   actual=dict(after);del actual[key]
   try:qualify_delta(before,actual)
@@ -1079,6 +1113,9 @@ if with_corrected:
  for key in [*corrected_acl,intact_acl]:
   executor='\nGRANT ALL ON FUNCTION '+key[0]+'.'+key[2][9:]+' TO postgres;' if key==intact_acl else ''
   assert new['expected'][key]=='REVOKE ALL ON FUNCTION '+key[0]+'.'+key[2][9:]+' FROM PUBLIC;'+executor,key
+# The declaration guard forward, which runs after these replacements, creates this function. Its ROOT body is a later step.
+corrected_installed=[key for key in corrected_changed if key!=new['declaration_guard_function']]
+assert len(corrected_installed)==len(corrected_changed)-1
 for state in (old,new):
  replacements=state['current_guard_replacements']()
  keys=[('gridex_ediel_ack_guide','FUNCTION','message_reference_profile_violation_v1(text)'),
@@ -1091,7 +1128,7 @@ for state in (old,new):
  if state is new and with_reception:keys+=[*reception_new,*reception_changed]
  if state is new and with_basis:keys+=basis_keys
  if state is new and with_recipient:keys+=[*recipient_new,*recipient_changed]
- if state is new and with_corrected:keys=[closed]+keys+[*corrected_new,*corrected_changed]
+ if state is new and with_corrected:keys=[closed]+keys+[*corrected_new,*corrected_installed]
  acls=([readable_acl] if with_readable else [])+(reception_acl if with_reception else [])+(basis_acl if with_basis else [])
  assert replacements==[state['expected'][k].replace('CREATE FUNCTION ','CREATE OR REPLACE FUNCTION ',1) for k in keys]+[state['expected'][k] for k in acls if state is new]+([basis_revoke] if state is new and with_basis else [])+([*[state['expected'][k] for k in [*recipient_acl,usage]],
   'GRANT CREATE ON SCHEMA public TO gridex_ediel_retention_owner;','SET LOCAL ROLE gridex_ediel_retention_owner;',
@@ -1117,7 +1154,7 @@ if with_selection:
  else:raise AssertionError('unqualified selection guard admitted')
  new['function_keys'].add(selection)
 if with_readable:
- for key in [readable,*readers,*(reception_new+reception_changed if with_reception else []),*([key for key in basis_keys if key not in basis_writer_only] if with_basis else []),*([*recipient_new,*recipient_changed,transition] if with_recipient else []),*([closed,intact,*corrected_new,*corrected_changed] if with_corrected else [])]:
+ for key in [readable,*readers,*(reception_new+reception_changed if with_reception else []),*([key for key in basis_keys if key not in basis_writer_only] if with_basis else []),*([*recipient_new,*recipient_changed,transition] if with_recipient else []),*([closed,intact,*corrected_new,*corrected_installed] if with_corrected else [])]:
   new['function_keys'].remove(key)
   try:new['current_guard_replacements']()
   except RuntimeError as err:assert 'guard definition missing' in str(err)
