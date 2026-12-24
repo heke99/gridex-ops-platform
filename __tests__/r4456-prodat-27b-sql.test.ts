@@ -1,5 +1,7 @@
 // r4456: J10, J11, V03
 // ediel-rule: PRODAT-VERSION-MOTTAG, PRODAT-VERSION-SAND
+import { readFileSync } from 'node:fs'
+import { ruleEditionBlock } from './helpers/smodeDb'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -23,6 +25,7 @@ const scopes = (ack:string,original:string) => value('gridex_ediel_ack_guide.pro
 beforeAll(async()=>{
   vi.useFakeTimers({toFake:['Date'],now:new Date(march)})
   db=await createFullCanonicalDatabase()
+  await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql','utf8')))
   await applyForwardMigration(db,'20270120500000_prodat_ack_editions')
 },180000)
 beforeEach(async()=>{vi.setSystemTime(new Date(april));await db.exec('begin;set local session_replication_role=replica')})
