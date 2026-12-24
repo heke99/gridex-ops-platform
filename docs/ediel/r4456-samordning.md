@@ -385,6 +385,13 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 
 **Mottagna och i granskning:** 11.1, 11.2, 11.3, 11.4, 11.5, 12.4b, 12.6b, 13.1, 13.3, 13.4, 13.5. Vänta inte på utslaget, ta nästa del.
 
+**10.5 (300c66382): ÄNDRA. Codex 1, ta den före nästa del.** 2.6 i samling 11 har redan ändrat `gridex_ediel_technical_ack.require_contrl_v1`. 10.5 stannar på föregångarens kontrollsumma, och den ersätter hela entydighetskontrollen utan 2.6:s undantag för upprepade filer (`is_repeated_v1`). Bygg om ovanpå `origin/claude/r4456-samling-12`, behåll undantaget och kör `r4456-file-contrl-every-family.test.ts` tillsammans med 10.5:s prov.
+
+**4.2b-regler (`origin/codex/r4456-4.2b-regler`, 0aba830ef): ÄNDRA. Codex 2 gör den före nästa del.** Fortsätt på samma gren, med samling 11 plus 43ae7a542, b4972ae05 och 0aba830ef. Migreringen 20270120510000 slutar välja 26.A för all PRODAT från 1 april 2027 men registrerar bara sju 27.A-profiler (Z03 H, Z04 H, Z05 H, Z08 H, Z05 L, Z08 LK, Z05 LK). Alla andra stannar då med `canonical_rule_pack_resolution_count:0`, både mottagning och sändning.
+1. Registrera 27.A för varje profil som är aktiv i 26.A, med fältregler. Skillnaderna mellan utgåvorna tas ur regelpaketet. Säger paketet inget om en profil: ställ en `FRÅGA`, hitta inte på en regel.
+2. Datumet 1 april 2027 ändras inte, och 26.A gäller oförändrat till och med 31 mars, svensk tid.
+3. Prov: varje aktiv 26.A-profil väljs rätt den 31 mars och den 1 april, för mottagning och sändning, och en profil utan 27.A gör provet rött.
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
