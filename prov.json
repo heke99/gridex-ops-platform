@@ -1,11 +1,10 @@
 {
- "sha": "da0bc60e957e65058b5e7b5627628b70179f4ba1",
+ "sha": "fa01c7d0117239904adb60bcf932cdaaae53e29c",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/ediel-db01-current-write-api-observation.test.ts",
-  "__tests__/ediel-db01-native-source-basis.test.ts",
-  "__tests__/ediel-db01-reader-scope-pin.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-corrected-customer-sources-native.test.ts",
+  "scripts/r4456-ordinary-z03-native.test.ts"
+ ]
 }
