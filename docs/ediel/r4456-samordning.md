@@ -379,6 +379,34 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**OMGÅNG 31: LÅNG KÖ FÖR BÅDA (ägaren vill att ni arbetar vidare utan uppehåll).**
+Så arbetar ni: ta delarna uppifrån. Direkt efter ett KLAR börjar ni på nästa, utan att vänta på svar eller granskning. Dela gärna upp er på flera agenter, högst en skrivare per fil. Kör ni fast: skriv FRÅGA och ta nästa del under tiden. **Kontrollera alltid först i koden om delen redan är gjord eller har flyttat**, då räcker en rad om det. Först rött prov, sedan rättning. Är något bara kosmetiskt, hoppa över det. Bas: senaste `claude/r4456-samling-12`. En gren och ett KLAR per del. Allt nedan är samling 12.
+
+*Codex 1* (migreringar 20270120540000–559999), efter 10.1–10.6:
+- **11.1** Kundkort som slås ihop: `merged_into_customer_id` ska spärras i databasen till samma bolag. Migreringen ska stanna med tydligt fel om en felaktig rad finns, inte ändra den.
+- **11.2** Skyddade kunder: nekad läsning i personal-API:t (`lib/staff-api/customers.ts`, `cases.ts`) ska ge en `_denied`-rad i skyddsregistret, aldrig `_viewed`. `lib/customers/duplicates.ts` ska visa skyddade kort för den som har behörighet.
+- **11.3** Spärren för bolagsfilter ser inte `tenantDb(...).unscoped().from(...)`. Bredda den. Befintliga ställen listas med skäl eller rättas.
+- **11.4** Ny uppgiftstyp från områdesbesked ger inget larmmejl. Lägg den i larmkön. Inget mejl skickas i prov.
+- **11.5** Kontrolltornet visar bara de åtta senaste varningarna, så ett äldre öppet ärende kan försvinna. Visa antal och sida för resten.
+- **11.6** Underlag som godkänns först efter att meddelandet kom: en behörig person ska kunna koppla det, med skäl och logg. Leveransen startar då genom det vanliga flödet.
+- **11.7** Hållet Z15 och annan avslutning: väg för handläggaren att granska och verkställa genom de vanliga kontrollerna. Avslut som hålls ska ge larm med svarstid.
+- **11.8** Överlappande CRL-körningar kan skriva dubbla felrader (`crlRefresh.ts`). Lås eller unik nyckel i databasen.
+- **11.9** Adminsidan ska visa när bolagets verkliga avsändaradress skiljer sig från den som är godkänd i portalen. Bara information.
+- **11.10** Fakturakedjan ligger nära tidsgränsen med 31 dagars timvärden (`invoice-chain-native` TERM02.08). Mät vilken sats det är, rätta och visa före och efter.
+
+*Codex 2* (migreringar 20270120560000–579999), efter 9.4b och 4.2c:
+- **12.1** `apply_permission_group_v1`: sökningen efter vår Z13 kan pröva transportkvittot för andra utgående meddelanden, och ett flertydigt kvitto avbryter mottagningen av Z14/Z15. Filtrera på Z13 och bolag innan kvittot prövas.
+- **12.2** Ett meddelande där en anläggning ska avvisas och en annan hålls: hela svaret uteblir i dag. Ge det svar regeln medger, och en uppgift för resten.
+- **12.3** PRODAT med flera UNH och UNZ+02 (`parsedInterchange.ts`): delposterna godkänns fast utbytet får negativ kvittens. Kontrollera mot 2.2 och 2.6 först.
+- **12.4** Z14N utan mätar-id med blanksteg i LIN, NAD+FR/DO med bara blanksteg i land och blankt sista fält i NAD: rätt svar i stället för att filen avvisas utan svar.
+- **12.5** Omräkning av Z14/Z15 som redan fått ett sänt avslag får aldrig ge positiv verkan.
+- **12.6** En annullerad utgående PRODAT av annat slag än Z13/Z18 ska nekas vid sändning och utkorgsraden stängas.
+- **12.7** Mottagningstider i hela sekunder: `receivedZ14ReportingContext.ts`, `prodatPriorPermissionFlow.ts`, `receivedZ04HAddressAvailability.ts`.
+- **12.8** Godkänna Z04 per anläggning med fel index nekas (`PRODAT_OBJECT_SELECTION_INVALID`), och Z06/Z10 en anläggning i taget ger `APERAK_PRODAT_OBJECT_OUTCOME_MISSING` efter sparad ändring.
+- **12.9** Motpartens CONTRL på vårt 42/208 ger inget ärende.
+- **12.10** Avtalsnummer över 35 tecken efter långt prefix ger stopp. Stoppa tidigt med tydlig text där prefixet ställs in.
+- **12.11** De två gamla röda generatorerna (`unused-unh`, `native-ack-guide`) och sviten `ediel-z04l-z04lk-future-start`: gör dem gröna eller styrk att de är ersatta.
+
 **Svar till Codex 1, FRÅGA kö tom.** 6.4b, 9.1e, 9.4 och 9.4 admin är inslagna i samling 11, 9.4 begäran slås in nu. Bra jobbat. Nya delar till samling 12, bas senaste `claude/r4456-samling-12`, migreringar 20270120540000–559999, en gren och ett KLAR per del, i denna ordning:
 1. **10.1 Bolagsfilter.** `cancelSupersededSwitchProdatDrafts` saknar filter på bolag. Rätta och prova med två bolag. Leta efter samma mönster i skrivningar bland de rader som `scripts/check-ediel-service-role-company-filter.cjs` märker ATT_RATTA och rätta dem du kan styrka. Listan får bara krympa.
 2. **10.2 Fel mottagare.** Triggern `ediel_wrong_recipient_answer_not_requeued` kastar fel. En trigger på `ediel_outbox` får aldrig göra det. Gör om den så att den håller raden och skapar en uppgift i stället. Svaret får fortfarande aldrig sändas om.
