@@ -122,7 +122,7 @@ function bill(f: Fixture, billing: Partial<Billing>) {
 /** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. */
 async function switchWithApprovedSource(billing?: Billing) {
   mail()
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, generatedCustomerNumber: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
   if (billing) withoutChoice(f, billing)
   const people = await handlers(f)
   const source = await people.archive('Testgatan 1')
@@ -182,6 +182,10 @@ it('ett vanligt ärende utan sparat val: rättad och godkänd adress ger ett nyt
   const first = (await getEdielMessageById(c.queued.id))!
   expect(first.status).toBe('queued')
   expect(parties(first.raw_payload, 'UD').join()).toContain('Testgatan 1')
+  // Fält 261 är avtalets eget nummer.
+  const agreement = sql<string>(`SELECT to_jsonb(contract_number) FROM public.customer_contracts WHERE id=${literal(c.f.contractId)}`)
+  expect(agreement).toBeTruthy()
+  expect((first.raw_payload ?? '').split("'")).toContain(`RFF+ANJ:${agreement}`)
   // Avtalet faktureras till kundens adress. Då skickas ingen fakturamottagare.
   expect(parties(first.raw_payload, 'IV')).toEqual([])
 
@@ -212,7 +216,7 @@ it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken för
   expect(await press(c)).toEqual({ error: text })
   expect(switchState(c)).toEqual(before)
 
-  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
+  const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, generatedCustomerNumber: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
   withoutChoice(f, {})
   await expect(prepareAndQueueEdielZ03({ actorUserId: f.actorUserId, switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' })).rejects.toThrow(text)
   expect(sql(`SELECT jsonb_build_object('messages',(SELECT count(*) FROM public.ediel_messages WHERE switch_request_id=${literal(f.switchId)}),'requests',(SELECT count(*) FROM public.outbound_requests WHERE source_id=${literal(f.switchId)}))`)).toEqual({ messages: 0, requests: 0 })

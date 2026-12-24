@@ -38,6 +38,7 @@ const TEXT: Record<string, string> = {
   current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
   contract_billing_address_incomplete: 'Avtalet saknar en fullständig faktureringsadress. Gata, postnummer och ort måste finnas för att Z03 ska kunna skapas.',
   contract_billing_address_too_long: 'Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var.',
+  contract_number_not_sendable: 'Avtalsnumret saknas eller går inte att skicka i Z03. Det får ha högst 35 tecken: bokstäver, siffror, mellanslag, punkt, bindestreck, understreck och snedstreck.',
   switch_z03_replaced: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.',
   switch_z03_other_environment: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.',
   switch_z03_in_transport: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.',
