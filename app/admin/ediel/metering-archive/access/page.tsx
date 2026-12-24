@@ -30,11 +30,15 @@ export default async function ArchiveAccessPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   const context = await archiveContext()
-  if (!context?.owner) return <main className="p-6">Bara bolagets ägare kan ändra åtkomsten till arkivet.</main>
+  if (!context?.owner) return <section className="space-y-4 p-6">
+    <h1 className="text-2xl font-semibold">Åtkomst till mätvärdesarkivet</h1>
+    <p>Bara bolagets ägare kan ändra åtkomsten till arkivet.</p>
+    <Link href="/admin/ediel/metering-archive" className="underline">Till mätvärdesarkivet</Link>
+  </section>
   const { companyId, userId } = context
   const members = (await listMembers(companyId))?.filter(person => person.userId !== userId && (person.eligible || person.enabled))
   const params = await searchParams
-  return <main className="mx-auto max-w-3xl space-y-5 p-6">
+  return <section className="mx-auto max-w-3xl space-y-5 p-6">
     <Link href="/admin/ediel/metering-archive" className="underline">Till mätvärdesarkivet</Link>
     <h1 className="text-2xl font-semibold">Åtkomst till mätvärdesarkivet</h1>
     <p>Välj vilka personer som får läsa låsta mätvärden i det valda bolaget. Varje läsning loggas med angiven grund.</p>
@@ -53,10 +57,12 @@ export default async function ArchiveAccessPage({ searchParams }: {
           <input type="hidden" name="companyId" value={companyId}/>
           <input type="hidden" name="ownerId" value={userId}/>
           <input type="hidden" name="userId" value={person.userId}/>
-          <button type="submit" className="rounded border px-3 py-2" name="enabled" value={String(!person.enabled)}>
+          <button type="submit"
+            aria-label={(person.enabled ? 'Återkalla åtkomst för ' : 'Ge åtkomst till ') + (person.name || person.email || person.userId)}
+            className="rounded border px-3 py-2" name="enabled" value={String(!person.enabled)}>
             {person.enabled ? 'Återkalla åtkomst' : 'Ge åtkomst'}
           </button>
         </form>
       </li>)}</ul>}
-  </main>
+  </section>
 }

@@ -19,11 +19,11 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
     result = await readProdatValueTasks({ environment, direction, page })
   } catch (error) {
     unstable_rethrow(error)
-    return <main className="p-6"><h1 className="text-2xl font-semibold">Uppgifter för PRODAT</h1>
+    return <section className="p-6"><h1 className="text-2xl font-semibold">Uppgifter för PRODAT</h1>
       <p role="alert">Uppgifterna kunde inte läsas. Kontrollera att du valt ett bolag där du får läsa kommunikation och kunder.</p>
-    </main>
+    </section>
   }
-  return <main className="mx-auto max-w-5xl space-y-5 p-6 text-slate-900">
+  return <section className="mx-auto max-w-5xl space-y-5 p-6 text-slate-900">
     <h1 className="text-2xl font-semibold">Uppgifter för PRODAT</h1>
     <form className="flex flex-wrap items-center gap-4 rounded-lg border p-4">
       <label>Miljö<select className={control} name="environment" defaultValue={environment}>
@@ -42,6 +42,9 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
       Historiken kunde inte läsas. Uppgifterna för mottagna meddelanden är ofullständiga.
     </p>}
     <p>Sida {page} · {result.checked} meddelanden på sidan · {result.tasks.length} uppgifter</p>
+    {!result.tasks.length && !result.historyUnavailable && <p role="status">{result.checked
+      ? 'Inga uppgifter att hantera på den här sidan.'
+      : 'Inga meddelanden att visa på den här sidan. Kontrollera miljö och meddelanderiktning.'}</p>}
     {result.tasks.length > 0 && <ul className="divide-y rounded-lg border bg-white">
       {result.tasks.map((task, index) => <li key={index} className="space-y-2 p-4">
         <h3 className="font-semibold">
@@ -61,5 +64,5 @@ export default async function ProdatValuesPage({ searchParams }: { searchParams:
       {page > 1 && <Link className="underline" href={href(page - 1)}>Nyare meddelanden</Link>}
       {result.hasNext && <Link className="underline" href={href(page + 1)}>Äldre meddelanden</Link>}
     </nav>
-  </main>
+  </section>
 }
