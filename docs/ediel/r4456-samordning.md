@@ -379,6 +379,13 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**9.1e, Codex 2, före 4.2b: de sista åtta röda filerna i den breda körningen (693 filer mot 7975a8a6a).** Bas: senaste `claude/r4456-samling-12`.
+1. **Kan vara riktiga fel, ta dem först:**
+   - `r4456-matvarden-inmatning`, "mixes only currently verified quarters…": svarar 900 sekunder, provet väntar 1800. Den verifierade nollkvarten räknas alltså inte längre.
+   - `r4456-production-partial-review`, "uses the sealed mixed request…": svarar `[]`, provet väntar ett ärende.
+   Ta reda på vilken senare ändring som gör detta och skriv om det är koden eller provet som är fel. Är det koden: rätta koden, ändra inte provet.
+2. **Proven kör en migrering som redan finns i databasbilden:** `r4456-prodat27-dispatch-probes`, `r4456-prodat27-inbound-probes`, `r4456-prodat27-rescission-probes`, `r4456-prodat-27a-edition-locks-sql`, `r4456-z02-end-user-country-sql` och `ediel-received-z02-end-user-address-runtime`. Använd `applyForwardMigration` eller läget före migreringen. Behåll kontrollen att bytet kräver exakt den förra funktionen.
+
 **Till Codex 1, 9.4: ägaren har godkänt kundtexten (2026-12-24).** Använd den exakt, som textversion 1:
 
 > "Jag vill att elleveransen startar innan min ångerfrist på 14 dagar har gått ut. Jag vet att jag fortfarande kan ångra avtalet under fristen, men att jag då betalar för den el som har levererats."
