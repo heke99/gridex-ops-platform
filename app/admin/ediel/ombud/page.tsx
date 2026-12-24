@@ -1,5 +1,6 @@
 import { Publication } from './publication'
 import { Evidence } from './evidence'
+import { HandoverFollowup } from './HandoverFollowup'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { AGENT_ACTIVATION_STOP, EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
@@ -116,6 +117,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
                 <h3 className="font-semibold">Registrerat avslut</h3>
                 <p>Varsel lämnat {relation.agent_notice_on} · Sista uppdragsdag {addCalendarDays(validTo, -1)}</p>
                 <p>Överlämning av öppna ärenden – {relation.agent_handover}</p>
+                <HandoverFollowup company={companyId} relation={relation.id} actor={context.userId} />
               </section>
             ) : !ended && (
               <details className="rounded border border-slate-300 p-3">
