@@ -48,7 +48,7 @@ export type DisconnectionReviewInput = {
   unpaid?: boolean
   disputed?: boolean
   lastDayRule?: 'shift' | 'unchanged' | 'unknown'
-  municipalResponse?: 'no_undertaking' | 'written_undertaking' | 'unknown'
+  municipalResponse?: 'no_undertaking' | 'no_response_in_time' | 'written_undertaking' | 'unknown'
   municipalResponseOn?: string
   /** The assessor's explicit decision. Only 'proceed' after manual review opens the queue. */
   decision?: 'proceed' | 'hold'
@@ -200,8 +200,8 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
       servedOn: demand.served_on ?? '', alternativesInTime: demand.includes_alternatives_information === true,
       warning: demand.includes_disconnection_information === true, unpaid: row.unpaid === true, disputed: row.disputed !== false,
       lastDayRule: (row.last_day_rule as 'shift' | 'unchanged' | 'unknown' | null) ?? 'unknown',
-      municipalResponseOn: day(row.municipal_response_on),
-      municipalResponse: (row.municipal_response as 'no_undertaking' | 'written_undertaking' | 'unknown' | null) ?? 'unknown',
+      municipalResponseOn: day(row.municipal_response_on) || undefined,
+      municipalResponse: (row.municipal_response as 'no_undertaking' | 'no_response_in_time' | 'written_undertaking' | 'unknown' | null) ?? 'unknown',
     }
   } else if (row.first_warning !== true) {
     // Other cause: the request must inform about a possible disconnection.

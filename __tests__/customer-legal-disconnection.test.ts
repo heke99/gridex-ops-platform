@@ -123,3 +123,16 @@ it.each([
   }
   for (const date of [sent, on]) expect(check(date)).toMatchObject({ status: 'manual_review', noticeRule: rule })
 })
+
+it.each([
+  ['C04', '2026-12-10', '2027-01-04', '2027-01-05'],
+  ['C08', '2027-01-05', '2027-01-26', '2027-01-27'],
+])('%s håller tystnad till och med sista dagen och kräver sedan manuell prövning', (rule, servedOn, last, after) => {
+  const silent = { ...payment, servedOn, municipalResponse: 'no_response_in_time' as const, municipalResponseOn: undefined,
+    notice: { ...notice, paymentDemandSentOn: servedOn, notifiedOn: servedOn } }
+  expect(run({ payment: silent }, last)).toMatchObject({ status: 'held', deadline: last })
+  expect(run({ payment: silent }, after)).toMatchObject({ status: 'manual_review', noticeRule: rule })
+  expect(run({ payment: { ...silent, municipalResponseOn: last } }, after)).toMatchObject({ status: 'held' })
+  expect(run({ payment: { ...silent, municipalResponse: 'written_undertaking', municipalResponseOn: last } }, after))
+    .toMatchObject({ status: 'held', reason: rule })
+})

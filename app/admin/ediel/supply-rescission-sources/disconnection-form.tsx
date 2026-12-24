@@ -90,7 +90,7 @@ function Day({ name, label, required = false }: { name: string; label: string; r
 function MunicipalResponse() {
   const [response, setResponse] = useState('')
   return <>
-    <label className="block">Socialnämndens svar<select aria-label="Socialnämndens svar" name="municipalResponse" value={response} onChange={event => setResponse(event.target.value)} className={control}><option value="">Ej bedömt</option><option value="no_undertaking">Inget åtagande</option><option value="written_undertaking">Skriftligt åtagande</option><option value="unknown">Okänt</option></select></label>
+    <label className="block">Socialnämndens svar<select aria-label="Socialnämndens svar" name="municipalResponse" value={response} onChange={event => setResponse(event.target.value)} className={control}><option value="">Ej bedömt</option><option value="no_response_in_time">Inget svar inom fristen</option><option value="no_undertaking">Inget åtagande</option><option value="written_undertaking">Skriftligt åtagande</option><option value="unknown">Okänt</option></select></label>
     {(response === 'no_undertaking' || response === 'written_undertaking') &&
       <Day key={response} name="municipalResponseOn" label="Socialnämndens svarsdag" required/>}
   </>

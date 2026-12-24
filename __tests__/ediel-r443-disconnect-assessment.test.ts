@@ -129,6 +129,10 @@ beforeAll(async () => {
   }
   await db().exec('SET check_function_bodies = on')
   await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
+  // Ladda kalenderfunktionen utan den separata ändringen av ångerärenden.
+  await db().exec(readFileSync('supabase/migrations/20261213200000_withdrawal_deadline_business_day.sql', 'utf8')
+    .split('DO $withdrawal_business_day_comparison$')[0] + 'COMMIT;')
+  await db().exec(readFileSync('supabase/migrations/20270120280001_customer_disconnection_silence.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL), ($3, NULL)`, [A, B, gridex])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$4,'private'),($5,$6,'private')`, [cust, A, custB, B, ownCustomer, gridex])
   await seedDisconnectionReviewScope(db(), contract, point)
@@ -696,4 +700,36 @@ describe('formuläret på sidan för hävningsunderlag till kön', () => {
     expect((await db().query(`SELECT 1 FROM customer_disconnection_reviews`)).rows).toHaveLength(0)
     expect(() => disconnectionBody('review', new FormData(), choices)).toThrow('Välj kundens anläggning och avtal.')
   })
+})
+
+it('prövar uteblivet svar mot delgivningen i databasen och stoppar åtagande som registreras senare', async () => {
+  const silent = payment({ municipalResponse: 'no_response_in_time', municipalResponseOn: undefined, decision: 'hold' })
+  const check = (day: string, lastDayRule = 'unchanged') => rpc('gridex_record_customer_disconnection_review_v1', {
+    p_company_id: A, p_actor_user_id: actor, p_review: {
+      ...ids(), matter: 'D1', municipalityCode: '0180', actionOn: day, assessedOn: day,
+      source: 'ärende KL-17', applicableLawReviewed: true, complaint: 'none', resolution: 'none',
+      ...silent, lastDayRule,
+    },
+  })
+  const late = '2026-12-16'
+  const evidence = await demand(await notice('2026-11-23'), '2026-11-23')
+  expect(await check(late)).toMatchObject({ error: { code: '22023' } })
+  expect((await serve(evidence.body.result, '2026-11-24')).body.result).toBe(true)
+  expect(await check('2026-12-15')).toMatchObject({ error: { code: '22023' } })
+  expect(await check(late, 'unknown')).toMatchObject({ error: { code: '22023' } })
+  expect((await review(late, silent)).status).toBe(201)
+  const manual = ['avbrott_manuellt_beslut_saknas']
+  expect(await both(late)).toEqual([manual, manual])
+  expect((await review(late, payment({ municipalResponse: 'written_undertaking', municipalResponseOn: '2026-12-15' }))).status).toBe(201)
+  const held = ['C04_underrattelse_avviker']
+  expect(await both(late)).toEqual([held, held])
+  expect(await check(late)).toMatchObject({ error: { code: '22023' } })
+})
+
+it('flyttar sista dagen efter helgen bara vid dokumenterat val', async () => {
+  const evidence = await demand(await notice('2026-11-21'), '2026-11-21')
+  await serve(evidence.body.result, '2026-11-21')
+  const silent = payment({ municipalResponse: 'no_response_in_time', municipalResponseOn: undefined, lastDayRule: 'shift', decision: 'hold' })
+  expect((await review('2026-12-14', silent)).status).toBe(409)
+  expect((await review('2026-12-15', silent)).status).toBe(201)
 })
