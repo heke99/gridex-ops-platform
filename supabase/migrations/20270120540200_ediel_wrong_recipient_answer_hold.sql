@@ -107,7 +107,7 @@ BEGIN
   -- Undantaget för redan sända svar kräver message_sent_at. Avgränsa
   -- läsfelet till exakt den prövningen. Om anroparen inte är utkorgens
   -- kontroll ska felet som tidigare avbryta anropet.
-  EXECUTE replace(pg_get_functiondef(basis),
+  body := replace(pg_get_functiondef(basis),
     'IF gridex_unattributed_intake.answered_before_erasure_v1(m) THEN RETURN; END IF;',
     $new$IF m.message_sent_at IS NOT NULL THEN
     BEGIN
@@ -116,6 +116,30 @@ BEGIN
       RAISE EXCEPTION 'ediel_wrong_recipient_receipt_check_failed' USING ERRCODE = '55000';
     END;
   END IF;$new$);
+  -- Underlaget läser originalet med lås. Blir en samtidig tömning klar under
+  -- väntan är originalet tomt och läsningen faller. Pröva då samma kvitto på
+  -- nytt. Utan kvitto gäller det ursprungliga felet oförändrat.
+  body := replace(body, 'IF m.message_family=''CONTRL'' THEN PERFORM', 'BEGIN
+ IF m.message_family=''CONTRL'' THEN PERFORM');
+  body := replace(body, $old$USING ERRCODE='23502';
+ END IF;
+END$old$, $new$USING ERRCODE='23502';
+ END IF;
+ EXCEPTION WHEN OTHERS THEN
+  IF m.message_sent_at IS NOT NULL THEN
+    BEGIN
+      IF gridex_unattributed_intake.answered_before_erasure_v1(m) THEN RETURN; END IF;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'ediel_wrong_recipient_receipt_check_failed' USING ERRCODE = '55000';
+    END;
+  END IF;
+  RAISE;
+ END;
+END$new$);
+  IF cardinality(string_to_array(body, 'answered_before_erasure_v1(m)')) <> 3 OR position('BEGIN
+ IF m.message_family=''CONTRL''' IN body) = 0 THEN
+    RAISE EXCEPTION 'ediel_outbox_claim_prerequisite_changed' USING ERRCODE='55000'; END IF;
+  EXECUTE body;
 
   -- Följande anrop görs först efter kontroll av bolag och riktning.
   -- Håll svaret redan här. Spärrtriggern återställer räknare och lås och

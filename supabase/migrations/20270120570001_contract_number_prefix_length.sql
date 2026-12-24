@@ -20,9 +20,16 @@ BEGIN
   tenant:=NEW.company_id;
   IF TG_TABLE_NAME='company_number_sequences' THEN
    IF NEW.sequence_key<>'contract' THEN RETURN NULL; END IF;
+   -- Första avtalet skapar serien med de värden som redan gällde. Det ändrar ingen
+   -- inställning och får inte stoppa bolagets avtal för att ett kundnummer är långt.
+   IF TG_OP='INSERT' AND NEW.padding=6 AND NEW.prefix=public.gridex_default_document_prefix(tenant,'contract') THEN RETURN NULL; END IF;
    IF TG_OP='UPDATE' AND (OLD.company_id,OLD.sequence_key,OLD.prefix,OLD.padding)
       IS NOT DISTINCT FROM (NEW.company_id,NEW.sequence_key,NEW.prefix,NEW.padding) THEN RETURN NULL; END IF;
   ELSIF TG_OP='UPDATE' AND (OLD.company_id,OLD.prefix) IS NOT DISTINCT FROM (NEW.company_id,NEW.prefix) THEN RETURN NULL;
+  ELSIF TG_OP='INSERT' AND NEW.next_number<=999999 AND NEW.prefix=(SELECT public.gridex_normalize_customer_number_prefix(
+      coalesce(nullif(c.customer_number_prefix,''),c.metadata->>'customer_number_prefix'),
+      coalesce(nullif(c.slug,''),nullif(c.name,''),'GDX')) FROM public.companies c WHERE c.id=tenant) THEN
+   RETURN NULL; -- samma sak för den första kunden
   END IF;
  END IF;
  -- Serialize settings for this company. Other series are independent.

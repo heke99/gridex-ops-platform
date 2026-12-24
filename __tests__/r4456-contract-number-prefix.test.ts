@@ -89,3 +89,20 @@ it('checks existing customer numbers when the contract series changes without re
       .toEqual([{customer_number:'IMPORTED-LONG-100012'}])
   } finally { await db.exec('rollback') }
 })
+
+it('ett långt importerat kundnummer stoppar inte bolagets första avtal, men en ändrad inställning prövas', async()=>{
+  await db.exec('begin')
+  try {
+    const [company]=companies
+    await insert(company,'AB','AVT')
+    await db.exec('set local session_replication_role=replica')
+    await db.query("insert into public.customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','IMPORTED-VERY-LONG-CUSTOMER-NUMBER-100012','Test')",[randomUUID(),company])
+    await db.exec('set local session_replication_role=origin')
+    const next=async(customer:string)=>(await db.query<{n:string}>('select public.gridex_next_contract_number($1,$2) n',[company,customer])).rows[0].n
+    expect(await next('AB-100013')).toBe('AVT-AB-100013-100001')
+    await db.exec('savepoint changed')
+    await expect(setSeries(company,'AVTX')).rejects.toThrow(long)
+    await db.exec('rollback to changed')
+    expect(await next('AB-100014')).toBe('AVT-AB-100014-100002')
+  } finally { await db.exec('rollback') }
+})

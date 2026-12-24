@@ -60,8 +60,9 @@ it.each(['reference','LIN+1','LIN+1++ ','LIN+1 ','UD','IT','UNZ'])('%s',async pa
   const run = await s.runJob()
   expect(run.debug.autoProcessErrors).toEqual([])
   if (part==='UNZ') {
-    expect(await s.inbound()).toEqual([])
-    expect(await s.outbound()).toEqual([])
+    // Sedan 20270103150000 sparas filen som ett original utan bolag och får en negativ CONTRL.
+    expect(await s.inbound()).toMatchObject([{ company_id: null, raw_payload: wire.replace('UNZ+2+', 'UNZ+02+') }])
+    expect((await s.outbound()).map(m => [m.message_family, m.ack_outcome])).toEqual([['CONTRL', 'negative']])
     expect(await s.mails()).toMatchObject([{match_status:'interchange_file_rejected',processing_status:'manual_review'}])
     return
   }

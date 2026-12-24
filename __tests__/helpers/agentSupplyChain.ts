@@ -7,6 +7,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { expect } from 'vitest'
 import type { NativeRestStack } from './nativeRestStack'
 import { applyPendingMigrations } from './pendingMigrations'
+import { ruleEditionBlock } from './smodeDb'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { id, gridex, clientA, clientB, NETWORK, type Company } from './supplyReceptionStack'
 import { resolveCanonicalTenantEdielIdentity } from '@/lib/ediel/tenant/tenantEdielIdentity'
@@ -47,11 +48,11 @@ async function seedCompany(db: PGlite, c: Principal) {
 }
 
 async function prepare(db: PGlite) {
+  // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
+  await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   await applyPendingMigrations(db, '20270120580000')
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
-  // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
-  await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions',
     'gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_transport.technical_expectation_editions',
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])

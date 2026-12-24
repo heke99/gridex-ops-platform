@@ -248,9 +248,11 @@ it.each([
 it('Z04A med fel i både 311 och avsändarens land ger en uppgift för varje fel och inget svar', async () => {
   const raw = wire(ID_A, 'Z04', 'Z26', '').split("'").map(part => part.startsWith('NAD+FR+') ? part.replace(/\+SE$/, '+  ') : part).join("'")
   expect(raw).not.toBe(wire(ID_A, 'Z04', 'Z26', ''))
+  // Uppgifter från proven före ligger kvar i tabellen.
+  const earlier = (await s.rows<{ id: string }>('select id from customer_operation_tasks')).map(task => task.id)
   s.deliver(raw)
   expect((await s.runJob()).debug.autoProcessErrors).toEqual([])
-  const tasks = await s.rows<{ company_id: string; description: string }>('select company_id,description from customer_operation_tasks')
+  const tasks = await s.rows<{ company_id: string; description: string }>('select company_id,description from customer_operation_tasks where not (id = any($1::uuid[]))', [earlier])
   expect(tasks.map(task => task.company_id)).toEqual([A, A])
   expect(tasks.some(task => task.description.includes('311'))).toBe(true)
   expect(tasks.some(task => task.description.includes('avsändarens land (FR)'))).toBe(true)
