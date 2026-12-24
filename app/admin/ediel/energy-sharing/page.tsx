@@ -22,6 +22,7 @@ import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SMod
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
+  ediel_smode_new_reference_required: 'Ange en ny referens. Den förra gäller ett tidigare beslut.',
   sharing_test_invalid: 'Kontrollera miljö och deltagarbeslut. Ange rapportreferens, besked och bekräfta provets omfattning endast när rapport finns.',
   energy_sharing_end_date_required: 'Ange sista delningsdagen. Den får inte ligga före delningens start.',
   energy_sharing_external_invalid: 'Kontrollera uttagspunktens id, andel, giltighetstid och referens till anmälan.',

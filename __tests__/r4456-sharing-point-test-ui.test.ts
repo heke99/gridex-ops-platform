@@ -128,3 +128,24 @@ it('requires a new review if the registered function and reported function diffe
   expect(html).toContain('Kontrollera provunderlaget')
   expect(html).not.toContain('rapport-X')
 })
+
+// r4456: R21, Sak.S07
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }))
+import { decideSModeRepeatHoldAction, decideSModeRetroactiveAction } from '@/app/admin/ediel/energy-sharing/s-mode-actions'
+
+it.each([
+  [decideSModeRepeatHoldAction, 'release', 'repeat_answer_pending'],
+  [decideSModeRetroactiveAction, 'approved', 'retroactive_sak_s07'],
+] as const)('shows a reference prompt only on a reopened decision for $2', async (action, decision, hold_reason) => {
+  const values = form('test', { request_id: id(10), decision, decision_ref: 'old' })
+  const error = 'ediel_smode_new_reference_required'
+  ports.rpc.mockResolvedValueOnce({data:{result:'existing',request:{status:'held',hold_reason}}})
+  await expect(action(values)).rejects.toThrow('/admin/ediel/energy-sharing?error='+error)
+  ports.rpc.mockImplementation(async (name:string)=>({data:name.includes('pair')?[]:{links:[],options:[]},error:null}))
+  const html = renderToStaticMarkup(await Page({searchParams:Promise.resolve({error})}))
+  expect(html).toContain('Ange en ny referens')
+  for (const data of [{result:'existing',request:{status:'ready'}},{result:'decided',request:{status:'held',hold_reason}}]) {
+    ports.rpc.mockResolvedValueOnce({data})
+    await expect(action(values)).rejects.toThrow('/admin/ediel/energy-sharing?ok=1')
+  }
+})
