@@ -273,6 +273,7 @@ export default async function AdminEdielAiListPage({searchParams}: {searchParams
  />
 
  <div className="space-y-8 p-8">
+ <Link className="underline" href="/admin/ediel/bi-list">Nätområde per dag för BI-listor</Link>
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
  <div className="mb-5">
  <h2 className="text-lg font-semibold text-slate-900">Skapa ny AI-lista</h2>

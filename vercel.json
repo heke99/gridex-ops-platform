@@ -138,6 +138,10 @@
       "schedule": "40 1 * * *"
     },
     {
+      "path": "/api/cron/gdpr/ai-retention",
+      "schedule": "45 1 * * *"
+    },
+    {
       "path": "/api/cron/gdpr/portal-retention",
       "schedule": "50 1 * * *"
     },
