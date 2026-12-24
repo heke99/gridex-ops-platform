@@ -52,7 +52,7 @@ END $$;
 CREATE FUNCTION gridex_ediel_technical_ack.test_system_routes_v1(p_company_id uuid) RETURNS TABLE(reply_family text, profile_id uuid, is_open boolean)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
  SELECT f.family,x.id,coalesce(x.open,false) FROM unnest(ARRAY['PRODAT','UTILTS']) f(family) LEFT JOIN LATERAL (
-  SELECT p.id,p.is_enabled AND p.is_active IS NOT FALSE AND r.is_active AND gridex_ediel_technical_ack.reply_reference_matches_v1(p,r.target_email,CASE f.family WHEN 'PRODAT' THEN '23-DDQ-PRODAT' ELSE '23-DDQ-E66-S' END,f.family) AS open
+  SELECT p.id,p.is_enabled AND p.is_active IS NOT FALSE AND r.is_active AND gridex_ediel_technical_ack.reply_reference_matches_v1(p,r.target_email,NULL,f.family) AS open
   FROM public.ediel_route_profiles p JOIN public.communication_routes r ON r.id=p.communication_route_id AND r.company_id=p.company_id
   WHERE p.company_id=p_company_id AND p.environment='production' AND p.message_family='EDIEL_ACK' AND p.metadata->'testSystemReply'='true'::jsonb AND p.metadata->>'replyFamily'=f.family
   ORDER BY 2 DESC,p.created_at,p.id LIMIT 1) x ON true

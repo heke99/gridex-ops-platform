@@ -249,6 +249,10 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/customers/[id]/business-actions.ts",
   "app/admin/ediel/auto-readiness/actions.ts",
   "app/admin/ediel/auto-readiness/page.tsx",
+  // Reviewed 2026-12-24: every action calls requireAdminActionAccess first and
+  // reads and writes inside guard.companyId. Approval needs a platform admin,
+  // checked here and again in the database function.
+  "app/admin/ediel/bilateral-prodat-sources/actions.ts",
   "app/admin/ediel/bilateral-prodat-sources/page.tsx",
   "app/admin/facility-requests/actions.ts",
   "app/admin/manual-mailboxes/actions.ts",
@@ -269,11 +273,10 @@ const reviewedServiceClientFiles = new Set([
   // certification writes are current-engine scoped, evidence-validated and
   // audit logged. No ordinary tenant-admin path can invoke these mutations.
   "app/admin/platform/go-live/actions.ts",
-  // Reviewed 2026-09-02: one-click production approval calls
-  // requirePlatformAdminActionAccess before every service-role read/RPC. It
-  // operates on the submitted company only after canonical readiness + dry-run
-  // evidence has passed and uses canonical audited transition RPCs.
-  "app/admin/platform/go-live/approval-actions.ts",
+  // Reviewed 2026-12-24: the switch is read with the session client and its
+  // company passes assertCompanyAccessForGuard before the service client runs.
+  // The database function checks the handler's two permissions again.
+  "app/admin/operations/switches/[id]/start-actions.ts",
   // Reviewed 2026-07-27: contracts/page obtains contracts.read and resolves an
   // operational company scope before its tenant-scoped readiness RPC.
   "app/admin/contracts/page.tsx",
