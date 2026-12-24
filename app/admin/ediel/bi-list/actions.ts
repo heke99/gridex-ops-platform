@@ -2,7 +2,7 @@
 
 import { requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { reviewRpc } from '@/lib/ediel/reviews/ruleReviewStore'
-import { previewBiList, type BiPartyLookup, type BiPreview } from '@/lib/ediel/biListPreview'
+import { BI_REVIEW_ROWS, previewBiList, type BiPartyLookup, type BiPreview } from '@/lib/ediel/biListPreview'
 
 export type BiState = { error: string } | { result: BiPreview } | null
 
@@ -42,6 +42,9 @@ export async function inspectBi(company: string, _state: BiState, form: FormData
     }, lookup)
     return { result }
   } catch (error) {
+    if (error instanceof Error && error.message === 'BI row limit') {
+      return { error: `Förhandsgranskningen klarar högst ${BI_REVIEW_ROWS} detaljrader. Inga rader har prövats.` }
+    }
     if (checkingParties || (error instanceof Error && error.message === 'BI party')) {
       return { error: 'Underlaget kunde inte styrkas. Inga rader visas. Be en handläggare kontrollera nätföretaget, bolagets Ediel-id, roll och rätt till anläggningarna i vald miljö på ändringsdagen.' }
     }

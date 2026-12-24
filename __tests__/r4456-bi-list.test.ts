@@ -106,3 +106,13 @@ it('visar inga rader vid ofullständigt eller orimligt underlag', async () => {
   io.rpc.mockResolvedValueOnce({ data: { ...binding, allowed: [1, 0] }, error: null })
   expect(await inspectBi(input.companyId, null, form)).toMatchObject({ result: { rows: [{ point: 'local-2' }, { point: 'local-3' }], needsReview: false } })
 })
+
+it.each(['DDQ','DGI'])('checks the entire BI file before taking a lock for %s', async role=>{
+  const lookup = vi.fn(async()=>({...binding,roles:['energy_service_company','electricity_supplier']}))
+  const payload = source+Array.from({length:500},(_,i)=>row(['AAA','local-'+i,'89','BBB'])).join('\r\n')
+  await previewBiList({...input,payload,role},lookup)
+  expect(lookup).toHaveBeenCalledOnce()
+  const oversized = payload+'\r\n'+row(['AAA','local-500','89','BBB'])
+  await expect(previewBiList({...input,payload:oversized,role},lookup)).rejects.toThrow('BI row limit')
+  expect(lookup).toHaveBeenCalledOnce()
+})

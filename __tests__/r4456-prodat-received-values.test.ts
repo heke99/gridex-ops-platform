@@ -1,6 +1,6 @@
 // r4456: NY.24
 import type { PGlite } from '@electric-sql/pglite'
-import { readFileSync } from 'node:fs'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
@@ -10,7 +10,8 @@ const company = id(1), user = id(2)
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await db.exec(readFileSync('supabase/migrations/20270110175000_prodat_received_values.sql','utf8'))
+  await applyForwardMigration(db,'20270110175000_prodat_received_values')
+  await applyForwardMigration(db,'20270120492000_review_limits')
   await db.exec(`begin; set local session_replication_role=replica;
     insert into auth.users(id,email) values ('${user}','test@prodat.test');
     insert into public.user_profiles(id,email,full_name,user_status) values ('${user}','test@prodat.test','Prov','active');
@@ -94,4 +95,29 @@ it('Z15 med eget tillstånd jämför bara med motsvarande Z18',async()=>{
   await add(6,'Z18',line('111','OTHER',"RFF+Z09:B'"),true)
   await add(7,'Z15',line('111','OK',"RFF+Z09:A'"),false,company,2)
   expect(await reviews(7)).toEqual([])
+})
+
+it('matches a later LIN and escaped local IDs even when the matching request is old',async()=>{
+  await add(5,'Z13',line('111','A')+line('P?+2','B'),true)
+  await add(6,'Z13',line('P?+2','C'),true,company,2)
+  await add(7,'Z14',line('P?+2','B')+line('P?+3','C'),false,company,3)
+  expect(await reviews(7)).toEqual([[id(7),1,'226']])
+})
+it.each(["UNA:+.? 'LIN+1++X:::9'",'UNA*;.! ~LIN;1;;X***9~'," LIN+1++X:::9'","LIN+1++X?+Y:::89'"])('keeps decoded points in the index for %s',async raw=>{
+  const result = await db.query(`select point from gridex_received_sources.review_lines_v1($1)
+    where hashtextextended(point,hashtextextended($2::uuid::text||'test',0)) =
+      any(gridex_received_sources.review_point_keys_v1($2,'test',$1))`,[raw,company])
+  expect(result.rows).toHaveLength(1)
+})
+
+it('allows index maintenance for escaped points without exposing the private decoder',async()=>{
+  await db.exec(`create temp table fixture(company_id uuid,environment text,raw_payload text);
+    create index on fixture using gin(gridex_received_sources.review_point_keys_v1(company_id,environment,raw_payload));
+    grant insert on fixture to service_role,gridex_ediel_retention_owner`)
+  for (const role of ['service_role','gridex_ediel_retention_owner']) {
+    await db.exec(`set local role ${role};
+      insert into fixture values ('${company}','test','LIN+1++X?+Y:::89'''); reset role`)
+  }
+  expect((await db.query("select count(*)::int n from fixture")).rows).toEqual([{n:2}])
+  expect((await db.query("select has_function_privilege('authenticated','gridex_received_sources.review_point_keys_v1(uuid,text,text)','execute') ok")).rows).toEqual([{ok:false}])
 })
