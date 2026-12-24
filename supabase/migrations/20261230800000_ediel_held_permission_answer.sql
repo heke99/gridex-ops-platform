@@ -49,6 +49,17 @@ END
 $function$;
 REVOKE ALL ON FUNCTION gridex_received_sources.permission_held_failure_v1(public.ediel_messages, uuid, text, text, text) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Bolagets mätpunkter med det här id:t. Vilket fält som bär id:t beror på hur mätpunkten kom in.
+CREATE FUNCTION gridex_received_sources.held_reply_metering_points_v1(p_company_id uuid, p_point text) RETURNS uuid[]
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+AS $function$
+  SELECT coalesce(array_agg(mp.id), '{}') FROM public.metering_points mp WHERE mp.company_id = p_company_id AND nullif(p_point, '') IS NOT NULL
+    AND (p_point IN (mp.ediel_metering_point_id, mp.metering_point_id, mp.meter_point_id)
+      OR mp.normalized_metering_point_id = public.gridex_normalize_metering_point_id(p_point))
+$function$;
+REVOKE ALL ON FUNCTION gridex_received_sources.held_reply_metering_points_v1(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Det vi själva begärde (Z13) för anläggningen i samma ärende. Begäran får sakna anläggning.
 CREATE FUNCTION gridex_received_sources.permission_held_request_v1(p_message public.ediel_messages, p_own jsonb) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -145,7 +156,10 @@ BEGIN
   END IF;
   -- Tillståndets id kommer från nätföretaget i Z14 och kan därför vara nytt där.
   IF nullif(p_own ->> 'permissionId', '') IS NULL OR p_message.message_code = 'Z15' AND NOT v_permission THEN v_found := v_found || 'permissionId'::text; END IF;
-  IF NOT v_point THEN v_found := v_found || 'meteringPoint'::text; END IF;
+  IF NOT v_point THEN
+    v_found := v_found || CASE WHEN cardinality(gridex_received_sources.held_reply_metering_points_v1(p_message.company_id, p_own ->> 'point')) > 0
+      THEN 'meteringPointWithoutPermission' ELSE 'meteringPoint' END;
+  END IF;
   IF v_found <@ ARRAY['decided'] AND (CASE WHEN p_message.message_code = 'Z15' THEN NOT v_bound ELSE v_request IS NULL END) THEN
     v_found := v_found || 'combination'::text;
   END IF;
@@ -180,7 +194,7 @@ DECLARE
   v_entry jsonb;
   v_own jsonb;
   v_answered boolean;
-  v_point uuid;
+  v_points uuid[];
   v_review jsonb;
   v_due timestamptz;
 BEGIN
@@ -211,10 +225,9 @@ BEGIN
     END;
     CONTINUE WHEN v_answered AND (v_own ->> 'reason' = 'Z24' OR v_message.message_code = 'Z14');
     BEGIN
-      SELECT (array_agg(mp.id))[1] INTO v_point FROM public.metering_points mp
-        WHERE mp.company_id = NEW.company_id AND mp.metering_point_id = v_own ->> 'point' HAVING count(*) = 1;
+      v_points := gridex_received_sources.held_reply_metering_points_v1(NEW.company_id, v_own ->> 'point');
       v_review := jsonb_build_object('environment', NEW.environment, 'subjectKey', v_message.id::text || ':' || (v_own ->> 'firstLineIndex'),
-        'meteringPointId', v_point, 'status', 'action_required', 'ruleEdition', 'R44.5.6');
+        'meteringPointId', CASE WHEN cardinality(v_points) = 1 THEN v_points[1] END, 'status', 'action_required', 'ruleEdition', 'R44.5.6');
       IF v_answered THEN
         v_review := v_review || jsonb_build_object('ruleId', 'NY.44', 'subjectType', 'permission_ending', 'outcome', jsonb_build_object('result', 'held_z15_answered'));
       ELSE
@@ -258,19 +271,20 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'ediel_held_supply_message_required' USING ERRCODE = 'P0002'; END IF;
   v_wire := gridex_received_sources.supply_wire_for_scope_v1(v_message.raw_payload, p_object);
   v_own := v_wire #> '{objects,0}';
-  SELECT coalesce(array_agg(mp.id), '{}') INTO v_points FROM public.metering_points mp
-    WHERE mp.company_id = p_company_id AND mp.ediel_metering_point_id = p_object ->> 'objectId';
+  v_points := gridex_received_sources.held_reply_metering_points_v1(p_company_id, p_object ->> 'objectId');
   IF cardinality(v_points) = 0 THEN
     v_found := ARRAY['meteringPoint'];
   ELSE
     -- Den pågående leveransen först, annars den senaste.
     SELECT p.* INTO v_period FROM public.customer_supply_periods p
-      LEFT JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = p.source_message_id
+      JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = p.source_message_id AND z.environment = v_message.environment
       WHERE p.company_id = p_company_id AND p.metering_point_id = ANY (v_points) AND p.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')
-        AND coalesce(z.environment, v_message.environment) = v_message.environment
       ORDER BY p.source_end_message_id IS NULL AND p.status <> 'ended' DESC, p.start_date DESC LIMIT 1;
     IF v_period.id IS NULL THEN
-      v_found := ARRAY['supply'];
+      -- En leverans utan källmeddelande hör inte till någon känd miljö och räknas inte som bekräftad.
+      v_found := ARRAY[CASE WHEN EXISTS (SELECT FROM public.customer_supply_periods p WHERE p.company_id = p_company_id
+        AND p.metering_point_id = ANY (v_points) AND p.source_message_id IS NULL
+        AND p.status IN ('active', 'confirmed_by_grid_owner', 'ending', 'ended')) THEN 'supplyUnconfirmed' ELSE 'supply' END];
     ELSIF v_period.source_end_message_id IS NOT NULL OR v_period.status = 'ended' THEN
       v_found := ARRAY['supplyEnded'];
     ELSE
