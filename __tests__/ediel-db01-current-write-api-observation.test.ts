@@ -861,7 +861,14 @@ print(json.dumps({'reception':e['supply_reception_schema'],'basis':e['registered
         await before.exec(`ALTER TABLE ${target} DROP CONSTRAINT ${name}, ADD CONSTRAINT ${name} ${definition}`)
       }
       const installed = await shape(before)
-      expect(installed).toEqual(await shape(root))
+      // The new business gate (2.4) belongs to its own migrations and is not part of these extracts: exactly its four triggers may differ, nothing else.
+      const gate = ['cancel', 'insert', 'retype'].map((name) => `gate_${name}`).concat('waiting_closed')
+        .map((name) => `public.customer_contract_events zzz_new_business_${name}`)
+      const isGate = (row: { kind: string; name?: string }) => row.kind === 'trigger' && gate.includes(row.name ?? '')
+      const current = await shape(root)
+      expect(installed.filter(isGate)).toEqual([])
+      expect(current.filter(isGate)).toHaveLength(gate.length)
+      expect(installed).toEqual(current.filter((row) => !isGate(row)))
       expect(installed.filter((row) => row.kind === 'guard')).toHaveLength(plan.corrected ? 59 : plan.recipient ? 43 : plan.basis ? 35 : 11)
     } finally { await before.close(); await root.close() }
   }, 240_000)

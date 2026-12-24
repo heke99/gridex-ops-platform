@@ -203,8 +203,8 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
     await held(400, 'receiver_certificate_missing', { direction: 'inbound' }); await held(410, 'receiver_certificate_missing'); await held(420, 'receiver_certificate_missing')
     expect(await kinds()).toEqual(['held_certificate_unusable', 'held_certificate_unusable'])
     await seed(`insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment,sent_at) values('${id(415)}','${A}','${id(410)}','sent','k415','production',now());
-      insert into ediel_outbound_requeues(company_id,original_message_id,original_outbox_id,original_status,original_interchange_reference,new_message_id,new_outbox_id,new_interchange_reference,actor_user_id,reason)
-      values('${A}','${id(420)}','${id(421)}','failed','A1','${id(430)}','${id(431)}','A2','${ADMIN}','synthetic')`)
+      insert into ediel_outbound_requeues(company_id,original_message_id,original_outbox_id,original_status,original_interchange_reference,new_message_id,new_outbox_id,new_interchange_reference,actor_user_id,reason,original_may_have_left)
+      values('${A}','${id(420)}','${id(421)}','failed','A1','${id(430)}','${id(431)}','A2','${ADMIN}','synthetic',false)`)
     expect(await kinds()).toEqual([])
   })
   it('en Z08H som en senare har ersatt larmar inte, men ersättaren gör det, och ett annat bolags Z08H räknas inte', async () => {

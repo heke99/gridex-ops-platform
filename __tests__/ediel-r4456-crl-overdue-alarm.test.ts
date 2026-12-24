@@ -183,7 +183,8 @@ describe('SV.03 larm när ingen ny spärrlista finns', () => {
     expect([...OLDER_ALARMS, MIGRATION]).toEqual([...OLDER_ALARMS, MIGRATION].sort())
     const layer = async (name: string) => (await rows<{ prosrc: string }>(`select prosrc from pg_proc where oid='public.${name}()'::regprocedure`))[0].prosrc
     expect(await layer('gridex_ops_alarm_mail_queue_v1')).toContain('gridex_ops_alarm_mail_queue_base_v1')
-    expect(await layer('gridex_ops_alarm_mail_queue_base_v1')).toContain('gridex_termination_notice_alarms_v1')
+    expect(await layer('gridex_ops_alarm_mail_queue_base_v1')).toContain('gridex_ops_alarm_mail_queue_before_actor_test_v1')
+    expect(await layer('gridex_ops_alarm_mail_queue_before_actor_test_v1')).toContain('gridex_termination_notice_alarms_v1')
     expect(await layer('gridex_ops_alarm_mail_queue_sources_v1')).toContain('switch24h:')
     await edition(A, { fetched: [{ ca: 'one', next: ago(2) }] })
     expect(await kinds()).toEqual(['ack_overdue', 'crl_overdue', 'termination_notice_late'])
