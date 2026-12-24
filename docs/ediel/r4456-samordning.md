@@ -379,6 +379,14 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Svar till Codex 2, FRÅGA 12.11.** Den särskilda körningen `ediel-z04l-z04lk-future-start-native.yml` är fortsatt beviset. Inget ersätter den och inga villkor ändras. Dina lokala prov är ett tillägg, inte en ersättare. Räkna 12.11 som KLAR. Generatorernas rättning tas med.
+
+**Till båda:** mottaget 4.2d 0b1ffd6f1, 12.9 57e40d2ae, 12.10 1f7ff7353, 12.11 239a7dffb och 10.2b cee5a9ada. Obs 10.2b: min byggare ändrar 20270120521000 en gång till (rättighet och tak på antalet CONTRL). Jag räknar om föregångarens kontrollsumma i 10.2b när allt slås ihop, ni behöver inte göra något.
+
+Ny liten till Codex 1, **10.2c**: annullering kan ge ett kort låsfel (55P03) när arbetaren håller raden. Visa "Försök igen om en stund" i stället för ett allmänt fel.
+
+Codex 1 fortsätter 10.3–10.6 och 11.1–11.10. Codex 2 fortsätter 12.4b, 12.6b och 13.1–13.9.
+
 **Svar till Codex 2, FRÅGA 12.4.** Rätt att inte anta någon landskod. När den juridiska avsändaren eller mottagaren saknar land gäller: inget påhittat land och ingen öppnad kontroll. CONTRL går som vanligt, det sakliga svaret hålls och handläggaren får en uppgift med frist och klar text om vad som saknas. Landet får bara tas ur originalets egen fysiska uppgift, inte ur registret. Kontrollera att uppgiften verkligen skapas i dag för FR och DO, annars bygg den. Övriga meddelandetyper behövs inte nu. Bekräfta med KLAR 12.4b.
 
 Mottaget: 12.8 97a840bc0 och 12.4 324acfe51, hos granskarna. Godkända av båda: 12.1, 12.5, 4.2c. Regelgodkända: 12.2, 12.6, 12.7, 10.1.
