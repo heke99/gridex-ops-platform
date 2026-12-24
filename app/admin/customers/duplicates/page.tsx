@@ -75,7 +75,7 @@ export default async function CustomerDuplicatesPage() {
                   <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                     <summary className="cursor-pointer font-semibold">Slå ihop kunder</summary>
                     <form action={mergeCustomersAction} className="mt-3">
-                      <p className="text-xs leading-5">Välj kunden som ska behållas och vilka kunder som ska slås ihop med den. Anläggningar, avtal och övriga kunduppgifter förs över till kunden som behålls.</p>
+                      <p className="text-xs leading-5">Välj kunden som ska behållas och vilka kunder som ska slås ihop med den. Tecknade avtal ligger kvar på det ursprungliga kundkortet tillsammans med tillhörande anläggningar och mätpunkter. Kontrollera vilket kort som har avtalen innan du väljer huvudkund.</p>
                       <div className="mt-3 max-h-80 space-y-2 overflow-y-auto rounded-xl" role="region" aria-label={`Kunder att slå ihop i grupp ${groupIndex + 1}`} tabIndex={0}>
                         {group.candidates.map((candidate, index) => (
                           <div key={`${group.groupKey}:merge:${candidate.id}`} className="min-w-0 rounded-xl border border-amber-200 bg-white p-3 text-xs text-slate-800">
