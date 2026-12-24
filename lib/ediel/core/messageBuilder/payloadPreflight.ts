@@ -1,3 +1,4 @@
+import { reviewProdatValues } from '@/lib/ediel/prodat/outboundValueReview'
 import { e66OutboundProfileConflict } from '@/lib/ediel/utilts/e66OutboundProfile'
 import {isRequestedChangeBasisQualified,requestedChangeRegisterFacts,requestedChangeWireDeathSelection,type RequestedChangeBasis} from '@/lib/ediel/production/requestedChangeSource'
 import type {SourceQualifiedOutboundAck} from '@/lib/ediel/core/ackSourceRulePackEvidence'
@@ -515,6 +516,12 @@ function validateEdifactPayload(params: {
   const { segments, una } = tokens
   const rawSegments = segments.map(segment => segment.raw)
   const issues: EdielPayloadPreflightIssue[] = []
+  if (segments.some(s => s.tag === 'UNH' && segmentComposite(s,2,una)[0] === 'PRODAT')) {
+    for (const finding of reviewProdatValues(rawPayload, params.mode === 'send' ? 'outbound' : 'inbound')) {
+      const title = 'PRODAT fält ' + finding.field + ', objekt ' + finding.line
+      issues.push(issue({severity:finding.severity, code:finding.code, title, description:title + '. ' + finding.description}))
+    }
+  }
   const grammar = validateUnsmGrammar(tokens)
   for (const failure of grammar.issues) issues.push(issue({
     severity: failure.code === 'UNSM_DIRECTORY_SOURCE_UNAVAILABLE' && params.mode === 'send' ? 'error' : failure.severity,
