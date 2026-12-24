@@ -582,7 +582,10 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
           <CompanyProfileField label="Organisationsnummer" name="org_number" defaultValue={company.org_number ?? ''} required />
           <CompanyProfileField label="Momsregistreringsnummer" name="vat_number" defaultValue={company.vat_number ?? ''} />
           <CompanyProfileField label="Webbplats" name="website" type="url" defaultValue={company.website ?? ''} placeholder="https://bolag.se" />
-          <CompanyProfileField label="Kundnummerprefix" name="customer_number_prefix" defaultValue={company.customer_number_prefix ?? ''} placeholder="t.ex. DX" />
+          <div className="grid gap-1">
+            <CompanyProfileField label="Kundnummerprefix" name="customer_number_prefix" defaultValue={company.customer_number_prefix ?? ''} placeholder="t.ex. DX" />
+            <span className="text-xs text-slate-500">Kundnumret ingår i avtalsnumret, som får ha högst 35 tecken.</span>
+          </div>
         </fieldset>
 
         <fieldset id="company-address" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

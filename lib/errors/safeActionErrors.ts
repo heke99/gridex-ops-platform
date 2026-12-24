@@ -93,6 +93,9 @@ export function toSafeCompanyProfileError(error: unknown, context: ErrorContext)
   if (/company_not_found/i.test(message)) {
     return withReference('Bolaget hittades inte.', reference)
   }
+  if (message === 'Avtalsnumret blir längre än 35 tecken. Förkorta prefixet.') {
+    return withReference(message, reference)
+  }
   if (/Kundnummerprefix|Bolagsnamn krävs|Ogiltig bolagsstatus|måste vara en giltig/i.test(message)) {
     return withReference(message, reference)
   }
