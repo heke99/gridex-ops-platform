@@ -3,9 +3,9 @@ import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/rul
 import { productionForm } from './helpers/r443ProductionForm'
 import { randomUUID } from 'node:crypto'
 import { beforeAll, afterEach, beforeEach, expect, it } from 'vitest'
-import { A, DSO, ESCO, PRODUCT, db, ends, id, openPermission, query, seed, provider, publish, setupApproval, revoke, setupLateValueScope } from './helpers/lateValueScope'
+import { A, DSO, ESCO, PRODUCT, db, ends, id, openPermission, query, seed, network, provider, publish, setupApproval, revoke, setupLateValueScope } from './helpers/lateValueScope'
 
-setupLateValueScope(['20270120190001_late_grant_set','20270120190002_late_periodic_reason'])
+setupLateValueScope(['20270120190001_late_grant_set','20270120190002_late_periodic_reason','20270120190003_renewed_periodic_reason'])
 setupApproval()
 const app='23-DGI-E66-T', point='735999000000000001'
 const ctx={companyId:A,environment:'test',actorRole:'esco',family:'UTILTS',code:'E66',applicationReference:app,
@@ -21,7 +21,9 @@ beforeAll(async()=>{
       alter table ${table} add constraint "${name}" ${definition} not valid`)
   }
   p=await openPermission({facilities:[point]})
-  g=await publish(p)
+  g=await publish(p,{assignment:id(500)})
+  await seed("insert into tenant_ediel_profiles(id,company_id,environment,is_enabled) values ($1,$2,'test',true)",[g.profile,A])
+  await seed("insert into platform_market_actors(id,name) values ($1,'Ombud'),($2,'Nätägare')",[provider[A],network])
   ctx.facts.profile.id=g.profile
   await db.exec(`create or replace function gridex_ediel_ack_replay.require_current_source_role_v2(c uuid,env text,source_id uuid)
     returns jsonb language sql as $$ select '${JSON.stringify(ctx)}'::jsonb $$;
@@ -81,4 +83,42 @@ it('explains why the case needs a person, without any quantities',async()=>{
  const [review]=await query<{rule_id:string,result:string}>("select rule_id,outcome->>'result' result from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A])
  expect(RULE_REVIEW_LABELS[review.rule_id]).toContain('Mätperiod')
  expect(RULE_REVIEW_RESULTS[review.result]).toContain('Kontrollera')
+})
+
+async function renew(assignment:string,old:'ended'|'active'='ended'){
+  await close()
+  if(old==='ended') await query("update ediel_service_assignments set status='ended' where id=$1",[g.assignment])
+  const next=await openPermission({facilities:[point],start:'202612120000',permissionId:'NEW-CONSENT'})
+  const current=await publish(next,{assignment,profile:g.profile,dataStart:'2026-12-11T23:00:00Z'})
+  return {next,current}
+}
+
+it.each([
+  ['ended',499],['ended',501],['active',499],['active',501],
+] as const)('uses the renewed Z14 with old assignment %s and new assignment %i',async(old,n)=>{
+  const {next,current}=await renew(id(n),old)
+  expect(await storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).toMatchObject([
+    {grant:{id:current.grant},assignment:{id:current.assignment},permission:{id:next.id}},
+  ])
+  expect(await period('202612120000202612130000')).toMatchObject({status:'qualified'})
+  expect(await query("select status from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A])).toEqual([])
+})
+
+it.each([
+  ['202612100000202612110000','2026-12-09T23:00Z','2026-12-10T23:00Z'],
+  ['202612110000202612120000','2026-12-10T23:00Z','2026-12-11T23:00Z'],
+  ['202612092345202612100015','2026-12-09T22:45Z','2026-12-09T23:15Z'],
+  ['202612112345202612120015','2026-12-11T22:45Z','2026-12-11T23:15Z'],
+  ['202612090000202612130000','2026-12-08T23:00Z','2026-12-12T23:00Z'],
+])('holds the gap and crossing intervals %s after renewal',async(range,start,stop)=>{
+  await renew(id(499))
+  expect(await period(range)).toMatchObject({status:'held',expectedReasons:[]})
+  await expect(storage(start,stop)).rejects.toThrow('ediel_ack_service_scope_current_grant_required')
+})
+
+it('does not use the former assignment to override local revocation after renewal',async()=>{
+  const {next,current}=await renew(id(501))
+  await revoke(next,current,'2026-12-12T08:00:00Z')
+  expect(await period('202612120000202612130000')).toMatchObject({status:'held',holdReason:'ediel_periodic_reason_permission_review'})
+  await expect(storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).rejects.toThrow('ediel_ack_service_scope_current_grant_required')
 })

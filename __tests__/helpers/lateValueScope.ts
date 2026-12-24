@@ -84,14 +84,14 @@ async function receive(code: string, permission: Permission, objects: Own[]) {
 }
 
 /** Z13 som vi sände och nätföretagets Z14 som öppnade tillståndet. */
-async function openPermission(input: { mode?: string, points?: number, end?: string | null, company?: string, answered?: false, facilities?: string[] } = {}): Promise<Permission> {
+async function openPermission(input: { start?: string, permissionId?: string, mode?: string, points?: number, end?: string | null, company?: string, answered?: false, facilities?: string[] } = {}): Promise<Permission> {
   const mode = input.mode ?? 'S17', company = input.company ?? A, end = input.end === undefined ? '202801010000' : input.end
   const permission: Permission = { id: randomUUID(), li: `LI-${++serial}`, company, mode, end, points: input.facilities ?? Array.from({ length: input.points ?? 1 }, () => `7359990000${String(++serial).padStart(8, '0')}`) }
-  const requested = permission.points.map(point => ({ point, reason: mode, end }))
+  const requested = permission.points.map(point => ({ point, reason: mode, end, start: input.start, permissionId: input.permissionId }))
   const z13 = await outbound('Z13', permission, requested)
   await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`,
     [permission.id, company, CUSTOMER[company], z13, permission.li, DSO])
-  for (const point of permission.points) await seed(`insert into metering_points(id,company_id,customer_id,site_id,metering_point_id) values(gen_random_uuid(),$1,$2,$3,$4)`, [company, CUSTOMER[company], id(9), point])
+  for (const point of permission.points) await seed(`insert into metering_points(id,company_id,customer_id,site_id,metering_point_id) select gen_random_uuid(),$1,$2,$3,$4 where not exists(select from metering_points where company_id=$1 and metering_point_id=$4)`, [company, CUSTOMER[company], id(9), point])
   if (input.answered === false) return permission
   expect((await receive('Z14', permission, requested.map(own => ({ ...own, status: 'A74' })))).result).toMatchObject({ applied: true, status: 'active' })
   return permission
@@ -114,11 +114,11 @@ const answerBasis = async (message: string, company = A) => (await query<{ r: un
 
 /** Ett uppdrag hos oss. Uppdragets anläggningar, dess läge och medgivandet väljs var för sig:
  *  nätföretaget kan ha godkänt fler anläggningar än uppdraget nämner. */
-async function consent(permission: Permission, points = permission.points, own: { assigned?: string[], status?: string, grant?: string | null } = {}) {
-  const assignment = randomUUID(), link = randomUUID(), grant = randomUUID()
+async function consent(permission: Permission, points = permission.points, own: { assigned?: string[], status?: string, grant?: string | null, assignment?: string, profile?: string } = {}) {
+  const assignment = own.assignment ?? randomUUID(), link = randomUUID(), grant = randomUUID()
   await seed(`insert into ediel_service_assignments(id,company_id,beneficiary_company_id,provider_actor_id,actor_profile_id,customer_id,dso_actor_id,environment,mode,purpose,object_ids,product_ids,field_sets,data_start,valid_from,status,scope_basis_version)
     values($1,$2,$3,$4,$5,$6,$7,'test',$8,'analys',$9,$10,array['quantity'],'2026-01-01Z','2026-01-01Z',$11,1)`,
-  [assignment, permission.company, READER_COMPANY, randomUUID(), randomUUID(), CUSTOMER[permission.company], randomUUID(), permission.mode === 'S18' ? 'VH' : 'V', own.assigned ?? permission.points, [PRODUCT], own.status ?? 'active'])
+  [assignment, permission.company, READER_COMPANY, randomUUID(), own.profile ?? randomUUID(), CUSTOMER[permission.company], randomUUID(), permission.mode === 'S18' ? 'VH' : 'V', own.assigned ?? permission.points, [PRODUCT], own.status ?? 'active'])
   await seed('insert into ediel_assignment_permission_links(id,company_id,assignment_id,permission_id) values($1,$2,$3,$4)', [link, permission.company, assignment, permission.id])
   if (own.grant !== null) await seed(`insert into ediel_data_access_grants(id,company_id,beneficiary_company_id,assignment_id,permission_link_id,object_ids,product_ids,fields,purpose,data_start,valid_from,status)
     values($1,$2,$3,$4,$5,$6,$7,array['quantity'],'analys','2026-01-01Z','2026-01-01Z',$8)`, [grant, permission.company, READER_COMPANY, assignment, link, points, [PRODUCT], own.grant ?? 'active'])
@@ -201,8 +201,8 @@ beforeAll(async () => {
 })
 }
 type Receipt = { status:string, assignmentVersion:number, grantVersion:number, grantId:string }
-async function publish(p: Permission) {
-  const { assignment, link } = await consent(p,p.points,{grant:null,status:'held'})
+async function publish(p: Permission, options: { assignment?: string, profile?: string, dataStart?: string } = {}) {
+  const { assignment, link } = await consent(p,p.points,{grant:null,status:'held',assignment:options.assignment,profile:options.profile})
   await seed('update ediel_service_assignments set provider_actor_id=$1,dso_actor_id=$2 where id=$3',[provider[p.company],network,assignment])
   await seed(`insert into gridex_service_administration.scope_versions(company_id,assignment_id,scope_basis_version,scope)
     select company_id,id,scope_basis_version,gridex_service_administration.scope_v1(a) from ediel_service_assignments a where id=$1`,[assignment])
@@ -211,7 +211,7 @@ async function publish(p: Permission) {
   expect((await command({action:'approve_assignment',expectedVersion:1})).status).toBe('approved_waiting_permission')
   const g = await command({action:'create_grant',expectedVersion:2,fields:{
     permission_link_id:link,object_ids:p.points,product_ids:[PRODUCT],fields:['quantity'],
-    data_start:'2026-01-01T00:00:00Z',data_end:'2027-01-01T00:00:00Z',valid_from:'2026-01-01T00:00:00Z',
+    data_start:options.dataStart ?? '2026-01-01T00:00:00Z',data_end:'2027-01-01T00:00:00Z',valid_from:'2026-01-01T00:00:00Z',
   }})
   expect((await command({action:'publish_grant',expectedVersion:g.assignmentVersion,grantId:g.grantId,expectedGrantVersion:g.grantVersion})).status).toBe('active')
   const [{profile}] = await query<{profile:string}>('select actor_profile_id profile from ediel_service_assignments where id=$1',[assignment])
