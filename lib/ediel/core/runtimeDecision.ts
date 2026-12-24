@@ -1,7 +1,7 @@
 import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
-import { receivedAreaIssues } from '@/lib/ediel/lastResort/receivedArea'
-type AreaIssues = Awaited<ReturnType<typeof receivedAreaIssues>>
+import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
+type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
 import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
@@ -930,7 +930,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     receivedReportingActorUserId=facts.actorUserId
     if(receivedReportingActorUserId)receivedReportingContext=await loadReceivedZ14ReportingContext(message,receivedReportingActorUserId)
     if(receivedReportingActorUserId&&message.direction==='inbound'&&message.message_family==='PRODAT'&&message.message_code==='Z04'){
-      areaIssues = await receivedAreaIssues(message)
+      areaIssues = await receivedAreaAnswerIssues(message)
       const canonical=parseCanonicalMessageRow(message)
       if(canonical.family==='PRODAT'&&canonical.messageCode==='Z04'&&['L','LK','C','Z22','Z23','Z24'].includes(canonical.subtype??'')){
         ownSourceReadingActorUserId=receivedReportingActorUserId
