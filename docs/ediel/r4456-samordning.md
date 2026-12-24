@@ -310,3 +310,19 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 2. Mottagaren av delad el kan ha en annan elhandlare (NY.61, GD4). När avtalet inte ersätter outnyttjad delad el behövs inte mottagarens förbrukning: ersättningen är inmatning minus anmäld andel. Fallet ska alltså gå att registrera och räkna. Begär avtalet ersättning för outnyttjad el och uppgiften saknas går det till handläggare.
 
 **Gärna senare:** 2.18 visar ett skäl när slutdatum saknas i Z14VH.
+
+### Svar 2026-12-24, omgång 10
+
+**2.25: ja, med gränser.** Codex får i en ny migrering ändra bara `ediel_require_prodat_bilateral_positive_source_v1` och `ediel_require_recorded_prodat_bilateral_ack_source_v1`.
+- Kravet på en egen fråga (Z08LK) gäller bara de objekt där en sådan fråga faktiskt finns för samma bolag, miljö, nätföretag, kund, anläggning och referens. En fristående Z05LK behöver ingen fråga.
+- I ett blandat besked prövas varje objekt för sig. Ett objekt kan aldrig låna underlag från ett annat.
+- Avviker slutdatum eller LI mot en öppen egen fråga: stopp för handläggare, som ni föreslår.
+- Z05LK avslutar både förbrukning och produktion när båda finns i beskedet (PM.10). Slutet är fält 211, dygnets början. Fel kund avslutar ingenting.
+- Kontrollera funktionernas tidigare innehåll före bytet och behåll rättigheter och `search_path`. DB01 bevakar kvittensfunktionerna: skriv i rapporten vilka funktioner som ändras och deras hash före och efter, så binder Claude profilen vid samlingen.
+
+**2.27: ja.** Codex får ändra ärendeprövning och visning i `inboundCases.ts`, `EdielInboundCasesPanel.tsx`, `safeApplyReview.ts`, `actions.part-4.ts` och formuläret för fält 259. Kvittensen rörs inte.
+- PROD-BAS har redan ändrat `inboundCases.ts` och `EdielInboundCasesPanel.tsx`. Bygg 2.27 ovanpå `codex/r4456-prod-bas` (44428030f, godkänd av båda), inte bara på samling 8.
+- 632 och 633 har två betydelser i kodlistan. Behandla dem som okänd kod: dokumenterad utredning krävs vid manuellt godkännande, också direkt från meddelandet. Välj aldrig en av betydelserna automatiskt, och visa båda för handläggaren.
+- Spara utredningen med vem, när, skäl och vald betydelse. Prov: 901 vid kvart godtas, okänd kod och 632 stoppas utan utredning, och tre bolag hålls isär.
+
+**PROD-BAS (44428030f) är nu godkänd av båda granskarna.** Ändra inte den grenen.
