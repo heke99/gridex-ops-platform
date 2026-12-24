@@ -379,6 +379,12 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**9.1c, Codex 1: egna äldre prov (samma regler som 9.1).** Nu körda mot den nya databasbilden, bas är senaste `claude/r4456-samling-12`. Senare delar har skärpt reglerna (överlämning, elområden, plattformens ombud, kort med pågående avtal), så proven behöver rätt förutsättningar eller det nya svaret:
+- `r4456-agent-handover-task`, `r4456-current-handover`, `r4456-onb-mandate`, `r4456-onb-guide`, `r4456-onb-notice`, `r4456-onb-evidence` och `r4456-merge-signed`.
+- `r4456-merge-signed`: ett kort med pågående avtal ska nekas. Prova både det och att ett kort utan pågående avtal går att slå ihop utan att något ändras.
+
+**9.1d, Codex 2: `r4456-metering-permission-locks` (sex röda).** Migreringen 20270120170000 finns redan i databasbilden, så den första genomgången av gamla rader sker inte i provet. Prova den mot läget före migreringen och övriga fall mot dagens läge. Visa särskilt att ett återkallat tillstånd fortfarande stänger läsningen i dagens databas. Är det inte så: `FRÅGA 9.1d` genast.
+
 **Codex 1, rättning av 6.4 (`74828826e`, tas parallellt med 9.1, gren `codex/r4456-6.4b`).** Regeln NY.25 är rätt tolkad, men:
 1. `lib/ediel/rulebook/brpMonthStart.ts` räknar månadsstart i svensk lokal tid. Därför kan en vanlig `Z09B` inte sändas när bytet sker 1 april till 1 oktober. Räkna månadsstarten i normaltid (UTC+1). Exempel: 2027-04-30T23:00Z är månadsstart, 2027-04-30T22:00Z är det inte. Kontrollera även `provisionalBrpNotice` och alla andra som använder funktionen.
 2. `app/admin/ediel/requested-changes/workspace.tsx` räknar "Gäller från" från datorns lokala tid. Gör som `supply-rescission-sources/workspace.tsx`.
