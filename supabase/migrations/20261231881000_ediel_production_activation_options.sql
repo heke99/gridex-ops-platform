@@ -63,7 +63,7 @@ BEGIN
   WHERE c.company_id=p_company_id AND c.environment='production' AND c.message_family=item.family AND c.message_code<>'ERR' AND c.direction IN ('outbound','both') AND c.is_enabled
    AND c.valid_from<=now() AND (c.valid_to IS NULL OR c.valid_to>now())
    AND EXISTS(SELECT FROM (SELECT e.catalog FROM gridex_ediel_readiness.source_editions e ORDER BY e.recorded_at DESC,e.source_version LIMIT 1) edition CROSS JOIN LATERAL jsonb_array_elements(edition.catalog) p
-    WHERE p->>'family'=item.family AND p->>'code'=c.message_code AND p->>'direction' IN ('outbound','both') AND p->'senderRoles' ? item.role
+    WHERE p->>'family'=item.family AND p->>'code'=c.message_code AND p->>'direction' IN ('outbound','both') AND p->'senderRoles' ?| CASE item.role WHEN 'supplier' THEN ARRAY['supplier'] ELSE ARRAY['esco','energy_service_company'] END
      AND (c.transaction_subtype='*' OR c.transaction_subtype=coalesce(p->>'subtype',''))
      AND EXISTS(SELECT FROM public.ediel_message_profiles mp JOIN public.ediel_rule_packs rp ON rp.id=mp.rule_pack_id WHERE mp.message_code=c.message_code AND mp.is_enabled
       AND mp.direction IN ('outbound','both') AND mp.transaction_subtype=coalesce(p->>'subtype','') AND rp.family=item.family AND rp.market='electricity' AND rp.status='active'

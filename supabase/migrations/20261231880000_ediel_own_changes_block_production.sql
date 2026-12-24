@@ -9,6 +9,16 @@
 -- * Ingen rad ändras här, och ingen spärr hävs. Kontrollen av varje meddelande vid sändning är oförändrad.
 SET lock_timeout = '5s';
 
+-- Funktionen som ersätts har två kända former: den som spärrade vid varje ändring (20260903162000) och den som aldrig
+-- spärrade (20260930145202). Finns någon annan form stannar migreringen, så att en okänd ändring inte skrivs över.
+DO $migration$
+BEGIN
+  IF (SELECT md5(p.prosrc) FROM pg_catalog.pg_proc p WHERE p.oid = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked(uuid,uuid,text)'::regprocedure)
+    NOT IN ('fa3c52d78347d7dfc7823886453a837d', '5fc99b3c1d7a45019ec048a1f8c209bb') THEN
+    RAISE EXCEPTION 'configuration_snapshot_predecessor_required' USING ERRCODE = '55000';
+  END IF;
+END $migration$;
+
 -- Vilka av bolagets egna uppgifter som skiljer två bilder åt. Tom lista betyder att bara systemets uppgifter skiljer.
 CREATE OR REPLACE FUNCTION gridex_ediel_readiness.own_configuration_changes_v1(p_company_id uuid, p_before jsonb, p_after jsonb) RETURNS text[]
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$

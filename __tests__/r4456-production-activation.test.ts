@@ -4,8 +4,9 @@
 // och jämförelsen av regelutgåvan är ersatta. Inget skapas som går att köa eller sända.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ACTOR_SETTING, BUILD, OTHER_ROUTE, PRODAT_ROUTE, TEST_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
+import { ACTOR_SETTING, BUILD, FINGERPRINT, OTHER_ROUTE, PRODAT_ROUTE, TEST_ROUTE, UTILTS_ROUTE, createProductionActivationDatabase, outboundMessage } from './helpers/productionActivationDatabase'
 import { APPROVER, CLIENT_A, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approve, register, saveSystem, uid } from './helpers/newBusinessGateDatabase'
+import type { EdielMessageRow } from '@/lib/ediel/types'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '', before: null as null | ((name: string) => Promise<void>) }))
@@ -17,7 +18,8 @@ vi.mock('@/lib/supabase/service', () => {
   const client = pgliteServiceClient(() => ({ transaction: inOrder, query: (sql: string, params: unknown[]) => io.db.query(sql, params) }) as unknown as PGlite)
   return { supabaseService: { from: client.from, rpc: async (name: string, args: Record<string, unknown>) => { await io.before?.(name); return client.rpc(name, args) } } }
 })
-vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requirePlatformAdminActionAccess: async () => ({ userId: io.user }) }))
+vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requirePlatformAdminActionAccess: async () => ({ userId: io.user }), isPlatformAdminContext: () => true }))
+vi.mock('@/lib/ediel/actionAccess', async original => ({ ...await original<object>(), requireEdielProductionActivateActionAccess: async () => ({ userId: io.user }), requireEdielProductionPauseActionAccess: async () => ({ userId: io.user }) }))
 vi.mock('@/lib/ediel/ruleEditionReadiness', async original => ({ ...await original<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }) }))
 
 let last: Promise<unknown> = Promise.resolve()
@@ -30,7 +32,7 @@ function inOrder(work: (tx: PGlite) => Promise<unknown>) {
   return run
 }
 
-let db: PGlite
+let db: PGlite, e73 = ''
 beforeAll(async () => {
   Object.assign(process.env, BUILD)
   db = await createProductionActivationDatabase(); io.db = db
@@ -39,6 +41,14 @@ beforeAll(async () => {
     await register(db, GRIDEX, { family, change: { evidenceReference: family } }); await approve(db, GRIDEX, { family })
   }
   await import('@/app/admin/platform/go-live/approval-actions')
+  await import('@/app/admin/platform/actor-testing/actions')
+  const { buildUtiltsOutboundDraft } = await import('@/lib/ediel/utilts')
+  e73 = (await buildUtiltsOutboundDraft({
+    code: 'E73', environment: 'production', routeDefaultMessageVersion: 'E5SE5A', applicationReference: '23-DDQ-E66-T', senderEdielId: '54321', receiverEdielId: '91101',
+    gridOwnerDataRequestId: uid(5), externalReference: 'E735', transactionReference: 'T735',
+    payload: { requestedMessageCode: 'E66', legalSenderEdielId: '54321', legalReceiverEdielId: '91101', meterPointId: '735999260731000007', gridAreaId: 'TES', periodStart: '2026-11-01T00:00:00+01:00',
+      periodEnd: '2026-11-02T00:00:00+01:00', siteType: 'consumption', productId: '8716867000030', measurementMethod: 'Z04', resolution: '15', readingFrequency: 'D' },
+  })).rawPayload!
 }, 300_000)
 afterAll(async () => { for (const key of Object.keys(BUILD)) delete process.env[key]; await db?.close() })
 beforeEach(async () => { io.user = PLATFORM_ADMIN; io.before = null; await db.exec('begin') })
@@ -189,9 +199,138 @@ describe('sidan', () => {
   })
 })
 
-it('kontrollen av varje meddelande är kvar: ett godkänt bolag får inte sända utan meddelandets eget bevis', async () => {
-  await press()
-  await quiet(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload) values ('${uid(900)}','${GRIDEX}','production','outbound','edifact','PRODAT','Z03','syntetiskt')`)
-  await expect(db.query('select ediel_require_scoped_capability_for_message_v1($1,$2)', [GRIDEX, uid(900)])).rejects.toThrow('ediel_scoped_capability_evidence_required')
-  await db.exec('rollback; begin')
+describe('sändspärren efter godkännandet', () => {
+  /** Köar och prövar meddelandet som orkestreraren och transporten gör. Sändningen är låtsad. */
+  async function send(id: string, company = GRIDEX) {
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const { createOutboxItem } = await import('@/lib/ediel/outbox/createOutboxItem')
+    const { assertCompanyCanSendProductionEdiel } = await import('@/lib/ediel/productionReadiness.part-3')
+    const { data } = await supabaseService.from('ediel_messages').select('*').eq('id', id).single()
+    const queued = await createOutboxItem({ actorUserId: APPROVER, message: data as EdielMessageRow, status: 'queued' })
+    expect(queued).toMatchObject({ status: 'queued' })
+    await assertCompanyCanSendProductionEdiel({ companyId: company, message: data as EdielMessageRow })
+    const gate = await supabaseService.rpc('ediel_require_scoped_capability_for_message_v1', { p_company_id: company, p_message_id: id })
+    if (gate.error) throw gate.error
+    return 'låtsat sänd'
+  }
+  /** Databasens spärr ensam, som transporten frågar omedelbart före sändning. */
+  const gate = async (id: string, company = GRIDEX) => {
+    await db.exec('savepoint gate')
+    try { await db.query('select ediel_require_scoped_capability_for_message_v1($1,$2)', [company, id]); return 'öppen' } catch (error) { await db.exec('rollback to savepoint gate'); return (error as Error).message }
+  }
+  const HELD = 'ediel_scoped_capability_evidence_required'
+  const prodat = (change = {}) => outboundMessage(db, 900, { family: 'PRODAT', code: 'Z03', ...change })
+  const utilts = () => outboundMessage(db, 902, { family: 'UTILTS', code: 'E73', raw: e73 })
+  const live = async () => { expect((await press()).status).toBe('live') }
+
+  it('ett nyss godkänt bolag får köa och sända PRODAT och UTILTS för den godkända rollen', async () => {
+    const id = await prodat(), id2 = await utilts()
+    await expect(send(id)).rejects.toThrow()
+    await db.exec('delete from ediel_outbox'); await live()
+    expect(await send(id)).toBe('låtsat sänd')
+    expect(await send(id2)).toBe('låtsat sänd')
+    expect(await count('gridex_ediel_readiness.evidence')).toBe(0)
+  })
+
+  it('utan godkännandet är spärren stängd för båda', async () => {
+    expect(await gate(await prodat())).toBe(HELD); expect(await gate(await utilts())).toBe(HELD)
+  })
+
+  it.each([
+    ['typen saknar godkänt test', () => quiet(`delete from ediel_agt_readiness where message_family='PRODAT'`), true],
+    ['superadmins godkännande saknas', () => quiet(`update ediel_agt_readiness set evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), true],
+    ['testet är underkänt', () => quiet(`update ediel_agt_readiness set portal_status='not_approved',evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), true],
+    ['testet gäller en annan roll', () => quiet(`update ediel_agt_readiness set actor_role='esco' where message_family='PRODAT'`), true],
+    ['beviset ersätts av ett som inte är godkänt', () => register(db, GRIDEX, { family: 'PRODAT', change: { evidenceReference: 'nytt', portalStatus: 'under_test' } }), true],
+    ['ett nytt system registreras', () => saveSystem(db, 'PRODAT', 'Gridex OPS', '2.0'), true],
+    ['beviset gäller ett annat Ediel-id', () => quiet(`update ediel_agt_readiness set portal_legal_ediel_id='54322' where message_family='PRODAT'`), true],
+    ['beviset gäller ett annat ombud', () => quiet(`update ediel_agt_readiness set portal_transport_agent_ediel_id='11001' where message_family='PRODAT'`), true],
+    ['beviset gäller en annan adress', () => quiet(`update ediel_agt_readiness set portal_ediel_address='annan@plattform.test' where message_family='PRODAT'`), true],
+    ['bolagets egna uppgifter ändras', () => db.exec(`update ediel_actor_settings set sender_subaddress='NY' where id='${ACTOR_SETTING}'`), false],
+    ['bolaget pausas', () => db.exec(`update ediel_production_state set state='paused'`), false],
+    ['sändlåset sätts', () => db.exec(`update ediel_send_locks set locked=true`), false],
+    ['sändlåset saknas', () => quiet(`delete from ediel_send_locks`), false],
+    ['den första sändningen är inte godkänd', () => db.exec(`update ediel_production_state set first_live_send_approved_at=null`), false],
+    ['bolaget stängs av', () => quiet(`update companies set status='suspended' where id='${GRIDEX}'`), false],
+    ['driftsättningen är en annan', () => quiet(`update platform_release_receipts set capability_fingerprint='${'9'.repeat(64)}',ci_run_id=''`), false],
+    ['regelpaketet är inte längre aktivt', () => quiet(`update ediel_rule_packs set status='retired'`), false],
+    ['bolaget får inte längre sända koden', () => quiet(`update tenant_message_capabilities set is_enabled=false`), false],
+    ['rutten stängs av', () => quiet(`update ediel_route_profiles set is_enabled=false`), false],
+  ] as Array<[string, () => Promise<unknown>, boolean]>)('stängd när %s', async (_, change, utiltsStaysOpen) => {
+    await live()
+    const id = await prodat(), id2 = await utilts()
+    expect(await gate(id)).toBe('öppen'); expect(await gate(id2)).toBe('öppen')
+    await change()
+    expect(await gate(id)).toBe(HELD)
+    // Beviset för UTILTS är ett eget och påverkas inte av det för PRODAT.
+    expect(await gate(id2)).toBe(utiltsStaysOpen ? 'öppen' : HELD)
+  })
+
+  it('stängd för en annan avsändare, ett annat bolag och en kod med egen överenskommelse', async () => {
+    await live()
+    await quiet(`insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from) values ('${CLIENT_A}','production','PRODAT','Z03','outbound',true,'2026-01-01')`)
+    expect(await gate(await prodat({ sender: '54322' }))).toBe(HELD)
+    expect(await gate(await outboundMessage(db, 903, { family: 'PRODAT', code: 'Z03', company: CLIENT_A }), CLIENT_A)).toBe(HELD)
+    expect(await gate(await outboundMessage(db, 904, { family: 'PRODAT', code: 'Z03' }), CLIENT_A)).toBe(HELD)
+    expect(await gate(await outboundMessage(db, 905, { family: 'PRODAT', code: 'Z03', reason: 'Z25' }))).toBe(HELD)
+    // Samma filer, med koden Z22, är öppna. Det är alltså koden som stoppar.
+    expect(await gate(await outboundMessage(db, 906, { family: 'PRODAT', code: 'Z03' }))).toBe('öppen')
+  })
+
+  it('ett bevis per kod duger fortfarande, utan aktörstest', async () => {
+    await live()
+    const id = await prodat()
+    await quiet('delete from ediel_agt_readiness')
+    expect(await gate(id)).toBe(HELD)
+    await db.query(`insert into gridex_ediel_readiness.evidence(company_id,scope,dependency_hash,dependencies,certification_records,expires_at)
+      select $1,r->'scope',r->>'dependencyHash',r->'dependencies','[]','2099-01-01' from (select ediel_scoped_capability_readiness_v1($1,$2,(select actor_id from tenant_actor_identifiers where company_id=$1),'electricity_supplier','PRODAT','Z03','L',null,$3,$4) as r) x`,
+      [GRIDEX, id, FINGERPRINT, '1'.repeat(64)])
+    expect(await gate(id)).toBe('öppen')
+    expect(await gate(await utilts())).toBe(HELD)
+  })
+
+  it('testmiljöns bevis öppnar inte produktionen', async () => {
+    await live()
+    await quiet(`delete from ediel_agt_readiness; update ediel_certification_evidence set environment='test'`)
+    await quiet(`insert into actor_test_results(company_id,package_key,test_key,status) values ('${GRIDEX}','PRODAT_SUPPLIER','prov','passed')`)
+    expect(await gate(await prodat())).toBe(HELD); expect(await gate(await utilts())).toBe(HELD)
+  })
+
+  it('listan över koder med egen överenskommelse följer regelverket i koden', async () => {
+    const { canonicalBusinessSemanticsProjection } = await import('@/lib/ediel/rulebook/canonicalEdielFacade')
+    const rows = (await db.query<{ family: 'PRODAT'; code: string; subtype: string | null; own: boolean }>(`select p->>'family' as family,p->>'code' as code,p->>'subtype' as subtype,
+      gridex_ediel_readiness.requires_own_agreement_v1(p->>'family',p->>'code',p->>'subtype') as own from (select catalog from gridex_ediel_readiness.source_editions order by recorded_at desc,source_version limit 1) e,
+      jsonb_array_elements(e.catalog) p where p->>'direction' in ('outbound','both') and p->>'family' in ('PRODAT','UTILTS') and p->>'code'<>'ERR'`)).rows
+    expect(rows.length).toBeGreaterThan(15)
+    for (const row of rows) {
+      const policy = canonicalBusinessSemanticsProjection(row)?.bilateralPolicy
+      expect([row.code, row.subtype, row.own]).toEqual([row.code, row.subtype, policy !== 'none' && row.code !== 'E73'])
+    }
+  })
+})
+
+describe('återuppta efter paus', () => {
+  it('ett pausat bolag går i drift igen med en ny provkörning, och får sända', async () => {
+    const { pauseProductionEdielAction, resumeProductionEdielAction, runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
+    const run = async (action: (data: FormData) => Promise<void>, values: Record<string, string>) => {
+      try { await action(form({ company_id: GRIDEX, ...values })) } catch (error) { if ((error as { url?: string }).url) return new URL((error as { url: string }).url, 'https://x.test').searchParams.get('status'); throw error }
+    }
+    await press()
+    await run(pauseProductionEdielAction, { reason: 'Prov' })
+    expect(await state()).toMatchObject({ state: 'paused', locked: true, live: false })
+    // Klockan står still i transaktionen. Raderna från före pausen görs äldre, så att den senaste är entydig.
+    await quiet(`update ediel_go_live_events set created_at=created_at-interval '1 hour'; update ediel_production_readiness_checks set checked_at=checked_at-interval '1 hour',created_at=created_at-interval '1 hour'`)
+    await run(runProductionDryRunAction, { capability: 'supplier|PRODAT|Z03', route_profile_id: PRODAT_ROUTE })
+    expect((await state()).state).toBe('paused')
+    expect(await run(resumeProductionEdielAction, { confirmation: 'RESUME PRODUCTION' })).toBe('live')
+    expect(await state()).toMatchObject({ state: 'live', locked: false, live: true })
+  })
+
+  it('ett pausat bolag med ett hinder går inte i drift', async () => {
+    const { resumeProductionEdielAction } = await import('@/app/admin/platform/actor-testing/actions')
+    await press()
+    await quiet(`update ediel_production_state set state='paused'; update companies set ediel_production_status='paused' where id='${GRIDEX}'; delete from ediel_certification_evidence where evidence_type='TGT'`)
+    await expect(resumeProductionEdielAction(form({ company_id: GRIDEX, confirmation: 'RESUME PRODUCTION' }))).rejects.toMatchObject({ url: expect.stringContaining('status=blocked') })
+    expect((await state()).state).toBe('paused')
+  })
 })

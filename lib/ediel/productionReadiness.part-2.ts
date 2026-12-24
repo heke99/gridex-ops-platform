@@ -1125,7 +1125,9 @@ export async function getCompanyProductionReadiness(
       .from("ediel_production_readiness_checks")
       .insert({
         company_id: companyId,
-        status: result.status,
+        // Raden sparar kontrollens utfall. Att bolaget är pausat står i ediel_production_state, och får inte hindra Återuppta.
+        status: result.status !== 'paused' ? result.status
+          : result.blockingIssues.length > 0 ? 'not_ready' : result.warnings.length > 0 ? 'warning' : 'ready',
         score: result.score,
         blocking_issues: result.blockingIssues,
         warnings: result.warnings,

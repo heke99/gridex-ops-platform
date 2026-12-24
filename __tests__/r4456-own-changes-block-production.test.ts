@@ -1,6 +1,7 @@
 // r4456: NY.68
 // Ägarens beslut 2026-12-24: våra egna systemuppdateringar spärrar inte ett godkänt bolag, men bolagets egna ändringar
 // gör det (1.16e). Riktiga tabeller, triggers och funktioner i PGlite mot hela schemat.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ACTOR_SETTING, PACK, PRODAT_ROUTE, TEST_ROUTE, createProductionActivationDatabase } from './helpers/productionActivationDatabase'
@@ -123,4 +124,23 @@ it('uppgifter som går tillbaka till ett tidigare läge ger en ny gällande bild
   expect(await capture()).toBe(current)
   expect(await blockers()).not.toContain('configuration_snapshot_stale')
   expect(await state()).toEqual(LIVE)
+})
+
+describe('migreringen över de kända formerna av bildfunktionen', () => {
+  const NAME = 'public.canonical_capture_ediel_configuration_snapshot_v1_unchecked'
+  const migration = readFileSync('supabase/migrations/20261231880000_ediel_own_changes_block_production.sql', 'utf8')
+  const body = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, 'utf8').match(/^create or replace function public\.canonical_capture_ediel_configuration_snapshot_v1_unchecked\([\s\S]*?^\$\$;/m)![0]
+  const form = async () => (await read<{ h: string }>(`select md5(prosrc) as h from pg_proc where oid='${NAME}(uuid,uuid,text)'::regprocedure`))[0].h
+
+  it.each(['20260903162000_ediel_tenant_readiness_revalidation', '20260930145202_ediel_scoped_capability_readiness'])('ersätter formen från %s', async (file) => {
+    const wanted = await form()
+    await db.exec(body(file)); expect(await form()).not.toBe(wanted)
+    await db.exec(migration)
+    expect(await form()).toBe(wanted)
+  })
+
+  it('stannar vid en okänd form', async () => {
+    await db.exec(body('20260930145202_ediel_scoped_capability_readiness').replace('company_id_required', 'okand_andring'))
+    await expect(db.exec(migration)).rejects.toThrow('configuration_snapshot_predecessor_required')
+  })
 })
