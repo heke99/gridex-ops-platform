@@ -11,6 +11,8 @@ import { e73RequestAllowed } from '@/lib/metering/e73Timing'
 export type MeteringAutopilotDecision = 'AUTO' | 'RETRY' | 'REVIEW' | 'STOP' | 'WAIT'
 
 type MeteringPointRow = {
+  product_direction: string | null
+  measurement_type: string | null
   id: string
   customer_id: string | null
   site_id: string | null
@@ -46,7 +48,7 @@ async function listTenantMeteringPoints(companyId: string): Promise<MeteringPoin
   for (let from = 0; ; from += 500) {
     const result = await supabaseService
       .from('metering_points')
-      .select('id,customer_id,site_id,customer_site_id,grid_owner_id,status')
+      .select('id,customer_id,site_id,customer_site_id,grid_owner_id,status,product_direction,measurement_type')
       .eq('company_id', companyId)
       .in('status', ['active', 'connected'])
       .order('id', { ascending: true })
@@ -106,6 +108,7 @@ export async function runMeteringMarketDataAutopilot(input: {
       meteringPoints: [{
         meteringPointId: point.id,
         expectedCustomerId: customerId,
+        productionPoint: (point.product_direction ?? point.measurement_type) === 'production',
         requiredResolution: requirement?.contractResolution ?? null,
         meterCannotDeliver: requirement?.meterCannotDeliver ?? false,
       }],

@@ -117,12 +117,24 @@ async function loadNormalizedValues(input: { companyId: string; meteringPointIds
   return newestDeliveries(rows, (ids) => readValueVersions(input.companyId, ids))
 }
 
+// PM.14. A questionable series must not trigger an automatic request.
+function invalidProductionRow(row: NormalizedValueRow): boolean {
+  if (row.direction !== 'production' && row.direction !== 'net_production') return true
+  if (row.source_type !== 'ediel_utilts') return false
+  const start = toMicros(row.period_start)
+  const quarter = 900_000_000
+  return start % quarter !== 0 || toMicros(row.period_end) - start !== quarter
+    || row.quality_status?.trim() === '46' || row.quantity_kwh == null
+    || !Number.isFinite(Number(row.quantity_kwh)) || Number(row.quantity_kwh) < 0
+}
+
 export async function evaluateMeteringCompletenessForMonth(input: {
   companyId: string
   billingMonth: string
   meteringPoints: Array<{
     meteringPointId: string
     expectedCustomerId?: string
+    productionPoint?: boolean
     billingScope?: BillingScope
     expectedKwh?: number | null
     expectedPeriod?: { start: string; end: string }
@@ -183,6 +195,10 @@ export async function evaluateMeteringCompletenessForMonth(input: {
       report({ code: 'unsafe_metering_scope', message: 'Mätperioden innehåller värden utan säker koppling till aktuell kund.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
     }
+    if (entry.productionPoint && pointRows.some(invalidProductionRow)) {
+      report({ code: 'unsafe_metering_scope', message: 'Kontrollera riktning och kvartsvärden för inmatningen.', severity: 'blocked', meteringPointId: entry.meteringPointId })
+      continue
+    }
     if (pointRows.length === 0) {
       report({ code: 'metering_values_missing', message: 'Inga normaliserade mätvärden finns för mätpunkten i fakturaperioden.', severity: 'blocked', meteringPointId: entry.meteringPointId })
       continue
@@ -210,7 +226,7 @@ export async function evaluateMeteringCompletenessForMonth(input: {
     if (overlapMicros > 0) report({ code: 'metering_overlap', message: `Mätvärden överlappar varandra (${Math.round(overlapMicros / 3_600_000_000)} h dubbeltäckning) och riskerar dubbelfakturering.`, severity: 'blocked', meteringPointId: entry.meteringPointId, details: { overlap_hours: overlapMicros / 3_600_000_000 } })
     const missingMicros = windowMicros - coveredMicros
     // Quarter-hour contracts need every quarter; the tolerance applies only to coarser resolutions.
-    const requiresExactQuarterCoverage = entry.requiredResolution === 'quarter_hour'
+    const requiresExactQuarterCoverage = entry.productionPoint || entry.requiredResolution === 'quarter_hour'
     const hasGap = requiresExactQuarterCoverage ? missingMicros > 0 : coverage < COVERAGE_BLOCK_THRESHOLD
     if (hasGap) {
       const missingHours = missingMicros / 3_600_000_000
