@@ -3,7 +3,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { UTILTS_25_A_3_STATIC_APPLICATION_REFERENCES } from '@/lib/ediel/rulebook/utiltsApplicationReference'
-import { begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, refusal, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
+import { approveFully, begin, CLIENT_A, CLIENT_B, decide, EDIEL_ID, GRIDEX, OUTSIDER, refusal, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
 import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ACTOR, NETWORK_ADDRESS, PROFILE, profileRow, QUARANTINE, registerSource, REGISTRY_ROUTE, release, ROUTE } from './helpers/quarantinedUtiltsRoutes'
 
 let db: PGlite
@@ -102,15 +102,17 @@ describe('two companies with the same transport agent', () => {
     expect(await release(db, CLIENT_B)).toEqual({ status: 'held', blockers: ['actor_test_not_approved'] })
     expect(await profileRow(db, CLIENT_B)).toMatchObject({ is_enabled: false, application_reference: '23-DDQ-PRODAT' })
   })
-  it("the agent's id replaces the company's own as sender before the company is live", async () => {
+  it("the route keeps the company's own id as sender, and the agent's id on a route is refused", async () => {
     await release(db, CLIENT_A)
-    expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '54321', own_ediel_id: '54321' }); expect((await profileRow(db, CLIENT_B)).sender_ediel_id).toBe('11002')
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({ is_enabled: true, sender_ediel_id: '11001', own_ediel_id: '11001' }); expect((await profileRow(db, CLIENT_B)).sender_ediel_id).toBe('11002')
     expect(await decide(db, CLIENT_A, { family: 'UTILTS' })).toMatchObject({ status: 'approved' })
+    await approveFully(db, [CLIENT_B], 'UTILTS'); await seed(db, `update ediel_route_profiles set sender_ediel_id='54321' where id='${PROFILE[CLIENT_B]}'`)
+    expect((await release(db, CLIENT_B)).blockers).toContain('sender_mismatch')
   })
-  it('in a live company the sender is not changed', async () => {
-    await live(CLIENT_A)
-    expect(await release(db, CLIENT_A)).toEqual({ status: 'held', blockers: ['sender_change_requires_new_approval'] }); expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '11001', is_enabled: false })
-    await live(GRIDEX); expect(await release(db, GRIDEX)).toMatchObject({ status: 'opened' })
+  it('in a live company the route is opened, but its own subaddress is not changed', async () => {
+    await live(CLIENT_A); await live(GRIDEX); expect(await release(db, GRIDEX)).toMatchObject({ status: 'opened' })
+    await seed(db, `update ediel_route_profiles set sender_subaddress='X' where id='${PROFILE[CLIENT_A]}'`)
+    expect(await release(db, CLIENT_A)).toEqual({ status: 'held', blockers: ['sender_change_requires_new_approval'] }); expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_subaddress: 'X', is_enabled: false })
   })
   it("one company cannot use another company's route or certificate", async () => {
     expect((await refusal(db, () => release(db, CLIENT_A, { profile: PROFILE[CLIENT_B] })))?.message).toBe('ediel_utilts_route_not_quarantined')
@@ -147,9 +149,9 @@ describe('a route created from the registry', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ id: PROFILE[GRIDEX], updated_at: expect.anything(), application_reference: null, is_enabled: false, metadata: { quarantineReason: QUARANTINE } })
   })
-  it('keeps the transport agent as sender on a released route', async () => {
+  it('keeps the company as sender and the route open', async () => {
     await release(db, CLIENT_A); await materialize(CLIENT_A)
-    expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '54321', own_ediel_id: '54321', is_enabled: true, application_reference: null })
+    expect(await profileRow(db, CLIENT_A)).toMatchObject({ sender_ediel_id: '11001', own_ediel_id: '11001', sender_subaddress: null, is_enabled: true, application_reference: null })
   })
 })
 

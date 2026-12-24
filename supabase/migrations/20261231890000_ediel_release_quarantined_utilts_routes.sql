@@ -6,7 +6,8 @@
 -- * V55-BESLUT-UTILTS-SMIME: UTILTS-affärsmeddelanden krypteras. Utan prövat mottagarcertifikat förblir rutten stängd.
 -- * En rutt öppnas bara när adress, mottagare och miljö är exakt registrets och bolaget har ett godkänt aktörstest för
 --   UTILTS. Bolagets egna uppgifter hämtas alltid ur det egna bolaget, även när flera bolag har samma ombud.
--- * Avsändaren rättas bara före drift. I ett bolag i drift är det en egen ändring som kräver nytt godkännande.
+-- * Avsändaren på rutten är bolagets eget Ediel-id och ändras aldrig här. Ombudets id i UNB hämtas vid sändning ur bolagets
+--   ombudsrelation. En egen subadress tas bort bara före drift, för i drift är det en egen ändring som kräver nytt godkännande.
 SET lock_timeout='5s';
 
 -- Referenserna som en elhandlare eller ett energitjänsteföretag kan sända i E73. Samma som i
@@ -32,7 +33,7 @@ $new$);
 END $migration$;
 
 -- Rutter som skapas ur registret får inte felet igen: ingen PRODAT-referens, ingen påhittad referens och ingen subadress.
--- En stängd rutt öppnas inte av att den skapas på nytt, och avsändaren på en befintlig rutt (kan vara ombudet) skrivs inte om. Kräver 20261228500000. Testmiljön och PRODAT är oförändrade.
+-- En stängd rutt öppnas inte av att den skapas på nytt. Kräver 20261228500000. Testmiljön och PRODAT är oförändrade.
 DO $migration$
 DECLARE
  target constant regprocedure:='public.gridex_materialize_company_operational_routes(uuid,text,text,uuid,uuid,text,boolean)'::regprocedure;
@@ -43,13 +44,6 @@ $old$;
 $old$;
  previous_update constant text:=$old$        is_active = true,
         is_enabled = true,
-        ack_mode = 'contrl_and_aperak',
-        ack_policy = 'contrl_and_aperak',
-        sender_ediel_id = v_sender_ediel_id,
-        own_ediel_id = v_sender_ediel_id,
-        sender_sub_address = v_sender_subaddress,
-        sender_subaddress = v_sender_subaddress,
-        own_subaddress = v_sender_subaddress,
 $old$;
 BEGIN
  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=target) IS DISTINCT FROM 'c99a091a0162f22b458feab980fac5b797f0d999ad061fb70ec6a5134e5eb016'
@@ -66,15 +60,8 @@ $new$);
 $new$||previous_check);
  definition:=replace(definition,previous_update,$new$        is_active = true,
         is_enabled = case when nullif(ediel_route_profiles.metadata->>'quarantineReason', '') is not null then ediel_route_profiles.is_enabled else true end,
-        ack_mode = 'contrl_and_aperak',
-        ack_policy = 'contrl_and_aperak',
-        sender_ediel_id = case when v_registry_utilts then ediel_route_profiles.sender_ediel_id else v_sender_ediel_id end,
-        own_ediel_id = case when v_registry_utilts then ediel_route_profiles.own_ediel_id else v_sender_ediel_id end,
-        sender_sub_address = case when v_registry_utilts then ediel_route_profiles.sender_sub_address else v_sender_subaddress end,
-        sender_subaddress = case when v_registry_utilts then ediel_route_profiles.sender_subaddress else v_sender_subaddress end,
-        own_subaddress = case when v_registry_utilts then ediel_route_profiles.own_subaddress else v_sender_subaddress end,
 $new$);
- IF (SELECT count(*) FROM regexp_matches(definition,'v_registry_utilts','g'))<>8 THEN RAISE EXCEPTION 'ediel_utilts_materialize_prerequisite_changed' USING ERRCODE='55000'; END IF;
+ IF (SELECT count(*) FROM regexp_matches(definition,'v_registry_utilts','g'))<>3 THEN RAISE EXCEPTION 'ediel_utilts_materialize_prerequisite_changed' USING ERRCODE='55000'; END IF;
  EXECUTE definition;
 END $migration$;
 
@@ -85,7 +72,7 @@ CREATE OR REPLACE FUNCTION public.ediel_release_utilts_route_v1(p_actor_user_id 
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE
  p public.ediel_route_profiles%rowtype; r public.communication_routes%rowtype; source jsonb; wire jsonb; registry_text text; registry_id uuid;
- blockers text[]:=ARRAY[]::text[]; identity jsonb; senders text[]; legal text; live boolean; approved boolean:=false; role text; sender_wrong boolean; subaddress_wrong boolean;
+ blockers text[]:=ARRAY[]::text[]; identity jsonb; senders text[]; legal text; approved boolean:=false; role text;
 BEGIN
  IF NOT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id),false) THEN RAISE EXCEPTION 'ediel_release_utilts_route_forbidden' USING ERRCODE='42501'; END IF;
  -- Registrets lås tas före radens, i samma ordning som vid sändning.
@@ -104,7 +91,7 @@ BEGIN
  IF p.route_version IS DISTINCT FROM p_route_version OR p.metadata->>'platform_actor_route_id' IS DISTINCT FROM registry_text THEN RETURN jsonb_build_object('status','changed','blockers','[]'::jsonb); END IF;
  SELECT * INTO r FROM public.communication_routes x WHERE x.id=p.communication_route_id AND x.company_id=p_company_id FOR SHARE;
 
- -- Bolaget: ett godkänt aktörstest för UTILTS i rollen och en entydig avsändare. Med ombud är det ombudets id.
+ -- Bolaget: ett godkänt aktörstest för UTILTS i rollen, ett entydigt eget Ediel-id på rutten och högst ett ombud med ett entydigt id.
  IF NOT EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND c.is_active) THEN blockers:=blockers||'company_not_active'::text; END IF;
  FOREACH role IN ARRAY ARRAY['supplier','esco'] LOOP
   IF gridex_ediel_readiness.new_business_status_v1(p_company_id,role,'UTILTS')->>'status' IS DISTINCT FROM 'approved' THEN CONTINUE; END IF;
@@ -115,12 +102,9 @@ BEGIN
  IF NOT approved THEN blockers:=blockers||'actor_test_not_approved'::text;
  ELSIF legal IS NULL OR (SELECT count(DISTINCT x)<>1 OR count(*)<>count(x) FROM unnest(senders) x) THEN blockers:=blockers||'sender_identity_unresolved'::text;
  ELSE
-  live:=EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND s.state='live');
-  sender_wrong:=nullif(btrim(p.sender_ediel_id),'') IS DISTINCT FROM senders[1] OR coalesce(nullif(btrim(p.own_ediel_id),''),senders[1])<>senders[1];
-  subaddress_wrong:=coalesce(nullif(btrim(p.sender_sub_address),''),nullif(btrim(p.sender_subaddress),''),nullif(btrim(p.own_subaddress),'')) IS NOT NULL;
-  -- Bara bolagets eget id får bytas mot ombudets. Ett främmande id är ett fel som någon måste reda ut.
-  IF sender_wrong AND (coalesce(nullif(btrim(p.sender_ediel_id),''),legal) NOT IN (legal,senders[1]) OR coalesce(nullif(btrim(p.own_ediel_id),''),legal) NOT IN (legal,senders[1])) THEN blockers:=blockers||'sender_mismatch'::text;
-  ELSIF live AND (sender_wrong OR subaddress_wrong) THEN blockers:=blockers||'sender_change_requires_new_approval'::text; END IF;
+  IF nullif(btrim(p.sender_ediel_id),'') IS DISTINCT FROM legal OR coalesce(nullif(btrim(p.own_ediel_id),''),legal)<>legal THEN blockers:=blockers||'sender_mismatch'::text; END IF;
+  IF coalesce(nullif(btrim(p.sender_sub_address),''),nullif(btrim(p.sender_subaddress),''),nullif(btrim(p.own_subaddress),'')) IS NOT NULL
+   AND EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND s.state='live') THEN blockers:=blockers||'sender_change_requires_new_approval'::text; END IF;
  END IF;
 
  -- Motparten: exakt registrets uppgifter. Inget av detta ändras här.
@@ -166,14 +150,14 @@ BEGIN
   application_reference=NULL,message_code=CASE WHEN btrim(message_code) IN ('E66','S02') THEN NULL ELSE message_code END,
   business_code=CASE WHEN btrim(business_code) IN ('E66','S02') THEN NULL ELSE business_code END,encryption_mode='smime',certificate_required=true,allow_unencrypted_production=false,
   transport_security_mode=CASE WHEN lower(btrim(transport_security_mode)) IN ('unencrypted','none','plain') THEN 'required_encrypted' ELSE transport_security_mode END,
-  sender_ediel_id=senders[1],own_ediel_id=senders[1],sender_sub_address=NULL,sender_subaddress=NULL,own_subaddress=NULL,
+  sender_sub_address=NULL,sender_subaddress=NULL,own_subaddress=NULL,
   receiver_email=wire->>'address',receiver_certificate_id=p_certificate_id,security_policy_status='approved',is_enabled=true,
   metadata=(metadata-ARRAY['quarantineReason','utiltsRouteBlockers','utiltsRouteCheckedAt'])||jsonb_build_object('receiver_subaddress_status','not_required_confirmed',
    'releasedQuarantineReason',metadata->>'quarantineReason','quarantineReleasedAt',clock_timestamp(),'quarantineReleasedBy',p_actor_user_id),
   updated_at=clock_timestamp(),updated_by=p_actor_user_id
  WHERE id=p.id AND company_id=p_company_id;
  INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,metadata)
-  VALUES(p_company_id,p_actor_user_id,'ediel_route_profiles',p.id::text,'ediel.utilts_route_released',jsonb_build_object('receiver_ediel_id',p.receiver_ediel_id,'receiver_certificate_id',p_certificate_id,'previous_sender_ediel_id',p.sender_ediel_id));
+  VALUES(p_company_id,p_actor_user_id,'ediel_route_profiles',p.id::text,'ediel.utilts_route_released',jsonb_build_object('receiver_ediel_id',p.receiver_ediel_id,'receiver_certificate_id',p_certificate_id));
  RETURN jsonb_build_object('status','opened','blockers','[]'::jsonb);
 END $$;
 REVOKE ALL ON FUNCTION public.ediel_release_utilts_route_v1(uuid,uuid,uuid,integer,uuid,text) FROM PUBLIC, anon, authenticated;
