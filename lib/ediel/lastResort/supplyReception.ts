@@ -100,7 +100,7 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
     uncertain: 'Svaret kan redan vara sänt, men leveransen är osäker. Kontrollera om svaret har gått fram. Sänd det inte igen. ' + done,
     missing: 'Meddelandet är inte besvarat. Det gick inte att svara automatiskt. ' + sender,
     held: 'Meddelandet är inte besvarat. Rollen som sistahandsleverantör är på, men det är inte avgjort vilken leverantör som är utsedd för nätområdet. Svaret väntar på ditt besked. '
-      + `Avgör området och kör om meddelandet före ${latest} svensk tid. Då skapas rätt svar. Inget svar sänds av sig självt när tiden har gått ut.`,
+      + `Registrera områdesbeskedet före ${latest} svensk tid. Systemet prövar sedan meddelandet igen. En passerad frist ger aldrig i sig ett svar.`,
     unrouted: 'Meddelandet är inte besvarat. Systemet kunde inte fastställa bolagets Ediel-id och roll som elleverantör. Kontrollera dem i dag. ' + sender,
   }[answered]
   const customer = state === 'supply_started' ? ['Leveransen är registrerad. Kontrollera kunden, anläggningen och startdagen.']

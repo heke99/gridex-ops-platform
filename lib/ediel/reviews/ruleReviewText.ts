@@ -56,7 +56,7 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
   held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet ska besvaras som godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
   held_reply_unanswered: 'Nätföretagets besked är inte besvarat, eftersom det inte kan kopplas säkert till det vi har registrerat. Inget är ändrat för anläggningen. Kontrollera uppgifterna och svara nätföretaget inom tiden ovan.',
-  held_area_reply: 'Anmälan är inte besvarad, eftersom det inte är avgjort vilken leverantör som är utsedd för nätområdet. Registrera områdesbeskedet och kör om meddelandet inom tiden ovan. Då skapas svaret. Inget svar sänds av sig självt när tiden har gått ut.',
+  held_area_reply: 'Anmälan är inte besvarad, eftersom det inte är avgjort vilken leverantör som är utsedd för nätområdet. Registrera områdesbeskedet inom tiden ovan. Systemet prövar sedan meddelandet igen. Inget svar sänds av sig självt för att tiden går ut.',
 }
 
 const HELD_REPLY_DEVIATIONS: Readonly<Record<string, string>> = {
