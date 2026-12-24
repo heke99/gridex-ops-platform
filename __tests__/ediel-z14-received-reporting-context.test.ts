@@ -269,9 +269,15 @@ describe('received Z14 known reporting requirements before own APP projection',(
   const m=wire();io.basis={...basis(m),sourceReceivedAt:'2026-09-30T12:00:00+00:00'}
   expect((await canonical(m)).applicationDecision).toBe('accepted')
  })
- it('holds historical accepted-original evidence observed after actual reception',async()=>{
+ // r4456: 12.7 — only the order of acceptance against a whole receipt second changes.
+ it.each(['2026-09-30T12:00:00.000001Z','2026-09-30T14:00:00.999999+02:00'])('accepts dispatch in the same whole receipt second %s',async acceptedObservedAt=>{
+  vi.setSystemTime(new Date('2026-09-30T12:00:02Z'))
+  const m=wire(),b=basis(m);io.basis={...b,evaluationUtcMs:Date.now(),objects:b.objects.map(o=>({...o,original:{...o.original,acceptedObservedAt}}))}
+  expect((await canonical(m)).applicationDecision).toBe('accepted')
+ })
+ it('holds historical accepted-original evidence observed in the next second',async()=>{
   const m=wire(),b=basis(m);io.basis={...b,objects:b.objects.map(o=>({...o,original:{...o.original,
-   acceptedObservedAt:'2026-09-30T12:00:00.000001Z'}}))};localHold(await canonical(m))
+   acceptedObservedAt:'2026-09-30T12:00:01Z'}}))};localHold(await canonical(m))
  })
  it('does not reuse opaque authority after the immutable original changes',async()=>{
   const m=wire();io.basis=basis(m)

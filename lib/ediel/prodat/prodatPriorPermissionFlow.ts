@@ -1,3 +1,4 @@
+import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {createHash} from 'node:crypto'
 import {tokenizeEdifact,segmentComposite,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterMessageSegments,prodatRegisterGroups} from './prodatRegisterGroups'
@@ -60,11 +61,20 @@ export function priorPermissionScope(message:EdielMessageRow,wire:PriorWire,reco
  return true
 }
 function seal(message:EdielMessageRow,context:PriorPermissionContext){issued.set(context,{source:fingerprint(message),evidence:evidenceHash(context)});return context}
+// r4456: 12.7. For a whole-second mailbox clock, match the dispatch
+// comparison in 20261212000100 and 20261213410000. Never round source identity,
+// two inbound observations or a receipt with actual fractional evidence.
+export function prodatDispatchAfterReceipt(dispatched:bigint,received:bigint):boolean {
+ const second=BigInt(1_000_000)
+ return dispatched>received&&(received%second!==BigInt(0)||dispatched>=received+second)
+}
+
 export function assessPriorPermissionFlow(message:EdielMessageRow,records:PriorScopeRecords|null,candidates:EdielMessageRow[],history:'complete'|'history_unavailable'|'search_incomplete'='complete'):PriorPermissionContext{
  const wire=priorPermissionWire(message),base={source:{id:message.id,hash:hash(message.raw_payload),companyId:message.company_id??null,environment:message.environment??null},provenance:records}
  if(!['Z14','Z15'].includes(wire.code))return seal(message,{...base,kind:'not_applicable',objects:[]})
  const hold=(reason:PriorReviewReason)=>seal(message,{...base,kind:'internal_review',reason,objects:wire.objects.map(source=>({source,kind:'internal_review',reason}))})
- if(!records||!message.message_received_at||!priorPermissionScope(message,wire,records,message.message_received_at)||message.direction!=='inbound')return hold('scope_unavailable')
+ const received=parseSourceReceiptInstant(message.message_received_at)
+ if(received===null||!records||!message.message_received_at||!priorPermissionScope(message,wire,records,message.message_received_at)||message.direction!=='inbound')return hold('scope_unavailable')
  if(history!=='complete')return hold(history)
  const objects:PriorPermissionContext['objects']=wire.objects.map(source=>{
   const fail=(reason:PriorReviewReason)=>({source,kind:'internal_review' as const,reason})
@@ -73,7 +83,9 @@ export function assessPriorPermissionFlow(message:EdielMessageRow,records:PriorS
   let conflict=false
   for(const candidate of candidates){
    const cw=priorPermissionWire(candidate),direction=cancellation?'inbound':'outbound',stamp=cancellation?candidate.message_received_at:candidate.message_sent_at
-   if(candidate.id===message.id||candidate.company_id!==message.company_id||candidate.environment!==message.environment||candidate.direction!==direction||candidate.message_family!=='PRODAT'||candidate.message_code!==code||cw.code!==code||!stamp||Date.parse(stamp)>Date.parse(message.message_received_at!)||!Number.isFinite(Date.parse(stamp))||!priorPermissionScope(candidate,cw,records,stamp)||cw.sender!==(cancellation?wire.sender:wire.receiver)||cw.receiver!==(cancellation?wire.receiver:wire.sender))continue
+   const observed=parseSourceReceiptInstant(stamp)
+   if(observed===null||(cancellation?observed>received:prodatDispatchAfterReceipt(observed,received)))continue
+   if(candidate.id===message.id||candidate.company_id!==message.company_id||candidate.environment!==message.environment||candidate.direction!==direction||candidate.message_family!=='PRODAT'||candidate.message_code!==code||cw.code!==code||!stamp||!priorPermissionScope(candidate,cw,records,stamp)||cw.sender!==(cancellation?wire.sender:wire.receiver)||cw.receiver!==(cancellation?wire.receiver:wire.sender))continue
    if(!cancellation&&!['provider_accepted','sent','delivered','acknowledged'].includes(candidate.status))continue
    if(cancellation&&['draft','prepared','queued','failed','cancelled'].includes(candidate.status))continue
    for(const obj of cw.objects){

@@ -10,6 +10,7 @@ import {readInboundReceptionRequest} from '@/lib/ediel/inbound/receptions'
 import {readSourceQualifiedBilateralProdatOutboundOriginal} from '@/lib/ediel/production/bilateralProdatOutboundDraft'
 import {loadCustomerMasterdataOriginalRead,readCustomerMasterdataOriginalProjection,loadAcceptedProdatHOriginalRead,readAcceptedProdatHOriginalProjection} from '@/lib/ediel/production/customerMasterdataOriginalRead'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
+import {prodatDispatchAfterReceipt} from '@/lib/ediel/prodat/prodatPriorPermissionFlow'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {sourceQualifiedProdatBilateralCapability,type SourceQualifiedProdatBilateralCapability} from '@/lib/ediel/core/prodatBilateralSourceCapability'
 import {originalAckPartyIdentities} from '@/lib/ediel/core/originalAckPartyIdentities'
@@ -182,7 +183,7 @@ export async function loadReceivedZ04HAddressContext(inputSource:EdielMessageRow
    ||(matches[0] as unknown as Record<string,unknown>).switchId!==selected.id)continue
   const acceptedRead=await protectedRead(()=>loadAcceptedProdatHOriginalRead(original,actor)),accepted=readAcceptedProdatHOriginalProjection(acceptedRead,original,actor)
   const acceptedAt=accepted?parseSourceReceiptInstant(accepted.observedAt):null
-  if(!accepted||accepted.originalHash!==hash(original)||acceptedAt===null||acceptedAt>received)continue
+  if(!accepted||accepted.originalHash!==hash(original)||acceptedAt===null||prodatDispatchAfterReceipt(acceptedAt,received))continue
   const wire=tokenizeEdifact(original.raw_payload),groups=prodatRegisterGroups(wire.segments,wire.una,'Z03')
   const first=groups.groups.filter(group=>group.messageIndex===0&&group.validRegisterChain&&group.registerPosition===1
    &&group.itemId===own.objectId&&group.identityAgency===own.identityAgency&&group.lineIndex===matches[0].firstLineIndex)

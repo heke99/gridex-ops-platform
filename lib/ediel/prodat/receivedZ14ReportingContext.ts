@@ -3,6 +3,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {segmentComposite,segmentElementCount,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {prodatDispatchAfterReceipt} from '@/lib/ediel/prodat/prodatPriorPermissionFlow'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {gasWireMessages} from './prodatGasApplicability'
@@ -51,8 +52,9 @@ function qualifiedObject(v:unknown,received:bigint):Known|null{
  if(!['messageId','originIntentId','assignmentId','permissionId','acceptedAttemptId','evidenceId'].every(k=>isEvidenceUuid(o[k]))
   ||!hash(o.payloadHash)||!hash(o.evidenceSha256)||!Number.isSafeInteger(o.scopeBasisVersion)||Number(o.scopeBasisVersion)<1
   ||!text(o.evidenceVersion))return null
- const clocks=['originCreatedAt','sealedAt','acceptedObservedAt','evidenceReviewedAt','evidenceArchivedAt'].map(k=>parseSourceReceiptInstant(o[k]))
- if(clocks.some(clock=>clock===null||clock>received)||clocks[0]!>clocks[1]!||clocks[1]!>clocks[2]!
+ const keys=['originCreatedAt','sealedAt','acceptedObservedAt','evidenceReviewedAt','evidenceArchivedAt']
+ const clocks=keys.map(k=>parseSourceReceiptInstant(o[k]))
+ if(clocks.some((clock,i)=>clock===null||(keys[i]==='acceptedObservedAt'?prodatDispatchAfterReceipt(clock,received):clock>received))||clocks[0]!>clocks[1]!||clocks[1]!>clocks[2]!
   ||clocks[4]!>clocks[3]!||clocks[3]!>clocks[0]!)return null
  if((t.kind==='indefinite'&&Object.hasOwn(t,'endMinute'))||(p.kind==='absent'&&Object.hasOwn(p,'code')))return null
  if(t.kind!=='indefinite'&&(t.kind!=='bounded'||typeof t.endMinute!=='string'||!isProdatCalendarMinute(t.endMinute)))return null
