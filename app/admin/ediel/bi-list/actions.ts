@@ -19,7 +19,8 @@ export async function inspectBi(company: string, _state: BiState, form: FormData
   let checkingParties = false
   const lookup: BiPartyLookup = async key => {
     checkingParties = true
-    const { data, error } = await reviewRpc('gridex_bi_reconciliation_role_v1', {
+    const { data, error } = await reviewRpc('gridex_bi_reconciliation_role_v2', {
+      p_role: key.role, p_points: key.points,
       p_company_id: company, p_actor_user_id: guard.userId, p_environment: key.environment,
       p_recipient_ediel_id: key.recipient, p_network_ediel_id: key.network, p_valid_at: key.validAt,
     })
@@ -42,7 +43,7 @@ export async function inspectBi(company: string, _state: BiState, form: FormData
     return { result }
   } catch (error) {
     if (checkingParties || (error instanceof Error && error.message === 'BI party')) {
-      return { error: 'Nätföretaget eller mottagarens roll kunde inte styrkas. Kontrollera nätregistret och bolagets Ediel-id och roll i vald miljö på ändringsdagen.' }
+      return { error: 'Underlaget kunde inte styrkas. Inga rader visas. Be en handläggare kontrollera nätföretaget, bolagets Ediel-id, roll och rätt till anläggningarna i vald miljö på ändringsdagen.' }
     }
     return { error: 'Kontrollera datum, filformat och om samma anläggning förekommer flera gånger.' }
   }

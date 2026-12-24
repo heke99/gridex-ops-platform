@@ -4,8 +4,9 @@ import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
 
 type Scope = { companyId: string; environment: string }
 type Lookup = Scope & { recipient: string; network: string; validAt: string }
-type Binding = Lookup & { actorId: string; roles: string[] }
-export type BiPartyLookup = (key: Lookup) => Promise<Binding | null>
+type Point = { area: string; point: string; agency: string }
+type Binding = Lookup & { actorId: string; roles: string[]; allowed: number[] }
+export type BiPartyLookup = (key: Lookup & { role: 'DDQ' | 'DGI'; points: Point[] }) => Promise<Binding | null>
 export type BiPreview = Awaited<ReturnType<typeof previewBiList>>
 
 // Project one received file for review. The date comes from its header, never
@@ -14,8 +15,8 @@ export async function previewBiList(
   input: Scope & { role: string; day: string; payload: string },
   lookup: BiPartyLookup,
 ) {
-  const role = input.role === 'DGI' ? 'energy_service_company' : input.role === 'DDQ' ? 'electricity_supplier' : null
-  if (!input.companyId || !role || !['test', 'production'].includes(input.environment)) throw new Error('BI scope')
+  const role = input.role
+  if (!input.companyId || (role !== 'DGI' && role !== 'DDQ') || !['test', 'production'].includes(input.environment)) throw new Error('BI scope')
   const day = strictIsoDate(input.day)
   const { header, rows } = parseAiBiTechnicalFile(input.payload, 'BI')
   if (!header.validityDate || !/^\d{8}$/.test(header.validityDate) || !rows.length) throw new Error('BI date or rows')
@@ -27,10 +28,6 @@ export async function previewBiList(
     recipient: header.supplierEdielId, network: header.networkEdielId,
     validAt: stockholmLocalToUtc({ year, month, day: dayOfMonth }).toISOString(),
   }
-  const party = await lookup(key)
-  if (!party?.actorId || !party.roles.includes(role) || party.companyId !== key.companyId ||
-    party.environment !== key.environment || Date.parse(party.validAt) !== Date.parse(key.validAt) ||
-    party.network !== key.network || party.recipient !== key.recipient) throw new Error('BI party')
   const sources = new Set<string>()
   const targets = new Set<string>()
   const projection = rows.map(({ columns }) => {
@@ -49,5 +46,23 @@ export async function previewBiList(
     targets.add(target)
     return day >= effective ? after : before
   })
-  return { role: input.role, environment: input.environment, recipient: key.recipient, effective, day, rows: projection }
+  // Check original identities even when the displayed day falls after the change.
+  const points = rows.map(({ columns: [area, point, agency] }) => ({ area, point, agency }))
+  const party = await lookup({ ...key, role, points })
+  const expectedRole = role === 'DGI' ? 'energy_service_company' : 'electricity_supplier'
+  if (typeof party?.actorId !== 'string' || !party.actorId.trim() || !Array.isArray(party.roles) ||
+    !party.roles.includes(expectedRole) || party.companyId !== key.companyId || party.environment !== key.environment ||
+    typeof party.validAt !== 'string' || Date.parse(party.validAt) !== Date.parse(key.validAt) ||
+    party.network !== key.network || party.recipient !== key.recipient || !Array.isArray(party.allowed)) {
+    throw new Error('BI party')
+  }
+  const allowed = new Set<number>()
+  for (const index of party.allowed) {
+    if (!Number.isSafeInteger(index) || index < 0 || index >= rows.length || allowed.has(index)) throw new Error('BI party')
+    allowed.add(index)
+  }
+  return {
+    role, environment: input.environment, recipient: key.recipient, effective, day,
+    rows: projection.filter((_, index) => allowed.has(index)), needsReview: allowed.size !== rows.length,
+  }
 }
