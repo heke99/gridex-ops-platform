@@ -1,3 +1,4 @@
+import { registerMeaningsFromForm } from '@/lib/ediel/prodat/registerCodeForm'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess, requireCompanyScopedActionAccess } from '@/lib/admin/guards'
@@ -44,6 +45,7 @@ export async function approveEdielInboundCaseAction(formData: FormData) {
   await approveEdielInboundCase({
     ...access,
     objectDecisions,
+    registerMeanings: registerMeaningsFromForm(formData),
     structuralObjectLineIndices,
     // Per-object choices and legacy root defaults are mutually exclusive.
     ...(objectDecisions ? {} : {

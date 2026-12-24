@@ -4,6 +4,7 @@ import {bindReceivedProdatApplicationObjects} from '@/lib/ediel/prodat/prodatApp
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { parseProdatMessage, parsedProdatObjects } from '@/lib/ediel/prodat/parser'
+import { registerCodeReview, requireRegisterInvestigations, type RegisterInvestigation } from '@/lib/ediel/prodat/registerCodes'
 import { prodatRegisterFieldValue } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { greyFindingsAsInternalNotes } from '@/lib/ediel/prodat/prodatGreyFields'
 import { prodatRegisterFaultLines } from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -504,7 +505,7 @@ export async function createOrUpdateInboundProdatCase(params: {
     parsed_metering_point: parsed.meteringPoint,
     parsed_contract: parsed.contract,
     parsed_production: parsed.production,
-    proposed_action: {...parsed.proposedAction,...(oppositePoints.length ? {directionConflicts:oppositePoints} : {}),...(application?{structuralSourceReview:{version:1,assessmentId:application.assessmentId,
+    proposed_action: {...parsed.proposedAction,registerCodeReview:registerCodeReview(params.message),...(oppositePoints.length ? {directionConflicts:oppositePoints} : {}),...(application?{structuralSourceReview:{version:1,assessmentId:application.assessmentId,
       objects:application.objects.map(object=>({objectId:object.objectId,identityAgency:object.identityAgency,lineIndex:object.registers[0].segmentIndex,applicationDecision:object.applicationDecision}))}}:{})},
     updated_by: params.actorUserId,
   }
@@ -653,10 +654,15 @@ export async function getEdielInboundCaseForMessage(companyId: string, messageId
   const { data, error } = await (tenantDb(companyId).from('ediel_inbound_cases').select('*') as ScopedSelect)
     .eq('ediel_message_id', messageId).maybeSingle()
   if (error) throw error
-  const row=(data as EdielInboundCaseRow|null)??null
-  if(!row||row.message_family!=='PRODAT'||!['Z06','Z10'].includes(row.message_code))return row
+  const saved=(data as EdielInboundCaseRow|null)??null
+  if(!saved||saved.message_family!=='PRODAT')return saved
+  const structural=['Z06','Z10'].includes(saved.message_code)
+  if(!structural&&!['pending_review','failed','approved'].includes(saved.status))return saved
   const source=await getEdielMessageById(messageId)
-  if(!source?.raw_payload||source.company_id!==companyId)throw new Error('TENANT_CONTEXT_MISMATCH')
+  if(!source?.raw_payload&&!structural)return saved
+  if(!source?.raw_payload||source.id!==messageId||source.company_id!==companyId)throw new Error('TENANT_CONTEXT_MISMATCH')
+  const row={...saved,proposed_action:{...saved.proposed_action,registerCodeReview:registerCodeReview(source)}}
+  if(!structural)return row
   const application=await readReceivedProdatApplicationObjects({companyId,sourceMessageId:messageId,rawPayload:source.raw_payload})
   let final:Awaited<ReturnType<typeof readReceivedProdatFinalResponsePlan>>=null
   if(application)try{final=await readReceivedProdatFinalResponsePlan({companyId,sourceMessageId:messageId,rawPayload:source.raw_payload})}catch{/* No protected effect proof is displayed as applied. */}
@@ -1029,7 +1035,14 @@ function assertCurrentIgnoredBusinessProjection(inboundCase: EdielInboundCaseRow
   }
 }
 
+function addInvestigations(row: EdielInboundCaseRow, entries?: RegisterInvestigation[]) {
+  if (!entries?.length) return {}
+  const previous = row.review_decision?.registerCodeInvestigations
+  return { registerCodeInvestigations: [...(Array.isArray(previous) ? previous : []), ...entries] }
+}
+
 type ApproveInboundCaseInput = {
+  registerMeanings?: Record<string, string>
   companyId?: string
   objectDecisions?: readonly EdielInboundObjectDecision[]
   structuralObjectLineIndices?: readonly number[]
@@ -1075,7 +1088,8 @@ async function approveInboundCase(params: ApproveInboundCaseInput): Promise<Edie
     if(!['pending_review','failed','applied'].includes(inboundCase.status))throw new Error('structural_apply_case_not_reviewable')
     let result:Awaited<ReturnType<typeof approveSafeMasterdataChanges>>
     try{
-      result=await approveSafeMasterdataChanges({actorUserId:params.actorUserId,edielMessageId:sourceMessage.id,objectLineIndices})
+      result=await approveSafeMasterdataChanges({actorUserId:params.actorUserId,edielMessageId:sourceMessage.id,objectLineIndices,
+        ...(params.note != null ? {note:params.note} : {}), ...(params.registerMeanings ? {registerMeanings:params.registerMeanings} : {})})
     }catch(error){
       if(!isReceivedProdatMeterExchangeRefusal(error))throw error
       const {data, error:updateError}=await (tenantDb(params.companyId).from('ediel_inbound_cases').update({status:'pending_review',
@@ -1090,7 +1104,7 @@ async function approveInboundCase(params: ApproveInboundCaseInput): Promise<Edie
     if(!final)throw new Error('prodat_structural_response_own_effect_unavailable')
     const reviewedAt=new Date().toISOString()
     const {data,error}=await (tenantDb(params.companyId).from('ediel_inbound_cases').update({status:final.plans.length===final.totalObjectCount?'applied':'pending_review',
-      review_decision:{...inboundCase.review_decision,structuralApplication:{version:1,sourceMessageId:sourceMessage.id,
+      review_decision:{...inboundCase.review_decision,...addInvestigations(inboundCase,result.registerCodeInvestigations),structuralApplication:{version:1,sourceMessageId:sourceMessage.id,
         objectLineIndices:objectLineIndices??null,appliedCount:result.appliedCount,skippedCount:result.skippedCount,appliedObjectCount:final.plans.length,totalObjectCount:final.totalObjectCount,ackIds},note:trimOrNull(params.note)},
       reviewed_by:params.actorUserId,reviewed_at:reviewedAt,applied_at:reviewedAt,failure_reason:null,updated_by:params.actorUserId}) as ScopedUpdate)
       .eq('id',inboundCase.id).eq('updated_at',inboundCase.updated_at).eq('status',inboundCase.status).select('*').maybeSingle()
@@ -1117,6 +1131,27 @@ async function approveInboundCase(params: ApproveInboundCaseInput): Promise<Edie
   }
 
   assertCurrentIgnoredBusinessProjection(inboundCase, sourceMessage)
+  // NY.31: the staged register list is a display snapshot. Both the review
+  // and the graph payload must refer to the same received LINs.
+  const original = sourceMessage?.raw_payload?.trim() && sourceMessage.direction === 'inbound' && sourceMessage.message_family === 'PRODAT'
+    ? parseInboundProdatBusinessData(sourceMessage) : null
+  const registerSnapshots = [inboundCase.parsed_metering_point.registers, inboundCase.proposed_action.objects,
+    inboundCase.proposed_action.registerCodeReview]
+  if (!original && registerSnapshots.some(value => value != null && (!Array.isArray(value) || value.length > 0))) {
+    if (!trimOrNull(inboundCase.parsed_metering_point.meterPointId)) throw new Error('Mätpunkt/anläggnings-id saknas i inbound-caset.')
+    throw new Error('PRODAT_OBJECT_APPLICATION_SOURCE_REQUIRED')
+  }
+  if (Number(original?.proposedAction.objectCount) > 1) throw new Error('PRODAT_MULTIPLE_OBJECTS_REQUIRE_OBJECT_SCOPED_APPLICATION')
+  const rows = sourceMessage ? registerCodeReview(sourceMessage) : []
+  if (rows.some(row => row.status !== 'known')) {
+    if (!params.companyId) throw new Error('TENANT_CONTEXT_REQUIRED')
+    await assertEdielTenantActor({ companyId: params.companyId, actorUserId: params.actorUserId, permission: 'communication.write' })
+  }
+  const investigations = requireRegisterInvestigations(rows, params)
+  const reviewedCase = original ? { ...inboundCase,
+    parsed_metering_point: { ...inboundCase.parsed_metering_point, registers: original.meteringPoint.registers },
+    proposed_action: { ...inboundCase.proposed_action, objects: original.proposedAction.objects },
+  } : inboundCase
 
   try {
     const mode = params.mode ?? (inboundCase.customer_id ? 'update_existing_customer' : 'create_new_customer')
@@ -1135,20 +1170,32 @@ async function approveInboundCase(params: ApproveInboundCaseInput): Promise<Edie
     })
 
     // A case staged earlier can hold a guessed direction, so the original decides whenever it exists.
-    const own = inboundDirection(sourceMessage?.raw_payload?.trim() ? parseInboundProdatBusinessData(sourceMessage) : {
+    const own = inboundDirection(original ?? {
       production: inboundCase.parsed_production, meteringPoint: inboundCase.parsed_metering_point, transactionType: inboundCase.transaction_type,
     })
     const command = inboundCustomerCommand({
-      ...params,inboundCase,mode,selectedCustomerId,gridOwnerId,direction:own.direction,gridOwnerEdielId:own.gridOwnerEdielId,
+      ...params,inboundCase:reviewedCase,mode,selectedCustomerId,gridOwnerId,direction:own.direction,gridOwnerEdielId:own.gridOwnerEdielId,
     })
     if (mode === 'create_new_customer') assertDirectionForGraph(own, { site: null, meter: null })
-    const result = await onboardCustomerGraph(mode === 'create_new_customer' ? command : await preserveExistingInboundGraph(command, inboundCase, own),tenantContext)
+    const graph = mode === 'create_new_customer' ? command : await preserveExistingInboundGraph(command, inboundCase, own)
+    if (investigations.length) {
+      // The graph and the review row are separate commits. Retain the evidence
+      // even if the graph succeeds but its response or the case update fails.
+      await createEdielMessageEvent({
+        actorUserId: params.actorUserId, eventCompanyId: inboundCase.company_id, edielMessageId: inboundCase.ediel_message_id,
+        eventType: 'manual_note', eventStatus: 'info',
+        message: 'Handläggaren har utrett räkneverkskoder inför ändring av kundunderlaget.',
+        payload: { registerCodeInvestigations: investigations },
+      })
+    }
+    const result = await onboardCustomerGraph(graph,tenantContext)
 
     if (!result.ok) {
       throw new Error(`Tvetydig kundmatchning blockerade Ediel-caset. Referens: ${result.correlation_id}.`)
     }
 
     const reviewDecision = {
+      ...addInvestigations(inboundCase, investigations),
       mode,
       note: trimOrNull(params.note),
       appliedCustomerId: result.customer_id,
@@ -1268,6 +1315,8 @@ export async function rejectEdielInboundCase(params: {
       review_decision: {
         note: trimOrNull(params.note),
         decision: 'rejected',
+        ...(Array.isArray(existing.review_decision?.registerCodeInvestigations)
+          ? { registerCodeInvestigations: existing.review_decision.registerCodeInvestigations } : {}),
         ...(locked ? { obsoleteObjectApplication: locked } : {}),
       },
       reviewed_by: params.actorUserId,
@@ -1432,7 +1481,7 @@ async function matchedObjectGraph(companyId: string, decision: EdielInboundObjec
   return { site, meter }
 }
 
-async function applyInboundObjects(params:{actorUserId:string;caseId:string;companyId:string;inboundCase:EdielInboundCaseRow;objectDecisions:readonly EdielInboundObjectDecision[];note?:string|null}):Promise<EdielInboundCaseRow> {
+async function applyInboundObjects(params:{actorUserId:string;caseId:string;companyId:string;inboundCase:EdielInboundCaseRow;objectDecisions:readonly EdielInboundObjectDecision[];note?:string|null;registerMeanings?:Record<string,string>}):Promise<EdielInboundCaseRow> {
   if(params.inboundCase.status==='applied'){
     const saved=objectApplication(params.inboundCase)
     if(!saved||saved.originalActorId!==params.actorUserId)throw new Error('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
@@ -1504,6 +1553,15 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
   let plan=objectApplication(current)
   if (plan && plan.originalActorId!==params.actorUserId) throw new Error('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
   if (plan && (plan.fingerprint !== fingerprint || plan.sourceHash!==sourceHash || stableObjectJson(plan.decisions)!==stableObjectJson(decisions))) throw new Error('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH')
+  // Only pending graph commands can still write a register on retry.
+  const completedKeys = new Set(savedPlan?.receipts.map(receipt => receipt.key))
+  const pending = registerCodeReview(message).filter(row => {
+    const index = application.objects.findIndex(object => object.objectId === row.objectId && object.identityAgency === row.identityAgency
+      && object.registers.some(register => register.segmentIndex === row.registerLineIndex))
+    if (index < 0) throw new Error('PRODAT_OBJECT_APPLICATION_CURRENT_SOURCE_REQUIRED')
+    return !completedKeys.has(objectKey(decisions[index]))
+  })
+  const investigations = requireRegisterInvestigations(pending, params)
   for (const decision of decisions) {
     if (decision.selectedMeteringPointId && !decision.selectedSiteId) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
     if (decision.mode==='link_existing_only' && (!decision.selectedSiteId || !decision.selectedMeteringPointId)) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
@@ -1544,13 +1602,18 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
   if (!plan) {
     if (!['pending_review','failed'].includes(current.status)) throw new Error('PRODAT_OBJECT_APPLICATION_CASE_CHANGED')
     plan={version:1,revision:1,fingerprint,sourceHash,originalActorId:params.actorUserId,decisions,commands,commandHash:digestObject(commands),receipts:[]}
-    const saved=await compareAndSetObjectCase(current,{status:'approved',review_decision:{objectApplication:plan,note:trimOrNull(params.note)},
+    const saved=await compareAndSetObjectCase(current,{status:'approved',review_decision:{objectApplication:plan,note:trimOrNull(params.note),...addInvestigations(current,investigations)},
       reviewed_by:params.actorUserId,reviewed_at:new Date().toISOString(),failure_reason:null,updated_by:params.actorUserId})
     current=saved ?? await readObjectCase(params.caseId,params.companyId)
     plan=objectApplication(current)
     if (!plan || plan.fingerprint !== fingerprint) throw new Error('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH')
   }
   const mutation={caseId:params.caseId,companyId:params.companyId,fingerprint,actorUserId:params.actorUserId}
+  if (savedPlan && investigations.length) {
+    await mutateObjectPlan(mutation, row => ({ status: 'approved', review_decision: {
+      ...row.review_decision, ...addInvestigations(row, investigations),
+    } }))
+  }
   try {
     for (const [index,command] of commands.entries()) {
       current=await readObjectCase(params.caseId,params.companyId)

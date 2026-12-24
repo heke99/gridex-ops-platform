@@ -138,7 +138,7 @@ function supplier(reason: 'Z22' | 'Z23', extra: boolean, count = 1): EdielMessag
     line(String(i + 1), point, undefined, '9'), ['DTM', ['92', '202610010000', '203']], ['DTM', ['354', '15', '806']], ['QTY', ['31', '1000', 'KWH']],
     ...characteristic('Z13', reason), ...characteristic('Z04', 'Z03'), ...characteristic('Z07', 'Z12'), ...characteristic('Z12', 'D', 3),
     ...characteristic('Z15', 'D'), ['CCI', '', 'Z14'], ['CAV', ['', '', '', 'L917', '8716867000030']],
-    ...characteristic('Z02', '1', 3), ...characteristic('Z05', '6', 3), ...characteristic('Z16', '111', 3),
+    ...characteristic('Z02', '1', 3), ...characteristic('Z05', '6', 3), ...characteristic('Z16', '201', 3), // NY.31: listed code for approval
     ['RFF', ['MG', `METER-${point}`]], ['RFF', ['Z05', 'TES']], ['RFF', ['LI', `OWN-${i + 1}`]], ...(extra ? [['RFF', ['Z07', `IGNORED-${i + 1}`]]] as Parts[] : []),
     ['NAD', 'UD', ['199001011234', 'SE2', '260'], '', 'Synthetic Customer', 'Street', 'City', '', '12345', 'SE'],
     ['NAD', 'IT', [point, '', '9'], '', '', 'Street', 'Town', '', '12345', 'SE'], ['NAD', 'Z02', ['54321', '160', 'SVK']],
