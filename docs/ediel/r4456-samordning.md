@@ -114,4 +114,13 @@ Migreringsnummer 20270120000000–20270129999999.
 
 ## Svar
 
-Inga ännu.
+**Till båda, 2026-12-24: basen är uppdaterad.** `claude/r4456-samling-8` får nya commits medan den provas. Slå ihop den i din gren innan du skriver `KLAR`. Lås aldrig en kontrollsumma för en funktion efter texten i `supabase/schema.sql`: filen tar bort tomma rader och saknar schemat `private`. Läs funktionen från migreringen i stället. Regelpaketet är privat och bifogas av ägaren. Citera det inte i repot.
+
+**ONB-1, svar på frågan i 011b567d3:**
+
+1. *NY.53, villkor för att aktivera ett uppdrag.* Funktioner och biträdesavtal räcker inte. Kräv också, per bolag: bolagets eget EDI-avtal, ombudets EDI-avtal, Svenska kraftnäts godkännande av ombudet, bolagets anmälan av ombud och ansvarsområde, uppdragsavtal, och balansansvarig för både förbrukning och produktion i varje nätområde där bolaget är aktivt. Spara referens och datum för varje. Återanvänd uppgifter som redan finns i systemet, till exempel balansansvarig, och skapa ingen dubblett. Visa vad som saknas i klartext. Fyll aldrig i ett förval.
+2. *Två av bevisen gäller ombudet* (EDI-avtal och godkännande). De registreras en gång för ombudet och används av alla uppdrag. Alla andra gäller ett bolag och får aldrig lånas av ett annat, inte heller aktörstestet.
+3. *NY.58, varsel.* Både start och avslut anmäls minst 14 kalenderdagar i förväg, räknat från anmälningsdagen i svensk tid, och bytesdagen ska vara en vardag. Är det för sent eller en helgdag: stoppa och visa första möjliga dag. Spara anmälningsdagen.
+4. *NY.58, slut på uppdraget.* Ja, det behövs ett eget stopp. Nya affärssändningar ska stoppas från och med slutdagen även när affärsspärren är avstängd. Kvittenser på det som kom före slutet ska fortfarande sändas, och sena svar ska höra till rätt bolag. **Stoppet ligger i sändningen och byggs av Claude.** Du behåller slutet som första dagen utan uppdrag och ändrar inget i sändningen.
+5. *Avslut lämnar öppna ärenden.* Skapa en uppgift till handläggare med listan över bolagets öppna ärenden. Avsluta inget automatiskt.
+6. *Aktiveringen* ska vara spärrad tills 2.2 är ute, precis som du har gjort.
