@@ -1,4 +1,5 @@
 // Fel-ID: G2-TLS-KLARTEXT (T 24.A r7 Bil. A.3.2.1 s. 44, §3.1 s. 20; E53/Svk34). r4456: TR.12.
+import { X509Certificate } from 'node:crypto'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { recipientRevocationRemembered } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
@@ -29,9 +30,20 @@ export async function recipientCertificatePresent(input: RecipientCertificateSco
 
 type RecipientCertificateScope = { companyId: string; receiverEdielId: string | null; routeCertificateId: string | null; now?: Date }
 
-export async function recipientCertificateState(input: RecipientCertificateScope): Promise<'present' | 'revoked' | 'expired' | 'missing'> {
-  if (!input.receiverEdielId) return 'present' // unknown receiver: never downgrade
-  const { data, error } = await tenantDb(input.companyId).unscoped().from('ediel_certificates').select('id,valid_to,certificate_valid_to,status,encryption_status,metadata')
+type CertificateState = 'present' | 'revoked' | 'expired' | 'missing'
+
+export async function recipientCertificateState(input: RecipientCertificateScope): Promise<CertificateState> {
+  return (await recipientCertificateInventory(input)).state
+}
+
+// TR.15: directory searches concern a mailbox. TR.12 still judges the whole receiver.
+export async function recipientCertificateInventory(input: RecipientCertificateScope, searchAddress?: string | null):
+  Promise<{ state: CertificateState; otherAddressesOnly?: boolean }> {
+  if (!input.receiverEdielId) return { state: 'present' } // unknown receiver: never downgrade
+  const fields = 'id,valid_to,certificate_valid_to,status,encryption_status,metadata'
+  const source = tenantDb(input.companyId).unscoped().from('ediel_certificates')
+  const query = searchAddress ? source.select(`${fields},public_certificate_pem`) : source.select(fields)
+  const { data, error } = await query
     .or(`company_id.eq.${input.companyId},and(company_id.is.null,scope.eq.platform_shared)`)
     .eq('usage', 'outbound_recipient').eq('owner_ediel_id', input.receiverEdielId)
     .in('purpose', ['encryption', 'both']).not('status', 'in', '(archived,deleted)').limit(LISTED)
@@ -46,13 +58,23 @@ export async function recipientCertificateState(input: RecipientCertificateScope
     const ends = [row.valid_to, row.certificate_valid_to].filter(Boolean).map(value => Date.parse(String(value)))
     return ends.length > 0 && Math.max(...ends) <= now // an unreadable date gives NaN: not ended
   }
-  if (rows.length >= LISTED) return 'present'
+  if (rows.length >= LISTED) return { state: 'present' }
   const held = rows.filter(row => !ended(row))
   // A revoked one stops the send just like a present one, but with its own reason.
-  if (held.length > 0) return held.every(row => marks(row).includes('revoked')) ? 'revoked' : 'present'
-  if (input.routeCertificateId && !rows.some(row => row.id === input.routeCertificateId)) return 'present'
-  if (rows.length === 0) return 'missing'
-  return await recipientRevocationRemembered(input.companyId, input.receiverEdielId) ? 'revoked' : 'expired'
+  if (held.length > 0) {
+    if (held.every(row => marks(row).includes('revoked'))) return { state: 'revoked' }
+    const otherAddressesOnly = !!searchAddress && held.every(row => {
+      // Only a signed address can decide this. Missing or unreadable evidence stays held.
+      const pem = 'public_certificate_pem' in row ? row.public_certificate_pem : null
+      if (typeof pem !== 'string' || !pem || pem.length > 1_048_576) return false
+      try { return !new X509Certificate(pem).checkEmail(searchAddress.trim().toLowerCase(), { subject: 'always' }) }
+      catch { return false }
+    })
+    return { state: 'present', otherAddressesOnly }
+  }
+  if (input.routeCertificateId && !rows.some(row => row.id === input.routeCertificateId)) return { state: 'present' }
+  if (rows.length === 0) return { state: 'missing' }
+  return { state: await recipientRevocationRemembered(input.companyId, input.receiverEdielId) ? 'revoked' : 'expired' }
 }
 
 /** TR.12: "no certificate" needs an answer from the directory, at most an hour old. A directory that does not answer
