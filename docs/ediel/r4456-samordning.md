@@ -280,3 +280,17 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 - Låt portalens `customerIds` även ta med kort som har slagits ihop in i kundens kort, bara inom samma bolag och bara när sammanslagningen är genomförd. Kedjor av sammanslagningar ska följas, utan att kunna gå runt.
 - Kontrollera kundkortet hos handläggaren på samma sätt.
 - Prov: efter sammanslagningen ser kunden avtalet och kan ångra, en upphävd sammanslagning ger inget extra, och en kund i ett annat bolag ser inget.
+
+### Granskning 2026-12-24, omgång 8 (Codex 2)
+
+**F1b (637975466): regler godkända.** Databasgranskningen återstår. När 3.9 B förs ihop med F1b ska `prepareProductionMonth` ligga inne i `prepareRun` och få `automationRunId` och `lockToken` därifrån.
+
+**3.9 B (4f610527c): ÄNDRA. Ta den före 3.10 och 3.11.**
+1. *Momsgränsen (NY.65).* `ediel_save_production_compensation_v1` stoppar hela underlaget när årssumman är över gränsen och någon rad är undantagen. Månaden då kunden passerar gränsen kan då aldrig bli färdig, och inte heller en rättelse av en tidigare månad samma år. Stoppa bara när en undantagen rad ligger på eller efter den försäljning som passerar gränsen, i leveransordning, eller när gränsen passerades något av de två föregående åren. Prov: 72 000 kr undantaget 1 januari och 72 000 kr momspliktigt 2 januari godtas. En undantagen rad efter gränsen stoppas. Samma villkor i 20270120400001 (`self_billing_vat_limit_exceeded`).
+2. *Bolag som sköter sig självt.* `isAgent` är sant om bolaget någon gång har haft ett ombud. Avgör det per leveransdag: täcker inget uppdrag dagen, och bolaget har en egen giltig registrering för dagen (Ediel-id, roll och balansansvarig), räknas den som egen. Bara dagar utan både uppdrag och egen registrering går till handläggare. Prov: före ombudets första dag, efter dess sista dag och ett glapp.
+3. *Gärna:* ett fel i en leveransperiod ska inte stoppa resten av bolagets månadskörning. Spara felet på perioden och fortsätt.
+
+**3.10 (c77cb3792): ÄNDRA (PF.17).** En fakturerad period prövas mot dagens avtal i stället för det som gällde då. En rättelse kan därför låsas för alltid.
+- Pröva perioden mot avtalet och villkorsversionen som gällde för den, och en rättelse mot originalets.
+- Har kunden återkallat avtalet stoppas nya självfakturor. Rättelser av utfärdade ska gå att göra genom en tydlig väg för handläggaren, med vem, när och skäl.
+- Prov: nya villkor från 1 juni och första fakturan för januari, rättelse av utelämnad moms efter nya villkor, och rättelse efter återkallat avtal.
