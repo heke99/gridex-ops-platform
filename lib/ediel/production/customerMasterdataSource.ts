@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {supabaseService} from '@/lib/supabase/service'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
+import {heldBasisMessage} from './registeredBasisText'
 import {END_USER_ADDRESS_CODES} from '@/lib/ediel/prodat/prodatEndUserAddress'
 export type SourceQualifiedCustomerMasterdataProjection={status:'authorized';companyId:string;customerId:string;environment:'test'|'production'|null;asOf:string;
  sourceKind:'registered_customer_address'|'signed_contract_masterdata'|'confirmed_customer_history';sourceReference:string;sourceDigest:string;sourceContextId:string;
@@ -11,7 +12,7 @@ export async function prepareCustomerMasterdataSource(input:{companyId:string;cu
  if(!/(?:Z|[+-]\d{2}:\d{2})$/.test(asOf)||!Number.isFinite(Date.parse(asOf)))throw Error('customer_masterdata_source_date_required')
  const{data,error}=await supabaseService.rpc('ediel_prepare_customer_masterdata_v1',{p_company_id:input.companyId,p_customer_id:input.customerId,p_actor_user_id:input.actorUserId,p_as_of:asOf,p_environment:input.environment??null})
  if(error)throw error
- if(data?.status==='held')throw Error(`customer_masterdata_source_held:${Array.isArray(data.missing)?data.missing.join(','):'unknown'}`)
+ if(data?.status==='held')throw Error(heldBasisMessage('customer_masterdata_source_held',Array.isArray(data.missing)?data.missing:['unknown']))
  return checkedProjection(data,{...input,asOf})
 }
 
