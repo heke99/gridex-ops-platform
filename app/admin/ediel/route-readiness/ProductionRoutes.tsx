@@ -9,7 +9,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
     <section className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
       <h2 className="text-base font-semibold text-slate-950">Produktionsrutter per bolag</h2>
       <p className="mt-1 text-sm text-slate-700">
-        {companies ? 'Varje rutt prövas mot registret, bolagets aktörstest och mottagarens certifikat. Den som inte klarar kraven förblir stängd. Inget meddelande skickas.' : 'Rutterna kunde inte läsas.'}
+        {companies ? 'Varje rutt prövas mot registret, bolagets aktörstest och mottagarens certifikat. Kvittensrutter som saknas skapas ur registret och sänds utan kryptering av innehållet men alltid med TLS. Den som inte klarar kraven förblir stängd. Inget meddelande skickas.' : 'Rutterna kunde inte läsas.'}
       </p>
       <div className="mt-4 grid gap-3">
         {companies?.map(company => (
@@ -18,10 +18,18 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
             <div className="mt-1 text-xs text-slate-600">
               {company.closed} stängda rutter · {company.quarantined} avstängda UTILTS-rutter · {company.withoutCertificate.length} motparter utan giltigt certifikat
             </div>
+            <div className="mt-1 text-xs text-slate-600">Kvittensrutter: {company.replies.open} öppna · {company.replies.closed} stängda · {company.replies.missing} saknas</div>
+            {company.replies.reasons.length + company.replies.problems.length + company.replies.unclear.length > 0 ? (
+              <ul className="mt-2 text-xs text-slate-600">
+                {company.replies.problems.map(problem => <li key={problem}>Kvittensrutter kan inte skapas: {problem}</li>)}
+                {company.replies.reasons.map(reason => <li key={reason.text}>{reason.routes} kvittensrutter: {reason.text}</li>)}
+                {company.replies.unclear.length > 0 ? <li>Registret har oklar adress eller tillåter inte automatisk sändning för {company.replies.unclear.join(', ')}. Ingen kvittensrutt skapas dit.</li> : null}
+              </ul>
+            ) : null}
             {company.reasons.length > 0 ? (
               <ul className="mt-2 text-xs text-slate-600">{company.reasons.map(reason => <li key={reason.text}>{reason.routes} UTILTS-rutter: {reason.text}</li>)}</ul>
             ) : null}
-            {company.closed + company.quarantined > 0 ? (
+            {company.closed + company.quarantined + company.replies.closed + company.replies.missing > 0 ? (
               <form action={openCompanyProductionRoutesAction} className="mt-3">
                 <input type="hidden" name="companyId" value={company.companyId} />
                 <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Pröva och öppna bolagets rutter</button>

@@ -137,6 +137,9 @@ export async function findBestCommunicationRoute(params: {
       query = query.is('environment_type', null)
     }
 
+    // A receipt route made from the registry belongs to one counterparty and is never the company's general one.
+    if (params.requestType === 'ediel_ack') query = query.is('auth_config->>replyFamily', null)
+
     query = gridOwnerId ? query.eq('grid_owner_id', gridOwnerId) : query.is('grid_owner_id', null)
     const { data, error } = await query.order('updated_at', { ascending: false }).limit(20)
     if (error) throw error

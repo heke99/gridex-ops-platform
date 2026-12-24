@@ -110,7 +110,8 @@ BEGIN
  -- Motparten: exakt registrets uppgifter. Inget av detta ändras här.
  IF wire IS NULL THEN blockers:=blockers||'registry_route_not_verified'::text;
  ELSE
-  IF NOT EXISTS(SELECT FROM public.platform_actor_routes x WHERE x.id=registry_id AND x.is_verified AND x.status='active') THEN blockers:=blockers||'registry_route_not_verified'::text; END IF;
+  IF NOT EXISTS(SELECT FROM public.platform_actor_routes x WHERE x.id=registry_id AND x.is_verified AND x.status='active') THEN blockers:=blockers||'registry_route_not_verified'::text;
+  ELSIF NOT EXISTS(SELECT FROM public.platform_actor_routes x WHERE x.id=registry_id AND x.auto_send_allowed) THEN blockers:=blockers||'registry_auto_send_not_allowed'::text; END IF;
   IF wire->>'environment' IS DISTINCT FROM 'production' OR wire->>'family' IS DISTINCT FROM 'UTILTS' OR lower(wire->>'transport') IS DISTINCT FROM 'smtp' THEN blockers:=blockers||'registry_route_mismatch'::text; END IF;
   IF nullif(wire->>'applicationReference','') IS NOT NULL AND NOT gridex_registry_import.utilts_request_application_v1(wire->>'applicationReference') THEN blockers:=blockers||'registry_application_reference_wrong'::text; END IF;
   IF nullif(btrim(wire->>'interchangePartyId'),'') IS NULL OR p.receiver_ediel_id IS DISTINCT FROM wire->>'interchangePartyId'

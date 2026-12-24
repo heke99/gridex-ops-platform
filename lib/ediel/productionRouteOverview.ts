@@ -1,5 +1,6 @@
 import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
 import { RECIPIENT_CERTIFICATE_PROBLEMS } from '@/lib/ediel/recipientCertificateProblems'
+import { loadReplyRouteOverview, type ReplyRouteOverview } from '@/lib/ediel/replyRoutes'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type CompanyProductionRoutes = {
@@ -10,6 +11,8 @@ export type CompanyProductionRoutes = {
   reasons: { text: string; routes: number }[]
   /** Receivers that messages cannot be encrypted for. */
   withoutCertificate: { receiverEdielId: string; receiverName: string | null; families: string[]; reason: string }[]
+  /** Routes for CONTRL, APERAK and UTILTS-ERR to the counterparties the company has business routes to. */
+  replies: ReplyRouteOverview
 }
 
 type Row = {
@@ -36,10 +39,10 @@ async function companyRows(companyId: string): Promise<Row[]> {
 
 /** The production routes of the given companies that need something, one company at a time. The caller checks that the
  * reader is a platform administrator. A company with nothing to do is left out. */
-export async function loadProductionRouteOverview(companies: readonly { id: string; name: string | null }[]): Promise<CompanyProductionRoutes[]> {
+export async function loadProductionRouteOverview(companies: readonly { id: string; name: string | null }[], actorUserId: string): Promise<CompanyProductionRoutes[]> {
   const result: CompanyProductionRoutes[] = []
   for (const { id, name } of companies) {
-    const company: CompanyProductionRoutes = { companyId: id, name, quarantined: 0, closed: 0, reasons: [], withoutCertificate: [] }
+    const company: CompanyProductionRoutes = { companyId: id, name, quarantined: 0, closed: 0, reasons: [], withoutCertificate: [], replies: await loadReplyRouteOverview(id, actorUserId) }
     for (const row of await companyRows(id)) {
       const quarantined = row.is_enabled === false && row.quarantine === UTILTS_ROUTE_QUARANTINE
       // Somebody else's switched-off route is not waiting for anything.
@@ -59,7 +62,7 @@ export async function loadProductionRouteOverview(companies: readonly { id: stri
       if (!known) company.withoutCertificate.push({ receiverEdielId: row.receiver_ediel_id, receiverName: row.receiver_name, families: [family], reason })
       else if (!known.families.includes(family)) known.families.push(family)
     }
-    if (company.quarantined + company.closed + company.withoutCertificate.length > 0) result.push(company)
+    if (company.quarantined + company.closed + company.withoutCertificate.length + company.replies.missing + company.replies.closed + company.replies.unclear.length > 0) result.push(company)
   }
   return result.sort((a, b) => (a.name ?? a.companyId).localeCompare(b.name ?? b.companyId, 'sv'))
 }

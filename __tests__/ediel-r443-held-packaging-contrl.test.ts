@@ -191,6 +191,26 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     expect(await rows('select count(*)::int n from inbound_ediel_parse_results')).toEqual([{ n: 0 }])
   }, 60_000)
 
+  it('använder en kvittensrutt skapad ur registret när ingen annan finns, med registrets adress', async () => {
+    const REGISTRY = id(60), NET = id(61), OWN_ROUTE = id(62), OWN_PROFILE = id(63), address = 'utilts@motpart.example'
+    await applyForwardMigration(io.db, '20261231891000_ediel_reply_routes_from_registry')
+    await seed(`update ediel_route_profiles set is_enabled=false where id='${PROFILE}';
+      insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market)
+        values ('${REGISTRY}','${NET}','production','UTILTS','active',true,true,'smtp','${address}','${SENDER}','${SENDER}','EL');
+      insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${OWN_ROUTE}','${COMPANY}','Kvittens UTILTS','ediel_ack','production','${address}',true,'production_ediel');
+      insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,message_family,sender_ediel_id,sender_sub_address,receiver_ediel_id,mailbox,smtp_host,smtp_port,encryption_mode,transport_security_mode,tls_required,metadata)
+        values ('${OWN_PROFILE}','${COMPANY}','${OWN_ROUTE}','production',true,true,'EDIEL_ACK','${RECEIVER}','SUB1','${SENDER}','ediel@example.invalid','smtp.example.invalid',465,'none','unencrypted',true,'{"replyFamily":"UTILTS","platform_actor_route_id":"${REGISTRY}"}')`)
+    try {
+      const mail = await receive(multi()); expect(await release(mail)).toBe('queued')
+      expect(await rows(`select route_profile_id, receiver_email, application_reference, status from ediel_messages where direction='outbound'`)).toEqual([expect.objectContaining({ route_profile_id: OWN_PROFILE, receiver_email: address, application_reference: '23-DDQ-UTILTS' })])
+      expect(await queue()).toEqual([{ company_id: COMPANY, status: 'queued', message_family: 'CONTRL', ack_outcome: 'positive', send_attempt_count: 0 }])
+      await seed(`update platform_actor_routes set is_verified=false where id='${REGISTRY}'`)
+      expect(await release(await receive(multi()))).not.toBe('queued'); expect(await acks()).toHaveLength(1)
+    } finally {
+      await seed(`delete from ediel_route_profiles where id='${OWN_PROFILE}'; delete from communication_routes where id='${OWN_ROUTE}'; delete from platform_actor_routes where id='${REGISTRY}'; update ediel_route_profiles set is_enabled=true where id='${PROFILE}'`)
+    }
+  }, 60_000)
+
   it('utan beslut kan ett flerfaldigt original aldrig bli ett tekniskt original', async () => {
     const wire = multi(), mail = await receive(wire)
     const admitted = await io.db.transaction(async tx => {

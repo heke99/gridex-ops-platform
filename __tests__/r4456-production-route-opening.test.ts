@@ -75,6 +75,22 @@ describe('a company with approved tests', () => {
     expect(await e73()).toMatchObject({ ok: false, blocker: 'receiver_certificate_message_family_mismatch' })
     expect((await db.query<{ n: number }>('select (select count(*) from ediel_messages)::int+(select count(*) from ediel_outbox)::int n')).rows[0].n).toBe(0)
   })
+  it('the company that owns the shared id and a client behind it use the same certificate and address, each on its own route', async () => {
+    const SHARED = uid(740), COMPANIES = [GRIDEX, CLIENT_A]
+    expect((await db.query('select company_id from tenant_counterparty_relations where company_id=$1', [GRIDEX])).rows).toEqual([])
+    await seed(db, `delete from ediel_certificates where company_id='${CLIENT_A}'; update ediel_certificates set id='${SHARED}',company_id=null,scope='platform_shared' where company_id='${GRIDEX}'`)
+    io.resolve.mockImplementation(async () => ({ raw: { id: SHARED, owner_ediel_id: NETWORK, message_family: 'PRODAT', environment: 'production', status: 'active' }, fingerprintSha256: 'ab' }))
+    const e73 = (company: string, route: string, sender = '54321') => evaluateEdielRouteContract({ id: uid(791), direction: 'outbound', company_id: company, environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E73',
+      communication_route_id: ROUTE[route], route_profile_id: PROFILE[route], sender_ediel_id: sender, receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T' } as never)
+    for (const company of COMPANIES) {
+      expect((await open(company)).results.find(result => result.routeProfileId === PROFILE[company])).toMatchObject({ opened: true })
+      expect(await profileRow(db, company)).toMatchObject({ company_id: company, sender_ediel_id: EDIEL_ID[company], receiver_certificate_id: SHARED, receiver_email: NETWORK_ADDRESS })
+      // The transport agent's id is in UNB for both.
+      expect(await e73(company, company)).toMatchObject({ ok: true, blocker: null, certificateId: SHARED, receiverEmail: NETWORK_ADDRESS })
+    }
+    expect(await e73(GRIDEX, CLIENT_A)).toMatchObject({ ok: false }); expect(await e73(CLIENT_A, GRIDEX)).toMatchObject({ ok: false })
+    expect(await profileRow(db, CLIENT_B)).toMatchObject({ is_enabled: false })
+  })
   it("another company's routes are not touched, also with the same transport agent", async () => {
     const before = [await profileRow(db, CLIENT_A), await profileRow(db, CLIENT_B)]; await open(GRIDEX)
     expect([await profileRow(db, CLIENT_A), await profileRow(db, CLIENT_B)]).toEqual(before)
@@ -117,7 +133,7 @@ describe('a route that does not pass stays closed', () => {
     const { results } = await open(GRIDEX)
     for (const result of results) expect(result).toMatchObject({ opened: false, reasons: expect.arrayContaining(['Mottagarens certifikat finns men är inte prövat och godkänt för rutten.']) })
     expect(io.search).not.toHaveBeenCalled()
-    const [company, ...others] = await loadProductionRouteOverview([{ id: GRIDEX, name: 'Bolag' }])
+    const [company, ...others] = await loadProductionRouteOverview([{ id: GRIDEX, name: 'Bolag' }], PLATFORM_ADMIN)
     expect(others).toEqual([])
     expect(company).toMatchObject({ quarantined: 1, closed: 1, withoutCertificate: [{ receiverEdielId: NETWORK, families: expect.arrayContaining(['PRODAT', 'UTILTS']), reason: 'Mottagarens certifikat finns men är inte prövat och godkänt för rutten.' }] })
   })

@@ -16,6 +16,8 @@ export async function applyRouteMigrations(db: PGlite) {
   if (!encrypted) await db.exec(readFileSync('supabase/migrations/20261228500000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8'))
   const { rows: [{ released }] } = await db.query<{ released: boolean }>(`select to_regprocedure('public.ediel_release_utilts_route_v1(uuid,uuid,uuid,integer,uuid,text)') is not null as released`)
   if (!released) await db.exec(readFileSync('supabase/migrations/20261231890000_ediel_release_quarantined_utilts_routes.sql', 'utf8'))
+  const { rows: [{ replies }] } = await db.query<{ replies: boolean }>(`select to_regprocedure('public.ediel_prepare_reply_routes_v1(uuid,uuid,text,text,integer,integer)') is not null as replies`)
+  if (!replies) await db.exec(readFileSync('supabase/migrations/20261231891000_ediel_reply_routes_from_registry.sql', 'utf8'))
 }
 
 /** Registret pekar på källans rad. Efter en ändring av rutten i registret måste källan skrivas om, som vid en ny inläsning. */
@@ -30,16 +32,16 @@ export const registerSource = (db: PGlite) => seed(db, `
    m as (insert into gridex_registry_import.market_records(actor_id,market,source_sha256,record_sha256,record) select '${NETWORK_ACTOR}','EL',sha,record_sha,record from src),
    c as (insert into gridex_registry_import.market_current(actor_id,market,source_sha256) select '${NETWORK_ACTOR}','EL',sha from src),
    s as (insert into gridex_registry_import.route_market_sources(route_id,actor_id,market,source_sha256,record_sha256,wire_tuple)
-    select r.id,r.actor_id,'EL',sha,record_sha,gridex_registry_import.route_tuple_v1(r) from src,public.platform_actor_routes r where r.id='${REGISTRY_ROUTE}')
-  insert into gridex_registry_import.route_market_current(route_id,source_sha256) select '${REGISTRY_ROUTE}',sha from src`)
+    select r.id,r.actor_id,'EL',sha,record_sha,gridex_registry_import.route_tuple_v1(r) from src,public.platform_actor_routes r where r.actor_id='${NETWORK_ACTOR}' returning route_id,source_sha256)
+  insert into gridex_registry_import.route_market_current(route_id,source_sha256) select route_id,source_sha256 from s`)
 
 export async function createQuarantineDatabase(): Promise<PGlite> {
   const db = await createNewBusinessDatabase()
   await seed(db, `
     insert into platform_market_actors(id,name,status) values ('${NETWORK_ACTOR}','Syntetiskt nät','active');
     insert into platform_actor_identifiers(id,actor_id,identifier_type,identifier_value,is_verified) values ('${uid(704)}','${NETWORK_ACTOR}','EdielId','${NETWORK}',true);
-    insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,communication_type,communication_address,party_id,interchange_party_id,registry_market)
-      values ('${REGISTRY_ROUTE}','${NETWORK_ACTOR}','production','UTILTS','active',true,'smtp','${NETWORK_ADDRESS}','${NETWORK}','${NETWORK}','EL');
+    insert into platform_actor_routes(id,actor_id,environment,message_family,status,is_verified,auto_send_allowed,communication_type,communication_address,party_id,interchange_party_id,registry_market)
+      values ('${REGISTRY_ROUTE}','${NETWORK_ACTOR}','production','UTILTS','active',true,true,'smtp','${NETWORK_ADDRESS}','${NETWORK}','${NETWORK}','EL');
     ${[GRIDEX, CLIENT_A, CLIENT_B].map(company => `
       insert into communication_routes(id,company_id,route_name,is_active,route_scope,route_type,target_system,target_email,endpoint,environment_type,counterparty_ediel_id)
         values ('${ROUTE[company]}','${company}','Syntetiskt nät UTILTS',true,'meter_values','ediel_partner','production_ediel','${NETWORK_ADDRESS}','${NETWORK_ADDRESS}','production','${NETWORK}');

@@ -9,6 +9,7 @@ const BLOCKERS: Record<string, string> = {
   sender_mismatch: 'Avsändaren på rutten är inte bolagets eget Ediel-id. Ombudets id ska inte stå på rutten.',
   sender_change_requires_new_approval: 'Rutten har en egen subadress som inte gäller för UTILTS. Bolaget är i drift, så en ändring kräver ett nytt godkännande.',
   registry_route_not_verified: 'Motpartens UTILTS-adress är inte verifierad i registret.',
+  registry_auto_send_not_allowed: 'Automatisk sändning till motpartens adress är inte tillåten i registret.',
   registry_route_mismatch: 'Registrets rutt gäller inte UTILTS i produktion.',
   registry_application_reference_wrong: 'Registrets applikationsreferens gäller inte för bolagets UTILTS.',
   receiver_mismatch: 'Mottagarens Ediel-id stämmer inte med registret.',

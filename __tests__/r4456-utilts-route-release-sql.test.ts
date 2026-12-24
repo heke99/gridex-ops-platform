@@ -63,6 +63,7 @@ describe('a route that is wrong stays closed with the reason', () => {
     ['a subaddress in the registry', 'receiver_subaddress_present', registry("subaddress='UTILTS'")],
     ['a PRODAT reference in the registry', 'registry_application_reference_wrong', registry("application_reference='23-DDQ-PRODAT'")],
     ['a registry route that is no longer verified', 'registry_route_not_verified', registry('is_verified=false')],
+    ['a registry route that may not be sent to automatically', 'registry_auto_send_not_allowed', registry('auto_send_allowed=false')],
     ['a registry route changed after the import', 'registry_route_not_verified', () => seed(db, `update platform_actor_routes set communication_address='ny@motpart.example' where id='${REGISTRY_ROUTE}'`)],
     ['no registry route', 'registry_route_not_verified', profile("metadata=metadata-'platform_actor_route_id'")],
     ['an unreadable registry route', 'registry_route_not_verified', profile(`metadata=metadata||'{"platform_actor_route_id":"x"}'`)],

@@ -322,7 +322,7 @@ const NEXT_ACTIONS: Record<string, string> = {
 export default async function EdielRouteReadinessPage(props: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>
 }) {
-  await requirePlatformAdminAccess()
+  const context = await requirePlatformAdminAccess()
   const searchParams = (await props.searchParams) ?? {}
   const filters: CompanyRouteFilters = {
     query: firstParam(searchParams.q),
@@ -346,7 +346,7 @@ export default async function EdielRouteReadinessPage(props: {
   const companyRouteRows = await loadCompanyRouteReadiness(filters)
   const companies = await loadCompanies()
   const closedRoutes = await loadClosedRoutes(companies ?? [])
-  const productionRoutes = companies && await loadProductionRouteOverview(companies.filter(company => company.is_active !== false)).catch((error: unknown) => {
+  const productionRoutes = companies && await loadProductionRouteOverview(companies.filter(company => company.is_active !== false), context.userId).catch((error: unknown) => {
     console.error('[route-readiness] production routes could not be read', error)
     return null
   })

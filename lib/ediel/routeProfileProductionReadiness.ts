@@ -3,6 +3,7 @@ import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
 import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
+import { REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
 import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProjection'
 import { senderSettingProductionLockStatus, type SenderSettingRow } from '@/lib/ediel/senderSettingsResolver'
 import { supabaseService } from '@/lib/supabase/service'
@@ -359,6 +360,12 @@ async function evaluateOnce(
     }
   }
 
+  if (upper(profile.message_family) === REPLY_ROUTE_FAMILY) {
+    // TR.11: a receipt has other rules than a business message. This check never changes such a route.
+    const ready = profile.is_enabled === true && profile.is_production_ready === true
+    return { routeProfileId: input.routeProfileId, ready, status: ready ? 'ready' : 'blocked', warnings: [], updates: {}, evidence: {},
+      blockers: ready ? [] : [{ code: 'reply_route_closed', message: 'Kvittensrutten är stängd. Pröva den med knappen för bolagets produktionsrutter.', severity: 'blocking' }] }
+  }
   const route = await loadCommunicationRoute(text(profile.communication_route_id), text(profile.company_id))
   const blockers: RouteProfileProductionReadinessIssue[] = []
   const warnings: RouteProfileProductionReadinessIssue[] = []
@@ -536,6 +543,8 @@ export async function refreshProductionRouteProfileReadiness(input?: {
     .from('ediel_route_profiles')
     .select('id')
     .eq('environment', 'production')
+    // Receipt routes from the registry are tried by openCompanyReplyRoutes, not by the rules for business messages.
+    .or('message_family.is.null,message_family.neq.EDIEL_ACK')
     .limit(input?.limit ?? 500)
   if (error) {
     if (isMissingSchema(error)) return { checked: 0, ready: 0, blocked: 0, errors: [] }

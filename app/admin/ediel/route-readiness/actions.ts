@@ -860,10 +860,12 @@ export async function openCompanyProductionRoutesAction(formData: FormData) {
     actorUserId: context.userId,
     action: 'route_profile.company_production_routes_checked',
     routeId: companyId,
-    metadata: { companyId, opened, closed: outcome.results.length - opened.length, remaining: outcome.remaining },
+    metadata: { companyId, opened, closed: outcome.results.length - opened.length, remaining: outcome.remaining,
+      repliesOpened: outcome.replies.opened, repliesClosed: outcome.replies.closed.length, repliesRemaining: outcome.replies.remaining, repliesProblem: outcome.replies.problem },
   }).then(() => true, () => false)
   revalidateRouteReadiness()
-  if (!audited && opened.length > 0) redirectWithStatus('error', 'route_profile_approved_without_log')
-  if (outcome.remaining > 0) redirectWithStatus('error', 'production_routes_remaining')
-  redirectWithStatus(opened.length === outcome.results.length ? 'ok' : 'error', opened.length === outcome.results.length ? 'production_routes_opened' : 'production_routes_some_closed')
+  if (!audited && opened.length + outcome.replies.opened.length > 0) redirectWithStatus('error', 'route_profile_approved_without_log')
+  if (outcome.remaining + outcome.replies.remaining > 0) redirectWithStatus('error', 'production_routes_remaining')
+  const allOpen = opened.length === outcome.results.length && outcome.replies.closed.length === 0 && !outcome.replies.problem
+  redirectWithStatus(allOpen ? 'ok' : 'error', allOpen ? 'production_routes_opened' : 'production_routes_some_closed')
 }

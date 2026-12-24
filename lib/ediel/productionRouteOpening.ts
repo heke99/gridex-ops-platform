@@ -1,9 +1,10 @@
 import { approveRouteProfileForProduction, findRecipientCertificate } from '@/lib/ediel/routeProfileProductionReadiness'
+import { openCompanyReplyRoutes, type ReplyRouteOpening } from '@/lib/ediel/replyRoutes'
 import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type OpenedRoute = { routeProfileId: string; messageFamily: string; receiverEdielId: string | null; opened: boolean; reasons: string[] }
-export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number }
+export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number; replies: ReplyRouteOpening }
 
 type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; metadata: unknown }
 const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,metadata'
@@ -48,9 +49,12 @@ async function releaseQuarantined(input: { companyId: string; actorUserId: strin
 
 /** Tries every closed production route of one company, on a platform administrator's order. Each route is judged on its
  * own, with the same requirements as when it is approved by itself, and stays closed with its reasons if one is missing.
- * Nothing is sent. What does not fit in the time is counted in `remaining`: a tried route goes to the end of the line. */
+ * Missing receipt routes are created and tried too. Nothing is sent. What does not fit in the time is counted in `remaining`: a tried route goes to the end of the line. */
 export async function openCompanyProductionRoutes(input: { companyId: string; actorUserId: string; limit?: number; timeMs?: number }): Promise<ProductionRouteOpening> {
-  const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200, deadline = Date.now() + (input.timeMs ?? 45_000)
+  const timeMs = input.timeMs ?? 45_000, started = Date.now(), deadline = started + timeMs
+  // Receipt routes are checked in the database alone. They get at most half of the time, so that both kinds move on.
+  const replies = await openCompanyReplyRoutes({ companyId: input.companyId, actorUserId: input.actorUserId, deadline: started + timeMs / 2 })
+  const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200
   const results: OpenedRoute[] = []
   for (const row of rows) {
     if (results.length >= limit || (results.length > 0 && Date.now() >= deadline)) break
@@ -68,5 +72,5 @@ export async function openCompanyProductionRoutes(input: { companyId: string; ac
     }
     results.push(result)
   }
-  return { results, remaining: rows.length - results.length }
+  return { results, remaining: rows.length - results.length, replies }
 }
