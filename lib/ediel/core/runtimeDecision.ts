@@ -1020,7 +1020,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       if(token&&errors){
         const responsePlan=base.responsePlan.filter(plan=>plan.family==='CONTRL')
         addNegativeAperakIfAllowed({family:'PRODAT',code:base.canonical.messageCode,responsePlan,
-          reason:'Eget obligatoriskt PRODAT-fält saknas.',applicationErrors:errors})
+          reason:errors[0].ercCode==='42'?'Eget PRODAT-fält har fel värde.':'Eget obligatoriskt PRODAT-fält saknas.',applicationErrors:errors})
         const sourceRule=errors[0].prodatFieldDiagnostic!.sourceRule
         const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
           applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues:base.issues,

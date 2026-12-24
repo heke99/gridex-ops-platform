@@ -3,7 +3,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition'
-import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import {observeAssignedProdatHeaderNegative} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {readProdatCommonHeaderRejectionEvidence,commonHeaderRejectionField,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatFieldDiagnostic} from './prodatFieldDiagnostic'
@@ -38,14 +38,16 @@ function identity(source:unknown):string|null{
 /** The same real physical typed diagnostics drive runtime and rendering. 223
  * remains its own SG14 object with genuine LIN/LI/Z07, rather than a header. */
 export function observeReceivedProdatHeaderRejection(raw:string):EdielAperakApplicationError[]{
- const field=observeAssignedProdatHeaderNegativeField(raw)
- if(!field)return []
- const wire=tokenizeEdifact(raw),input={rawSegments:wire.segments.map(row=>row.raw),una:wire.una,code:field==='202'?'PRODAT_UNKNOWN':'Z04'}
+ const observed=observeAssignedProdatHeaderNegative(raw)
+ if(!observed)return []
+ const field=observed.field,wrong=observed.field==='311'&&observed.originalApplicationReference!==null
+ const wire=tokenizeEdifact(raw),input={rawSegments:wire.segments.map(row=>row.raw),una:wire.una,code:field==='202'?'PRODAT_UNKNOWN':observed.field==='311'?observed.process.code:'Z04'}
  if(field==='223')return evaluateProdatTransactionReason(input).applicationErrors
  const sourceRule=`PRODAT26A:§2.2:ALL:${field}`
- const diagnostic=prodatFieldDiagnostic(field,'missing',input,input.rawSegments,sourceRule,undefined,'header')
- return projectProdatDiagnostics([{severity:'error',blocking:true,code:`PRODAT_HEADER_${field}_MISSING`,
-  title:'Obligatoriskt PRODAT-huvudfält saknas',description:'Det egna fysiska originalets obligatoriska fält saknas.',prodatDiagnostic:diagnostic}]).applicationErrors
+ const diagnostic=prodatFieldDiagnostic(field,wrong?'invalid':'missing',input,input.rawSegments,sourceRule,undefined,'header')
+ return projectProdatDiagnostics([{severity:'error',blocking:true,code:`PRODAT_HEADER_${field}_${wrong?'INVALID':'MISSING'}`,
+  title:wrong?'PRODAT-huvudfält har fel värde':'Obligatoriskt PRODAT-huvudfält saknas',
+  description:wrong?'Det egna fysiska originalets fält har en kod som inte hör till meddelandet.':'Det egna fysiska originalets obligatoriska fält saknas.',prodatDiagnostic:diagnostic}]).applicationErrors
 }
 export function qualifiedReceivedProdatHeaderRejectionErrors(raw:string,errors:readonly EdielAperakApplicationError[]|null|undefined):boolean{
  const expected=observeReceivedProdatHeaderRejection(raw)
