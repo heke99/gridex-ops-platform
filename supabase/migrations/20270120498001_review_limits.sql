@@ -51,4 +51,8 @@ BEGIN
         FROM incoming i CROSS JOIN LATERAL (VALUES (i.point),(i.consumption)) keys(k) WHERE k IS NOT NULL)
       $filter$||anchor);
 END $patch$;
+
+-- Keys are unchanged; the ledger is inspected again after the replaced definition.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
+
 COMMIT;
