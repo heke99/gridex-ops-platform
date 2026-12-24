@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from '@/lib/customer-portal/displayBranding'
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { getPortalOverviewData } from '@/lib/customer-portal/db'
@@ -116,17 +117,17 @@ export default async function CustomerPortalPage({
   const { context, invoices, sites, meteringPoints, consumptionMonths, customerStatus, portalDisplayName } =
     await getPortalOverviewData()
 
+  const { brandName } = portalDisplayBranding(context)
   if (context.customerIds.length === 0) {
     return (
       <EmptyPortalState
-        brandName={context.branding.brandName}
+        brandName={brandName}
         accountSwitchFailed={params.konto === 'byte-misslyckades'}
       />
     )
   }
 
   const siteSupplyStatuses = await loadSiteSupplyStatuses(context, sites as Rows, meteringPoints as Rows)
-  const brandName = context.branding.brandName
   const latestInvoice = invoices[0] ?? null
   const latestConsumption = consumptionMonths[0] ?? null
   const primaryCustomer = context.customers[0] ?? null
