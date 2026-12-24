@@ -115,7 +115,7 @@ beforeAll(async () => {
     CREATE TABLE public.companies (id uuid PRIMARY KEY, archived_at timestamptz);
     CREATE TABLE public.metering_values (id uuid PRIMARY KEY, company_id uuid, read_at timestamptz, created_at timestamptz DEFAULT now());
     GRANT SELECT ON public.metering_values TO service_role;
-    CREATE VIEW public.metering_values_readable_v1 AS SELECT * FROM public.metering_values WHERE id <> '${id(999)}';
+    CREATE VIEW public.metering_values_list_readable_v1 AS SELECT * FROM public.metering_values WHERE id <> '${id(999)}';
     CREATE TABLE public.meter_reading_series (id uuid PRIMARY KEY, company_id uuid NOT NULL, source_ediel_message_id uuid, source_transaction_reference text);
     CREATE TABLE public.audit_logs (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text NOT NULL,
       entity_id text NOT NULL, action text NOT NULL, old_values jsonb, new_values jsonb, metadata jsonb);
