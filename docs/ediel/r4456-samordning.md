@@ -402,7 +402,7 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 2. `app/admin/ediel/requested-changes/workspace.tsx` räknar "Gäller från" från datorns lokala tid. Gör som `supply-rescission-sources/workspace.tsx`.
 3. Äldre prov är röda på grund av de nya datum- och landskontrollerna: `ediel-at-z08lk-supplier-acceptance`, `ediel-at-z09b-z09d-supplier-profile`, `ediel-at-z09f-z09g-supplier-profile`, `ediel-r443-z09-object`, `ediel-requested-change-wire` och `ediel-prodat-register-compat-outbound`. Rätta provens datum till 00.00 normaltid. Kontrollen får inte försvagas. Kör alla prov som bygger PRODAT innan du skriver KLAR.
 
-**Codex 1, ny del 9.4 (efter 9.1, före 9.2): "snarast möjligt" och ångerrätt vid leverantörsbyte.** Beslut av ägaren 2026-12-24.
+**Codex 1, ny del 9.4 (efter 9.1c och 6.4b): "snarast möjligt" och ångerrätt vid leverantörsbyte.** Beslut av ägaren 2026-12-24.
 1. **Snarast ska vara snarast.** I dag räknar `calculatedEarliestStartDate` i `lib/website/customerApplicationShared.ts` 14 arbetsdagar från ansökan, alltså cirka 20 dagar. Sändfönstret för `Z03L` är 14 kalenderdagar från sändningsdagen. Läs dagarna ur regeln (`canonicalSupplierSwitchSendPolicy`), skriv dem inte i koden.
 2. **Datumet räknas om när bytet skapas.** Gäller `earliest_possible`: har det sparade datumet hunnit bli för nära flyttas starten fram till första tillåtna dag, med en rad i händelseloggen. Ett meddelande som redan är skapat ändras aldrig.
 3. **Valt datum (`specific_date`) flyttas aldrig av systemet.** Bytet begärs från det datumet och sänds så snart allt är klart, även när starten ligger en månad fram. Är datumet för nära får handläggaren en uppgift med första möjliga dag som förslag.
@@ -412,7 +412,7 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 6. **Svar till bolaget.** Visa att bindningstid och brytavgift från nuvarande leverantör når rätt bolags handläggare som information och inte stoppar bytet, och att nej från nätägaren ger en uppgift. Bygg bara det som saknas.
 - Ändra inte sändningskoden, `z03StartAuthority` eller fönsterreglerna. Prova inflytt (`Z03LK`) för sig: där gäller ett annat fönster. Prova med två uppdragsbolag och Gridex egen elhandel.
 
-**Codex 1 därefter, del 9.2 (efterarbete i egna delar):** en gräns för antal rader när en stor BI-fil prövas under lås (6.2), ta bort `gridex_bi_reconciliation_role_v1` om inget anropar den, och mät 2.23 med stor PRODAT-historik per bolag. Läs bara så mycket historik som behövs.
+**ÖVERTAGEN AV CODEX 2, Codex 1 gör inte denna. Del 9.2 (efterarbete i egna delar):** en gräns för antal rader när en stor BI-fil prövas under lås (6.2), ta bort `gridex_bi_reconciliation_role_v1` om inget anropar den, och mät 2.23 med stor PRODAT-historik per bolag. Läs bara så mycket historik som behövs.
 
 **Codex 2, del 9.3 (före allt annat): två fynd från granskningen.**
 1. 4.3: en begäran om energidelning kan fastna för alltid. Posten spärras för att nätstart saknas, godkänns, och spärras igen med `retroactive_sak_s07` i `gridex_ediel_smode_outbox_claim_v1`. Då vägrar `gridex_ediel_smode_decide_retroactive_v1` med `ediel_smode_retroactive_already_decided`. Ett nytt beslut ska gå att ta efter en ny spärr, och det gamla ska sparas i händelseloggen. Prova spärr, godkänn, ny spärr, godkänn och avslå. Se om samma sak gäller `repeat_decision` efter "release", och om S- och V-vägen kan godta samma punkter samtidigt. Ny migrering, den gamla ändras inte.
