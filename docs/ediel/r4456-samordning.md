@@ -193,3 +193,9 @@ Claude kopplar bolagets aktivering till `gridex_admin_supplier_areas_v1`, även 
 - Tokenet prövas inför varje skrivning, så att en process som vaknar efter övertagandet inte kan spara något.
 - Handläggaren ser i klartext att körningen har avbrutits, och kan starta om. Ingen upplåsning utan att livstiden har gått ut.
 - Prov: död process, process som vaknar sent, två samtidiga övertaganden där bara ett vinner, och ett annat bolag som är opåverkat.
+
+**2.28 (b28c6b9c0): ÄNDRA, en sak.** Det går inte att registrera att socialnämnden inte har svarat. Bara ett skriftligt åtagande inom fristen hindrar avbrott, så tystnad är inget hinder (C04, C08). Nu kräver "Inget åtagande" en svarsdag, och handläggaren skulle behöva hitta på en.
+
+- Lägg till valet "Inget svar inom fristen", utan svarsdag. Det godtas bara när fristen från delgivningen har gått ut, och prövas i databasen.
+- Prov: tystnad före fristens slut stoppar. Tystnad efter fristens slut går vidare till manuell prövning, aldrig till ett automatiskt avbrott. Kommer ett åtagande in i tid men registreras senare ska det fortfarande stoppa.
+- Skicka som `KLAR 2.28` på samma gren, före nästa del.
