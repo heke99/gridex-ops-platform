@@ -1,4 +1,4 @@
-// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST, BRP-BORTFALL-FRIST, UPPSAGNING-ANMALAN-FRIST, ANVISAD-INFO-FRIST, Z02-SVAR-FRIST, Z14-SVAR-FRIST, Z06F-MATMETOD-FRIST, Z10M-FRIST, Z03L-SANDFONSTER, Z03LK-SANDFONSTER, Z03C-SANDFONSTER-L, Z03C-SANDFONSTER-LK, Z13V-STARTFONSTER, Z13VH-PERIODFONSTER, PRODAT-VERSION-SAND, PRODAT-VERSION-MOTTAG, UTILTS-VERSION, CONTRL-VERSION
+// ediel-rule: ACK-FRIST-30MIN, Z04L-FRIST, BRP-BORTFALL-FRIST, UPPSAGNING-ANMALAN-FRIST, ANVISAD-INFO-FRIST, Z02-SVAR-FRIST, Z14-SVAR-FRIST, Z06F-MATMETOD-FRIST, Z10M-FRIST, Z03L-SANDFONSTER, Z03LK-SANDFONSTER, Z03C-SANDFONSTER-L, Z03C-SANDFONSTER-LK, Z13V-STARTFONSTER, Z13VH-PERIODFONSTER, PRODAT-VERSION-SAND, PRODAT-VERSION-MOTTAG, UTILTS-VERSION, CONTRL-VERSION, AGT-OMTEST-FRIST
 // Skyddsnät för regelregistrets renhet: samma tabell av fakta och tidpunkter
 // körs i underprocesser med olika tidszon och språk, med klock- och
 // slumpkällor stubbade så att de kastar redan innan registret laddas. Alla
@@ -21,7 +21,8 @@ const SPRAK = ['en_US.UTF-8', 'sv_SE.UTF-8']
 // T26/J03: UPPSAGNING-ANMALAN-FRIST ankras i den faktiska uppsägningen (UPPSAGNING_GJORD, KÄLLA);
 // endast regelns förklaringar och parametrarna ankare och ankareSakerhet ändras i körningen.
 // S-läget: Z13-UPPREPNING-FRIST omfattar Z13S (scope.varianter); bara regelns scope ändras.
-const FACIT = 'a4bd3b480a764c1eeab716d024ebdcab65e83bf5e64bd46b8949e45cb34fab6b'
+// r4456 NY.68, R5.18: ny regel AGT-OMTEST-FRIST (nytt aktörstest inom två veckor); inga andra regler ändras.
+const FACIT = 'fff449ef8e66f812bac1c9c3f9e54dcd70785879dd7887ed4e8a3301eee1678c'
 
 type Korning = {
   hash: string
@@ -53,8 +54,8 @@ describe('regelregistret är deterministiskt', () => {
       expect(korning.miljo.tz, 'TZ ska slå igenom i underprocessen').toBe(vantad)
       expect(korning.stubbar, `${korning.tz}: stubbarna ska vara aktiva`).toBe(true)
       expect(korning.nondeterministic, `${korning.tz} ${korning.sprak}: en klock- eller slumpkälla anropades`).toBe(false)
-      expect(korning.antal).toBe(9254)
-      expect(korning.lyckade).toBe(7483)  // steg 8 del 2 (CONTRL-FRIST-3MIN), steg 10–11 (rest), 27.A-perioden för PRODAT-SAND-226-ENTYDIG och steg 8 rest (UTILTS-MOTT-203-UNIK, PRODAT-/UTILTS-MOTT-208-FEL-MOTTAGARE)
+      expect(korning.antal).toBe(9324)
+      expect(korning.lyckade).toBe(7553)  // steg 8 del 2 (CONTRL-FRIST-3MIN), steg 10–11 (rest), 27.A-perioden för PRODAT-SAND-226-ENTYDIG och steg 8 rest (UTILTS-MOTT-203-UNIK, PRODAT-/UTILTS-MOTT-208-FEL-MOTTAGARE)
       // Hela steg 6-registret (spår A, 6a, 6b och 6c tillsammans). Förväntade fel: tom tidpunkt i
       // fakta, zonlös tid, datum utan giltig period (BRP-BORTFALL-FRIST och UPPSAGNING-ANMALAN-FRIST
       // gäller först från 2027-01-01, PRODAT-VERSION-SAND och PRODAT-VERSION-MOTTAG från 2026-04-01,

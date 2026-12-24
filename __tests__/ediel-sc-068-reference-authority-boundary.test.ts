@@ -1,5 +1,7 @@
 // masterplan: SC-068
+// r4456: GR.08, GR.20
 import { createHash } from 'node:crypto'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -235,6 +237,7 @@ it('SC-068 unchanged TEST original is held by actual production admission and cu
       RETURNS boolean LANGUAGE sql AS $$SELECT false$$;`)
     for (const table of ['gridex_received_err_response.receipts', 'gridex_ediel_source_rules.receipts', 'gridex_received_sources.validation_assessments',
       'public.ediel_rule_packs', 'public.ediel_message_profiles', 'public.ediel_rule_pack_sources']) await db.exec(tableDefinition(table))
+    await db.exec(z02ReadingSql(schema))
     for (const definition of definitions) await db.exec(definition.ddl.replace('CREATE FUNCTION ', 'CREATE OR REPLACE FUNCTION '))
     await db.exec(`CREATE TRIGGER sc068_actual_utilts_birth BEFORE INSERT OR UPDATE ON public.ediel_messages
       FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.seal_utilts_insert_v1();

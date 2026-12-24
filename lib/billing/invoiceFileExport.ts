@@ -558,6 +558,10 @@ async function issueNordfinInvoiceNumbers(input: CreateInvoiceFileInput & { expo
   if (error) throw intentError(error)
 }
 
+function sourceCorrected() {
+  return new InvoiceProviderConfigError('billing_source_correction_required', 'Mätvärdena har rättats för en faktura i urvalet. Ladda om sidan, så hålls fakturan utanför filen.')
+}
+
 function intentError(error: { code?: string; message: string }) {
   if (error.code === '23514' && error.message === 'nordfin_invoice_number_required') return nordfinNumberRequired()
   if (error.code === '22023' && error.message === 'invoice_file_intent_scope_mismatch') {
@@ -572,7 +576,7 @@ function intentError(error: { code?: string; message: string }) {
     return staleSelection()
   }
   if (error.code === '23514' && error.message === 'billing_source_correction_required') {
-    return new InvoiceProviderConfigError(error.message, 'En mäträttelse är registrerad för en faktura i urvalet. Kontrollera underlaget före ny export.')
+    return sourceCorrected()
   }
   if (error.code === '55P03' && error.message === 'invoice_correction_source_busy') {
     return new InvoiceProviderConfigError(error.message, 'Fakturaunderlaget är tillfälligt låst. Försök igen om en stund.')
@@ -818,7 +822,12 @@ async function prepareInvoiceFileRows(
       throw staleSelection()
     }
     // Same checks as an API send: the invoice must still match its underlay and locked pricing.
-    await assertItemStillReady(context)
+    try {
+      await assertItemStillReady(context)
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 'billing_source_correction_required') throw sourceCorrected()
+      throw error
+    }
     // A new approval froze every field the file reads; never read live rows for it.
     let snapshot: InvoiceApprovalSnapshot | null
     try {
@@ -924,7 +933,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       if (intentScope.selection.length) await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
       const { p_provider: _provider, ...args } = frozenInvoiceFileArgs(input, intentScope)
       const { data, error } = await supabaseService.rpc('gridex_prepare_mixed_invoice_month_file_v1', args)
-      if (error?.code === '23514' && error.message === 'invoice_file_contract_case_hold') throw intentError(error)
+      if (error?.code === '23514' && ['invoice_file_contract_case_hold', 'billing_source_correction_required'].includes(error.message)) throw intentError(error)
       if (error?.code === '40001' || error?.code === '23514') throw staleSelection()
       if (error) throw intentError(error)
       return withHeld(decodeFrozenInvoiceFileReceipt(data, intentScope), heldForReview)

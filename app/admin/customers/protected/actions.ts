@@ -7,7 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import {
-  bindProtectedIdentity, PROTECTED_IDENTITY_PERMISSION, ProtectedIdentityError, registerProtectedIdentity,
+  bindProtectedIdentity, PROTECTED_IDENTITY_PERMISSION, PROTECTION_CLASSES, ProtectedIdentityError, registerProtectedIdentity,
   revealProtectedIdentity, revokeProtectedIdentity, type ProtectedIdentityScope,
 } from '@/lib/customers/protectedIdentity'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -48,13 +48,17 @@ function evidence(form: FormData) {
 export async function registerProtectedIdentityAction(form: FormData): Promise<void> {
   await run('registered', async own => {
     const reference = text(form, 'customer_ref'), proof = evidence(form)
+    // A page opened before the choice existed has no such field and means what it said then: protected population registration.
+    const chosen = form.has('protection_class') ? text(form, 'protection_class') : 'population_registration'
+    const protectionClass = PROTECTION_CLASSES.find(value => value === chosen)
+    if (!protectionClass) throw new ProtectedIdentityError('protected_identity_class_required')
     if (!reference || reference.length > 100) throw new ProtectedIdentityError('protected_identity_customer_not_found')
     const { data, error } = await tenantSelect(own.companyId, 'customers', 'id')
       .eq(isUuid(reference) ? 'id' : 'customer_number', reference).maybeSingle()
     if (error) throw error
     const customerId = (data as { id?: string } | null)?.id
     if (!customerId) throw new ProtectedIdentityError('protected_identity_customer_not_found')
-    await registerProtectedIdentity(own, { customerId, ...proof })
+    await registerProtectedIdentity(own, { customerId, protectionClass, ...proof })
   })
 }
 

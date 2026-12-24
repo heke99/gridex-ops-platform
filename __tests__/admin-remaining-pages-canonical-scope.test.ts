@@ -177,6 +177,7 @@ vi.mock('@/lib/billing/invoiceFileExport', async (importOriginal) => {
 vi.mock('@/lib/billing/exportCenter', () => ({
   BillingExportNotFoundError: class extends Error {},
   getBillingExportRunWithItems: async (input: unknown) => { load('downloadExportRun', input); return { run: { company_id: (input as { companyId: unknown }).companyId }, items: [] } },
+  partitionCorrectedExportRows: async (_company: string, items: unknown[]) => ({ allowed: items, corrected: [] }),
   buildBillingExportFile: () => ({ body: 'export', contentType: 'text/csv', fileName: 'export.csv' }),
 }))
 vi.mock('@/lib/tenant/governance', () => ({

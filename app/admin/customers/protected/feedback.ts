@@ -1,8 +1,17 @@
+import type { ProtectionClass } from '@/lib/customers/protectedIdentity'
+
+export const CLASS_LABELS: Record<ProtectionClass, string> = {
+  population_registration: 'Skyddad folkbokföring',
+  secrecy_marking: 'Sekretessmarkering',
+  fictitious_identity: 'Fingerade uppgifter',
+}
+
 const ERRORS: Record<string, string> = {
-  protected_identity_permission_required: 'Du saknar behörighet att hantera kunder med skyddad folkbokföring.',
+  protected_identity_permission_required: 'Du saknar behörighet att hantera skyddade kunder.',
+  protected_identity_class_required: 'Välj skyddstyp.',
   protected_identity_evidence_required: 'Ange underlagets referens och datum. Datumet får inte ligga i framtiden.',
   protected_identity_customer_not_found: 'Kunden finns inte i bolaget.',
-  protected_identity_registration_required: 'Registrera skyddet innan du kopplar ett kund-id.',
+  protected_identity_registration_required: 'Registrera skyddad folkbokföring innan du kopplar ett kund-id.',
   protected_identity_point_required: 'Anläggningen saknas hos kunden eller saknar nätföretag.',
   protected_identity_grid_id_invalid: 'Nätföretagets kund-id ska ha 1–35 tecken utan mellanslag först eller sist.',
   protected_identity_ordinary_number: 'Värdet är kundens eget person- eller organisationsnummer. Ange nätföretagets kund-id.',
@@ -12,7 +21,7 @@ const ERRORS: Record<string, string> = {
 }
 
 export const PROTECTED_RESULTS: Record<string, string> = {
-  registered: 'Skyddet är registrerat. Automatiska utskick för kunden är spärrade.',
+  registered: 'Skyddet är registrerat. Kundens uppgifter visas bara för en behörig handläggare.',
   bound: 'Nätföretagets kund-id är kopplat till anläggningen.',
   revoked: 'Raden är avslutad.',
 }
@@ -35,6 +44,9 @@ export const HISTORY_LABELS: Record<string, string> = {
   'protected_identity.intake_denied': 'Kundintag stoppat: en behörig handläggare behöver ta över',
   'protected_identity.power_of_attorney_viewed': 'Fullmakt öppnad',
   'protected_identity.power_of_attorney_denied': 'Fullmakt nekad',
+  'protected_identity.merge_viewed': 'Kundkort valda för sammanslagning',
+  'protected_identity.merge_denied': 'Sammanslagning nekad',
+  'protected_identity.merged': 'Kundkort sammanslagna',
 }
 
 export function protectedErrorCode(error: unknown): string {

@@ -1,4 +1,4 @@
-import {redeemReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
+import {redeemReceivedZ02EndUserAddressContext,redeemReceivedZ02RegisteredCountry,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {validateReceivedZ04HAddressPresence} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
 import {validateReceivedZ14ReportingContext,type ReceivedZ14ReportingContext} from '@/lib/ediel/prodat/receivedZ14ReportingContext'
@@ -127,13 +127,28 @@ function receivedZ02AddressIssues(input: {
   const wire=tokenizeEdifact(message.raw_payload)
   if(JSON.stringify(input.rawSegments)!==JSON.stringify(wire.segments.map(segment=>segment.raw))
    ||serializeUna(input.una??wire.una)!==serializeUna(wire.una))throw Error('received_z02_address_actual_wire_required')
-  const facts=redeemReceivedZ02EndUserAddressContext({message,context:input.receivedZ02EndUserAddressContext,policy:input.policy})
+  const source={message,context:input.receivedZ02EndUserAddressContext,policy:input.policy}
+  const facts=redeemReceivedZ02EndUserAddressContext(source),registered=redeemReceivedZ02RegisteredCountry(source)
   const groups=prodatRegisterGroups(wire.segments,wire.una,'Z02').groups.filter(group=>group.registerPosition===1)
   if(groups.length!==facts.length)throw Error('received_z02_address_whole_object_scope_required')
   const issues:EdielRulebookIssue[]=[]
   for(const group of groups){
    const fact=facts.find(candidate=>candidate.meteringPointId===group.itemId&&candidate.identityAgency===group.identityAgency)
    if(!fact)throw Error('received_z02_address_own_object_required')
+   // GR.08, GR.20: a missing country or another one than we hold is an internal note, never a refusal.
+   // The field rules already note a missing 316. They do not require 237, so its absence is noted here.
+   for(const [party,field,expected] of [['IT','237',registered.installation],['UD','316',registered.endUser]] as const)
+    for(const segment of group.segments.filter(row=>row.tag==='NAD'&&segmentComposite(row,1,wire.una)[0]===party)){
+     const country=segmentComposite(segment,9,wire.una)[0]?.trim().toUpperCase()
+     const missing=!country&&field==='237'
+     if(missing||country&&expected&&country!==expected)issues.push({severity:'error',blocking:true,
+      code:missing?'PRODAT_RECEIVED_Z02_COUNTRY_MISSING':'PRODAT_RECEIVED_Z02_COUNTRY_DIFFERS',
+      title:missing?'Anläggningens land saknas':field==='237'?'Anläggningens land avviker':'Elanvändarens land avviker',
+      description:missing?'Z02:237 saknas eller är blankt. Avvikelsen stoppar inget.'
+       :`Z02:${field} har ${country} men ${expected} är registrerat. Avvikelsen stoppar inget.`,
+      fieldPath:`NAD+${party}/3207`,prodatDiagnostic:prodatFieldDiagnostic(field,missing?'missing':'invalid',
+       {code:'Z02',rawSegments:input.rawSegments,una:wire.una},group.segments.map(row=>row.raw),`PRODAT26A:Z02/${field}:registered-country`,group.lineIndex)})
+    }
    const parties=group.segments.filter(segment=>segment.tag==='NAD'&&segmentComposite(segment,1,wire.una)[0]==='UD')
    // The mandatory UD parent is independently owned by the existing R policy.
    if(parties.length!==1)continue

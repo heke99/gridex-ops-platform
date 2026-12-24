@@ -45,10 +45,7 @@ export async function saveAgtReadinessAction(formData: FormData) {
       edi_system_selected: boolValue(formData, 'ediSystemSelected'),
       current_approval_version: stringValue(formData, 'currentApprovalVersion'),
       readiness_status: readinessStatus,
-      needs_retest: false,
-      retest_reason: null,
-      invalidated_at: null,
-      invalidation_source: null,
+      // NY.68: formuläret häver aldrig Under test. Det gör bara ett nytt bevis som en andra person har godkänt.
       last_checked_at: new Date().toISOString(),
       last_checked_by: context.userId,
       updated_by: context.userId,

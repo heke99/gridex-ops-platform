@@ -382,7 +382,7 @@ class FiniteQuery {
         // R19: the merged customer cards of the same company, in both directions.
         shape([eq('company_id', n.company), { kind: 'or', column: '', value: `id.in.(${n.customer}),merged_into_customer_id.in.(${n.customer})` }], [], 500, 'id,merged_into_customer_id')],
       customer_contacts: [shape([eq('customer_id', n.customer), eq('company_id', n.company)], [descending('is_primary'), descending('created_at')], 20)],
-      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer), { kind: 'is', column: 'revoked_at', value: null }], [], 500, 'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id')],
+      customer_protected_identities: [shape([eq('company_id', n.company), eq('customer_id', n.customer), { kind: 'is', column: 'revoked_at', value: null }], [], 500, 'grid_owner_customer_id,birth_date,revoked_at,grid_owner_id,metering_point_id,protection_class')],
       customer_contracts: [shape([eq('customer_id', n.customer), eq('site_id', n.site), eq('company_id', n.company)], [descending('created_at')], 1),
         shape([eq('company_id', n.company), eq('id', n.contract), eq('customer_id', n.customer)], [], null,
           'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date')],
