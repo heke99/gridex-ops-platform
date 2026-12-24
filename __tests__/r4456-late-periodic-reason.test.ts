@@ -3,7 +3,7 @@ import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/rul
 import { productionForm } from './helpers/r443ProductionForm'
 import { randomUUID } from 'node:crypto'
 import { beforeAll, afterEach, beforeEach, expect, it } from 'vitest'
-import { A, DSO, ESCO, PRODUCT, db, ends, id, openPermission, query, seed, network, provider, publish, setupApproval, revoke, setupLateValueScope } from './helpers/lateValueScope'
+import { A, CUSTOMER_A, DSO, ESCO, PRODUCT, db, ends, id, openPermission, query, seed, network, provider, publish, setupApproval, revoke, setupLateValueScope } from './helpers/lateValueScope'
 
 setupLateValueScope(['20270120190001_late_grant_set','20270120190002_late_periodic_reason','20270120190003_renewed_periodic_reason'])
 setupApproval()
@@ -36,8 +36,8 @@ afterEach(async()=>{ await db.exec('rollback') })
 async function close(){
   expect((await ends(p,p.points,'202612100000','B79')).result.applied).toBe(true)
 }
-async function storage(start:string,end:string){
-  const [row]=await query<{proof:unknown[]}>("select gridex_ediel_ack_replay.current_service_grant_set_v2($1,'test',$2,$3,$4,$5,$6,$7,'{}') proof",[A,ctx,DSO,point,PRODUCT,start,end])
+async function storage(start:string,end:string,grants:string[]|null=null,contract:object={}){
+  const [row]=await query<{proof:unknown[]}>("select gridex_ediel_ack_replay.current_service_grant_set_v2($1,'test',$2,$3,$4,$5,$6,$7,$8,$9) proof",[A,ctx,DSO,point,PRODUCT,start,end,contract,grants])
   return row.proof
 }
 async function period(range:string,msg=randomUUID()){
@@ -85,16 +85,22 @@ it('explains why the case needs a person, without any quantities',async()=>{
  expect(RULE_REVIEW_RESULTS[review.result]).toContain('Kontrollera')
 })
 
-async function renew(assignment:string,old:'ended'|'active'='ended'){
+async function renew(assignment:string,old:'ended'|'active'|'revoked'='ended',customer=CUSTOMER_A){
+  if(old==='revoked') await revoke(p,g,'2026-12-09T23:00:00Z')
   await close()
-  if(old==='ended') await query("update ediel_service_assignments set status='ended' where id=$1",[g.assignment])
-  const next=await openPermission({facilities:[point],start:'202612120000',permissionId:'NEW-CONSENT'})
+  if(old!=='active') await query('update ediel_service_assignments set status=$2 where id=$1',[g.assignment,old])
+  if(customer!==CUSTOMER_A) {
+    await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name)
+      values($1,$2,'private','active','K-4','Ny kund')`,[customer,A])
+    await seed('update metering_points set customer_id=$1 where company_id=$2 and metering_point_id=$3',[customer,A,point])
+  }
+  const next=await openPermission({customer,facilities:[point],start:'202612120000',permissionId:'NEW-CONSENT'})
   const current=await publish(next,{assignment,profile:g.profile,dataStart:'2026-12-11T23:00:00Z'})
   return {next,current}
 }
 
 it.each([
-  ['ended',499],['ended',501],['active',499],['active',501],
+  ['ended',499],['ended',501],['active',499],['active',501],['revoked',499],['revoked',501],
 ] as const)('uses the renewed Z14 with old assignment %s and new assignment %i',async(old,n)=>{
   const {next,current}=await renew(id(n),old)
   expect(await storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).toMatchObject([
@@ -121,4 +127,30 @@ it('does not use the former assignment to override local revocation after renewa
   await revoke(next,current,'2026-12-12T08:00:00Z')
   expect(await period('202612120000202612130000')).toMatchObject({status:'held',holdReason:'ediel_periodic_reason_permission_review'})
   await expect(storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).rejects.toThrow('ediel_ack_service_scope_current_grant_required')
+})
+
+it.each([499,501])('keeps customer-specific grants separate for a reused facility, assignment %i',async n=>{
+  const customer=id(700)
+  const {next,current}=await renew(id(n),'ended',customer)
+  // The periodic message identifies the facility, not its new customer. The
+  // reason is held for review when two different customers are in scope.
+  expect(await period('202612120000202612130000')).toMatchObject({
+    status:'held',holdReason:'ediel_periodic_reason_permission_review',expectedReasons:[],
+  })
+  expect(await query("select status from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A]))
+    .toEqual([{status:'action_required'}])
+  const from='2026-12-11T23:00Z',to='2026-12-12T23:00Z'
+  const proof=await storage(from,to)
+  expect(proof).toMatchObject([{grant:{id:current.grant},assignment:{id:current.assignment,customer_id:customer},
+    permission:{id:next.id,customer_id:customer},site:{facility_id:point,customer_id:customer}}])
+  const [{meter}]=await query<{meter:string}>('select id meter from metering_points where company_id=$1 and metering_point_id=$2 and customer_id=$3',[A,point,customer])
+  const write={metering:{capability:'write',customerId:customer,meteringPointId:meter}}
+  expect(await storage(from,to,[current.grant],write)).toEqual(proof)
+  const denied='ediel_ack_service_scope_current_grant_required'
+  await db.exec('savepoint new_customer')
+  await expect(storage(from,to,[g.grant],write)).rejects.toThrow(denied)
+  await db.exec('rollback to savepoint new_customer')
+  await expect(storage(from,to,[current.grant],{metering:{...write.metering,customerId:CUSTOMER_A}})).rejects.toThrow(denied)
+  await db.exec('rollback to savepoint new_customer')
+  await expect(storage('2026-12-08T23:00Z','2026-12-09T23:00Z',null,write)).rejects.toThrow(denied)
 })
