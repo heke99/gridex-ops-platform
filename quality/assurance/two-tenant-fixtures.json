@@ -312,9 +312,9 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/contracts/route.ts:92#const auth = await requireIntegrationApiAccess(request, ['ap",
-    "app/api/v1/contracts/route.ts:140#const { data, error } = await supabaseService.rpc('gridex_li",
-    "app/api/v1/contracts/route.ts:141#p_company_id: auth.context.companyId,"
+    "app/api/v1/contracts/route.ts:93#const auth = await requireIntegrationApiAccess(request, ['ap",
+    "app/api/v1/contracts/route.ts:145#const { data, error } = await supabaseService.rpc('gridex_li",
+    "app/api/v1/contracts/route.ts:146#p_company_id: auth.context.companyId,"
    ],
    "coverage": "COVERED",
    "tests": [
