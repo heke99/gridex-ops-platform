@@ -111797,6 +111797,15 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_admit_held_file_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_expected_plan_sha256: string
+          p_inbound_email_message_id: string
+          p_parse: Json
+        }
+        Returns: Json
+      }
       ediel_admit_unattributed_technical_source_v1: {
         Args: {
           p_actor_user_id: string
@@ -112886,6 +112895,16 @@ export type Database = {
           p_waiting: Json
         }
         Returns: undefined
+      }
+      ediel_open_test_system_reply_routes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_smtp_from: string
+          p_smtp_host: string
+          p_smtp_port: number
+        }
+        Returns: Json
       }
       ediel_originate_requested_change_before_scope_fence_v1: {
         Args: {
@@ -115163,6 +115182,10 @@ export type Database = {
         Args: { p_actor_user_id: string }
         Returns: Json
       }
+      ediel_test_system_reply_routes_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: number
+      }
       ediel_transport_exception_alarms_v1: {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
@@ -115824,6 +115847,15 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      gridex_approve_bilateral_prodat_agreement_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_agreement_id: string
+          p_company_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       gridex_approve_consolidated_invoice_draft_v1: {
         Args: {
           p_actor_user_id: string
@@ -116248,17 +116280,6 @@ export type Database = {
         }
         Returns: string
       }
-      gridex_bi_reconciliation_role_v1: {
-        Args: {
-          p_actor_user_id: string
-          p_company_id: string
-          p_environment: string
-          p_network_ediel_id: string
-          p_recipient_ediel_id: string
-          p_valid_at: string
-        }
-        Returns: Json
-      }
       gridex_bi_reconciliation_role_v2: {
         Args: {
           p_actor_user_id: string
@@ -116459,6 +116480,16 @@ export type Database = {
           p_scan: Json
         }
         Returns: boolean
+      }
+      gridex_choose_bilateral_switch_h_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_environment: string
+          p_switch_id: string
+          p_use: boolean
+        }
+        Returns: Json
       }
       gridex_claim_billing_automation_jobs: {
         Args: { p_limit?: number; p_worker_id: string }
@@ -118453,6 +118484,11 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_early_start_contracts_v1: {
+        Args: { p_company: string; p_contracts: string[] }
+        Returns: string[]
+      }
+      gridex_early_start_text_v1: { Args: never; Returns: Json }
       gridex_ediel_accepted_transport_projection_v1: {
         Args: {
           p_actor_user_id: string
@@ -120434,6 +120470,10 @@ export type Database = {
           id: string
         }[]
       }
+      gridex_list_bilateral_prodat_agreements_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
       gridex_list_closed_ack_deadline_history_v1: {
         Args: {
           p_company_id?: string
@@ -121920,6 +121960,19 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_production_proposal_v1: {
+        Args: {
+          p_case: string
+          p_choice: Json
+          p_company: string
+          p_customer: string
+          p_digest: string
+          p_expected: string
+          p_point: string
+          p_writer?: string
+        }
+        Returns: Json
+      }
       gridex_project_direct_capway_ack_v1: {
         Args: {
           p_actor: string
@@ -123069,6 +123122,19 @@ export type Database = {
         }
         Returns: string
       }
+      gridex_record_early_start_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_contract: string
+          p_customer: string
+          p_reference: string
+          p_requested_on: string
+          p_source: string
+          p_version: number
+        }
+        Returns: boolean
+      }
       gridex_record_ediel_withdrawal_fact_v1: {
         Args: {
           p_actor_user_id: string
@@ -123586,6 +123652,18 @@ export type Database = {
       }
       gridex_refresh_staff_identity_binding_v1: {
         Args: { p_command: Json }
+        Returns: Json
+      }
+      gridex_register_bilateral_prodat_agreement_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_environment: string
+          p_first_day: string
+          p_grid_owner_id: string
+          p_last_day: string
+          p_source_reference: string
+        }
         Returns: Json
       }
       gridex_register_contract_withdrawal_case_v1: {
@@ -124169,6 +124247,21 @@ export type Database = {
           p_switch_request_id: string
         }
         Returns: Json
+      }
+      gridex_retry_switch_start_v1: {
+        Args: {
+          p_company: string
+          p_confirmed_by: string
+          p_contract: string
+          p_customer: string
+          p_first: string
+          p_new: string
+          p_point: string
+          p_previous: string
+          p_request: string
+          p_site: string
+        }
+        Returns: boolean
       }
       gridex_retry_website_contract_signature: {
         Args: {
@@ -125601,6 +125694,15 @@ export type Database = {
           poa_active: number
           poa_requested: number
         }[]
+      }
+      gridex_withdraw_bilateral_prodat_agreement_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_agreement_id: string
+          p_company_id: string
+          p_reason: string
+        }
+        Returns: Json
       }
       gridex_withdraw_customer_restriction_consent_v1: {
         Args: {
