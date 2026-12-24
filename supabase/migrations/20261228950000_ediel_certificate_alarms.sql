@@ -60,6 +60,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
   AND m.status NOT IN ('sent','provider_accepted','delivered','acknowledged','cancelled')
   AND NOT EXISTS(SELECT FROM public.ediel_outbox n WHERE n.ediel_message_id=o.ediel_message_id AND n.id<>o.id AND (n.sent_at IS NOT NULL OR n.status IN ('sent','delivery_uncertain')))
   AND NOT EXISTS(SELECT FROM public.ediel_outbound_requeues q WHERE q.original_outbox_id=o.id)
+  -- En Z08H som en senare har ersatt sänds aldrig. Då larmar bara ersättaren.
+  AND NOT (m.message_code='Z08' AND public.ediel_supply_rescission_replaced_v1(o.company_id,m.id))
 $$;
 REVOKE ALL ON FUNCTION gridex_certificate_trust.certificate_alarms_v1() FROM PUBLIC,anon,authenticated,service_role;
 

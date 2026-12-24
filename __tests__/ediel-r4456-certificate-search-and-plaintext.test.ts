@@ -385,7 +385,7 @@ describe('TR.15 one directory search per address and hour', () => {
       await q(`INSERT INTO gridex_certificate_trust.directory_searches(address,reason,result) VALUES($1,'missing','pending')`, [EMAIL])
       await expect(lookup()).rejects.toThrow(/pågår redan/); expect(io.search).not.toHaveBeenCalled()
     } finally { vi.unstubAllEnvs() }
-  })
+  }, 20_000) // The code waits just over five seconds for the running search.
   it('the answer survives one failed save, and an unreadable certificate does not hide the others', async () => {
     const rpc = io.rpc.getMockImplementation()!; let failures = 0
     io.rpc.mockImplementation(async (name: string, args: Row) => name === 'gridex_ediel_directory_search_complete_v1' && failures++ === 0 ? { data: null, error: Error('connection lost') } : rpc(name, args))

@@ -207,6 +207,21 @@ describe('TR.12, TR.14 och TR.15 larm för meddelanden som hålls', () => {
       values('${A}','${id(420)}','${id(421)}','failed','A1','${id(430)}','${id(431)}','A2','${ADMIN}','synthetic')`)
     expect(await kinds()).toEqual([])
   })
+  it('en Z08H som en senare har ersatt larmar inte, men ersättaren gör det, och ett annat bolags Z08H räknas inte', async () => {
+    const rescission = async (n: number, company: string, minutes: number) => {
+      await held(n, 'receiver_certificate_status_revoked', { company })
+      await seed(`update ediel_messages set message_code='Z08' where id='${id(n)}';
+        insert into gridex_supply_rescission.mandates(id,company_id,environment,artifact_id,review_id,scope,source_hash) values('${id(n + 5)}','${company}','production','${id(n + 6)}','${id(n + 7)}','{"contractId":"${id(900)}"}','syntetisk');
+        insert into gridex_supply_rescission.outbound_operations(message_id,company_id,environment,actor_user_id,mandate_id,payload_hash,capability,creation_txid,recorded_at) values('${id(n)}','${company}','production','${ADMIN}','${id(n + 5)}','syntetisk','{}',1,now()-interval '${minutes} minutes')`)
+    }
+    const alarming = async () => (await rows<{ event_key: string }>('select event_key from gridex_ops_alarm_mail_queue_v1()')).map(row => row.event_key.split(':')[1]).sort()
+    try {
+      await rescission(700, A, 30); await rescission(720, B, 10)
+      expect(await alarming()).toEqual([id(701), id(721)])
+      await rescission(710, A, 20)
+      expect(await alarming()).toEqual([id(711), id(721)])
+    } finally { await seed('delete from gridex_supply_rescission.outbound_operations; delete from gridex_supply_rescission.mandates') }
+  })
   it('många meddelanden efter varandra samlas och ger inte ett mejl var', async () => {
     await held(200, 'receiver_certificate_missing')
     await tick()
