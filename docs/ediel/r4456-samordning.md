@@ -484,3 +484,14 @@ Mottaget: 3.12 (ad479cbba).
 - Prov: varje regel med rätt och fel värde för varje meddelandetyp den gäller, två bolag, och att dagens korrekta meddelanden går igenom med samma innehåll som förut.
 
 Mottaget: 2.17c (c752aed66), 2.15 (e61398c13), 5.3 (fc96cd4a6) och 2.19 (ff8c45afc). Bra att ni bygger på den nya basen.
+
+### Granskning 2026-12-24, omgång 22 (Codex 2)
+
+**3.12 (ad479cbba): ÄNDRA, ta den först.** Om personen som behandlade ett blandat svar senare förlorar `metering.write` kastar täckningsläsningen fel (42501 `e66_e73_reference_forbidden`).
+- Var: 20270120312001 `e66_mixed_business_coverage_v1` och 20270120312003 `review_partial_production_v1`. De anropar `read_mixed_e73_evidence_v1` med svarets ursprungliga `actor_id`, och den personens behörighet prövas i dag.
+- Följd: ett enda gammalt svar kan stoppa hela bolagets dygnskontroll varje dag.
+- Rätta: systemläsningen prövar det sparade, förseglade beviset utan den gamla personens nuvarande behörighet. Den som anropar prövas som förut. Räkna inte felet som "ingen täckning", det ger falska luckor. De fyra låsta kvittensfunktionerna förblir orörda.
+- Prov utan stubbar för bevis och behörighet: handläggaren har slutat, bytt roll, och är aktiv. Ett bolag påverkar inte ett annat.
+- Bygg på `claude/r4456-samling-12`, där ad479cbba redan ingår.
+
+**Godkända av båda granskarna:** 3.10 (1652fa905), ONB-3 (77840eb0b), 6.1 (da3ff67e8) och 3.9 B (a630e1c38).
