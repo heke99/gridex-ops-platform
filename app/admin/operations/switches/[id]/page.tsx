@@ -10,6 +10,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { SwitchStartConfirmation } from './SwitchStartConfirmation'
+import { expiredNormalStart } from '@/lib/operations/retrySwitchStart'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { readResult } from '@/lib/read-models/readResult'
@@ -421,6 +423,13 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  // AV05: H kan bara väljas av den som får ändra bytet och har läst avtalen.
  const bilateralChoice = ['switching.write', 'communication.write', 'contracts.read', 'metering.write'].every(permission => access.permissions.includes(permission))
    ? await readBilateralSwitchChoice(requestCompanyId, request) : null
+ const first = expiredNormalStart(request)
+ const agreed = first && !edielMessages.some(m => m.direction === 'outbound' && m.message_code === 'Z03')
+   && ['contracts.write','switching.write'].every(key => access.permissions.includes(key))
+   ? (await supabase.from('customer_contracts').select('requested_start_mode').eq('company_id',requestCompanyId)
+     .eq('customer_id',request.customer_id).eq('id',request.contract_id ?? request.customer_contract_id).eq('status','signed').maybeSingle()).data : null
+ const startPanel = first && request.requested_start_date && agreed?.requested_start_mode === 'specific_date'
+   ? <SwitchStartConfirmation id={request.id} first={first} previous={request.requested_start_date} /> : null
  const bilateralPanel = bilateralChoice ? <BilateralSwitchPanel key={String(bilateralChoice.chosen)} switchRequestId={request.id} chosen={bilateralChoice.chosen} /> : null
 
  if (!tenantScope.isPlatformAdmin) {
@@ -451,7 +460,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
      canActivate={canActivate}
      canManage={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE)}
      canQueue={access.permissions.includes('switching.write')}
-   /><div className="px-8 pb-8">{bilateralPanel}{invoiceePanel}{t24Panel}</div></>
+   /><div className="px-8 pb-8">{startPanel}{bilateralPanel}{invoiceePanel}{t24Panel}</div></>
  }
 
  const outboundDispatchEvents = outboundRequest ? await listOutboundDispatchEventsByRequestIds([outboundRequest.id]) : []
@@ -487,7 +496,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="space-y-6 p-8">
  <SwitchWithdrawalWarning request={warningRequest} />
-  {bilateralPanel}
+  {startPanel}{bilateralPanel}
  {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">

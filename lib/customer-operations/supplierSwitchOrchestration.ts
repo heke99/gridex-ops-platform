@@ -1,3 +1,4 @@
+import { reviseExpiredSwitchStart } from '@/lib/operations/retrySwitchStart'
 import { estateGate } from '@/lib/customer-legal/gates'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -77,6 +78,7 @@ function missingSchema(error: unknown): boolean {
  * recognised as managed and released on the next reconcile.
  */
 const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
+  'supplier_switch_send_window_expired',
   'current_supplier_missing',
   'move_in_date_missing',
   'current_supplier_response_pending',
@@ -341,6 +343,7 @@ function contextMetadata(input: {
 }
 
 export type EnsureSupplierSwitchRequestInput = {
+  expectedRequestId?: string
   companyId: string
   customerId: string
   siteId: string
@@ -464,14 +467,18 @@ export async function ensureSupplierSwitchRequestForReadySite(
   const foundExisting = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
   // EU 2026/855 III.1 steg 1.2–1.4: a date from the current supplier no longer
   // raises an existing request's start date.
-  const existing = foundExisting
-  if (existing?.status === 'manual_followup_required' &&
-      existing.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
-    const previous = existing.metadata.supplier_switch_blockers
-    if (Array.isArray(previous)) {
-      const review = previous.find(row => row?.code === 'supplier_switch_send_window_expired')
-      if (review && typeof review.message === 'string') reviewBlockers.push(review)
-    }
+  if (input.expectedRequestId && foundExisting?.id !== input.expectedRequestId) throw new Error('supplier_switch_reconcile_changed')
+  let existing = foundExisting
+  if (existing && existing.metering_point_id === candidate.id &&
+      (!context.contractId || context.contractId === (existing.contract_id ?? existing.customer_contract_id)) &&
+      await reviseExpiredSwitchStart(supabaseService,existing)) {
+    existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
+    if (!existing || existing.id !== foundExisting?.id) throw new Error('supplier_switch_reconcile_changed')
+  }
+  if (existing?.request_type === 'switch' && existing.requested_start_date) {
+    requestedStartDate = existing.requested_start_date
+    const missing = reviewBlockers.findIndex(blocker => blocker.code === 'move_in_date_missing')
+    if (missing >= 0) reviewBlockers.splice(missing,1)
   }
   const canonicalReadiness = await checkSupplierSwitchReadiness({
     companyId,
