@@ -10,12 +10,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 vi.mock('@/lib/ediel/security/outboundRecipientCertificate', async original => ({ ...await original<object>(), resolveOutboundRecipientCertificate: io.resolve }))
 vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: io.search }))
 
+import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import { openCompanyProductionRoutes } from '@/lib/ediel/productionRouteOpening'
 import { loadProductionRouteOverview } from '@/lib/ediel/productionRouteOverview'
 import { approveRouteProfileForProduction, evaluateRouteProfileProductionReadiness } from '@/lib/ediel/routeProfileProductionReadiness'
 import { begin, CLIENT_A, CLIENT_B, EDIEL_ID, GRIDEX, PLATFORM_ADMIN, rollback, seed, uid } from './helpers/newBusinessGateDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
-import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ADDRESS, PROFILE, profileRow } from './helpers/quarantinedUtiltsRoutes'
+import { CERTIFICATE, createQuarantineDatabase, NETWORK, NETWORK_ADDRESS, PROFILE, profileRow, ROUTE } from './helpers/quarantinedUtiltsRoutes'
 
 let db: PGlite
 const SETTING: Record<string, string> = { [GRIDEX]: uid(751), [CLIENT_A]: uid(752) }
@@ -62,6 +63,17 @@ describe('a company with approved tests', () => {
   it('the certificate is tested against the registered UTILTS address', async () => {
     await open(GRIDEX)
     expect(io.resolve).toHaveBeenCalledWith(expect.objectContaining({ companyId: GRIDEX, messageFamily: 'UTILTS', smtpTo: NETWORK_ADDRESS, receiverEdielId: NETWORK }))
+  })
+  it('an E73 on the opened route is ready for the outbox with the certificate registered as PRODAT, and nothing is sent', async () => {
+    const e73 = (company = GRIDEX, more: object = {}) => evaluateEdielRouteContract({ id: uid(790), direction: 'outbound', company_id: company, environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', message_code: 'E73',
+      communication_route_id: ROUTE[company], route_profile_id: PROFILE[company], sender_ediel_id: EDIEL_ID[company], receiver_ediel_id: NETWORK, receiver_email: NETWORK_ADDRESS, application_reference: '23-DDQ-E66-T', ...more } as never)
+    expect(await e73()).toMatchObject({ ok: false }); await open(GRIDEX)
+    expect(await e73()).toMatchObject({ ok: true, blocker: null, certificateId: CERTIFICATE[GRIDEX], receiverEmail: NETWORK_ADDRESS })
+    expect(await e73(GRIDEX, { receiver_email: PRODAT_ADDRESS })).toMatchObject({ ok: false, blocker: 'route_receiver_email_mismatch' })
+    expect(await e73(CLIENT_A)).toMatchObject({ ok: false })
+    await seed(db, `update ediel_certificates set message_type='Z01' where id='${CERTIFICATE[GRIDEX]}'`)
+    expect(await e73()).toMatchObject({ ok: false, blocker: 'receiver_certificate_message_family_mismatch' })
+    expect((await db.query<{ n: number }>('select (select count(*) from ediel_messages)::int+(select count(*) from ediel_outbox)::int n')).rows[0].n).toBe(0)
   })
   it("another company's routes are not touched, also with the same transport agent", async () => {
     const before = [await profileRow(db, CLIENT_A), await profileRow(db, CLIENT_B)]; await open(GRIDEX)
