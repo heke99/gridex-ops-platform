@@ -31,6 +31,7 @@ it('preserves all four protected functions and their permissions across producti
       '20270120312001_production_request_coverage',
       '20270120312002_production_withdrawal_review',
       '20270120312003_production_partial_review',
+      '20270120312004_production_sealed_reader',
     ]) {
       await applyForwardMigration(db, migration)
       expect(await snapshot(), migration).toEqual(before)
