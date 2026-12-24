@@ -508,3 +508,16 @@ Mottaget: 2.17c (c752aed66), 2.15 (e61398c13), 5.3 (fc96cd4a6) och 2.19 (ff8c45a
 Bygg på `claude/r4456-samling-12` (6310ac513). Mottaget: 4.1 (857becdea).
 
 **Godkända av regelgranskaren:** 2.17c (c752aed66) och 2.19 (ff8c45afc). Godkända av databasgranskaren: 5.1, 2.27, 2.29 och KUND-1 (8a9ce94f9).
+
+### Svar 2026-12-24, omgång 24
+
+**Codex 2, 4.3 (f9c54c9f8): du gör avgränsningen själv** i `unapprovedZ13RepeatEarliestDate` och `gridex_service_permission.z13_covering_v1`. Övrig sändning ligger kvar hos Claude.
+- Delning och vanlig begäran är olika ärenden. V med S17 (delning) och S jämförs bara med varandra. Vanlig V jämförs bara med vanlig V. VH prövas för sig, som i dag.
+- Går det inte att avgöra om ett äldre ärende gällde delning räknas det som samma (spärrar), som i dag.
+- `z13_covering_v1`: ny migrering, hash före och efter, samma rättigheter och volatilitet. Tar den lås får den inte vara STABLE.
+- **Saknad nätstart för vanlig V: håll inte.** Det vore en ny spärr för ett flöde som redan är i drift. Lägg en uppgift till handläggaren och låt den sändas som i dag. För delning (V med S17 och S) hålls den alltid när beviset saknas, även i januari.
+- Prov: vanlig V nekad i dag och delning samma dag (går), delning nekad och ny delning dag 21 (stopp) och 22 (går), okänd typ, samma anläggning i två bolag, och att alla andra V-fall ger samma svar som före.
+
+**Mottaget:** 3.12-rättningen (ac4ca9ddc), 2.23 (be1432b8e), 4.1 (857becdea) och motproven 4.2 (dca830fdf) och 2.23 (107e5ecdd). De två första ligger i `claude/r4456-samling-12` och är i granskning. Claude rättar motproven.
+
+**Codex 1:** efter 6.2 fortsätter du med 6.4 (prov för de regler som redan ser klara ut och täckningsrapporten). **Codex 2:** efter 4.3 tar du 2.21, 2.22d och sedan 4.4.
