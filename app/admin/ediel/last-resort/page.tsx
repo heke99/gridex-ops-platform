@@ -9,7 +9,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate } from '@/lib/ui/format'
 import { openLastResortCaseAction } from './actions'
 import { BASIS_SOURCES, LAST_RESORT_PATH, readFeedback } from './feedback'
-import { Feedback, field, ForecastFields } from './parts'
+import { Feedback, field, ForecastFields, RequestFields } from './parts'
 
 export const dynamic = 'force-dynamic'
 
@@ -108,6 +108,7 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
             <textarea name="date_decision" maxLength={500} autoComplete="off" className={field.control} />
           </label>
           <ForecastFields value={null} />
+          <RequestFields />
           <label className={field.wide}>Underlag för betalningen, vid begäran
             <input name="compensation_reference" maxLength={500} autoComplete="off" className={field.control} />
           </label>

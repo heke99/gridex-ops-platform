@@ -1,4 +1,4 @@
-// r4456: NY.51, NY.52, J05, J06
+// r4456: NY.50, NY.51, NY.52, J05, J06, J07, J08
 // r443: B05, J06, J07, J08, PROV.A25, G19, R11, R23, R24, Sak.S06
 //
 // Sistahandsleverans som sparat ärende. Proven kör de riktiga serveråtgärderna och sidorna
@@ -150,7 +150,7 @@ async function evidence(fields: Record<string, string>) {
   as(handlerA)
   return source
 }
-const request = (patch: Record<string, string> = {}) => ({ event: 'request', day: '2027-07-01', point_reference: ref.pointA, basis_source: 'email', basis_reference: 'mejl 17',
+const request = (patch: Record<string, string> = {}) => ({ event: 'request', grid_agreement_reference:'Nätavtal A', day: '2027-07-01', point_reference: ref.pointA, basis_source: 'email', basis_reference: 'mejl 17',
   forecast_kwh: '99999', forecast_source: 'Nätägarens uppgift', forecast_reference: 'prognos 4', compensation_reference: 'Avtalsvillkor 2027', responsible_user_id: reviewerA, due_on: '2027-07-05', ...patch })
 const takeover = (patch: Record<string, string> = {}) => ({ ...request({ event: 'takeover_26', notifying_grid_owner_id: gridA, basis_source: 'letter', basis_reference: 'anmälan 3' }), ...patch })
 const revision = async (caseId: string) => String((await stored(caseId)).state.revision)
@@ -168,6 +168,9 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20261227000000_ediel_supply_reception')
   await applyForwardMigration(io.db, '20270110130000_last_resort_takeover')
   // Rollen prövas med den riktiga 5.1-migreringen i ett separat integrationsprov.
+  await applyForwardMigration(io.db, '20270110140000_last_resort_request')
+  await applyForwardMigration(io.db, '20270110164000_preserve_offer_choice')
+  // Ett rollbeslut per bolag, miljö och nätområde till den sista juni.
   await io.db.exec(`
     CREATE OR REPLACE FUNCTION public.gridex_last_resort_lookup_v1(p_company_id uuid,p_environment text,p_grid_area text,
       p_day date,p_dso_ediel_id text,p_supplier_ediel_id text) RETURNS jsonb
@@ -209,7 +212,7 @@ beforeAll(async () => {
     insert into public.public_contract_offers(id,company_id,public_name,contract_type,energy_direction,is_public,published_at,valid_from,notice_months) values
       ('${offerSpot}','${A}','Rörligt','variable','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null),
       ('${offerFixed}','${A}','Fast 1 år','fixed','consumption',true,'2027-06-01T10:00:00Z','2027-06-01',null);
-    insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,contract_number,status,contract_type) values ('${contractA}','${A}','${customerA}','${pointA}','A-1','signed','variable');
+    insert into public.customer_contracts(id,company_id,customer_id,metering_point_id,contract_number,status,contract_type,public_contract_offer_id) values ('${contractA}','${A}','${customerA}','${pointA}','A-1','signed','variable','${offerSpot}');
     insert into public.ediel_messages(id,company_id,direction,message_family,message_code,customer_id,metering_point_id,message_received_at,raw_payload) values
       ('${messageA}','${A}','inbound','PRODAT','Z04','${customerA}','${pointA}','2027-07-01T08:00:00Z',${quoted(messageA)}),('${juneMessage}','${A}','inbound','PRODAT','Z04',null,null,'2027-07-01T08:00:00Z',${quoted(juneMessage)});
     update public.ediel_messages set environment='production',sender_ediel_id='33333',receiver_ediel_id='11111' where id='${messageA}';
@@ -307,6 +310,59 @@ describe('B05 och J06: övertagande med balansdag, information och avtalsuppmani
 })
 
 describe('J07, PROV.A25 och R24: begäran, mängdvillkoret och valet', () => {
+  it('NY.50 en publicering utan aktiv roll ger en uppgift', async () => {
+    at('2028-07-01')
+    await evidence(link()); await evidence(publication({ valid_until:'2029-01-01' }))
+    const { caseId } = await submit(openLastResortCaseAction, request({ day:'2028-07-01', due_on:'2028-07-01' }))
+    expect((await stored(caseId)).state.review).toMatchObject({ effect:'urgent', reasons:['request_role_inactive'] })
+    expect(await tasks(caseId)).toMatchObject([{ task_type:'last_resort_urgent_review' }])
+  }, T)
+
+  it('NY.50 saknat nätavtal ger utredning och aldrig avslag', async () => {
+    await evidence(link()); await evidence(publication())
+    const { caseId } = await submit(openLastResortCaseAction, request({ grid_agreement_reference:'' }))
+    expect((await stored(caseId)).state.review).toMatchObject({ effect:'urgent', reasons:['grid_agreement_missing'] })
+  }, T)
+
+  it.each(['advance','security'])('NY.50 betalningsvillkor %s ändrar varken skyldigheten eller utbudet', async condition => {
+    await evidence(link()); await evidence(publication())
+    const { caseId } = await submit(openLastResortCaseAction, request({ credit_condition:condition }))
+    expect((await stored(caseId)).state).toMatchObject({ creditCondition:condition, review:{ effect:'deliver_on_request' } })
+    expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome:'declined_no_duty', note:'Kreditprövning' }))
+      .toMatchObject({ error:'last_resort_close_not_allowed' })
+    expect(await submit(recordLastResortChoiceAction, { ...await target(caseId), offer_id:offerFixed, selected_on:'2027-07-02', reference:'Beslut' }))
+      .toMatchObject({ ok:'choice' })
+    const choice = (await stored(caseId)).state.choice
+    expect(choice?.offeredIds?.slice().sort()).toEqual([offerFixed,offerSpot].sort())
+    expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome:'contract_started', contract_id:contractA, note:'Fel avtal' }))
+      .toMatchObject({ error:'last_resort_contract_offer_mismatch' })
+  }, T)
+
+  it.each([offerSpot, offerFixed])('NY.50 avslutar med sparat val när erbjudande %s har arkiverats tio dagar senare', async archived => {
+    await evidence(link()); await evidence(publication())
+    const { caseId } = await submit(openLastResortCaseAction, request())
+    expect(await submit(recordLastResortChoiceAction, { ...await target(caseId), offer_id:offerSpot, selected_on:'2027-07-02', reference:'Beslut' }))
+      .toMatchObject({ ok:'choice' })
+    const original = (await stored(caseId)).state.choice
+    expect(original?.offeredIds?.slice().sort()).toEqual([offerFixed,offerSpot].sort())
+    at('2027-07-12')
+    const setOffer = async (active:boolean) => {
+      await io.db.exec('set session_replication_role = replica')
+      try {
+        await io.db.query("update public.public_contract_offers set is_public=$3, archived_at=case when $3 then null else timestamptz '2027-07-12T08:00:00Z' end where company_id=$1 and id=$2", [A, archived, active])
+      } finally { await io.db.exec('set session_replication_role = origin') }
+    }
+    await setOffer(false)
+    try {
+      expect(await submit(closeLastResortCaseAction, { ...await target(caseId), outcome:'contract_started', contract_id:contractA, note:'Avtal A-1' }))
+        .toMatchObject({ ok:'closed' })
+      expect(await stored(caseId)).toMatchObject({ status:'resolved',customer_contract_id:contractA,state:{choice:original,
+        review:{decision:{agreementChoice:{status:'matched',catalogueReference:offerSpot,choiceReference:'Beslut'}}}} })
+    } finally {
+      await setOffer(true)
+    }
+  }, T)
+
   it('sparar beslutet med prognos, område, betalning och kundval och avslutar med kundens avtal', async () => {
     const area = await evidence(link()); const published = await evidence(publication())
     const { caseId } = await submit(openLastResortCaseAction, request())
