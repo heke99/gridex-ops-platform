@@ -11,7 +11,7 @@ let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const migration of ['20270110000000_agent_mandate', '20270110010000_agent_handover']) {
+  for (const migration of ['20270110000000_agent_mandate', '20270110001000_agent_notice', '20270110002000_agent_evidence', '20270110003000_agent_handover_task', '20270110010000_agent_handover', '20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas']) {
     await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
   }
 }, 180000)
@@ -49,4 +49,12 @@ it('nekar omvända datum, tom överlämning och ändring av dokumenterat avslut'
 it('kräver dokumenterat avslut också vid ändring från den äldre funktionen', async () => {
   await expect(db.query("select gridex_admin_set_agent_mandate_v1($1,$2,$3,$4,'2030-01-01',$5)",
     [A,uid(61),'A','Mätvärden',REGISTRAR])).rejects.toThrow(/handover_required/)
+})
+
+it('prövar hela avslutet mot anmälningsdagen och skapar en bolagsuppgift',async()=>{
+  expect((await refusal(db, () => close(A,'2026-03-17')))?.message).toContain('agent_first_possible_day 2026-03-31')
+  expect((await refusal(db, () => close(A,'2026-03-20','2026-04-02')))?.message).toContain('agent_first_possible_day 2026-04-07')
+  await close(A,'2026-03-16')
+  expect((await db.query('select company_id,relation_id,status from ediel_agent_handover_tasks')).rows)
+    .toEqual([{company_id:A,relation_id:uid(61),status:'open'}])
 })

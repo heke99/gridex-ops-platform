@@ -1,26 +1,35 @@
-// r4456: NY.56
+// r4456: NY.56, NY.57
 import {expect,it} from 'vitest'
 import {networkDraft} from '@/lib/ediel/tenant/networkDraft'
 
 const companies = ['A','B','Gridex'].map((id,i)=>({
-  id,name:id,org_number:'000000-000'+i,production_ediel_id:['11001','11002','21660'][i],
+  id,name:id,org_number:'000000-000'+i,ediel:['11001','11002','22003'][i],
 }))
-const contacts = companies.map(({id})=>({company_id:id,recipient_type:'Nätföretag',contact_name:id,contact_email:id+'@example.test'}))
-const agents = companies.slice(0,2).map(({id})=>({company_id:id,ediel:'21660'}))
-it('använder bolagets eget id och egen kontakt även när ombudet är gemensamt',()=>{
+const platform = {actor_id:'shared',environment:'production',ediel:'22003',name:'Gridex El AB'}
+const contact = {actor_id:'shared',environment:'production',contact_name:'Ombud',contact_email:'kontakt@example.test',contact_phone:'000000'}
+const cases = companies.map(({id},i)=>({company_id:id,case_reference:'GX-FIR-0000000'+i,environment:'production'}))
+const agents = companies.slice(0,2).map(({id})=>({company_id:id,counterparty_actor_id:'shared',environment:'production',is_enabled:true,valid_from:'2027-01-01T00:00:00Z',valid_to:'2027-02-01T00:00:00Z'}))
+const now = Date.parse('2027-01-01T00:00:00Z')
+const input = (i:number)=>({company:companies[i],contact,platform,request:cases[i],relation:agents[i],now})
+
+it('visar samma nätkontakt för tre bolag men separata referenser och aktörer',()=>{
   for (const [i,c] of companies.entries()) {
-    const draft = networkDraft(c,contacts[i],agents[i])
-    expect(draft).toContain(c.org_number)
-    expect(draft).toContain(c.production_ediel_id)
-    expect(draft).toContain(contacts[i].contact_email)
-    expect(draft).toContain(i===2?'Inget ombud':'Gridex El AB')
+    const draft = networkDraft(input(i))
+    for (const detail of [c.org_number,c.ediel,contact.contact_email,contact.contact_phone,cases[i].case_reference,
+      i===2?'Inget ombud':'Gridex El AB']) expect(draft).toContain(detail)
+    expect(draft).not.toContain(cases[(i+1)%3].case_reference)
   }
 })
-it('stoppar fel bolag, mottagare, ombud, självrepresentation och saknat Ediel-id',()=>{
-  const [a,,g] = companies
-  expect(networkDraft(a,contacts[1],agents[0])).toBeNull()
-  expect(networkDraft(a,{...contacts[0],recipient_type:'Annan'},agents[0])).toBeNull()
-  expect(networkDraft(a,contacts[0],agents[1])).toBeNull()
-  expect(networkDraft(g,contacts[2],{company_id:g.id,ediel:'21660'})).toBeNull()
-  expect(networkDraft({...a,production_ediel_id:''},contacts[0],agents[0])).toBeNull()
+it('stoppar fel bolag, ombud, miljö, självrepresentation och saknade uppgifter',()=>{
+  const a = input(0)
+  for(const patch of [
+    {request:cases[1]},{request:{...cases[0],case_reference:''}},{relation:agents[1]},
+    {contact:{...contact,actor_id:'B'}},{contact:{...contact,environment:'test'}},{contact:{...contact,contact_phone:''}},
+    {company:{...a.company,ediel:''}},{relation:undefined},
+  ]) expect(networkDraft({...a,...patch})).toBeNull()
+  expect(networkDraft({...input(2),relation:{...agents[0],company_id:'Gridex'}})).toBeNull()
+})
+it('stoppar avstängt, framtida och avslutat uppdrag',()=>{
+  expect(networkDraft({...input(0),relation:{...agents[0],is_enabled:false}})).toBeNull()
+  for (const time of [now-1,Date.parse(agents[0].valid_to)]) expect(networkDraft({...input(0),now:time})).toBeNull()
 })
