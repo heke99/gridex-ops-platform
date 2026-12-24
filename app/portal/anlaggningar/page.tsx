@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from '@/lib/customer-portal/displayBranding'
 import Link from 'next/link'
 import { readActiveMoveOutCases } from './moveOutReceipts'
 import { randomUUID } from 'node:crypto'
@@ -27,8 +28,7 @@ export default async function PortalSitesPage({
 } = {}) {
   const context = await getCustomerPortalContext()
   const companyId = context.companyId
-  const supportEmail = companyId && context.branding?.companyId === companyId ? context.branding.supportEmail : null
-  const supportHref = supportEmail ? `mailto:${encodeURIComponent(supportEmail).replaceAll('%40', '@')}` : null
+  const { supportHref } = portalDisplayBranding(context)
   const params = await searchParams
   const selection = params?.site_id
   const continued = selection === undefined && params?.cursor !== undefined
@@ -68,7 +68,7 @@ export default async function PortalSitesPage({
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Mina anläggningar</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-          Här ser du adresserna där du har el från oss.
+          Här ser du anläggningarna som är kopplade till ditt kundkonto.
         </p>
         {selection !== undefined ? (
           <Link href="/portal/anlaggningar" className="mt-4 inline-block text-sm font-semibold text-slate-900 underline underline-offset-4">

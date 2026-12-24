@@ -79,7 +79,7 @@ async function resolveCustomerPortalBranding(companyIds: string[]): Promise<Cust
     .eq('id', companyId)
     .maybeSingle()
 
-  if (error || !data) return DEFAULT_PORTAL_BRANDING
+  if (error || !data || data.id !== companyId) return DEFAULT_PORTAL_BRANDING
 
   const branding = (data.branding && typeof data.branding === 'object' && !Array.isArray(data.branding)
     ? data.branding
@@ -378,19 +378,25 @@ export async function getPortalSelectedSite(
 }
 
 export async function listPortalMeteringPoints(
-  siteIds: string[]
+  { companyId, customerIds }: CustomerPortalContext,
+  sites: Pick<CustomerPortalSiteRow, 'id' | 'customer_id'>[],
 ): Promise<CustomerPortalMeteringPointRow[]> {
-  if (siteIds.length === 0) return []
+  if (!companyId || !customerIds.length || !sites.length) return []
+  const owners = new Map(sites.filter(site => customerIds.includes(site.customer_id)).map(site => [site.id, site.customer_id]))
+  if (!owners.size) return []
 
   const { data, error } = await supabaseService
     .from('metering_points')
-    .select('id,site_id,meter_point_id,grid_owner_id,price_area_code,status')
-    .in('site_id', siteIds)
+    .select('id,company_id,customer_id,site_id,meter_point_id,grid_owner_id,price_area_code,status')
+    .eq('company_id', companyId)
+    .in('site_id', [...owners.keys()])
     .order('created_at', { ascending: false })
     .limit(250)
 
   if (error) throw error
-  return (data ?? []) as CustomerPortalMeteringPointRow[]
+  // Samma koppling som i anläggningsvyn. Äldre mätpunkter kan sakna egen kund.
+  return (data ?? []).filter(row => row.company_id === companyId && owners.has(row.site_id)
+    && (row.customer_id === null || row.customer_id === owners.get(row.site_id)))
 }
 
 export async function listPortalMeteringValues(
@@ -670,8 +676,7 @@ async function loadPortalDashboardBasis(context: CustomerPortalContext) {
     listPortalMonthlyConsumption(context),
   ])
 
-  const siteIds = sites.map((site) => site.id)
-  const meteringPoints = await listPortalMeteringPoints(siteIds)
+  const meteringPoints = await listPortalMeteringPoints(context, sites)
   const primaryCustomer = context.customers[0] ?? null
   const customerStatus = await readPortalCustomerStatus(context, {
     customer: primaryCustomer as Record<string, unknown> | null,
@@ -702,8 +707,14 @@ async function loadPortalDashboardBasis(context: CustomerPortalContext) {
 /** Overview cards use native month totals and status inputs, not raw detail rows. */
 export async function getPortalOverviewData() {
   const context = await getCustomerPortalContext()
-  const { invoices, sites, meteringPoints, customerStatus, portalDisplayName, consumptionMonths } =
+  const { invoices, sites, meteringPoints, customerStatus: status, portalDisplayName, consumptionMonths, websiteApplications } =
     await loadPortalDashboardBasis(context)
+  // En inloggning eller ett kundkort är inget mottagningsbevis för en ansökan.
+  const application = websiteApplications[0]
+  const customerStatus = status.code === 'needs_facility_data'
+    && (!application || ['rejected', 'failed', 'cancelled'].includes(String(application.status)))
+    ? { ...status, label: 'Ditt kundkonto', message: 'Här kan du följa dina avtal och ärenden. Kontakta din elhandlare om du saknar en ansökan.' }
+    : status
   return { context, invoices, sites, meteringPoints, customerStatus, portalDisplayName, consumptionMonths }
 }
 

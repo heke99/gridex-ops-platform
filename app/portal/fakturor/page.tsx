@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from '@/lib/customer-portal/displayBranding'
 import { readPortalInvoiceReviewMonths } from '@/lib/billing/readInvoiceEdielReview'
 import { portalInvoiceDueDateLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
@@ -43,7 +44,7 @@ export default async function PortalInvoicesPage({
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Mina fakturor</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-          Här visas fakturor som har skapats och bekräftats hos {context.branding.brandName}.
+          Här visas fakturor som har skapats och bekräftats hos {portalDisplayBranding(context).brandName}.
         </p>
       </section>
 
@@ -103,8 +104,8 @@ export default async function PortalInvoicesPage({
               {!page ? 'Länken till äldre fakturor är inte giltig.'
                 : page.continued ? 'Inga fler äldre fakturor.'
                 : firstPeriod
-                  ? `Du har inga fakturor ännu. Din första faktura avser ${firstPeriod.start} – ${firstPeriod.end} och skapas efter månadsskiftet.`
-                  : 'Du har inga fakturor ännu. Den första fakturan avser tiden från leveransstart till slutet av samma månad och visas här när den är klar.'}
+                  ? `Du har inga fakturor ännu. Din första faktura avser ${firstPeriod.start} – ${firstPeriod.end}. Den visas här när den är klar.`
+                  : 'Du har inga fakturor ännu. Den första fakturan avser tiden från leveransstart till slutet av samma månad om leveransen pågår så länge. Fakturan visas här när den är klar.'}
             </div>
           ) : null}
         </div>

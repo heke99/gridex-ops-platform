@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from "@/lib/customer-portal/displayBranding";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
 import Link from "next/link";
@@ -85,6 +86,7 @@ export default async function PortalContractsPage({
 } = {}) {
   const context = await getCustomerPortalContext();
   const { site_id: selection, cursor, anger, kvitto } = await searchParams ?? {};
+  const { supportHref } = portalDisplayBranding(context);
   const withdrawal = await withdrawalNotice(context, anger, kvitto);
   const selectedSite = await getPortalSelectedSite(context, selection);
   const invalidSite = selection !== undefined && !selectedSite;
@@ -132,6 +134,11 @@ export default async function PortalContractsPage({
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
           Här ser du elavtal som är kopplade till ditt kundkonto. Statusen
           uppdateras löpande och kan användas som underlag vid frågor till kundtjänst.
+        </p>
+        <p className="mt-3 text-sm leading-6 text-slate-700">
+          Vill du säga upp ett avtal? {supportHref
+            ? <a href={supportHref} className="font-semibold underline underline-offset-4">Kontakta din elhandlare</a>
+            : "Kontakta din elhandlare"} och ange vilket avtal det gäller.
         </p>
         {selectedSite ? (
           <p className="mt-3 text-sm font-semibold text-slate-900">{siteLabel(selectedSite)}</p>

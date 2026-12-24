@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from '@/lib/customer-portal/displayBranding'
 import { getCustomerPortalContext, listPortalConsumptionPage, listPortalSites } from '@/lib/customer-portal/db'
 import { formatDate, formatKwh, formatPeriod, meteringQualityLabel, meteringReadingTypeLabel, PORTAL_CONSUMPTION_BOUNDARY_NOTICE, PORTAL_CONSUMPTION_REVIEW_NOTICES } from '@/lib/customer-portal/format'
 
@@ -46,7 +47,7 @@ export default async function PortalConsumptionPage() {
       <section className="rounded-[32px] border border-slate-200 bg-white p-8 shadow-sm">
         <h1 className="text-3xl font-bold tracking-tight text-slate-950">Min förbrukning</h1>
         <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600">
-          Förbrukningen baseras på mätvärden som {context.branding.brandName} har tagit emot
+          Förbrukningen baseras på mätvärden som {portalDisplayBranding(context).brandName} har tagit emot
           från ditt nätbolag. Saknas en period har vi inte fått värdena eller inte kopplat dem
           till ditt konto ännu.
         </p>
