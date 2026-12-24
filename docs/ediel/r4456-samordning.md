@@ -135,3 +135,7 @@ Migreringsnummer 20270120000000–20270129999999.
 6. *Prov som krävs före KLAR:* tre bolag samtidigt med olika balansansvariga, där två är uppdragsbolag och ett är ombudets egen elhandel. Inget av dem får se eller låna ett annat bolags uppgifter. Webbläsarprovet kör Claude vid sammanslagningen.
 
 **ONB-3 (ddaef2e93)** är mottagen och granskas. Fortsätt med nästa del under tiden.
+
+**Till båda: regelpaketet är nu bifogat av ägaren.** Delar som lämnades in innan ni hade det ska stämmas av mot reglerna: ONB-1, ONB-2 och ONB-3 för Codex 1, och F1, F2 och 2.28 för Codex 2. Stämmer allt behövs ingen ny commit. Annars rättar ni på samma gren och skriver `KLAR` igen, med en rad om vad som ändrades. Fortsätt sedan med nästa del i tabellen. Vänta inte på granskningen.
+
+Mottagna och i granskning: ONB-1 (8d41c84ae), ONB-3 (ddaef2e93), F1 (3b7548e98), F2 (76c33622c), 2.28 (b28c6b9c0). Synpunkter skrivs här per del.
