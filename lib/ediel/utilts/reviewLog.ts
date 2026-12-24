@@ -108,17 +108,25 @@ export function utiltsReviewLog(input: Input): UtiltsReviewLog | null {
       for (const { field, reason, segmentIndex, observationIndex, transactionIndex, status } of checkUtiltsObservations(messageCode,tx,una)) {
         // A malformed number is already reported at its own position by F07.
         if (reason === 'invalid_peak') continue
-        if (reason === 'quantity_limit_unverified' && observationIndex !== null && peaks.has(segmentIndex)) {
+        if ((reason === 'quantity_limit_unverified' || reason === 'E97') && observationIndex !== null && peaks.has(segmentIndex)) {
           const bound = input.peakLimit?.({ messageIndex, transactionIndex, observationIndex, segmentIndex })
           const exceeds = exceedsLimit(peaks.get(segmentIndex)!,una.decimalMark,bound)
+          if (reason === 'E97' && exceeds !== null) {
+            log('NY.29',field,'E97',transactionIndex,segmentIndex,'UTILTS-ERR E97')
+            continue
+          }
           if (exceeds === false) continue
           if (exceeds === true) {
             log('NY.29',field,'E90',transactionIndex,segmentIndex,'UTILTS-ERR E90')
             continue
           }
         }
+        if (reason === 'E97') {
+          log('NY.29',field,'quantity_limit_unverified',transactionIndex,segmentIndex,null)
+          continue
+        }
         const rule = field === '521' ? 'NY.29' : field === '527' ? 'F05' : field === '520' ? 'F08' : 'F04'
-        const response = status === 'review' ? null : reason === 'E97' ? 'UTILTS-ERR E97'
+        const response = status === 'review' ? null
           : reason === 'register_required' ? 'APERAK 41' : 'APERAK 42'
         log(rule,field,reason,transactionIndex,segmentIndex,response)
       }

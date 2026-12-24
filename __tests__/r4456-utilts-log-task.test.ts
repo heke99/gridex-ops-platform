@@ -16,7 +16,7 @@ it('records all would-be answers and one stable task key per message and company
   for(const company_id of ['A','B','C','A']){
     const measured=await measureUtiltsCodes({...message,company_id})
     const rows=edielRuleLogRows({message,measuredAt:'now',bedomda:[],underkanda:measured})
-    expect(rows.map(r=>r.error_code)).toEqual(expect.arrayContaining(['223 APERAK 42','521 UTILTS-ERR E97']))
+    expect(rows.map(r=>r.error_code)).toEqual(['223 APERAK 42'])
   }
   expect(record).toHaveBeenCalledTimes(4)
   expect(record.mock.calls.map(([company,,review])=>[company,review.ruleId,review.subjectType,review.subjectKey])).toEqual(
@@ -33,7 +33,7 @@ it('keeps logging on task failure and does not change the original',async()=>{
   const warn=vi.spyOn(console,'warn').mockImplementation(()=>{})
   try {
     record.mockRejectedValueOnce(Error('test'))
-    expect(await measureUtiltsCodes(Object.freeze({...message}))).toHaveLength(2)
+    expect(await measureUtiltsCodes(Object.freeze({...message}))).toHaveLength(1)
     expect(warn).toHaveBeenCalled()
   } finally {warn.mockRestore()}
 })
@@ -44,6 +44,6 @@ it('accepts a matching role and a normal observation without opening a task',asy
 
 it('does not infer absence of an agreement from an unexpected reason',async()=>{
   const results=await measureUtiltsCodes({...message,raw_payload:raw_payload.replace('E23::999','E23::260')})
-  expect(results.map(x=>x.vidFel)).toEqual(['521 UTILTS-ERR E97'])
+  expect(results.map(x=>x.vidFel)).toEqual([])
   expect(record.mock.calls[0][2].outcome.findings[0]).toMatchObject({field:'223',status:'review',response:null})
 })

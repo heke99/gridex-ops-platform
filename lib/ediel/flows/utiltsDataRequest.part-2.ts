@@ -29,7 +29,7 @@ import { qualifyReceivedUtiltsStructure } from '@/lib/ediel/utilts/qualifyReceiv
 import { readReceivedStructuralSources } from '@/lib/ediel/utilts/receivedStructuralSources'
 import { readAndRecordDurableReceivedSources } from '@/lib/ediel/utilts/receivedSourceLedger'
 import { matUtiltsDokumentIdUnik } from '@/lib/ediel/utilts/dokumentIdHistorik'
-import { measureUtiltsCodes } from '@/lib/ediel/utilts/measureCodes'
+import { scheduleUtiltsCodeReview } from '@/lib/ediel/utilts/scheduleCodeReview'
 import { recordRuntimeRuleLog } from '@/lib/ediel/measurement/loggMatning'
 import { utiltsRegelTidpunkt } from '@/lib/ediel/utilts/registerKontroll'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage, updateEdielMessageStatus } from '@/lib/ediel/db'
@@ -378,7 +378,8 @@ async function processInboundUtiltsMessageOnce(params: {
   if (dokumentIdMatning.length) await createEdielMessageEvent({ actorUserId: actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
       message: 'Dokument-id (fält 203) har redan använts av avsändaren (UTILTS-MOTT-203-UNIK, läge logg).', payload: { regelMatning: dokumentIdMatning } })
   // Logg-utfallen sparas per bolag (ediel_rule_log_measurements). Sparandet kastar aldrig och styr inget.
-  await recordRuntimeRuleLog(message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: [...dokumentIdMatning, ...await measureUtiltsCodes(message)] })
+  await recordRuntimeRuleLog(message, runtime, { bedomda: dokumentIdBedomd ? ['UTILTS-MOTT-203-UNIK'] : [], underkanda: dokumentIdMatning })
+  scheduleUtiltsCodeReview(message)
   let canonicalAssessmentId: string
   try {
     const { decision, receipt } = await recordFinalCanonicalUtiltsDecision({original:message,validated:runtimeSourceMessage,initialDecision,runtime})

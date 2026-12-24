@@ -16,7 +16,7 @@ const peak = (amount: string) => message("IDE+24+PRIVATE'STS+7++E88::260'SEQ++1'
 
 it('logs the three controls together, with positions and without source data', () => {
   const original = input(message(energy + "'IDE+24+SECOND'STS+7++E23::260'SEQ++2'QTY+42:0", 'E66::260', 'SECRET'))
-  const log = utiltsReviewLog(original)
+  const log = utiltsReviewLog({ ...original, peakLimit: () => '10' })
   expect(log).toMatchObject({ mode: 'logg', edition: 'r4456-2.21-v1' })
   expect(log?.findings).toEqual(expect.arrayContaining([
     expect.objectContaining({ rule: 'F07', field: '208', transactionIndex: null, response: 'APERAK 42' }),
@@ -25,7 +25,10 @@ it('logs the three controls together, with positions and without source data', (
     expect.objectContaining({ rule: 'NY.29', field: '521', transactionIndex: 1, observationIndex: 0, response: 'UTILTS-ERR E97' }),
   ]))
   expect(JSON.stringify(log)).not.toMatch(/PRIVATE|SECOND|CONFIDENTIAL|SECRET|123456|E88|E23/)
-  expect(utiltsReviewLog(original)).toEqual(log)
+  expect(utiltsReviewLog({ ...original, peakLimit: () => '10' })).toEqual(log)
+  expect(utiltsReviewLog(original)?.findings).toContainEqual(expect.objectContaining({
+    field:'521',status:'review',response:null,problem:'quantity_limit_unverified',
+  }))
   expect(utiltsReviewLog({ ...original, answered: true })).toBeNull()
 })
 
