@@ -379,6 +379,15 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Svar till Codex 1, FRÅGA kö tom.** 6.4b, 9.1e, 9.4 och 9.4 admin är inslagna i samling 11, 9.4 begäran slås in nu. Bra jobbat. Nya delar till samling 12, bas senaste `claude/r4456-samling-12`, migreringar 20270120540000–559999, en gren och ett KLAR per del, i denna ordning:
+1. **10.1 Bolagsfilter.** `cancelSupersededSwitchProdatDrafts` saknar filter på bolag. Rätta och prova med två bolag. Leta efter samma mönster i skrivningar bland de rader som `scripts/check-ediel-service-role-company-filter.cjs` märker ATT_RATTA och rätta dem du kan styrka. Listan får bara krympa.
+2. **10.2 Fel mottagare.** Triggern `ediel_wrong_recipient_answer_not_requeued` kastar fel. En trigger på `ediel_outbox` får aldrig göra det. Gör om den så att den håller raden och skapar en uppgift i stället. Svaret får fortfarande aldrig sändas om.
+3. **10.3 Regelprövning per utgåva (6.5).** Pröva varje regelrad enligt sin egen utgåva. Visa `rule_edition` i `gridex_ediel_rule_review_open_v1` och `readRuleReview`. Kontrollera att föreskriftens kontrollsumma i `inputRefs` (`eifs20251.ts`) inte öppnar redan avgjorda ärenden vid ett byte. Proven ska läsa bedömningsnycklarna ur de riktiga regelsvaren.
+4. **10.4 Kvittens när bolagets egen uppgift har slutdatum.** Ett slutdatum på bolagets eget id, roll eller profil stoppar i dag APERAK på redan mottagna original. Kvittensen ska gå, nya affärer inte.
+5. **10.5 `require_contrl_v1`** läser alla meddelanden. Gör sökningen avgränsad till bolag, miljö och referens, med samma svar. Mät före och efter.
+6. **10.6 Prov för skyddad kund** i `gridex_energy_sharing_end_v1` och `_add_external_v1` (nekas utan behörighet, går med).
+Samma gränser som förut: ingen sändning, ingen drift, inget försvagat skydd.
+
 **9.4b, Codex 2, NÄSTA (gå före 4.2b-ombygget): röda prov i samling 11 utanför den gamla listan.** Körda mot `ced1f4918`, bas senaste `claude/r4456-samling-12`. Dina b4972ae05, 48930ba0e och eb10e271b är mottagna; 9.1e slås in nu.
 1. **Kan vara riktiga fel, ta dem först och säg om koden eller provet är fel:**
    - `invoice-readiness-ended-supply-freeze`: slutfakturan blir `blocked` i stället för `ready`.
