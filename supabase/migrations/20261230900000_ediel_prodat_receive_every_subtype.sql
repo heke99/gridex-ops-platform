@@ -348,21 +348,21 @@ SELECT pg_temp.swap_v1('public.gridex_record_prodat_object_validation_v1(uuid,te
  $old$SELECT t INTO lin FROM jsonb_array_elements(tokens) t WHERE t->>'tag'='LIN' AND t#>>'{elements,1,0}'=scope$old$,$new$SELECT t INTO lin FROM jsonb_array_elements(lines) t WHERE t#>>'{elements,1,0}'=scope$new$);
 
 -- The own application of every installation is compared through a lookup on its whole scope, with the same outcome.
-SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$seen jsonb:='[]';state text;$old$,$new$seen jsonb:='{}';registers jsonb;negative jsonb;state text;$new$);
+SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$jsonb_array_elements(coalesce(response->'responses','[]'))e$old$,
+ $new$jsonb_array_elements(coalesce(answers->'message','[]')||coalesce(answers->(object#>'{registers,0,segmentIndex}')::text,'[]'))e$new$);
+SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$seen jsonb:='[]';state text;$old$,$new$seen jsonb:='{}';registers jsonb;answers jsonb;state text;$new$);
 SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,
  $old$ FOR object IN SELECT e FROM jsonb_array_elements(facet->'objects')e LOOP$old$,
  $new$ SELECT coalesce(jsonb_object_agg((e-'disposition'-'reasons')::text,e),'{}') INTO registers FROM jsonb_array_elements(facts#>'{registerValidation,objects}')e;
  -- Two installations with the same scope can never be told apart.
  IF (SELECT count(*) FROM jsonb_object_keys(registers))<>jsonb_array_length(facet->'objects') THEN RETURN false;END IF;
- SELECT coalesce(jsonb_object_agg(CASE WHEN e->>'scope'='message' THEN 'message' ELSE coalesce((e->'lineIndex')::text,'') END,true),'{}') INTO negative FROM jsonb_array_elements(coalesce(response->'responses','[]'))e WHERE e->>'ercCode'<>'100';
+ SELECT coalesce(jsonb_object_agg(own,entries),'{}') INTO answers FROM(SELECT CASE WHEN e->>'scope'='message' THEN 'message' ELSE coalesce((e->'lineIndex')::text,'') END own,jsonb_agg(e) entries FROM jsonb_array_elements(coalesce(response->'responses','[]'))e GROUP BY 1)grouped;
  FOR object IN SELECT e FROM jsonb_array_elements(facet->'objects')e LOOP$new$);
 SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$seen@>jsonb_build_array(scope) THEN RETURN false;END IF;
   seen:=seen||jsonb_build_array(scope);
   SELECT e INTO reg FROM jsonb_array_elements(facts#>'{registerValidation,objects}')e WHERE e-'disposition'-'reasons'=scope;$old$,$new$seen ? scope::text THEN RETURN false;END IF;
   seen:=jsonb_set(seen,ARRAY[scope::text],'true');
   reg:=registers->(scope::text);$new$);
-SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$EXISTS(SELECT FROM jsonb_array_elements(coalesce(response->'responses','[]'))e WHERE e->>'ercCode'<>'100'
-     AND(e->>'scope'='message' OR e->'lineIndex'=object#>'{registers,0,segmentIndex}')) THEN$old$,$new$(negative ? 'message' OR negative ? coalesce((object#>'{registers,0,segmentIndex}')::text,'')) THEN$new$);
 SELECT pg_temp.swap_v1('gridex_received_sources.validate_prodat_application_v1(text,jsonb,jsonb,jsonb)'::regprocedure,$old$EXISTS(SELECT FROM jsonb_array_elements(facts#>'{registerValidation,objects}')e WHERE NOT seen@>jsonb_build_array(e-'disposition'-'reasons'))$old$,$new$EXISTS(SELECT FROM jsonb_object_keys(registers)own WHERE NOT seen ? own)$new$);
 
 -- One reading of the message serves all its installations. Same text and same checks as before, read once.
@@ -473,6 +473,12 @@ SELECT pg_temp.swap_v1('public.ediel_record_supply_reception_v1(uuid,uuid,text,t
       JOIN gridex_received_sources.supply_reception_objects_v1(m.raw_payload) o ON o.first_line = (x.v #>> '{registers,0,segmentIndex}')::integer
       WHERE x.v ->> 'applicationDecision' = 'accepted' ORDER BY x.n LOOP
       v_scope := v_own.own_scope;$new$);
+-- The same check before such an answer looks up the first line of each installation in one reading.
+SELECT pg_temp.swap_v1('public.ediel_require_prodat_bilateral_positive_source_v1(uuid,uuid)'::regprocedure,'event_at timestamptz;received integer[];','event_at timestamptz;received integer[];first_lines jsonb;');
+SELECT pg_temp.swap_v1('public.ediel_require_prodat_bilateral_positive_source_v1(uuid,uuid)'::regprocedure,$old$ FOR guide IN SELECT o FROM$old$,$new$ SELECT jsonb_object_agg(own_line.k,own_line.n) INTO first_lines FROM(SELECT jsonb_build_array(l.t#>>'{elements,3,0}',l.t#>>'{elements,3,3}')::text k,min(l.i) n
+  FROM(SELECT v.t,row_number() OVER(ORDER BY v.ord)-1 i FROM jsonb_array_elements(gridex_received_sources.wire_tokens_bounded_v1(m.raw_payload,10000)) WITH ORDINALITY v(t,ord) WHERE v.t->>'tag'='LIN')l GROUP BY 1)own_line;
+ FOR guide IN SELECT o FROM$new$);
+SELECT pg_temp.swap_v1('public.ediel_require_prodat_bilateral_positive_source_v1(uuid,uuid)'::regprocedure,'gridex_bilateral_prodat.first_line_index_v1(m.raw_payload,o)=','(first_lines->>(jsonb_build_array(o->>''point'',o->>''identityAgency'')::text))::integer=');
 
 -- The sizes one PRODAT with 999 installations needs, for the file and for each saved decision about it.
 SELECT pg_temp.swap_v1('gridex_ediel_common_header.capture_source()'::regprocedure,$old$octet_length(NEW.raw_payload)>262144$old$,$new$octet_length(NEW.raw_payload)>1048576$new$);
@@ -613,149 +619,40 @@ CREATE FUNCTION gridex_ediel_ack_guide.objects_by_v1(objects jsonb, field text) 
  SELECT coalesce(jsonb_object_agg(own,found),'{}') FROM(SELECT x->>field own,jsonb_agg(x) found FROM jsonb_array_elements(objects)x WHERE x->>field IS NOT NULL GROUP BY 1)grouped
 $$;
 REVOKE ALL ON FUNCTION gridex_ediel_ack_guide.answer_groups_v1(jsonb),gridex_ediel_ack_guide.objects_by_v1(jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
-SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.prodat_outcomes_v2(text,text,jsonb)'::regprocedure,$old$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP
-  SELECT min((x->>'index')::int) INTO group_end FROM jsonb_array_elements(tokens)x WHERE(x->>'index')::int>(t->>'index')::int AND x->>'tag' IN('ERC','UNT','UNZ');
-  IF EXISTS(SELECT FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}' IN('LI','Z07') AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end GROUP BY x#>>'{elements,1,0}' HAVING count(*)>1) THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  SELECT min(x#>>'{elements,1,1}') INTO own_li FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end;
-  SELECT min(x#>>'{elements,1,1}') INTO own_object FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end;
-  SELECT jsonb_agg(x) INTO matches FROM jsonb_array_elements(source_objects)x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_object END AND(own_object IS NULL OR x->>'id'=own_object);
-  IF jsonb_array_length(coalesce(matches,'[]'))<>1 THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  -- Outcome is the existing native wire owner's own ERC ordinal projection.
-  -- No national error code or field label is selected or inferred here.
-  IF a->'erc'->>erc_index IS DISTINCT FROM t#>>'{elements,1,0}' THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  outcome:=CASE WHEN a->'erc'->>erc_index='100' THEN 'positive' ELSE 'negative' END;erc_index:=erc_index+1;
-  g:=jsonb_build_object('scope','object','reference',matches#>>'{0,lineIndex}','physicalReference',matches->0,'outcome',outcome);result:=result||jsonb_build_array(g);
+CREATE FUNCTION pg_temp.loop_v1(own regprocedure, start text, stop text, pairs text[]) RETURNS void LANGUAGE plpgsql AS $$
+-- Changes only the part of a function from "start" up to the first "stop" after it. Everything must be there.
+DECLARE body text:=pg_get_functiondef(own);first integer:=strpos(body,start);part text;changed text;last integer;
+BEGIN
+ last:=strpos(substr(body,first),stop);
+ IF first=0 OR last=0 OR strpos(substr(body,first+1),start)>0 THEN RAISE EXCEPTION 'function_text_changed: %',own;END IF;
+ part:=substr(body,first,last-1);changed:=part;
+ FOR n IN 1..array_length(pairs,1) LOOP
+  IF strpos(changed,pairs[n][1])=0 THEN RAISE EXCEPTION 'function_text_changed: %',own;END IF;
+  changed:=replace(changed,pairs[n][1],pairs[n][2]);
  END LOOP;
-$old$,$new$ by_li:=gridex_ediel_ack_guide.objects_by_v1(source_objects,'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(source_objects,'id');
+ EXECUTE left(body,first-1)||changed||substr(body,first+last-1);
+END $$;
+SELECT pg_temp.loop_v1('gridex_ediel_ack_guide.prodat_outcomes_v2(text,text,jsonb)'::regprocedure,$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP$t$,$t$ IF jsonb_array_length(result)=0$t$,ARRAY[
+ [$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP$t$,$t$ by_li:=gridex_ediel_ack_guide.objects_by_v1(source_objects,'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(source_objects,'id');
  FOR own_group IN SELECT own_rows.v FROM gridex_ediel_ack_guide.answer_groups_v1(tokens)own_rows(v) LOOP
-  t:=own_group->0;
-  SELECT min((x->>'index')::int) INTO group_end FROM jsonb_array_elements(own_group)x WHERE(x->>'index')::int>(t->>'index')::int AND x->>'tag' IN('ERC','UNT','UNZ');
-  IF EXISTS(SELECT FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}' IN('LI','Z07') AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end GROUP BY x#>>'{elements,1,0}' HAVING count(*)>1) THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  SELECT min(x#>>'{elements,1,1}') INTO own_li FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end;
-  SELECT min(x#>>'{elements,1,1}') INTO own_object FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND(x->>'index')::int>(t->>'index')::int AND(x->>'index')::int<group_end;
-  SELECT jsonb_agg(x) INTO matches FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_object END,'[]'))x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_object END AND(own_object IS NULL OR x->>'id'=own_object);
-  IF jsonb_array_length(coalesce(matches,'[]'))<>1 THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  -- Outcome is the existing native wire owner's own ERC ordinal projection.
-  -- No national error code or field label is selected or inferred here.
-  IF a->'erc'->>erc_index IS DISTINCT FROM t#>>'{elements,1,0}' THEN RAISE EXCEPTION 'ediel_prodat_ack_physical_scope_required';END IF;
-  outcome:=CASE WHEN a->'erc'->>erc_index='100' THEN 'positive' ELSE 'negative' END;erc_index:=erc_index+1;
-  g:=jsonb_build_object('scope','object','reference',matches#>>'{0,lineIndex}','physicalReference',matches->0,'outcome',outcome);result:=result||jsonb_build_array(g);
- END LOOP;
-$new$);
+  t:=own_group->0;$t$],
+ [$t$jsonb_array_elements(tokens)x$t$,$t$jsonb_array_elements(own_group)x$t$],
+ [$t$jsonb_array_elements(source_objects)x$t$,$t$jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_object END,'[]'))x$t$]]);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.prodat_outcomes_v2(text,text,jsonb)'::regprocedure,$old$outcome text;$old$,$new$outcome text;own_group jsonb;by_li jsonb;by_id jsonb;$new$);
-SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1(text,jsonb)'::regprocedure,$old$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::integer LOOP
-  SELECT min((x->>'index')::integer) INTO finish FROM jsonb_array_elements(tokens)x WHERE(x->>'index')::integer>(t->>'index')::integer AND x->>'tag' IN('ERC','UNT','UNZ');
-  SELECT x INTO ftx FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='FTX' AND(x->>'index')::integer=(t->>'index')::integer+1;
-  IF ftx IS NULL THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  SELECT count(*),min(x#>>'{elements,1,1}') INTO n,own_li FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND(x->>'index')::integer>(t->>'index')::integer AND(x->>'index')::integer<finish;
-  IF n>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  SELECT count(*),min(x#>>'{elements,1,1}') INTO n,own_id FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND(x->>'index')::integer>(t->>'index')::integer AND(x->>'index')::integer<finish;
-  IF n>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;object:=NULL;
-  IF scope='object' THEN
-   SELECT count(*) INTO n FROM jsonb_array_elements(objects)x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_id END AND(own_id IS NULL OR x->>'id'=own_id);
-   SELECT x INTO object FROM jsonb_array_elements(objects)x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_id END AND(own_id IS NULL OR x->>'id'=own_id);
-   IF n<>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  END IF;
-  result:=result||jsonb_build_array(jsonb_build_object('scope',scope,'lineIndex',CASE WHEN scope='object' THEN object->'lineIndex' ELSE 'null'::jsonb END,
-   'ercCode',t#>>'{elements,1,0}','fieldCode',nullif(ftx#>>'{elements,3,0}',''),'text',ftx#>>'{elements,4,0}','id',own_id,'li',own_li));
- END LOOP;
-$old$,$new$ by_li:=gridex_ediel_ack_guide.objects_by_v1(objects,'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(objects,'id');
+SELECT pg_temp.loop_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1(text,jsonb)'::regprocedure,$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::integer LOOP$t$,$t$ RETURN result;$t$,ARRAY[
+ [$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::integer LOOP$t$,$t$ by_li:=gridex_ediel_ack_guide.objects_by_v1(objects,'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(objects,'id');
  FOR own_group IN SELECT own_rows.v FROM gridex_ediel_ack_guide.answer_groups_v1(tokens)own_rows(v) LOOP
-  t:=own_group->0;
-  SELECT min((x->>'index')::integer) INTO finish FROM jsonb_array_elements(own_group)x WHERE(x->>'index')::integer>(t->>'index')::integer AND x->>'tag' IN('ERC','UNT','UNZ');
-  SELECT x INTO ftx FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='FTX' AND(x->>'index')::integer=(t->>'index')::integer+1;
-  IF ftx IS NULL THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  SELECT count(*),min(x#>>'{elements,1,1}') INTO n,own_li FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND(x->>'index')::integer>(t->>'index')::integer AND(x->>'index')::integer<finish;
-  IF n>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  SELECT count(*),min(x#>>'{elements,1,1}') INTO n,own_id FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND(x->>'index')::integer>(t->>'index')::integer AND(x->>'index')::integer<finish;
-  IF n>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;object:=NULL;
-  IF scope='object' THEN
-   SELECT count(*) INTO n FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_id END,'[]'))x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_id END AND(own_id IS NULL OR x->>'id'=own_id);
-   SELECT x INTO object FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_id END,'[]'))x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_id END AND(own_id IS NULL OR x->>'id'=own_id);
-   IF n<>1 THEN RAISE EXCEPTION 'prodat_response_native_scope_invalid';END IF;
-  END IF;
-  result:=result||jsonb_build_array(jsonb_build_object('scope',scope,'lineIndex',CASE WHEN scope='object' THEN object->'lineIndex' ELSE 'null'::jsonb END,
-   'ercCode',t#>>'{elements,1,0}','fieldCode',nullif(ftx#>>'{elements,3,0}',''),'text',ftx#>>'{elements,4,0}','id',own_id,'li',own_li));
- END LOOP;
-$new$);
+  t:=own_group->0;$t$],
+ [$t$jsonb_array_elements(tokens)x$t$,$t$jsonb_array_elements(own_group)x$t$],
+ [$t$SELECT count(*) INTO n FROM jsonb_array_elements(objects)x$t$,$t$SELECT count(*) INTO n FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_id END,'[]'))x$t$],
+ [$t$SELECT x INTO object FROM jsonb_array_elements(objects)x$t$,$t$SELECT x INTO object FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_id END,'[]'))x$t$]]);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.prodat_wire_responses_v1(text,jsonb)'::regprocedure,$old$scope text;$old$,$new$scope text;own_group jsonb;by_li jsonb;by_id jsonb;$new$);
-SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)'::regprocedure,$old$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP
-  group_start:=(t->>'index')::int;SELECT min((x->>'index')::int) INTO group_end FROM jsonb_array_elements(tokens)x WHERE (x->>'index')::int>group_start AND x->>'tag' IN('ERC','UNT','UNZ');
-  e:=t->'elements';erc:=e#>>'{1,0}';
-  IF NOT cfg->'allowedErc' ? erc OR nullif(e#>>'{1,1}','') IS NOT NULL OR e#>>'{1,2}' IS DISTINCT FROM cfg->>'agency' OR gridex_ediel_ack_guide.tail_populated_v1(e->1,3) THEN RETURN false;END IF;
-  IF (is_utilts AND ((a->>'code'='312' AND erc<>'100') OR (a->>'code'='313' AND erc='100'))) OR (NOT is_utilts AND a->>'function'='27' AND erc='100') THEN RETURN false;END IF;
-  SELECT count(*) INTO party_count FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='FTX' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;IF party_count<>1 THEN RETURN false;END IF;
-  SELECT x->'elements' INTO e FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='FTX' AND (x->>'index')::int=group_start+1;IF e IS NULL OR e#>>'{1,0}' IS DISTINCT FROM cfg->>'textQualifier' OR gridex_ediel_ack_guide.tail_populated_v1(e->2,0) OR gridex_ediel_ack_guide.tail_populated_v1(e->4,1) OR gridex_ediel_ack_guide.tail_populated_v1(e->5,0) OR gridex_ediel_ack_guide.tail_populated_v1(e->6,0) THEN RETURN false;END IF;
-  literal:=e#>>'{4,0}';reference:=e#>>'{3,0}';IF nullif(literal,'') IS NULL OR length(literal)>(cfg->>'textMax')::int THEN RETURN false;END IF;
-  IF erc='100' THEN IF literal IS DISTINCT FROM common->>'positiveText' OR gridex_ediel_ack_guide.tail_populated_v1(e->3,0) THEN RETURN false;END IF;
-  ELSE
-   IF nullif(reference,'') IS NULL OR length(reference)>(cfg->>'fieldReferenceMax')::int OR nullif(e#>>'{3,1}','') IS NOT NULL OR e#>>'{3,2}' IS DISTINCT FROM cfg->>'agency' OR gridex_ediel_ack_guide.tail_populated_v1(e->3,3) THEN RETURN false;END IF;
-   IF is_utilts THEN IF (erc='41' AND literal IS DISTINCT FROM cfg->>'missingText') OR (erc='42' AND literal!~(cfg->>'invalidTextPattern')) THEN RETURN false;END IF;
-   ELSE
-    label:=cfg#>>ARRAY['fieldLabels',reference];
-    IF erc IN('41','42') AND label IS NULL THEN RETURN false;END IF;
-    IF erc='40' AND (cfg#>>ARRAY['applicationTexts',reference] IS NULL OR literal IS DISTINCT FROM cfg#>>ARRAY['applicationTexts',reference]) THEN RETURN false;END IF;
-    IF erc='41' AND literal<>label||(cfg->>'missingSuffix') AND left(literal,length(label||(cfg->>'missingCustomerPrefix')))<>label||(cfg->>'missingCustomerPrefix') THEN RETURN false;END IF;
-    IF erc='42' AND (left(literal,length((cfg->>'invalidPrefix')||label||' '))<>(cfg->>'invalidPrefix')||label||' ' OR length(literal)<=length((cfg->>'invalidPrefix')||label||' ')) THEN RETURN false;END IF;
-   END IF;
-  END IF;
-  IF is_utilts THEN
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,reference FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='DM' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count<>1 OR nullif(reference,'') IS NULL OR length(reference)>(cfg->>'ownDmMax')::int OR reference=ANY(dm) THEN RETURN false;END IF;dm:=array_append(dm,reference);
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,reference FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='ACW' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (ref_count=1 AND (nullif(reference,'') IS NULL OR length(reference)>(cfg->>'originalAcwMax')::int)) OR (erc='100' AND ref_count<>1) THEN RETURN false;END IF;
-  ELSE
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,own_li FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (erc='100' AND ref_count<>1) OR (ref_count=1 AND (nullif(own_li,'') IS NULL OR length(own_li)>35)) THEN RETURN false;END IF;
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,own_object FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (ref_count=1 AND (nullif(own_object,'') IS NULL OR length(own_object)>25)) THEN RETURN false;END IF;
-   IF NOT (a->>'function'='27' AND own_li IS NULL AND own_object IS NULL) THEN
-    SELECT jsonb_agg(x) INTO matches FROM jsonb_array_elements(source_objects)x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_object END;
-    IF jsonb_array_length(coalesce(matches,'[]'))<>1 OR matches#>>'{0,li}' IS DISTINCT FROM own_li OR (nullif(matches#>>'{0,id}','') IS NOT NULL AND matches#>>'{0,id}' IS DISTINCT FROM own_object AND NOT(erc='100' AND s->>'code'='Z13')) THEN RETURN false;END IF;
-    answered:=array_append(answered,coalesce(matches#>>'{0,id}','')||'|'||coalesce(matches#>>'{0,li}',''));
-   END IF;
-  END IF;
- END LOOP;
-$old$,$new$ by_li:=gridex_ediel_ack_guide.objects_by_v1(coalesce(source_objects,'[]'),'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(coalesce(source_objects,'[]'),'id');
+SELECT pg_temp.loop_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)'::regprocedure,$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP$t$,$t$ -- P original pp85-87$t$,ARRAY[
+ [$t$ FOR t IN SELECT x FROM jsonb_array_elements(tokens)x WHERE x->>'tag'='ERC' ORDER BY(x->>'index')::int LOOP$t$,$t$ by_li:=gridex_ediel_ack_guide.objects_by_v1(coalesce(source_objects,'[]'),'li');by_id:=gridex_ediel_ack_guide.objects_by_v1(coalesce(source_objects,'[]'),'id');
  FOR own_group IN SELECT own_rows.v FROM gridex_ediel_ack_guide.answer_groups_v1(tokens)own_rows(v) LOOP
-  t:=own_group->0;
-  group_start:=(t->>'index')::int;SELECT min((x->>'index')::int) INTO group_end FROM jsonb_array_elements(own_group)x WHERE (x->>'index')::int>group_start AND x->>'tag' IN('ERC','UNT','UNZ');
-  e:=t->'elements';erc:=e#>>'{1,0}';
-  IF NOT cfg->'allowedErc' ? erc OR nullif(e#>>'{1,1}','') IS NOT NULL OR e#>>'{1,2}' IS DISTINCT FROM cfg->>'agency' OR gridex_ediel_ack_guide.tail_populated_v1(e->1,3) THEN RETURN false;END IF;
-  IF (is_utilts AND ((a->>'code'='312' AND erc<>'100') OR (a->>'code'='313' AND erc='100'))) OR (NOT is_utilts AND a->>'function'='27' AND erc='100') THEN RETURN false;END IF;
-  SELECT count(*) INTO party_count FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='FTX' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;IF party_count<>1 THEN RETURN false;END IF;
-  SELECT x->'elements' INTO e FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='FTX' AND (x->>'index')::int=group_start+1;IF e IS NULL OR e#>>'{1,0}' IS DISTINCT FROM cfg->>'textQualifier' OR gridex_ediel_ack_guide.tail_populated_v1(e->2,0) OR gridex_ediel_ack_guide.tail_populated_v1(e->4,1) OR gridex_ediel_ack_guide.tail_populated_v1(e->5,0) OR gridex_ediel_ack_guide.tail_populated_v1(e->6,0) THEN RETURN false;END IF;
-  literal:=e#>>'{4,0}';reference:=e#>>'{3,0}';IF nullif(literal,'') IS NULL OR length(literal)>(cfg->>'textMax')::int THEN RETURN false;END IF;
-  IF erc='100' THEN IF literal IS DISTINCT FROM common->>'positiveText' OR gridex_ediel_ack_guide.tail_populated_v1(e->3,0) THEN RETURN false;END IF;
-  ELSE
-   IF nullif(reference,'') IS NULL OR length(reference)>(cfg->>'fieldReferenceMax')::int OR nullif(e#>>'{3,1}','') IS NOT NULL OR e#>>'{3,2}' IS DISTINCT FROM cfg->>'agency' OR gridex_ediel_ack_guide.tail_populated_v1(e->3,3) THEN RETURN false;END IF;
-   IF is_utilts THEN IF (erc='41' AND literal IS DISTINCT FROM cfg->>'missingText') OR (erc='42' AND literal!~(cfg->>'invalidTextPattern')) THEN RETURN false;END IF;
-   ELSE
-    label:=cfg#>>ARRAY['fieldLabels',reference];
-    IF erc IN('41','42') AND label IS NULL THEN RETURN false;END IF;
-    IF erc='40' AND (cfg#>>ARRAY['applicationTexts',reference] IS NULL OR literal IS DISTINCT FROM cfg#>>ARRAY['applicationTexts',reference]) THEN RETURN false;END IF;
-    IF erc='41' AND literal<>label||(cfg->>'missingSuffix') AND left(literal,length(label||(cfg->>'missingCustomerPrefix')))<>label||(cfg->>'missingCustomerPrefix') THEN RETURN false;END IF;
-    IF erc='42' AND (left(literal,length((cfg->>'invalidPrefix')||label||' '))<>(cfg->>'invalidPrefix')||label||' ' OR length(literal)<=length((cfg->>'invalidPrefix')||label||' ')) THEN RETURN false;END IF;
-   END IF;
-  END IF;
-  IF is_utilts THEN
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,reference FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='DM' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count<>1 OR nullif(reference,'') IS NULL OR length(reference)>(cfg->>'ownDmMax')::int OR reference=ANY(dm) THEN RETURN false;END IF;dm:=array_append(dm,reference);
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,reference FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='ACW' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (ref_count=1 AND (nullif(reference,'') IS NULL OR length(reference)>(cfg->>'originalAcwMax')::int)) OR (erc='100' AND ref_count<>1) THEN RETURN false;END IF;
-  ELSE
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,own_li FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='LI' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (erc='100' AND ref_count<>1) OR (ref_count=1 AND (nullif(own_li,'') IS NULL OR length(own_li)>35)) THEN RETURN false;END IF;
-   SELECT count(*),min(x#>>'{elements,1,1}') INTO ref_count,own_object FROM jsonb_array_elements(own_group)x WHERE x->>'tag'='RFF' AND x#>>'{elements,1,0}'='Z07' AND (x->>'index')::int>group_start AND (x->>'index')::int<group_end;
-   IF ref_count>1 OR (ref_count=1 AND (nullif(own_object,'') IS NULL OR length(own_object)>25)) THEN RETURN false;END IF;
-   IF NOT (a->>'function'='27' AND own_li IS NULL AND own_object IS NULL) THEN
-    SELECT jsonb_agg(x) INTO matches FROM jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_object END,'[]'))x WHERE CASE WHEN own_li IS NOT NULL THEN x->>'li'=own_li ELSE x->>'id'=own_object END;
-    IF jsonb_array_length(coalesce(matches,'[]'))<>1 OR matches#>>'{0,li}' IS DISTINCT FROM own_li OR (nullif(matches#>>'{0,id}','') IS NOT NULL AND matches#>>'{0,id}' IS DISTINCT FROM own_object AND NOT(erc='100' AND s->>'code'='Z13')) THEN RETURN false;END IF;
-    answered:=array_append(answered,coalesce(matches#>>'{0,id}','')||'|'||coalesce(matches#>>'{0,li}',''));
-   END IF;
-  END IF;
- END LOOP;
-$new$);
+  t:=own_group->0;$t$],
+ [$t$jsonb_array_elements(tokens)x$t$,$t$jsonb_array_elements(own_group)x$t$],
+ [$t$jsonb_array_elements(source_objects)x$t$,$t$jsonb_array_elements(coalesce(CASE WHEN own_li IS NOT NULL THEN by_li->own_li ELSE by_id->own_object END,'[]'))x$t$]]);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.validate_prodat_planned_v1(text,text,jsonb,jsonb)'::regprocedure,$old$answered text[]:='{}';$old$,$new$answered text[]:='{}';own_group jsonb;by_li jsonb;by_id jsonb;$new$);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_guide.require_prodat_scope_v1(public.ediel_messages)'::regprocedure,$old$FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x LOOP
     IF gridex$old$,$new$FOR scope IN SELECT x FROM jsonb_array_elements(own_scopes)x WHERE gridex_ediel_ack_guide.prodat_scope_overlap_v1(x,prior_scope) LOOP
@@ -769,6 +666,7 @@ SELECT pg_temp.swap_v1('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v
 SELECT pg_temp.swap_v1('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(public.ediel_messages)'::regprocedure,$old$ FOR scope IN SELECT$old$,$new$ source_hash:=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex');ack_hash:=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex');
  FOR scope IN SELECT$new$);
 SELECT pg_temp.swap_v1('gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2(public.ediel_messages)'::regprocedure,$old$r.source_payload_sha256=encode(sha256(convert_to(source.raw_payload,'UTF8')),'hex') AND r.ack_payload_sha256=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')$old$,$new$r.source_payload_sha256=source_hash AND r.ack_payload_sha256=ack_hash$new$);
+DROP FUNCTION pg_temp.loop_v1(regprocedure,text,text,text[]);
 
 -- The installations of a message that lack their identity, read once for all of them. The keys are the segment index of
 -- each line that passes. The reader of one installation asks the same function, so both always answer alike.
@@ -875,6 +773,37 @@ SELECT pg_temp.variant_v1('gridex_received_sources.append_validation_before_refe
     FOR obj IN SELECT value FROM jsonb_array_elements(facet->''objects'') LOOP'],
  ['gridex_received_sources.identity_omission_scope_v1(src.raw_payload,obj)','omitted ? coalesce(obj#>>''{registers,0,segmentIndex}'','''')'],
  ['gridex_received_sources.rejected_identity_scope_v1(src.raw_payload,obj) IS TRUE','faulty ? coalesce(obj#>>''{registers,0,segmentIndex}'','''')']]);
+-- The positive answer of a message with many accepted installations is put together once, not once for each of them.
+SELECT pg_temp.variant_v1('gridex_received_sources.prodat_structural_response_v1(uuid,uuid,integer[])'::regprocedure,ARRAY[
+ [$t$own_count integer;receptions jsonb:='[]';$t$,$t$own_count integer;receptions jsonb:='[]';assessment text;planned_by jsonb;facet_by jsonb;positive jsonb:='{}';added jsonb:='[]';$t$],
+ [$t$  initial:=gridex_received_sources.read_prodat_response_assessment_v1(c,m.id,(effect->>'canonicalAssessmentId')::uuid);
+$t$,$t$  -- The effects of one message share one assessment, which is locked and never changes. It is read and checked once.
+  IF assessment IS DISTINCT FROM effect->>'canonicalAssessmentId' THEN
+   assessment:=effect->>'canonicalAssessmentId';initial:=gridex_received_sources.read_prodat_response_assessment_v1(c,m.id,assessment::uuid);
+   SELECT coalesce(jsonb_object_agg(line,entries),'{}') INTO planned_by FROM(SELECT coalesce((e->'lineIndex')::text,'') line,jsonb_agg(e) entries FROM jsonb_array_elements(initial->'objects')e GROUP BY 1)grouped;
+  END IF;
+$t$],
+ [$t$   facet:=jsonb_set(facet,'{responses}',changed);
+  END IF;$t$,$t$   facet:=jsonb_set(facet,'{responses}',changed);
+   SELECT coalesce(jsonb_object_agg(line,entries),'{}') INTO facet_by FROM(SELECT coalesce((e->'lineIndex')::text,'') line,jsonb_agg(e) entries FROM jsonb_array_elements(facet->'objects')e GROUP BY 1)grouped;
+  END IF;$t$],
+ [$t$SELECT count(*) INTO own_count FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);$t$,$t$own_count:=coalesce(jsonb_array_length(planned_by->first_line::text),0);$t$],
+ [$t$SELECT e INTO planned FROM jsonb_array_elements(initial->'objects')e WHERE e->'lineIndex'=to_jsonb(first_line);$t$,$t$planned:=planned_by#>ARRAY[first_line::text,'0'];$t$],
+ [$t$NOT EXISTS(SELECT FROM jsonb_array_elements(facet->'objects')e WHERE e-'outcome'$t$,$t$NOT EXISTS(SELECT FROM jsonb_array_elements(coalesce(facet_by->first_line::text,'[]'))e WHERE e-'outcome'$t$],
+ [$t$EXISTS(SELECT FROM jsonb_array_elements(owned)e WHERE e->'lineIndex'=to_jsonb(first_line))$t$,$t$positive ? first_line::text$t$],
+ [$t$  SELECT jsonb_agg(CASE WHEN e->'lineIndex'=to_jsonb(first_line) THEN e||jsonb_build_object('outcome','positive') ELSE e END ORDER BY ord) INTO changed FROM jsonb_array_elements(facet->'objects') WITH ORDINALITY v(e,ord);
+  facet:=jsonb_set(facet,'{objects}',changed);
+$t$,$t$  positive:=positive||jsonb_build_object(first_line::text,true);
+$t$],
+ [$t$  SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(facet->'responses') WITH ORDINALITY v(e,ord) WHERE e->'lineIndex' IS DISTINCT FROM to_jsonb(first_line);
+  facet:=jsonb_set(facet,'{responses}',changed||jsonb_build_array($t$,$t$  added:=added||jsonb_build_array($t$],
+ [$t$'id',planned->'id','li',planned->'li')));
+ END LOOP;$t$,$t$'id',planned->'id','li',planned->'li'));
+ END LOOP;
+ SELECT jsonb_agg(CASE WHEN positive ? coalesce((e->'lineIndex')::text,'') THEN e||jsonb_build_object('outcome','positive') ELSE e END ORDER BY ord) INTO changed FROM jsonb_array_elements(facet->'objects') WITH ORDINALITY v(e,ord);
+ facet:=jsonb_set(facet,'{objects}',changed);
+ SELECT coalesce(jsonb_agg(e ORDER BY ord),'[]') INTO changed FROM jsonb_array_elements(facet->'responses') WITH ORDINALITY v(e,ord) WHERE NOT positive ? coalesce((e->'lineIndex')::text,'');
+ facet:=jsonb_set(facet,'{responses}',changed||added);$t$]]);
 DROP FUNCTION pg_temp.variant_v1(regprocedure,text[]);
 
 -- The answer to a large message can itself be larger than before.

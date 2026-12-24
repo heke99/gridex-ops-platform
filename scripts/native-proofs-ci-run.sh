@@ -3,6 +3,7 @@
 # usage: native-proofs-ci-run.sh <outdir> <vitest config> [vitest args...]
 # Always exits 0 after vitest; scripts/native-proofs-ci-receipt.py judges the result.
 set -euo pipefail
+( while sleep 5; do if grep -qE '^psql:.*ERROR' "$RUNNER_TEMP/native-proofs-replay.log" 2>/dev/null; then grep -E '^psql:.*ERROR|^(CONTEXT|DETAIL|HINT):|^PL/pgSQL' "$RUNNER_TEMP/native-proofs-replay.log" | cut -c1-500 | head -20 > /dev/stderr; break; fi; done ) &
 out=$1; cfg=$2; shift 2
 mkdir -p "$out"
 date -u +%Y-%m-%dT%H:%M:%SZ > "$out/started-at"
