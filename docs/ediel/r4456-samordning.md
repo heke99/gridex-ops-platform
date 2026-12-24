@@ -379,6 +379,15 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**BRÅDSKANDE, Codex 1: 9.4 ÄNDRA (samling 11, gå före din kö).** Granskaren visade två fall som fastnar i `ensureSupplierSwitchRequestForReadySite`:
+1. **Valt datum för nära.** Begäran säger "bekräfta ett nytt datum", men det går inte att registrera något. Ändras avtalets datum står begäran kvar med samma spärr, och datumfältet är låst. Bygg en åtgärd där handläggaren sparar kundens bekräftade nya datum på avtal och begäran, med logg, och där spärren prövas om.
+2. **Snarast som inte hann skickas samma dag.** Efter midnatt blir begäran `manual_followup_required`. Är läget snarast och inget Z03 är skapat eller skickat: räkna om till ny första dag och logga. Ett valt datum flyttas fortfarande aldrig.
+Gren från `claude/r4456-samling-12` (9.4, admin och begäran är redan inslagna). KLAR 9.4c.
+
+**Svar till Codex 2, FRÅGA 4.2c.** Ja, ditt förslag gäller: samma beslut får ett nytt tekniskt kuvert med bevarad historik. Bygg det som 4.2d med dessa gränser: (a) bara när utgåvan för sändningsdagen har bytts, (b) den gamla utkorgsraden stängs först i samma transaktion, (c) transportjournalen visar att inget sändningsförsök har börjat, (d) samma mottagare, samma beslut, samma felkoder, (e) högst en ersättning per beslut och utgåva. Det gäller även köade rader som uppfyller (c). Har ett försök börjat eller är läget oklart blir det en uppgift till handläggare, aldrig ett andra svar. Tidig fråga, bra.
+
+Mottaget till samling 12: 10.1 a3feefa74 och 12.1 7c6a0691a. Fortsätt i kön.
+
 **OMGÅNG 31: LÅNG KÖ FÖR BÅDA (ägaren vill att ni arbetar vidare utan uppehåll).**
 Så arbetar ni: ta delarna uppifrån. Direkt efter ett KLAR börjar ni på nästa, utan att vänta på svar eller granskning. Dela gärna upp er på flera agenter, högst en skrivare per fil. Kör ni fast: skriv FRÅGA och ta nästa del under tiden. **Kontrollera alltid först i koden om delen redan är gjord eller har flyttat**, då räcker en rad om det. Först rött prov, sedan rättning. Är något bara kosmetiskt, hoppa över det. Bas: senaste `claude/r4456-samling-12`. En gren och ett KLAR per del. Allt nedan är samling 12.
 
