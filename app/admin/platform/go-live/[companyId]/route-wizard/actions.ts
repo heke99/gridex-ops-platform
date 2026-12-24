@@ -46,9 +46,9 @@ const FAMILY_CONFIG: Record<
     applicationReference: "UTILTS",
     defaultMessageVersion: "D97A",
     ackMode: "contrl_and_aperak",
-    encryptionMode: "none",
+    encryptionMode: "smime",
     signingMode: "none",
-    allowUnencryptedProduction: true,
+    allowUnencryptedProduction: false,
     receiverSource: "selected_metering_point_grid_owner",
     notes:
       "UTILTS produktion: mätvärdesflöden och UTILTS_ERR hanteras per tenant, men mottagare löses från kund/anläggning och verifierad nätägare.",

@@ -664,9 +664,16 @@
     "20261230800000_ediel_held_permission_answer.sql": "83383ef48eb9bd159ab4b2446d37b6770d3b5ed491f6bef2c2dd6c77e719e292",
     "20261231600000_ediel_z15_same_customer.sql": "dbeb9b0f18b29aca46f3e114fba4173462fb136e2f300b27e9cad12c5077a571",
     "20261231000000_ediel_close_history_permission_locally.sql": "99c0b40793c5b394aff269c56b16d90fcb3c2ff6d83447f809678efa671ec79f",
-    "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73",
     "20261230000000_correct_customer_sources.sql": "41289425a00ae0f02c8cf375aaa9ad052547fe94699f6397bb7ab43930ac7a6c",
     "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7",
-    "20261231870000_ediel_portal_proof_super_admin_approval.sql": "513af0192d3a598968f5533ee26c2a8831de24c25ea83061f22c2645d33d2cc7"
+    "20261231870000_ediel_portal_proof_super_admin_approval.sql": "513af0192d3a598968f5533ee26c2a8831de24c25ea83061f22c2645d33d2cc7",
+    "20261228100000_ediel_crl_overdue_alarm.sql": "903954cf8829afc5d11b820c298be18fc657603f7f7e6b3869ae045f1b747e22",
+    "20261228300000_ediel_recipient_certificate_expired_and_directory_searches.sql": "ca072b1eb0ccebfc82ee7f92d4ecb2e135047adee6fc2a7993cee80bc91944b3",
+    "20261228400000_ediel_certificate_affected_companies.sql": "09680a55097d9f2aa6a20f26329ba03a3efa6c43a5a70736c473a7165dcf5131",
+    "20261228500000_ediel_utilts_routes_encrypted_in_production.sql": "0364b6f5f0bfba2756ae6a63441cf9c667867880eb7dc9ff410946846dbdac30",
+    "20261228700000_ediel_e73_dgi_any_valid_recipient_certificate.sql": "8f22bf82f6bb51de9cdd7e44676e93bc68533179bc740ae2b9ff973325290d40",
+    "20261228800000_ediel_ended_route_certificate_uses_other_valid.sql": "6db750e5d14b35be3f00cb969dfc627bd32806a23d54c530058b57dea4629055",
+    "20261228900000_ediel_outbox_claim_skips_waiting_items.sql": "88cde0adbc7ee89cf1d920ca35748a637dd09659832e0936e93bbf8c90638508",
+    "20261228950000_ediel_certificate_alarms.sql": "0d339951032f3ccb1d37e51ae58b9eae6bfbf0d64b3260aad939c1a0c22331b5"
   }
 }

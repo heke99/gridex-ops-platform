@@ -1,6 +1,7 @@
 import { X509Certificate } from 'node:crypto'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
+import { rememberRecipientRevocations } from '@/lib/ediel/security/recipientRevocations'
 import { supabaseService } from '@/lib/supabase/service'
 import { resolveEdielCertificateTrustAuthority, verifyEdielCertificateTrust, type EdielCertificateTrustAuthority, type EdielCertificateTrustResult, type EdielCertificateTrustScope } from '@/lib/ediel/security/certificateTrust'
 import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
@@ -21,7 +22,28 @@ export type OutboundRecipientCertificateLeaf = {
   raw: Record<string, unknown>
   trustEvidence: Extract<EdielCertificateTrustResult, { verified: true }>
 }
-export type OutboundRecipientCertificate = OutboundRecipientCertificateLeaf & { recipientCertificates: readonly OutboundRecipientCertificateLeaf[] }
+/** TR.14: a certificate in the edition that is not used now, and why. */
+export type SkippedRecipientCertificate = { id: string; fingerprintSha256: string; reason: 'expired' | 'not_yet_valid' | 'revoked' }
+export type OutboundRecipientCertificate = OutboundRecipientCertificateLeaf & {
+  recipientCertificates: readonly OutboundRecipientCertificateLeaf[]
+  skippedCertificates: readonly SkippedRecipientCertificate[]
+}
+
+const LIVE_STATUSES = ['active', 'renewal_available']
+/** Every stored status except archived and deleted. The certificate itself decides the time. */
+export const RECIPIENT_CERTIFICATE_READ_STATUSES = [...LIVE_STATUSES, 'valid', 'expiring', 'expires_soon', 'critical', 'expired', 'not_yet_valid', 'revoked',
+  'suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier', 'runtime_validation_required', 'unknown']
+
+const SWITCHED_OFF_STATUSES = ['suspended', 'inactive', 'invalid', 'pending_identifier', 'archived', 'deleted']
+
+/** TR.14: a stored row that says expired, not yet valid or revoked. The recipient set decides from the
+ * certificate and the CRL; the checks before it may only let such a row through, never approve it. */
+export function recipientCertificateHasEnded(row: { status?: unknown; encryption_status?: unknown; valid_from?: unknown; valid_to?: unknown; certificate_valid_from?: unknown; certificate_valid_to?: unknown }, now = new Date()): boolean {
+  const status = [row.status, row.encryption_status].map(value => String(value ?? '').trim().toLowerCase())
+  if (status.some(value => SWITCHED_OFF_STATUSES.includes(value))) return false
+  return status.some(value => ['expired', 'not_yet_valid', 'revoked'].includes(value)) ||
+    Date.parse(String(row.valid_to ?? row.certificate_valid_to ?? '')) <= now.getTime() || Date.parse(String(row.valid_from ?? row.certificate_valid_from ?? '')) > now.getTime()
+}
 
 type CertificateRow = Record<string, unknown>
 
@@ -184,6 +206,8 @@ function recipientCertificateTenantScopeBlocker(row: CertificateRow, companyId: 
   return 'receiver_certificate_tenant_scope_mismatch'
 }
 
+const certificateMessage = (row: CertificateRow) => ({ message_family: textFrom(row, 'message_family', 'messageFamily'), message_type: textFrom(row, 'message_type', 'messageType') })
+
 export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, input: {
   companyId: string
   receiverEdielId: string; receiverSubaddress?: string | null; messageFamily?: string | null;
@@ -194,12 +218,10 @@ export function outboundRecipientCertificateScopeBlocker(row: CertificateRow, in
   if (inferUsage(row) !== 'outbound_recipient') return 'receiver_certificate_usage_mismatch'
   if (!['encryption', 'both'].includes(inferPurpose(row) ?? '')) return 'receiver_certificate_purpose_mismatch'
   if (!inferOwnerEdielId(row) || normalize(inferOwnerEdielId(row)) !== normalize(input.receiverEdielId)) return 'receiver_certificate_owner_mismatch'
-  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress)
+  const registered = certificateMessage(row), message = { message_family: input.messageFamily, message_code: input.businessCode }
+  const subaddress = certificateSubaddressScopeBlocker(inferOwnerSubaddress(row), input.receiverSubaddress, registered, message)
   if (subaddress) return subaddress
-  const family = certificateMessageScopeBlocker({
-    message_family: textFrom(row, 'message_family', 'messageFamily'),
-    message_type: textFrom(row, 'message_type', 'messageType'),
-  }, { message_family: input.messageFamily, message_code: input.businessCode })
+  const family = certificateMessageScopeBlocker(registered, message)
   if (family) return family
   const businessCode = normalize(textFrom(row, 'business_code', 'businessCode'))
   if (businessCode && businessCode !== '*' && businessCode !== normalize(input.businessCode)) return 'receiver_certificate_message_code_mismatch'
@@ -217,6 +239,16 @@ export function recipientCertificatePemValidityBlocker(pem: string, now = new Da
   } catch { return 'receiver_certificate_x509_invalid' }
 }
 
+/** The status of a stored row. The import stores not_yet_valid or validation_failed for a certificate that has not
+ * started (TR.14); that is over once the certificate itself has. Everything else on the row still restricts. */
+export function recipientCertificateRowStatus(row: CertificateRow, now = new Date()) {
+  let started = NaN
+  try { started = Date.parse(new X509Certificate(textFrom(row, 'public_certificate_pem', 'publicCertificatePem') ?? '').validFrom) } catch { /* The row decides. */ }
+  const judgedAt = Date.parse(String(row.last_validation_at ?? row.created_at ?? ''))
+  const over = (value: unknown) => started <= now.getTime() && (value === 'not_yet_valid' || (value === 'validation_failed' && judgedAt < started))
+  return evaluateCertificateStatus({ ...row, ...(over(row.status) ? { status: 'active' } : {}), ...(over(row.encryption_status) ? { encryption_status: 'valid' } : {}) }, now)
+}
+
 /** Missing protected owner registration stays held. Mutable certificate row
  * metadata cannot replace the versioned recipient/CA/CRL source authority. */
 export function recipientCertificateTrustBlocker(): string {
@@ -225,18 +257,23 @@ export function recipientCertificateTrustBlocker(): string {
 
 /** The protected source owner supplies the complete required recipient set.
  * This proves each required leaf, not an inferred overlap/exception rule. No
- * latest-row or explicit-id shortcut may silently discard a required leaf. */
-export async function verifyRequiredRecipientCertificateSet(input: {
+ * latest-row or explicit-id shortcut may silently discard a required leaf.
+ * TR.12, TR.14: every certificate valid now is used. One that has expired, is not
+ * yet valid or is revoked in the CRL is skipped with its reason; without a valid
+ * one the set is held. Nothing is encrypted to a skipped one, so its other faults are not judged. Any other
+ * fault in a certificate that is valid now holds the whole set. */
+export async function selectRecipientCertificateSet(input: {
   rows: readonly CertificateRow[]; scope: EdielCertificateTrustScope & {
     receiverSubaddress?: string | null; messageFamily?: string | null; businessCode?: string | null; certificateEnvironment?: string | null; smtpTo?: string | null
   }; authority: EdielCertificateTrustAuthority; now?: Date
-}): Promise<readonly OutboundRecipientCertificateLeaf[]> {
+}): Promise<{ recipients: readonly OutboundRecipientCertificateLeaf[]; skipped: readonly SkippedRecipientCertificate[] }> {
   const now = input.now ?? new Date(), required = input.authority.recipientFingerprints
   const held = (reason: string): never => { throw new EdielExecutionFailure({kind:'security_quarantine',code:'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD'},reason) }
   if (!Array.isArray(required) || required.length < 1 || required.length > 16 || new Set(required).size !== required.length) return held('Certifikatauktoriteten saknar ett entydigt obligatoriskt mottagarset.')
-  const leaves: OutboundRecipientCertificateLeaf[] = []
+  const leaves: OutboundRecipientCertificateLeaf[] = [], skipped: SkippedRecipientCertificate[] = []
+  let lastSkip = ''
   for (const fingerprint of required) {
-    const matching = input.rows.filter(row => {
+    const copies = input.rows.filter(row => {
       // A foreign tenant's copy of the same public leaf is neither a usable
       // recipient nor a competing record in this tenant's required set.
       if (recipientCertificateTenantScopeBlocker(row, input.scope.companyId)) return false
@@ -244,23 +281,42 @@ export async function verifyRequiredRecipientCertificateSet(input: {
       if (!pem || pem.length > 1_048_576) return false
       try { return new X509Certificate(pem).fingerprint256.replaceAll(':','').toLowerCase() === fingerprint } catch { return false }
     })
+    // A row that is not in use is only read when no live row holds the same certificate.
+    const live = copies.filter(row => LIVE_STATUSES.includes(String(row.status ?? '').toLowerCase())), matching = live.length ? live : copies
     if (matching.length !== 1) return held('Ett obligatoriskt mottagarcertifikat saknas eller är tvetydigt i aktuell källa.')
     const row = matching[0], pem = textFrom(row,'public_certificate_pem','publicCertificatePem')!
-    const blocker = outboundRecipientCertificateScopeBlocker(row,input.scope) ?? recipientCertificatePemValidityBlocker(pem,now)
-    if (blocker || !evaluateCertificateStatus(row,now).isUsableForSmime || !text(row.id)) return held(blocker ?? 'Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
+    const id = text(row.id), certificate = new X509Certificate(pem)
+    const scopeBlocker = outboundRecipientCertificateScopeBlocker(row,input.scope)
+    if (scopeBlocker || !id) return held(scopeBlocker ?? 'Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
+    const skip = (reason: SkippedRecipientCertificate['reason'], code: string) => { skipped.push({ id, fingerprintSha256: fingerprint, reason }); lastSkip = code }
+    const timeBlocker = recipientCertificatePemValidityBlocker(pem,now)
+    if (timeBlocker) {
+      if (Date.parse(certificate.validTo) <= now.getTime()) skip('expired', timeBlocker)
+      else if (Date.parse(certificate.validFrom) > now.getTime()) skip('not_yet_valid', timeBlocker)
+      else return held(timeBlocker)
+      continue
+    }
     const trustEvidence = await verifyEdielCertificateTrust({scope:input.scope,leafPem:pem,authority:input.authority,now})
+    if (!trustEvidence.verified && trustEvidence.revoked) { await rememberRecipientRevocations(input.scope.companyId, [fingerprint]); skip('revoked', trustEvidence.code); continue }
+    if (!recipientCertificateRowStatus(row,now).isUsableForSmime) return held('Obligatoriskt mottagarcertifikat är inte giltigt i aktuell scope.')
     if (!trustEvidence.verified) return held(trustEvidence.code)
     const smtpTo = text(input.scope.smtpTo)?.toLowerCase()
     if (!smtpTo) return held('receiver_certificate_smtp_target_missing')
     // A.4.2 binds the actual mailbox to signed Subject email or SAN RFC822.
     // Mutable row labels and opaque source references cannot supply this fact.
     let boundEmail: string | undefined
-    try { boundEmail = new X509Certificate(pem).checkEmail(smtpTo, { subject: 'always' }) } catch { /* Unusable target stays held. */ }
+    try { boundEmail = certificate.checkEmail(smtpTo, { subject: 'always' }) } catch { /* Unusable target stays held. */ }
     if (!boundEmail) return held('receiver_certificate_smtp_identity_unqualified')
-    leaves.push({id:text(row.id)!,publicCertificatePem:pem,subject:textFrom(row,'subject','subject'),issuer:textFrom(row,'issuer','issuer'),
-      serialNumber:new X509Certificate(pem).serialNumber,fingerprintSha256:fingerprint,ownerEdielId:inferOwnerEdielId(row),ownerSubaddress:inferOwnerSubaddress(row),usage:inferUsage(row),purpose:inferPurpose(row),environment:inferEnvironment(row),raw:row,trustEvidence})
+    leaves.push({id,publicCertificatePem:pem,subject:textFrom(row,'subject','subject'),issuer:textFrom(row,'issuer','issuer'),
+      serialNumber:certificate.serialNumber,fingerprintSha256:fingerprint,ownerEdielId:inferOwnerEdielId(row),ownerSubaddress:inferOwnerSubaddress(row),usage:inferUsage(row),purpose:inferPurpose(row),environment:inferEnvironment(row),raw:row,trustEvidence})
   }
-  return Object.freeze(leaves)
+  if (!leaves.length) return held(lastSkip)
+  return { recipients: Object.freeze(leaves), skipped: Object.freeze(skipped) }
+}
+
+/** The certificates to encrypt for. */
+export async function verifyRequiredRecipientCertificateSet(input: Parameters<typeof selectRecipientCertificateSet>[0]): Promise<readonly OutboundRecipientCertificateLeaf[]> {
+  return (await selectRecipientCertificateSet(input)).recipients
 }
 
 export async function resolveOutboundRecipientCertificate(input: {
@@ -346,7 +402,7 @@ export async function resolveOutboundRecipientCertificate(input: {
       .eq('usage', 'outbound_recipient')
       .eq('owner_ediel_id', receiverEdielId)
       .in('purpose', ['encryption', 'both'])
-      .in('status', ['active', 'renewal_available'])
+      .in('status', RECIPIENT_CERTIFICATE_READ_STATUSES)
       .order('valid_to', { ascending: false, nullsFirst: false })
       .limit(100)
 
@@ -360,7 +416,7 @@ export async function resolveOutboundRecipientCertificate(input: {
       if (outboundRecipientCertificateScopeBlocker(candidate, scope)) return false
       const pem = textFrom(candidate, 'public_certificate_pem', 'publicCertificatePem')
       if (!pem || recipientCertificatePemValidityBlocker(pem, now)) return false
-      return evaluateCertificateStatus(candidate, now).isUsableForSmime
+      return recipientCertificateRowStatus(candidate, now).isUsableForSmime
     }) ?? null
 
     data = usable
@@ -386,9 +442,11 @@ export async function resolveOutboundRecipientCertificate(input: {
   const scopeBlocker = outboundRecipientCertificateScopeBlocker(row, scope)
   if (scopeBlocker) throw new Error(`Sändning stoppad: ${scopeBlocker}.`)
   const pemBlocker = recipientCertificatePemValidityBlocker(publicCertificatePem ?? '', now)
-  if (pemBlocker) throw new Error(`Sändning stoppad: ${pemBlocker}.`)
-  const status = evaluateCertificateStatus(row, now)
-  if (!status.isUsableForSmime) {
+  // TR.14: a chosen certificate that has ended is judged with the whole set below.
+  const status = recipientCertificateRowStatus(row, now)
+  const ended = pemBlocker === 'receiver_certificate_x509_time_invalid' || (!pemBlocker && !status.isUsableForSmime && recipientCertificateHasEnded(row, now))
+  if (pemBlocker && !ended) throw new Error(`Sändning stoppad: ${pemBlocker}.`)
+  if (!ended && !status.isUsableForSmime) {
     throw new Error(`Sändning stoppad: mottagarcertifikatet är inte användbart för S/MIME: ${status.message}`)
   }
 
@@ -423,7 +481,7 @@ export async function resolveOutboundRecipientCertificate(input: {
     )
   }
 
-  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress)) {
+  if (certificateSubaddressScopeBlocker(ownerSubaddress, receiverSubaddress, certificateMessage(data), { message_family: messageFamily, message_code: businessCode })) {
     throw new Error(
       `Sändning stoppad: valt S/MIME-certifikat har subadress ${ownerSubaddress}, men routen kräver ${receiverSubaddress}.`,
     )
@@ -464,7 +522,7 @@ export async function resolveOutboundRecipientCertificate(input: {
   const authority = await resolveEdielCertificateTrustAuthority(trustScope)
   if (!authority) throw new EdielExecutionFailure({ kind: 'security_quarantine', code: 'EDIEL_RECIPIENT_CERTIFICATE_TRUST_HELD' }, `Sändning stoppad: ${recipientCertificateTrustBlocker()}.`)
   if (!candidateRows.length) {
-    let query = supabaseService.from('ediel_certificates').select('*').or(certificateTenantFilter).eq('usage','outbound_recipient').eq('owner_ediel_id',receiverEdielId).in('purpose',['encryption','both']).in('status',['active','renewal_available']).limit(100)
+    let query = supabaseService.from('ediel_certificates').select('*').or(certificateTenantFilter).eq('usage','outbound_recipient').eq('owner_ediel_id',receiverEdielId).in('purpose',['encryption','both']).in('status',RECIPIENT_CERTIFICATE_READ_STATUSES).order('valid_to',{ascending:false,nullsFirst:false}).limit(100)
     if (certificateEnvironment) query = query.eq('environment',certificateEnvironment)
     const candidates = await query
     if (candidates.error) throw candidates.error
@@ -472,9 +530,9 @@ export async function resolveOutboundRecipientCertificate(input: {
   }
   // Include the explicit row only if it was absent from the same scoped read.
   if (!candidateRows.some(candidate => text(candidate.id) === text(row.id))) candidateRows.push(row)
-  const recipientCertificates = await verifyRequiredRecipientCertificateSet({rows:candidateRows,scope:{...trustScope,...scope},authority,now})
-  const primary = input.certificateId || input.routeProfileId ? recipientCertificates.find(leaf => leaf.id === certificateId) : recipientCertificates[0]
+  const { recipients: recipientCertificates, skipped: skippedCertificates } = await selectRecipientCertificateSet({rows:candidateRows,scope:{...trustScope,...scope},authority,now})
+  const chosen = (input.certificateId || input.routeProfileId) && !skippedCertificates.some(certificate => certificate.id === certificateId)
+  const primary = chosen ? recipientCertificates.find(leaf => leaf.id === certificateId) : recipientCertificates[0]
   if (!primary) throw new EdielExecutionFailure({kind:'security_quarantine',code:'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD'},'Valt explicit certifikat ingår inte i det obligatoriska mottagarsetet.')
-  return {...primary,recipientCertificates}
-
+  return {...primary,recipientCertificates,skippedCertificates}
 }

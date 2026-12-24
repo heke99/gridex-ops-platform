@@ -42,6 +42,17 @@ const TEXT: Readonly<Record<string, string>> = {
   termination_notice_late: 'Bolaget har sagt upp ett elavtal men uppsägningen anmäldes inte till nätföretaget samma dag.',
   delivery_uncertain: 'En Ediel-sändning har osäker leverans. Kontrollera utfallet innan något skickas om.',
   certificate_expiring: 'Ett eget Ediel-certifikat går snart ut och förnyelsen är inte beställd.',
+  certificate_expired: 'Ett eget Ediel-certifikat har gått ut och inget nytt är laddat.',
+  certificate_ordered_not_loaded: 'Ett eget Ediel-certifikat går snart ut. Ett nytt är beställt men inte laddat.',
+  certificate_end_date_missing: 'Ett eget Ediel-certifikat saknar slutdatum. Kontrollera det, annars kan ingen varning ges innan det går ut.',
+  held_certificate_revoked: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat är spärrat.',
+  held_certificate_unusable: 'Ett Ediel-meddelande sänds inte, eftersom mottagarens certifikat saknas, är spärrat eller inte kan användas.',
+  held_certificate_directory: 'Ett Ediel-meddelande väntar, eftersom certifikatkatalogen inte svarar.',
+  held_certificate_directory_stopped: 'Ett Ediel-meddelande sänds inte, eftersom certifikatkatalogen inte svarade. Det provas inte igen automatiskt.',
+  held_certificate_crl: 'Ett Ediel-meddelande sänds inte, eftersom det inte finns någon spärrlista att kontrollera mottagarens certifikat mot.',
+  crl_unreadable: 'En spärrlista i en certifikatutgåva går inte att läsa eller saknar tid för nästa lista. Kontrollera utgåvan.',
+  crl_overdue: 'Ingen ny spärrlista har hämtats från en certifikatutfärdare. Krypterade meddelanden sänds vidare med den föregående listan.',
+  crl_overdue_reminder: 'Påminnelse: spärrlistan från en certifikatutfärdare är fortfarande för gammal. Krypterade meddelanden sänds vidare med den föregående listan.',
   ack_overdue: 'Sända Ediel-meddelanden saknar kvittens efter fristen.',
   switch_24h_threatened: 'Leverantörsbyte, steg 1.15: nätföretagets besked har inte kommit och de 24 timmarna går snart ut. Kontrollera bytet.',
   switch_24h_passed: 'Leverantörsbyte, steg 1.15: de 24 timmarna för nätföretagets besked har gått ut. Kontrollera bytet.',
@@ -50,18 +61,28 @@ const TEXT: Readonly<Record<string, string>> = {
 
 function deadline(alarm: QueuedAlarm): string {
   if (!alarm.due_at) return 'Ingen frist är registrerad.'
-  if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
-  if (alarm.kind !== 'certificate_expiring') return `Frist: ${formatAdminDateTime(alarm.due_at)} svensk tid.`
+  const at = `${formatAdminDateTime(alarm.due_at)} svensk tid.`
+  if (alarm.kind.startsWith('crl_overdue')) return `En ny lista skulle ha kommit senast ${at}`
+  if (alarm.kind === 'certificate_expired') return `Certifikatet gick ut ${at}`
+  if (alarm.kind === 'certificate_ordered_not_loaded') return `Certifikatet går ut ${at}`
+  if (alarm.kind === 'switch_customer_notice') return `24 timmar från begäran: ${at}`
+  if (alarm.kind !== 'certificate_expiring') return `Frist: ${at}`
   // C07: det nya certifikatet beställs senast 14 dagar innan det gamla går ut.
   const { lastOrderDay } = renewalOrderWindow(new Date(alarm.due_at).toISOString(), new Date().toISOString())
-  return `Sista beställningsdag: ${lastOrderDay}. Certifikatet går ut ${formatAdminDateTime(alarm.due_at)} svensk tid.`
+  return `Sista beställningsdag: ${lastOrderDay}. Certifikatet går ut ${at}`
+}
+/** Ett gemensamt certifikat visar de bolag som berörs. De nämns bara för driften, som får larm utan eget bolag. */
+function companyLine(alarm: QueuedAlarm): string {
+  if (alarm.kind.startsWith('crl_')) return 'Gäller hela plattformen.'
+  if (alarm.kind.startsWith('certificate_') && !alarm.company_id) return `Gemensamt certifikat för plattformen. Berörda bolag: ${alarm.company_name ?? 'inga'}.`
+  return alarm.company_name ? `Bolag: ${alarm.company_name}.` : 'Bolag: okänt.'
 }
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`)
 
 export function renderAlarmMail(alarms: readonly QueuedAlarm[]): { subject: string; html: string; text: string } {
   const listed = alarms.slice(0, MAX_LISTED).map(alarm => ({
     what: `${alarm.environment === 'test' ? 'Testmiljö: ' : ''}${TEXT[alarm.kind] ?? 'Ett larm behöver åtgärdas.'}`,
-    company: alarm.company_name ? `Bolag: ${alarm.company_name}.` : alarm.kind === 'certificate_expiring' ? 'Gemensamt certifikat för plattformen.' : 'Bolag: okänt.',
+    company: companyLine(alarm),
     deadline: deadline(alarm), url: `${getBaseAppUrl()}${alarm.link_path}`,
   }))
   const rest = alarms.length > listed.length ? `Ytterligare ${alarms.length - listed.length} larm visas i systemet.` : null

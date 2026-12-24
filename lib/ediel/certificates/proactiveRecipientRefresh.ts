@@ -1,35 +1,60 @@
 // Steg 4 spår B: mottagarcertifikat uppdateras proaktivt, innan de går ut.
+import { RECIPIENT_CERTIFICATE_READ_STATUSES } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { directorySearchLeadDays, recipientCertificateRevoked } from '@/lib/ediel/security/expisoftCertificateDirectory'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 
-export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null }
-export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string }
+export type RecipientCertificateRow = { company_id: string | null; owner_ediel_id: string | null; valid_to: string | null; environment: string | null; status?: string | null }
+export type ExpiringRecipient = { companyId: string; edielId: string; environment: string | null; validTo: string; revoked?: true }
+
+/** TR.14: these cannot be used however late they end, so they never hide a certificate that is running out. */
+const UNUSABLE_STATUSES = ['suspended', 'inactive', 'invalid', 'validation_failed', 'pending_identifier']
 
 /** Pure selection: a receiver (company × Ediel id × environment) needs a refresh
  * when its latest usable certificate expires within the window. A receiver that
- * already holds a later certificate beyond the window is left alone. */
-export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[], now: Date, windowDays = 30): ExpiringRecipient[] {
+ * already holds a later certificate beyond the window is left alone. A revoked
+ * certificate counts as ended (TR.15): it needs a replacement whatever its end date. */
+export function selectExpiringRecipients(rows: readonly RecipientCertificateRow[], now: Date, windowDays = directorySearchLeadDays()): ExpiringRecipient[] {
   const horizon = now.getTime() + windowDays * 86400_000
-  const latest = new Map<string, ExpiringRecipient>()
+  const latest = new Map<string, ExpiringRecipient>(), at = (r: ExpiringRecipient) => Date.parse(r.validTo)
   for (const row of rows) {
     if (!row.company_id || !row.owner_ediel_id || !row.valid_to || !Number.isFinite(Date.parse(row.valid_to))) continue
+    if (UNUSABLE_STATUSES.includes(String(row.status ?? '').toLowerCase())) continue
+    const revoked = String(row.status ?? '').toLowerCase() === 'revoked'
+    const validTo = revoked && Date.parse(row.valid_to) > now.getTime() ? now.toISOString() : row.valid_to
     const key = `${row.company_id}|${row.owner_ediel_id}|${row.environment ?? ''}`
     const current = latest.get(key)
-    if (!current || Date.parse(row.valid_to) > Date.parse(current.validTo))
-      latest.set(key, { companyId: row.company_id, edielId: row.owner_ediel_id, environment: row.environment, validTo: row.valid_to })
+    if (!current || Date.parse(validTo) > Date.parse(current.validTo))
+      latest.set(key, { companyId: row.company_id, edielId: row.owner_ediel_id, environment: row.environment, validTo, ...(validTo === row.valid_to ? {} : { revoked: true }) })
   }
-  return [...latest.values()].filter(r => Date.parse(r.validTo) <= horizon).sort((a, b) => Date.parse(a.validTo) - Date.parse(b.validTo))
+  return [...latest.values()].filter(r => at(r) <= horizon)
+    // Sending to a receiver with only revoked certificates is held right now, so it goes first. Then those still running come first: receivers that ended long ago must not fill every run.
+    .sort((a, b) => Number(b.revoked === true) - Number(a.revoked === true) || Number(at(a) <= now.getTime()) - Number(at(b) <= now.getTime()) || at(a) - at(b))
 }
 
 export type ProactiveRefreshPorts = {
   listRecipientCertificates(): Promise<RecipientCertificateRow[]>
+  /** Every certificate that could be used for this receiver is revoked in the current CRL. */
+  onlyRevoked?(recipient: ExpiringRecipient): Promise<boolean>
+  /** Certificates shared by the platform, once per company with a route to the receiver. Only judged against the CRL. */
+  listSharedRecipientCertificates?(): Promise<RecipientCertificateRow[]>
   findGridOwnerId(companyId: string, edielId: string): Promise<string | null>
   refreshGridOwner(gridOwnerId: string): Promise<void>
 }
 
 export async function refreshExpiringRecipientCertificates(input: { ports?: ProactiveRefreshPorts; now?: Date; windowDays?: number; limit?: number } = {}) {
   const ports = input.ports ?? supabaseProactiveRefreshPorts()
-  const due = selectExpiringRecipients(await ports.listRecipientCertificates(), input.now ?? new Date(), input.windowDays).slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))
+  const now = input.now ?? new Date(), rows = await ports.listRecipientCertificates()
   const refreshed: string[] = [], skipped: ExpiringRecipient[] = [], errors: Array<{ edielId: string; error: string }> = []
+  const expiring = selectExpiringRecipients(rows, now, input.windowDays), revoked: ExpiringRecipient[] = []
+  if (ports.onlyRevoked) {
+    // Everyone is checked, so that a revocation is remembered before the end date. Those already due stay where they are.
+    const all = selectExpiringRecipients(rows, now, Infinity), isDue = (recipient: ExpiringRecipient) => expiring.some(other => other.companyId === recipient.companyId && other.edielId === recipient.edielId && other.environment === recipient.environment)
+    for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async recipient => {
+      try { if (await ports.onlyRevoked!(recipient) && !isDue(recipient)) revoked.push(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
+    }))
+  }
+  const due = [...revoked, ...expiring].slice(0, Math.max(1, Math.min(input.limit ?? 25, 50)))
   const seen = new Set<string>()
   for (const recipient of due) {
     try {
@@ -41,17 +66,50 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
       refreshed.push(gridOwnerId)
     } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'refresh_failed' }) }
   }
+  // A revoked certificate shared by the platform is remembered for each company (TR.12). It never takes a place among
+  // the searches of the day, and it runs last, so that it cannot delay them.
+  if (ports.onlyRevoked && ports.listSharedRecipientCertificates) {
+    const key = (row: { companyId: string; edielId: string; environment: string | null }) => `${row.companyId}|${row.edielId}|${row.environment ?? ''}`
+    const judged = new Set(selectExpiringRecipients(rows, now, Infinity).map(key))
+    const shared = selectExpiringRecipients(await ports.listSharedRecipientCertificates(), now, Infinity).filter(recipient => !judged.has(key(recipient)))
+    for (let i = 0; i < shared.length; i += 8) await Promise.all(shared.slice(i, i + 8).map(async recipient => {
+      try { await ports.onlyRevoked!(recipient) } catch (error) { errors.push({ edielId: recipient.edielId, error: error instanceof Error ? error.message : 'revocation_check_failed' }) }
+    }))
+  }
   return { due: due.length, refreshed: refreshed.length, skipped: skipped.length, errors }
+}
+
+type Page = PromiseLike<{ data: unknown[] | null; error: unknown }>
+/** Every row, a page at a time: the API cuts a longer answer without saying so. */
+async function readAll<T>(page: (from: number, to: number) => Page): Promise<T[]> {
+  const rows: T[] = []
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + 999)
+    if (error) throw error
+    rows.push(...(data ?? []) as T[])
+    if ((data ?? []).length === 0) return rows
+  }
 }
 
 export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
   return {
     async listRecipientCertificates() {
       // service-role-undantag PLATTFORMSJOBB_ALLA_BOLAG: den dagliga förnyelsen listar alla bolags mottagarcertifikat; varje rad förnyas sedan per bolag och nätägare.
-      const { data, error } = await supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment')
-        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', ['active', 'renewal_available']).limit(5000)
+      return readAll<RecipientCertificateRow>((from, to) => supabaseService.from('ediel_certificates').select('company_id,owner_ediel_id,valid_to,environment,status')
+        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', RECIPIENT_CERTIFICATE_READ_STATUSES).order('id').range(from, to))
+    },
+    async listSharedRecipientCertificates() {
+      const shared = await (supabaseService.rpc.bind(supabaseService) as unknown as (name: string) => PromiseLike<{ data: RecipientCertificateRow[] | null; error: unknown }>)('gridex_ediel_shared_recipient_certificates_v1')
+      if (shared.error) throw shared.error
+      return (shared.data ?? []).filter(row => RECIPIENT_CERTIFICATE_READ_STATUSES.includes(row.status ?? ''))
+    },
+    async onlyRevoked({ companyId, edielId, environment }) {
+      const { data, error } = await tenantDb(companyId).unscoped().from('ediel_certificates').select('public_certificate_pem,valid_to')
+        .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`).eq('owner_ediel_id', edielId).eq('environment', environment ?? 'production')
+        .eq('usage', 'outbound_recipient').in('purpose', ['encryption', 'both']).in('status', ['active', 'renewal_available', 'valid', 'expiring', 'expires_soon', 'critical']).limit(100)
       if (error) throw error
-      return (data ?? []) as RecipientCertificateRow[]
+      const pems = (data ?? []).filter(row => Date.parse(row.valid_to ?? '') > Date.now()).map(row => row.public_certificate_pem ?? '')
+      return pems.length > 0 && (await recipientCertificateRevoked({ companyId, environment: environment === 'test' ? 'test' : 'production', receiverEdielId: edielId }, pems)).every(Boolean)
     },
     async findGridOwnerId(companyId, edielId) {
       const { data, error } = await supabaseService.from('grid_owners').select('id').eq('company_id', companyId).eq('ediel_id', edielId).limit(1).maybeSingle()

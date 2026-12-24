@@ -1,3 +1,7 @@
+import { isDeepStrictEqual } from 'node:util'
+import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
+import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
+import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { supabaseService } from '@/lib/supabase/service'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -229,12 +233,20 @@ function productionLockStatus(profile: RouteProfileRow): string | null {
   return text(metadata(profile.metadata).production_send_lock_status)
 }
 
+const CHECK_ATTEMPTS = 5
+class RouteChangedDuringCheck extends Error {}
+
 async function applyRouteProfileUpdates(input: {
   profile: RouteProfileRow
   updates: JsonRecord
   metadataUpdates: JsonRecord
+  approval?: boolean
   actorUserId?: string | null
 }) {
+  // Every write makes a new version of the route. A check that only repeats what is saved writes nothing.
+  const saved = metadata(input.profile.metadata)
+  const same = (values: JsonRecord, current: JsonRecord) => Object.entries(values).every(([key, value]) => isDeepStrictEqual(value ?? null, current[key] ?? null))
+  if (!input.approval && same(input.updates, input.profile) && same(input.metadataUpdates, saved)) return
   const payload: JsonRecord = {
     ...input.updates,
     metadata: {
@@ -247,14 +259,28 @@ async function applyRouteProfileUpdates(input: {
   }
   if (input.actorUserId) payload.updated_by = input.actorUserId
 
-  const { error } = await supabaseService
-    .from('ediel_route_profiles')
-    .update(payload)
-    .eq('id', input.profile.id)
+  // The decision holds for the row that was read. A route changed or removed meanwhile is not overwritten.
+  let query = supabaseService.from('ediel_route_profiles').update(payload).eq('id', input.profile.id)
+  if (typeof input.profile.route_version === 'number') query = query.eq('route_version', input.profile.route_version)
+  const { data, error } = await query.select('id')
   if (error) throw error
+  if (data?.length !== 1) throw new RouteChangedDuringCheck('route_profile_changed_during_check')
 }
 
+/** A check that met a change of the route is made again on the new row. An approval is not: the admin reads the page again. */
 export async function evaluateRouteProfileProductionReadiness(
+  input: RouteProfileProductionReadinessInput,
+): Promise<RouteProfileProductionReadinessResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await evaluateOnce(input)
+    } catch (error) {
+      if (input.approveProduction || attempt >= CHECK_ATTEMPTS || !(error instanceof RouteChangedDuringCheck)) throw error
+    }
+  }
+}
+
+async function evaluateOnce(
   input: RouteProfileProductionReadinessInput,
 ): Promise<RouteProfileProductionReadinessResult> {
   const profile = await loadRouteProfile(input.routeProfileId)
@@ -280,15 +306,27 @@ export async function evaluateRouteProfileProductionReadiness(
   const receiverId = receiverEdielId(profile, route)
   const receiverEmail = bestReceiverEmail(profile, route)
   const production = env === 'production'
-  const smimeRequired = production && lower(profile.encryption_mode) === 'smime' && profile.allow_unencrypted_production !== true
+  // Before an approval the mode that sending uses decides, and a plaintext permission counts only for PRODAT.
+  const agreedMode = resolveRouteTransportSecurityMode({ transportSecurityMode: text(profile.transport_security_mode), encryptionMode: text(profile.encryption_mode) })
+  const approvalNeedsSmime = input.approveProduction === true && ['required_encrypted', 'encrypted'].includes(agreedMode) &&
+    (profile.allow_unencrypted_production !== true || family !== 'PRODAT')
+  const smimeRequired = production && (approvalNeedsSmime || (lower(profile.encryption_mode) === 'smime' && profile.allow_unencrypted_production !== true))
 
   if (profile.is_enabled === false) addIssue(blockers, 'route_profile_disabled', 'Route profile är avstängd.')
   if (profile.is_active === false) addIssue(blockers, 'route_profile_inactive', 'Route profile är inte aktiv.')
-  if (production && (profile.is_production_ready === false || lower(profile.production_mode) === 'disabled')) {
+  // Switched off is what an approval changes, so it cannot be a reason against that approval. Every other requirement is the
+  // same each time. Checks and the nightly job never switch a route on.
+  if (production && !input.approveProduction && (profile.is_production_ready === false || lower(profile.production_mode) === 'disabled')) {
     addIssue(blockers, 'production_route_profile_not_ready', 'Route profile finns och är kopplad till routen men är inte produktionsklar.', {
       isProductionReady: profile.is_production_ready ?? null,
       productionMode: profile.production_mode ?? null,
     })
+  }
+  // Approval requires what sending requires: S/MIME, except for the receipts. The certificate is checked below.
+  if (production && input.approveProduction) {
+    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && (text(profile.business_code) ?? text(profile.message_code))?.toUpperCase() === 'ERR' ? 'UTILTS_ERR' : family,
+      runtime: { ...profile, environment: 'production', allow_unencrypted_production: false } as never })
+    for (const issue of issues) if (issue.key !== 'certificate_missing') addIssue(blockers, issue.key, issue.label)
   }
   if (!route) addIssue(blockers, 'communication_route_missing', 'Communication route saknas för profilen.')
   if (route?.is_active === false) addIssue(blockers, 'communication_route_inactive', 'Communication route är inte aktiv.')
@@ -321,10 +359,13 @@ export async function evaluateRouteProfileProductionReadiness(
     } else {
       const certEvidence = certificateEvidence(certificate)
       const certOwner = text(certEvidence.ownerEdielId)
-      const certFamily = upper(certEvidence.messageFamily)
       const certEnv = lower(certEvidence.environment)
       if (receiverId && certOwner && certOwner !== receiverId) addIssue(blockers, 'receiver_certificate_owner_mismatch', 'Mottagarcertifikatets Ediel-ID matchar inte route.', { receiverId, certOwner })
-      if (certFamily && certFamily !== family) addIssue(blockers, 'receiver_certificate_family_mismatch', 'Mottagarcertifikatet är inte för rätt meddelandefamilj.', { expected: family, actual: certFamily })
+      const familyBlocker = certificateMessageScopeBlocker(
+        { message_family: certText(certificate, 'message_family', 'messageFamily'), message_type: certText(certificate, 'message_type', 'messageType') },
+        { message_family: family, message_code: text(profile.business_code) ?? text(profile.message_code) },
+      )
+      if (familyBlocker) addIssue(blockers, 'receiver_certificate_family_mismatch', 'Mottagarcertifikatet är inte för rätt meddelandefamilj.', { expected: family, actual: certEvidence.messageFamily ?? null })
       if (certEnv && certEnv !== env) addIssue(blockers, 'receiver_certificate_environment_mismatch', 'Mottagarcertifikatet är inte för rätt miljö.', { expected: env, actual: certEnv })
       if (blockers.length === 0 || !blockers.some((issue) => issue.code.startsWith('receiver_certificate_'))) {
         updates.receiver_certificate_id = certificate.id
@@ -351,6 +392,7 @@ export async function evaluateRouteProfileProductionReadiness(
       updates.is_production_ready = true
       updates.production_mode = 'live'
       metaUpdates.production_ready_approved_at = new Date().toISOString()
+      metaUpdates.production_readiness_blockers = []
       metaUpdates.production_ready_reason = 'Route profile production readiness approved by guarded engine.'
     } else {
       updates.is_production_ready = false
@@ -366,7 +408,7 @@ export async function evaluateRouteProfileProductionReadiness(
   if (input.applyFixes || input.approveProduction) {
     const safeUpdates = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined))
     if (Object.keys(safeUpdates).length > 0 || Object.keys(metaUpdates).length > 0) {
-      await applyRouteProfileUpdates({ profile, updates: safeUpdates, metadataUpdates: metaUpdates, actorUserId: input.actorUserId ?? null })
+      await applyRouteProfileUpdates({ profile, updates: safeUpdates, metadataUpdates: metaUpdates, approval: input.approveProduction, actorUserId: input.actorUserId ?? null })
     }
   }
 

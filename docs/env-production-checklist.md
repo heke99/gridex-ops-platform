@@ -55,7 +55,8 @@ Complete inventory from code (grep of `process.env.*`, 2026-07-03). All are
       `EDIEL_SMIME_CERT_OWNER_SUBADDRESS`
 - [ ] Expisoft/LDAP certificate lookup: `EDIEL_EXPISOFT_LDAP_HOST`,
       `EDIEL_EXPISOFT_LDAP_PORT`, `EDIEL_EXPISOFT_LDAP_BASE_DN`,
-      `EDIEL_EXPISOFT_LDAP_TIMEOUT_MS`
+      `EDIEL_EXPISOFT_LDAP_TIMEOUT_MS`, `EDIEL_CERTIFICATE_SEARCH_LEAD_DAYS`
+      (optional, 30 days when unset)
 - [ ] `EDIEL_ACTOR_EDIEL_ID`, `EDIEL_AUTOMATION_ACTOR_USER_ID`,
       `GRIDEX_AUTOMATION_USER_ID`
       — `GRIDEX_AUTOMATION_USER_ID` MUST be the UUID of an existing

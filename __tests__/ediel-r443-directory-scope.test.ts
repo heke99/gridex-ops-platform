@@ -3,7 +3,20 @@ import { createHash } from 'crypto'
 import { createFakeSupabase, type Row } from './helpers/supabaseMock'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
 
-const ports = vi.hoisted(() => ({ from: vi.fn(), search: vi.fn() }))
+// r4456 TR.15: databasens sökspärr (en sökning per adress och timme) modelleras i minnet; den riktiga prövas i
+// ediel-r4456-certificate-search-and-plaintext.test.ts.
+const ports = vi.hoisted(() => {
+  const log = { answer: null as null | { searchId: string; searchedAt: string; result: string; certificates: string[] } }
+  return { from: vi.fn(), search: vi.fn(), log, rpc: async (name: string, args: Record<string, unknown>) => {
+    if (name.includes('_claim_')) {
+      if (log.answer) return { data: { search: false, ...log.answer }, error: null }
+      log.answer = { searchId: 'search', searchedAt: '2026-01-01T00:00:00Z', result: 'pending', certificates: [] }
+      return { data: { search: true, searchId: 'search' }, error: null }
+    }
+    if (name.includes('_complete_')) Object.assign(log.answer!, { result: args.p_result, certificates: args.p_certificates })
+    return { data: log.answer, error: null }
+  } }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: ports }))
 vi.mock('ldapts', () => ({
   Client: class {
@@ -107,7 +120,7 @@ function setup(certificates: Row[], cache: Row[]) {
 beforeEach(() => {
   vi.stubEnv('EDIEL_EXPISOFT_LDAP_HOST', '127.0.0.1')
   vi.stubEnv('EDIEL_EXPISOFT_LDAP_PORT', '0')
-  vi.clearAllMocks()
+  vi.clearAllMocks(); ports.log.answer = null
   ports.search.mockResolvedValue({ searchEntries: [{ mail: request.smtpEmail, userCertificate: bytes }] })
 })
 
