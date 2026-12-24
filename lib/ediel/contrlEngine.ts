@@ -48,7 +48,9 @@ export function contrlSourceEnvelope(rawPayload: string | null | undefined): Con
   const unbs = wire.segments.filter(segment => segment.tag === 'UNB')
   const last=wire.segments.at(-1),span=last?segmentSourceSpan(last):null
   if(span&&String(rawPayload??'').slice(span.endOffset+1).trimStart().startsWith('UNB'+wire.una.dataElementSeparator))return held()
-  if (unbs.length !== 1 || unbs[0].index !== 0 || wire.segments.some(segment=>segment.tag==='UNH'&&segmentComposite(segment,2,wire.una)[0]==='CONTRL')) return held()
+  // En CONTRL besvaras aldrig. I en blandad fil gäller svaret de andra meddelandena (NY.54, R5.20).
+  const families=wire.segments.filter(segment=>segment.tag==='UNH').map(segment=>segmentComposite(segment,2,wire.una)[0])
+  if (unbs.length !== 1 || unbs[0].index !== 0 || (families.length>0&&families.every(family=>family==='CONTRL'))) return held()
   const application=segmentComposite(unbs[0],7,wire.una),indicator=segmentComposite(unbs[0],11,wire.una)
   if(application.length!==1||indicator.length!==1||!['','1'].includes(indicator[0]))return held()
   const reference = segmentComposite(unbs[0], 5, wire.una)

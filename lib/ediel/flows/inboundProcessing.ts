@@ -1085,12 +1085,13 @@ export async function processInboundEdielMessage(params: {
   // The private born disposition is permanent and precedes any legal patch.
   // Its read failure cannot be treated as an ordinary source or an ACK basis.
   const protectedIntake = message.direction==='inbound' && message.company_id===null
-    && message.message_standard==='edifact' && ['PRODAT','UTILTS'].includes(message.message_family)
+    && message.message_standard==='edifact' && (['PRODAT','UTILTS'].includes(message.message_family) || isInterchangeFile(message.raw_payload))
     ? await readUnattributedTechnicalIntake({actorUserId,sourceMessageId:message.id,
       sourcePayloadHash:createHash('sha256').update(message.raw_payload ?? '', 'utf8').digest('hex'),environment:message.environment})
     : null;
 
-  if(message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
+  // NY.54: en fils original bär bara filens CONTRL. Kvittenserna i filen behandlas på sina egna delar.
+  if(!protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
     // A protected old own receipt is read before current route/guide/runtime
     // loaders and public projection writes. Legacy summaries stay unknown.
     const committed=await readCommittedInboundAck({actorUserId,message});
