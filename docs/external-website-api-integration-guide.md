@@ -124,6 +124,14 @@ Swedish identity numbers are validated before anything is stored. `customer.pers
 
 For newly signed qualifying private distance agreements, Gridex stores `withdrawal_deadline_at` at the end of the fourteenth calendar day after the acceptance date in Europe/Stockholm. Use the returned stored timestamp; previously frozen agreements retain their recorded deadline. Confirmation delivery does not change that deadline.
 
+### Optional early start request for a consumer
+
+The following opt-in extension needs a compatible checkout and API release. It is outside the frozen OpenAPI documents. Keep existing clients on their published contract until their integration supports the extension.
+
+When the offer, customer or start changes, clear the previous choice. Fetch the legal bundle for the new offer with `include_early_start_offer=true`, `customer_type=private` and `requested_start_mode`. For `specific_date`, pass `requested_start_date` as YYYY-MM-DD. For `earliest_possible` on a move-in, pass the site's `move_in_date`.
+
+If `data.early_start_offer` is present, show its exact `text` in a separate, optional, unchecked box for the returned `start`. Otherwise omit the box. Only when the customer checks it, include `consents.early_start_request` with `requested` set to true and `version` copied from the offer. Keep the same choice on retries of that application. The reference component and form reader are in `components/website/WebsiteEarlyStartRequest.tsx`.
+
 ## Asynchronous processing
 
 A successful customer-application response confirms what the response explicitly states; it does not imply that every downstream market operation has already completed.

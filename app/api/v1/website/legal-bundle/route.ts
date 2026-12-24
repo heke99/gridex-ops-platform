@@ -1,3 +1,4 @@
+import { websiteEarlyStartOffer } from '@/lib/website/earlyStart'
 import { randomUUID } from 'node:crypto'
 import { withApiContractRepresentation } from '@/lib/integrations/apiResponseProfile'
 import { NextRequest } from 'next/server'
@@ -47,6 +48,9 @@ async function getLegalBundle(request: NextRequest) {
 
   try {
     const bundle = await buildWebsiteLegalBundle(auth.client, offerReference)
+    const earlyStart = bundle.complete && bundle.legal?.withdrawal_required === true &&
+      (bundle.offerCustomerType === 'private' || bundle.offerCustomerType === 'both')
+      ? await websiteEarlyStartOffer(request.nextUrl.searchParams) : null
     const statusCode = bundle.complete ? 200 : 422
     await logIntegrationApiRequest({
       client: auth.client,
@@ -81,6 +85,7 @@ async function getLegalBundle(request: NextRequest) {
             slug: bundle.tenant.slug,
           },
           legal: bundle.legal,
+          ...(earlyStart ? { early_start_offer: earlyStart } : {}),
           complete: bundle.complete,
           missing_types: bundle.missing_types,
         },

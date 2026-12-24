@@ -1,3 +1,4 @@
+import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 // G2-ANGERFUNKTION i kundportalen (steg 13; lag 2005:59 2 kap. 10 a §).
 // Kunden ångrar avtalet i portalen och får ett kvitto direkt. Fristens sista
 // dag följer samma svenska vardagskalender som avtalsvyn. Personalen fattar beslutet i det
@@ -21,10 +22,10 @@ export async function submitPortalWithdrawal(input: {
 }): Promise<WithdrawalReceipt> {
   if (!input.companyId) throw new Error('portal_withdrawal_company_required')
   if (!input.actorUserId) throw new Error('portal_withdrawal_actor_required')
-  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,company_id,status,withdrawal_deadline_at,actual_start_at')
+  const { data, error } = await scopedSelect(input.companyId, 'customer_contracts', 'id,customer_id,company_id,status,withdrawal_deadline_at')
     .eq('id', input.contractId).maybeSingle()
   if (error) throw error
-  const contract = data as { id: string; customer_id: string; company_id: string; status: string | null; withdrawal_deadline_at: string | null; actual_start_at: string | null } | null
+  const contract = data as { id: string; customer_id: string; company_id: string; status: string | null; withdrawal_deadline_at: string | null } | null
   if (!contract || !input.customerIds.includes(contract.customer_id)) throw new Error('portal_withdrawal_contract_not_found')
   if (!contract.withdrawal_deadline_at) throw new Error('portal_withdrawal_no_withdrawal_right')
   const now = input.now ?? new Date()
@@ -40,7 +41,7 @@ export async function submitPortalWithdrawal(input: {
     await recordCustomerLegalEvent({
       companyId: input.companyId, kind: 'withdrawal_request', customerId: contract.customer_id, contractId: contract.id,
       occurredOn: receipt.receivedOn,
-      details: { receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: Boolean(contract.actual_start_at), withinDeadline: receipt.withinDeadline },
+      details: { receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: (await readEarlyStartContracts(input.companyId, [contract.id])).has(contract.id), withinDeadline: receipt.withinDeadline },
       actorUserId: input.actorUserId,
     })
   } catch (error) {

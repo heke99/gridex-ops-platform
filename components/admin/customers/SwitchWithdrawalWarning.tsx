@@ -13,10 +13,10 @@ function Notice({ messages }: { messages: string[] }) {
 export function WithdrawalPreview({ preview }: { preview?: WithdrawalBySite[string] }) {
   if (preview?.lastWithdrawalDay === undefined) return null
   const assessment = assessWithdrawalDay(preview.lastWithdrawalDay, preview.start)
-  return <Notice messages={withdrawalWarningsForAssessment(assessment, preview.start).map(w => w.message)} />
+  return <Notice messages={withdrawalWarningsForAssessment(assessment, preview.start, preview.earlyStartRecorded).map(w => w.message)} />
 }
 
-export default function SwitchWithdrawalWarning({ request }: { request: Omit<SupplierSwitchRequestRow, 'metering_point_id'> }) {
+export default function SwitchWithdrawalWarning({ request }: { request: Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { earlyStartRecorded?: boolean } }) {
   const snapshot = request.readiness_snapshot
   if (request.request_type !== 'switch' || request.status === 'cancellation_requested' ||
     [request.prodat_variant, request.prodat_reason].some(value => /^(?:Z03)?(?:LK|C)$/i.test(value?.trim() ?? '')) ||
@@ -34,8 +34,8 @@ export default function SwitchWithdrawalWarning({ request }: { request: Omit<Sup
   const start = request.requested_start_date
   const assessment = assessWithdrawalDay(day, start)
   if (!('requested_start_date' in snapshot) && saved?.lastRecallDay !== assessment.lastRecallDay) return null
-  const messages = withdrawalWarningsForAssessment(assessment, start).map(w => w.message)
-  if (!assessment.lastWithdrawalDay && codes.has('switch_early_start_request_missing')) {
+  const messages = withdrawalWarningsForAssessment(assessment, start, request.earlyStartRecorded).map(w => w.message)
+  if (!request.earlyStartRecorded && !assessment.lastWithdrawalDay && codes.has('switch_early_start_request_missing')) {
     messages.push('Kundens uttryckliga begäran om tidig start finns inte sparad.')
   }
   return <Notice messages={messages} />

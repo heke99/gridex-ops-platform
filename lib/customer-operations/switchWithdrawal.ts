@@ -59,7 +59,7 @@ export function assessWithdrawalDay(lastWithdrawalDay: string | null, start: str
 }
 
 export function withdrawalWarningsForAssessment(
-  assessment: ReturnType<typeof assessSwitchWithdrawal>, start: string | null,
+  assessment: ReturnType<typeof assessSwitchWithdrawal>, start: string | null, earlyStartRecorded = false,
 ) {
   if (!assessment?.blocked) return []
   const { lastWithdrawalDay, lastRecallDay } = assessment
@@ -70,9 +70,8 @@ export function withdrawalWarningsForAssessment(
       : 'Kontrollera avtalet, när kunden fick information om ångerrätten och vilket datum bytet ska ske.',
     source: 'contract' as const,
   }]
-  // No durable express request is available yet. A signature, a chosen date
-  // or an actual start is not evidence that the customer made that request.
-  if (start && lastWithdrawalDay && start <= lastWithdrawalDay) warnings.push({
+  // A signature, a chosen date or an actual start is not evidence of an express request.
+  if (!earlyStartRecorded && start && lastWithdrawalDay && start <= lastWithdrawalDay) warnings.push({
     code: 'switch_early_start_request_missing',
     message: `Leveransen börjar ${start} under ångertiden. Kundens uttryckliga begäran om tidig start finns inte sparad.`,
     source: 'contract',
@@ -81,7 +80,7 @@ export function withdrawalWarningsForAssessment(
 }
 
 export function switchWithdrawalWarnings(
-  contract: SwitchWithdrawalContract | null, start: string | null, customerType?: string,
+  contract: SwitchWithdrawalContract | null, start: string | null, customerType?: string, earlyStartRecorded = false,
 ) {
-  return withdrawalWarningsForAssessment(assessSwitchWithdrawal(contract, start, customerType), start)
+  return withdrawalWarningsForAssessment(assessSwitchWithdrawal(contract, start, customerType), start, earlyStartRecorded)
 }

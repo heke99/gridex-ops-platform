@@ -1,3 +1,4 @@
+import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   findCustomerSiteById,
@@ -428,7 +429,9 @@ export async function checkSupplierSwitchReadiness(
     ? assessSwitchWithdrawal(withdrawalContract, start, customerType)
     : null
   if (withdrawal?.blocked) {
-    (WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push(...withdrawalWarningsForAssessment(withdrawal, start))
+    const recorded = effectiveContractId && start && withdrawal.lastWithdrawalDay && start <= withdrawal.lastWithdrawalDay
+      ? (await readEarlyStartContracts(input.companyId, [effectiveContractId])).has(effectiveContractId) : false
+    ;(WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push(...withdrawalWarningsForAssessment(withdrawal, start, recorded))
   }
 
   // 4. Lifecycle blocks ---------------------------------------------------------

@@ -1,3 +1,4 @@
+import { getEarlyStartOffer, hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
 import { DYNAMIC_PRICE_RISK_INFORMATION, DYNAMIC_PRICE_RISK_VERSION } from '@/lib/customer-legal/dynamicPriceConsent'
@@ -122,6 +123,10 @@ export default async function ContractSigningPage({
     companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id, action: 'contract_sign',
   }).catch(() => null)
   const approved = wait?.waiting?.requestKey === receipt.request_id ? wait.waiting : null
+  const earlyStart = !receipt.legal_versions.some(row => hasWithdrawalInformation(row.module_key ?? row.type)) || signed || approved || !wait || receipt.used_at || receipt.already_signed ? null
+    : await getEarlyStartOffer({
+      companyId: receipt.company_id, customerId: receipt.customer_id, contractId: receipt.contract_id,
+    }).catch(() => null)
   const legalVersions = receipt.legal_versions
   const poaTerms = signed || approved ? null : await loadOnlineSignaturePoaTerms(receipt).catch(() => null)
 
@@ -297,6 +302,13 @@ export default async function ContractSigningPage({
                     <span>Jag har tagit del av informationen om riskerna och samtycker särskilt till ett avtal med dynamiskt elpris.</span>
                   </label>
                 </fieldset>
+              ) : null}
+              {earlyStart?.text.trim() && Number.isSafeInteger(earlyStart.version) && earlyStart.version > 0 ? (
+                <label className="mb-5 flex items-start gap-3 text-sm leading-6">
+                  <input type="checkbox" name="early_start_request" value={earlyStart.version}
+                    className="mt-1 size-4 shrink-0" />
+                  <span>{earlyStart.text}</span>
+                </label>
               ) : null}
               {poaTerms?.siteAddress ? (
                 <p className="mb-4 text-sm leading-6">Anläggning: {poaTerms.siteAddress}. {poaTerms.facilityId ? `Anläggnings-ID: ${poaTerms.facilityId}.` : 'Anläggnings-ID hämtas från nätägaren med din fullmakt.'}</p>

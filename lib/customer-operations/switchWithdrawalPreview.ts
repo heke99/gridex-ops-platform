@@ -3,6 +3,7 @@ import { strictIsoDate } from '@/lib/time/stockholm'
 import { switchWithdrawalDeadline, type SwitchWithdrawalContract } from './switchWithdrawal'
 
 type Contract = SwitchWithdrawalContract & {
+  id?: string
   company_id?: string | null
   customer_id: string
   site_id?: string | null
@@ -15,7 +16,7 @@ type Contract = SwitchWithdrawalContract & {
   starts_at?: string | null
 }
 
-export type WithdrawalBySite = Record<string, { start: string | null; lastWithdrawalDay?: string | null }>
+export type WithdrawalBySite = Record<string, { start: string | null; lastWithdrawalDay?: string | null; earlyStartRecorded?: boolean }>
 
 function previewStart(contract: Contract) {
   try {
@@ -32,7 +33,7 @@ function previewStart(contract: Contract) {
 
 // Server only. Send dates to the form without disclosing signature evidence.
 export function switchWithdrawalBySite(
-  contracts: Contract[], companyId: string | null, customerId: string, customerType?: string,
+  contracts: Contract[], companyId: string | null, customerId: string, customerType?: string, recorded?: ReadonlySet<string>,
 ): WithdrawalBySite {
   const latest = new Map<string, Contract>()
   for (const contract of contracts) {
@@ -44,6 +45,6 @@ export function switchWithdrawalBySite(
   }
   return Object.fromEntries([...latest].map(([site, contract]) => {
     const deadline = switchWithdrawalDeadline(contract, customerType)
-    return [site, { start: previewStart(contract), ...(deadline && { lastWithdrawalDay: deadline.lastWithdrawalDay }) }]
+    return [site, { start: previewStart(contract), ...(contract.id && recorded?.has(contract.id) && { earlyStartRecorded: true }), ...(deadline && { lastWithdrawalDay: deadline.lastWithdrawalDay }) }]
   }))
 }

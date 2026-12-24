@@ -1,5 +1,6 @@
 'use server'
 
+import { recordEarlyStartRequest } from '@/lib/customer-legal/earlyStartRequest'
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
 import { SEND_CONTRACT_SIGNATURE_REQUIREMENT, SIGNATURE_COMPANY_NOT_OPERATIONAL } from './policy'
 import { canSendSignatureForCompany } from '@/lib/tenant/governance'
@@ -227,4 +228,25 @@ export async function sendContractSignatureLinkAction(formData: FormData) {
   }
 
   redirect(`/admin/customers/${customerId}/contracts/${contractId}/signature?sent=1&delivery=${encodeURIComponent(deliveryStatus)}`)
+}
+
+export async function registerEarlyStartAction(form: FormData) {
+  const customerId = text(form.get('customer_id'))
+  const contractId = text(form.get('customer_contract_id'))
+  const guard = await requireAdminActionAccess(['contracts.write'])
+  const { companyId } = await loadCustomerTenantContext(customerId, guard)
+  await assertContractTenant({ companyId, customerId, contractId })
+  if (!companyId || await protectedCustomerAccess({ companyId, actorUserId: guard.userId, customerId, subject: 'document' }) === 'denied') {
+    throw new Error(RESTRICTED_CUSTOMER_MESSAGE)
+  }
+  const saved = await recordEarlyStartRequest({
+    companyId, customerId, contractId, actorUserId: guard.userId, source: 'operator',
+    version: Number(form.get('version')), requestedOn: text(form.get('requested_on')), reference: text(form.get('reference')),
+  })
+  const path = `/admin/customers/${customerId}/contracts/${contractId}/signature`
+  if (!saved) redirect(path + '?error=' + encodeURIComponent('Begäran kunde inte registreras. Kontrollera datum, underlag och om en begäran redan finns.'))
+  revalidatePath(path)
+  revalidatePath(`/admin/customers/${customerId}`)
+  revalidatePath('/admin/operations/switches', 'layout')
+  redirect(path + '?notice=' + encodeURIComponent('Kundens begäran om tidig start har registrerats.'))
 }
