@@ -28,7 +28,7 @@ export async function savePairReview(form: FormData) {
   if (!user || user.id !== access.userId) redirect(route+'?error=energy_sharing_forbidden')
   const {data,error} = await client.rpc('gridex_record_energy_sharing_pair_v1' as never, {
     p_company_id:companyId, p_case_id:ids[0], p_input_point_id:ids[1], p_output_point_id:ids[2],
-    p_review:{ ...details, evidenceReference:value('evidenceReference'), revoked },
+    p_review:{ ...details, decisionReason:value('decisionReason'), evidenceReference:value('evidenceReference'), revoked },
   } as never)
   if (error || !data) {
     const code = ['energy_sharing_forbidden','energy_sharing_review_dates','energy_sharing_review_missing'].find(key => error?.message===key)

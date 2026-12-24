@@ -1,8 +1,10 @@
+import { formatAdminDateTime } from '@/lib/ui/format'
 import { savePairReview } from './pair-review-actions'
 
 type Point = { id:string; metering_point_id:string; point_type:string; valid_from:string; valid_to:string|null }
 export type Review = {
   caseId:string; reviewId:string; inputPointId:string; outputPointId:string; share:string|null
+  decisionReason:string|null; decidedAt:string; decidedBy:string
   validFrom:string|null; validTo:string|null; revoked:boolean; changed:boolean; evidenceReference:string
 }
 const checkLabels = [
@@ -31,6 +33,8 @@ export function PairReview({companyId,caseId,points,reviews}:{companyId:string;c
     <summary className="cursor-pointer font-semibold">Pröva andel av uppmätt inmatning</summary>
     {reviews.map(r=><div key={r.reviewId} className="space-y-1 border-b pb-2">
       <p>{pointName(r.inputPointId)} → {pointName(r.outputPointId)} · {r.evidenceReference}</p>
+      <p>{r.decisionReason || 'Skäl saknas i det äldre beslutet.'}</p>
+      <p className="break-all text-xs">Beslut av {r.decidedBy} · {formatAdminDateTime(r.decidedAt)}</p>
       {r.revoked ? <p>Återkallad</p> : <>
         <p>Andel {r.share?.replace('.',',')} · {r.validFrom} – {r.validTo ?? 'tills vidare'}</p>
         {r.changed && <p role="alert">Ärendet har ändrats. Gör en ny prövning.</p>}
@@ -40,11 +44,13 @@ export function PairReview({companyId,caseId,points,reviews}:{companyId:string;c
           <input type="hidden" name="reviewId" value={r.reviewId}/>
           <input type="hidden" name="inputPointId" value={r.inputPointId}/>
           <input type="hidden" name="outputPointId" value={r.outputPointId}/>
+          <label>Skäl till återkallelsen<textarea required name="decisionReason" className={field}/></label>
           <label>Referens till återkallelsen<input name="evidenceReference" required className={field}/></label>
           <button type="submit" className={field}>Återkalla prövningen</button>
         </form>
       </>}
     </div>)}
+    <p>Om flera anmälningar tillsammans överstiger uttaget i en kvart stoppas underlaget. Kontrollera alla berörda andelar och dokumentera beslutet.</p>
     <p>Hämta andelen direkt från anmälan. Begär komplettering om andelen saknas. En ny prövning ersätter hela den tidigare prövningen för samma punktpar.</p>
     <form action={savePairReview} className="space-y-3">
       <Scope companyId={companyId} caseId={caseId}/>
@@ -57,6 +63,7 @@ export function PairReview({companyId,caseId,points,reviews}:{companyId:string;c
         <label>Gäller till (valfritt)<input name="validTo" type="date" className={field}/></label>
         <label>Nätavtalets startdag<input name="networkStart" type="date" required className={field}/></label>
         <label>Dag för begäran till nätföretaget<input name="requestDay" type="date" required className={field}/></label>
+        <label>Skäl till beslutet<textarea required name="decisionReason" className={field}/></label>
         <label>Referens till granskat underlag<input name="evidenceReference" required className={field}/></label>
       </div>
       {checkLabels.map((label,i)=><label key={label} className="block"><input name={'GD'+(i+1)} type="checkbox" required value="yes"/> {label}</label>)}

@@ -29,6 +29,7 @@ beforeAll(async () => {
   await applyForwardMigration(db,'20261229100000_ediel_production_company_settings')
   await applyForwardMigration(db,'20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient')
   await applyForwardMigration(db,'20270120409999_energy_sharing_pair_reviews')
+  await applyForwardMigration(db,'20270120410002_sharing_review_reason')
   await db.exec(`grant usage on schema auth to authenticated;
     create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable as $$
       select '2027-03-01 11:00Z'::timestamptz $$;`)
@@ -49,7 +50,7 @@ beforeAll(async () => {
 afterAll(async () => db?.close())
 const checks = { GD1:true, GD2:true, GD3:true, GD4:true, GD5:true, GD6:true }
 const base = { share:'0.3',validFrom:'2027-01-01',validTo:'2027-02-28',networkStart:'2026-01-01',requestDay:'2027-01-03',
-  evidenceReference:'Granskad handling A',checks,revoked:false }
+  decisionReason:'Ny anmälan styrker fördelningen',evidenceReference:'Granskad handling A',checks,revoked:false }
 async function asUser<T>(actor: number, sql: string, params: unknown[] = []) {
   return db.transaction(async tx => {
     await tx.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({ sub:id(actor),role:'authenticated' })])
@@ -83,7 +84,7 @@ it('använder endast styrkt andel för rätt punktpar, bolag och dag', async () 
 
 it('avvisar ofullständig prövning, saknade bevis, datumfel och andra bolags punkter', async () => {
   for (const key of Object.keys(checks)) await expect(save(1,{ checks:{...checks,[key]:false} })).rejects.toThrow(/energy_sharing_/)
-  for (const patch of [{share:null},{share:'0'},{share:'1.01'},{share:'0.0000001'},{evidenceReference:' '},
+  for (const patch of [{share:null},{share:'0'},{share:'1.01'},{share:'0.0000001'},{decisionReason:'  '},{decisionReason:null},{decisionReason:undefined},{evidenceReference:' '},
     {validFrom:'2026-12-31'},{validTo:'2026-12-31'},{networkStart:'2027-01-02'},{requestDay:'2026-12-31'},{requestDay:'2027-03-02'}])
     await expect(save(1,patch)).rejects.toThrow(/energy_sharing_/)
   await expect(save(1,{},12)).rejects.toThrow('energy_sharing_forbidden')
@@ -105,7 +106,7 @@ it('visar enbart senaste prövning för eget bolag utan skyddshinder', async () 
   const overview = (actor: number, company: number) => asUser<Record<string,unknown>[]>(actor,
     'select public.gridex_energy_sharing_pair_overview_v1($1,$2) r',[id(company),[id(31),id(32),id(33)]])
   const latest = await save(1)
-  expect(await overview(11,1)).toEqual([expect.objectContaining({ reviewId:latest,share:'0.3',caseId:id(31) })])
+  expect(await overview(11,1)).toEqual([expect.objectContaining({ decisionReason:base.decisionReason, decidedBy:id(11), decidedAt:expect.any(String),reviewId:latest,share:'0.3',caseId:id(31) })])
   await expect(overview(12,1)).rejects.toThrow('energy_sharing_forbidden')
   expect(await overview(13,3)).toEqual([])
 })
@@ -120,6 +121,7 @@ it('visar separata punkter utan förvald andel och kontrollerar bolaget vid spar
         valid_from:'2027-01-01',valid_to:null })) }))
     expect(html).toContain('uppmätt inmatning')
     expect(html).toContain('name="share"')
+    expect(html).toContain('name="decisionReason"')
     expect(html).not.toMatch(/name="share"[^>]*value=/)
     const form = new FormData()
     const { checks, ...fields } = base

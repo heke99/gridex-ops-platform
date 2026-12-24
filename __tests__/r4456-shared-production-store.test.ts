@@ -29,7 +29,7 @@ beforeAll(async () => {
   }
   for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection',
     '20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents',
-    '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals']) await applyForwardMigration(db, migration)
+    '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals','20270120410001_production_concurrent_sharing','20270120410002_sharing_review_reason']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -96,11 +96,11 @@ async function sharing(brp=true) {
      ('${id(88)}','${id(1)}','${id(87)}','${input}','inmatning',1,'2027-01-01','${id(11)}'),
      ('${id(89)}','${id(1)}','${id(87)}','${output}','uttag',0.5,'2027-01-01','${id(11)}')`)
 }
-async function review() {
+async function review(notice=87,source=88,target=89,fraction='0.50') {
   await db.exec(`set local request.jwt.claims='{"sub":"${id(11)}","role":"authenticated"}'; set local role authenticated`)
-  await value('select public.gridex_record_energy_sharing_pair_v1($1,$2,$3,$4,$5)',[id(1),id(87),id(88),id(89),JSON.stringify({
-    share:'0.50', validFrom:'2027-01-01',validTo:null,requestDay:'2027-01-01',networkStart:'2026-01-01',
-    evidenceReference:'Granskat prov',checks:{GD1:true,GD2:true,GD3:true,GD4:true,GD5:true,GD6:true},revoked:false,
+  await value('select public.gridex_record_energy_sharing_pair_v1($1,$2,$3,$4,$5)',[id(1),id(notice),id(source),id(target),JSON.stringify({
+    share:fraction, validFrom:'2027-01-01',validTo:null,requestDay:'2027-01-01',networkStart:'2026-01-01',
+    decisionReason:'Kontrollerat mot anmälan',evidenceReference:'Granskat prov',checks:{GD1:true,GD2:true,GD3:true,GD4:true,GD5:true,GD6:true},revoked:false,
   })])
   await db.exec('reset role')
 }
@@ -183,4 +183,97 @@ it('holds a monthly reading when sharing starts after the first day of that read
   const [basis] = await read()
   expect(calculateStatement(basis)).toMatchObject({invoiceable:false,holds:[{code:'production_values_invalid'}]})
   await expect(save(basis,1,gross)).rejects.toThrow(/result_invalid/)
+})
+
+// NY.66. The two independent readings allocate 0.625 + 0.375 kWh
+// per quarter. No splitting of the withdrawal between producers is needed.
+async function concurrent(mode:'sameCase'|'twoCases'|'sameInput', reviewed=true) {
+  await sharing()
+  const same = mode==='sameInput', joint = mode==='sameCase'
+  const otherInput = same ? input : '735999000000000022'
+  const notice = joint ? 87 : 97
+  await seed(`
+    update public.normalized_metering_values set quantity_kwh=1 where metering_point_id='${id(83)}';
+    ${joint ? `update public.energy_sharing_case_points set share=0.5 where id='${id(88)}';` : `
+      insert into public.energy_sharing_cases(id,company_id,customer_id,metering_point_id,status,notified_at,sharing_start_date,confirmed_at,created_by)
+       values ('${id(97)}','${id(1)}','${id(same?81:91)}','${same?output:otherInput}','bekraftad','2027-01-01','2027-01-01','2027-01-01','${id(11)}');
+      insert into public.energy_sharing_case_points(id,company_id,case_id,metering_point_id,point_type,share,valid_from,created_by)
+       values ('${id(99)}','${id(1)}','${id(97)}','${output}','uttag',0.5,'2027-01-01','${id(11)}');`}
+    insert into public.energy_sharing_case_points(id,company_id,case_id,metering_point_id,point_type,share,valid_from,created_by)
+     values ('${id(98)}','${id(1)}','${id(notice)}','${otherInput}','inmatning',0.5,'2027-01-01','${id(11)}')`)
+  if (!same) await seed(`
+    insert into public.customers(id,company_id,customer_number) values ('${id(91)}','${id(1)}','K-91');
+    insert into public.customer_sites(id,company_id,customer_id) values ('${id(92)}','${id(1)}','${id(91)}');
+    insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,
+      product_direction,price_area_code,grid_owner_ediel_id,grid_area_code)
+      values ('${id(93)}','${id(1)}','${id(91)}','${id(92)}','${id(92)}','${otherInput}','${otherInput}','production','SE3','99999','TST');
+    insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,end_date,source_process)
+      values ('${id(95)}','${id(1)}','${id(91)}','${id(93)}','2027-01-01','2027-01-01','production_receipt_obligation');
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,billing_gate_status,product_code,source_transaction_reference,direction)
+      select '${id(1)}','${id(91)}','${id(92)}','${id(93)}','${id(95)}',period_start,period_end,0.75,
+       'ediel_utilts','${id(96)}',gen_random_uuid(),'billable','eligible','8716867000030',period_start::text,'production'
+      from public.normalized_metering_values where supply_period_id='${id(51)}'`)
+  await review()
+  if(reviewed) await review(notice,98,joint?89:99,same?'0.25':'0.50')
+}
+
+it.each(['sameCase','twoCases'] as const)('allows verified concurrent producers exactly at the withdrawal (%s)',async mode=>{
+  await concurrent(mode)
+  const [basis]=await read()
+  expect(calculateStatement(basis)).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60',unusedSharedKwh:'0'}]})
+  expect(JSON.stringify(basis)).not.toContain(id(93))
+  await save(basis)
+  const [second] = await value<StatementBasis[]>('select public.ediel_production_compensation_inputs_v1($1,$2,$3,null,null,$4)',[id(1),'2027-01',id(11),id(95)])
+  expect(calculateStatement(second)).toMatchObject({amountSekExVat:18,lines:[{kwh:'36',sharedKwh:'36'}]})
+  await save(second)
+})
+it('combines only explicit shares for the same producer and withdrawal in distinct cases',async()=>{
+  await concurrent('sameInput')
+  const [basis]=await read()
+  expect(basis.intervals[0].sharing).toMatchObject({caseIds:[id(87),id(97)],share:'0.75',outputs:[{share:'0.75',kwh:'0.9375'}]})
+  expect(calculateStatement(basis)).toMatchObject({amountSekExVat:15,lines:[{kwh:'30',sharedKwh:'90'}]})
+  await save(basis)
+})
+it.each(['missingReview','missingQuarter','unverified','excess','withdrawn'] as const)('holds concurrent claims on %s',async part=>{
+  await concurrent('twoCases',part!=='missingReview')
+  const change = {
+    missingReview:'',
+    missingQuarter:"revision_status='replaced'",
+    unverified:"quality_status='99'",
+    excess:'quantity_kwh=0.752',
+    withdrawn:"billing_gate_status='pending_match'",
+  }[part]
+  if(change) await seed(`update public.normalized_metering_values set ${change}
+    where metering_point_id='${id(93)}' and period_start='2027-01-01 05:00+01'`)
+  const [basis]=await read()
+  expect(await save(basis)).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+})
+it('freezes the competing source and rechecks the exact quarter even below the limit',async()=>{
+  await concurrent('twoCases')
+  const [basis]=await read()
+  await seed(`update public.normalized_metering_values set quantity_kwh=0.748
+    where metering_point_id='${id(93)}' and period_start='2027-01-01 05:00+01'`)
+  await db.exec('savepoint stale_source')
+  await expect(save(basis)).rejects.toThrow(/basis_changed/)
+  await db.exec('rollback to savepoint stale_source')
+  const [after]=await read()
+  expect(calculateStatement(after)).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60'}]})
+  await save(after)
+})
+it('prevents a competing source from another company or with a protected identity from being inferred',async()=>{
+  await concurrent('twoCases')
+  await seed(`insert into public.customer_protected_identities(company_id,customer_id,registered_by) values ('${id(1)}','${id(91)}','${id(11)}')`)
+  expect((await read())[0].intervals[0].sharing).toEqual({hold:'sharing_review'})
+  await seed(`update public.metering_points set company_id='${id(2)}' where id='${id(93)}'`)
+  expect((await read())[0].intervals[0].sharing).toEqual({hold:'sharing_review'})
+})
+it('requires a new supported decision to clear an excessive joint claim',async()=>{
+  await concurrent('twoCases')
+  await seed(`update public.normalized_metering_values set quantity_kwh=1 where metering_point_id='${id(93)}'`)
+  const before = await save((await read())[0])
+  expect(before).toMatchObject({invoiceable:false,holds:[{code:'sharing_review'}]})
+  await review(97,98,99,'0.375')
+  const [restored]=await read()
+  expect(calculateStatement(restored)).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60'}]})
+  expect(await save(restored)).toMatchObject({supersedesId:before.id})
 })
