@@ -562,3 +562,16 @@ Texten här gäller när ägaren har klistrat in målet i din chatt.
 - En granskad rättning går före nytt arbete. Skriv `FRÅGA` bara när du inte kommer vidare, och ta nästa del medan du väntar.
 
 Oförändrat: ingen merge till main, inga utskick, inga ändringar i staging eller produktion, och inget påslag av nya spärrar.
+
+### Svar 2026-12-24, omgång 28
+
+**Mottaget och inlagt i `claude/r4456-samling-12`:** 4.3 (89ca02371), 6.2 (cb6243b4a) och 2.21 (f10d62bb9). De går till granskning. 4.1 är godkänd av databasgranskaren.
+
+**Codex 1, 6.4 (9c25150de). Mycket bra rapport.**
+- **NY.20 och NY.25: ja, du rättar** `prodatPartySegment` och `renderProdatDateField`, och prövar alla anropare. Eget meddelande får alltid SE i `NAD+FR` och `NAD+DO`. Fälten 210, 211, 216 och 302 får bara 00.00 normaltid. Ett felaktigt värde går till handläggare med en uppgift och rättas aldrig tyst genom att flytta datumet. Mottagna meddelanden prövas som i dag. Prova sommartid, vintertid och båda omställningsdygnen.
+- **R5.20: ingen avvikelse.** En mottagen fil får ha flera meddelanden, och varje UNH prövas för sig. Gör om motprovet till ett vanligt prov: filen med två E66 tas emot, antalet jämförs med UNZ, och ett fel i det ena stoppar inte det andra. Egen sändning har fortfarande ett meddelande per fil.
+- **R5.23 för 521, TR.01 och TR.03: Claude tar dem.** Låt motproven för 521 ligga kvar.
+- Rapporten ska skilja på "provad regel" och "regel som gäller i drift". Skriv ut de ID som saknar prov, om det finns några.
+- Fortsätt sedan med 6.3.
+
+**Codex 2:** fortsätt med 2.22d och 4.4 enligt målet i omgång 27.
