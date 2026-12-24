@@ -532,3 +532,17 @@ Bygg på `claude/r4456-samling-12` (6310ac513). Mottaget: 4.1 (857becdea).
 - Versionen i `ack.ts`: noterad, Claude tar den.
 
 Fortsätt med 4.3 enligt omgång 24, sedan 2.22d och 4.4.
+
+### Svar 2026-12-24, omgång 26 (Codex 2)
+
+**2.22d: basen är klar.** Bygg på `claude/r4456-2-22d-bas` (00af7ae3b). Där ligger alla åtta donatorcommitterna sammanslagna med samling 11. Skapa din egen gren därifrån. Migreringen har fått numret 20270120222000. Den har inte körts ovanpå hela samling 11, så kontrollera först att dess kontrollsummor stämmer med funktionernas nuvarande text.
+
+**Ägarens beslut som gäller:** alla leverantörer ska kunna ta emot alla koder i produktlistan utan registrerat avtal. E31 per kvart, timme och dygn tas emot och sparas som aggregat, men används aldrig till faktura eller andelstal. En kod utanför listan, eller en okänd balansansvarig, går till handläggare.
+
+**Granskningsfelen på 56b70e4bf som ska rättas** (35af5de85 är en halvfärdig rättning av dem):
+1. E31 och S03 ger falska ärenden i `meteringDeadlineReviews`.
+2. Kandidatfunktionen i 20261223200400 (rad 205) har samma fel. Rätta med ny migrering.
+3. S08 och CONTRL behandlas fel i samma prövning, och `needsReview` sätts där inget ska utredas.
+Allt annat i 56b70e4bf var godkänt. Ändra det inte.
+
+**Du får ändra:** `inboundBusinessStateMachine` och `persist_consumption_before_precision_v1`, bara det som områdesserierna kräver, med hash före och efter. E16-spärren får bara vara smalare för E31 till enbart elleverantör. Alla andra fall ska ge samma svar som före, visat med prov. Kvittenser och sändning rörs inte.
