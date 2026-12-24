@@ -35,6 +35,13 @@ async function readStatus(ids: string[]) {
   return { relations, tests, now: Date.now() }
 }
 
+function Notice({children}: {children: React.ReactNode}) {
+  return <section className="mx-auto max-w-3xl space-y-4 p-6">
+    <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>
+    {children}
+  </section>
+}
+
 export default async function ConnectionStatusPage({ searchParams }: { searchParams: Promise<{ sida?: string }> }) {
   const access = await requireAdminPageAccess({ allOf: ['communication.read'] })
   const platform = access.isPlatformAdmin === true
@@ -50,17 +57,17 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
     return query().eq('id', scope.companyId)
   }
   const companies = await companiesForReader()
-  if (!companies) return <p>Välj ett bolag där du får läsa kommunikation.</p>
-  if (companies.error || companies.count === null || !companies.data) return unavailable
+  if (!companies) return <Notice><p>Välj ett bolag där du får läsa kommunikation.</p></Notice>
+  if (companies.error || companies.count === null || !companies.data) return <Notice>{unavailable}</Notice>
   const ids = companies.data.map(row => row.id)
-  if (!ids.length) return <p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p>
+  if (!ids.length) return <Notice><p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p></Notice>
   const { relations, tests, now } = await readStatus(ids)
   const deadlines = new Map(await Promise.all(ids.map(async id => {
     const { data, error } = await supabaseService.rpc('gridex_agent_publication_v1', { p_company_id: id })
     return [id, error ? undefined : data] as const
   })))
-  if (relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return unavailable
-  return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
+  if (relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return <Notice>{unavailable}</Notice>
+  return <section className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>
     <p>Här visas uppdrag och aktörstest. Ett godkänt test innebär inte att bolaget har startat i produktion.</p>
     {companies.data.map(company => {
@@ -93,5 +100,5 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
       {page > 1 && <Link className="underline" href={`${path}?sida=${page - 1}`}>Föregående sida</Link>}
       {start + pageSize < companies.count && <Link className="underline" href={`${path}?sida=${page + 1}`}>Nästa sida</Link>}
     </nav>}
-  </main>
+  </section>
 }
