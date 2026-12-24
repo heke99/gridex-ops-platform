@@ -29,10 +29,12 @@ import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/edie
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
+import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
-import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMarketTransition';
+import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
 import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receivedProdatStructuralAcks';
+import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan';
 // lib/ediel/flows/inboundProcessing.ts
 import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
@@ -746,6 +748,16 @@ async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReception
     ||inboundBusinessEffectsSuppressed(message)||!readSupplyReceptionNotice(message.raw_payload))return;
   const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
   if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+}
+
+/** KQ7, NY.44: a permission notice held for review is still answered in time when
+ * its own held-answer receipt says so. The receipt carries the reply only. */
+async function hasHeldPermissionAnswer(message:EdielMessageRow,permission:PermissionMarketTransitionResult|null,hasOwnNegative:boolean):Promise<boolean>{
+  if(!message.company_id||!message.raw_payload||!permission?.manifest?.some(entry=>entry.status==='held'))return false;
+  try{return await readReceivedProdatFinalResponsePlan({companyId:message.company_id,sourceMessageId:message.id,rawPayload:message.raw_payload})!==null}
+  // Own negatives never wait for this read. Otherwise the committed path
+  // reports the same failure as a blocked reply.
+  catch{return !hasOwnNegative}
 }
 
 async function linkInboundProdatMessageCanonically(params: {
@@ -1543,12 +1555,16 @@ export async function processInboundEdielMessage(params: {
         const received=await receiveSupplyNotice(runtimeMessage,supplyState)
           .catch((error:unknown)=>{receptionFailure={error};return null});
         await canonicalRuntime.sourceOwnerSession?.finish();
+        // An unanswered Z05 reaches the handler with its reply deadline. The
+        // recorder reports its own failures and never stops the replies.
+        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative});
         const applied=supply?.applied??permission?.applied??false;
         const fullyApplied=supply?.fullyApplied??permission?.fullyApplied??false;
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
-        const ownAckIds=received?.answerable||applied?await createCommittedDomainAcks(actorUserId,runtimeMessage)
+        const answersFromReceipts=received?.answerable||applied||await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
+        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage)
           :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true}):[];
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;

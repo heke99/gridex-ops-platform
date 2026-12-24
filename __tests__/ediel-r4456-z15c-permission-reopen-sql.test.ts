@@ -5,13 +5,12 @@
 // av ansökan och mottagarens juridiska sammanhang (i läsprovet även källans roll). Påhittade
 // parter, inget sänds.
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS } from '@/lib/ediel/reviews/ruleReviewText'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { runZ15cMigration } from './helpers/z15cMigration'
 
-const MIGRATION = 'supabase/migrations/20261226200000_ediel_z15c_keep_closed_permission.sql'
 const id = (n: number) => `d1700000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(1), B = id(2), ACTOR_A = id(3), ACTOR_B = id(4), READER = id(5), READER_COMPANY = id(6), CUSTOMER_A = id(7), CUSTOMER_B = id(8)
 const ESCO: Record<string, string> = { [A]: '12345', [B]: '67890' }
@@ -168,7 +167,7 @@ beforeAll(async () => {
   await seed(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select m.u,m.c,p.id,p.key,'allow','active',true
     from (values($1::uuid,$2::uuid,'metering.write'),($3,$4,'metering.write'),($5,$6,'metering.read')) m(u,c,k) join permissions p on p.key=m.k`, [ACTOR_A, A, ACTOR_B, B, READER, READER_COMPANY])
   await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Testkund A'),($3,$4,'private','active','K-2','Testkund B')`, [CUSTOMER_A, A, CUSTOMER_B, B])
-  await db.exec(readFileSync(MIGRATION, 'utf8'))
+  await runZ15cMigration(db)
 }, 120_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
@@ -804,7 +803,7 @@ describe('radering vid Z15C', () => {
     for (const permission of [stale, agreed]) await withdraws(permission)
     // Så såg raden ut efter en Z15C före den här migreringen.
     await seed('update metering_permissions set data_erase_at=$1 where id=$2', [planned, stale.id])
-    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    await runZ15cMigration(db)
     expect(await state(stale)).toMatchObject({ status: 'active', data_erase_at: null })
     expect((await state(agreed)).data_erase_at).toEqual(new Date('2027-09-01Z'))
     expect(await state(closed)).toEqual(kept)
@@ -836,7 +835,7 @@ describe('radering vid Z15C', () => {
     const expected = (await state(fresh)).data_erase_at!
     expect(expected.getTime()).toBeGreaterThan(Date.now())
 
-    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    await runZ15cMigration(db)
     expect(await state(closed)).toMatchObject({ status: 'ended', data_erase_at: expected })
     expect(await state(erased)).toMatchObject({ status: 'ended', data_erase_at: expected, data_erased_at: null })
     expect(await state(pending)).toMatchObject({ status: 'active', data_erase_at: null })
@@ -876,12 +875,12 @@ describe('radering som den kvarlämnade tiden redan har utlöst', () => {
     expect((await state(permission)).status).toBe(next ? 'ended' : 'active')
     await seed('update metering_permissions set data_erased_at=$1 where id=$2', [erasedAt, permission.id])
     at(kept ? '2027-04-12T09:00:00Z' : '2027-03-12T09:00:00Z')
-    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    await runZ15cMigration(db)
     const repaired = await state(permission)
     expect(repaired.data_erased_at).toEqual(kept ? new Date(erasedAt) : null)
     if (next) expect(repaired.data_erase_at!.getTime() > new Date(erasedAt).getTime()).toBe(!kept)
     else expect(repaired).toMatchObject({ status: 'active', data_erase_at: null })
-    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    await runZ15cMigration(db)
     expect(await state(permission)).toEqual(repaired)
   })
 })
@@ -918,12 +917,12 @@ describe('migreringen', () => {
   it('kan köras igen utan att ändra skrivaren och vägrar en okänd föregångare', async () => {
     const body = async () => (await query<{ definition: string, prosrc: string, metadata: unknown }>(`select pg_get_functiondef(oid) definition,prosrc,to_jsonb(p)-'prosrc' metadata from pg_proc p where oid=$1::regprocedure`, [signature]))[0]
     const before = await body()
-    await db.exec(readFileSync(MIGRATION, 'utf8'))
+    await runZ15cMigration(db)
     expect(await body()).toEqual(before)
     await db.exec('begin')
     try {
       await db.exec(before.definition.replace(before.prosrc, () => `${before.prosrc}\n-- annan version\n`))
-      await expect(db.exec(readFileSync(MIGRATION, 'utf8'))).rejects.toThrow('permission_ny44_predecessor_required')
+      await expect(runZ15cMigration(db)).rejects.toThrow('permission_ny44_predecessor_required')
     } finally { await db.exec('rollback') }
   })
 })

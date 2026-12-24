@@ -320,7 +320,7 @@ it('fresh bounded V omits required 321 and cannot mutate the still-pending permi
  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({fieldNumber:'321'})})]))
 })
 
-it('R15 holds an expanded May start on the June request before granting or replying to the object',async()=>{
+it('R15 holds an expanded May start on the June request without any grant and still answers the object once in time',async()=>{
  const p=await pendingZ14(),before=z14Market(p)
  const reportStartDate='2026-05-01T00:00:00Z'
  const raw=z14Wire(p,{reportStartDate})
@@ -340,7 +340,10 @@ it('R15 holds an expanded May start on the June request before granting or reply
  const first=partition()
  expect(first).toMatchObject({applied:false,manifest:[{permissionId:p.permissionId,status:'held',reason:'permission_report_start_review_required'}]})
  expect(z14Market(p)).toEqual(before)
- expect(replies(p,source).acks.filter(x=>x.message_family==='APERAK')).toEqual([])
+ // r4456: KQ7, NY.44, T.05. The object is known and only its date differs: one
+ // positive reply in time, while the permission stays pending for the reviewer.
+ const answered=replies(p,source).acks.filter(x=>x.message_family==='APERAK')
+ expect(answered).toMatchObject([{ack_outcome:'positive'}])
  // This synthetic source has one held object. Its durable operator task
  // must survive replay even after a reviewer closes it.
  const reviews=()=>sql<{id:string;status:string}[]>(`SELECT coalesce(jsonb_agg(to_jsonb(r)),'[]')
@@ -368,7 +371,7 @@ it('R15 holds an expanded May start on the June request before granting or reply
  expect(reviews()).toEqual([closed])
  expect(partition()).toEqual(first)
  expect(z14Market(p)).toEqual(before)
- expect(replies(p,source).acks.filter(x=>x.message_family==='APERAK')).toEqual([])
+ expect(replies(p,source).acks.filter(x=>x.message_family==='APERAK').map(x=>x.id)).toEqual(answered.map(x=>x.id))
 })
 
 it.each([

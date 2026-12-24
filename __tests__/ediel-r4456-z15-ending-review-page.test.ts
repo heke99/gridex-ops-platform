@@ -41,6 +41,9 @@ beforeAll(async () => {
     await review(uid(20), 'permission_ending', { caseReference: 'LI-1', messageType: 'Z15V', permissionStatus: 'A75', endReason: 'B80' }, 'z15_no_own_termination')
     await review(uid(21), 'permission_ending', { caseReference: 'LI-2', messageType: 'Z15VH', permissionStatus: 'A75', endReason: 'B77', endDate: '2026-11-30', requestedEndDate: '2026-12-01' }, 'z15_vh_end_date_differs')
     await review(uid(22), 'permission_ending_withdrawal', { caseReference: 'LI-3' }, 'z15c_consent_revoked')
+    await db.query(`insert into public.ediel_rule_reviews(id,company_id,environment,rule_id,subject_type,subject_key,status,due_at,input_refs,outcome,rule_edition,review_hash)
+        values($1,$2,'test','KQ7','held_reply','M:5','action_required','2027-01-21T09:30:00Z',$3,$4,'R44.5.6',$5)`,
+    [uid(23), ALFA, { edielMessageId: MESSAGE, caseReference: 'LI-4', messageCode: 'Z15', deviations: ['caseReference', 'meteringPoint'] }, { result: 'held_reply_unanswered' }, uid(23).replaceAll('-', '').repeat(2)])
     await db.exec('set session_replication_role = origin')
   })
 }, 180_000)
@@ -56,7 +59,7 @@ async function rows(user: string, company: string) {
 describe('NY.44: avslut som avviker på sidan Prövningar och frister', { timeout: 60_000 }, () => {
   it('visar egen rubrik, vad nätföretaget angav, mätpunkten och ärendereferensen', async () => {
     const list = await rows(STAFF, ALFA), row = list.find(html => html.includes('LI-1'))!
-    expect(list).toHaveLength(3)
+    expect(list).toHaveLength(4)
     expect(row).toContain(`${RULE_REVIEW_SUBJECT_LABELS.permission_ending} (NY.44)`)
     expect(row).not.toContain(RULE_REVIEW_LABELS['NY.44'])
     expect(row).toContain(RULE_REVIEW_RESULTS.z15_no_own_termination)
@@ -66,6 +69,14 @@ describe('NY.44: avslut som avviker på sidan Prövningar och frister', { timeou
     expect(row).not.toContain('Ingen frist kan räknas på underlaget')
     expect(row).not.toContain('Testkund Alfa')
     expect(row).toContain('Avgör')
+  })
+  it('ett obesvarat besked (KQ7) ligger först och visar vad som är fel och när svaret senast ska vara skickat', async () => {
+    const [row] = await rows(STAFF, ALFA)
+    expect(row).toContain(`${RULE_REVIEW_SUBJECT_LABELS.held_reply} (KQ7)`)
+    expect(row).toMatch(/Senast 2027-01-21[ ,kl.]*10[:.]30/)
+    expect(row).toContain(RULE_REVIEW_RESULTS.held_reply_unanswered)
+    expect(row).toContain('Z15: ärendereferensen finns inte hos oss, anläggningen finns inte hos oss.')
+    expect(row).toContain('Ärendereferens LI-4')
   })
   it('visar båda slutdatumen när de skiljer', async () => {
     const row = (await rows(STAFF, ALFA)).find(html => html.includes('LI-2'))!
