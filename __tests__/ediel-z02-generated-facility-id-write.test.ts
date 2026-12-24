@@ -57,6 +57,17 @@ function beforeReviewedCoreForward(current: string, signature: string): string {
   let source = current.match(/AS (\$[^$]*\$)([\s\S]*?)\1;/)?.[2]
   expect(source, 'current core source').toBeDefined()
   const capturedSource = source!
+  // NY.61 changed four exact anchors after second-precision causality.
+  if (sha256(source!) === '3f0ae4bde12ca35633afe5dad83342d724e9209108dd3a0f1f1808c640c6a3ee') {
+    const ownId = readFileSync(path.join(root, 'supabase/migrations/20261229800000_ediel_z02_own_metering_point_id.sql'), 'utf8')
+    const edits = [...ownId.matchAll(/\$old(\d)\$([\s\S]*?)\$old\1\$,\$new\1\$([\s\S]*?)\$new\1\$/g)]
+    expect(edits).toHaveLength(4)
+    for (const [, index, prior, patch] of edits) {
+      expect(source!.split(patch), 'NY.61 anchor ' + index).toHaveLength(2)
+      source = source!.replace(patch, prior)
+    }
+    expect(sha256(source!)).toBe('5164d2ff9373ed288b31e19bdb988ad3decd2295d84c4ba119ddcfa1eb94ab68')
+  }
   // 20261212000100 (reviewed second-precision causality) changes exactly one comparison in the core; reverse it.
   if (existsSync(path.join(root, SECOND_CAUSALITY)) && source!.split(SECOND_CAUSALITY_AFTER).length === 2) {
     source = source!.replace(SECOND_CAUSALITY_AFTER, SECOND_CAUSALITY_BEFORE)

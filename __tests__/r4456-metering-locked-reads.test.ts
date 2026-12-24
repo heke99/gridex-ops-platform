@@ -3,8 +3,8 @@
 // with an independently expiring link, without firing any refresh job.
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it } from 'vitest'
-import { functionDdl, readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
-import { isCaptured, topLevelStatements } from './helpers/forwardMigration'
+import { canonicalSchema, functionDdl, readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
+import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
 
 const id = (n: number) => '21710000-0000-4000-8000-' + String(n).padStart(12,'0')
 const a=id(1), b=id(2), point=id(3), site=id(4), customer=id(5)
@@ -38,7 +38,7 @@ it('cuts off cached and live totals at expiry, refreshes the right revision on l
       ${tableDdl('public.customer_consumption_cache_revisions')}
       ${['gridex_analytics_point_month_internal','gridex_customer_portfolio_forecast_accuracy','gridex_customer_portfolio_point_forecast_internal',
         'gridex_forecast_metering_period_totals_v1','gridex_rebuild_metering_monthly_consumption'].map(name=>functionDdl('public.'+name)).join('\n')}
-      ALTER TABLE normalized_metering_values ADD metering_point_id uuid, ADD period_start timestamptz, ADD period_end timestamptz,
+      ALTER TABLE normalized_metering_values ADD metering_point_id uuid, ADD period_start timestamptz, ADD period_end timestamptz, ADD quantity_kwh numeric,
         ADD source_type text,ADD quality_status text,ADD created_at timestamptz,ADD revision_status text,ADD direction text,
         ADD source_message_id uuid,ADD supply_period_id uuid,ADD status text;
 
@@ -69,9 +69,18 @@ it('cuts off cached and live totals at expiry, refreshes the right revision on l
     `)
     expect(await month(b)).toBe('45')
     const filename='20270120170001_metering_locked_reads.sql'
-    const migration=topLevelStatements(readMigration(filename))
-    await db.exec(migration.filter(sql=>!sql.startsWith('DO $beneficiary$') &&
-      !(isCaptured(filename) && sql.startsWith('DO $reads$'))).join('\n'))
+    // Load the captured objects and ACLs. The initial refresh is a SELECT,
+    // which applyForwardMigration does not replay.
+    const view=canonicalSchema.match(/^CREATE VIEW gridex_ediel_ack_replay\.readable_months_v1 [^;]*;/m)![0]
+    const acl=canonicalSchema.match(/^(?:REVOKE|GRANT) .+?gridex_ediel_ack_replay\.(?:readable_point_month_v1|refresh_locked_metering_months_v1|readable_months_v1)\b.*;$/gm)!
+    await db.exec([
+      functionDdl('gridex_ediel_ack_replay.readable_point_month_v1'), view,
+      functionDdl('gridex_ediel_ack_replay.refresh_locked_metering_months_v1'), ...acl,
+    ].join('\n'))
+    await applyForwardMigration(db, filename)
+    const refreshAll=topLevelStatements(readMigration(filename)).filter(sql=>sql.startsWith('SELECT gridex_ediel_ack_replay.refresh_locked_metering_months_v1'))
+    expect(refreshAll).toHaveLength(1)
+    await db.exec(refreshAll[0])
     for(const role of ['anon','authenticated','service_role']) {
       expect(await scalar(`select has_table_privilege('${role}','gridex_ediel_ack_replay.readable_months_v1','select')`)).toBe(false)
       expect(await scalar(`select has_function_privilege('${role}','gridex_ediel_ack_replay.refresh_locked_metering_months_v1(uuid,uuid)','execute')`)).toBe(false)

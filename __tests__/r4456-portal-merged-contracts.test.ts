@@ -19,6 +19,7 @@ it('bevarar läsning och ägarens ånger genom två genomförda sammanslagningar
  await db.exec('set check_function_bodies=on')
  await applyForwardMigration(db,'20270110110000_merge_signed.sql')
  await applyForwardMigration(db,'20270110165000_merged_read_ids.sql')
+ await applyForwardMigration(db,'20270110167000_merge_pending_contracts.sql')
  const next=uid(850), primary=uid(851), own=uid(852)
  io.user=A.reviewer
  await seed(db,`
@@ -32,6 +33,11 @@ it('bevarar läsning och ägarens ånger genom två genomförda sammanslagningar
     ('${A.company}','${io.user}','${A.customer}','manual'),
     ('${B.company}','${B.reviewer}','${B.customer}','manual'),
     ('${GRIDEX}','${B.registrar}','${own}','manual')`)
+ // 20270110167000 prevents a new merge with an active contract or open withdrawal period.
+ await expect(db.query("select public.gridex_merge_customers_v1($1,$2,$3::uuid[],$4,'Dubblett')",
+   [A.company,next,[A.customer],A.registrar])).rejects.toThrow('customer_merge_contract_pending')
+ await seed(db,`update customer_contracts set status='terminated',signed_at='2025-07-01',
+   ends_at='2025-08-01',withdrawal_deadline_at='2025-07-14' where id='${A.contract}'`)
  for(const [from,to] of [[A.customer,next],[next,primary]]) {
    await db.query("select public.gridex_merge_customers_v1($1,$2,$3::uuid[],$4,'Dubblett')",[A.company,to,[from],A.registrar])
  }
@@ -39,8 +45,9 @@ it('bevarar läsning och ägarens ånger genom två genomförda sammanslagningar
  expect(ctx.customerIds.sort()).toEqual([A.customer,next,primary].sort())
  expect(ctx.requestResponseCustomerIds).toEqual([primary])
  expect((await listPortalContracts(ctx)).map(x=>x.id)).toContain(A.contract)
+ // Check a request received within the original withdrawal period against the merged chain.
  const receipt=await submitPortalWithdrawal({actorUserId:io.user,companyId:A.company,customerIds:ctx.withdrawalCustomerIds??[],
-   contractId:A.contract,now:new Date('2027-07-10T12:00Z')})
+   contractId:A.contract,now:new Date('2025-07-10T12:00Z')})
  expect(receipt.withinDeadline).toBe(true)
  for(const user of [B.reviewer,B.registrar]){
    io.user=user

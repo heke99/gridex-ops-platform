@@ -11,7 +11,7 @@ import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyProtectedCustomerRegister } from './helpers/protectedCustomerRegister'
 
-const MIGRATION = readFileSync('supabase/migrations/20261223400000_ediel_grant_revocation_legal_time.sql', 'utf8')
+const MIGRATION = '20261223400000_ediel_grant_revocation_legal_time'
 const stack = createNativeRestStack()
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
@@ -28,9 +28,9 @@ let GET: typeof import('@/app/api/ediel/services/commands/route').GET
 
 beforeAll(async () => {
   await stack.start(async db => {
-    await applyForwardMigration(db, '20261223400000_ediel_grant_revocation_legal_time')
+    await applyForwardMigration(db, MIGRATION)
     // Omkörning är tillåten. Den rullas tillbaka, så att senare migreringars kroppar i schema.sql står kvar.
-    await db.exec('begin'); await db.exec(MIGRATION); await db.exec('rollback')
+    await db.exec('begin'); await applyForwardMigration(db, MIGRATION); await db.exec('rollback')
     await applyProtectedCustomerRegister(db)
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status) values ('${provider}', 'Tjänstebolaget', 'active'), ('${beneficiary}', 'Mottagaren', 'active'), ('${otherBeneficiary}', 'Annan motpart', 'active'), ('${stranger}', 'Utomstående', 'active');

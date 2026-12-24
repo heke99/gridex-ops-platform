@@ -9,7 +9,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { topLevelStatements } from './helpers/forwardMigration'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 import { ALIGNMENT } from './helpers/r443ProductionForm'
@@ -108,9 +108,9 @@ beforeAll(async () => {
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
   for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
-    for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
+    for (let pass = 0; pass < 2; pass += 1) await applyForwardMigration(io.db, file)
   }
-  await io.db.exec(topLevelStatements(readFileSync('supabase/migrations/20261231886000_ediel_tenant_tables_forced_row_security.sql', 'utf8')).filter(statement => /^CREATE FUNCTION gridex_unattributed_intake\./.test(statement)).join('\n').replaceAll('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+  await applyForwardMigration(io.db, '20261231886000_ediel_tenant_tables_forced_row_security.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
