@@ -421,6 +421,15 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 
 **Mottagna och i granskning:** 13.6 (22ccbf5fb), 13.7 (bc404c86d), 14.3 (3ed904204).
 
+**Svar till Codex 1, FRÅGA 14.4.** Mycket bra prov. Målet är att resan ska bli grön hela vägen till godkänd produktion. Ta detta före 14.5, på bas `00a013831` eller senare. Migreringar 20270120543000–543900.
+1. **Balansansvar före aktivering.** Registret kräver aktivt bolag, och aktivering kräver driftklar Ediel. Det är en cirkel. Tillåt registrering när bolaget är under anslutning, bara i `ediel_register_company_brp_v1` och läsningen av samma register. Medlemskap, behörigheter, underlag, marknadsaktör och bolagsfilter är oförändrade. Ändra inte `actor_v1` för andra anrop. Pausade och avslutade bolag nekas som förut. Fråga efter uppgiften på ett ställe i guiden.
+2. **Ombudsaktivering.** `AGENT_ACTIVATION_STOP` och `agent_shared_ack_pending` var tillfälliga och väntade på 2.2. 2.2 ingår i basen. Ta bort just det stoppet, i kod och databas, och ersätt det med de verkliga villkoren: avtalets alla uppgifter finns (`agentMandateGaps` tom), Svenska kraftnäts godkännande, giltig tid och superadmin med skäl. Varje ändring kräver nytt aktörstest som i dag. Prov: två bolag med samma ombud får rätt egna kvittenser ur samma fil. Ingen befintlig relation aktiveras av migreringen.
+3. **Portalbevis.** Beviset gäller aktören själv, alltså uppdragsbolagets eget Ediel-id. 21660 är ombudets id och ska fortsätta nekas som bevis för uppdragsbolaget. Skriv det tydligt i guiden.
+4. **De två bockarna: ja, rätta.** Gemensamma uppgifter blir klart först med produktionscertifikat och adress för varje meddelandefamilj som rollen använder. Bolagsinställningar blir klart först med verifierad domän, publicerat pris och aktiv fakturapartner. Visa vad som saknas.
+5. **Rutterna.** Registrering av Ediel-id en gång. Guiden skapar produktionsprofil och meddelandekoder från registret i samma steg som rutten, avstängda tills slutgodkännandet. Aktörstest hämtas från godkända portalbevis.
+6. **Driftkontakt.** `companies.operations_contact` och `ediel_actor_settings.operations_contact_email` läses av larmen men har ingen sida. Lägg ett fält i guiden och på bolagskortet för superadmin: välj bland bolagets aktiva användare och visa om personen saknar `communication.write`. Fältet ger aldrig någon ny behörighet. Logga ändringen.
+Behåll provet som slutprov. Säg till med FRÅGA om något villkor måste mjukas upp, gör det inte själv.
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
