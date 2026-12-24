@@ -834,17 +834,36 @@ export type SupplierSwitchEventInput = {
   payload?: Record<string, unknown>;
 };
 
+type SupplierSwitchStatusUpdate = {
+  requestId: string;
+  status: SupplierSwitchRequestStatus;
+  failureReason?: string | null;
+  externalReference?: string | null;
+  // Replaces the default "status_updated" event; written in the same transaction.
+  event?: SupplierSwitchEventInput;
+};
+
+/** The database checks these under the switch's row lock, together with the write. */
+export type SupplierSwitchRefusalGuard = {
+  /** Omitted: every status except the ones a carried out Z04 has given. */
+  openStatuses?: readonly string[];
+  /** The switch must still have this Z03. */
+  outboundZ03MessageId?: string;
+};
+
+export function updateSupplierSwitchRequestStatus(
+  supabase: SupabaseClient,
+  params: SupplierSwitchStatusUpdate,
+): Promise<SupplierSwitchRequestRow>;
+/** Returns null, and writes nothing, when the switch no longer may be ended by the refusal. */
+export function updateSupplierSwitchRequestStatus(
+  supabase: SupabaseClient,
+  params: SupplierSwitchStatusUpdate & { refusal: SupplierSwitchRefusalGuard },
+): Promise<SupplierSwitchRequestRow | null>;
 export async function updateSupplierSwitchRequestStatus(
   supabase: SupabaseClient,
-  params: {
-    requestId: string;
-    status: SupplierSwitchRequestStatus;
-    failureReason?: string | null;
-    externalReference?: string | null;
-    // Replaces the default "status_updated" event; written in the same transaction.
-    event?: SupplierSwitchEventInput;
-  },
-): Promise<SupplierSwitchRequestRow> {
+  params: SupplierSwitchStatusUpdate & { refusal?: SupplierSwitchRefusalGuard },
+): Promise<SupplierSwitchRequestRow | null> {
   const actorId = await getActorId(supabase);
   const nowIso = new Date().toISOString();
 
@@ -877,7 +896,7 @@ export async function updateSupplierSwitchRequestStatus(
     },
   };
 
-  const { data, error } = await supabase.rpc("gridex_transition_supplier_switch_v1", {
+  const args = {
     p_company_id: current.company_id,
     p_request_id: params.requestId,
     p_patch: patch,
@@ -888,9 +907,17 @@ export async function updateSupplierSwitchRequestStatus(
       payload: event.payload ?? {},
       created_by: actorId,
     },
-  });
+  };
+  const { data, error } = params.refusal
+    ? await supabase.rpc("gridex_refuse_supplier_switch_v1", {
+        ...args,
+        p_open_statuses: params.refusal.openStatuses ? [...params.refusal.openStatuses] : null,
+        p_outbound_z03_message_id: params.refusal.outboundZ03MessageId ?? null,
+      })
+    : await supabase.rpc("gridex_transition_supplier_switch_v1", args);
 
   if (error) throw error;
+  if (params.refusal && (data as { applied?: boolean } | null)?.applied !== true) return null;
   return (data as { request: SupplierSwitchRequestRow }).request;
 }
 

@@ -5,6 +5,7 @@ import { supabaseService } from '@/lib/supabase/service'
 
 
 import { checkCustomerInfoRequestAuthorization, createCustomerInfoRequest, queueCustomerInfoRequestForDispatch, type InfoRequestDispatchResult } from '@/lib/onboarding/infoRequests'
+import { completeUnpreparedZ01Request, hasOpenZ01, isSameZ01, readActiveZ01Request, z01InProgressUntil, type ActiveZ01Input } from '@/lib/onboarding/openZ01'
 import { findLatestRejectedZ01Request, REJECTED_Z01_NEXT_ACTION, REJECTED_Z01_REASON } from '@/lib/onboarding/rejectedZ01'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { parseProdatMessage } from '@/lib/ediel/prodat/parser'
@@ -30,66 +31,19 @@ import { transferMeteringPointToNewCustomer } from '@/lib/metering/meteringPoint
 import type { JobOutcome, JobRow, JsonRecord } from './automation.part-1'
 import { addressFingerprint, automationActorId, blockerResult, clean, customerDataResolutionReason, duplicate, enqueueSupplierSwitchAutomation, missingSchema, nowIso, originalCustomerDataSnapshot, priceArea, record, resolveCustomerSiteGridOwner, setOperationSnapshotRequestReference, textField } from './automation.part-1'
 
-export async function requestForSite(input: {
-  companyId: string;
-  customerId: string;
-  siteId: string;
-  meteringPointId?: string | null;
-  operationId?: string | null;
-  gridOwnerId?: string | null;
-}) {
-  const ACTIVE_STATUSES = [
-    'draft',
-    'blocked',
-    'route_missing',
-    'missing_authorization',
-    'manual_review_required',
-    'ready_to_send',
-    'z01_prepared',
-    'sent_to_grid_owner',
-    'waiting_for_z02',
-    'waiting_for_aperak',
-    'waiting_for_contrl',
-    'z02_received',
-    'ready_for_switch',
-  ]
-
-  // Phase 1: exact match by operation_id when provided
-  if (input.operationId) {
-    let q = supabaseService
-      .from('customer_info_requests')
-      .select('*')
-      .eq('company_id', input.companyId)
-      .eq('customer_id', input.customerId)
-      .eq('site_id', input.siteId)
-      .eq('request_type', 'z01_customer_masterdata')
-      .eq('operation_id', input.operationId)
-      .in('status', ACTIVE_STATUSES)
-    if (input.meteringPointId !== undefined) q = input.meteringPointId === null
-      ? q.is('metering_point_id', null) : q.eq('metering_point_id', input.meteringPointId)
-    if (input.gridOwnerId) q = q.eq('grid_owner_id', input.gridOwnerId)
-    const { data, error } = await q.order('updated_at', { ascending: false }).limit(1).maybeSingle()
-    if (error && !missingSchema(error)) throw error
-    if (data) return data as JsonRecord
+/**
+ * The request the job must reuse or stop at, or a new one. Phase 2 of the lookup has no
+ * operation_id filter: another operation's request for the same Z01 is found as well.
+ */
+export async function requestForSite(input: ActiveZ01Input, create: (createKey: string) => Promise<unknown>): Promise<JsonRecord> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { request, createKey } = await readActiveZ01Request(input)
+    if (request) return request
+    // Another job may have created it first. Then the database returns that request.
+    const created = await create(createKey) as JsonRecord
+    if (isSameZ01(created, input)) return created
   }
-
-  // Phase 2: fallback to latest active/blocked request regardless of operation_id.
-  // Reusing an existing blocked/route_missing request instead of creating a new one
-  // prevents accumulation of stuck pending grid_owner_data_requests.
-  let q2 = supabaseService
-    .from('customer_info_requests')
-    .select('*')
-    .eq('company_id', input.companyId)
-    .eq('customer_id', input.customerId)
-    .eq('site_id', input.siteId)
-    .eq('request_type', 'z01_customer_masterdata')
-    .in('status', ACTIVE_STATUSES)
-  if (input.meteringPointId !== undefined) q2 = input.meteringPointId === null
-    ? q2.is('metering_point_id', null) : q2.eq('metering_point_id', input.meteringPointId)
-  if (input.gridOwnerId) q2 = q2.eq('grid_owner_id', input.gridOwnerId)
-  const { data: data2, error: error2 } = await q2.order('updated_at', { ascending: false }).limit(1).maybeSingle()
-  if (error2 && !missingSchema(error2)) throw error2
-  return data2 as JsonRecord | null
+  throw new Error('customer_info_request_changed_concurrently')
 }
 
 export async function linkOperationResources(input: {
@@ -197,7 +151,21 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
     }
   }
 
-  const createRequest = (gridOwnerId?: string | null) => createCustomerInfoRequest({
+  const siteRequest = { companyId: job.company_id, customerId: job.customer_id, siteId: job.customer_site_id,
+    meteringPointId: job.metering_point_id, operationId }
+  // Another operation's open Z01 is never prepared again, linked or changed by this job.
+  const stopAtOther = (request: JsonRecord): JobOutcome | null => {
+    if (request.operation_id !== operationId && hasOpenZ01(request)) {
+      return { status: 'skipped', result: { reason: 'z01_already_open', customer_info_request_id: String(request.id) } }
+    }
+    const until = z01InProgressUntil(request, operationId)
+    return until ? { status: 'queued', runAfter: until, result: { reason: 'z01_in_progress', customer_info_request_id: String(request.id) } } : null
+  }
+  const active = await readActiveZ01Request(siteRequest)
+  const stopped = active.request ? stopAtOther(active.request) : null
+  if (stopped) return stopped
+
+  const createRequest = (automationKey: string, gridOwnerId?: string | null) => createCustomerInfoRequest({
     companyId: job.company_id,
     actorUserId: actorUserId,
     customerId: job.customer_id,
@@ -210,16 +178,16 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
     notes: 'Automatiskt skapad från kundkortet.',
     externalReference: `AUTO-Z01-${job.id.slice(0, 8).toUpperCase()}`,
     operationId,
+    automationKey,
   })
   const scopeAuthorization = await resolveCurrentInfoRequestScopeAuthorization({
     company_id: job.company_id, customer_id: job.customer_id,
     site_id: job.customer_site_id, metering_point_id: job.metering_point_id,
   })
   if (!scopeAuthorization.gridOwnerDocumentId) {
-    const blockedRequest = await requestForSite({
-      companyId: job.company_id, customerId: job.customer_id,
-      siteId: job.customer_site_id, meteringPointId: job.metering_point_id, operationId,
-    }) ?? await createRequest()
+    const blockedRequest = await requestForSite(siteRequest, (key) => createRequest(key))
+    const blockedByOther = stopAtOther(blockedRequest)
+    if (blockedByOther) return blockedByOther
     const checked = await checkCustomerInfoRequestAuthorization({
       companyId: job.company_id, actorUserId, requestId: String(blockedRequest.id),
     })
@@ -254,15 +222,11 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
     }
   }
 
-  const existing = await requestForSite({
-    companyId: job.company_id,
-    customerId: job.customer_id,
-    siteId: job.customer_site_id,
-    meteringPointId: job.metering_point_id,
-    operationId,
-    gridOwnerId: resolved.result.gridOwnerId,
-  })
-  const request = existing ?? await createRequest(resolved.result.gridOwnerId)
+  const gridOwnerId = resolved.result.gridOwnerId
+  const request = await requestForSite({ ...siteRequest, gridOwnerId }, (key) => createRequest(key, gridOwnerId))
+  const other = stopAtOther(request)
+  if (other) return other
+  await completeUnpreparedZ01Request(job.company_id, request, { meteringPointId: job.metering_point_id, gridOwnerId })
 
   const dispatch = await queueCustomerInfoRequestForDispatch({
     companyId: job.company_id,

@@ -441,3 +441,48 @@ describe('ett sent Z02 häver inte avvisningen (F02)', () => {
     await db.exec('RESET ROLE'); expect(await tasks()).toHaveLength(1)
   })
 })
+
+describe('avvisat Z03 och bytets status i samma uppdatering', () => {
+  const OPEN = ['draft', 'prepared', 'queued', 'submitted']
+  const company = randomUUID(), z03 = randomUUID()
+  async function refuseSwitch(status: string, options: { open?: string[] | null; z03?: string | null; company?: string; to?: string } = {}) {
+    const id = randomUUID()
+    await db.query('INSERT INTO public.supplier_switch_requests(id,company_id,customer_id,status,outbound_z03_message_id) VALUES($1,$2,$3,$4,$5)', [id, company, randomUUID(), status, z03])
+    const run = () => db.query<{ r: { applied: boolean } }>('SELECT public.gridex_refuse_supplier_switch_v1($1,$2,$3::jsonb,$4::jsonb,$5::text[],$6) r',
+      [options.company ?? company, id, JSON.stringify({ status: options.to ?? 'failed', failure_reason: 'avvisat' }), JSON.stringify({ event_type: 'status_updated' }), options.open === undefined ? OPEN : options.open, options.z03 === undefined ? z03 : options.z03])
+    const read = async () => (await db.query<{ status: string; failure_reason: string | null; events: number }>('SELECT status,failure_reason,(SELECT count(*)::int FROM public.supplier_switch_events WHERE switch_request_id=$1) events FROM public.supplier_switch_requests WHERE id=$1', [id])).rows[0]
+    return { run, read }
+  }
+  beforeEach(async () => {
+    await db.exec(`CREATE SCHEMA IF NOT EXISTS auth; CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$SELECT nullif(current_setting('test.role',true),'')$$;
+      SELECT set_config('test.role','service_role',false);
+      CREATE SCHEMA gridex_protected_customers; CREATE FUNCTION gridex_protected_customers.assert_caller_v1(uuid,uuid) RETURNS void LANGUAGE sql AS '';
+      CREATE FUNCTION public.gridex_can_write_company(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+      CREATE TABLE public.supplier_switch_requests(id uuid PRIMARY KEY,company_id uuid,customer_id uuid,status text,outbound_z03_message_id uuid,failure_reason text,updated_at timestamptz);
+      CREATE TABLE public.supplier_switch_events(switch_request_id uuid,event_type text,event_status text,message text,payload jsonb,company_id uuid,created_by uuid);`)
+    for (const name of ['public.gridex_assert_switch_writer_v1', 'public.gridex_transition_supplier_switch_v1']) await db.exec(captured(name))
+  })
+  it.each(OPEN)('ett byte som är %s avslutas, med en händelse', async status => {
+    const own = await refuseSwitch(status)
+    expect((await own.run()).rows[0].r.applied).toBe(true)
+    expect(await own.read()).toEqual({ status: 'failed', failure_reason: 'avvisat', events: 1 })
+  })
+  it.each([['accepted', OPEN], ['completed', OPEN], ['accepted', null], ['completed', null], ['accepted', ['accepted']], ['cancelled', OPEN]] as const)('stoppas: ett byte som är %s ändras inte (öppna statusar: %s)', async (status, open) => {
+    const own = await refuseSwitch(status, { open: open && [...open] })
+    expect((await own.run()).rows[0].r.applied).toBe(false)
+    expect(await own.read()).toEqual({ status, failure_reason: null, events: 0 })
+  })
+  it('stoppas: en annan Z03, ett annat bolag, en annan status och en annan roll', async () => {
+    const resent = await refuseSwitch('submitted', { z03: randomUUID() })
+    expect((await resent.run()).rows[0].r.applied).toBe(false)
+    const foreign = await refuseSwitch('submitted', { company: randomUUID() }), other = await refuseSwitch('submitted', { to: 'accepted' })
+    await expect(foreign.run()).rejects.toThrow('supplier_switch_not_found_for_tenant')
+    await expect(other.run()).rejects.toThrow('supplier_switch_refusal_status_invalid')
+    await db.exec("SELECT set_config('test.role','authenticated',false)")
+    const denied = await refuseSwitch('submitted')
+    await expect(denied.run()).rejects.toThrow('supplier_switch_refusal_service_role_required')
+    for (const own of [resent, foreign, other, denied]) expect(await own.read()).toMatchObject({ status: 'submitted', events: 0 })
+    expect((await db.query<{ callable: boolean }>(`SELECT has_function_privilege(role.name,'public.gridex_refuse_supplier_switch_v1(uuid,uuid,jsonb,jsonb,text[],uuid)','EXECUTE') callable
+      FROM (VALUES('anon'),('authenticated'),('service_role')) role(name)`)).rows.map(row => row.callable)).toEqual([false, false, true])
+  })
+})

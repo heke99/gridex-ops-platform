@@ -14,6 +14,9 @@ vi.mock('@/lib/supabase/service', async () => {
     from: memoryTable(db),
     rpc: async (name: string, input: { p_request: Row; p_company_id: string }) => {
       if (name !== 'gridex_create_customer_info_request_v1') throw Error(`Okänt anrop ${name}`)
+      // customer_info_requests_company_automation_key_uidx: samma nyckel ger det ärende som redan finns.
+      const existing = input.p_request.automation_key && db.rows.customer_info_requests.find(row => row.company_id === input.p_company_id && row.automation_key === input.p_request.automation_key)
+      if (existing) return { data: { created: false, request: structuredClone(existing) }, error: null }
       const request = { verified_payload: {}, requested_data_categories: [], blocker_reason: null, grid_owner_data_request_id: null, outbound_request_id: null, ediel_message_id: null, sent_at: null,
         status: 'draft', ...structuredClone(input.p_request), company_id: input.p_company_id, id: id(100 + db.rows.customer_info_requests.length), created_at: new Date().toISOString(), updated_at: new Date().toISOString() }
       db.rows.customer_info_requests.push(request)
@@ -184,6 +187,12 @@ describe('handläggarens nya Z01', () => {
       expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toBeNull()
     }
   })
+  it.each(['cancelled', 'failed', 'rejected'])('som är sänd och sedan %s ersätter fortfarande avvisningen', async status => {
+    requests().push(rejected({ id: id(23), blocker_code: null, ediel_message_id: id(24), created_at: '2026-10-06T12:00:00.000Z', sent_at: now, status }))
+    expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toBeNull()
+    requests()[1].sent_at = null
+    expect(await findLatestRejectedZ01Request({ companyId: OWN, customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT })).toMatchObject({ id: REJECTED })
+  })
   it('blir ett nytt ärende med nytt meddelande-id, och det avvisade ärendet är oförändrat', async () => {
     const old = structuredClone(requests()[0])
     expect(await processCustomerDataRequest(job({ corrected_request_id: REJECTED }))).toMatchObject({ result: { reason: 'z01_prepared_pending_send_guard' } })
@@ -203,6 +212,84 @@ describe('handläggarens nya Z01', () => {
     expect(newInfoRequestHref({ customer_id: CUSTOMER, site_id: SITE, metering_point_id: POINT }))
       .toBe(`/admin/customer-info-requests?customer_id=${CUSTOMER}&site_id=${SITE}&metering_point_id=${POINT}#create-info-request`)
     expect(newInfoRequestHref({ customer_id: CUSTOMER, site_id: null, metering_point_id: POINT })).toBe(`/admin/customer-info-requests?customer_id=${CUSTOMER}#create-info-request`)
+  })
+})
+
+describe('en öppen Z01 per anläggning', () => {
+  const OP_A = id(41), OP_B = id(42), POINT_2 = id(51)
+  const run = (point: string | null, operation = OP_A, payload: Row = {}) => processCustomerDataRequest({ ...job(payload), id: operation, operation_id: operation, metering_point_id: point } as JobRow)
+  const prepared = () => requests().filter(row => row.status === 'z01_prepared')
+  const PREPARED = { result: { reason: 'z01_prepared_pending_send_guard' } }
+  /** Fullmakten gäller hela anläggningen, så ett jobb utan mätpunkt är också behörigt. */
+  beforeEach(() => {
+    db.rows.customer_info_requests = []
+    db.rows.metering_points.push({ id: POINT_2, company_id: OWN, customer_id: CUSTOMER, site_id: SITE, grid_owner_id: GRID })
+    db.rows.customer_authorization_documents[0].metering_point_id = null
+    db.rows.powers_of_attorney[0].metering_point_id = null
+  })
+  it.each([
+    ['handläggaren med mätpunkt, automatiken utan', POINT, null], ['handläggaren utan mätpunkt, automatiken med', null, POINT],
+    ['båda med samma mätpunkt', POINT, POINT], ['båda utan mätpunkt', null, null],
+  ])('stoppas: det andra jobbet förbereder ingen till (%s)', async (_fall, handler, automatic) => {
+    requests().push(rejected())
+    expect(await run(handler, OP_A, { corrected_request_id: REJECTED })).toMatchObject(PREPARED)
+    const before = structuredClone(requests())
+    expect(await run(automatic, OP_B)).toMatchObject({ status: 'skipped', result: { reason: 'z01_already_open', customer_info_request_id: before[1].id } })
+    expect(requests()).toEqual(before); expect(prepared()).toHaveLength(1)
+    expect(port.createGodr).toHaveBeenCalledTimes(1); expect(port.prepare).toHaveBeenCalledTimes(1)
+  })
+  it.each([[POINT, null], [null, POINT], [POINT, POINT]])('stoppas: automatiken först och handläggaren sedan ger en Z01 (%s, %s)', async (automatic, handler) => {
+    expect(await run(automatic)).toMatchObject(PREPARED)
+    expect(await run(handler, OP_B)).toMatchObject({ status: 'skipped' })
+    expect(prepared()).toHaveLength(1); expect(port.prepare).toHaveBeenCalledTimes(1)
+  })
+  it.each([[POINT, null], [null, POINT], [null, null], [POINT, POINT]])('två samtidiga jobb ger en Z01 (%s, %s)', async (first, second) => {
+    const outcomes = await Promise.all([run(first, OP_A), run(second, OP_B)])
+    expect(requests()).toHaveLength(1); expect(port.prepare).toHaveBeenCalledTimes(1)
+    expect(outcomes.map(own => own.status).sort()).toEqual(['needs_review', 'queued'])
+    // Det väntande jobbet körs igen när det andra är klart, och ser då den öppna Z01.
+    const waiting = outcomes.findIndex(own => own.status === 'queued')
+    expect(outcomes[waiting].runAfter).toBe('2026-10-06T15:05:00.000Z')
+    expect(await run([first, second][waiting], [OP_A, OP_B][waiting])).toMatchObject({ status: 'skipped' })
+    expect(requests()).toHaveLength(1); expect(port.prepare).toHaveBeenCalledTimes(1)
+  })
+  it.each(['sent_to_grid_owner', 'waiting_for_z02', 'manual_review_required'])('stoppas: en sänd Z01 (%s) förbereds inte en gång till och ändras inte', async status => {
+    requests().push(rejected({ status, blocker_code: null, sent_at: now, metering_point_id: null, grid_owner_id: id(18) }))
+    const before = structuredClone([requests(), db.rows.grid_owner_data_requests])
+    expect(await run(POINT)).toMatchObject({ status: 'skipped', result: { customer_info_request_id: REJECTED } })
+    expect([requests(), db.rows.grid_owner_data_requests]).toEqual(before); nothingSent()
+  })
+  it('stoppas: ett jobb utan fullmakt ändrar inte den öppna', async () => {
+    requests().push(rejected({ status: 'waiting_for_z02', blocker_code: null, sent_at: now }))
+    db.rows.authorization_scopes = []; const before = structuredClone(requests())
+    expect(await run(null)).toMatchObject({ status: 'skipped' }); expect(requests()).toEqual(before)
+  })
+  it('två kända mätpunkter på anläggningen stoppar inte varandra, var för sig eller samtidigt', async () => {
+    await run(POINT, OP_A); expect(await run(POINT_2, OP_B)).toMatchObject(PREPARED)
+    expect(prepared().map(row => row.metering_point_id)).toEqual([POINT, POINT_2])
+    db.rows.customer_info_requests = []
+    expect(await Promise.all([run(POINT, OP_A), run(POINT_2, OP_B)])).toMatchObject([PREPARED, PREPARED])
+    expect(prepared().map(row => row.metering_point_id).sort()).toEqual([POINT, POINT_2])
+  })
+  it('ett äldre ärende som aldrig förbereddes återanvänds och får mätpunkten', async () => {
+    requests().push(rejected({ status: 'blocked', blocker_code: 'grid_area_not_verified', metering_point_id: null, grid_owner_id: null, ediel_message_id: null, outbound_request_id: null, grid_owner_data_request_id: null, sent_at: null }))
+    expect(await run(POINT)).toMatchObject(PREPARED)
+    expect(requests()).toEqual([expect.objectContaining({ id: REJECTED, status: 'z01_prepared', metering_point_id: POINT, grid_owner_id: GRID })])
+  })
+  it('stoppas: en avvisad som skrivits över återanvänds inte av handläggarens nya begäran', async () => {
+    requests().push(rejected({ status: 'manual_review_required', blocker_code: 'z02_processing_enqueue_failed' }))
+    db.rows.customer_info_request_events = [{ company_id: OWN, customer_id: CUSTOMER, customer_info_request_id: REJECTED, event_type: 'z01_negative_aperak' }]
+    expect(await run(POINT, OP_A, { corrected_request_id: REJECTED })).toMatchObject(PREPARED)
+    expect(requests()).toHaveLength(2); expect(requests()[0].status).toBe('manual_review_required')
+  })
+  it('en avslutad Z01 hindrar inte nästa', async () => {
+    await run(POINT); Object.assign(requests()[0], { status: 'completed' })
+    expect(await run(POINT, OP_B)).toMatchObject(PREPARED); expect(requests()).toHaveLength(2)
+  })
+  it('ett annat bolags öppna Z01 för samma anläggnings-id stoppar inte', async () => {
+    requests().push(rejected({ company_id: OTHER, status: 'z01_prepared', blocker_code: null })); const foreign = structuredClone(requests()[0])
+    expect(await run(POINT)).toMatchObject(PREPARED)
+    expect(requests()[0]).toEqual(foreign); expect(prepared()).toHaveLength(2)
   })
 })
 

@@ -2,6 +2,8 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 // A Z01 the grid company refused with a negative APERAK is corrected and sent again only
 // by a person. The refused request is never reused: the corrected one is a new request.
+// A Z02 that was applied before the refusal stands: the wait is already fulfilled, the request
+// keeps its answer and no refusal is recorded. A Z02 that arrives after the refusal is held.
 export const REJECTED_Z01_REASON = 'Nätföretaget avvisade Z01 med negativt APERAK.'
 export const REJECTED_Z01_NEXT_ACTION = 'Kontakta kunden, rätta uppgifterna och sänd en ny Z01.'
 

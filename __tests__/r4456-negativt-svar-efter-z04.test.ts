@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Row } from './helpers/r4456MemoryDb'
 
-const db = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, ackResult: {} as Row, committed: null as Row | null, failTasks: false }))
+const db = vi.hoisted(() => ({ rows: {} as Record<string, Row[]>, ackResult: {} as Row, committed: null as Row | null, failTasks: false, beforeUpdate: null as (() => void) | null }))
 vi.mock('@/lib/supabase/service', async () => {
   const { memoryTable } = await import('./helpers/r4456MemoryDb')
   const table = memoryTable(db)
@@ -19,9 +19,14 @@ vi.mock('@/lib/supabase/service', async () => {
     rpc: async (name: string, args: Row) => {
       if (name === 'gridex_read_inbound_ack_source_v1') return { data: { version: 1, sourceMessage: db.rows.ediel_messages.find(row => row.id === SOURCE) }, error: null }
       if (name === 'gridex_apply_inbound_ack_source_v1') return { data: db.ackResult, error: null }
-      if (name === 'gridex_transition_supplier_switch_v1') {
+      if (name === 'gridex_transition_supplier_switch_v1' || name === 'gridex_refuse_supplier_switch_v1') {
+        db.beforeUpdate?.(); db.beforeUpdate = null
         const row = db.rows.supplier_switch_requests.find(own => own.id === args.p_request_id && own.company_id === args.p_company_id)!
-        Object.assign(row, args.p_patch); return { data: { request: structuredClone(row) }, error: null }
+        // Villkoret i databasens funktion. Den riktiga provas i r4456-z01-negativt-svar.
+        if (name === 'gridex_refuse_supplier_switch_v1' && (['accepted', 'completed'].includes(String(row.status))
+          || (args.p_open_statuses && !(args.p_open_statuses as string[]).includes(String(row.status)))
+          || (args.p_outbound_z03_message_id && row.outbound_z03_message_id !== args.p_outbound_z03_message_id))) return { data: { applied: false, request: structuredClone(row) }, error: null }
+        Object.assign(row, args.p_patch); return { data: { applied: true, request: structuredClone(row) }, error: null }
       }
       throw Error(`Okänt anrop ${name}`)
     },
@@ -82,7 +87,7 @@ const events = () => (db.rows.supplier_switch_events ?? []).filter(row => row.ev
 const executed = (status: string) => Object.assign(own(), { status, inbound_z04_message_id: Z04 })
 
 beforeEach(() => {
-  db.committed = null; db.failTasks = false
+  db.committed = null; db.failTasks = false; db.beforeUpdate = null
   db.rows = {
     supplier_switch_requests: [
       { id: SWITCH, company_id: OWN, customer_id: CUSTOMER, site_id: id(11), metering_point_id: id(12), status: 'submitted', rff_li_reference: 'LI-1', outbound_z03_message_id: SOURCE, inbound_z04_message_id: null, failed_at: null, failure_reason: null },
@@ -188,6 +193,24 @@ describe('en anläggning avvisas (BGM 34) i handläggarens väg', () => {
     own().outbound_z03_message_id = id(30)
     await handler('negative', false)
     expect(own().status).toBe('submitted')
+  })
+})
+
+describe('Z04 verkställs medan avvisningen behandlas', () => {
+  it.each([[true, 'accepted'], [false, 'accepted'], [true, 'completed'], [false, 'completed']] as const)('bytet förblir verkställt och handläggaren får ett ärende (hela Z03: %s, %s)', async (whole, status) => {
+    db.beforeUpdate = () => executed(status)
+    await handler('negative', whole)
+    expect(own()).toMatchObject({ status, inbound_z04_message_id: Z04, failed_at: null, failure_reason: null })
+    expect(tasks()).toHaveLength(1); expect(events()).toHaveLength(1)
+    expect((db.rows.supplier_switch_events ?? []).filter(row => row.event_type === 'ediel_ack_received')).toEqual([])
+  })
+  it('stoppas: ett byte som hinner sändas om eller avbrytas ändras inte av kvittot på en anläggning', async () => {
+    for (const change of [{ outbound_z03_message_id: id(30) }, { status: 'cancelled' }]) {
+      db.beforeUpdate = () => { Object.assign(own(), change) }
+      await handler('negative', false)
+      expect(own()).toMatchObject({ ...change, failed_at: null }); expect(tasks()).toEqual([])
+      Object.assign(own(), { status: 'submitted', outbound_z03_message_id: SOURCE })
+    }
   })
 })
 

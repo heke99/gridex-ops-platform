@@ -321,10 +321,9 @@ async function syncSwitchFromInboundAck(params: {
 
   if (params.outcome === "negative") {
     const companyId = params.sourceMessage.company_id ?? null;
-    const heldSwitch = companyId
-      ? await readSwitchHeldAfterZ04(companyId, current.id)
-      : null;
-    if (companyId && heldSwitch) {
+    const recordIfHeld = async () => {
+      const heldSwitch = companyId ? await readSwitchHeldAfterZ04(companyId, current.id) : null;
+      if (!companyId || !heldSwitch) return false;
       await recordNegativeAckAfterZ04({
         companyId,
         switchRequest: heldSwitch,
@@ -335,12 +334,15 @@ async function syncSwitchFromInboundAck(params: {
         inboundEmailMessageId: params.ackMessage.inbound_email_message_id ?? null,
         actorUserId: params.actorUserId,
       });
-      return current;
-    }
+      return true;
+    };
+    if (await recordIfHeld()) return current;
 
+    // A Z04 may be carried out after the read. The write itself then stops.
     const updated = await updateSupplierSwitchRequestStatus(supabase, {
       requestId: current.id,
       status: "failed",
+      refusal: {},
       failureReason:
         params.failureReason ??
         `${params.ackMessage.message_family} negativ kvittens.`,
@@ -349,6 +351,10 @@ async function syncSwitchFromInboundAck(params: {
         current.external_reference ??
         null,
     });
+    if (!updated) {
+      await recordIfHeld();
+      return current;
+    }
 
     await createSupplierSwitchEvent(supabase, {
       switchRequestId: current.id,
@@ -448,22 +454,27 @@ async function applyRefusalToCurrentSwitch(params: {
   if (!current || current.outbound_z03_message_id !== sourceMessage.id) return null;
   if (!params.wholeSourceRejected && !refusesOwnZ03Object(ackMessage, sourceMessage, current.rff_li_reference ?? null)) return null;
 
-  const held = await readSwitchHeldAfterZ04(companyId, current.id);
-  if (held) {
+  const recordIfHeld = async () => {
+    const held = await readSwitchHeldAfterZ04(companyId, current.id);
+    if (!held) return false;
     await recordNegativeAckAfterZ04({
       companyId, switchRequest: held, ackMessageId: ackMessage.id, ackFamily: ackMessage.message_family as InboundAckFamily,
       wholeOriginalRefused: params.wholeSourceRejected, outboundRequestId: sourceMessage.outbound_request_id ?? null,
       inboundEmailMessageId: ackMessage.inbound_email_message_id ?? null, actorUserId: params.actorUserId,
     });
-    return current;
-  }
+    return true;
+  };
+  if (await recordIfHeld()) return current;
   if (!SWITCH_STATUSES_OPEN_FOR_REFUSAL.includes(current.status)) return current;
 
+  // The conditions above are checked again in the write itself, so an accepted switch never becomes failed.
   const updated = await updateSupplierSwitchRequestStatus(supabaseService, {
     requestId: current.id, status: "failed",
+    refusal: { openStatuses: SWITCH_STATUSES_OPEN_FOR_REFUSAL, outboundZ03MessageId: sourceMessage.id },
     failureReason: params.failureReason ?? `${ackMessage.message_family} negativ kvittens.`,
     externalReference: ackMessage.external_reference ?? current.external_reference ?? null,
   });
+  if (!updated) { await recordIfHeld(); return current; }
   await createSupplierSwitchEvent(supabaseService, {
     switchRequestId: current.id, eventType: "ediel_ack_received", eventStatus: "failed",
     message: `${ackMessage.message_family} negativ kvittens mottagen. Switch markerad som failed.`,

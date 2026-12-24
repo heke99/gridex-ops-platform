@@ -410,6 +410,7 @@ export function operationOutcomeMessage(status: JobOutcome['status'], result: Js
   if (status === 'completed') return 'Automationssteget är klart.'
   if (status === 'waiting_response') return 'Automationssteget väntar på svar.'
   if (status === 'queued') return 'Automationssteget är schemalagt och fortsätter automatiskt.'
+  if (status === 'skipped' && result?.reason === 'z01_already_open') return 'Anläggningen har redan en öppen Z01. Ingen ny har förberetts.'
   const reason =
     clean(result?.reason_code) ??
     clean(result?.stale_reason) ??

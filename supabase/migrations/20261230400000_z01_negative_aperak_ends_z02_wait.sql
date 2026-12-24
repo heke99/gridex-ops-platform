@@ -1,7 +1,8 @@
 -- R44.5.6 F02, PV.02, PV.03, NY.02: the wait for Z02 also ends when the grid
 -- company answers the Z01 with a negative APERAK. The watch becomes rejected and
 -- the customer request goes to correction. A late Z02 does not revive the request.
--- No new Z01 is ever sent from here.
+-- No new Z01 is ever sent from here. A Z02 that was applied before the refusal
+-- stands: the watch stays fulfilled and the request keeps its answer.
 BEGIN;
 SET LOCAL lock_timeout='10s';
 
@@ -315,6 +316,24 @@ BEGIN
  RETURN gridex_received_sources.gridex_apply_exact_z02_core_before_current_source_v1(p_company_id,p_customer_id,p_site_id,p_request_id,m.id,p_operation_id,p_actor_user_id);
 END $$;
 
+-- NY.02: a refusal ends the switch only while no Z04 has been carried out. The
+-- status is checked under the row lock that a Z04 takes, in the same transaction
+-- as the write. Nothing is written when the switch has moved on.
+CREATE FUNCTION public.gridex_refuse_supplier_switch_v1(p_company_id uuid,p_request_id uuid,p_patch jsonb,p_event jsonb,p_open_statuses text[],p_outbound_z03_message_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE v_switch public.supplier_switch_requests%ROWTYPE;
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='supplier_switch_refusal_service_role_required'; END IF;
+  IF p_patch->>'status' IS DISTINCT FROM 'failed' THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='supplier_switch_refusal_status_invalid'; END IF;
+  SELECT s.* INTO v_switch FROM public.supplier_switch_requests s WHERE s.id=p_request_id AND s.company_id=p_company_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='P0002',MESSAGE='supplier_switch_not_found_for_tenant'; END IF;
+  IF v_switch.status IN ('accepted','completed') OR (p_open_statuses IS NOT NULL AND NOT v_switch.status=ANY(p_open_statuses))
+    OR (p_outbound_z03_message_id IS NOT NULL AND v_switch.outbound_z03_message_id IS DISTINCT FROM p_outbound_z03_message_id) THEN
+    RETURN jsonb_build_object('applied',false,'request',to_jsonb(v_switch));
+  END IF;
+  RETURN public.gridex_transition_supplier_switch_v1(p_company_id,p_request_id,p_patch,p_event)||jsonb_build_object('applied',true);
+END $$;
+
 REVOKE ALL ON FUNCTION gridex_business_expectations.z01_object_refusal_v1(uuid,text,uuid,text,integer) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_business_expectations.close_rejected_z01_request_v1(uuid,text,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_business_expectations.reconcile_before_supply_rescission_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -324,4 +343,6 @@ REVOKE ALL ON FUNCTION gridex_business_expectations.hold_z02_after_refusal_v1(uu
 REVOKE ALL ON FUNCTION gridex_business_expectations.hold_refused_z02_job_v1() FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.gridex_hold_z02_after_refusal_v1(uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_hold_z02_after_refusal_v1(uuid,uuid,uuid,uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.gridex_refuse_supplier_switch_v1(uuid,uuid,jsonb,jsonb,text[],uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_refuse_supplier_switch_v1(uuid,uuid,jsonb,jsonb,text[],uuid) TO service_role;
 COMMIT;

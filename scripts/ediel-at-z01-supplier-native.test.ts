@@ -1116,6 +1116,28 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(sealedSource(original.originalZ01.id)).toEqual(sealed)
   })
 
+  // Two jobs with different keys. The site was saved without a metering point, the handler named it.
+  it.each([['handler first', true], ['saved site first', false]] as const)('two simultaneous jobs for the same site prepare one Z01 (%s)', async (_label, handlerFirst) => {
+    const f = await createZ01SupplierNativeFixture(variant, provider)
+    vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', f.actorUserId)
+    sql(`UPDATE public.customer_authorization_documents SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
+    sql(`UPDATE public.powers_of_attorney SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
+    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId], operations = [randomUUID(), randomUUID()]
+    for (const [index, point] of points.entries()) sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by)
+      VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.siteId)},${point ? literal(point) : 'NULL'},${literal(operations[index])},'customer_data_request','queued',${literal(`native-two-jobs-${index}`)},${literal(f.actorUserId)}) RETURNING to_jsonb(id)`)
+    const results = () => sql<Array<{status: string; reason: string | null}>>(`SELECT jsonb_agg(jsonb_build_object('status',status,'reason',result->>'reason') ORDER BY status) FROM public.customer_operation_jobs
+      WHERE company_id=${literal(f.companyId)} AND operation_id IN (${operations.map(literal).join(',')})`)
+    const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)
+    await Promise.all([processCustomerOperationJobs({workerId: 'z01-native-a', limit: 1}), processCustomerOperationJobs({workerId: 'z01-native-b', limit: 1})])
+    expect(requests()).toEqual(['z01_prepared'])
+    sql(`UPDATE public.customer_operation_jobs SET run_after=now() WHERE company_id=${literal(f.companyId)} AND status='queued' RETURNING to_jsonb(1)`)
+    await processCustomerOperationJobs({workerId: 'z01-native-c', limit: 100})
+    expect(requests()).toEqual(['z01_prepared'])
+    expect(results()).toEqual([{status: 'needs_review', reason: 'z01_prepared_pending_send_guard'}, {status: 'skipped', reason: 'z01_already_open'}])
+    expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(1)
+    expect(external.send).not.toHaveBeenCalled()
+  })
+
   it('actual foreign tenant selection and actor cannot read or process the own immutable original', async () => {
     const {f, original} = await sent(variant), foreign = await createZ01SupplierNativeFixture(variant, provider)
     const before = customerState(f), foreignBefore = customerState(foreign), sealed = sealedSource(original.originalZ01.id)
