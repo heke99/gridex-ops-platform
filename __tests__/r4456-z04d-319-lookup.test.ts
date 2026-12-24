@@ -48,6 +48,26 @@ beforeAll(async () => {
 }, 180_000)
 afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
 
+async function readOnlyLookup(company: Company, messageId: string) {
+  return io.db.transaction(async tx => {
+    await tx.exec('set transaction read only; set local role service_role')
+    const { rows } = await tx.query<{ read_only: string; actor: string; result: unknown }>(`select current_setting('transaction_read_only') as read_only,
+      current_user as actor, public.ediel_match_production_reference_v1($1,$2) as result`, [company.id, messageId])
+    expect(rows).toMatchObject([{ read_only: 'on', actor: 'service_role' }])
+    return rows[0].result
+  })
+}
+
+it('reads Z04D references in a read-only API transaction for each recipient', async () => {
+  for (const [company, ref, expected] of [[gridex, second, 'known'], [clientA, first, 'known'], [clientB, second, 'unknown']] as const) {
+    const message = await source(company, original(company, ref))
+    expect(await readOnlyLookup(company, message.id)).toMatchObject({
+      companyId: company.id, messageId: message.id, environment: 'test', lines: [{ lineIndex: 0, result: expected }],
+    })
+    await expect(readOnlyLookup(company === clientA ? clientB : clientA, message.id)).rejects.toMatchObject({ code: '42501' })
+  }
+}, 60_000)
+
 it('checks only the legal recipient, including future supplies, independently of the envelope address', async () => {
   const b = await source(clientB, original(clientB).replace('+' + clientB.ediel + ':14+', '+' + gridex.ediel + ':14+'))
   expect((await rpc(clientA, b.id)).error).toMatchObject({ code: '42501' })
@@ -81,6 +101,8 @@ it('checks pending applications, ignores closed ones and does not read an old ed
     insert into website_customer_applications(company_id, external_customer_id, status, payload)
     values ('${clientA.id}', 'synthetic', 'ready_for_switch', '{"site":{"facility_id":"${second}"}}');
     set session_replication_role = origin;`)
+  const pending = await source(clientA, original(clientA, second))
+  expect(await readOnlyLookup(clientA, pending.id)).toMatchObject({ lines: [{ lineIndex: 0, result: 'known' }] })
   expect((await check(clientA, second)).issues).toEqual([])
   expect((await check(clientB, second)).issues).toHaveLength(1)
   await io.db.exec(`update website_customer_applications set status='cancelled' where company_id='${clientA.id}'`)
