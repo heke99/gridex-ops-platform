@@ -1037,14 +1037,18 @@ async function hasRetainedPositiveZ02Protocol(actorUserId:string,source:EdielMes
 
 type InboundProcessing = { actorUserId: string; edielMessageId: string; polledE66RequestScope?: PolledE66RequestScope };
 
-export async function processInboundEdielMessage(params: InboundProcessing) {
-  const actorUserId = ensureActorUserId(params.actorUserId);
-  return watchAnswers(() => readInTurn(() => getEdielMessageById(params.edielMessageId), (message) => recordAnswerReviewBeforeWait(actorUserId, message),
-    (message) => processInboundMessage({ ...params, actorUserId }, message)), (result) => recordAnswerReview(actorUserId, result?.id ?? params.edielMessageId));
+export async function processInboundEdielMessage(input: InboundProcessing) {
+  const actorUserId = ensureActorUserId(input.actorUserId);
+  let result: EdielMessageRow | undefined;
+  return watchAnswers(() => readInTurn(() => getEdielMessageById(input.edielMessageId), (message) => recordAnswerReviewBeforeWait(actorUserId, message), async (message) => {
+    const params = { ...input, actorUserId, message };
+    result = await processInboundMessage(params);
+    return result;
+  }), () => recordAnswerReview(actorUserId, result?.id ?? input.edielMessageId));
 }
 
-async function processInboundMessage(params: InboundProcessing, message: EdielMessageRow | null) {
-  const actorUserId = params.actorUserId;
+async function processInboundMessage(params: InboundProcessing & { message: EdielMessageRow | null }) {
+  const { actorUserId, message } = params;
   if (!message) throw new Error("Ediel-meddelandet hittades inte");
 
   // The private born disposition is permanent and precedes any legal patch.
