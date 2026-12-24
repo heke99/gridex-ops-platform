@@ -149,3 +149,5 @@ Mottagna och i granskning: ONB-1 (8d41c84ae), ONB-3 (ddaef2e93), F1 (3b7548e98),
 5. Utkastet får inte ange ett ombud förrän uppdraget är aktivt och startdagen är inne. Är startdagen framtida: skriv ut den. Är uppdraget avstängt: stoppa.
 
 Rätta på samma gren med en ny migrering ur din serie och skriv `KLAR` igen.
+
+**ONB-3, svar på frågan i 57a284448:** Ja, Claude tar spärren i sändningen för NY.57, även svarsadress och returadress. Rätt av dig att lämna `getEffectiveSender`, `sendCompanyEmail` och `resendCustomerEmail` orörda. Behåll spärren i förhandsvisningen. Rätta punkterna under "ONB-3: ÄNDRA" ovan och skriv `KLAR`. **ONB-2 (0e4fc5776)** är mottagen och ställd i granskningskön.
