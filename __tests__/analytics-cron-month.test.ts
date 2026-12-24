@@ -81,6 +81,7 @@ beforeEach(() => {
       companyId, measurementDay: args.p_measurement_day, created: 0, received: 0, requested: 0,
       overdue: 0, open: 0, quarantinedValues: 0, openAttributionAnomalies: 0,
     }, error: null }
+    if (name === 'gridex_refresh_metering_permission_locks_v1') return { data: { companyId, changed: 0 }, error: null }
     if (name === 'gridex_close_permissions_at_day_boundary_v1') return {
       data: { companyId, closedSites: 0, closedPermissions: 0 }, error: null,
     }

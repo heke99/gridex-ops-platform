@@ -48,13 +48,13 @@ function value(overrides: Partial<Row> = {}): Row {
 
 beforeEach(() => {
   state.maxRows = Infinity
-  state.tables = { normalized_metering_values: [] }
+  state.tables = { normalized_metering_values_readable_v1: [] }
   state.errorsByTable = {}
 })
 
 describe('evaluateMeteringCompletenessForMonth', () => {
   it('reports complete when a single value covers the whole Swedish billing month', async () => {
-    state.tables.normalized_metering_values = [value()]
+    state.tables.normalized_metering_values_readable_v1 = [value()]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -67,6 +67,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks when a metering point has no values at all', async () => {
+    state.tables.normalized_metering_values = [value()] // Låst i arkivet, saknas i den läsbara vyn.
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
       billingMonth: MONTH,
@@ -78,7 +79,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks on coverage gaps', async () => {
-    state.tables.normalized_metering_values = [
+    state.tables.normalized_metering_values_readable_v1 = [
       value({ period_end: '2026-05-20T00:00:00.000Z' }),
     ]
 
@@ -98,7 +99,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
     const start = Date.parse(MONTH_START)
     const quarter = 15 * 60_000
     const count = (Date.parse(MONTH_END) - start) / quarter
-    state.tables.normalized_metering_values = Array.from({ length: count - 1 }, (_, index) => value({
+    state.tables.normalized_metering_values_readable_v1 = Array.from({ length: count - 1 }, (_, index) => value({
       period_start: new Date(start + index * quarter).toISOString(),
       period_end: new Date(start + (index + 1) * quarter).toISOString(),
     }))
@@ -118,7 +119,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('ignores superseded revisions when measuring coverage', async () => {
-    state.tables.normalized_metering_values = [
+    state.tables.normalized_metering_values_readable_v1 = [
       value({ revision_status: 'superseded', period_start: MONTH_START, period_end: MONTH_END }),
     ]
     const result = await evaluateMeteringCompletenessForMonth({
@@ -128,7 +129,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks on overlapping (duplicate) values that would double-bill', async () => {
-    state.tables.normalized_metering_values = [
+    state.tables.normalized_metering_values_readable_v1 = [
       value({ period_start: MONTH_START, period_end: '2026-05-20T00:00:00.000Z' }),
       value({ period_start: '2026-05-10T00:00:00.000Z', period_end: MONTH_END }),
     ]
@@ -143,7 +144,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks estimated values for final invoicing by default', async () => {
-    state.tables.normalized_metering_values = [value({ quality_status: 'estimated' })]
+    state.tables.normalized_metering_values_readable_v1 = [value({ quality_status: 'estimated' })]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -157,7 +158,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('downgrades estimated values to warnings when the company policy allows it', async () => {
-    state.tables.normalized_metering_values = [value({ quality_status: 'preliminary' })]
+    state.tables.normalized_metering_values_readable_v1 = [value({ quality_status: 'preliminary' })]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -171,7 +172,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('warns when the value sum deviates from the underlay total', async () => {
-    state.tables.normalized_metering_values = [value({ quantity_kwh: 900 })]
+    state.tables.normalized_metering_values_readable_v1 = [value({ quantity_kwh: 900 })]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -196,7 +197,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('degrades to a warning (not silent pass) when the table is missing', async () => {
-    state.errorsByTable.normalized_metering_values = { code: '42P01', message: 'relation does not exist' }
+    state.errorsByTable.normalized_metering_values_readable_v1 = { code: '42P01', message: 'relation does not exist' }
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -219,7 +220,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks a monthly total when the contract needs hourly values', async () => {
-    state.tables.normalized_metering_values = [value()]
+    state.tables.normalized_metering_values_readable_v1 = [value()]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -232,7 +233,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('accepts a monthly total for a monthly contract', async () => {
-    state.tables.normalized_metering_values = [value()]
+    state.tables.normalized_metering_values_readable_v1 = [value()]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -244,7 +245,7 @@ describe('evaluateMeteringCompletenessForMonth', () => {
   })
 
   it('blocks when the meter cannot deliver the contract resolution', async () => {
-    state.tables.normalized_metering_values = [value()]
+    state.tables.normalized_metering_values_readable_v1 = [value()]
 
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1',
@@ -262,7 +263,7 @@ it('reads all quarter-hour intervals even below the requested PostgREST page siz
   const start = Date.parse(MONTH_START)
   const quarter = 15 * 60_000
   const count = (Date.parse(MONTH_END) - start) / quarter
-  state.tables.normalized_metering_values = Array.from({ length: count }, (_, index) => value({
+  state.tables.normalized_metering_values_readable_v1 = Array.from({ length: count }, (_, index) => value({
     period_start: new Date(start + index * quarter).toISOString(),
     period_end: new Date(start + (index + 1) * quarter).toISOString(),
     quantity_kwh: 0.25,
@@ -279,7 +280,7 @@ it('reads all quarter-hour intervals even below the requested PostgREST page siz
 
 it('compares each split price-period total with its own values on the same point', async () => {
   const boundary = '2026-05-15T00:00:00.000Z'
-  state.tables.normalized_metering_values = [
+  state.tables.normalized_metering_values_readable_v1 = [
     value({ period_end: boundary, quantity_kwh: 20 }),
     value({ period_start: boundary, quantity_kwh: 30 }),
   ]
@@ -301,7 +302,7 @@ it('compares each split price-period total with its own values on the same point
 })
 
 it('does not attribute a single quantity spanning an exact period boundary', async () => {
-  state.tables.normalized_metering_values = [value()]
+  state.tables.normalized_metering_values_readable_v1 = [value()]
   const result = await evaluateMeteringCompletenessForMonth({
     companyId: 'company-1',
     billingMonth: MONTH,
@@ -314,7 +315,7 @@ it('does not attribute a single quantity spanning an exact period boundary', asy
 describe('UTILTS F520 in monthly completeness', () => {
   it.each([false, true])('separates temporary and calculated observations, estimates allowed %s', async allowEstimatedValues => {
     const boundary = '2026-05-15T00:00:00.000Z'
-    state.tables.normalized_metering_values = [
+    state.tables.normalized_metering_values_readable_v1 = [
       value({ source_type: 'ediel_utilts', quality_status: '21', period_end: boundary, quantity_kwh: 0 }),
       value({ source_type: 'ediel_utilts', quality_status: '56', period_start: boundary }),
       value({ source_type: 'ediel_utilts', quality_status: '56', revision_status: 'replaced' }),
@@ -331,7 +332,7 @@ describe('UTILTS F520 in monthly completeness', () => {
   })
 
   it.each(['21', '56'])('leaves other importers’ code %s uninterpreted', async quality => {
-    state.tables.normalized_metering_values = [value({ source_type: 'manual', quality_status: quality })]
+    state.tables.normalized_metering_values_readable_v1 = [value({ source_type: 'manual', quality_status: quality })]
     const result = await evaluateMeteringCompletenessForMonth({
       companyId: 'company-1', billingMonth: MONTH, meteringPoints: [{ meteringPointId: 'mp-1' }],
     })
@@ -350,7 +351,7 @@ it('keeps UTILTS quality counts on the priced supply and customer across adjacen
     status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
     period_start: from, period_end: to, quality_status: quality, quantity_kwh: '0',
   })
-  state.tables.normalized_metering_values = [
+  state.tables.normalized_metering_values_readable_v1 = [
     row('a', start, edge, '21'), row('b', edge, end, '56'),
     row('b', start, edge, '56'), row('a', edge, end, '21'),
     { ...row('a', start, edge, '56'), supply_period_id: 'different' },
@@ -372,7 +373,7 @@ it('keeps UTILTS quality counts on the priced supply and customer across adjacen
 
 it.each(['21', '56'])('counts one UTILTS %s reading once across price windows while flagging each underlay', async quality => {
   const edge = '2026-05-14T22:00:00.000Z'
-  state.tables.normalized_metering_values = [value({
+  state.tables.normalized_metering_values_readable_v1 = [value({
     source_type: 'ediel_utilts', quality_status: quality, customer_id: 'a', supply_period_id: 's',
     status: 'stored', billing_status: 'billable', billing_gate_status: 'eligible', direction: 'consumption',
   })]

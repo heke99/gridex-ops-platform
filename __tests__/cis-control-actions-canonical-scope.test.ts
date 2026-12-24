@@ -335,3 +335,10 @@ it('leaves submitted and queued switches to the source-qualified outbound gatewa
   expect(io.oldSwitchCreate).not.toHaveBeenCalled()
   expect(io.tasks).toHaveBeenCalledOnce()
 })
+
+it('hämtar bara läsbara mätvärden till fakturaexporten för det valda bolaget', async () => {
+  await bulkQueueReadyBillingExportsAction(form())
+  expect(io.reads.filter(r => r.table.startsWith('metering_values'))).toEqual([
+    { table: 'metering_values_readable_v1', filters: [['company_id','guard-A']] },
+  ])
+})

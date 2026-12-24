@@ -78,7 +78,7 @@ export async function readReceivedQuarterReports(companyId: string, sourceEdielM
   if (!series.length) return []
   const ids = series.map(row => row.id)
   const [valuesRead, reportsRead] = await Promise.all([
-    tenantSelect(companyId, 'meter_reading_values', 'series_id,reading_at,quantity,source_order').in('series_id', ids).order('source_order', { ascending: true }),
+    tenantSelect(companyId, 'meter_reading_values_readable_v1', 'series_id,reading_at,quantity,source_order').in('series_id', ids).order('source_order', { ascending: true }),
     tenantSelect(companyId, 'metering_value_report_times', 'meter_reading_series_id,source_ediel_message_id,source_transaction_reference,reported_at,source,source_reference')
       .in('meter_reading_series_id', ids),
   ])
@@ -129,7 +129,7 @@ export async function listCompanyMeteringValuesForExport(companyId: string, page
   if (!companyId) throw new Error('company_required_for_metering_export')
   const rows: MeteringValueRow[] = []
   for (let from = 0; ; from += pageSize) {
-    const { data, error } = await tenantSelect(companyId, 'metering_values', '*')
+    const { data, error } = await tenantSelect(companyId, 'metering_values_readable_v1', '*')
       .order('read_at', { ascending: false }).order('id', { ascending: true }).range(from, from + pageSize - 1)
     if (error) throw error
     const page = (data ?? []) as unknown as MeteringValueRow[]
