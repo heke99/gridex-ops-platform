@@ -1,8 +1,10 @@
 // r4456: 12.4, NY.54, NY.20, R5.22, TR.28
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { createNativeRestStack } from './helpers/nativeRestStack'
-import { A, B, AGENT, ADDRESS, file, ID_A, ID_B, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
+import { A, B, ACTOR, AGENT, MEMBER_A, MEMBER_B, ADDRESS, file, ID_A, ID_B, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
@@ -28,7 +30,8 @@ const s = sharedAddress(stack, inbox, request => POST(request as NextRequest))
 beforeAll(async () => {
   for (const [key, value] of Object.entries(SMTP_ENV)) vi.stubEnv(key, value)
   await stack.start(async db => {
-    await prepareSharedAddress(db,'20270120563002')
+    await prepareSharedAddress(db,'20270120573002')
+    await insertMigrationReferenceRows(db,['gridex_correction_process.epochs','gridex_ediel_retention.process_class_catalog'])
     await db.exec(`set session_replication_role=replica;
       insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
         select company_id,environment,actor_id,'energy_service_company',valid_from from tenant_actor_roles where company_id='${AGENT}' and role_code='electricity_supplier';
@@ -72,3 +75,46 @@ it.each(['reference','LIN+1','LIN+1++ ','LIN+1 ','UD','IT','UNZ'])('%s',async pa
     .toEqual(z14 ? [] : ['negative','negative'])
   expect((await s.contrl()).map(m=>m.ack_outcome)).toEqual(['positive'])
 },120000)
+
+// r4456: 12.4b, NY.20, ACK-FRIST-30MIN, NY.54
+it.each(['Z04 FR', 'Z04 DO', 'Z14 FR', 'Z14 DO', 'Z04 FR omitted', 'Z14 DO omitted'])('holds APERAK for %s without country', async scenario => {
+  const [code, role, omitted] = scenario.split(' ')
+  const z14 = code === 'Z14'
+  const denial = ['UNH+1+PRODAT:D:97A:UN:E2SE6A','BGM+Z14+DOK1+9+AB','DTM+137:202612220800:203','DTM+ZZZ:1:805',
+    'NAD+FR+'+SENDER+':160:SVK+++++++SE','NAD+DO+'+ADDRESS+':160:SVK+++++++SE','LIN+1','CCI++Z13','CAV+Z96','CCI++Z23','CAV+A76','RFF+LI:ARENDE-1','UNT+13+1',''].join("'")
+  const children = (z14 ? [denial] : [prodat('1', ID_A), prodat('2', ID_B)]).map(text =>
+    text.split("'").map(seg => seg.startsWith('NAD+' + role + '+') ? seg.replace(/\+SE$/, omitted ? '' : '+  ') : seg).join("'"))
+  const wire = z14 ? file(children).replace('23-DDQ','23-DGI') : file(children)
+  await s.seed("update ediel_route_profiles set application_reference='"+(z14?'23-DGI-PRODAT':'23-DDQ-PRODAT')+"' where company_id='"+AGENT+"'")
+  s.deliver(wire)
+  const run = await s.runJob()
+  const received = await s.inbound()
+  expect(run.debug.autoProcessErrors).toEqual([])
+  expect((await s.contrl()).map(m=>m.ack_outcome)).toEqual(['positive'])
+  expect((await s.outbound()).filter(m=>m.message_family==='APERAK')).toEqual([])
+  expect(received.find(m=>m.company_id===(z14?AGENT:null))?.raw_payload).toBe(wire)
+  for(const [i, company] of (z14?[AGENT]:[A,B]).entries()){
+    const source=received.find(m=>m.company_id===company)!
+    expect(source.raw_payload).toBe(z14?wire:file([children[i]]))
+    await processInboundEdielMessage({ actorUserId: ACTOR, edielMessageId: source.id })
+    const tasks=await s.rows(`select t.company_id,t.description,t.status,t.due_at=m.message_received_at+interval '30 min' timely
+      from customer_operation_tasks t join ediel_messages m on t.metadata->>'edielMessageId'=m.id::text where m.id=$1`,[source.id])
+    expect(tasks).toEqual([{company_id:company,status:'open',timely:true,description:expect.stringMatching(role==='FR'?/avsändarens land/i:/mottagarens land/i)}])
+  }
+},120000)
+
+it('holds only the Z04 whose parties lack a country and leaves the other company its own answer', async () => {
+  const first = prodat('1', ID_A).split("'").map(seg =>
+    /^NAD\+(FR|DO)\+/.test(seg) ? seg.replace(/\+SE$/, '+  ') : seg).join("'")
+  await s.seed("update ediel_route_profiles set application_reference='23-DDQ-PRODAT' where company_id='"+AGENT+"'")
+  s.deliver(file([first, prodat('2', ID_B)]))
+  expect((await s.runJob()).debug.autoProcessErrors).toEqual([])
+  expect((await s.contrl()).map(m => m.ack_outcome)).toEqual(['positive'])
+  expect((await s.outbound()).filter(m => m.message_family === 'APERAK')).toMatchObject([{ company_id: B, ack_outcome: 'negative' }])
+  const source = (await s.inbound()).find(m => m.company_id === A)!
+  expect(source.raw_payload).toBe(file([first]))
+  const own = await s.visibleTo(MEMBER_A, 'customer_operation_tasks')
+  expect(own).toContain(source.id)
+  expect(own).toContain('avsändarens land (FR) och mottagarens land (DO)')
+  expect(await s.visibleTo(MEMBER_B, 'customer_operation_tasks')).not.toContain(source.id)
+}, 120000)
