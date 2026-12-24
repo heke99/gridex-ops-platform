@@ -2,7 +2,7 @@
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
-import { prodatFieldDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
+import { prodatFieldDiagnostic, prodatLocalDiagnostic } from '@/lib/ediel/prodat/prodatFieldDiagnostic'
 import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
 import { supplyReceptionPeriod, swedishDay } from './supplyReception'
@@ -30,6 +30,45 @@ export async function receivedAreaDecisions(message: EdielMessageRow): Promise<R
 
 export async function receivedAreaIssues(message: EdielMessageRow): Promise<EdielRulebookIssue[]> {
   return (await assess(message)).flatMap(entry => entry.issue ? [entry.issue] : [])
+}
+
+export const AREA_DECISION_PENDING = 'LAST_RESORT_AREA_DECISION_PENDING'
+export type ReceivedAreaIssue = EdielRulebookIssue & { undecidedLine?: number }
+type Hold = (name: string, args: Record<string, string | null>) => PromiseLike<{
+  data: { companyId: string, messageId: string, environment: string, hold: boolean } | null
+  error: unknown
+}>
+
+/** Beskeden till svarskedjan. Ett oklart område ger ett internt fynd utan felkod. Det håller hela svaret,
+ * eftersom ett meddelande besvaras en gång. Bolag utan påslagen roll får samma fynd som förut. */
+export async function receivedAreaAnswerIssues(message: EdielMessageRow): Promise<ReceivedAreaIssue[]> {
+  const entries = await assess(message)
+  const issues = entries.flatMap(entry => entry.issue ? [entry.issue] : [])
+  const waiting = entries.map(entry => entry.result).filter(result => result.decision === 'pending')
+  if (!waiting.length) return issues
+  const days = waiting.flatMap(row => [row.documentDay, row.startDay]).filter((day): day is string => day !== null).sort()
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const { data, error } = await (supabaseService.rpc.bind(supabaseService) as unknown as Hold)('gridex_last_resort_area_hold_v1', {
+    p_company_id: message.company_id ?? null, p_message_id: message.id, p_environment: message.environment,
+    p_from: days[0] ?? null, p_to: days.at(-1) ?? null,
+  })
+  // Utan besked om rollen går det inte att veta om svaret ska vänta. Inget svar väljs då.
+  if (error || typeof data?.hold !== 'boolean' || data.companyId !== message.company_id || data.messageId !== message.id
+    || data.environment !== message.environment) throw new Error('last_resort_area_hold_unavailable')
+  if (!data.hold) return issues
+  const reason = 'Det är inte avgjort vilken leverantör som är utsedd för nätområdet.'
+  return [...issues, ...waiting.map(row => ({ code: AREA_DECISION_PENDING, severity: 'error' as const, blocking: true,
+    fieldPath: 'RFF+Z05', title: 'Nätområdet är inte avgjort', description: reason, undecidedLine: row.lineIndex,
+    prodatDiagnostic: prodatLocalDiagnostic('internal', 'NY.48', reason) }))]
+}
+
+/** En anläggning som ändå avvisas för ett eget fel, eller ett meddelande som avvisas helt, väntar inte på området. */
+export function areaIssuesToAnswer(found: readonly EdielRulebookIssue[], area: readonly ReceivedAreaIssue[]): EdielRulebookIssue[] {
+  const rejected = found.filter(item => item.blocking || item.severity === 'error').flatMap(item =>
+    item.prodatDiagnostic?.kind === 'field' || item.prodatDiagnostic?.kind === 'application' ? [item.prodatDiagnostic] : [])
+  const whole = rejected.some(item => item.occurrence.scope === 'header' || (item.kind === 'field' && item.fieldNumber === '314'))
+  return area.flatMap(({ undecidedLine, ...item }) => undecidedLine !== undefined
+    && (whole || rejected.some(own => own.occurrence.lineIndex === undecidedLine)) ? [] : [item])
 }
 
 async function assess(message: EdielMessageRow) {
