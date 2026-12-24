@@ -1,3 +1,4 @@
+import { withBillingLease } from "./monthLease";
 import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
 import { supabaseService } from "@/lib/supabase/service";
@@ -810,6 +811,14 @@ type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationRecei
 };
 
 export async function generateBillingUnderlaysForMonth(input: GenerateUnderlaysInput): Promise<GeneratedUnderlays> {
+  if (input.automationRun) {
+    return withBillingLease({ companyId: input.companyId, periodMonth: input.billingMonth,
+      runId: input.automationRun.id, lockToken: input.automationRun.lockToken }, () => generateWithRetry(input));
+  }
+  return generateWithRetry(input);
+}
+
+async function generateWithRetry(input: GenerateUnderlaysInput): Promise<GeneratedUnderlays> {
   try {
     return await generateBillingUnderlaysOnce(input);
   } catch (error) {

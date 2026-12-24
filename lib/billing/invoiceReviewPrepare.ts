@@ -1,3 +1,4 @@
+import { withBillingLease } from "./monthLease"
 import { withAutomationLock } from '@/lib/automation/locks'
 import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
@@ -715,7 +716,8 @@ export async function prepareInvoiceDraftsForReview(input: PreparationInput, run
   }
   // The monthly owner already holds this lease. Every other caller takes
   // the same lease before reading the last run and keeps it through writes.
-  if (run) return prepare(run)
+  if (run) return withBillingLease({ companyId, periodMonth: billingMonth, runId: run.id, lockToken: run.lockToken },
+    () => prepare(run))
   try {
     return await withAutomationLock({
       companyId, lockKey: `billing-monthly-prepare:${companyId}:${billingMonth}`,
