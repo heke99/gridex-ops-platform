@@ -317,8 +317,10 @@ function renderVersionWindow(window: ResolvedVersionWindow | null) {
 
 export default async function AdminEdielMessageDetailPage({
  params,
+ searchParams,
 }: {
  params: Promise<{ id: string }>
+ searchParams?: Promise<{ cancellation?: string }>
 }) {
  const { id } = await params
  const context = await requirePlatformAdminAccess()
@@ -573,6 +575,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  {message.status !== 'cancelled' && String(message.message_standard) !== 'email' ? (
  <form action={cancelEdielMessageAction}>
+ {message.direction === 'outbound' && message.message_family === 'PRODAT' && (await searchParams)?.cancellation === 'transport' ? (
+ <p role="alert" className="mb-2 max-w-md text-sm text-amber-900">
+ Meddelandet kan redan ha skickats och går därför inte att annullera. Kontrollera transportjournalen innan du går vidare.
+ </p>
+ ) : null}
  <input type="hidden" name="edielMessageId" value={message.id} />
  <input type="hidden" name="reason" value="Dold från meddelandedetalj för renare Ediel-testvy." />
  <button

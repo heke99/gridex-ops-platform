@@ -1,5 +1,6 @@
 // Extracted from actions.ts; keep public imports on the facade module.
 
+import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
 
 import { isPlatformAdminContext, type GuardResult } from "@/lib/admin/guards"
@@ -1049,12 +1050,21 @@ export async function cancelEdielMessageAction(formData: FormData) {
     throw new Error("Raden är ett mejl som mottagningen inte kunde läsa in. Avsluta granskningen på mejlets sida i stället.");
   }
 
-  await updateEdielMessageStatus({
-    actorUserId: context.userId,
-    edielMessageId,
-    status: "cancelled",
-    failureReason: reason,
-  });
+  try {
+    await updateEdielMessageStatus({
+      actorUserId: context.userId,
+      edielMessageId,
+      status: "cancelled",
+      failureReason: reason,
+    });
+  } catch (error) {
+    if (message.direction === "outbound" && message.message_family === "PRODAT" &&
+      error && typeof error === "object" && "code" in error && error.code === "23514" &&
+      "message" in error && error.message === "ediel_prodat_cancellation_transport_started") {
+      redirect(`/admin/ediel/messages/${encodeURIComponent(message.id)}?cancellation=transport`);
+    }
+    throw error;
+  }
 
   await revalidateRelatedMessage(edielMessageId);
   revalidateEdiel(edielMessageId);
