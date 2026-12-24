@@ -85,7 +85,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
-  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql']) {
+  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   settingAtBirth = await rows('select enabled, updated_by from ediel_wrong_recipient_erasure_settings')
@@ -328,11 +328,11 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
   }
   const mails = () => rows<Record<string, unknown>>(`select raw_email, raw_edifact_payload, body_text, body_html, match_status, raw_message_sha256 is not null hash, received_at is not null received, sender_ediel_id, receiver_ediel_id from inbound_email_messages`)
 
-  it('är av från början, och sidan säger att ändringsloggen har kvar en kopia', async () => {
+  it('är av från början, och sidan säger vad som tas bort och vad loggen behåller', async () => {
     expect(settingAtBirth).toEqual([{ enabled: false, updated_by: null }])
     const page = renderToStaticMarkup(createElement(WrongRecipientErasureSettings, { setting: await readWrongRecipientErasureSetting(), feedback: null }))
     expect(page).toContain('Borttagning: <strong>Av</strong>')
-    expect(page).toContain('Ändringsloggen har fortfarande en kopia av innehållet.')
+    expect(page).toContain('Innehållet tas då bort även ur ändringsloggen. Loggen behåller tid, avsändare, kontrollsumma och vårt svar.')
   })
 
   it('rör ingenting när inställningen är av, och bara en plattformsadministratör slår på den', async () => {
@@ -369,10 +369,9 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await markSent()
     expect((await traces()).length).toBeGreaterThan(3)
     expect(await erase()).toBe(1)
-    // Ändringsloggen rörs inte i den här delen: raderna om originalet har kvar en kopia, och kvittot säger det.
-    expect(await traces()).toEqual(['public.audit_logs'])
-    expect(await rows(`select distinct entity_type, company_id from audit_logs where to_jsonb(audit_logs)::text like '%${OBJECT}%'`)).toEqual([{ entity_type: 'ediel_messages', company_id: null }])
-    expect(await rows(`select message from ediel_message_events where message like 'Innehållet är borttaget%'`)).toEqual([{ message: expect.stringContaining('Ändringsloggen har fortfarande en kopia av innehållet.') }])
+    expect(await traces()).toEqual([])
+    expect(await rows(`select message, payload->>'redactedLogRows' is not null counted from ediel_message_events where message like 'Innehållet är borttaget%'`))
+      .toEqual([{ message: 'Innehållet är borttaget ur meddelandet, mejlet och ändringsloggen, för mottagaren var fel och svaret är sänt.', counted: true }])
     expect(await rows(`select immutable_payload_hash, message_received_at, sender_ediel_id, receiver_ediel_id, interchange_reference from ediel_messages where id='${original.id}'`)).toEqual(before)
     expect(await mails()).toEqual([{ raw_email: null, raw_edifact_payload: null, body_text: null, body_html: null, match_status: 'wrong_recipient_erased', hash: true, received: true, sender_ediel_id: SENDER, receiver_ediel_id: RECEIVER }])
     expect((await acks())[0]).toEqual(reply)
@@ -385,6 +384,69 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await expect(io.db.query(`update ediel_messages set raw_payload='x' where id='${original.id}'`)).rejects.toThrow()
     expect(await acks()).toHaveLength(1)
   }, 90_000)
+
+  type LogRow = { id: string; entity_id: string; company_id: string | null; old_values: Record<string, unknown> | null; new_values: Record<string, unknown> | null } & Record<string, unknown>
+  const log = async () => (await rows<{ l: LogRow }>('select to_jsonb(a) l from audit_logs a order by id')).map(row => row.l)
+  const CONTENT = ['raw_payload', 'parsed_payload', 'validation_report']
+
+  it('ändringsloggen behåller varje rad och allt utom innehållet, och andras rader är orörda', async () => {
+    const { original } = await answer(z04())
+    // Andra rader med samma innehåll: ett annat meddelande, ett annat bolag och en annan tabell.
+    await io.db.exec(`insert into audit_logs(company_id,entity_type,entity_id,action,old_values,system_actor) values
+      (null,'ediel_messages','${id(900)}','prov','{"raw_payload":"annat"}','prov'),('${OTHER}','ediel_messages','${id(901)}','prov','{"raw_payload":"annat bolag"}','prov'),
+      (null,'annan_tabell','${original.id}','prov','{"raw_payload":"annan tabell"}','prov')`)
+    await enable()
+    await markSent()
+    const before = await log()
+    expect(await erase()).toBe(1)
+    const after = await log(), ours = (row: LogRow) => row.entity_type === 'ediel_messages' && row.entity_id === original.id
+    const byId = new Map(after.map(row => [row.id, row]))
+    for (const row of before.filter(row => !ours(row))) expect(byId.get(row.id)).toEqual(row)
+    const strip = (values: LogRow['old_values']) => values && Object.fromEntries(Object.entries(values).filter(([key]) => !CONTENT.includes(key)))
+    for (const row of before.filter(ours)) {
+      const now = byId.get(row.id)!
+      expect({ ...now, old_values: strip(now.old_values), new_values: strip(now.new_values) }).toEqual({ ...row, old_values: strip(row.old_values), new_values: strip(row.new_values) })
+      for (const values of [now.old_values, now.new_values]) if (values) expect(values.raw_payload).toEqual({ removed: true, rule: 'SV.11', reason: 'Meddelandet hade fel mottagare och svaret är sänt.',
+        removedAt: expect.any(String), sha256: createHash('sha256').update(original.raw_payload).digest('hex') })
+    }
+    // Den enda nya raden om originalet är själva tömningen, och den saknar innehåll.
+    const added = after.filter(row => ours(row) && !before.some(old => old.id === row.id))
+    expect(added).toHaveLength(1)
+    expect(added[0].old_values!.raw_payload).toMatchObject({ removed: true })
+    expect(added[0].new_values).toMatchObject({ raw_payload: null, parsed_payload: {}, validation_report: {} })
+    expect(await erase()).toBe(0)
+    await rows(`select gridex_unattributed_intake.redact_wrong_recipient_log_v1('${original.id}')`)
+    expect(await log()).toEqual(after)
+  }, 90_000)
+
+  it.each([['ändringsloggen nekar', `create trigger prov_stopp before update on audit_logs for each row execute function prov_stopp()`, 'audit_logs'],
+    ['händelsen efteråt nekas', `create trigger prov_stopp before insert on ediel_message_events for each row execute function prov_stopp()`, 'ediel_message_events']])('allt är kvar när %s mitt i', async (_label, trigger, table) => {
+    const { original } = await answer(z04())
+    await enable()
+    await markSent()
+    const all = async () => ({ log: await log(), originals: await originals(), mails: await mails(), receipts: await rows('select * from gridex_unattributed_intake.wrong_recipient_erasures') })
+    const before = await all()
+    await io.db.exec(`create or replace function prov_stopp() returns trigger language plpgsql as $$ begin raise exception 'prov_stopp'; end $$; ${trigger}`)
+    try { expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 }) } finally { await io.db.exec(`drop trigger prov_stopp on ${table}`) }
+    expect(await all()).toEqual(before)
+    vi.mocked(console.warn).mockClear()
+    expect(await erase()).toBe(1)
+    expect(await traces()).toEqual([])
+    expect(original.raw_payload).toContain(OBJECT)
+  }, 90_000)
+
+  it('loggen kan inte rensas utan kvitto, inte av tjänsterollen och inte när meddelandet har loggats under ett bolag', async () => {
+    const { original } = await answer(z04())
+    const redact = `select gridex_unattributed_intake.redact_wrong_recipient_log_v1('${original.id}')`
+    await expect(io.db.query(redact)).rejects.toThrow('ediel_wrong_recipient_log_receipt_required')
+    expect(await rows(`select f, r from unnest(array['gridex_unattributed_intake.redact_wrong_recipient_log_v1(uuid)','gridex_unattributed_intake.redact_wrong_recipient_values_v1(jsonb,timestamptz)']) f,
+      unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,f,'execute')`)).toEqual([])
+    await enable()
+    await markSent()
+    await io.db.exec(`insert into audit_logs(company_id,entity_type,entity_id,action,system_actor) values ('${OTHER}','ediel_messages','${original.id}','prov','prov')`)
+    expect(await eraseAnsweredWrongRecipientContent()).toEqual({ erased: 0 })
+    expect((await originals())[0].raw_payload).toContain(OBJECT)
+  }, 60_000)
 
   it('spärren släpper inte igenom något annat än en tömning med kvitto', async () => {
     const { mail, original } = await answer(z04())
