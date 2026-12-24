@@ -142,3 +142,12 @@ it('the same facility id in another company covers nothing, and a foreign reques
 it('nobody but the owner can run the coverage function', async () => {
   for (const role of ['anon', 'authenticated', 'service_role']) expect((await one<{ ok: boolean }>("select has_function_privilege($1,'gridex_utilts_binding.e66_protected_request_coverage_v1(uuid,uuid,text,tstzrange)','EXECUTE') ok", [role])).ok).toBe(false)
 })
+
+it('prövar mottagna mätvärden i en skrivskyddad transaktion inom rätt bolag', async () => {
+  await answer(producer, slots(1), 'production')
+  await db.exec('begin read only')
+  try {
+    expect(await covered(producer)).toBe(900)
+    expect(await covered(producer, B)).toBe(0)
+  } finally { await db.exec('rollback') }
+}, 60_000)

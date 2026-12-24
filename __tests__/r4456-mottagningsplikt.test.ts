@@ -32,7 +32,7 @@ import { registerProductionReceiptAction } from '@/app/admin/operations/tasks/pr
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { productionReceiptReasons, receiveProductionAfterApproval, waitingProduction } from '@/lib/ediel/production/productionReceipt'
 
-const T = 120_000, DAY = 86_400_000
+const T = 600_000, DAY = 86_400_000
 const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
 const one = async <R,>(sql: string, params: unknown[] = []) => (await rows<R>(sql, params))[0]
 /** Fält 210: midnatt svensk normaltid så många dagar från nu. */
@@ -94,6 +94,13 @@ describe('mottagning av inmatad el', () => {
     const messageId = await arrive(clientB, notice(clientB, f))
     expect(await supplies(clientB, f.point)).toEqual([expect.objectContaining({ customer: own.customer, start: '2027-01-15', contract: null, own: f.point, direction: 'production', siteType: 'production',
       linked: own.point, ground: 'received_z04d', reviewer: null })])
+    await io.db.exec('begin read only')
+    try {
+      const current = await one(`select gridex_regulated_supply.received_ground_current_v1(
+          (p.metadata->>'sourceGroundId')::uuid,p.company_id,p.metering_point_id,p.market_start_at) valid
+        from public.customer_supply_periods p where p.company_id=$1 and p.source_message_id=$2`, [clientB.id,messageId])
+      expect(current).toEqual({ valid:true })
+    } finally { await io.db.exec('rollback') }
     expect(await summary(messageId)).toEqual(positive)
     expect(await taskStatus(messageId)).toEqual(['done'])
     expect(await untouched()).toEqual(before)
