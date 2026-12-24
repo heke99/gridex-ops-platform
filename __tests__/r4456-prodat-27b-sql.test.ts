@@ -205,6 +205,14 @@ it.each([[march,26],[april,27]] as const)('AV05 keeps H approval separate for al
     expect(await versions()).toBeNull()
     await db.query(`insert into gridex_bilateral_prodat.start_h_decisions(company_id,environment,agreement_id,decision,agreement,actor_user_id,reason)
       select company_id,environment,id,'approved',to_jsonb(a),$2,'test' from public.tenant_bilateral_agreements a where a.id=$1`,[agreement,id(140+n)])
+    if(version===26){
+      // 1.16d by itself accepts both revisions. Only the registered send
+      // edition may produce a new ground, even with an approved agreement.
+      await db.exec("savepoint revision;update public.ediel_rule_packs set guide_revision='4' where guide_version='26.A'")
+      await open()
+      expect(await versions()).toBeNull()
+      await db.exec('rollback to revision')
+    }
     await open()
     expect(await versions()).toEqual([version===26?'26.A:r3':'27.A:r1'])
     const approved=()=>value(`(select gridex_bilateral_prodat.start_h_approved_v1(a,r,true)

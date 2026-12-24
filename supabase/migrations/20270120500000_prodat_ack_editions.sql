@@ -185,10 +185,10 @@ $helpers$,'@PRODAT26@',prior_codes->>0),'@PRODAT27@',next_codes->>0);
   ('gridex_bilateral_prodat.scope_v1(uuid,jsonb)',
    '04b81929e54a54a8abe85d631a44535fb6e42e4e294590c469f8d902a6e0e40c', jsonb_build_array(
     jsonb_build_array($old$valid_from<=current_date AND(valid_to IS NULL OR current_date<=valid_to) FOR SHARE;$old$, $new$valid_from<=(statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date AND(valid_to IS NULL OR (statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date<=valid_to) FOR SHARE;$new$),
-    -- AV05 (1.16d) owns normal_start_h, including its approval and allowed revisions.
-    -- Change only the other branch. All three kinds use the market day.
-    jsonb_build_array($old$ELSE pack.guide_version='26.A' AND pack.guide_revision='3' END$old$,
-      $new$ELSE (pack.guide_version||':r'||pack.guide_revision)=gridex_ediel_source_rules.prodat_send_edition_v1((statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date) END$new$),
+    -- AV05 approval remains mandatory. All three kinds now require the
+    -- same registered revision when binding a new ground, including start H.
+    jsonb_build_array($old$(CASE WHEN kind='normal_start_h' THEN gridex_bilateral_prodat.guide_applies_v1(pack.guide_version,pack.guide_revision,(now() AT TIME ZONE 'Europe/Stockholm')::date) ELSE pack.guide_version='26.A' AND pack.guide_revision='3' END) IS NOT TRUE$old$,
+      $new$(pack.guide_version||':r'||pack.guide_revision) IS DISTINCT FROM gridex_ediel_source_rules.prodat_send_edition_v1((statement_timestamp() AT TIME ZONE 'Europe/Stockholm')::date)$new$),
     jsonb_build_array($old$WHERE r.message_family='PRODAT' AND coalesce(r.is_active,true) AND coalesce(r.enabled,true)$old$, $new$WHERE r.message_family='PRODAT' AND coalesce(r.is_active,true) AND coalesce(r.enabled,true)
    AND (coalesce(r.version,'')='27A' AND r.valid_from IS NOT DISTINCT FROM DATE '2027-04-01'
      AND starts_with(coalesce(r.rule_key,''),'prodat_27a_'))=(pack.guide_version='27.A')$new$))),
