@@ -97,10 +97,15 @@ describe('actual builders retain choice separately from requiredness', () => {
         expect(() => buildProdatMessage({ ...p, invoicee: null })).toThrow(/obligatorisk IV/);
         expect(() => buildProdatMessage({ ...generic(), companyId: 'OTHER' })).toThrow(/invoicee|address/);
     });
-    it('mixed formatted postcodes remain unknown even with common convention', () => {
+    // R44.5.6: a postcode is sent without spaces, so spaces are only a way of writing it.
+    it('compares postcodes without spaces', () => {
         const f = fact();
-        f.endUser.address.postalCode = '123 45';
-        expect(invoiceeAddressesDiffer(f.endUser.address, f.invoicee.address)).toBeNull();
+        const same = String(f.invoicee.address.postalCode);
+        f.endUser.address.postalCode = `${same.slice(0, 3)} ${same.slice(3)}`;
+        expect(invoiceeAddressesDiffer(f.endUser.address, f.invoicee.address)).toBe(false);
+        f.endUser.address.postalCode = '999 99';
+        expect(invoiceeAddressesDiffer(f.endUser.address, f.invoicee.address)).toBe(true);
+        f.endUser.address.postalCode = `${same.slice(0, 3)} ${same.slice(3)}`;
         f.endUser.address.city = 'Other';
         expect(invoiceeAddressesDiffer(f.endUser.address, f.invoicee.address)).toBe(true);
     });

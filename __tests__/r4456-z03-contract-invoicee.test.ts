@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
 } } }))
 
 import { readContractAgreementReference, readContractInvoicee } from '@/lib/ediel/production/contractInvoicee'
+import { invoiceeAddressesDiffer } from '@/lib/ediel/prodat/prodatInvoicee'
 import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 
 const contract = (changes: Row = {}) => ({ id: 'avtal', company_id: 'bolag', customer_id: 'kund', invoice_recipient: null, billing_street: null, billing_postal_code: null, billing_city: null, billing_country: 'SE', billing_address_same_as_site: false, ...changes })
@@ -39,7 +40,7 @@ describe('fakturamottagaren ur kundens avtal', () => {
     io.contracts = [contract(billing)]
     const { fact, invoicee } = await read({ site: address })
     expect(invoicee).toBeNull()
-    expect(fact.invoicee.address).toEqual(fact.endUser.address)
+    expect(invoiceeAddressesDiffer(fact.endUser.address, fact.invoicee.address)).toBe(false)
   })
 
   it.each([
@@ -64,18 +65,93 @@ describe('fakturamottagaren ur kundens avtal', () => {
     ['anläggningens adress, som saknas', { billing_address_same_as_site: true }, null],
   ])('avtalet har %s: stopp med skäl', async (_, billing, address) => {
     io.contracts = [contract(billing)]
-    expect(await reason(read({ site: address }))).toBe('Avtalet saknar en fullständig faktureringsadress. Gata, postnummer och ort måste finnas för att Z03 ska kunna skapas.')
+    expect(await reason(read({ site: address }))).toBe('Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.')
   })
 
   it('en för lång adress klipps inte', async () => {
     io.contracts = [contract({ ...own, billing_street: 'F'.repeat(36) })]
-    expect(await reason(read())).toBe('Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var.')
+    expect(await reason(read())).toBe('Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida.')
+  })
+
+  it('skiljer bara postnumret skickas det avtalets, även när kundens är skrivet med mellanslag', async () => {
+    io.contracts = [contract({ ...customer, billing_postal_code: '543 21' })]
+    const { fact, invoicee } = await read()
+    expect(invoicee).toMatchObject({ address: 'Testgatan 1', postalCode: '54321' })
+    expect(invoiceeAddressesDiffer(fact.endUser.address, fact.invoicee.address)).toBe(true)
+  })
+
+  it('Z03C och omsändning, som läser avtalet utan anläggningens adress, skickar också postnumret utan mellanslag', async () => {
+    io.contracts = [contract(own)]
+    expect((await read({ site: undefined })).invoicee).toMatchObject({ postalCode: '54321' })
+  })
+
+  it.each([[undefined], [site]])('en annan betalare i avtalet utan eget id stoppas, och kundens id används aldrig (%j)', async address => {
+    io.contracts = [contract({ ...own, invoice_recipient: 'Annan Betalare AB' })]
+    expect(await reason(read({ site: address }))).toBe('Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i Z03" på ärendets sida.')
+  })
+
+  it.each(['Test Kund', 'Kund, Test', ' test  kund '])('mottagaren %j är kunden själv', async invoice_recipient => {
+    io.contracts = [contract({ ...own, invoice_recipient })]
+    expect((await read()).invoicee).toMatchObject({ id: '190001010000', idCodeListQualifier: 'SE2', nameLines: ['Test Kund'] })
+  })
+
+  it('en annan betalare med kundens adress skickas inte, och ingens id blandas ihop', async () => {
+    io.contracts = [contract({ ...customer, invoice_recipient: 'Annan Betalare AB' })]
+    const { fact, invoicee } = await read()
+    expect(invoicee).toBeNull()
+    expect(fact.invoicee).toMatchObject({ identity: { id: '190001010000' }, nameLines: ['Test Kund'] })
+  })
+
+  it('tecken som inte går att skicka stoppas', async () => {
+    io.contracts = [contract({ ...own, billing_city: 'Łódź' })]
+    expect(await reason(read())).toContain('tecken som inte går att skicka')
   })
 
   it.each([['ett annat bolags avtal', { company_id: 'annat bolag' }], ['en annan kunds avtal', { customer_id: 'annan kund' }]])('%s läses aldrig', async (_, owner) => {
     io.contracts = [contract({ ...own, ...owner })]
     await expect(read()).rejects.toThrow('contract_invoicee_scope_mismatch')
     expect(io.filters).toContainEqual(['company_id', 'bolag'])
+  })
+})
+
+describe('handläggarens val går före avtalet', () => {
+  const address = { street: 'Valgatan 5', postalCode: '54321', city: 'Valstad', country: 'SE' }
+  const other = { kind: 'other', name: 'Annan Betalare AB', idType: 'SE1', id: '5560362138', ...address }
+
+  it('kunden till kundens adress: inget NAD+IV, fast avtalet saknar adress och har en annan betalare', async () => {
+    io.contracts = [contract({ invoice_recipient: 'Annan Betalare AB' })]
+    expect((await read({ choice: { kind: 'customer' } })).invoicee).toBeNull()
+  })
+
+  it('kunden till en annan adress: kundens namn och id', async () => {
+    io.contracts = [contract({ ...own, invoice_recipient: 'Annan Betalare AB' })]
+    expect((await read({ choice: { kind: 'address', ...address } })).invoicee).toMatchObject({ id: '190001010000', nameLines: ['Test Kund'], address: 'Valgatan 5', postalCode: '54321' })
+  })
+
+  it.each([[undefined], [site]])('en annan betalare: mottagarens eget namn och id, aldrig kundens (%j)', async given => {
+    io.contracts = [contract(own)]
+    const { fact, invoicee } = await read({ choice: other, site: given })
+    expect(invoicee).toMatchObject({ id: '5560362138', idCodeListQualifier: 'SE1', idAgency: '260', nameLines: ['Annan Betalare AB'], address: 'Valgatan 5' })
+    expect(fact.endUser.identity.id).toBe('190001010000')
+    expect(JSON.stringify(fact.invoicee)).not.toContain('190001010000')
+  })
+
+  it('ett långt företagsnamn delas på två rader och kan fogas ihop igen, en för lång persons namn stoppas', async () => {
+    io.contracts = [contract(own)]
+    const name = 'Synteseföretaget för Mycket Långa Namnexempel Aktiebolag'
+    const lines = (await read({ choice: { ...other, name } })).invoicee!.nameLines
+    expect(lines).toHaveLength(2)
+    expect(lines.every(line => line.length <= 35)).toBe(true)
+    expect(lines.join(lines[0].length === 34 ? ' ' : '')).toBe(name)
+    const stopped = 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.'
+    expect(await reason(read({ choice: { ...other, name: 'F'.repeat(71) } }))).toBe(stopped)
+    expect(await reason(read({ choice: { ...other, idType: '1', id: '19010101', name } }))).toBe(stopped)
+  })
+
+  it('ett ofullständigt eller för långt val stoppas', async () => {
+    io.contracts = [contract(own)]
+    expect(await reason(read({ choice: { kind: 'address', ...address, city: ' '.trim() } }))).toContain('fullständig faktureringsadress')
+    expect(await reason(read({ choice: { kind: 'address', ...address, street: 'F'.repeat(36) } }))).toContain('för lång')
   })
 })
 
@@ -87,7 +163,7 @@ describe('referensen till avtalet i fält 261', () => {
     expect(await reference()).toBe('AVT-2026/0001')
   })
 
-  it.each([null, '', 'A'.repeat(36), 'A+B', "A'B", 'A:B', 'A?B'])('avtalsnumret %j går inte att skicka: stopp med skäl', async contract_number => {
+  it.each([null, '', 'A'.repeat(36), 'A+B', "A'B", 'A:B', 'A?B', 'AVT-Ł1', 'AVT-Ω', 'AVT-Ж'])('avtalsnumret %j går inte att skicka: stopp med skäl', async contract_number => {
     io.contracts = [contract({ contract_number })]
     expect(await reason(reference())).toContain('Avtalsnumret saknas eller går inte att skicka i Z03.')
   })

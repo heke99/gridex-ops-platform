@@ -97,7 +97,7 @@ export function copyInvoiceeAddress(v: unknown): InvoiceeAddress {
 }
 export function invoiceeAddressComponents(a: InvoiceeAddress): readonly InvoiceeComponent[] { return [...a.lines, a.postalCode, a.city, a.country]; }
 /** Comparison is confined to an independently asserted common convention/mode.
- * This does not canonicalize arbitrary real-world address representations. */
+ * Apart from spaces in the postcode this does not canonicalize arbitrary real-world address representations. */
 export function invoiceeAddressesDiffer(a: InvoiceeAddress, b: InvoiceeAddress): boolean | null {
     if (!a.representation || !b.representation)
         return null;
@@ -110,10 +110,10 @@ export function invoiceeAddressesDiffer(a: InvoiceeAddress, b: InvoiceeAddress):
             unknown = true;
             continue;
         }
-        if (left[i] !== right[i]) {
-            // A formatted postcode is retained for compatibility, but its spelling
-            // cannot prove a different postal destination. No normalization is used.
-            if (i === 3 && (/\s/.test(left[i] as string) || /\s/.test(right[i] as string)) || i === 5 && (left[i] as string).length !== (right[i] as string).length) {
+        // Spaces in a postcode are only a way of writing it. The guide sends it without them.
+        const [a, b] = i === 3 ? [left[i], right[i]].map(v => (v as string).replace(/\s/g, '')) : [left[i], right[i]];
+        if (a !== b) {
+            if (i === 5 && (left[i] as string).length !== (right[i] as string).length) {
                 unknown = true;
                 continue;
             }

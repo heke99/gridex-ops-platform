@@ -2,6 +2,7 @@ import {loadSwitchCancellationCustomerMasterdataValidationContext,type CustomerM
 import {customerMasterdataSendIssue,createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {readContractInvoicee,type ContractInvoiceeContext} from './contractInvoicee'
+import {readZ03InvoiceeChoice} from './z03InvoiceeChoice'
 import {createHash} from 'node:crypto'
 import {tenantDb} from '@/lib/supabase/tenantDb'
 import {tokenizeEdifact,segmentComposite,segmentOriginalRaw,type EdifactTokenizedSegment} from '@/lib/ediel/core/edifactTokenizer'
@@ -117,7 +118,8 @@ async function qualifyBilling(b:SwitchCancellationBasis,actorUserId:string,proje
   ||selection.contract_id&&selection.customer_contract_id&&selection.contract_id!==selection.customer_contract_id)return held()
  const contractId=selection.customer_contract_id??selection.contract_id
  if(typeof contractId!=='string'||!contractId)return held()
- const billing=await readContractInvoicee({companyId:b.companyId,customerId:b.customerId,contractId,meteringPointId:b.pointId,identityAgency:b.identityAgency,
+ const saved=await readZ03InvoiceeChoice({companyId:b.companyId,switchRequestId:b.switchRequestId,contractId})
+ const billing=await readContractInvoicee({choice:saved?.choice,companyId:b.companyId,customerId:b.customerId,contractId,meteringPointId:b.pointId,identityAgency:b.identityAgency,
    endUser:{identity:{id:b.customerIdentity,qualifier:b.customerQualifier,agency:'260'},nameParts:projection.customerNameLines,
     streetParts:projection.customerAddressLines,postalCode:projection.customerPostalCode,city:projection.customerCity,country:projection.customerCountry}})
  if(digest(JSON.stringify(b))!==basisHash)return held()

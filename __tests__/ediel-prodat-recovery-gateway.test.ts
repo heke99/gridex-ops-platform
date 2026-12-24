@@ -7,7 +7,7 @@ import { source } from './fixtures/prodat-identity'
 import {prepareCustomerMasterdataSource,bindCustomerMasterdataValidationContext} from '@/lib/ediel/production/customerMasterdataSource'
 import {readProdatRegisterEvidence} from '@/lib/ediel/prodat/prodatRegisterEvidence'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
-const io=vi.hoisted(()=>({rpc:vi.fn(),finalize:vi.fn(),route:vi.fn(),intent:vi.fn(),validate:vi.fn(),lifecycle:vi.fn(),queue:vi.fn(),customerSource:vi.fn(),methodSource:vi.fn(),methodRoute:vi.fn(),switchRead:vi.fn(),invoicee:vi.fn()}))
+const io=vi.hoisted(()=>({rpc:vi.fn(),finalize:vi.fn(),route:vi.fn(),intent:vi.fn(),validate:vi.fn(),lifecycle:vi.fn(),queue:vi.fn(),customerSource:vi.fn(),methodSource:vi.fn(),methodRoute:vi.fn(),switchRead:vi.fn(),invoicee:vi.fn(),choice:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
 vi.mock('@/lib/ediel/core/kernel',()=>({finalizeCanonicalOutboundDraft:io.finalize,resolveCanonicalOutboundContext:io.route}))
 vi.mock('@/lib/ediel/intent/intentEngine',()=>({getEdielMessageIntentById:io.intent,evaluateIntentValidation:io.validate,updateIntentLifecycle:io.lifecycle}))
@@ -15,6 +15,7 @@ vi.mock('@/lib/ediel/flows/shared',()=>({queuePreparedEdielMessage:io.queue}))
 vi.mock('@/lib/ediel/recovery/meteringMethodContext',()=>({loadRecoveryMeteringMethodContext:io.methodSource,assertRecoveryMeteringMethodRoute:io.methodRoute}))
 vi.mock('@/lib/ediel/production/customerMasterdataSource',async importOriginal=>({...await importOriginal<typeof import('@/lib/ediel/production/customerMasterdataSource')>(),prepareRecoveryCustomerMasterdataContext:io.customerSource}))
 vi.mock('@/lib/ediel/production/contractInvoicee',()=>({readContractInvoicee:io.invoicee}))
+vi.mock('@/lib/ediel/production/z03InvoiceeChoice',()=>({readZ03InvoiceeChoice:io.choice}))
 vi.mock('@/lib/supabase/tenantDb',()=>({tenantDb:()=>({from:()=>({select:()=>({eq:()=>({returns:()=>({maybeSingle:io.switchRead})})})})})}))
 const intent:EdielMessageIntent={id:'new-intent',companyId:'tenant',environment:'test',market:'electricity',messageFamily:'PRODAT',messageCode:'Z01',businessProcess:'customer_masterdata',direction:'outbound',senderEdielId:'111',receiverEdielId:'222',applicationReference:'23-DDQ-PRODAT',routeProfileId:'profile',communicationRouteId:'route',customerId:'customer',operationId:'operation',interchangeReference:'NEW',messageReference:'1',payload:{},idempotencyKey:'recovery:operation',validationStatus:'validated',renderStatus:'not_rendered',outboxStatus:'not_queued'}
 const message={...source('wire'),id:'new-message',company_id:'tenant',message_code:'Z01',intent_id:'new-intent',source_operation_id:'operation',outbound_request_id:'chosen-request',original_message_id:'original',direction:'outbound' as const,status:'draft' as const}
@@ -72,7 +73,8 @@ describe('correction intent/private origin gateway',()=>{
   const sent=io.finalize.mock.calls[0][0].draft,wire=tokenizeEdifact(raw)
   expect(readProdatRegisterEvidence({code:'Z01',rawSegments:wire.segments.map(s=>s.raw),una:wire.una,parsedPayload:sent.parsedPayload,companyId:'tenant',customerMasterdataContext:fresh})?.endUserAddressObjects).toEqual([{meteringPointId:'735123456789012345',identityAgency:'9',endUser:fresh.projection.customerIdentity,availability:'available',addressLines:['Testgatan 1'],source:{kind:'customer_masterdata',companyId:'tenant',customerId:'customer',reference:fresh.projection.sourceReference,sourceContextId:fresh.projection.sourceContextId,sourceDigest:fresh.projection.sourceDigest,asOf:fresh.projection.asOf}}])
  })
- it('publishes fresh address and independently read contract invoicee facts for corrected Z03',async()=>{
+ it.each([['utan sparat val',null],['med handläggarens val',{choice:{kind:'customer'}}]])('publishes fresh address and independently read contract invoicee facts for corrected Z03 (%s)',async(_,saved)=>{
+  io.choice.mockResolvedValue(saved)
   const raw="UNH+1+PRODAT:D:96A:UN:E2SE6A'BGM+Z03+CORRECTION+9+AB'LIN+1++735123456789012345:Z01::9'NAD+UD+198001019999:SE2:260++Kund+Testgatan 1+Teststad++123 45+SE'UNT+5+1'"
   const fresh=await currentCustomer(raw);io.customerSource.mockResolvedValue(fresh)
   io.switchRead.mockResolvedValue({data:{id:'switch',company_id:'tenant',customer_id:'customer',customer_contract_id:'contract',contract_id:'contract'},error:null})
@@ -82,7 +84,8 @@ describe('correction intent/private origin gateway',()=>{
   const routeContext=await resolveCanonicalOutboundContext({companyId:'tenant',environment:'test',requestType:'supplier_switch'})
   const draft:CreateEdielMessageInput={actorUserId:'actor',companyId:'tenant',direction:'outbound',messageStandard:'edifact',messageFamily:'PRODAT',messageCode:'Z03',rawPayload:raw,customerId:'customer',switchRequestId:'switch',environment:'test',parsedPayload:{customerMasterdataSourceContextId:'old-caller-context',prodatEngine:{registerEvidence:{version:1,code:'Z03',bodyBinding:'foreign original',facts:{endUserAddressObjects:[{source:{sourceContextId:'stale'}}]}}}}}
   await finalizeRecoveryDraft({...scope,intent:{...intent,messageCode:'Z03',supplierSwitchRequestId:'switch'},params:{actorUserId:'actor',requestType:'supplier_switch',routeContext,outboundRequestId:'request',draft,duplicateCheck:{messageFamily:'PRODAT',messageCode:'Z03'}}})
-  expect(io.invoicee).toHaveBeenCalledExactlyOnceWith({companyId:'tenant',customerId:'customer',contractId:'contract',meteringPointId:'735123456789012345',identityAgency:'9',endUser:{identity:fresh.projection.customerIdentity,...fresh.projection.endUserMasterdata}})
+  expect(io.invoicee).toHaveBeenCalledExactlyOnceWith({companyId:'tenant',customerId:'customer',contractId:'contract',choice:saved?.choice,meteringPointId:'735123456789012345',identityAgency:'9',endUser:{identity:fresh.projection.customerIdentity,...fresh.projection.endUserMasterdata}})
+  expect(io.choice).toHaveBeenCalledExactlyOnceWith({companyId:'tenant',switchRequestId:'switch',contractId:'contract'})
   const sent=io.finalize.mock.calls[0][0].draft,wire=tokenizeEdifact(raw)
   const facts=readProdatRegisterEvidence({code:'Z03',rawSegments:wire.segments.map(s=>s.raw),una:wire.una,parsedPayload:sent.parsedPayload,companyId:'tenant',customerMasterdataContext:fresh})
   expect(facts?.endUserAddressObjects?.[0].source.sourceContextId).toBe(fresh.projection.sourceContextId)
