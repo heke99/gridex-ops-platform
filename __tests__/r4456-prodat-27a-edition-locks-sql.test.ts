@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import {
   A, approvedBrp, archiveRescission, B, createRegisteredSupplyDatabase, GRID, must, registerTermination, reviewRescission, seedRunningSupply, sha256, type Tenant,
@@ -47,7 +46,9 @@ async function refusal(work: () => Promise<unknown>) {
 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-03-31T16:00:00+02:00') })
-  db = await createRegisteredSupplyDatabase(false)
+  // Samling 11 är den sista databasbilden före dessa sju byten. Kör båda
+  // migreringarna i sin helhet mot den bilden även efter nästa schemafångst.
+  db = await createRegisteredSupplyDatabase(false, '653181aeaea3a9b630e18945276f3641e1dd7862')
   await applyPendingMigrations(db, RECEIVED)
   // Den senaste regelutgåvan är grunddata och saknas i schemafångsten.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
@@ -58,8 +59,8 @@ beforeAll(async () => {
     const name = lock.split('(')[0]
     await db.exec((await value<string>('pg_get_functiondef($1::regprocedure)', [lock])).replace(name, `earlier.${name.split('.')[1]}`))
   }
-  await applyForwardMigration(db, RECEIVED)
-  await applyForwardMigration(db, SEND)
+  await db.exec(readFileSync('supabase/migrations/'+RECEIVED,'utf8'))
+  await db.exec(readFileSync('supabase/migrations/'+SEND,'utf8'))
   // Bolagets driftläge har egna prov.
   await db.exec(`create or replace function public.canonical_tenant_operation_decision(p_company_id uuid, p_operation text)
     returns table(allowed boolean, reason_code text, company_status text, capability_status text, production_status text, state_version bigint) language sql as $f$ select true, null, null, null, null, 1::bigint $f$`)

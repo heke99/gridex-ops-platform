@@ -54,10 +54,12 @@ export async function bootBeforeUpdate() {
   await bootUnderlayDatabase()
   await applyForwardMigration(db, '20261229600000_ediel_production_request_coverage')
   await applyForwardMigration(db, '20261229700000_ediel_production_mixed_reply')
+  // PM.14 uses the sealed reader since 20270120312004. Its real verifier and
+  // actor checks are exercised in ediel-r443-e73-reply.test.ts. Leave receipt reads intact.
   await db.exec(`create table public.fixture_current_effects(source_id uuid, transaction_id text, company_id uuid, evidence jsonb);
-    create or replace function gridex_e66_intake.read_mixed_e73_evidence_v1(p_company uuid,p_environment text,p_source uuid,p_actor uuid,p_transaction text)
+    create or replace function gridex_utilts_binding.verify_sealed_e73_v1(p_company uuid,p_environment text,p_source uuid,p_actor uuid,p_transaction text)
     returns jsonb language sql as $f$ select evidence from public.fixture_current_effects
-      where (company_id,source_id,transaction_id)=(p_company,p_source,p_transaction) and p_environment='test' $f$;
+      where (company_id,source_id,transaction_id)=(p_company,p_source,p_transaction) and p_environment='test' and p_actor='${ACTOR}'::uuid $f$;
     create or replace function gridex_utilts_binding.e73_sent_request_range_v1(p_company_id uuid,p_request_id uuid,p_environment text) returns tstzrange language sql as $f$ select '${RANGE}'::tstzrange $f$;
     create or replace function gridex_utilts_binding.e66_sync_sources_match_v1(q public.grid_owner_data_requests,env text,actor uuid,source_id uuid,outbound_id uuid,value_ids uuid[]) returns boolean language sql as $f$ select true $f$;
     create or replace function gridex_utilts_binding.require_execution_actor_v1(p_company_id uuid, p_actor_user_id uuid) returns void language sql as $f$ select $f$;
