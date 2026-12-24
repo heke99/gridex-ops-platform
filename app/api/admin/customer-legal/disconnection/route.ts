@@ -20,8 +20,15 @@ const body = z.discriminatedUnion('kind', [
     individualPeriodVerified: z.boolean().optional(), remedied: z.boolean().optional(), seriousHarmRisk: z.boolean().optional(),
     harmExceptionEstablished: z.boolean().optional(), firstWarning: z.boolean().optional(), unpaid: z.boolean().optional(),
     disputed: z.boolean().optional(), lastDayRule: z.enum(['shift', 'unchanged', 'unknown']).optional(),
-    municipalResponse: z.enum(['no_undertaking', 'written_undertaking', 'unknown']).optional(),
-    decision: z.enum(['proceed', 'hold']).optional() }).strict(),
+    municipalResponse: z.enum(['no_undertaking', 'no_response_in_time', 'written_undertaking', 'unknown']).optional(),
+    municipalResponseOn: z.iso.date().optional(),
+    decision: z.enum(['proceed', 'hold']).optional() }).strict().refine(review => {
+      const known = review.municipalResponse === 'no_undertaking' || review.municipalResponse === 'written_undertaking'
+      if (review.municipalResponse === 'no_response_in_time') return review.cause === 'payment' && review.municipalResponseOn === undefined
+      return known
+        ? review.cause === 'payment' && !!review.municipalResponseOn && review.municipalResponseOn <= review.assessedOn
+        : review.municipalResponseOn === undefined
+    }),
   // Utan noticeRecordId används kundens enda öppna underrättelse; databasen prövar att den gäller samma uppmaning.
   z.object({ kind: z.literal('payment_demand'), ...scope, demandReference: text(64), noticeRecordId: uuid.optional(), dispatchedOn: day,
     dispatchReference: text(200), includesDisconnectionInformation: z.boolean(), includesAlternativesInformation: z.boolean() }).strict(),
@@ -46,7 +53,14 @@ export async function POST(request: NextRequest) {
     if (input.kind === 'review') {
       const review: Omit<typeof input, 'kind'> & { kind?: string } = { ...input }
       delete review.kind
-      result = await recordDisconnectionReview({ ...review, companyId, actorUserId })
+      try {
+        result = await recordDisconnectionReview({ ...review, companyId, actorUserId })
+      } catch (error) {
+        if (error instanceof Error && error.message === 'disconnection_review_silence_unverified') {
+          return unresolved('Kontrollera delgivningen, sista svarsdag och tidigare åtaganden. Uteblivet svar får registreras först när fristen har gått ut.')
+        }
+        throw error
+      }
     } else if (input.kind === 'payment_demand') {
       const { noticeRecordId, ...rest } = input
       const demand: Omit<typeof rest, 'kind'> & { kind?: string } = { ...rest }

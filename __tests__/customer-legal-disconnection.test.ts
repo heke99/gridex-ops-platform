@@ -1,3 +1,4 @@
+// r4456: C04, C08
 import { expect, it } from 'vitest'
 import { reviewDisconnection, type ConsumerReview } from '@/lib/customer-legal/disconnection'
 
@@ -7,7 +8,7 @@ const notice = { municipalityCode: '0180', paymentDemandSentOn: '2026-12-09', no
   protectedCustomer: false, chosenMeasure: 'avbrott' as const }
 const payment = { demand: 'D', noticeFor: 'D', notice, simultaneousDispatchVerified: true,
   servedOn: '2026-12-10', servedDemand: 'D', alternativesInTime: true, warning: true, unpaid: true,
-  disputed: false, lastDayRule: 'shift' as const, municipalResponse: 'no_undertaking' as const }
+  disputed: false, lastDayRule: 'shift' as const, municipalResponse: 'no_undertaking' as const, municipalResponseOn: '2026-12-11' }
 const facts: ConsumerReview = {
   scope, source: 'verified record', assessedOn: day, applicableLawReviewed: true,
   complaint: 'none', resolution: 'none', material: true, requestedOn: '2026-11-01',
@@ -59,7 +60,7 @@ it('C01/C05 requires independent exceptions for the complaint and dispute', () =
   expect(run({ complaint: 'answered', resolution: 'closed', assessedOn: '2027-01-03' }).status).toBe('held')
 })
 it('C07 and C08 retain separate dispatch, service and review dates after transition', () => {
-  const next = { ...payment, servedOn: '2027-03-07',
+  const next = { ...payment, servedOn: '2027-03-07', municipalResponseOn: '2027-03-08',
     notice: { ...notice, paymentDemandSentOn: '2027-03-05', notifiedOn: '2027-03-05' } }
   const caseFacts = { requestedOn: '2027-01-31', remedyBy: '2027-03-04', payment: next }
   expect(run(caseFacts, '2027-03-29')).toMatchObject({
@@ -95,7 +96,7 @@ it('C06 checks the first warning, individual remedy period and risk for a 2027 b
 })
 
 it('C08 holds a written municipal undertaking or unverified simultaneous dispatch even after the 2027 deadline', () => {
-  const next = { ...payment, servedOn: '2027-03-07',
+  const next = { ...payment, servedOn: '2027-03-07', municipalResponseOn: '2027-03-08',
     notice: { ...notice, paymentDemandSentOn: '2027-03-05', notifiedOn: '2027-03-05' } }
   const check = (patch: Partial<NonNullable<ConsumerReview['payment']>>) => run({
     requestedOn: '2027-01-31', remedyBy: '2027-03-04', payment: { ...next, ...patch },
@@ -106,4 +107,32 @@ it('C08 holds a written municipal undertaking or unverified simultaneous dispatc
   expect(check({ simultaneousDispatchVerified: false })).toMatchObject(hold)
   expect(check({ notice: { ...next.notice, notifiedOn: '2027-03-06' } })).toMatchObject(hold)
   expect(check({})).toMatchObject({ noticeRule: 'C08', status: 'manual_review' })
+})
+
+it.each([
+  ['C04', '2026-12-09', '2027-01-05'],
+  ['C08', '2027-01-05', '2027-02-01'],
+])('%s kräver en verklig svarsdag mellan utskicket och prövningen', (rule, sent, on) => {
+  const check = (municipalResponseOn?: string) => {
+    const evidence = { ...payment, servedOn: sent, municipalResponseOn,
+      notice: { ...notice, paymentDemandSentOn: sent, notifiedOn: sent } }
+    return run({ payment: evidence }, on)
+  }
+  for (const date of [undefined, '2026-11-31', '2026-12-08', '2027-02-02']) {
+    expect(check(date)).toMatchObject({ status: 'held', reason: rule })
+  }
+  for (const date of [sent, on]) expect(check(date)).toMatchObject({ status: 'manual_review', noticeRule: rule })
+})
+
+it.each([
+  ['C04', '2026-12-10', '2027-01-04', '2027-01-05'],
+  ['C08', '2027-01-05', '2027-01-26', '2027-01-27'],
+])('%s håller tystnad till och med sista dagen och kräver sedan manuell prövning', (rule, servedOn, last, after) => {
+  const silent = { ...payment, servedOn, municipalResponse: 'no_response_in_time' as const, municipalResponseOn: undefined,
+    notice: { ...notice, paymentDemandSentOn: servedOn, notifiedOn: servedOn } }
+  expect(run({ payment: silent }, last)).toMatchObject({ status: 'held', deadline: last })
+  expect(run({ payment: silent }, after)).toMatchObject({ status: 'manual_review', noticeRule: rule })
+  expect(run({ payment: { ...silent, municipalResponseOn: last } }, after)).toMatchObject({ status: 'held' })
+  expect(run({ payment: { ...silent, municipalResponse: 'written_undertaking', municipalResponseOn: last } }, after))
+    .toMatchObject({ status: 'held', reason: rule })
 })

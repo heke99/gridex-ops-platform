@@ -699,6 +699,8 @@
     "20270102213000_ediel_reply_routes_from_registry.sql": "8d691637911b4ee3296f40b812292687f9b55c2b5c88f8f263c081b400eeae96",
     "20270120000001_billing_month_preparation_guard.sql": "77840cb2b887147df73c25710aa5c706d62377db79f65a82c78c787c6175b7be",
     "20270120000002_r4456_f2_observation.sql": "850bcacff6ea4b6fdc132bd1c21b9be5ce89482b9541bdd903657eb72b2f2170",
-    "20270120000003_monthly_billing_lease.sql": "3b7b004f57e610bd448e3b1b5cd958b6efde17c1c51c86be992cad108da3ab4c"
+    "20270120000003_monthly_billing_lease.sql": "3b7b004f57e610bd448e3b1b5cd958b6efde17c1c51c86be992cad108da3ab4c",
+    "20270120280000_customer_disconnection_response_day.sql": "4dfb37ce33deff39160b7e8d9561e21cf67a6c9f7c9dde2358524e35b2f8f95c",
+    "20270120280001_customer_disconnection_silence.sql": "40ae3607d064496d6158947db78e5651d421b412c256b11545f8ccba8f43cedb"
   }
 }

@@ -10,7 +10,8 @@ type Payment = {
   simultaneousDispatchVerified: boolean, servedOn: string, alternativesInTime: boolean,
   warning: boolean, unpaid: boolean, disputed: boolean,
   lastDayRule: 'shift' | 'unchanged' | 'unknown',
-  municipalResponse: 'no_undertaking' | 'written_undertaking' | 'unknown'
+  municipalResponse: 'no_undertaking' | 'no_response_in_time' | 'written_undertaking' | 'unknown'
+  municipalResponseOn?: string
 }
 
 // Authenticated, scoped evidence for one assessment, including any decision on
@@ -95,11 +96,15 @@ export function reviewDisconnection(scope: Scope, on: string, facts: ConsumerRev
   const sent = notice.paymentDemandSentOn
   const noticeRule = sent < change ? 'C04' : 'C08'
   const evidence = { servedRule, noticeRule, nominal, deadline }
+  const responseVerified = p.municipalResponse === 'no_response_in_time'
+    ? p.municipalResponseOn === undefined
+    : p.municipalResponse === 'no_undertaking' && !!p.municipalResponseOn && validDay(p.municipalResponseOn)
+      && p.municipalResponseOn >= sent && p.municipalResponseOn <= on
   if (p.noticeFor !== p.demand || notice.municipalityCode !== scope.municipality
     || !validDay(sent) || sent <= facts.remedyBy || sent > p.servedOn
     || p.simultaneousDispatchVerified !== true || notice.protectedCustomer !== false
     || notice.chosenMeasure !== 'avbrott' || socialServicesNoticeGaps({ consumer: true, notice }).length > 0
-    || p.municipalResponse !== 'no_undertaking') return { ...result(noticeRule), ...evidence }
+    || !responseVerified) return { ...result(noticeRule), ...evidence }
   if (on <= deadline || p.unpaid !== true || p.disputed !== false) return { ...result(servedRule), ...evidence }
   return { ...result(servedRule, 'manual_review'), ...evidence }
 }

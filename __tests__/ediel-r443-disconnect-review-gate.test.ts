@@ -2,6 +2,7 @@
 // R44.3 rad 97 (C01, EL 9 kap. 23 c §). Z08H-kön prövar en aktuell, persisterad prövning
 // av klagomål och tvistlösning för samma ärende. Tabellen och funktionen körs ur
 // migreringen 20261222200000 i PGlite; bara bolagsbehörigheten är en testinställning.
+import { seedDisconnectionReviewScope } from './helpers/disconnectionReviewScope'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
@@ -99,8 +100,10 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
+  await seedDisconnectionReviewScope(db(), contract, point)
 }, 60_000)
 afterAll(async () => { await db().close() })
 beforeEach(async () => {
