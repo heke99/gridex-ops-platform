@@ -77,11 +77,14 @@ export function hasPowerOfAttorney(raw: string): boolean {
 // Håll isär kund och mottagare även när rubriken saknar skiljetecken.
 async function recipientAssessment(companyId: string, raw: string) {
   const grant = [...raw.matchAll(/\bger\s+(?:jag|vi)\s+([^\n]*?)\s+fullmakt\b/giu)]
-  const blocks = raw.split(/\b(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare(?:n)?|fullmaktshavare(?:n)?|ombud\b)\s*:?\s*/iu)
+  const blocks = raw.split(/\b(?:befullmäktigad(?:\s*\(ombud\))?|fullmaktstagare(?:n)?|fullmaktshavare(?:n)?|ombud\b)[ \t]*:?[ \t]*/iu)
   if (blocks.length + grant.length === 1) return 'unidentified'
   if (blocks.length + grant.length !== 2) return 'ambiguous'
-  const section = (grant[0]?.[1] ?? blocks[1]).split(/\r?\n\s*\r?\n|\b(?:omfattning|fullmaktsgivare(?:n)?|kund(?:en|ens)?(?=\s*:|\s+org))\b/iu)[0]
+  const recipient = (grant[0]?.[1] ?? blocks[1])
+    .split(/\r?\n[ \t]*(?:kund(?:en|ens|uppgifter)?|uppgifter om kunden)\b/iu)[0].trimStart()
+  const section = recipient.split(/\r?\n\s*\r?\n|\b(?:omfattning|fullmaktsgivare(?:n)?|kund(?:en|ens)?(?=\s*:|\s+org))\b/iu)[0]
   const matches = [...section.matchAll(/(?:\b(?:organisationsnummer|org\.?\s*nr\.?)\s*:?\s*\(?|\()\s*((?:16)?\d{6}[- ]?\d{4})(?!\d)/giu)]
+  if (!matches.length) return 'unidentified'
   if (matches.length !== 1) return 'ambiguous'
   const candidate = canonicalSwedishOrganizationNumber(matches[0][1])
   if (!candidate) return 'ambiguous'

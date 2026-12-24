@@ -73,3 +73,24 @@ it('kräver inte mottagarprov i vanliga avtal',async()=>{
  expect(doc.extracted_fields).not.toHaveProperty('recipientAssessment')
  await expect(approve(doc.id)).resolves.toMatchObject({status:'approved_for_apply'})
 })
+
+it.each(['Kund','Kunden','Kundens namn','Kunduppgifter','Uppgifter om kunden','Kundens organisationsnummer:','Kund AB'])(
+  'NY.56 saknat nummer hos mottagaren följs av %s',async heading=>{
+    for(const customer of ['559000-0005','559000-0013']){
+      const doc=await sample('Fullmakt\nFullmaktstagare:\nOmbudsbolaget AB\n'+heading+'\nKundföretaget AB\nOrg.nr '+customer)
+      expect(doc.extracted_fields).toMatchObject({recipientAssessment:'unidentified'})
+      await expect(approve(doc.id)).rejects.toThrow(/fullmakt/i)
+      await expect(approve(doc.id,true,'Kontroll i originalet')).resolves.toMatchObject({approved_by:'reviewer'})
+    }
+  })
+it('NY.56 behåller en verklig avvikelse innan kundblocket',async()=>{
+  const doc=await sample('Fullmaktstagare: Agent AB, org.nr 559000-0013\nKund\nBolaget AB org.nr 559000-0005')
+  expect(doc.extracted_fields).toMatchObject({recipientAssessment:'mismatch'})
+  await expect(approve(doc.id,true,'Kontroll')).rejects.toThrow(/fullmakt/i)
+})
+it('behåller namnet direkt efter mottagarrubriken och avgränsar nästa kundrad',async()=>{
+  const direct=await sample('Fullmaktstagare: Kund AB org.nr 559000-0013')
+  expect(direct.extracted_fields).toMatchObject({recipientAssessment:'mismatch'})
+  const absent=await sample('Fullmaktstagare:\nKund\nBolaget AB org.nr 559000-0013')
+  expect(absent.extracted_fields).toMatchObject({recipientAssessment:'unidentified'})
+})
