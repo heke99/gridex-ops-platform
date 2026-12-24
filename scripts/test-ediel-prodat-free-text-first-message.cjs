@@ -56,6 +56,10 @@ async function loadRuntime() {
     if (sourceBoundary) return sourceBoundary
     const sourceData = loadEdielSourceTestData(name, root, modules, context)
     if (sourceData) return sourceData
+    // The Z04D reference reader validates its reply locally. Keep db/rpc denied.
+    if (name === 'zod' && parent.identifier === path.join(root, 'lib/ediel/prodat/receivedZ04DReferenceLookup.ts')) {
+      return synthetic({ z: require('zod').z })
+    }
     if (boundaries.has(name)) return boundaries.get(name)
     if (name === 'crypto' || name === 'node:crypto') return crypto
     // Only route configuration may load this pure microsecond comparator.

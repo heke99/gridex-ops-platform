@@ -51,6 +51,12 @@ beforeAll(async()=>{
   db=await createSmodeDb()
   await setupSharingRepeats(db)
   await seedCases(db)
+  // The snapshot includes 430005. Undo only its exact addition for the control.
+  // Running the migration below checks both the predecessor and final body hashes.
+  const migration=readMigration('20270120430005_z13_covering_purpose.sql')
+  const addition=migration.split('$scope$')[1]
+  expect(addition).toContain('gridex_z13_prior_purposes_v1')
+  const predecessor=functionDdl(covering).replace(addition,'')
   await db.exec(`
     CREATE SCHEMA gridex_received_sources;
     CREATE SCHEMA gridex_ack_authority;
@@ -65,9 +71,9 @@ beforeAll(async()=>{
     ${tableDdl('gridex_outbound_dispatch.events')}
     ${functionDdl('gridex_service_permission.history_closed_locally_v1')}
     ${functionDdl('gridex_service_permission.message_may_have_left_v1')}
-    ${functionDdl(covering)}
+    ${predecessor}
     REVOKE ALL ON FUNCTION ${covering}(public.ediel_service_assignments,public.metering_permissions) FROM PUBLIC;
-    ${functionDdl(covering).replace(covering,original)}
+    ${predecessor.replace(covering,original)}
   `)
   for(const kind of [ordinary,sharing,history]) {
     candidates[kind]=await assignment(kind)
@@ -81,7 +87,7 @@ beforeAll(async()=>{
   // An unrelated assignment that reuses a permission cannot redefine its origin.
   await db.query('insert into ediel_assignment_permission_links(company_id,assignment_id,permission_id) values($1,$2,$3)',
     [companyA,candidates[sharing],old[ordinary]])
-  await db.exec(readMigration('20270120430005_z13_covering_purpose.sql'))
+  await db.exec(migration)
   await db.exec('set default_transaction_read_only = on')
 },60_000)
 afterAll(async()=>{ await db.close() })

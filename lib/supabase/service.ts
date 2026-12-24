@@ -1,4 +1,4 @@
-import { billingLeaseFetch, type BillingLease } from '@/lib/billing/monthLease'
+import { scopedServiceFetch } from './scopedServiceFetch'
 import { createClient } from '@supabase/supabase-js'
 import { getSupabaseServiceEnv } from '@/lib/env/supabaseServer'
 import { protectedCustomerFetch } from '@/lib/customers/protectedCustomerMask'
@@ -7,15 +7,7 @@ const { url, serviceRoleKey } = getSupabaseServiceEnv()
 // Public project URL captured from the exact settings used by this service client.
 export const SUPABASE_SERVICE_URL = url
 
-export async function renewMonthlyBillingLease(lease: BillingLease): Promise<boolean> {
-  const { data, error } = await supabaseService.rpc('gridex_renew_monthly_billing_run_v1' as never, {
-    p_company_id: lease.companyId, p_period_month: lease.periodMonth, p_lock_token: lease.lockToken, p_run_id: lease.runId,
-  } as never)
-  if (error) throw error
-  return data === true
-}
-
-const serviceFetch = billingLeaseFetch(url, protectedCustomerFetch, renewMonthlyBillingLease)
+const serviceFetch = scopedServiceFetch(url, protectedCustomerFetch)
 
 export const supabaseService = createClient(url, serviceRoleKey, {
   auth: {
