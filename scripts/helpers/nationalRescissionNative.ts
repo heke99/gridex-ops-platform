@@ -1,7 +1,7 @@
 // Shared native chain: ordinary L start or explicit bilateral H proof, authenticated national
 // legal original, independent review, mandate and real Z08 H rescission original.
 // Test files keep their own hoisted mocks (provider, session) and pass them in.
-import {expect,vi,type Mock} from 'vitest'
+import {beforeEach,expect,vi,type Mock} from 'vitest'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {createClient,type SupabaseClient} from '@supabase/supabase-js'
 
@@ -53,6 +53,21 @@ export function nationalRescissionFixturePlan(databaseClock:string):NationalResc
  return Object.freeze({observedAt:new Date(observed).toISOString(),effectiveAt:new Date(effective).toISOString(),
   issuedAt:new Date(observed).toISOString(),completedAt:new Date(effective-1000).toISOString(),
   endWireMinute:market.slice(0,16).replace(/[-T:]/g,''),endDate:market.slice(0,10)})
+}
+
+/** The plan rounds down to a minute, and the product counts exactly 00:00 as the day before. A test that starts
+ * within two minutes of midnight could therefore see two different days. Returns how long to wait until two
+ * minutes past midnight, for the market day (fixed UTC+1) and for the Swedish calendar day. Zero otherwise. */
+const MIDNIGHT_MARGIN_MS=120000,realTimeout=globalThis.setTimeout
+export function nationalRescissionMidnightWait(databaseClock:string):number{
+ const observed=Date.parse(databaseClock)
+ if(!Number.isFinite(observed))throw Error('national_native_database_clock_required')
+ const days=[(at:number)=>new Date(at+3600000).toISOString().slice(0,10),(at:number)=>stockholmDateForInstant(new Date(at))]
+ return Math.max(...days.map(day=>{
+  if(day(observed-MIDNIGHT_MARGIN_MS)===day(observed+MIDNIGHT_MARGIN_MS))return 0
+  // Every midnight falls on a whole hour in UTC, so the nearest hour is the boundary.
+  return Math.round(observed/3600000)*3600000+MIDNIGHT_MARGIN_MS-observed
+ }))
 }
 
 // A matching consumer notice is necessary but does not independently prove
@@ -150,6 +165,11 @@ export function currentHFixture(smtp:TestSmtp) {
 
 export function nationalRescissionNativeChain(deps:{provider:Mock;createTransport?:TestSmtp['createTransport'];sourceSession:{client:SupabaseClient|null};customerName?:string}){
  const {provider,sourceSession}=deps
+ // Each test has at most two minutes. Waiting before the test keeps the whole test on one day.
+ beforeEach(async()=>{
+  const wait=nationalRescissionMidnightWait(sql<string>('SELECT to_jsonb(clock_timestamp())'))
+  if(wait>0)await new Promise(resolve=>realTimeout(resolve,wait))
+ },300000)
 async function stage(requestedStartDate='2026-10-15',customerType:'private'|'business'='private'){const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true,initialSubtype:'H',customerName:deps.customerName,customerType});sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`);return f}
 async function authorized(customerType:'private'|'business'='private'){
  const f=await createBilateralProdatGroundNativeFixture(await stage(undefined,customerType),'normal_start_h'),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent review of synthetic original; mechanism only'})
