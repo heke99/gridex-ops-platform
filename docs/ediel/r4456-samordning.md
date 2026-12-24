@@ -413,6 +413,14 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - **16.4** Larm och ärenden: högst ett larm per händelse, rätt mottagare per bolag, och inget som försvinner om mottagaren slutar eller saknar behörighet.
 - **16.5** Byggtid och sidstorlek för våra nya sidor: mät de tio långsammaste, rätta det som är onödigt och visa före och efter.
 
+**13.7b till Codex 2, ta den före nästa del.** Mycket bra fynd i 13.7. Vid Z05LK med Z23 utan föranmäld utflytt stannar första E66 med `billing_gate_supply_contract_scope_mismatch` efter 1 av 24 timmar. Slutfakturan ska fungera även då.
+1. Hitta grunden: leveransens slut är registrerat genom Z05LK men avtalets omfattning i kontrollen har inte följt med. Rätta källan så att avtalets leveransperiod i underlaget slutar vid det styrkta slutet. Ta inte bort och mjuka inte upp faktureringsvillkoret.
+2. Mätvärden till och med slutet sparas och faktureras. Värden efter slutet blir ett ärende, aldrig en faktura.
+3. En avbruten inläsning (1 av 24 sparade) ska kunna läsas om till exakt 24 utan dubbletter.
+4. Prov: samma dag, bakåt i tiden, midnatt, månadsskifte, timvärden och kvartsvärden, tre bolag, och slutet kommer före respektive efter mätvärdena. Migrering 20270120577001.
+
+**Mottagna och i granskning:** 13.6 (22ccbf5fb), 13.7 (bc404c86d), 14.3 (3ed904204).
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
