@@ -118,7 +118,8 @@ END $$;
 CREATE FUNCTION gridex_ediel_technical_ack.from_test_system_v1(p_raw text) RETURNS boolean
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
 BEGIN
- IF p_raw IS NULL OR p_raw!~'911(00|09)' THEN RETURN false; END IF;
+ -- Bara som eget tal. Tidsstämpeln 202612091100 finns i en vanlig månadsfil, och spärren för mätvärden körs för varje sparat värde.
+ IF p_raw IS NULL OR p_raw!~'(^|[^0-9])911(00|09)([^0-9]|$)' THEN RETURN false; END IF;
  RETURN EXISTS(SELECT FROM jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(p_raw)) t WHERE btrim(t#>>'{elements,2,0}') IN ('91100','91109')
   AND (t->>'tag'='UNB' OR t->>'tag'='NAD' AND btrim(t#>>'{elements,1,0}') IN ('FR','MS')));
 -- Ett original som inte går att läsa kan varken ge ett värde eller stoppa mottagningen.

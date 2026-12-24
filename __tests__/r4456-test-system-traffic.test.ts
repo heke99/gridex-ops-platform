@@ -193,4 +193,17 @@ describe('spärrarna före utskick', () => {
       await save(real.id, column)
     }
   }, 180_000)
+
+  it('läser inte om en vanlig månadsfil för varje värde bara för att en tidsstämpel innehåller 91100', async () => {
+    const real = e66('RIKTIG10', ID_B).replaceAll('91100', SENDER).replace('202612010000202612020000:Z13', '202612091100202612091200:Z13')
+    expect(real).toContain('91100')
+    await stack.db().transaction(async tx => {
+      // Tolkningen byts mot en som alltid svarar testsystemet. Svaret visar därför om filen tolkades.
+      await tx.exec(`create or replace function gridex_utilts_binding.wire_tokens_v1(p_raw text) returns jsonb language sql immutable as $$ select '[{"tag":"UNB","elements":[[],[],["91100"]]}]'::jsonb $$`)
+      const read = async (raw: string) => (await tx.query<{ hit: boolean }>('select gridex_ediel_technical_ack.from_test_system_v1($1) hit', [raw])).rows[0].hit
+      expect(await read(real)).toBe(false)
+      for (const raw of [e66('PROV10', ID_B), "NAD+FR+91109::260'", "NAD+MS+ 91100 ::260'"]) expect(await read(raw)).toBe(true)
+      await tx.rollback()
+    })
+  }, 180_000)
 })

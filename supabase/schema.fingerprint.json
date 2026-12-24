@@ -99,12 +99,12 @@
   ],
   "sections": {
     "columns": {
-      "count": 17776,
-      "sha256": "eb55e1e089fdc3ce5973faa0fc8ac8eb1f321b8b181d8a6f0b23fe0d1c91ffba"
+      "count": 17812,
+      "sha256": "33058f978bc0852d0b6f0f8f63bc1202ba7f35985ee4974cb319a43ea7187e9d"
     },
     "constraints": {
-      "count": 6462,
-      "sha256": "2f328716b1f5eb396d55f951d46509dce57810a37ba24016dbb866d80242a53c"
+      "count": 6483,
+      "sha256": "7f34a96c3a49a6693e840e9f200c7b5d53d62a2437aaa5585996da889cdd0de8"
     },
     "enums": {
       "count": 4,
@@ -115,28 +115,28 @@
       "sha256": "8932c4a79fcdd9faea353c042d57caa599bc42d04571424296270cdaa929338b"
     },
     "function_grants": {
-      "count": 6274,
-      "sha256": "5c25e2f66462546c998fff0fbbf9eaaaab7dba559e177a69dabd2400f6464e75"
+      "count": 6321,
+      "sha256": "e313455df81216e05644eec4b75ef284274fd44e14a12cd1553f1e793eb19c7f"
     },
     "functions": {
-      "count": 3822,
-      "sha256": "4c741f61148e8ce9c6f61029bc0e1900671514525b24af8d2ccbf7761a566295"
+      "count": 3854,
+      "sha256": "1834e35fca888aad053200c1ad8609df77c4fac624ece28cefc1aeeb9fb5e30e"
     },
     "indexes": {
-      "count": 3713,
-      "sha256": "a628bf9518793cc0129edb69aade90d7e671297fa016a541e0d25c36be194848"
+      "count": 3723,
+      "sha256": "9245fdb309d58d033c1646bfba990f11216a2f6c37f01e4ff254864a09c21353"
     },
     "policies": {
-      "count": 2943,
-      "sha256": "67366f66de852b26efed65ccad04535f62662e90f9bfa72f6a177d3a67c30dde"
+      "count": 2942,
+      "sha256": "a5636473206023e493602de8c7eab49bea06e8b4ff1d39f66cae92b38aa0f56e"
     },
     "relation_grants": {
-      "count": 18873,
-      "sha256": "b83114d26b1139e11447e180a996769304875de24f7b73ae0c871ed0f0d82d97"
+      "count": 18913,
+      "sha256": "22c1fd8ec10c05c17558c9803facaa917e1411049e85185195d1c787777a7268"
     },
     "relations": {
-      "count": 1281,
-      "sha256": "3d2b11405562a0dcdf0cc8f27fedfc6e5e244352d548c8699ad8626ca9a81082"
+      "count": 1286,
+      "sha256": "18acfc5f76437d6ca657c07e6bab662435d2e77b986255172075f234f5a7fac0"
     },
     "schema_grants": {
       "count": 257,
@@ -147,9 +147,9 @@
       "sha256": "52bb51e4b980b6bda2a4734c09414ffcde2837380eb867118e3afae15a885b1b"
     },
     "triggers": {
-      "count": 2087,
-      "sha256": "8866d88ac5926c3481a220a477d07b4656a4cc3e50a8fa91913051fae69e01f6"
+      "count": 2096,
+      "sha256": "b73d223ae8c5c2cef27505525f668ac50f6a604822d4525b8c79e9b3a60b3939"
     }
   },
-  "sha256": "4e1ea17ff9a81909131d2d6852926fd7de00f64bf71babbaca74105267507ba3"
+  "sha256": "316f7963bf8a15728a1e1dc50e36c6ef6461baa2b148823b909c665271f212b6"
 }
