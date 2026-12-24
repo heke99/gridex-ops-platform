@@ -1,3 +1,4 @@
+// r4456: NY.31. Use identified registers when testing approval without an investigation.
 // masterplan: AT-Z14VH-ESCO, AT-Z15V-ESCO, SC-031
 // Genuine full-schema PostgreSQL/PostgREST consumers after canonical clean
 // replay. Only upstream legal/issuer/mail input and the SMTP provider are
@@ -684,7 +685,7 @@ async function sc031Supplier(subtype:'L'|'LK',extra:boolean,count:1|2){
  const markers=points.map((_,i)=>'SC031-IGNORED-'+i)
  const reason=subtype==='L'?'Z22':'Z23'
  const segments=[`UNH+${document}+PRODAT:D:97A:UN:E2SE6A`,`BGM+Z04+${document}+9+AB`,'DTM+137:202610011200:203','DTM+ZZZ:1:805',`NAD+FR+${base.receiver}:160:SVK+++++++SE`,`NAD+DO+${base.sender}:160:SVK+++++++SE`,
-  ...points.flatMap((point,i)=>[`LIN+${i+1}++${point}:::89`,'DTM+92:202611010000:203','DTM+354:15:806',`QTY+31:${i+1}00:KWH`,'CCI++Z13',`CAV+${reason}`,'CCI++Z04','CAV+Z03','CCI++Z07','CAV+Z12','CCI++Z12','CAV+:::W','CCI++Z15','CAV+Z32','CCI++Z14','CAV+:::L917:8716867000030','CCI++Z02','CAV+:::1','CCI++Z05','CAV+:::6','CCI++Z16','CAV+:::111',`RFF+MG:METER-${i}`,'RFF+Z05:TES',`RFF+LI:SC031-CASE-${i}`,...(extra?[`RFF+Z07:${markers[i]}`]:[]),`NAD+UD+CUSTOMER${i}::89++Synthetic ${i}+Testgatan+Teststad++12345+SE`,`NAD+IT+${point}::89+++Testgatan+Teststad++12345+SE`,`NAD+Z02+${base.brpEdielId}:160:SVK`])]
+  ...points.flatMap((point,i)=>[`LIN+${i+1}++${point}:::89`,'DTM+92:202611010000:203','DTM+354:15:806',`QTY+31:${i+1}00:KWH`,'CCI++Z13',`CAV+${reason}`,'CCI++Z04','CAV+Z03','CCI++Z07','CAV+Z12','CCI++Z12','CAV+:::W','CCI++Z15','CAV+Z32','CCI++Z14','CAV+:::L917:8716867000030','CCI++Z02','CAV+:::1','CCI++Z05','CAV+:::6','CCI++Z16','CAV+:::201',`RFF+MG:METER-${i}`,'RFF+Z05:TES',`RFF+LI:SC031-CASE-${i}`,...(extra?[`RFF+Z07:${markers[i]}`]:[]),`NAD+UD+CUSTOMER${i}::89++Synthetic ${i}+Testgatan+Teststad++12345+SE`,`NAD+IT+${point}::89+++Testgatan+Teststad++12345+SE`,`NAD+Z02+${base.brpEdielId}:160:SVK`])]
  const raw=`UNA:+.? 'UNB+UNOC:3+${base.receiver}:14+${base.sender}:14+261001:1200+${document}++23-DDQ-PRODAT++1++1'${segments.join("'")}'UNT+${segments.length+1}+${document}'UNZ+1+${document}'`
  expect(validateEdifactEnvelope(raw).syntaxOk).toBe(true)
  sql(`INSERT INTO public.permissions(key,name,is_active) VALUES('communication.write','Synthetic SC031 communication',true),('customers.write','Synthetic SC031 customer',true) ON CONFLICT(key) DO NOTHING;

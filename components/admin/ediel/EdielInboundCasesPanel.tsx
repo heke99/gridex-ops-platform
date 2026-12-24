@@ -1,5 +1,6 @@
 // components/admin/ediel/EdielInboundCasesPanel.tsx
 
+import type { RegisterCodeRow } from '@/lib/ediel/prodat/registerCodes'
 import Link from 'next/link'
 import EdielInboundObjectReview, { inboundObjectReview } from './EdielInboundObjectReview'
 import type { EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
@@ -49,6 +50,50 @@ export function directionNotice(item: Pick<EdielInboundCaseRow, 'message_code' |
  ]
 }
 
+function registerRows(value: unknown): RegisterCodeRow[] {
+ if (!Array.isArray(value)) return []
+ return value.filter((row): row is RegisterCodeRow =>
+   row && typeof row.code === 'string' && typeof row.label === 'string'
+   && ['known', 'unknown', 'ambiguous'].includes(row.status)
+   && Array.isArray(row.choices) && row.choices.every((choice: unknown) => typeof choice === 'string'))
+}
+
+function RegisterSummary({ rows }: { rows: RegisterCodeRow[] }) {
+ if (!rows.length) return null
+ return <section className="mt-4 text-sm text-slate-900">
+ <h4 className="font-semibold">Räkneverkskoder i fält 259</h4>
+ <ul className="mt-2 space-y-2">
+ {rows.map(row => (
+ <li key={row.registerLineIndex} className={row.status === 'known' ? 'text-slate-800' : 'rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900'}>
+ <p className="break-words">{text(row.objectId)} · Räkneverk {text(row.registerIndex)} · <strong>{row.code}</strong> · {row.label}</p>
+ {row.status === 'ambiguous' ? <p>Koden har två betydelser. Svenska kraftnät har ännu inte klargjort vilken som gäller. Alternativen är {row.choices.join(' och ')}.</p> : null}
+ {row.status === 'unknown' ? <p>Koden saknas i listan. Utred betydelsen med nätföretaget före godkännande.</p> : null}
+ </li>
+ ))}
+ </ul>
+ </section>
+}
+
+function RegisterInvestigationFields({ rows }: { rows: RegisterCodeRow[] }) {
+ const codes = new Map(rows.filter(row => row.status !== 'known').map(row => [row.code, row]))
+ if (!codes.size) return null
+ return <fieldset className="mt-3 space-y-2 rounded-xl border border-amber-300 bg-white p-3 text-sm text-slate-900">
+ <legend className="px-1 font-semibold">Utredning av räkneverk</legend>
+ <p>Ange betydelse för varje oklar kod på valda anläggningar. Beskriv utredningen och skälet för ditt beslut i kommentaren nedan.</p>
+ {Array.from(codes.values(), row => (
+ <label key={row.code} className="block font-medium">
+ Betydelse för {row.code}
+ {row.status === 'ambiguous' ?
+ <select name={`registerMeaning.${row.code}`} defaultValue="" className="mt-1 block w-full rounded-lg border border-slate-300 p-2 text-sm">
+ <option value="">Välj efter utredning</option>
+ {row.choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+ </select> :
+ <input type="text" name={`registerMeaning.${row.code}`} autoComplete="off" className="mt-1 block w-full rounded-lg border border-slate-300 p-2 text-sm" />}
+ </label>
+ ))}
+ </fieldset>
+}
+
 function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  const customer = item.parsed_customer ?? {}
  const site = item.parsed_site ?? {}
@@ -60,6 +105,14 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  const structure=item.proposed_action.structuralSourceReview
  const structuralScopes=structural&&structure&&typeof structure==='object'&&!Array.isArray(structure)&&Array.isArray((structure as Record<string,unknown>).objects)
    ?((structure as Record<string,unknown>).objects as Array<{objectId:string|null;identityAgency:string|null;lineIndex:number;applicationDecision:string;applied?:boolean}>):[]
+ const registers = item.message_family === 'PRODAT' ? registerRows(item.proposed_action.registerCodeReview) : []
+ const selectable = new Set(structuralScopes.filter(object => !object.applied && object.applicationDecision === 'accepted').map(object => object.lineIndex))
+ const batch = item.review_decision?.objectApplication
+ const completed = new Set(batch && typeof batch === 'object' && 'receipts' in batch && Array.isArray(batch.receipts)
+   ? batch.receipts.map(receipt => receipt?.key) : [])
+ const reviewRows = registers.filter(row => structural
+   ? selectable.has(row.lineIndex)
+   : !completed.has(JSON.stringify([row.objectId, row.identityAgency])))
  const projection=item.review_decision?.structuralProjection
  const counts=projection&&typeof projection==='object'&&!Array.isArray(projection)?projection as Record<string,unknown>:null
  const isPending = item.status === 'pending_review' || item.status === 'failed' || (item.status === 'approved' && objectReview.locked)
@@ -118,6 +171,8 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  <div key={notice} className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{notice}</div>
  ))}
 
+ <RegisterSummary rows={registers} />
+
  {item.failure_reason ? (
  <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
  {item.failure_reason}
@@ -158,6 +213,7 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  <option value="link_existing_only">Koppla till befintligt underlag utan att skapa ny kund</option>
  </select>
  </>}
+ <RegisterInvestigationFields rows={reviewRows} />
  <textarea aria-label="Intern kommentar, t.ex. godkänd mikroproduktion från Z04D."
  name="note"
  rows={2}

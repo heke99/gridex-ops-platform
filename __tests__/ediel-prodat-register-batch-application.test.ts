@@ -25,6 +25,7 @@ vi.mock('@/lib/customers/canonicalOnboarding',async importOriginal=>({...await i
 vi.mock('@/lib/ediel/db',()=>({createEdielMessageEvent:boundary.event,linkEdielMessage:boundary.link,getEdielMessageById:boundary.read}))
 // Field 242 of object A and B, in wire order.
 let products:string[]=['L917','L917']
+let secondRegisterCode = '222'
 const raw=(body:readonly Parts[],code='Z04')=>{
  const enhanced:Parts[]=[]
  for(let i=0;i<body.length;i++){const p=body[i];enhanced.push(p);if(p[0]==='CAV'&&body[i-1]?.[0]==='CCI'&&body[i-1]?.[2]==='Z04')enhanced.push(...characteristic('Z07','Z12'),...characteristic('Z12','W',3),...characteristic('Z15','Z32'),['CCI','','Z14'],['CAV',['','','',products[enhanced.filter(x=>x[0]==='CCI'&&x[2]==='Z14').length]??'L917','8716867000030']]);if(p[0]==='NAD'&&p[1]==='UD'){const id=(p[2] as readonly string[])[0].replace('CUSTOMER-','');enhanced.push(['NAD','IT',[id,'','89'],'','','Street','City','','12345','SE'],['NAD','Z02',['11111','160','SVK']])}}
@@ -41,7 +42,8 @@ const keyValue=(row:Record<string,unknown>,key:string)=>{
 const reads=createProdatOwnSourceReadingSdk()
 beforeEach(async()=>{
  vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[],customer_onboarding_operations:[]}
- message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16','222',3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
+ // NY.31: use a listed code for the first register of each approved point.
+ message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16',secondRegisterCode,3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')).replaceAll("CCI++Z16'CAV+:::111'", "CCI++Z16'CAV+:::201'"),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
  resetProdatOwnSourceReadingSdk(reads)
  installProdatOwnSourceReadingFixture(reads,message,'L',{actorUserId:ownerId(2),receivedAt:message.message_received_at!,mailId:message.inbound_email_message_id!,parseId:ownerId(61),receptionId:ownerId(62),legalActorId:ownerId(9)})
  const original=structuredClone(message)
@@ -456,5 +458,40 @@ describe('an object without a direction',()=>{
  beforeAll(()=>{products=['L917','6109']});afterAll(()=>{products=['L917','L917']})
  it('stops the whole message before a plan is saved',async()=>{
   await expect(approve(params())).rejects.toThrow('Riktningen måste avgöras');expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+})
+
+
+// r4456: NY.31. Both objects passed the ordinary source validation in beforeEach.
+describe('register review in a resumable batch', () => {
+ beforeAll(() => { secondRegisterCode = '999' })
+ afterAll(() => { secondRegisterCode = '222' })
+
+ it('keeps A’s own investigation when B fails and the same actor resumes only B', async () => {
+  const request = params()
+  const reviewed = { ...request, note: 'Kontroll med nätägare, ärende 549', registerMeanings: { '999': 'Lokal mätserie' } }
+  await expect(approve(request)).rejects.toThrow('PRODAT_REGISTER_INVESTIGATION_REQUIRED')
+  await expect(approve({ ...reviewed, companyId: ownerId(71) })).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
+  await expect(approve({ ...reviewed, actorUserId: ownerId(72) })).rejects.toThrow('current_actor')
+  expect(writes).toEqual([])
+  expect(boundary.graph).not.toHaveBeenCalled()
+
+  failB = true
+  await expect(approve(reviewed)).rejects.toThrow('B deliberately failed')
+  expect(stored.company_id).toBe(request.companyId)
+  expect(stored.ediel_message_id).toBe(message.id)
+  const evidence = structuredClone(stored.review_decision?.registerCodeInvestigations)
+  expect(evidence).toMatchObject([{ objectId: 'A', identityAgency: '89', registerIndex: '2', code: '999',
+   actorUserId: request.actorUserId, reviewedAt: expect.any(String), reason: reviewed.note, meaning: reviewed.registerMeanings['999'] }])
+  expect(batch()?.receipts).toMatchObject([{ result: { customer_id: 'customer-A', metering_point_id: 'meter-A' } }])
+  await expect(approve({ ...request, actorUserId: ownerId(72) })).rejects.toThrow('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
+
+  failB = false
+  const completed = await approve(request)
+  expect(completed.status).toBe('applied')
+  expect(completed.review_decision?.registerCodeInvestigations).toEqual(evidence)
+  expect(boundary.graph.mock.calls.map(([command]) => command.metering_point.meter_point_id)).toEqual(['A', 'B', 'B'])
+  expect((await approve(request)).review_decision?.registerCodeInvestigations).toEqual(evidence)
+  expect(boundary.graph).toHaveBeenCalledTimes(3)
  })
 })
