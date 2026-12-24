@@ -391,6 +391,14 @@ describe('stegen efter beskedet (1.17–1.19)', () => {
       : { status: 'action_required', outcome: { result: 'switch_24h_switch_day_undetermined', alarms: [] } })
   })
 
+  it('minutens tolerans gör aldrig ett 1.14 efter fristen till i tid', async () => {
+    const LIMIT_EXACT = '2027-01-13T09:14:30.000000+01:00'
+    await start(90); await mail(90, await z04(90, LIMIT_EXACT), LIMIT_EXACT)
+    await register(90, { ...DONE, 14: '2027-01-13T09:15:00+01:00', 17: LIMIT_EXACT, 18: LIMIT_EXACT, 19: LIMIT_EXACT })
+    await watch(PASSED)
+    expect(await review(90)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_not_assessable', alarms: [] } })
+  })
+
   it('ett sent 1.17 som håller från mottagningen avgörs av en person, och fel ordning räknas aldrig som i tid', async () => {
     await start(59); await receipt(59, '2027-01-12T11:00:00+01:00'); await mail(59, await z04(59, NOON), MAILED)
     await register(59, { ...DONE, 14: '2027-01-12T11:30:00+01:00', 17: '2027-01-13T10:30:00+01:00' })

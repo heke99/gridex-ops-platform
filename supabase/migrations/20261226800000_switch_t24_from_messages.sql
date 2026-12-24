@@ -25,7 +25,7 @@ ALTER TABLE public.ediel_switch_t24_steps
   ADD CONSTRAINT ediel_switch_t24_steps_scope_uk UNIQUE (company_id, process_id, step, id),
   ADD CONSTRAINT ediel_switch_t24_steps_corrects_fk FOREIGN KEY (company_id, process_id, step, corrects_step_id)
     REFERENCES public.ediel_switch_t24_steps (company_id, process_id, step, id) ON DELETE CASCADE,
-  ADD CONSTRAINT ediel_switch_t24_steps_corrected_once UNIQUE (corrects_step_id);
+  ADD CONSTRAINT ediel_switch_t24_steps_corrected_once UNIQUE (company_id, corrects_step_id);
 CREATE UNIQUE INDEX ediel_switch_t24_steps_once ON public.ediel_switch_t24_steps (company_id, process_id, step) WHERE corrects_step_id IS NULL;
 
 -- Granskningsloggen från 20261222200500, med rättelsen och dess skäl.

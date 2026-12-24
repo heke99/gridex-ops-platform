@@ -182,7 +182,9 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   }
   const slack = minutes(T24_SAME_TIME_MINUTES)
   const wrongOrder = checked && ((answered && checked.time > answered.time + slack) || (received?.registered && checked.time + slack < micros(received.at)))
-  if (wrongOrder) issues.push({ key: `order:${[received?.at, checked.at, answered?.at].map(at => at ?? '').join(':')}`, result: 'not_assessable' })
+  // Minutens tolerans får aldrig dölja ett steg efter fristen.
+  const checkedTooLate = checked && answered && checked.time > limit && answered.time <= limit
+  if (wrongOrder || checkedTooLate) issues.push({ key: `order:${[received?.at, checked.at, answered?.at].map(at => at ?? '').join(':')}`, result: 'not_assessable' })
   if (answered && informed && informed.time + slack < answered.time) issues.push({ key: `order:16:${informed.at}`, result: 'not_assessable' })
   for (const step of [notified, registered, updated]) {
     if (step && checked && step.time + slack < checked.time) issues.push({ key: `order:${step.step}:${step.at}`, result: 'not_assessable' })
