@@ -32,7 +32,7 @@ import {
   createUnresolvedInboundEdielMessage,
   updateInboundEmailProcessingStatus,
 } from '@/lib/inbound-mail/inboundStatusUpdater'
-import { closeUnreadableMailCase, concludedUnreadable, recordUnreadableInboundMail } from '@/lib/inbound-mail/unreadableMailCase'
+import { closeUnreadableMailCase, concludedUnreadable, INTERCHANGE_FILE_REJECTED, recordRejectedInterchangeCase, recordUnreadableInboundMail } from '@/lib/inbound-mail/unreadableMailCase'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
@@ -40,7 +40,8 @@ import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
 import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
-import { planOmbudContrl } from '@/lib/ediel/ack/ombudContrl'
+import { checkInterchangeFile, planOmbudContrl, type InterchangeFileCheck } from '@/lib/ediel/ack/ombudContrl'
+import { addEdielAckDeadline, edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { persistProdatParse } from './duplicateContrlPlan'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
@@ -145,9 +146,11 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
 async function auditClearedTenantAttribution(input: {
   inboundEmailMessageId: string
   storedCompanyId: string
-  verifiedCompanyId: string
+  /** Null när en fil med flera meddelanden stoppades och inte bara gällde det sparade bolaget. */
+  verifiedCompanyId: string | null
   actorUserId: string | null
 }) {
+  const reason = input.verifiedCompanyId ? 'tenant_attribution_conflict' : INTERCHANGE_FILE_REJECTED
   const { error } = await supabaseService.from('audit_logs').insert({
     company_id: null,
     actor_user_id: input.actorUserId,
@@ -155,10 +158,10 @@ async function auditClearedTenantAttribution(input: {
     entity_id: input.inboundEmailMessageId,
     action: 'inbound_email_tenant_attribution_cleared',
     old_values: { company_id: input.storedCompanyId },
-    new_values: { company_id: null, processing_status: 'manual_review', match_status: 'tenant_attribution_conflict' },
+    new_values: { company_id: null, processing_status: 'manual_review', match_status: reason },
     metadata: {
       ...(input.actorUserId ? {} : { system_actor: 'inbound_mail_processor' }),
-      reason: 'tenant_attribution_conflict',
+      reason,
       storedCompanyId: input.storedCompanyId,
       verifiedCompanyId: input.verifiedCompanyId,
     },
@@ -203,6 +206,8 @@ async function observeInterchangeService(input: {
   inboundEmailMessageId: string
   environment: EdielEnvironment
   parsed: ParsedEdifactEnvelope
+  /** Filen har flera meddelanden. Då sparas filens egen prövning, och bara en fil av CONTRL lämnas utan svar. */
+  file?: { answered: boolean }
 }): Promise<Record<string, unknown>> {
   const stored = input.verifiedImap
   const mismatched = stored && (stored.id !== input.inboundEmailMessageId ||
@@ -220,11 +225,12 @@ async function observeInterchangeService(input: {
   const transportReference = `GXC${createHash('sha256').update(input.inboundEmailMessageId).digest('hex').slice(0, 11).toUpperCase()}`
   const plannedAt = input.planAt ?? (input.parsed.messageFamily === 'PRODAT'
     && checks.rejecting.some(item => item.defectId === 'A-UNB-DUBBLETT') ? new Date() : undefined)
-  const plan = input.parsed.messageFamily === 'CONTRL' ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
+  const plan = (input.file ? !input.file.answered : input.parsed.messageFamily === 'CONTRL') ? null : planOmbudContrl({ rawPayload: input.parsed.rawPayload,
     serviceChecks: checks, interchangeReference: transportReference, messageReference: '1', createdAt: plannedAt })
   return {
     version: 1,
     findings: checks.findings.map(item => ({ defectId: item.defectId, code: item.code, mode: checks.rejecting.includes(item) ? 'aktiv' : 'logg' })),
+    ...(input.file ? { fileCheck: checkInterchangeFile(input.parsed.rawPayload, checks) } : {}),
     ombudContrl: plan?.status === 'planned'
       ? { status: 'planned', sent: false, outcome: plan.outcome, sender: plan.sender, receiver: plan.receiver,
         rejectingDefectIds: plan.rejectingDefectIds, loggedDefectIds: plan.loggedDefectIds,
@@ -257,6 +263,24 @@ export function splitReceivedInterchange(parsed: ParsedEdifactEnvelope): ParsedE
   if (interchange.messages.length < 2) return [parsed]
   const posts = splitInterchangePerMessage(interchange).map(raw => parseEdifactPayload(raw))
   return posts.length === interchange.messages.length ? posts : [parsed]
+}
+
+/** Antalet meddelanden i filen, och om något av dem ska besvaras med en CONTRL (en CONTRL besvaras aldrig). */
+function describeInterchangeFile(rawPayload: string): { messageCount: number; answered: boolean } {
+  try {
+    const { messages } = parseInterchange(rawPayload)
+    return { messageCount: messages.length, answered: messages.some(message => message.family !== 'CONTRL') }
+  } catch { return { messageCount: 0, answered: true } }
+}
+
+/** Ärendets text. Den namnger regeln som bröts och svarsläget, aldrig parter, referenser eller innehåll ur filen. */
+function rejectedFileReason(messageCount: number, check: InterchangeFileCheck, at: string | Date): string {
+  const shown = check.issues.slice(0, 3).map(issue => issue.message)
+  const more = check.issues.length - shown.length
+  const cause = shown.length ? `Fel: ${shown.join(' ')}${more > 0 ? ` Ytterligare ${more} fel finns.` : ''}`
+    : check.outcome === 'unavailable' ? 'Minst ett meddelande har en version som inte kan prövas.' : 'Filens kuvert går inte att besvara med en CONTRL.'
+  return `Filen innehåller ${messageCount} meddelanden och stoppades i sin helhet. Inget av dem har behandlats. ${cause} `
+    + `Svaret (CONTRL) har ännu inte gått ut. Fristen är ${edielAckDeadlineMinutesAt(at)} minuter.`
 }
 
 /** V2-BLANDADE: the post's own UNH..UNT text, byte for byte as split from the parent. */
@@ -591,6 +615,9 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // of its own; the ombud checks and the CONTRL plan stay with the parent row.
   const splitParentId = text(row.split_parent_id)
   const packagingReview = requiresUtiltsPackagingReview(parsed.rawPayload)
+  // Bara en fil som ska delas prövas som fil. Test Center, återläst S/MIME och verifierade kvittenser delas inte.
+  const file = splitParentId || recovery || verifiedAcknowledgement || trustedExistingCompanyId ? null : describeInterchangeFile(parsed.rawPayload)
+  const severalMessages = file !== null && file.messageCount > 1
   const observeAt = (planAt?: Date) => observeInterchangeService({
       planAt,
       planMailboxId: text(row.mailbox_id),
@@ -600,11 +627,12 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         ? { id: row.id, sender: row.sender_ediel_id, reference: row.interchange_reference }
         : null,
       inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed,
+      ...(severalMessages ? { file } : {}),
     })
 
   const interchangeService = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
-    : await observeAt(packagingReview ? new Date() : undefined)
+    : await observeAt(packagingReview || severalMessages ? new Date() : undefined)
 
   // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
   // A packaging conflict cannot authorize a child, a tenant or a business effect.
@@ -648,6 +676,39 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     environment,
     parsed,
   })
+
+  // NY.54, R5.20: hela filen prövas före delningen. Bara en fil med planerad positiv CONTRL delas. Annars
+  // skapas ingen del, inget original och ingen affär. Filens svar är planerat här och sänds inte.
+  const filePlan = objectValue(interchangeService.ombudContrl)
+  if (file && severalMessages && file.answered && !(filePlan.status === 'planned' && filePlan.outcome === 'positive')) {
+    const storedCompanyId = text(row.company_id), receivedAt = text(row.received_at)
+    let companyId = storedCompanyId
+    if (storedCompanyId) {
+      // Mejlet får stanna hos bolaget bara när varje meddelande är dess eget.
+      for (const post of splitReceivedInterchange(parsed)) {
+        const owner = await resolvePostTenant(post)
+        if (owner.status !== 'resolved' || owner.companyId !== storedCompanyId) companyId = null
+      }
+    }
+    const receivedTime = receivedAt ? new Date(receivedAt) : null
+    const received = receivedTime && Number.isFinite(receivedTime.getTime()) ? receivedTime : null
+    const reason = rejectedFileReason(file.messageCount, interchangeService.fileCheck as InterchangeFileCheck, received ?? new Date())
+    await recordRejectedInterchangeCase({ mailId: input.inboundEmailMessageId, companyId, storedCompanyId, mailboxId: text(row.mailbox_id),
+      environment, reason, receivedAt, dueAt: received ? addEdielAckDeadline(received).toISOString() : null })
+    if (storedCompanyId) {
+      if (!companyId) await auditClearedTenantAttribution({ inboundEmailMessageId: input.inboundEmailMessageId, storedCompanyId,
+        verifiedCompanyId: null, actorUserId: text(input.actorUserId) })
+      await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId, status: 'manual_review',
+        matchStatus: INTERCHANGE_FILE_REJECTED, errorMessage: reason,
+        matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false, interchangeService } })
+    } else {
+      const version = text(row.updated_at)
+      if (!version) throw new Error('inbound_packaging_source_changed')
+      await holdUnattributedPackaging({ inboundEmailMessageId: input.inboundEmailMessageId, version, fileRejection: reason,
+        matchPayload: objectValue(row.match_payload), interchangeService })
+    }
+    return { status: 'manual_review', companyId, parseResultId: null }
+  }
 
   const processParsedOriginal = async (parsed: ParsedEdifactEnvelope, resolvedTenant?: Awaited<ReturnType<typeof resolvePostTenant>>): Promise<InboundProcessingOutcome> => {
   // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
@@ -816,6 +877,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // duplicate must not take ownership of the business original.
   const reuse = parsed.messageFamily === 'PRODAT' && !splitParentId && Array.isArray(interchangeService.findings)
     && interchangeService.findings.some(f => objectValue(f).defectId === 'A-UNB-DUBBLETT' && objectValue(f).mode === 'aktiv')
+  const fileGuard = splitParentId || posts.length > 1 ? { oneOfSeveral: true } : {}
   const duplicateGuard = reuse ? {
     duplicateReception: {
       receivedAt: text(row.received_at),
@@ -836,6 +898,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
         ...duplicateGuard,
+        ...fileGuard,
         parsed,
         outboundMatch,
         meteringPointMatch,
@@ -853,6 +916,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
         ...duplicateGuard,
+        ...fileGuard,
         actorUserId: input.actorUserId ?? null,
         tenantResolution: tenant.shared,
       })
@@ -864,6 +928,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         inboundEmailMessageId: input.inboundEmailMessageId,
         parseResultId,
         ...duplicateGuard,
+        ...fileGuard,
         parsed,
         outboundMatch,
         meteringPointMatch,
@@ -953,10 +1018,14 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // is split: the parent stays unattributed, every resolved UNH gets its own
   // company-bound child row (gridex_ediel_split_interchange_child_v1) and is
   // processed there, and an unresolved UNH stays on the parent without company.
+  // A file where every UNH belongs to one company is split the same way: the
+  // database accepts one reception per mail row, so message two and later would
+  // never be stored on the file's own row.
   const postTenants: Awaited<ReturnType<typeof resolvePostTenant>>[] = []
   for (const post of posts) postTenants.push(await resolvePostTenant(post))
   const split = planInterchangeTenantSplit(postTenants.map(tenant => ({ status: tenant.status, companyId: tenant.companyId })))
-  if (split.kind === 'mixed') {
+  const companyIds = split.kind === 'mixed' ? split.companyIds : split.companyId && !row.company_id ? [split.companyId] : []
+  if (companyIds.length) {
     const perUnh = posts.map((post, index) => ({ index, messageFamily: post.messageFamily, messageCode: post.messageCode,
       transactionReference: post.transactionReference, tenantStatus: postTenants[index].status, companyId: postTenants[index].companyId,
       rawSha256: createHash('sha256').update(post.rawPayload, 'utf8').digest('hex'), childInboundEmailMessageId: null as string | null }))
@@ -974,8 +1043,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         companyId: null,
         status: 'manual_review',
         matchStatus: 'interchange_split_mixed_tenants',
-        errorMessage: 'Interchanget innehåller meddelanden till olika bolag och kunde inte delas upp per UNH. Brevet tillskrivs inget bolag.',
-        matchPayload: { classification: 'interchange_split_mixed_tenants', authorizesBusinessEffect: false, companyIds: split.companyIds,
+        errorMessage: 'Filens meddelanden kunde inte delas upp per bolag. Inget av dem har behandlats, och brevet tillskrivs inget bolag.',
+        matchPayload: { classification: 'interchange_split_mixed_tenants', authorizesBusinessEffect: false, companyIds,
           splitFailure: error instanceof Error ? error.message.slice(0, 200) : 'split_failed',
           originalsPerUnh: perUnh.map(item => ({ ...item, childInboundEmailMessageId: null })) },
       })
@@ -994,7 +1063,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
       companyId: null,
       status: allProcessed ? 'processed' : 'manual_review',
       matchStatus: 'interchange_split_per_unh',
-      matchPayload: { classification: 'interchange_split_per_unh', authorizesBusinessEffect: false, companyIds: split.companyIds,
+      matchPayload: { classification: 'interchange_split_per_unh', authorizesBusinessEffect: false, companyIds,
         originalsPerUnh: perUnh.map((item, index) => ({ ...item, status: statuses[index] })) },
     })
     return { status: allProcessed ? 'processed' : 'manual_review', companyId: null, parseResultId: null }

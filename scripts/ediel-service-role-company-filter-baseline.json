@@ -883,7 +883,8 @@
       "table": "inbound_email_messages",
       "count": 3,
       "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda)."
+      "note": "Intagskö och diagnostik för råpost på id före bolagsval (delad brevlåda). Den fjärde läser id för delarna av hämtade filer; delarna hör till olika bolag.",
+      "kommenterade": 1
     },
     {
       "file": "lib/inbound-mail/edielMailboxPoller.part-2.ts",

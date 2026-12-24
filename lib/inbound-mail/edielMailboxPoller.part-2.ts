@@ -18,7 +18,7 @@ import { supabaseService } from "@/lib/supabase/service"
 import {requireAiBiPersonalDataStorage} from '@/lib/ediel/aiBiPersonalDataStorage'
 import { unpackInboundSmimeIfNeeded } from "@/lib/ediel/transport/smime"
 import type { EdielMailboxRow, InboundEngineRunResult, InboundProcessingJobRow, InboundLeaseReceipt, PollMailboxResult, StoreInboundEmailInput } from './edielMailboxPoller.part-1'
-import { concludedUnreadable, ensureUnreadableMailCase, recordGaveUpInboundMail, unreadableMailMessage } from './unreadableMailCase'
+import { concludedUnreadable, ensureUnreadableMailCase, INTERCHANGE_FILE_REJECTED, recordGaveUpInboundMail, unreadableMailMessage } from './unreadableMailCase'
 import { archiveAcknowledgedImapMessage, resolveImapArchiveFolder } from './imapArchive'
 import { removeWrongRecipientMail } from './removeWrongRecipientMail'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -1273,6 +1273,7 @@ function heldOriginalIds(rows: Array<{ inbound_email_message_id?: unknown; raw_p
 
 function holdInboundDiagnostic(row: Record<string, unknown>): boolean {
   if (row.match_status === 'utilts_packaging_review' || row.match_status === 'interchange_reuse_review' ||
+      row.match_status === INTERCHANGE_FILE_REJECTED ||
       row.match_status === 'dsn_transport_review' || row.match_status === 'mime_structure_quarantine' || row.match_status === MULTIPLE_EDIFACT_ORIGINALS ||
       row.match_status === IMAP_ORIGINAL_CUSTODY_UNVERIFIED || row.match_status === INBOUND_ORIGINAL_ENVIRONMENT_UNVERIFIED ||
       isDeliveryStatusNotification(stringOrNull(row.raw_email)) ||
@@ -1389,6 +1390,30 @@ export async function listEdielMessageIdsForInboundEmails(
   const { environments } = await readDiagnosticInboundEnvironments([...new Set(inboundEmailMessageIds.filter(Boolean))])
   const messages = await listEdielMessagesForNonDsnInboundEmails([...environments.keys()])
   return listScopedExistingEdielMessageIds(messages, environments)
+}
+
+const SPLIT_PART_PAGE = 100
+
+/**
+ * NY.54: en mottagen fil till flera bolag delas i en egen mejlrad per meddelande. Hämtningen känner bara filens
+ * rad, så delarnas original läses här. Varje del har sitt eget bolag och behandlas var för sig.
+ */
+export async function listSplitPartEdielMessageIds(fileMailIds: string[]): Promise<string[]> {
+  const files = [...new Set(fileMailIds.filter(Boolean))]
+  const messageIds: string[] = []
+  for (let start = 0; start < files.length; start += SPLIT_PART_PAGE) {
+    for (let from = 0; ; from += SPLIT_PART_PAGE) {
+      // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: delarna av de hämtade filerna hör till olika bolag. Bara mejlradens id läses.
+      const { data, error } = await supabaseService.from('inbound_email_messages').select('id')
+        .in('split_parent_id', files.slice(start, start + SPLIT_PART_PAGE))
+        .order('id', { ascending: true }).range(from, from + SPLIT_PART_PAGE - 1)
+      if (error) throw error
+      const parts = (data ?? []).map(row => row.id)
+      if (parts.length) messageIds.push(...await listEdielMessageIdsForInboundEmails(parts))
+      if (parts.length < SPLIT_PART_PAGE) break
+    }
+  }
+  return messageIds
 }
 
 const historyResult = z.object({

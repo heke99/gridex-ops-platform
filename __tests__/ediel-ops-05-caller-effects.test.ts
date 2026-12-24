@@ -54,6 +54,7 @@ vi.mock('@/lib/supabase/service', () => {
     contains(key: string, value: Row) { this.filters.push(row => Object.entries(value).every(([k, v]) => (row[key] as Row | undefined)?.[k] === v)); return this }
     order() { return this }
     limit(maximum: number) { this.maximum = maximum; return this }
+    range(from: number, to: number) { if (from !== 0) throw Error('Unexpected second page'); this.maximum = to + 1; return this }
     abortSignal() { return this }
     update(value: Row) { this.operation = 'update'; this.value = value; return this }
     insert(value: Row | Row[]) { this.operation = 'insert'; this.value = value; return this }

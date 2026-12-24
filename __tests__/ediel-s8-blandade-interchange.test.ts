@@ -48,7 +48,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
     if (name !== 'gridex_ediel_split_interchange_child_v1') return { data: null, error: null }
     io.splits.push(args)
     if (io.rpcError) return { data: null, error: { message: io.rpcError } }
-    const id = `child-${args.p_company_id.slice(-2)}`
+    const first = `child-${args.p_company_id.slice(-2)}`, id = io.mails.has(first) ? `${first}-2` : first
     io.mails.set(id, { id, company_id: args.p_company_id, raw: args.p_raw_payload, split_parent_id: args.p_parent_id })
     return { data: id, error: null }
   },
@@ -66,8 +66,9 @@ const A = '00000000-0000-4000-8000-0000000000a1'
 const B = '00000000-0000-4000-8000-0000000000b1'
 const UNA = "UNA:+.? '"
 const UNB = 'UNB+UNOC:3+7350000000001:14+21660:14+261210:1000+ICREF1++23-DDQ-PRODAT'
+// R44.5.6 (B.Q3, NY.54): hela filen prövas före delningen. Meddelandena måste därför vara giltiga (D:97A med LIN).
 const prodat = (ref: string, code: string, doc: string, receiver: string) =>
-  `UNH+${ref}+PRODAT:D:96B:UN:E2SE6A'BGM+${code}+${doc}+9'DTM+137:202612101000:203'NAD+FR+7350000000001::9'NAD+DO+${receiver}::9'UNT+6+${ref}'`
+  `UNH+${ref}+PRODAT:D:97A:UN:E2SE6A'BGM+${code}+${doc}+9'DTM+137:202612101000:203'NAD+DO+${receiver}::9'LIN+1'UNT+6+${ref}'`
 const resolved = (companyId: string) => ({ status: 'resolved', companyId, reasons: [], candidates: [companyId], evidence: [], shared: null })
 
 const setRaw = (raw: string) => io.mails.set('mail1', { id: 'mail1', company_id: null, raw, split_parent_id: null })
@@ -127,13 +128,17 @@ describe('V2-BLANDADE: UNH till olika bolag i samma interchange', () => {
   it('blandade typer till samma bolag delas upp per UNH och behandlas var för sig under bolaget', async () => {
     setRaw(`${UNA}${UNB}'${prodat('M1', 'Z04', 'DOC1', '7300000000001')}${prodat('M2', 'Z06', 'DOC2', '7300000000001')}UNZ+2+ICREF1'`)
     await processInboundEmailMessage({ inboundEmailMessageId: 'mail1' })
-    expect(mocks.tenant).toHaveBeenCalledTimes(2)
+    // En gång per UNH i filen och en gång på varje barnrad.
+    expect(mocks.tenant).toHaveBeenCalledTimes(4)
     expect(mocks.parse).toHaveBeenCalledTimes(2)
     const parsed = mocks.parse.mock.calls.map(call => (call as unknown as [{ companyId: string; parsed: { rawPayload: string; messageCode: string } }])[0])
     expect(parsed.map(entry => [entry.companyId, entry.parsed.messageCode])).toEqual([[A, 'Z04'], [A, 'Z06']])
     expect(parsed[0].parsed.rawPayload).not.toContain('DOC2')
     expect(parsed[1].parsed.rawPayload).not.toContain('DOC1')
-    expect(io.splits).toEqual([])
+    // R44.5.6 (NY.54): databasen tar emot ett original per brevrad. Varje UNH får därför en egen barnrad även när bolaget är detsamma.
+    expect(io.splits.map(args => [args.p_parent_id, args.p_company_id])).toEqual([['mail1', A], ['mail1', A]])
+    expect(mocks.parse.mock.calls.map(call => (call as unknown as [{ inboundEmailMessageId: string }])[0].inboundEmailMessageId)).toEqual(['child-a1', 'child-a1-2'])
+    expect(io.mails.get('mail1')!.company_id).toBeNull()
   })
 })
 
