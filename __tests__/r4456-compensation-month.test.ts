@@ -11,6 +11,7 @@ function basis(companyId = 'own'): StatementBasis {
     companyId, customerId: 'customer', supplyPeriodId: 'supply', meteringPointId: 'point', periodMonth: '2026-11',
     firstDay: '2026-11-01', lastDay: '2026-11-01', priceArea: 'SE3', contractId: null, contractSnapshotId: null,
     contractProduction: null, cancelled: false, isAgent: companyId !== 'own',
+    agentCoverage: { '2026-11-01': 'authorized' },
     confirmedFeeVatPercent: null, exemptionWarningDistanceSek: null,
     mandates: [{ id: 'm', validFrom: '2026-10-01', sequence: 1, mandate: { calculation: { included: true } } }],
     models: [{ id: 'm', validFrom: '2026-10-01', sequence: 1, selfBillingTerms: null,
@@ -135,4 +136,44 @@ it('visar avdraget på ersättningsraden utan att dra av det ännu en gång', ()
   const b = basis()
   b.models[0].model!.adjustmentOrePerKwh = '-2'
   expect(calculateStatement(b).lines[0]).toMatchObject({ adjustmentOrePerKwh: '-2', averageOrePerKwh: '48', amountSekExVat: 0.48 })
+})
+it('stops only agent calculations without evidence for the delivery day',()=>{
+ const b=basis('a')
+ expect(calculateStatement({...b,agentCoverage:{}}).holds).toEqual([{code:'mandate_missing',day:b.firstDay}])
+ expect(calculateStatement({...b,agentCoverage:{[b.firstDay]:'authorized'}}).invoiceable).toBe(true)
+ expect(calculateStatement(basis()).invoiceable).toBe(true)
+})
+
+it('behöver inget ombud för en dag med styrkt egen registrering',()=>{
+  const b=basis('a')
+  b.mandates=[]
+  b.agentCoverage={[b.firstDay]:'own'}
+  expect(calculateStatement(b).invoiceable).toBe(true)
+  b.agentCoverage[b.firstDay]=null
+  expect(calculateStatement(b).invoiceable).toBe(false)
+  b.agentCoverage[b.firstDay]='authorized'
+  expect(calculateStatement(b).invoiceable).toBe(false)
+})
+
+it.each(['read','calculate','save'])('håller bara den felande perioden vid %s och sparar nästa',async step=>{
+  const written:string[]=[]
+  io.rpc.mockReset().mockImplementation(async (name,args)=>{
+    const id=args.p_supply_period_id
+    if(!id)return {data:['first','broken','last']}
+    if(name==='ediel_production_compensation_inputs_v1'){
+      if(id==='broken' && step==='read')throw new Error('confidential')
+      const row={...basis(),supplyPeriodId:id}
+      if(id==='broken' && step==='calculate')row.models=null as never
+      return {data:[row]}
+    }
+    if(id==='broken' && step==='save')return {error:{message:'confidential'}}
+    written.push(id)
+    return {data:{id,invoiceable:true,replayed:false,alert:null}}
+  })
+  const result=await prepareProductionMonth({companyId:'own',billingMonth:'2026-11',actorUserId:'actor'})
+  expect(written).toEqual(['first','last'])
+  expect(result.blocked).toBe(1)
+  expect(result.receipts.map(row=>row.supplyPeriodId)).toEqual(['first','broken','last'])
+  expect(result.receipts[1]).toMatchObject({invoiceable:false,failureStep:step,id:null})
+  expect(JSON.stringify(result)).not.toContain('confidential')
 })

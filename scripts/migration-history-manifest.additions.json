@@ -691,6 +691,9 @@
     "20270120400000_production_self_billing_agreement.sql": "1a93db2aa95026ef5d353cadeb06670eeb7e52c515c5241bca0dd9c9b54a5404",
     "20270120400001_production_self_billing_documents.sql": "81deef23a893514a50492245b028a7929ab164cb2faa20631361b7d2764dc37d",
     "20270120400003_self_billing_response.sql": "6f9a7fbd3cc38c527cb98f55e181270845e855b54953194eeccbe132105f8872",
-    "20270120400004_self_billing_card.sql": "17e961991c3109418aff16780ee5e161e3ab32e7ca9e8aa4d1cfd4a5df7c8a75"
+    "20270120400004_self_billing_card.sql": "17e961991c3109418aff16780ee5e161e3ab32e7ca9e8aa4d1cfd4a5df7c8a75",
+    "20270120390003_production_daily_mandate.sql": "06b5e2877c429280de33ec910ec5050e22ca9c77df1b0491ea11c4b18d2bee84",
+    "20270120390004_production_vat_delivery_order.sql": "bc1cb203468f7f4f98fb164be560516971e4fb0748b59c8307b20f8c16b49bef",
+    "20270120390005_production_daily_registration.sql": "9d0f0a2d959aa4994c95cccb027eea96c3afdc35a9e9ea62bd6289deff243138"
   }
 }

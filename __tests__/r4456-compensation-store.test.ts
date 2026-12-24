@@ -27,7 +27,7 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection']) await applyForwardMigration(db, migration)
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -205,4 +205,123 @@ it('skiljer senare erbjudanden från villkor som gäller den pågående mottagni
   expect(calculateStatement((await read())[0]).amountSekExVat).toBe(60)
   await add('consumer','100')
   expect(calculateStatement((await read())[0]).amountSekExVat).toBe(120)
+})
+it('checks consecutive agent appointments by delivery day and refuses gaps or competing coverage',async()=>{
+  await qualified()
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
+     values ($1,'production_contract','2026-01-01',$3,$2)`,[id(2),id(12),
+     JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,{included:true}])))])
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set end_date='2027-01-02' where id='${id(52)}';
+    update public.tenant_counterparty_relations set valid_to='2027-01-02 00:00+01' where company_id='${id(2)}';
+    insert into public.tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to)
+    values ('${id(201)}','${id(2)}','production','${id(202)}','ediel_transport_agent',true,'2027-01-02 00:00+01','2027-01-03 00:00+01');
+    set local session_replication_role=origin`)
+  const [basis]=await read(2)
+  expect(basis.agentCoverage).toEqual({'2027-01-01':expect.any(String),'2027-01-02':id(201)})
+  expect(basis.mandates).toHaveLength(1)
+  expect((await read(1))[0].isAgent).toBe(false)
+  expect((await read(3))[0].agentCoverage).toEqual({'2027-01-01':expect.any(String)})
+  for (const boundary of ['2027-01-02 00:01+01','2027-01-01 23:59+01']) {
+    await db.exec(`set local session_replication_role=replica;
+      update public.tenant_counterparty_relations set valid_from='${boundary}' where id='${id(201)}';
+      set local session_replication_role=origin`)
+    const [changed]=await read(2)
+    const day=boundary.substring(0,10)
+    expect(changed.agentCoverage?.[day]).toBeNull()
+    expect(calculateStatement(changed).holds).toContainEqual({code:'mandate_missing',day})
+  }
+})
+it('saves covered delivery after the appointment ends, but rechecks any uncovered day in SQL',async()=>{
+  await qualified()
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
+     values ($1,'production_contract','2026-01-01',$3,$2)`,[id(2),id(12),
+     JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,{included:true}])))])
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(2),id(12),id(22),JSON.stringify({status:'exempt',validFrom:'2027-01-01',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01'})])
+  const end = (time:string)=>db.exec(`set local session_replication_role=replica;
+    update public.tenant_counterparty_relations set valid_to='${time}' where company_id='${id(2)}';
+    set local session_replication_role=origin`)
+  await end('2027-01-02 00:00+01')
+  const [basis]=await read(2)
+  const result=calculateStatement(basis)
+  expect(await save(basis,2,result)).toMatchObject({invoiceable:true})
+  await end('2027-01-01 23:59+01')
+  const [gap]=await read(2)
+  expect(calculateStatement(gap).invoiceable).toBe(false)
+  await expect(save(gap,2,result)).rejects.toThrow(/result_invalid/)
+})
+
+it('reads the production scope and agent days in a read-only transaction for three companies', async () => {
+  await db.exec('set transaction read only')
+  expect(await value('show transaction_read_only')).toBe('on')
+  for (const n of [1,2,3]) {
+    expect(await value('select id from gridex_production_settings.compensation_scope_v1($1,$2,null)', [id(n),'2027-01'])).toBe(id(n+50))
+    expect(await value("select gridex_production_settings.agent_coverage_v1($1,'2027-01-01','2027-01-01')", [id(n)]))
+      .toEqual({ '2027-01-01':n===1 ? null : expect.any(String) })
+  }
+})
+
+async function thresholdDays(days: number, status: ('exempt'|'taxable')[]) {
+  await qualified()
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set end_date=date '2027-01-01'+${days-1} where id='${id(51)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(51)}',t,t+interval '15 minutes',1.25,
+      'ediel_utilts','${id(61)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('2027-01-02 00:00+01'::timestamptz,'2027-01-01 23:45+01'::timestamptz+interval '${days-1} days',interval '15 minutes') t;
+    set local session_replication_role=origin`)
+  await db.query("insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by) values ($1,'receipt_terms','2027-01-01',$2,$3)",
+    [id(1),JSON.stringify({...fixed,fixedOrePerKwh:'60000'}),id(11)])
+  for (const [i,kind] of status.entries()) {
+    await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(1),id(11),id(21),JSON.stringify({
+      status:kind,vatNumber:kind==='taxable'?'SE000000000001':null,validFrom:'2027-01-0'+(i+1),
+      registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01',
+    })])
+  }
+  return (await read())[0]
+}
+it('NY.65 accepts a taxable threshold sale after an exempt delivery, also on correction', async () => {
+  const basis = await thresholdDays(2,['exempt','taxable'])
+  expect(calculateStatement(basis).lines).toMatchObject([
+    { firstDay:'2027-01-01',amountSekExVat:72000,vatStatus:'exempt',vatSek:0 },
+    { firstDay:'2027-01-02',amountSekExVat:72000,vatStatus:'taxable',vatSek:18000 },
+  ])
+  const first = await save(basis)
+  expect(first).toMatchObject({alert:'over',invoiceable:true,holds:[]})
+  expect(await save(basis)).toMatchObject({id:first.id,replayed:true})
+  await db.query("insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by) values ($1,'receipt_terms','2027-01-01',$2,$3)",
+    [id(1),JSON.stringify({...fixed,fixedOrePerKwh:'61000'}),id(11)])
+  expect(await save((await read())[0])).toMatchObject({supersedesId:first.id,invoiceable:true,alert:'over'})
+})
+it('NY.65 holds an exempt sale after the taxable threshold sale', async () => {
+  const basis = await thresholdDays(3,['exempt','taxable','exempt'])
+  expect(await save(basis)).toMatchObject({alert:'over',invoiceable:false,holds:[{code:'vat_limit_exceeded'}]})
+})
+
+it.each([
+  ['2027-02',120001,true],['2026-12',120001,false],['2025-01',120001,false],
+  ['2024-12',120001,true],['2026-01',120000,true],
+] as const)('NY.65 rechecks the January correction after %s with SEK %i',async (month,amount,allowed)=>{
+  const basis = await thresholdDays(1,['exempt'])
+  const initial = await save(basis)
+  expect(initial.invoiceable).toBe(true)
+  const day = month+'-01'
+  const other = {lines:[{firstDay:day,lastDay:day,amountSekExVat:amount,vatStatus:'taxable'}]}
+  await db.query(`insert into gridex_production_settings.compensation_statements(company_id,customer_id,metering_point_id,
+    supply_period_id,period_month,created_by,basis,result,amount_ore,invoiceable,holds)
+    values ($1,$2,$3,$4,$5,$6,'{}',$7,$8,true,'[]')`,[id(1),id(21),id(41),id(51),month,id(11),JSON.stringify(other),amount*100])
+  await db.query("insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by) values ($1,'receipt_terms','2027-01-01',$2,$3)",
+    [id(1),JSON.stringify({...fixed,fixedOrePerKwh:'61000'}),id(11)])
+  expect(await save((await read())[0])).toMatchObject({invoiceable:allowed,supersedesId:initial.id,
+    holds:allowed?[]:[{code:'vat_limit_exceeded'}]})
+})
+it('NY.65 does not infer a delivery order for simultaneous threshold sales',async()=>{
+  const sales = ['taxable','exempt'].map(vatStatus=>({firstDay:'2027-01-01',lastDay:'2027-01-01',amountSekExVat:72000,vatStatus}))
+  await db.exec('set transaction read only')
+  for (const lines of [sales,[...sales].reverse()]) {
+    expect(await value('select gridex_production_settings.vat_limit_exceeded_v1($1,$2,$3,null,$4)',
+      [id(1),id(21),'2027-01',JSON.stringify(lines)])).toBe(true)
+  }
 })
