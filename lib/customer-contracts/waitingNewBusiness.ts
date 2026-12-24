@@ -57,3 +57,12 @@ export async function companyEndingRefusal(input: { companyId: string; customerI
   if (!data?.length) return null
   return input.endedBy === 'supplier' ? COMPANY_ENDING_WAITS_MESSAGE : ENDED_BY_NEEDED_MESSAGE
 }
+
+/** Kunden säger upp eller byter leverantör. Samma avslut eller arkivering som annars, men databasen får veta orsaken och stoppar det inte. */
+export const endCustomerOnRequest = (input: {
+  companyId: string; customerId: string; actorUserId: string; endedBy: 'customer' | 'switch'; mode: 'terminate' | 'archive'
+  reason: string | null; moveOutDate?: string; note?: string; createFollowUpTask?: boolean
+}) => rpc('gridex_end_customer_on_request_v1', {
+  p_company_id: input.companyId, p_customer_id: input.customerId, p_actor_user_id: input.actorUserId, p_ended_by: input.endedBy, p_mode: input.mode, p_reason: input.reason,
+  p_move_out_date: input.moveOutDate ?? null, p_note: input.note ?? null, p_create_follow_up_task: input.createFollowUpTask ?? false,
+})

@@ -10,8 +10,11 @@
 --    görs aldrig av systemet. Den blir i stället en uppgift att göra i dag, eftersom tiden och kundens besked är nya.
 -- 4. Kundens ånger, uppsägning, flytt och byte spärras inte. De stänger den väntande begäran.
 --
--- Bolag utan produktionsroll och utan påslagen produktionsprofil är testmiljö och fungerar som i dag. Samma gräns
--- används av listan på adminsidan (new_business_companies_v1). Fakturatestets egna testkunder är inga riktiga affärer.
+-- 5. Avslutar någon kundrelationen utan att ange kunden eller ett byte som orsak, stoppas det också i databasen.
+--
+-- Bedömningen 1.1 stoppar varje bolag utan godkänt test. Undantaget här är bara bolag som aldrig har varit i produktion:
+-- ingen produktionsroll, ingen påslagen produktionsprofil, testmiljö i registret och aldrig aktiverat. En utgången roll eller
+-- profil gör inte ett bolag till testmiljö. Fakturatestets egna testkunder är inga riktiga affärer.
 SET lock_timeout = '10s';
 
 CREATE TABLE gridex_ediel_readiness.waiting_new_business (
@@ -51,14 +54,23 @@ ALTER TABLE gridex_ediel_readiness.waiting_new_business FORCE ROW LEVEL SECURITY
 REVOKE ALL ON TABLE gridex_ediel_readiness.waiting_new_business FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON TABLE gridex_ediel_readiness.waiting_new_business IS 'NY.68: agreements and company terminations that wait for an approved actor test. Written only by functions. A row is never deleted when it is finished; its request data is.';
 
+-- Har bolaget, eller har det haft, något i produktion? Minsta spår räcker. Meddelanden får produktion av companies.operating_environment,
+-- så ett bolag vars meddelanden prövas som skarpa av 1.1 räknas aldrig som testmiljö här.
+CREATE FUNCTION gridex_ediel_readiness.company_has_production_v1(p_company_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+ SELECT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production')
+  OR EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled)
+  OR EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND c.operating_environment='production')
+  OR EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND (s.state IN ('live','paused') OR s.approved_at IS NOT NULL))
+$$;
+
 -- Skälet att vänta, eller null när åtgärden får göras. Null också för testmiljön och för fakturatestets kunder.
 CREATE FUNCTION gridex_ediel_readiness.new_business_hold_v1(p_company_id uuid, p_customer_id uuid, p_action text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE d jsonb;
 BEGIN
  IF NOT gridex_ediel_readiness.new_business_gate_enabled_v1() THEN RETURN NULL; END IF;
- IF NOT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production' AND t.valid_from<=now() AND (t.valid_to IS NULL OR t.valid_to>now()))
-  AND NOT EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled AND p.valid_to IS NULL) THEN RETURN NULL; END IF;
+ IF NOT gridex_ediel_readiness.company_has_production_v1(p_company_id) THEN RETURN NULL; END IF;
  IF EXISTS(SELECT FROM public.customers c WHERE c.id=p_customer_id AND c.company_id=p_company_id AND c.is_test_data AND btrim(c.source)='invoice_test_center') THEN RETURN NULL; END IF;
  -- En pågående ändring av samma bolag blir klar före prövningen. Ett ja gäller tills avtalet är sparat.
  PERFORM FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id FOR SHARE;
@@ -77,7 +89,7 @@ CREATE FUNCTION gridex_ediel_readiness.contract_fingerprint_v1(c public.customer
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
  SELECT encode(sha256(convert_to(jsonb_build_array(c.contract_price_snapshot_id,c.contract_publication_version_id,c.contract_product_version_id,c.price_plan_version_id,c.legal_bundle_version_id,
   c.contract_offer_id,c.public_contract_offer_id,c.offer_reference,c.price_snapshot,c.contract_type,c.energy_direction,c.fixed_price_ore_per_kwh,c.spot_markup_ore_per_kwh,c.variable_fee_ore_per_kwh,
-  c.monthly_fee_sek,c.invoice_fee_sek,c.binding_months,c.notice_months,c.starts_at,c.ends_at,c.customer_site_id,c.site_id)::text,'UTF8')),'hex')
+  c.monthly_fee_sek,c.invoice_fee_sek,c.binding_months,c.notice_months,c.starts_at,c.requested_start_date,c.ends_at,c.customer_site_id,c.site_id)::text,'UTF8')),'hex')
 $$;
 
 -- Uppgiften som handläggaren ser. Den följer raden.
@@ -86,7 +98,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE c public.customer_contracts%rowtype; v_title text; v_text text; v_name text; v_day text:=to_char(NEW.requested_at AT TIME ZONE 'Europe/Stockholm','YYYY-MM-DD HH24:MI'); v_status text; v_word text;
  -- Tecknat, men webbansökan har inte kunnat gå vidare.
  v_stuck boolean:=NEW.status='done' AND NEW.continuation IS NOT NULL AND NEW.last_error IS NOT NULL;
- v_error text:=CASE WHEN NEW.last_error='waiting_contract_changed' THEN 'Avtalet har ändrats sedan kunden godkände det.' WHEN NEW.last_error='signature_link_revoked' THEN 'Signeringslänken har ersatts eller dragits in.'
+ v_error text:=CASE WHEN NEW.last_error='waiting_start_date_passed' THEN 'Kundens önskade startdag har passerat. Kunden måste bekräfta ett nytt datum. Ändra startdagen och skicka avtalet till kunden igen.'
+  WHEN NEW.last_error='waiting_contract_changed' THEN 'Avtalet har ändrats sedan kunden godkände det.' WHEN NEW.last_error='signature_link_revoked' THEN 'Signeringslänken har ersatts eller dragits in.'
   WHEN NEW.last_error='waiting_application_incomplete' THEN 'Webbansökan sparades inte färdigt.' WHEN NEW.last_error IN ('signature_exact_locked_chain_invalid','exact_locked_contract_chain_invalid','contract_offer_not_available','contract_not_bound_to_exact_publication_chain') THEN 'Erbjudandet eller villkoren gäller inte längre.'
   ELSE 'Felkod: '||coalesce(NEW.last_error,'okänd') END;
 BEGIN
@@ -98,7 +111,8 @@ BEGIN
  IF NEW.action='contract_sign' THEN
   v_title:=CASE NEW.status WHEN 'needs_handler' THEN 'Avtal som har väntat kunde inte tecknas' WHEN 'done' THEN 'Webbansökan fortsatte inte efter tecknat avtal' ELSE 'Avtal väntar på godkänt aktörstest' END;
   v_text:=CASE NEW.channel WHEN 'import' THEN format('Ett undertecknat avtal, %s, lades in %s.',v_name,v_day) ELSE format('Kunden godkände avtalet %s den %s.',v_name,v_day) END
-   ||CASE NEW.status WHEN 'needs_handler' THEN ' Aktörstestet hindrar inte längre, men avtalet kunde inte tecknas. Kontrollera avtalet och kontakta kunden. Systemet försöker igen varje timme. '||v_error
+   ||CASE NEW.status WHEN 'needs_handler' THEN ' Aktörstestet hindrar inte längre, men avtalet kunde inte tecknas. Kontrollera avtalet och kontakta kunden. '
+      ||CASE WHEN NEW.last_error IN ('waiting_start_date_passed','waiting_contract_changed') THEN '' ELSE 'Systemet försöker igen varje timme. ' END||v_error
      WHEN 'done' THEN ' Avtalet är tecknat, men ansökan kunde inte gå vidare till leverantörsbytet. Systemet försöker igen. '||v_error
      ELSE ' Avtalet är inte tecknat. Skäl: '||NEW.reason_text||' Avtalet tecknas av sig självt när testet är godkänt. Kundens ånger tas emot som vanligt.' END;
  ELSE
@@ -171,6 +185,9 @@ BEGIN
 END $$;
 CREATE TRIGGER zzz_new_business_gate_insert BEFORE INSERT ON public.customer_contract_events FOR EACH ROW
  WHEN (NEW.event_type='supplier_termination_withdrawal') EXECUTE FUNCTION gridex_ediel_readiness.guard_company_termination_v1();
+-- Ett avbrott som anges som bolagets eget. 'terminated' av bolaget kräver redan en registrerad uppsägning, och den stoppas ovan.
+CREATE TRIGGER zzz_new_business_gate_cancel BEFORE INSERT ON public.customer_contract_events FOR EACH ROW
+ WHEN (NEW.event_type='cancelled' AND NEW.metadata->>'ended_by'='supplier') EXECUTE FUNCTION gridex_ediel_readiness.guard_company_termination_v1();
 CREATE TRIGGER zzz_new_business_gate_retype BEFORE UPDATE OF event_type ON public.customer_contract_events FOR EACH ROW
  WHEN (NEW.event_type='supplier_termination_withdrawal' AND OLD.event_type IS DISTINCT FROM NEW.event_type) EXECUTE FUNCTION gridex_ediel_readiness.guard_company_termination_v1();
 
@@ -265,21 +282,79 @@ BEGIN
  PERFORM gridex_ediel_readiness.save_waiting_new_business_v1(p_company_id,p_contract_id,'contract_sign','import',v_hold,p_document_id::text||'|'||p_checksum,jsonb_build_object('documentId',p_document_id),p_actor);
  RETURN true;
 END $$;
+CREATE FUNCTION gridex_ediel_readiness.contract_waits_v1(p_company_id uuid,p_contract_id uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+ SELECT EXISTS(SELECT FROM gridex_ediel_readiness.waiting_new_business w WHERE w.company_id=p_company_id AND w.customer_contract_id=p_contract_id AND w.action='contract_sign' AND w.finished_at IS NULL)
+$$;
 DO $migration$
 DECLARE f oid:=to_regprocedure('public.gridex_finalize_admin_imported_signed_agreement_v1()'); d text; anchor CONSTANT text:=$a$      message = 'admin_signed_contract_import_state_invalid';
+  end if;
+$a$;
+ dated CONSTANT text:=$a$    v_accepted_at := coalesce(new.uploaded_at, v_imported_at);
   end if;
 $a$;
 BEGIN
  IF f IS NULL THEN RAISE EXCEPTION 'new_business_import_predecessor_required' USING ERRCODE='55000'; END IF;
  d:=pg_get_functiondef(f);
- IF length(d)-length(replace(d,anchor,''))<>length(anchor) OR position('import_waits_v1' IN d)>0 THEN RAISE EXCEPTION 'new_business_import_predecessor_required' USING ERRCODE='55000'; END IF;
- EXECUTE replace(d,anchor,anchor||$n$
+ IF length(d)-length(replace(d,anchor,''))<>length(anchor) OR length(d)-length(replace(d,dated,''))<>length(dated) OR position('import_waits_v1' IN d)>0 THEN RAISE EXCEPTION 'new_business_import_predecessor_required' USING ERRCODE='55000'; END IF;
+ EXECUTE replace(replace(d,dated,dated||$n$
+  -- Ett avtal som har väntat ingås nu. Kundens ångertid räknas från nu, inte från dagen på papperet. Den dagen finns kvar i underlaget.
+  if gridex_ediel_readiness.contract_waits_v1(new.company_id, new.customer_contract_id) then
+    v_accepted_at := v_imported_at;
+  end if;
+$n$),anchor,anchor||$n$
   -- NY.68: utan godkänt aktörstest väntar avtalet. Dokumentet är sparat och används när testet är godkänt.
   if gridex_ediel_readiness.import_waits_v1(new.company_id, new.customer_id, new.customer_contract_id, new.id, new.file_checksum, new.created_by) then
     return new;
   end if;
 $n$);
 END $migration$;
+
+-- 5. Kundrelationen avslutas eller arkiveras. Databasen stoppar varje väg som inte säger att kunden eller ett byte är orsaken.
+-- Den som får sluta säger det i samma transaktion, med inställningen gridex.customer_asked_to_end. Flytt sätter en annan status och prövas inte.
+CREATE FUNCTION gridex_ediel_readiness.guard_customer_ending_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE v_hold jsonb;
+BEGIN
+ IF current_setting('gridex.customer_asked_to_end',true)=NEW.id::text OR NOT EXISTS(SELECT FROM public.customer_contracts c WHERE c.company_id=NEW.company_id AND c.customer_id=NEW.id AND c.status IN ('signed','active')) THEN RETURN NEW; END IF;
+ v_hold:=gridex_ediel_readiness.new_business_hold_v1(NEW.company_id,NEW.id,'contract_terminate_by_company');
+ IF v_hold IS NOT NULL THEN PERFORM gridex_ediel_readiness.raise_new_business_hold_v1(v_hold); END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER zzz_new_business_gate BEFORE UPDATE OF status ON public.customers FOR EACH ROW
+ WHEN (NEW.status IS DISTINCT FROM OLD.status AND NEW.status IN ('terminated','archived')) EXECUTE FUNCTION gridex_ediel_readiness.guard_customer_ending_v1();
+
+-- Kunden säger upp eller byter leverantör: samma avslut eller arkivering som annars, utan att vänta.
+CREATE FUNCTION public.gridex_end_customer_on_request_v1(p_company_id uuid,p_customer_id uuid,p_actor_user_id uuid,p_ended_by text,p_mode text,p_reason text,p_move_out_date date DEFAULT NULL,p_note text DEFAULT NULL,p_create_follow_up_task boolean DEFAULT false) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE v_result jsonb;
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='customer_lifecycle_service_role_required'; END IF;
+ IF p_ended_by IS NULL OR p_ended_by NOT IN ('customer','switch') OR p_mode IS NULL OR p_mode NOT IN ('terminate','archive') THEN RAISE EXCEPTION 'customer_lifecycle_payload_invalid' USING ERRCODE='22023'; END IF;
+ PERFORM set_config('gridex.customer_asked_to_end',p_customer_id::text,true);
+ IF p_mode='archive' THEN v_result:=public.gridex_archive_customer_v1(p_company_id,p_customer_id,p_actor_user_id,p_reason);
+ ELSE v_result:=public.gridex_close_customer_lifecycle_v1(p_company_id,p_customer_id,p_actor_user_id,'terminate',p_move_out_date,p_reason,p_note,p_create_follow_up_task); END IF;
+ PERFORM set_config('gridex.customer_asked_to_end','',true);
+ RETURN v_result;
+END $$;
+
+-- Beslut på kundkortet: kundens ånger tas alltid emot. Bolagets avslag eller avbrott av ett tecknat avtal väntar.
+ALTER FUNCTION public.gridex_register_customer_lifecycle_decision_v1(uuid,uuid,uuid,text,text,uuid,timestamptz,text) RENAME TO gridex_register_customer_decision_before_new_business_v1;
+REVOKE ALL ON FUNCTION public.gridex_register_customer_decision_before_new_business_v1(uuid,uuid,uuid,text,text,uuid,timestamptz,text) FROM PUBLIC, anon, authenticated, service_role;
+CREATE FUNCTION public.gridex_register_customer_lifecycle_decision_v1(p_company_id uuid, p_customer_id uuid, p_actor_user_id uuid, p_decision_type text, p_scope_type text, p_scope_id uuid, p_received_at timestamp with time zone, p_reason text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE v_hold jsonb; v_result jsonb;
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='lifecycle_decision_service_role_required'; END IF;
+ IF p_decision_type='withdrawal' THEN PERFORM set_config('gridex.customer_asked_to_end',p_customer_id::text,true);
+ ELSIF EXISTS(SELECT FROM public.customer_contracts c WHERE c.company_id=p_company_id AND c.customer_id=p_customer_id AND c.status IN ('signed','active') AND (p_scope_type IS DISTINCT FROM 'contract' OR c.id=p_scope_id)) THEN
+  v_hold:=gridex_ediel_readiness.new_business_hold_v1(p_company_id,p_customer_id,'contract_terminate_by_company');
+  IF v_hold IS NOT NULL THEN PERFORM gridex_ediel_readiness.raise_new_business_hold_v1(v_hold); END IF;
+ END IF;
+ v_result:=public.gridex_register_customer_decision_before_new_business_v1(p_company_id,p_customer_id,p_actor_user_id,p_decision_type,p_scope_type,p_scope_id,p_received_at,p_reason);
+ PERFORM set_config('gridex.customer_asked_to_end','',true);
+ RETURN v_result;
+END $$;
 
 -- Vad gäller för ett avtal? hold är skälet att vänta och null när åtgärden får göras. waiting är den sparade begäran.
 CREATE FUNCTION public.gridex_new_business_wait_v1(p_company_id uuid,p_customer_id uuid,p_contract_id uuid,p_action text) RETURNS jsonb
@@ -351,6 +426,8 @@ BEGIN
   END IF;
   q:=w.request;
   BEGIN
+   -- Kunden valde en startdag som inte längre går att hålla. Kunden får välja en ny. Avtal utan vald dag startar så snart det går.
+   IF coalesce(c.requested_start_date,c.starts_at)<(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date THEN RAISE EXCEPTION 'waiting_start_date_passed' USING ERRCODE='23514'; END IF;
    IF gridex_ediel_readiness.contract_fingerprint_v1(c)<>w.contract_fingerprint THEN RAISE EXCEPTION 'waiting_contract_changed' USING ERRCODE='23514'; END IF;
    CASE w.channel
    WHEN 'online_link' THEN
@@ -383,11 +460,13 @@ DO $grants$
 DECLARE f regprocedure;
 BEGIN
  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='gridex_ediel_readiness' AND p.proname IN ('new_business_hold_v1','raise_new_business_hold_v1','contract_fingerprint_v1',
-   'show_waiting_new_business_v1','save_waiting_new_business_v1','guard_contract_signing_v1','guard_company_termination_v1','close_waiting_for_contract_v1','close_waiting_for_termination_v1','import_waits_v1') LOOP
+   'show_waiting_new_business_v1','save_waiting_new_business_v1','guard_contract_signing_v1','guard_company_termination_v1','close_waiting_for_contract_v1','close_waiting_for_termination_v1','import_waits_v1',
+   'company_has_production_v1','contract_waits_v1','guard_customer_ending_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role',f);
  END LOOP;
  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND (p.proname IN ('gridex_new_business_wait_v1','gridex_save_waiting_continuation_v1','gridex_finish_waiting_continuation_v1',
-   'gridex_claim_waiting_new_business_v1','gridex_release_waiting_new_business_v1','gridex_record_supplier_termination_withdrawal_v3','gridex_finalize_customer_contract_signature_v2')
+   'gridex_claim_waiting_new_business_v1','gridex_release_waiting_new_business_v1','gridex_record_supplier_termination_withdrawal_v3','gridex_finalize_customer_contract_signature_v2',
+   'gridex_end_customer_on_request_v1','gridex_register_customer_lifecycle_decision_v1')
    OR p.proname='gridex_finalize_website_contract_signature' AND p.pronargs=12) LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated',f);
   EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f);

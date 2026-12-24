@@ -6,7 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { CLIENT_A, CLIENT_B, GRIDEX, REGISTRAR, approveFully, begin, createNewBusinessDatabase, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
-import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite, tokenHash, terminate as endBySupplier, type Reply, type Signable } from './helpers/signableContractFixture'
+import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite, tokenHash, terminate as endBySupplier, type Signable } from './helpers/signableContractFixture'
 
 let db: PGlite
 let a: Signable, b: Signable, unproven: Signable, invoiceTest: Signable
@@ -107,6 +107,23 @@ describe('spärren på utan godkänt aktörstest', () => {
   it('ett pausat bolag med produktionsroll räknas inte som testmiljö', async () => {
     await seed(db, `update companies set status='paused' where id='${CLIENT_A}'`)
     expect(await value('select gridex_ediel_readiness.new_business_hold_v1($1,$2,$3) is not null as value', [CLIENT_A, a.customer, 'contract_sign'])).toBe(true)
+  })
+  it.each([
+    ['skarp miljö i registret men ingen roll', `update companies set operating_environment='production' where id='${TEST_COMPANY}'`],
+    ['ett aktivt bolag utan roll', `insert into ediel_production_state(company_id,state) values('${TEST_COMPANY}','live')`],
+    ['ett pausat bolag utan roll', `insert into ediel_production_state(company_id,state) values('${TEST_COMPANY}','paused')`],
+    ['en produktionsroll som har gått ut', `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from,valid_to) values('${TEST_COMPANY}','production','${uid(29)}','electricity_supplier','2026-01-01','2026-06-01')`],
+    ['en påslagen profil som har gått ut', `insert into tenant_ediel_profiles(company_id,environment,is_enabled,valid_from,valid_to) values('${TEST_COMPANY}','production',true,'2026-01-01','2026-06-01')`],
+  ])('%s är inte testmiljö: avtalet väntar, som i bedömningen 1.1', async (_name, sql) => {
+    await seed(db, sql)
+    expect(await value(`select public.company_new_business_decision_v1($1,'supplier','contract_sign')->'proceed' as value`, [TEST_COMPANY])).toBe(false)
+    expect((await signOnline(db, unproven)).waiting).toBe(true)
+    expect((await contract(unproven)).status).toBe('pending_signature')
+  })
+  it('en testroll och en avstängd produktionsprofil gör inte bolaget skarpt', async () => {
+    await seed(db, `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values('${TEST_COMPANY}','test','${uid(29)}','electricity_supplier','2026-01-01');
+      insert into tenant_ediel_profiles(company_id,environment,is_enabled,valid_from) values('${TEST_COMPANY}','production',false,'2026-01-01')`)
+    expect((await signOnline(db, unproven)).waiting).toBeUndefined()
   })
   it('ett godkänt test för en annan roll räcker inte, och ett annat bolags test räcker inte', async () => {
     await approveFully(db, [CLIENT_B])
@@ -217,6 +234,58 @@ describe('testet blir godkänt', () => {
     await approveFully(db, [CLIENT_A])
     expect(await release(CLIENT_A, row.id)).toMatchObject({ status: 'done' })
     expect(await value('select status||document_sha256 as value from customer_contracts where id=$1', [a.contract])).toBe(`signed${'d'.repeat(64)}`)
+    // Avtalet ingås i dag. Ångertiden räknas från signed_at, och dagen på papperet finns kvar i dokumentet.
+    expect(await value('select signed_at=now() as value from customer_contracts where id=$1', [a.contract])).toBe(true)
+    expect(await value(`select metadata->>'declaredSignedDate' as value from customer_authorization_documents where customer_contract_id=$1`, [a.contract])).toBe('2026-12-01')
+  })
+  it('inlagt papper ovanpå ett väntande klick räknas också från i dag', async () => {
+    await signOnline(db, a)
+    await setGate(db, false)
+    await importAgreement(db, a, REGISTRAR)
+    expect(await value('select status||(signed_at=now())::text as value from customer_contracts where id=$1', [a.contract])).toBe('signedtrue')
+  })
+  it('inlagt papper som inte har väntat räknas från dagen på papperet, som i dag', async () => {
+    await approveFully(db, [CLIENT_A])
+    await importAgreement(db, a, REGISTRAR)
+    expect(await value(`select to_char(signed_at at time zone 'Europe/Stockholm','YYYY-MM-DD') as value from customer_contracts where id=$1`, [a.contract])).toBe('2026-12-01')
+  })
+
+  const today = `(now() at time zone 'Europe/Stockholm')::date`
+  const ways: Array<[string, () => Signable, () => Promise<unknown>]> = [['länken', () => a, () => signOnline(db, a)], ['webben', () => b, () => signWebsite(db, b)], ['inlagt papper', () => a, () => importAgreement(db, a, REGISTRAR)]]
+  const starts = (t: Signable, requested: string, planned: string) => seed(db, `update customer_contracts set requested_start_date=${requested},starts_at=${planned} where id='${t.contract}'`)
+  // Dagen har passerat när begäran sparades en tid tidigare. Provet sätter därför datumet före begäran.
+  const releaseWithStart = async (t: Signable, wait: () => Promise<unknown>, requested: string, planned = 'null') => {
+    await starts(t, requested, planned)
+    await wait()
+    const [row] = await waiting(t)
+    if (row.channel === 'website') await db.query('select public.gridex_save_waiting_continuation_v1($1,$2,$3::jsonb)', [t.company, row.id, '{}'])
+    await approveFully(db, [CLIENT_A, CLIENT_B])
+    return release(t.company, row.id)
+  }
+  it.each(ways)('%s: har den önskade startdagen passerat tecknas inget och kunden måste bekräfta ett nytt datum', async (_name, of, wait) => {
+    const t = of()
+    expect(await releaseWithStart(t, wait, `${today}-1`)).toEqual({ status: 'needs_handler', error: 'waiting_start_date_passed' })
+    expect(await contract(t)).toMatchObject({ status: 'pending_signature', signed_at: null })
+    const shown = await task((await waiting(t))[0])
+    expect(shown).toMatchObject({ status: 'action_required', priority: 'urgent' })
+    expect(shown.description).toContain('Kundens önskade startdag har passerat. Kunden måste bekräfta ett nytt datum.')
+    expect(shown.description).not.toContain('försöker igen')
+  })
+  it.each(ways)('%s: startdagen i dag, eller ingen vald dag, hindrar inte', async (_name, of, wait) => {
+    await db.exec('savepoint dag')
+    expect(await releaseWithStart(of(), wait, today)).toMatchObject({ status: 'done' })
+    await db.exec('rollback to savepoint dag')
+    expect(await releaseWithStart(of(), wait, 'null')).toMatchObject({ status: 'done' })
+  })
+  it('avtalets startdag prövas när ingen önskad dag är sparad', async () => {
+    expect(await releaseWithStart(a, () => signOnline(db, a), 'null', `${today}-1`)).toMatchObject({ error: 'waiting_start_date_passed' })
+  })
+  it('byter handläggaren startdag tecknas avtalet inte på det gamla godkännandet, men väl när kunden godkänner igen', async () => {
+    await releaseWithStart(a, () => signOnline(db, a), `${today}-1`)
+    await starts(a, `${today}+20`, `${today}+20`)
+    expect(await release(CLIENT_A, (await waiting(a))[0].id)).toEqual({ status: 'needs_handler', error: 'waiting_contract_changed' })
+    expect((await signOnline(db, a)).status).toBe('signed')
+    expect((await waiting(a))[0].status).toBe('done')
   })
 })
 
@@ -259,6 +328,47 @@ describe('bolagets uppsägning och hävning', () => {
     expect(await insert('supplier_termination_withdrawal')).toMatchObject({ code: 'GX168' })
     expect(await insert('termination_notice_received')).toBeNull()
   })
+  const status = (t: Signable) => value<string>('select status as value from customers where id=$1', [t.customer])
+  const close = (t: Signable, mode = 'terminate', company = t.company) => db.query(`select public.gridex_close_customer_lifecycle_v1($1,$2,$3,$4,current_date,'prov','prov',false)`, [company, t.customer, REGISTRAR, mode])
+  const archive = (t: Signable) => db.query(`select public.gridex_archive_customer_v1($1,$2,$3,'prov')`, [t.company, t.customer, REGISTRAR])
+  const decide = (t: Signable, type: string, scope: 'customer' | 'contract') => db.query(`select public.gridex_register_customer_lifecycle_decision_v1($1,$2,$3,$4,$5,$6,now(),'prov')`, [t.company, t.customer, REGISTRAR, type, scope, scope === 'contract' ? t.contract : null])
+  const onRequest = (t: Signable, endedBy: string | null, mode: string, company = t.company) => db.query(`select public.gridex_end_customer_on_request_v1($1,$2,$3,$4,$5,'prov',current_date,'prov',false)`, [company, t.customer, REGISTRAR, endedBy, mode])
+  const event = (t: Signable, type: string, metadata: Record<string, unknown>) => db.query(`select public.gridex_record_customer_contract_event_v1($1,$2,$3,$4,now(),'prov',$5::jsonb,$6,null,null)`, [t.company, t.contract, t.customer, type, JSON.stringify(metadata), REGISTRAR])
+  const company: Array<[string, () => Promise<unknown>]> = [['avslut', () => close(a)], ['arkivering', () => archive(a)], ['avslag för kunden', () => decide(a, 'rejected', 'customer')], ['avslag för avtalet', () => decide(a, 'rejected', 'contract')],
+    ['avbrott för avtalet', () => decide(a, 'cancelled', 'contract')], ['avbrott som bolaget anger', () => event(a, 'cancelled', { ended_by: 'supplier' })], ['skrivning direkt på kunden', () => db.query(`update customers set status='terminated' where id=$1`, [a.customer])]]
+  it.each(company)('databasen stoppar %s som ingen har sagt att kunden vill, även utan koden framför', async (_name, run) => {
+    await gateOn()
+    expect(await refusal(db, run)).toMatchObject({ code: 'GX168', message: 'ediel_new_business_stopped' })
+    expect([(await contract(a)).status, await status(a)]).toEqual(['signed', await status(b)])
+  })
+  it.each(company)('%s fungerar som i dag när spärren är av', async (_name, run) => {
+    expect(await refusal(db, run)).toBeNull()
+  })
+  const customer: Array<[string, () => Promise<unknown>, string]> = [['flytt', () => close(a, 'move_out'), 'terminated'], ['uppsägning', () => onRequest(a, 'customer', 'terminate'), 'terminated'], ['byte', () => onRequest(a, 'switch', 'archive'), 'cancelled'],
+    ['ånger för kunden', () => decide(a, 'withdrawal', 'customer'), 'cancelled'], ['ånger för avtalet', () => decide(a, 'withdrawal', 'contract'), 'cancelled'], ['uppsägning på avtalet', () => event(a, 'terminated', { ended_by: 'customer' }), 'terminated'],
+    ['byte på avtalet', () => event(a, 'terminated', { ended_by: 'switch' }), 'terminated'], ['leveransslut utan angiven orsak', () => event(a, 'terminated', { termination_reason: 'supply_end', termination_notice_date: new Date().toISOString() }), 'terminated']]
+  it.each(customer)('kundens %s stoppas aldrig', async (_name, run, after) => {
+    await gateOn()
+    expect(await refusal(db, run)).toBeNull()
+    expect((await contract(a)).status).toBe(after)
+    // Beskedet gäller bara den kunden och bara i det anropet.
+    expect(await refusal(db, () => archive(b))).toMatchObject({ code: 'GX168' })
+  })
+  it('en kund utan tecknat avtal får arkiveras, och ett testbolag avslutar som i dag', async () => {
+    await gateOn()
+    expect(await refusal(db, () => archive(invoiceTest))).toBeNull()
+    await seed(db, `update customer_contracts set status='pending_signature',signed_at=null where id='${a.contract}'`)
+    expect(await refusal(db, () => archive(a))).toBeNull()
+    await signedDirectly(unproven)
+    expect(await refusal(db, () => close(unproven))).toBeNull()
+  })
+  it('fel bolag, fel orsak och okänt sätt nekas när kunden vill sluta', async () => {
+    await gateOn()
+    expect(await refusal(db, () => onRequest(a, 'customer', 'archive', CLIENT_B))).toMatchObject({ message: 'customer_not_found_for_tenant' })
+    for (const [endedBy, mode] of [['supplier', 'terminate'], [null, 'terminate'], ['customer', 'move_out']] as const)
+      expect(await refusal(db, () => onRequest(a, endedBy, mode))).toMatchObject({ message: 'customer_lifecycle_payload_invalid' })
+    expect((await contract(a)).status).toBe('signed')
+  })
   it('fel bolag får samma nej som i dag och ingen väntande begäran', async () => {
     await gateOn()
     expect(await refusal(db, () => terminate(a, 'other', CLIENT_B))).toBeTruthy()
@@ -270,10 +380,30 @@ it('bara servern når funktionerna, och ingen når tabellen', async () => {
   const functions = ['gridex_new_business_wait_v1(uuid,uuid,uuid,text)', 'gridex_save_waiting_continuation_v1(uuid,uuid,jsonb)', 'gridex_finish_waiting_continuation_v1(uuid,uuid,text)', 'gridex_claim_waiting_new_business_v1(integer)',
     'gridex_release_waiting_new_business_v1(uuid,uuid)', 'gridex_finalize_customer_contract_signature_v2(text,text,text,text,boolean,text[],text)',
     'gridex_finalize_website_contract_signature(uuid,uuid,uuid,uuid,text,timestamptz,jsonb,jsonb,jsonb,text,text,text)',
+    'gridex_end_customer_on_request_v1(uuid,uuid,uuid,text,text,text,date,text,boolean)', 'gridex_register_customer_lifecycle_decision_v1(uuid,uuid,uuid,text,text,uuid,timestamptz,text)',
     'gridex_record_supplier_termination_withdrawal_v3(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid,text,boolean,date,text)']
   for (const f of functions) for (const role of ['anon', 'authenticated', 'service_role'])
     expect([f, role, await value(`select has_function_privilege($1,'public.'||$2,'execute') as value`, [role, f])]).toEqual([f, role, role === 'service_role'])
-  for (const f of ['gridex_finalize_signature_before_new_business_v1', 'gridex_finalize_website_before_new_business_v1', 'gridex_record_supplier_termination_before_new_business_v1'])
+  for (const f of ['gridex_finalize_signature_before_new_business_v1', 'gridex_finalize_website_before_new_business_v1', 'gridex_record_supplier_termination_before_new_business_v1', 'gridex_register_customer_decision_before_new_business_v1'])
     expect(await value(`select bool_or(has_function_privilege(r,p.oid,'execute')) as value from pg_proc p,unnest(array['anon','authenticated','service_role']) r where p.proname=$1`, [f])).toBe(false)
   for (const role of ['anon', 'authenticated', 'service_role']) expect(await value(`select has_table_privilege($1,'gridex_ediel_readiness.waiting_new_business','select') as value`, [role])).toBe(false)
+})
+
+it('alla databasfunktioner som kan avsluta ett avtal är kända', async () => {
+  // Kommer det en ny: avslutar den på bolagets vägnar ska den fråga new_business_hold_v1. Kundens och nätägarens vägar ska inte stoppas.
+  const found = (await db.query<{ name: string }>(`select distinct n.nspname||'.'||p.proname as name from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where p.prosrc ~ 'gridex_record_customer_contract_event_v1\\s*\\(' and p.prosrc ~ '''(terminated|cancelled)''' order by 1`)).rows.map(row => row.name)
+  expect(found).toEqual([
+    // Stoppas av guard_customer_ending_v1.
+    'public.gridex_archive_customer_v1', 'public.gridex_close_customer_lifecycle_v1',
+    // Kundens flytt och byte.
+    'public.gridex_end_customer_supply_v1',
+    // Tecknar avtal. De avslutar inget.
+    'public.gridex_finalize_admin_imported_signed_agreement_v1', 'public.gridex_finalize_customer_contract_signature_v1', 'public.gridex_finalize_signature_before_new_business_v1',
+    'public.gridex_finalize_signature_before_record_retention_v1', 'public.gridex_prepare_signature_before_record_retention_v1',
+    // Nås bara genom gridex_register_customer_lifecycle_decision_v1, som frågar först.
+    'public.gridex_register_customer_decision_before_new_business_v1',
+    // Leveransen har redan upphört.
+    'public.gridex_supply_end_followup_v1',
+  ])
 })

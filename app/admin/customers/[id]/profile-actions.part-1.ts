@@ -20,7 +20,7 @@ import {
 import { identityNumbersEqual } from "@/lib/customer-service/identityChange"
 import { currentStockholmCalendarDate, strictIsoDate } from "@/lib/time/stockholm"
 import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
-import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
+import { companyEndingRefusal, endCustomerOnRequest } from "@/lib/customer-contracts/waitingNewBusiness"
 
 export class CustomerActionError extends Error {
   code: string;
@@ -477,9 +477,10 @@ export async function closeCustomerLifecycleImpl(
 
   // Customer, sites, metering points, contracts, switch requests, tasks, the
   // internal note and the lifecycle event are written in one transaction.
-  const { data: closeData, error: closeError } = await supabaseService.rpc(
-    "gridex_close_customer_lifecycle_v1",
-    {
+  const endedBy = mode === "terminate" ? parseContractEndedBy(formData.get("ended_by")) : null;
+  const { data: closeData, error: closeError } = endedBy === "customer" || endedBy === "switch"
+    ? await endCustomerOnRequest({ companyId, customerId, actorUserId, endedBy, mode: "terminate", reason, moveOutDate, note, createFollowUpTask })
+    : await supabaseService.rpc("gridex_close_customer_lifecycle_v1", {
       p_company_id: companyId,
       p_customer_id: customerId,
       p_actor_user_id: actorUserId,
@@ -488,8 +489,7 @@ export async function closeCustomerLifecycleImpl(
       p_reason: reason,
       p_note: note,
       p_create_follow_up_task: createFollowUpTask,
-    },
-  );
+    });
 
   if (closeError) {
     if (closeError.message === "customer_lifecycle_already_closed") {
