@@ -97,7 +97,7 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
-import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
@@ -561,13 +561,15 @@ async function recordBackendAutomationPipelineTrace(params: {
 }
 
 async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
+  const testSystem = params.message.environment === "production";
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: "validated",
     eventStatus: "info",
-    message: "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
-    payload: { inboundEnvironmentGate: TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
+    message: testSystem ? "Testsystemet 91100: originalet är lagrat och besvarat som ett aktörstest. Inga affärseffekter."
+      : "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
+    payload: { inboundEnvironmentGate: testSystem ? TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY : TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
       authorizesBusinessEffects: false },
   });
 }
@@ -1272,7 +1274,9 @@ export async function processInboundEdielMessage(params: {
 
   // S-läge (R44.3 D43.2–D43.5): S-svar hålls för en person före affärsbedömning, svar och
   // verkställande. Personens beslut är beviset; ingenting tillämpas automatiskt.
-  const sModeHold = await holdInboundSModeTransactions(async (fn, args) => {
+  // Testsystemets svar blir aldrig ett ärende som en person kan verkställa.
+  const sModeHold = tenantResolvedMessage.environment === "production" && inboundBusinessEffectsSuppressed(tenantResolvedMessage)
+    ? { held: false as const, results: [] } : await holdInboundSModeTransactions(async (fn, args) => {
     const { data, error } = await supabaseService.rpc(fn, args);
     return { data, error: error ? { message: error.message } : null };
   }, { actorUserId, message: tenantResolvedMessage });

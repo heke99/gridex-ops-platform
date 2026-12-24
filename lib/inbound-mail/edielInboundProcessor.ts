@@ -17,7 +17,7 @@ import {recordDsnSourceObservation,type DsnSourceField} from './dsnSourceObserva
 import { resolveTenantForInboundEdiel } from '@/lib/inbound-mail/inboundTenantResolver'
 import { planFelMottagareAperak } from '@/lib/ediel/ack/ombudFelMottagare'
 import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegistry'
-import { matchMeteringPointForInbound, matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
+import { matchMeteringPointForInbound, matchOutboundRequestForInbound, type InboundEntityMatch } from '@/lib/inbound-mail/inboundMatcher'
 import { uniqueMatchedRow } from '@/lib/inbound-mail/uniqueMatchedRow'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
@@ -39,7 +39,7 @@ import { unattributedDb } from '@/lib/supabase/tenantDb'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
-import { decideInboundEnvironmentGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS } from '@/lib/ediel/inbound/environmentGate'
+import { decideInboundEnvironmentGate, decideTestSystemGate, inboundEnvironmentGateReport, TEST_ENVIRONMENT_MATCH_STATUS, TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY } from '@/lib/ediel/inbound/environmentGate'
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
 import { checkInterchangeFile, planOmbudContrl, type InterchangeFileCheck } from '@/lib/ediel/ack/ombudContrl'
 import { addEdielAckDeadline, edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
@@ -250,7 +250,7 @@ async function observeInterchangeService(input: {
   }
 }
 
-export type InboundProcessingOutcome = { status: string; companyId: string | null; parseResultId: string | null; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }
+export type InboundProcessingOutcome = { status: string; companyId: string | null; parseResultId: string | null; /** Originalet kom från testsystemet och ger aldrig en affärseffekt. */ testSystem?: true; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }
 
 /**
  * Steg 8: ett original per UNH. A received interchange with several UNH–UNT
@@ -756,9 +756,10 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   const processParsedOriginal = async (parsed: ParsedEdifactEnvelope, resolvedTenant?: Awaited<ReturnType<typeof resolvePostTenant>>): Promise<InboundProcessingOutcome> => {
   // Miljöspärren: ett original i testmiljön lagras och kvitteras, men ger
   // inga affärseffekter. Beslutet fattas här, en gång, och följer originalet.
+  // Detsamma gäller ett original från testsystemet i produktion (NY.68).
   const environmentGate = decideInboundEnvironmentGate(environment, {
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
-  })
+  }) ?? decideTestSystemGate(environment, parsed.rawPayload)
 
   // Steg 8: bolaget väljs en gång per UNH. A split interchange passes the
   // tenant it already resolved for this UNH's own bytes.
@@ -859,14 +860,18 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
 
   await attributeInboundEmailToTenant({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: tenant.companyId })
 
-  const outboundMatch = await matchOutboundRequestForInbound({
+  // Testsystemets referenser och anläggningar är påhittade. De får aldrig knytas till en riktig begäran eller mätpunkt.
+  const testSystem = environmentGate?.reason === TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY
+  const unmatched: InboundEntityMatch = { status: 'not_checked', entityType: null, entityId: null, confidence: 0, candidates: [],
+    reasons: ['Originalet kommer från testsystemet 91100 och knyts inte till bolagets affärer.'] }
+  const outboundMatch = testSystem ? unmatched : await matchOutboundRequestForInbound({
     companyId: tenant.companyId,
     environment,
     parsed,
     inboundEmailMessageId: input.inboundEmailMessageId,
     parseResultId,
   })
-  const meteringPointMatch = await matchMeteringPointForInbound({
+  const meteringPointMatch = testSystem ? unmatched : await matchMeteringPointForInbound({
     companyId: tenant.companyId,
     parsed,
     inboundEmailMessageId: input.inboundEmailMessageId,
@@ -1053,7 +1058,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   }
 
   const posts = recovery || verifiedAcknowledgement || trustedExistingCompanyId ? [parsed] : splitReceivedInterchange(parsed)
-  if (posts.length === 1) return processParsedOriginal(posts[0])
+  const testSystem = decideTestSystemGate(environment, parsed.rawPayload) ? { testSystem: true as const } : {}
+  if (posts.length === 1) return { ...await processParsedOriginal(posts[0]), ...testSystem }
   // V2-BLANDADE: each UNH is resolved on its own bytes before anything is
   // written. The mail row is the physical interchange and binds one company
   // (its originals must belong to the mail's company). An interchange whose UNH
@@ -1138,5 +1144,5 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
       matchPayload: { originalsPerUnh: outcomes.map((outcome, index) => ({ index, status: outcome.status, parseResultId: outcome.parseResultId })) },
     })
   }
-  return { status: allProcessed ? 'processed' : 'manual_review', companyId, parseResultId: outcomes[0]?.parseResultId ?? null }
+  return { status: allProcessed ? 'processed' : 'manual_review', companyId, parseResultId: outcomes[0]?.parseResultId ?? null, ...testSystem }
 }

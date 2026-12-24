@@ -1,4 +1,5 @@
 import { assertEdielSmtpReadiness } from '@/lib/ediel/mailReadiness'
+import { TEST_SYSTEM_EDIEL_ID } from '@/lib/ediel/core/testSystem'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 /** Marks a receipt route made from the registry. It answers with the original's application reference, so it has none of
@@ -66,7 +67,7 @@ export async function openCompanyReplyRoutes(input: { companyId: string; actorUs
   } while (unmade > 0 && Date.now() < input.deadline)
 
   const { data, error } = await db.from('ediel_route_profiles').select('id,route_version').eq('company_id', input.companyId).eq('environment', 'production')
-    .eq('message_family', REPLY_ROUTE_FAMILY).eq('is_enabled', false).order('updated_at', { ascending: true }).order('id').limit(1000)
+    .eq('message_family', REPLY_ROUTE_FAMILY).eq('is_enabled', false).neq('receiver_ediel_id', TEST_SYSTEM_EDIEL_ID).order('updated_at', { ascending: true }).order('id').limit(1000)
   if (error) throw error
   const rows = (data ?? []) as { id: string; route_version: number }[]
   let tried = 0
@@ -80,6 +81,33 @@ export async function openCompanyReplyRoutes(input: { companyId: string; actorUs
     else result.closed.push({ routeProfileId: row.id, reasons: outcome?.status === 'held' ? (outcome.blockers ?? []).map(replyRouteText) : [replyRouteText(outcome ? 'changed' : '')] })
   }
   return { ...result, remaining: unmade + rows.length - tried }
+}
+
+export type TestSystemRouteOpening = { opened: string[]; problems: string[] }
+/** NY.68: opens the two routes that carry only our answers to the test system. No approved actor test is needed: they are used
+ * during it. Nothing is sent, and routes that are already open are left as they are. */
+export async function openTestSystemReplyRoutes(input: { companyId: string; actorUserId: string }): Promise<TestSystemRouteOpening> {
+  const db = tenantDb(input.companyId).unscoped()
+  try {
+    const smtp = assertEdielSmtpReadiness()
+    const { data, error } = await (db.rpc.bind(db) as unknown as Rpc)('ediel_open_test_system_reply_routes_v1', { p_actor_user_id: input.actorUserId, p_company_id: input.companyId,
+      p_smtp_from: smtp.from, p_smtp_host: smtp.host, p_smtp_port: smtp.port })
+    if (error) throw error
+    const found = data as { opened: string[]; problems: string[] }
+    return { opened: found.opened, problems: found.problems.map(replyRouteText) }
+  } catch (error) {
+    // The company's ordinary routes are still tried.
+    console.error('[reply-routes] test system', { companyId: input.companyId, error })
+    return { opened: [], problems: ['Svarsrutterna till testsystemet kunde inte prövas. Försök igen.'] }
+  }
+}
+
+/** How many of the two answer routes to the test system that are open. */
+export async function countTestSystemReplyRoutes(companyId: string, actorUserId: string): Promise<number> {
+  const db = tenantDb(companyId).unscoped()
+  const { data, error } = await (db.rpc.bind(db) as unknown as Rpc)('ediel_test_system_reply_routes_v1', { p_actor_user_id: actorUserId, p_company_id: companyId })
+  if (error) throw error
+  return Number(data)
 }
 
 export type ReplyRouteOverview = { open: number; missing: number; closed: number; unclear: string[]; reasons: { text: string; routes: number }[]; problems: string[] }

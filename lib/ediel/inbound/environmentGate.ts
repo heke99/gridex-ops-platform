@@ -10,15 +10,21 @@
 // lagrade originalet (validation_report.inboundEnvironmentGate). Den kan bara
 // ta bort effekter, aldrig ge dem: S2 läser markeringen och kvitterar enbart.
 // En okänd miljö behandlas som test (stängt läge).
+//
+// NY.68, IN.02: testsystemet sänder till den vanliga brevlådan i produktion, utan testflagga. Ett sådant original får samma
+// grind. Den läses ur originalets egna bytes, så att den gäller även om markeringen saknas på raden.
+
+import { isFromTestSystem } from '@/lib/ediel/core/testSystem'
 
 export const INBOUND_ENVIRONMENT_GATE_KEY = 'inboundEnvironmentGate' as const
 export const TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY = 'test_environment_store_and_acknowledge_only' as const
+export const TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY = 'test_system_store_and_acknowledge_only' as const
 export const TEST_ENVIRONMENT_MATCH_STATUS = 'test_environment_stored' as const
 
 export type InboundEnvironmentGate = Readonly<{
   businessEffects: 'suppressed'
-  reason: typeof TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY
-  environment: 'test' | 'unknown'
+  reason: typeof TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY | typeof TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY
+  environment: 'test' | 'production' | 'unknown'
 }>
 
 export type InboundEnvironmentGateOptions = {
@@ -42,6 +48,12 @@ export function decideInboundEnvironmentGate(
     reason: TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY,
     environment: environment === 'test' ? 'test' : 'unknown',
   })
+}
+
+/** NY.68: a production original from the national test system is stored and answered, never business. */
+export function decideTestSystemGate(environment: string | null | undefined, rawPayload: string | null | undefined): InboundEnvironmentGate | null {
+  return environment === 'production' && isFromTestSystem(rawPayload)
+    ? Object.freeze({ businessEffects: 'suppressed', reason: TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY, environment: 'production' }) : null
 }
 
 /** Test markings of the rows a Test Center import would write business rows for. */
@@ -83,12 +95,13 @@ function objectValue(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * True when a stored original carries the S1 gate. Fail-closed: any marker
+ * True when a stored original carries the S1 gate, or was sent by the test system in production. Fail-closed: any marker
  * with businessEffects 'suppressed' suppresses; nothing here can grant effects.
  */
 export function inboundBusinessEffectsSuppressed(
-  message: { validation_report?: unknown; parsed_payload?: unknown } | null | undefined,
+  message: { validation_report?: unknown; parsed_payload?: unknown; environment?: string | null; direction?: string | null; raw_payload?: string | null } | null | undefined,
 ): boolean {
+  if (message?.environment === 'production' && message.direction === 'inbound' && isFromTestSystem(message.raw_payload)) return true
   return [message?.validation_report, message?.parsed_payload].some((carrier) =>
     objectValue(objectValue(carrier)?.[INBOUND_ENVIRONMENT_GATE_KEY])?.businessEffects === 'suppressed')
 }

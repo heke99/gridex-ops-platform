@@ -1192,7 +1192,8 @@ export async function processQueuedInboundProcessingJobs(
       });
       let status: ClassifiedJobStatus = outcome.status === "processed" ? "done" : "manual_review";
       let step = outcome.status;
-      if (input.completeE66Classification && outcome.companyId) {
+      // NY.68: ett E66 från testsystemet lämnas aldrig till körningen som sparar mätvärden.
+      if (input.completeE66Classification && outcome.companyId && !outcome.testSystem) {
         if (!input.environment || !input.actorUserId || !job.mailbox_id) {
           throw new Error("inbound_e66_classification_scope_required");
         }

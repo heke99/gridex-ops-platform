@@ -18,6 +18,8 @@ export async function applyRouteMigrations(db: PGlite) {
   if (!released) await db.exec(readFileSync('supabase/migrations/20270102212000_ediel_release_quarantined_utilts_routes.sql', 'utf8'))
   const { rows: [{ replies }] } = await db.query<{ replies: boolean }>(`select to_regprocedure('public.ediel_prepare_reply_routes_v1(uuid,uuid,text,text,integer,integer)') is not null as replies`)
   if (!replies) await db.exec(readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8'))
+  const { rows: [{ portal }] } = await db.query<{ portal: boolean }>(`select to_regprocedure('public.ediel_test_system_reply_routes_v1(uuid,uuid)') is not null as portal`)
+  if (!portal) await db.exec(readFileSync('supabase/migrations/20270103140000_ediel_test_system_traffic.sql', 'utf8'))
 }
 
 /** Registret pekar på källans rad. Efter en ändring av rutten i registret måste källan skrivas om, som vid en ny inläsning. */
