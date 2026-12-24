@@ -152,9 +152,18 @@ describe('actual additional site consumers', () => {
   function facilityMarkup(rows: PowerOfAttorneyRow[]): string {
     return renderToStaticMarkup(React.createElement(FacilityCard, { customerId: customer, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, gridOwners: [], infoRequests: [], snapshot: snapshot(rows) }))
   }
-  function dataMarkup(rows: PowerOfAttorneyRow[]): string {
-    return renderToStaticMarkup(React.createElement(DataRequestsCard, { customerId: customer, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, gridOwners: [], infoRequests: [], documents: [], snapshot: snapshot(rows), isPlatformAdmin: true }))
+  function dataMarkup(rows: PowerOfAttorneyRow[], infoRequests: Row[] = []): string {
+    return renderToStaticMarkup(React.createElement(DataRequestsCard, { customerId: customer, sites: [site(), site(siteB)], meteringPoints: [point(), point(siteB)], powersOfAttorney: rows, gridOwners: [], infoRequests: infoRequests as never, documents: [], snapshot: snapshot(rows), isPlatformAdmin: true }))
   }
+  // r4456: F02
+  it.each(['negative_aperak', 'waiting_for_z02'])('offers a new request only for a refused one: %s', status => {
+    const html = dataMarkup([poa()], [{ id: uuid(20), company_id: company, customer_id: customer, site_id: siteA, metering_point_id: uuid(8), request_type: 'z01_customer_masterdata', status, verified_payload: {}, created_at: NOW.toISOString(),
+      ...(status === 'negative_aperak' ? { blocker_reason: 'avvisad', blocker_details: { blocker_reason: 'Avvisad: felkod 40, fält 209.', next_required_action: 'Rätta uppgifterna.' } } : {}) }])
+    const refused = status === 'negative_aperak'
+    expect(html.includes('Avvisad: felkod 40, fält 209.')).toBe(refused)
+    expect(html.includes('Nästa åtgärd: Rätta uppgifterna.')).toBe(refused)
+    expect(html.includes(`href="/admin/customer-info-requests?customer_id=${customer}&amp;site_id=${siteA}&amp;metering_point_id=${uuid(8)}#create-info-request"`)).toBe(refused)
+  })
   it.each([{ extra: [] }, { extra: [poa({ id: uuid(12), site_id: siteB, valid_to: '2026-10-01' })] }])('does not lend an A mandate to the displayed B site: %#', ({ extra }) => {
     const rows = [poa(), ...extra]
     const markup = facilityMarkup(rows)

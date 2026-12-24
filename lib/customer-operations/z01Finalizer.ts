@@ -12,6 +12,7 @@ import { supabaseService } from "@/lib/supabase/service";
 import { prepareAndQueueProdatZ01FromDataRequest } from "@/lib/ediel/flows/prodatCustomerMasterdata";
 import type { GridOwnerDataRequestRow } from "@/lib/cis/types";
 import type { CustomerInfoRequestRow } from "@/lib/onboarding/infoRequests";
+import { isRejectedZ01Request, REJECTED_Z01_NEXT_ACTION, REJECTED_Z01_REASON } from "@/lib/onboarding/rejectedZ01";
 import type { EdielEnvironment } from "@/lib/ediel/types";
 import { makeCustomerOperationBlocker } from "@/lib/customer-operations/blockers";
 import {
@@ -755,6 +756,9 @@ export async function finalizeStuckZ01GridOwnerDataRequest(
 
   if (!godr) throw new Error("grid_owner_data_request hittades inte.");
   if (!cir) cir = await findCustomerInfoRequestByGodr(input.companyId, godr.id);
+  if (isRejectedZ01Request(cir)) {
+    throw new Error(`${REJECTED_Z01_REASON} ${REJECTED_Z01_NEXT_ACTION}`);
+  }
   if (godr.request_scope !== "customer_masterdata") {
     throw new Error(
       `Finalisering stöder endast request_scope=customer_masterdata, fick: ${godr.request_scope}`,

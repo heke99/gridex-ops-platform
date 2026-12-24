@@ -18,6 +18,7 @@ import { transitionCustomerApplicationWorkflow } from '@/lib/website/application
 
 import { evaluateSiteFacilityIdentity, resumeCustomerIntake, type CustomerIntakeDecision } from '@/lib/customer-operations/customerIntakeOrchestrator'
 
+import { findLatestRejectedZ01Request } from '@/lib/onboarding/rejectedZ01'
 import { normalizeUuidOrNull, requireUuid } from '@/lib/validation/uuid'
 import { makeCustomerOperationBlocker, type CustomerOperationBlocker } from '@/lib/customer-operations/blockers'
 import { resolveAutomationActorId } from '@/lib/customer-operations/automationConfig'
@@ -409,6 +410,7 @@ export function operationOutcomeMessage(status: JobOutcome['status'], result: Js
   if (status === 'completed') return 'Automationssteget är klart.'
   if (status === 'waiting_response') return 'Automationssteget väntar på svar.'
   if (status === 'queued') return 'Automationssteget är schemalagt och fortsätter automatiskt.'
+  if (status === 'skipped' && result?.reason === 'z01_already_open') return 'Anläggningen har redan en öppen Z01. Ingen ny har förberetts.'
   const reason =
     clean(result?.reason_code) ??
     clean(result?.stale_reason) ??
@@ -584,6 +586,8 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   meteringPointId?: string | null
   operationId?: string | null
   source?: string | null
+  /** Only for a person's own request: a corrected Z01 may follow a refused one. */
+  requestedByHandler?: boolean
 }) {
   const normalized = {
     ...input,
@@ -657,11 +661,18 @@ export async function enqueueCustomerDataRequestAutomation(input: {
   }
 
   const siteSnapshot = await captureSiteOperationSnapshot(normalized)
+  const correctedRequest = normalized.requestedByHandler ? await findLatestRejectedZ01Request(normalized) : null
   const job = await enqueue({
     ...normalized,
     jobType: 'request_customer_data',
-    idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`,
-    payload: { requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot },
+    // A handler's correction is its own job. An automatic job for the same site, for example from
+    // the address saved just before, would otherwise be reused and the handler's request lost.
+    idempotencyKey: `customer-data:${normalized.customerId}:${normalized.siteId}`
+      + (correctedRequest ? `:corrected:${correctedRequest.id}` : ''),
+    payload: {
+      requestedFrom: normalized.source ?? 'customer_card', site_snapshot: siteSnapshot,
+      ...(correctedRequest ? { corrected_request_id: correctedRequest.id } : {}),
+    },
     requestSnapshot: siteSnapshot,
     priority: 20,
   })
