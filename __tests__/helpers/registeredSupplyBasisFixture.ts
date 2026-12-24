@@ -16,6 +16,7 @@ export const MIGRATION = '20261226700000_registered_supply_basis.sql'
 /** Larmkön med bytets 24 timmar. Uppsägningarnas larm läggs ovanpå den. */
 export const SWITCH_ALARM_MIGRATION = '20261226800000_switch_t24_from_messages.sql'
 export const SAME_DAY_MIGRATION = '20261227100000_supplier_termination_same_day.sql'
+const CLIENT_ORIGIN_MIGRATION = '20261231850000_termination_notice_task_client_origin.sql'
 /** Klasserna för gallring är grunddata från tidigare migreringar och saknas i schemafångsten. Skyddet på avtal och på rättelsejournalen kräver dem. */
 export async function loadRetentionCatalogs(db: PGlite): Promise<void> {
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001015945_ediel_process_journal_class_retention.sql']) {
@@ -76,6 +77,7 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
     await applyForwardMigration(db, MIGRATION)
     await applyForwardMigration(db, SWITCH_ALARM_MIGRATION)
     await applyForwardMigration(db, SAME_DAY_MIGRATION)
+    await applyForwardMigration(db, CLIENT_ORIGIN_MIGRATION)
   }
   await seedTwoTenants(db, { companyA: A.company, companyB: B.company, adminA: A.registrar, adminB: B.registrar }, PERMISSIONS)
   await db.exec('set session_replication_role = replica')
