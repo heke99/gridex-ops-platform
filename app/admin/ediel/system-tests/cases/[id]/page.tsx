@@ -1,3 +1,4 @@
+import TestStartFields from '@/app/admin/ediel/system-tests/TestStartFields'
 import EdielReportingPermissionForm from '../../EdielReportingPermissionForm'
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -236,6 +237,7 @@ function StartRunForm({ testCase, companyId, hasTestProfile }: { testCase: Ediel
       <input type="hidden" name="testSuite" value={testCase.suite} />
       <input type="hidden" name="roleCode" value={testCase.roleCode} />
       <input type="hidden" name="testCaseCode" value={testCase.testCaseCode} />
+      <TestStartFields code={testCase.testCaseCode} />
       <input type="hidden" name="setupPackage" value={setupPackage} />
       <input type="hidden" name="runtimeTestSuite" value={isAgt ? "AGT" : "TGT"} />
       <input type="hidden" name="environmentType" value={isAgt ? "agt_test" : "tgt_test"} />
@@ -953,6 +955,14 @@ export default async function SystemTestCasePage({
           <p>Parserdiagnostik är inte ett godkännande av TGT/AGT eller produktion.</p>
         </section>
       ) : null}
+
+      {query.startStatus === "setup_required" && (
+        <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+          Ingen testkörning startades. {testCase.testCaseCode === "2.4.1"
+            ? "Slutför 2.1.1 i samma bolags TGT-miljö och starta sedan 2.4.1 från startformuläret."
+            : "Kontrollera utgångsläget och fyll i provreferensen i startformuläret innan du hämtar meddelanden."}
+        </section>
+      )}
 
       {query.startStatus === "missing_test_profile" || !systemTestRuntime ? (
         <section role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
