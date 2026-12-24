@@ -160,12 +160,25 @@ function prodatBusinessFieldIsForbidden(messageCode: string, subtype: unknown, f
 }
 
 export function parseInboundProdatBusinessData(message: EdielMessageRow, object?: {meteringPointId:string;identityAgency:string}): ParsedInboundProdat {
+  return projectInboundProdatBusinessData(message, object, 'strict')
+}
+
+// GR.15: when staging or applying an inbound Z04 we already check the register
+// structure for the full source. A valid chain can retain a bad 258. Its rows
+// are selected by physical order and identity, never by the received index.
+function projectInboundProdatBusinessData(
+  message: EdielMessageRow,
+  object: {meteringPointId:string;identityAgency:string} | undefined,
+  purpose: 'strict' | 'case',
+): ParsedInboundProdat {
   const payload = message.parsed_payload ?? {}
   const source = parseProdatMessage(message)
   const allObjects = parsedProdatObjects(source)
   const objects = object ? allObjects.filter(row => row.meteringPointId === object.meteringPointId && row.identityAgency === object.identityAgency) : allObjects
+  const usePhysicalOrder = purpose === 'case' && message.direction === 'inbound' && message.message_family === 'PRODAT'
+    && message.message_code === 'Z04' && source.messageCode === 'Z04'
   if (object && (objects.length !== 1 || !objects[0].validRegisterChain || !message.raw_payload?.trim()
-    || prodatRegisterFaultLines(message.raw_payload).has(objects[0].registers[0].sourceOrder))) {
+    || (!usePhysicalOrder && prodatRegisterFaultLines(message.raw_payload).has(objects[0].registers[0].sourceOrder)))) {
     throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
   }
   const selectedLine = object ? objects[0].registers[0] : source.lineItems[0]
@@ -373,7 +386,7 @@ async function oppositeDirectionPointIds(message: EdielMessageRow, parsed: Parse
     if (!object.meteringPointId) continue
     const own = objects.length === 1 ? parsed
       : object.identityAgency && object.validRegisterChain
-        ? parseInboundProdatBusinessData(message, { meteringPointId: object.meteringPointId, identityAgency: object.identityAgency }) : null
+        ? projectInboundProdatBusinessData(message, { meteringPointId: object.meteringPointId, identityAgency: object.identityAgency }, 'case') : null
     const direction = own ? resolvedDirection(own.production) : null
     if (direction && (await findPointForInboundId(companyId, object.meteringPointId, direction)).opposite) result.push(object.meteringPointId)
   }
@@ -1293,7 +1306,7 @@ async function isObsoleteUnusedPlan(row: EdielInboundCaseRow): Promise<boolean> 
     .eq('status','completed').in('idempotency_key',plan.commands.map(command=>command.idempotency_key)).limit(1).maybeSingle()
   if (error) throw error
   if (data) return false
-  return createsWrongDirection(plan.commands,plan.decisions,plan.decisions.map(decision=>inboundDirection(parseInboundProdatBusinessData(message,decision),true)))
+  return createsWrongDirection(plan.commands,plan.decisions,plan.decisions.map(decision=>inboundDirection(projectInboundProdatBusinessData(message,decision,'case'),true)))
 }
 
 export async function rejectEdielInboundCase(params: {
@@ -1502,7 +1515,9 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
   const message=data as EdielMessageRow|null
   if (!message?.raw_payload || message.direction !== 'inbound' || message.message_family !== 'PRODAT') throw new Error('PRODAT_OBJECT_APPLICATION_SOURCE_REQUIRED')
   const facts=parseEdifactMessageFacts(message.raw_payload)
-  if (validateProdatRegisterPayload({code:facts.messageCode ?? '',rawSegments:facts.rawSegments,una:parseUna(message.raw_payload),direction:'inbound'}).some(issue=>issue.blocking)) throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
+  const findings = validateProdatRegisterPayload({code:facts.messageCode ?? '',rawSegments:facts.rawSegments,una:parseUna(message.raw_payload),direction:'inbound'})
+  const issues = message.message_code === 'Z04' && facts.messageCode === 'Z04' ? greyFindingsAsInternalNotes(findings) : findings
+  if (issues.some(issue=>issue.blocking)) throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
   const parsed=parseProdatMessage(message)
   const objects=parsedProdatObjects(parsed)
   if (objects.length < 2 || objects.some(object=>!object.meteringPointId || !object.identityAgency || !object.validRegisterChain)) throw new Error('PRODAT_OBJECT_SELECTION_INVALID')
@@ -1570,7 +1585,7 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
     let commands:CanonicalOnboardingCommand[]=[]
     const legacyCommands:CanonicalOnboardingCommand[]=[], directions:InboundDirection[]=[]
     for (const decision of decisions) {
-      const projection=parseInboundProdatBusinessData(message,decision)
+      const projection=projectInboundProdatBusinessData(message,decision,'case')
       const scopedCase:EdielInboundCaseRow={...current,customer_id:null,site_id:null,metering_point_id:null,
         case_type:projection.caseType,transaction_type:projection.transactionType,parsed_customer:projection.customer,parsed_site:projection.site,
         parsed_metering_point:projection.meteringPoint,parsed_contract:projection.contract,parsed_production:projection.production,proposed_action:projection.proposedAction}
