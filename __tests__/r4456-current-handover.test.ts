@@ -16,7 +16,7 @@ beforeAll(async () => {
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110003000_agent_handover_task','20270110004000_current_handover']) {
     await applyForwardMigration(db, migration)
   }
-  await db.exec('alter table tenant_counterparty_relations add column if not exists agent_notice_on date')
+  await applyForwardMigration(db,'20270110010000_agent_handover')
   await seed(db, [A,B,GRIDEX].map((company,i) => `
     insert into customers(id,company_id) values ('${uid(801+i)}','${company}');
     insert into customer_cases(id,company_id,customer_id,title) values ('${uid(811+i)}','${company}','${uid(801+i)}','Prov')`).join(';'))
@@ -26,7 +26,8 @@ afterEach(async () => { await db.exec('rollback') })
 afterAll(async () => { await db?.close() })
 
 const close = (day: string) => db.query(`update tenant_counterparty_relations set agent_notice_on='2026-03-16',
-  valid_to=$3::date::timestamp at time zone 'Europe/Stockholm',agreement_updated_by=$4 where company_id=$1 and id=$2`,[A,uid(61),day,REGISTRAR])
+  valid_to=$3::date::timestamp at time zone 'Europe/Stockholm',agent_closed_at=now(),agent_closed_by=$4,
+  agent_handover='Överlämnat i provet',agreement_updated_by=$4 where company_id=$1 and id=$2`,[A,uid(61),day,REGISTRAR])
 const read = async (company=A) => (await db.query<{task: {can_complete:boolean;open_case_ids:string[]} | null}>('select gridex_current_agent_handover_v1($1,$2) as task',[company,uid(61)])).rows[0].task
 const complete = (ids:string[],company=A,actor=REGISTRAR) => db.query(
   'select gridex_complete_agent_handover_v2($1,$2,$3,$4)',[company,uid(61),actor,ids])
