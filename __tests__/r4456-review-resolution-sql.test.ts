@@ -23,6 +23,7 @@ beforeAll(async()=>{
   await insertMigrationReferenceRows(db,['gridex_correction_process.epochs','gridex_ediel_retention.process_class_catalog'])
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql','utf8')))
   await applyForwardMigration(db,'20270120579001_ediel_review_resolution')
+  await applyForwardMigration(db,'20270120579002_inbound_prodat_resolution')
   await db.exec(`begin;set local session_replication_role=replica;
     insert into auth.users(id,email_confirmed_at) values ('${actor}',now());
     insert into user_profiles(id,user_status) values ('${actor}','active');
@@ -116,3 +117,65 @@ it('refuses the same decision to an operator without the permission',async()=>{
   } finally { await db.exec('rollback') }
 })
 afterAll(async()=>{ await db?.close() })
+
+// VD-02, J10 och J11. En uppgift utan kund hamnar i bolagets granskningskö.
+// Kontrollera också den kundbundna uppgiften mot samma inkommande original.
+async function inbound(n:number) {
+  const key=(offset:number)=>id(n*100+offset)
+  await db.exec(`begin; alter table ediel_messages enable always trigger ediel_resolve_review_event;
+    set local session_replication_role=replica;
+    insert into ediel_messages(id,company_id,direction,message_family,message_code,status,raw_payload,message_received_at,customer_id,environment)
+      values ('${key(30)}','${id(n)}','inbound','PRODAT','Z04','received','fixture','2027-03-31T21:59:30Z','${key(6)}','test');
+    insert into ediel_manual_review_items(id,company_id,ediel_message_id,issue_type,title,description,payload,updated_at)
+      values ('${key(50)}','${id(n)}','${key(30)}','ediel_prodat_edition_expired','Prov','Prov','{"sourceId":"ediel-header:${key(30)}","priority":"urgent"}','${at}');
+    insert into customer_operation_tasks(id,company_id,customer_id,title,task_type,metadata,updated_at)
+      values ('${key(31)}','${id(n)}','${key(6)}','Prov','ediel_prodat_edition_expired','{"edielMessageId":"${key(30)}","environment":"test"}','${at}');
+    insert into ediel_messages(id,company_id,direction,message_family,message_code,status,raw_payload,related_message_id,environment,transaction_reference)
+      values ('${key(32)}','${id(n)}','outbound','APERAK','APERAK','queued','fixture','${key(30)}','test','ACK-13-9');
+    insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment)
+      values ('${key(33)}','${id(n)}','${key(32)}','queued','${key(33)}','test');`)
+  return key
+}
+
+it.each([1,2,3])('kräver rätt bolag, version och motivering även vid inkommande utgåvefel %i',async n=>{
+  const key=await inbound(n)
+  try {
+    const snapshot=async()=> (await db.query('select to_jsonb(m) message,to_jsonb(o) box from ediel_messages m join ediel_outbox o on o.ediel_message_id=m.id and m.company_id=o.company_id where m.company_id=$1 and m.id=$2',[id(n),key(32)])).rows
+    const before=await snapshot()
+    expect(before).toHaveLength(1)
+    const wrong=id(n%3+1)
+    for(const changes of [{company:wrong},{version:'2026-01-01'},{note:' '},{actor:id(11)}]) expect(await call(n,30,changes)).toBe(false)
+    expect(await call(n,30)).toBe(true)
+    await db.exec(`set local role authenticated;select set_config('request.jwt.claim.sub','${actor}',true),
+      set_config('request.jwt.claims','{"sub":"${actor}","role":"authenticated"}',true)`)
+    const decide=async(company=id(n),version=at,note='Kontrollerat')=>(await db.query<{ok:boolean}>('select gridex_resolve_expired_prodat_task_v1($1,$2,$3,$4) ok',[company,key(31),version,note])).rows[0].ok
+    expect(await decide(wrong)).toBe(false)
+    expect(await decide(id(n),'2026-01-01')).toBe(false)
+    expect(await decide(id(n),at,' ')).toBe(false)
+    expect(await decide()).toBe(true)
+    expect(await decide()).toBe(false)
+    await db.exec('reset role')
+    expect(await snapshot()).toEqual(before)
+  } finally { await db.exec('rollback') }
+})
+
+it.each([1,2,3])('stänger båda köerna i bolag %i först vid sänt svar i rätt utgåva på exakt begäran',async n=>{
+  const key=await inbound(n)
+  try {
+    const status=async()=> (await db.query(`select i.status review,t.status task from ediel_manual_review_items i join customer_operation_tasks t on t.company_id=i.company_id
+      where i.company_id=$1 and i.id=$2 and t.id=$3`,[id(n),key(50),key(31)])).rows[0]
+    const open={review:'open',task:'open'}
+    const reply=async(edition:string,link=key(30),company=id(n),environment='test',state='sent',date='270401')=>{
+      const raw=`UNB+UNOC:3+11111:14+22222:14+${date}:0000+I++23-DDQ-PRODAT'UNH+M+APERAK:D:96A:UN:${edition}'BGM+++34'RFF+ACW:DOC'UNT+4+M'UNZ+1+I'`
+      await db.query(`update ediel_messages set raw_payload=$1,related_message_id=$2,company_id=$3,environment=$4,status=$5,
+        message_sent_at=case when $5='sent' then '2027-03-31T22:00Z'::timestamptz end where id=$6`,[raw,link,company,environment,state,key(32)])
+      return status()
+    }
+    expect(await reply('E2SE7A',key(1))).toEqual(open)
+    expect(await reply('E2SE7A',key(30),id(n%3+1))).toEqual(open)
+    expect(await reply('E2SE7A',key(30),id(n),'production')).toEqual(open)
+    expect(await reply('E2SE7A',key(30),id(n),'test','queued')).toEqual(open)
+    expect(await reply('E2SE6A',key(30),id(n),'test','sent','270331')).toEqual(open)
+    expect(await reply('E2SE7A')).toEqual({review:'resolved',task:'done'})
+  } finally { await db.exec('rollback') }
+})

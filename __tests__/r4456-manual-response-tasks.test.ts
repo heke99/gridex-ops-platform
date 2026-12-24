@@ -124,3 +124,25 @@ it('forwards an explicit refusal only for 311 and requires the database decision
   expect(io.rpc).toHaveBeenCalledWith('gridex_resolve_ediel_review_v1',expect.objectContaining({p_cannot_reply:true,p_actor:id(77),p_message:id(101)}))
   expect(rows.ediel_manual_review_items.every(i=>i.status==='open')).toBe(true)
 })
+
+it.each([1,2,3])('erbjuder beslut för inkommande PRODAT i bolag %i och kräver en motivering',async n=>{
+  selectCompany(n)
+  const message=rows.ediel_messages.find(m=>m.id===id(n*100+2))!
+  const item=rows.ediel_manual_review_items.find(i=>i.id===id(n*10+2))!
+  message.direction='inbound'
+  Object.assign(item,{payload:{sourceId:'ediel-header:'+message.id,priority:'urgent'}})
+  const canDecide=async()=> (await listManualResponses(id(n))).items.find(i=>i.id===item.id)?.canDecide
+  const values=form(n,2,' ')
+  values.set('type',types[2])
+  await expect(closeStoppedResponse(values)).rejects.toThrow()
+  values.set('note','Transportjournalen är granskad.')
+  message.message_family='CONTRL'
+  expect(await canDecide()).toBe(false)
+  await expect(closeStoppedResponse(values)).rejects.toThrow()
+  message.message_family='PRODAT'
+  expect(await canDecide()).toBe(true)
+  await closeStoppedResponse(values)
+  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_resolve_ediel_review_v1',expect.objectContaining({
+    p_company:id(n),p_item:item.id,p_message:message.id,p_note:'Transportjournalen är granskad.',p_version:received,
+  }))
+})
