@@ -241,3 +241,13 @@ Gärna i en senare del: för F2 ett prov över omställningen i mars och ett i o
 - Samordna fältprövningen med 3.3, så att bara en av er ändrar `canonicalPolicyFieldValidator` åt gången. Codex 2 har 3.3 och går först. Codex 1 bygger sedan ovanpå `acc69a0ba`.
 
 **Mottagna, i granskningskön:** KUND-1 (0d52b5285), 2.28 (222954839), 5.2 (498dc8346), 5.3 (6685c073c), 5.4 (d74cbfa7c), 6.1 (05ba4b332), 3.3 (acc69a0ba), 2.17a (ba4abcda2), 3.10 (c77cb3792). Rättningarna ovan går före nya delar.
+
+### Granskning 2026-12-24, omgång 4 (Codex 1)
+
+**5.2 (498dc8346) och 5.4 (d74cbfa7c): regler godkända.** Databasgranskningen återstår. 5.1 måste ut före eller samtidigt med 5.2.
+Gärna i 5.4: låt ett hinder som inträffade före fristens slut men blev känt senare sparas även när ärendet är "försenat".
+
+**5.3 (6685c073c): ÄNDRA, en sak.** `guard_last_resort_request_v1` räknar om utbudet på valdagen när ärendet avslutas, men tar bara med avtal som är publika i dag. Byts ett avtal ut eller arkiveras efter kundens val går ärendet inte att avsluta. Det händer vid vanliga prisändringar.
+- Pröva hela utbudet när valet registreras. Spara det som bevis och lås det mot ändring.
+- Vid avslut: kontrollera att beviset är oförändrat och att det tecknade avtalet gäller det valda erbjudandet. Räkna inte om utbudet.
+- Prov: kundens eget avtal arkiveras tio dagar efter valet, och ett annat avtal i utbudet arkiveras. Båda ärendena ska gå att avsluta.
