@@ -124,6 +124,9 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/message-content-retention': database,
   '/admin/ediel/messages': platform,
   '/admin/ediel/messages/[id]': platform,
+  // Staff can open the shell. archiveContext and the RPCs check the individual grant or ownership.
+  '/admin/ediel/metering-archive': allOf(),
+  '/admin/ediel/metering-archive/access': allOf(),
   '/admin/ediel/metering-retention': allOf('metering.read'),
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/ny-elhandlare': platform,
