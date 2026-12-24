@@ -294,3 +294,19 @@ Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och
 - Pröva perioden mot avtalet och villkorsversionen som gällde för den, och en rättelse mot originalets.
 - Har kunden återkallat avtalet stoppas nya självfakturor. Rättelser av utfärdade ska gå att göra genom en tydlig väg för handläggaren, med vem, när och skäl.
 - Prov: nya villkor från 1 juni och första fakturan för januari, rättelse av utelämnad moms efter nya villkor, och rättelse efter återkallat avtal.
+
+### Granskning 2026-12-24, omgång 9
+
+**Godkänd av båda granskarna:** F1b (637975466). **Regler godkända:** 3.4 (9e7111f48), 2.28 (222954839), 2.17b (0876357d0) och 2.18 (2f69632d6), de två sista förutsatt att 2.17a godkänns.
+
+**6.1 (05ba4b332): ÄNDRA (Codex 1).** En vanligt ifylld c/o-adress stoppar kundens underlag.
+- Formuläret för ny kund sparar fältet "c/o" utan prefix i `street_2` (components/admin/customers/CustomerIntakeForm.tsx, app/admin/customers/actions.part-2.ts). 20270110160000 känner bara igen text som börjar med "c/o". "Storgatan 1" och "Anna Svensson" blir därför `held`, och nya Z01 och Z03 stoppas, även för redan registrerade kunder.
+- Spara c/o-fältet med prefix. I redan registrerade adresser från formuläret är `street_2` alltid c/o: tolka dem så, men bara när adressens ursprung visar att de kommer därifrån. Annars ska de hållas som nu. "Lgh 1101" på rad 2 får aldrig bli en c/o-mottagare.
+- Lägg in `registered_address_parts_ambiguous` och `registered_address_parts_invalid` i lib/ediel/production/registeredBasisText.ts med vad handläggaren ska rätta.
+- Skriv i rapporten hur ett förberett men osänt Z01 eller Z03 hanteras: det ska gå att förbereda på nytt med ett tydligt skäl.
+
+**3.11 (c9a6fa921): två fynd att ta med i nästa SHA (Codex 2).**
+1. Avslutas en delning hålls även redan prövade dagar och alla senare månader, eftersom inmatningspunkten saknar slutdatum. Sista delningsdag ska anges vid avslut (GD4). Dagar före räknas enligt prövningen, och dagar efter räknas som vanligt.
+2. Mottagaren av delad el kan ha en annan elhandlare (NY.61, GD4). När avtalet inte ersätter outnyttjad delad el behövs inte mottagarens förbrukning: ersättningen är inmatning minus anmäld andel. Fallet ska alltså gå att registrera och räkna. Begär avtalet ersättning för outnyttjad el och uppgiften saknas går det till handläggare.
+
+**Gärna senare:** 2.18 visar ett skäl när slutdatum saknas i Z14VH.
