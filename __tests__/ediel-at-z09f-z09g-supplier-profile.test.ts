@@ -47,9 +47,9 @@ const profiles = [
   { subtype: 'G' as const, reason: 'E32', method: 'Z03' },
 ]
 const minutes = [
-  { label: 'winter non-midnight', at: '2027-01-18T14:37:00+01:00', physical: '202701181437' },
-  // 14:37 civil summer UTC+2 is 13:37 in Ediel's fixed UTC+1.
-  { label: 'summer non-midnight', at: '2027-07-18T14:37:00+02:00', physical: '202707181337' },
+  { label: 'winter midnight', at: '2027-01-18T00:00:00+01:00', physical: '202701180000' },
+  // 01:00 civil summer UTC+2 is midnight in Ediel's fixed UTC+1.
+  { label: 'summer midnight', at: '2027-07-18T01:00:00+02:00', physical: '202707180000' },
 ]
 type Row = Record<string, unknown>
 type Route = Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>

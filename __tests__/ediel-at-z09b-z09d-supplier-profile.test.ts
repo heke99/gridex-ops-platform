@@ -55,13 +55,13 @@ const profiles = [
     initial: (): BrpChangeBasis => ({ ...commonBasis(), supplyPeriodId: uuid(3), supplyStateVersion: 4, supplySourceMessageId: uuid(4),
       brpActorId: uuid(8), effectiveAt: '2027-01-01T00:00:00+01:00', registryGroundId: uuid(9), registryVersion: 'SYNTHETIC-REGISTRY', registrySha256: 'a'.repeat(64) }),
     fresh: (): BrpChangeBasis => ({ ...commonBasis(), brpEdielId: '22222', supplyPeriodId: uuid(3), supplyStateVersion: 5, supplySourceMessageId: uuid(4),
-      brpActorId: uuid(8), effectiveAt: '2027-02-02T13:00:00+01:00', registryGroundId: uuid(9), registryVersion: 'SYNTHETIC-REGISTRY', registrySha256: 'a'.repeat(64) }) },
+      brpActorId: uuid(8), effectiveAt: '2027-02-02T00:00:00+01:00', registryGroundId: uuid(9), registryVersion: 'SYNTHETIC-REGISTRY', registrySha256: 'a'.repeat(64) }) },
   ...(['signed', 'ceased'] as const).map(eventKind => ({ label: `D ${eventKind}`, prepare: prepareAndQueueProductionContractZ09,
     read: 'ediel_production_contract_source_v1', reserve: 'ediel_reserve_production_contract_origin_v1',
     initial: (): ProductionContractBasis => ({ ...commonBasis(), eventKind, contractId: uuid(40), contractReference: 'SYNTHETIC-CONTRACT',
       contractRevision: 'fixture-1', boundaryAt: '2027-01-01T00:00:00+01:00' }),
     fresh: (): ProductionContractBasis => ({ ...commonBasis(), eventKind, contractId: uuid(40), contractReference: 'SYNTHETIC-CONTRACT',
-      contractRevision: 'fixture-1', boundaryAt: '2027-02-02T13:00:00+01:00' }) })),
+      contractRevision: 'fixture-1', boundaryAt: '2027-02-02T00:00:00+01:00' }) })),
 ]
 type Profile = typeof profiles[number]
 type RpcStep = { name: string; data?: unknown; error?: Error }
@@ -189,13 +189,13 @@ for (const profile of profiles) describe(`actual ${profile.label} preparer → g
     expect(wire.find(segment => segment.startsWith('UNB+'))).toContain('+23-DDQ-PRODAT')
     if (profile.label === 'B') {
       expect(wire).toContain('NAD+Z02+22222:160:SVK')
-      expect(wire).toContain('DTM+157:202702021300:203')
+      expect(wire).toContain('DTM+157:202702020000:203')
       expect(wire).not.toContain('NAD+Z02+11111:160:SVK')
     } else {
       const qualifier = profile.label === 'D signed' ? '92' : '93'
-      expect(wire.filter(segment => /^DTM\+(92|93):/.test(segment))).toEqual([`DTM+${qualifier}:202702021300:203`])
+      expect(wire.filter(segment => /^DTM\+(92|93):/.test(segment))).toEqual([`DTM+${qualifier}:202702020000:203`])
       expect(wire.some(segment => /^DTM\+157:|^NAD\+UD\+/.test(segment))).toBe(false)
-      expect(params.dateEventContext).toMatchObject({ source: { eventId, companyId }, objects: [{ supplyBoundaryAt: '2027-02-02T13:00:00+01:00' }] })
+      expect(params.dateEventContext).toMatchObject({ source: { eventId, companyId }, objects: [{ supplyBoundaryAt: '2027-02-02T00:00:00+01:00' }] })
     }
     expect(io.finalize.mock.invocationCallOrder[0]).toBeLessThan(io.rpc.mock.invocationCallOrder[3])
     assertNoFinalProgress()

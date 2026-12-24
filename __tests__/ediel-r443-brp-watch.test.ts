@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: ports.tenant }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: ports.rpc } }))
 
 const input = { companyId: 'company', actorUserId: 'operator', eventId: 'change' }
-const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T22:00:00Z',
+const basis = { ...input, status: 'authorized', environment: 'test', effectiveAt: '2027-08-31T23:00:00Z',
   identityAgency: '9', gridArea: 'ABC', legalActorId: 'actor', legalSenderId: 'supplier', legalReceiverId: 'network', pointId: 'point',
   customerId: 'customer', siteId: 'site', meteringPointId: 'mp',
   supplyPeriodId: 'period', supplySourceMessageId: 'source', supplyStateVersion: 7, sourceReference: 'verified-change' }
@@ -35,8 +35,8 @@ beforeEach(() => {
 })
 
 it.each([
-  ['2027-08-31T22:00:00Z', '2027-07-31'],
-  ['2028-04-01T00:00:00+02:00', '2028-02-29'],
+  ['2027-08-31T23:00:00Z', '2027-07-31'],
+  ['2028-04-01T00:00:00+01:00', '2028-02-29'],
   ['2028-01-01T00:00:00+01:00', '2027-11-30'],
 ])('T18 stores only a provisional calendar date for %s', async (effectiveAt, date) => {
   ports.read.mockResolvedValue({ ...basis, effectiveAt })

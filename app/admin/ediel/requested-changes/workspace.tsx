@@ -1,10 +1,17 @@
 'use client'
 import {useEffect,useState,type FormEvent} from 'react'
 import Link from 'next/link'
+import {prodatMarketMinuteToUtc} from '@/lib/ediel/prodat/render/dates'
 import type {RequestedChangeArtifact,RequestedChangeSourceSubmission} from '@/lib/ediel/production/requestedChangeIntake'
 export type SourceChoice={periodId:string;contractId:string;point:string;label:string;customer:{id:string;qualifier:''|'SE1'|'SE2';name:string;street:string;city:string;postalCode:string;country:string}}
 const control='mt-1 w-full rounded border border-gray-400 bg-white p-2 text-black disabled:bg-gray-100'
 const button='rounded bg-blue-700 px-4 py-2 text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50'
+export function requestedChangeInstant(value:FormDataEntryValue|null) {
+ const minute=typeof value==='string' && /^\d{4}-\d{2}-\d{2}T00:00$/.test(value)
+   ? prodatMarketMinuteToUtc(value.replace(/[-T:]/g,'')) : null
+ if(!minute)throw Error('Ange ett giltigt datum kl. 00.00 i svensk normaltid (UTC+1).')
+ return minute
+}
 const maxBytes=8*1024*1024
 async function base64(file:File){if(!file.size||file.size>maxBytes)throw Error('Välj ett originalunderlag på högst 8 MB.');const bytes=new Uint8Array(await file.arrayBuffer());let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value)}
 async function responseBody(response:Response){const result=await response.json();if(!response.ok&&result.status!=='held')throw Error(result.error??'Åtgärden kunde inte genomföras.');return result}
@@ -24,7 +31,7 @@ export default function RequestedChangeWorkspace({choices,initialArtifactId,canA
   const invoiceeIdentity={id:String(form.get('invoiceeId')),qualifier:String(form.get('invoiceeQualifier')) as ''|'SE1'|'SE2',agency:form.get('invoiceeQualifier')?'260' as const:'89' as const}
   const invoiceeAddress={...address,lines:[String(form.get('invoiceeStreet')),'',''] as [string,string,string],city:String(form.get('invoiceeCity')),postalCode:String(form.get('invoiceePostalCode')),country:String(form.get('invoiceeCountry')).toUpperCase()}
   const receiptFile=form.get('issuerReceipt') as File;let issuerReceipt:unknown;if(receiptFile instanceof File&&receiptFile.size){if(receiptFile.size>65536)throw Error('Utfärdarintyget är för stort.');issuerReceipt=JSON.parse(await receiptFile.text())}
-  const result=await responseBody(await fetch('/api/ediel/requested-change-sources',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({supplyPeriodId:choice.periodId,contractId:choice.contractId,kind,effectiveAt:new Date(String(form.get('effectiveAt'))).toISOString(),source:{bytesBase64:await base64(file),mimeType,reference,version:String(form.get('version'))},
+  const result=await responseBody(await fetch('/api/ediel/requested-change-sources',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({supplyPeriodId:choice.periodId,contractId:choice.contractId,kind,effectiveAt:requestedChangeInstant(form.get('effectiveAt')),source:{bytesBase64:await base64(file),mimeType,reference,version:String(form.get('version'))},
    customerIdentity:{...identity,name,addressLines:[street],city,postalCode,country},invoiceeProfile:{meteringPointId:choice.point,identityAgency:String(form.get('pointAgency')),endUser:{identity,address},invoicee:{identity:invoiceeIdentity,nameLines:[String(form.get('invoiceeName'))],address:invoiceeAddress,availability:'available'},event:{state:'none',reference}},...(issuerReceipt?{issuerReceipt}: {})})}));await load(result.artifactId);window.history.replaceState(null,'',`?artifactId=${encodeURIComponent(result.artifactId)}`);setFeedback('Originalunderlaget är arkiverat. Det är ännu inte godkänt för en ändringsbegäran.');
  })}
  async function review(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=new FormData(event.currentTarget);await act(async()=>{if(!artifact)throw Error('Öppna ett underlag först.');const decision=String(form.get('decision')),clause=String(form.get('quote'));const result=await responseBody(await fetch(`/api/ediel/requested-change-sources/${artifact.artifactId}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceHash:artifact.sourceHash,claimsHash:artifact.claimsHash,decision,reason:String(form.get('reason')),...(clause?{clause:{locator:String(form.get('locator')),quote:clause}}:{})})}));await load(artifact.artifactId);setFeedback(result.status==='authorized'?'Underlaget är godkänt med aktuell källauktoritet.':result.status==='rejected'?'Underlaget har avslagits.':missingText(result.missing??[]))})}
@@ -34,7 +41,7 @@ export default function RequestedChangeWorkspace({choices,initialArtifactId,canA
    <label className="block">Kund, anläggning och leveransperiod<select aria-label="Kund, anläggning och leveransperiod" required value={selected} onChange={e=>setSelected(e.target.value)} className={control}><option value="">Välj leveransperiod</option>{choices.map(c=><option key={c.periodId} value={c.periodId}>{c.label}</option>)}</select></label>
    <label className="block">Anläggningsidentitetens kodverk enligt originalet<select aria-label="Anläggningsidentitetens kodverk enligt originalet" name="pointAgency" defaultValue="9" className={control}><option value="9">GSRN</option><option value="89">Bilateralt avtalad identitet</option></select></label>
    <label className="block">Orsak<select aria-label="Orsak" name="kind" value={kind} onChange={e=>setKind(e.target.value as typeof kind)} className={control}><option value="death">Dödsfall</option><option value="quarter_contract">Avtal om kvartsmätning</option><option value="method_contract">Avtal om annan mätmetod</option></select></label>
-   <label className="block">Gäller från<input aria-label="Gäller från" type="datetime-local" name="effectiveAt" required className={control}/></label>
+   <label className="block">Gäller från, kl. 00.00 i svensk normaltid (UTC+1)<input type="datetime-local" name="effectiveAt" required className={control}/></label>
    <label className="block">Originalunderlag<input aria-label="Originalunderlag" type="file" name="source" required accept="application/pdf,text/plain,application/json,.pdf,.txt,.json" className={control}/></label><p>Högst 8 MB. För avtal krävs bolagets eget verifierade signerade PDF-original.</p>
    <label className="block">Underlagets beteckning<input aria-label="Underlagets beteckning" name="reference" required maxLength={2000} className={control}/></label><label className="block">Version<input aria-label="Version" name="version" required maxLength={200} className={control}/></label>
    {kind==='death'&&<label className="block">Intyg från utfärdaren, om tillgängligt<input aria-label="Intyg från utfärdaren, om tillgängligt" type="file" name="issuerReceipt" accept="application/json,.json" className={control}/><span>Avsaknad av autentiskt intyg gör att underlaget hålls för komplettering.</span></label>}
