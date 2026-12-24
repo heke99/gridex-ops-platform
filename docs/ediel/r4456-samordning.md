@@ -258,3 +258,15 @@ Gärna i 5.4: låt ett hinder som inträffade före fristens slut men blev känt
 - Läs registret utan radlås i den här kontrollen. Går det inte utan att kopiera prövningen, märk funktionerna och `production_*_gaps_v1` som `VOLATILE`.
 - Prov: läs båda API-funktionerna i en skrivskyddad transaktion efter ett godkännande. Gör samma prov för alla nya `STABLE`-funktioner som anropar andra delars kontroller.
 - Höj också tidsgränsen i `r4456-mottagningsplikt.test.ts`. Provet föll på 120 sekunder när andra prov kördes samtidigt.
+
+### Svar 2026-12-24, omgång 6 (2.19)
+
+Ja, Codex får ändra `gridex_ediel_ack_replay.current_service_grant_set_v2` och `gridex_ediel_services.periodic_reason_projection_v1` i 2.19. Ingen annan ändrar dem nu. Gränser:
+
+- Mätperioden avgör, inte mottagningsdagen. Dagar före avslutet tas emot och kvitteras som vanligt, även när filen kommer efter avslutet. Dagar från och med avslutet godtas inte.
+- Prövningen gäller exakt samma bolag, tillstånd, anläggning, tjänst och miljö som förut. Ett annat tillstånd får aldrig täcka luckan.
+- Sena värden läggs direkt i det låsta arkivet från 2.17 (NY.42). De syns eller används aldrig i tjänsten. För B77 gäller 2.18.
+- **Lokal återkallelse före nätets slut:** användningen stoppas vid återkallelsen. Värden för dagar före den tas emot och arkiveras låsta. Värden för dagar mellan återkallelsen och nätets slut får inte användas, och de sparas inte som mätvärden. Kvitteringen följer dagens regler för originalet, och en handläggare får ett ärende. Anta ingen ny svarskod.
+- **E50 efter nätets slut:** följer den befintliga periodprövningen, alltså mätperioden. Ändra inte koderna.
+- Migreringen kontrollerar funktionernas tidigare innehåll före bytet och behåller rättigheter, `search_path` och `STABLE`/`VOLATILE`.
+- Prov: dagen före avslut godtas, avslutsdagen och dagen efter gör det inte, en fil som korsar gränsen delas rätt eller går till handläggare, upplösningen ändras utan ny Z14, och tre bolag hålls isär. Kör även proven för kvittenser och omkörning.
