@@ -1,4 +1,4 @@
-// r4456: NY.68, NY.41
+// r4456: NY.68, NY.41, NY.54
 // masterplan: TEN-02
 // Bolag A och B sänder genom samma ombud, med samma id i UNB och samma brevlåda (1.16e, ägarens krav om ombud).
 // De riktiga åtgärderna och databasfunktionerna körs i PGlite mot hela schemat. Inget sänds. Varje prov körs åt båda hållen.
@@ -252,10 +252,17 @@ describe('behörighet', () => {
   })
 })
 
-it('en mottagen fil till ombudets delade id får ingen kvittens på en gissning', async () => {
-  // Databasen kan inte avgöra bolaget av UNB när flera har samma ombud. Filen hålls, och inget bolag pekas ut.
+it('en mottagen fil till ombudets delade id hör till bolaget som meddelandet gäller', async () => {
+  // NY.54: svaret går från den delade adressen, men originalet hör till bolaget i meddelandet, också för bolaget som
+  // själv har id:t. Ett bolag som inte använder adressen får inget: filen hålls.
   // Bara den del av mottagningen som avgör den tekniska mottagaren körs här.
   await db.exec('alter table ediel_messages disable trigger all; alter table ediel_messages enable trigger ediel_capture_technical_source')
-  await db.exec(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,status) values ('${uid(930)}','${A.company}','production','inbound','edifact','PRODAT','Z04',$w$UNB+UNOC:3+91101:ZZ+54321:ZZ+261224:1200+I930++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+D+9'UNT+3+1'UNZ+1+I930'$w$,'received')`)
-  expect((await db.query(`select status,reason,company_id as company from gridex_ediel_technical_ack.sources where source_message_id='${uid(930)}'`)).rows).toEqual([{ status: 'held', reason: 'ediel_technical_endpoint_unqualified', company: null }])
+  const receive = async (n: number, company: string) => {
+    await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,raw_payload,status) values ($1,$2,'production','inbound','edifact','PRODAT','Z04',$3,'received')`,
+      [uid(n), company, `UNB+UNOC:3+91101:ZZ+54321:ZZ+261224:1200+I${n}++23-DDQ-PRODAT'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z04+D+9'UNT+3+1'UNZ+1+I${n}'`])
+    return (await db.query(`select status,reason,company_id as company from gridex_ediel_technical_ack.sources where source_message_id=$1`, [uid(n)])).rows
+  }
+  for (const [index, client] of [A.company, B.company, GRIDEX].entries()) expect(await receive(930 + index, client)).toEqual([{ status: 'ready', reason: null, company: client }])
+  await db.query(`update tenant_counterparty_relations set is_enabled = false where company_id = $1`, [B.company])
+  expect(await receive(940, B.company)).toEqual([{ status: 'held', reason: 'ediel_technical_endpoint_unqualified', company: null }])
 })

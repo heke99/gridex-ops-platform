@@ -1393,6 +1393,7 @@ export async function listEdielMessageIdsForInboundEmails(
 }
 
 const SPLIT_PART_PAGE = 100
+type FilePartsRpc = (name: 'ediel_list_file_part_mails_v1', args: { p_file_mail_ids: string[] }) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
 
 /**
  * NY.54: en mottagen fil till flera bolag delas i en egen mejlrad per meddelande. Hämtningen känner bara filens
@@ -1400,19 +1401,12 @@ const SPLIT_PART_PAGE = 100
  */
 export async function listSplitPartEdielMessageIds(fileMailIds: string[]): Promise<string[]> {
   const files = [...new Set(fileMailIds.filter(Boolean))]
+  if (!files.length) return []
+  const { data, error } = await (supabaseService.rpc as unknown as FilePartsRpc).call(supabaseService, 'ediel_list_file_part_mails_v1', { p_file_mail_ids: files })
+  if (error) throw error
+  const parts = Array.isArray(data) ? data.filter((part): part is string => typeof part === 'string') : []
   const messageIds: string[] = []
-  for (let start = 0; start < files.length; start += SPLIT_PART_PAGE) {
-    for (let from = 0; ; from += SPLIT_PART_PAGE) {
-      // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: delarna av de hämtade filerna hör till olika bolag. Bara mejlradens id läses.
-      const { data, error } = await supabaseService.from('inbound_email_messages').select('id')
-        .in('split_parent_id', files.slice(start, start + SPLIT_PART_PAGE))
-        .order('id', { ascending: true }).range(from, from + SPLIT_PART_PAGE - 1)
-      if (error) throw error
-      const parts = (data ?? []).map(row => row.id)
-      if (parts.length) messageIds.push(...await listEdielMessageIdsForInboundEmails(parts))
-      if (parts.length < SPLIT_PART_PAGE) break
-    }
-  }
+  for (let start = 0; start < parts.length; start += SPLIT_PART_PAGE) messageIds.push(...await listEdielMessageIdsForInboundEmails(parts.slice(start, start + SPLIT_PART_PAGE)))
   return messageIds
 }
 

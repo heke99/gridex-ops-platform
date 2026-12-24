@@ -268,6 +268,8 @@ export async function recordRejectedInterchangeCase(input: {
   reason: string
   receivedAt: string | null
   dueAt: string | null
+  /** Filen är behandlad men dess CONTRL kunde inte skapas. */
+  cause?: 'interchange_file_contrl_held'
 }): Promise<void> {
   await openReview(await readReview(input.mailId, input.storedCompanyId), { id: input.mailId, companyId: input.companyId, mailboxId: input.mailboxId })
   const now = new Date().toISOString()
@@ -277,7 +279,7 @@ export async function recordRejectedInterchangeCase(input: {
   const fields = {
     inbound_email_message_id: input.mailId, source_message_id: null, environment: input.environment, reason: input.reason,
     issue_type: UNREADABLE_MAIL_ISSUE_TYPE, severity: 'critical', status: 'open', updated_at: now,
-    extracted_identifiers: { inboundEmailMessageId: input.mailId, responseRisk: { eventKey, cause: INTERCHANGE_FILE_REJECTED,
+    extracted_identifiers: { inboundEmailMessageId: input.mailId, responseRisk: { eventKey, cause: input.cause ?? INTERCHANGE_FILE_REJECTED,
       matchStatus: INTERCHANGE_FILE_REJECTED, receivedAt: input.receivedAt, dueAt: input.dueAt, notifiedAt: now } },
   }
   const read = await (cases().select('id') as ScopedQuery).eq('extracted_identifiers->responseRisk->>eventKey', eventKey)

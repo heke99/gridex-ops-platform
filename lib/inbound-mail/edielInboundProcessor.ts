@@ -2,7 +2,7 @@ import { holdUnattributedPackaging } from './unattributedPackagingHold'
 import { requiresUtiltsPackagingReview } from '@/lib/ediel/operations/scenarios166'
 import { createHash } from 'node:crypto'
 import { prepareDuplicate103Response } from '@/lib/ediel/inbound/duplicateResponses'
-import { InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
+import { admitUnattributedTechnicalSource, InboundReceptionHeldError, readUnattributedTechnicalIntake } from '@/lib/ediel/inbound/receptions'
 import { unpackInboundSmimeIfNeeded } from '@/lib/ediel/transport/smime'
 import { parseEdifactPayload, parseInboundEmailContent, type ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { recoverRetainedSmimeAck } from './retainedSmimeRecovery'
@@ -35,6 +35,7 @@ import {
 import { closeUnreadableMailCase, concludedUnreadable, INTERCHANGE_FILE_REJECTED, recordRejectedInterchangeCase, recordUnreadableInboundMail } from '@/lib/inbound-mail/unreadableMailCase'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
+import { unattributedDb } from '@/lib/supabase/tenantDb'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { parseAiBiTechnicalFile } from '@/lib/ediel/aiListFormat'
 import { registerInboundCanonicalMessage } from '@/lib/ediel/core/kernel'
@@ -279,8 +280,41 @@ function rejectedFileReason(messageCount: number, check: InterchangeFileCheck, a
   const more = check.issues.length - shown.length
   const cause = shown.length ? `Fel: ${shown.join(' ')}${more > 0 ? ` Ytterligare ${more} fel finns.` : ''}`
     : check.outcome === 'unavailable' ? 'Minst ett meddelande har en version som inte kan prövas.' : 'Filens kuvert går inte att besvara med en CONTRL.'
-  return `Filen innehåller ${messageCount} meddelanden och stoppades i sin helhet. Inget av dem har behandlats. ${cause} `
-    + `Svaret (CONTRL) har ännu inte gått ut. Fristen är ${edielAckDeadlineMinutesAt(at)} minuter.`
+  return `Filen innehåller ${messageCount} meddelanden och stoppades i sin helhet. Inget av dem har behandlats. ${cause} ${unsentReply(at)}`
+}
+
+const unsentReply = (at: string | Date) => `Svaret (CONTRL) har ännu inte gått ut. Fristen är ${edielAckDeadlineMinutesAt(at)} minuter.`
+
+function fileCaseReason(messageCount: number, cause: string, at: string | Date): string {
+  return `Filen innehåller ${messageCount} meddelanden. ${cause} ${unsentReply(at)}`
+}
+
+type FileOriginalQuery = { eq: (column: string, value: string) => { maybeSingle: () => PromiseLike<{ data: { raw_payload: string | null } | null; error: unknown }> } }
+/** Ett original med flera meddelanden är filen själv. Ett ensamt meddelande är ett original utan känt bolag. */
+async function isInterchangeFileOriginal(intake: { sourceMessageId: string }): Promise<boolean> {
+  // Filens original har inget bolag. Bara dess egna bytes läses.
+  const { data, error } = await (unattributedDb().from('ediel_messages').select('raw_payload') as FileOriginalQuery).eq('id', intake.sourceMessageId).maybeSingle()
+  if (error) throw error
+  const raw = text(data?.raw_payload)
+  return raw !== null && describeInterchangeFile(raw).messageCount > 1 && !requiresUtiltsPackagingReview(raw)
+}
+
+/** NY.54, R5.20: sparar hela filen som ett tekniskt original utan bolag och utan affär. Databasen avgör den tekniska ägaren. */
+async function admitInterchangeFile(input: { inboundEmailMessageId: string; actorUserId: string | null; environment: EdielEnvironment
+  parsed: ParsedEdifactEnvelope; interchangeService: Record<string, unknown> }): Promise<'admitted' | 'already_received' | 'held'> {
+  if (!input.actorUserId) return 'held'
+  const parseResultId = await createParseResult({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: null, parsed: input.parsed,
+    interchangeService: input.interchangeService })
+  try {
+    await admitUnattributedTechnicalSource({ actorUserId: input.actorUserId, inboundEmailMessageId: input.inboundEmailMessageId, parseResultId,
+      rawPayload: input.parsed.rawPayload, environment: input.environment })
+    return 'admitted'
+  } catch (error) {
+    const message = objectValue(error).message
+    const code = typeof message === 'string' ? /ediel_technical_\w+/.exec(message)?.[0] ?? null : null
+    console.warn('[inbound-mail] interchange_file_original_held', { inboundEmailMessageId: input.inboundEmailMessageId, code })
+    return code === 'ediel_technical_intake_physical_original_exists' ? 'already_received' : 'held'
+  }
 }
 
 /** V2-BLANDADE: the post's own UNH..UNT text, byte for byte as split from the parent. */
@@ -386,7 +420,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     inboundEmailMessageId: input.inboundEmailMessageId,
     actorUserId: input.actorUserId ?? null,
   })
-  if (protectedIntake) {
+  // NY.54: filens eget original bär bara filens CONTRL. Delarna behandlas var för sig, även när filen körs om.
+  if (protectedIntake && !(await isInterchangeFileOriginal(protectedIntake))) {
     if (trustedExistingCompanyId) throw new Error('Test Center-underlaget väntar på granskning och kan inte köras om.')
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,
@@ -680,7 +715,12 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // NY.54, R5.20: hela filen prövas före delningen. Bara en fil med planerad positiv CONTRL delas. Annars
   // skapas ingen del, inget original och ingen affär. Filens svar är planerat här och sänds inte.
   const filePlan = objectValue(interchangeService.ombudContrl)
-  if (file && severalMessages && file.answered && !(filePlan.status === 'planned' && filePlan.outcome === 'positive')) {
+  const filePassed = filePlan.status === 'planned' && filePlan.outcome === 'positive'
+  // Filens original sparas före delarna. Det får filens enda CONTRL, och delarna får ingen egen.
+  const fileOriginal = file && severalMessages && file.answered && filePassed && !protectedIntake
+    ? await admitInterchangeFile({ inboundEmailMessageId: input.inboundEmailMessageId, actorUserId: text(input.actorUserId), environment, parsed, interchangeService })
+    : 'admitted'
+  if (file && severalMessages && file.answered && (!filePassed || fileOriginal === 'already_received')) {
     const storedCompanyId = text(row.company_id), receivedAt = text(row.received_at)
     let companyId = storedCompanyId
     if (storedCompanyId) {
@@ -692,7 +732,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     }
     const receivedTime = receivedAt ? new Date(receivedAt) : null
     const received = receivedTime && Number.isFinite(receivedTime.getTime()) ? receivedTime : null
-    const reason = rejectedFileReason(file.messageCount, interchangeService.fileCheck as InterchangeFileCheck, received ?? new Date())
+    const reason = filePassed ? fileCaseReason(file.messageCount, 'Ett annat original med samma referens finns redan. Inget av meddelandena har behandlats.', received ?? new Date())
+      : rejectedFileReason(file.messageCount, interchangeService.fileCheck as InterchangeFileCheck, received ?? new Date())
     await recordRejectedInterchangeCase({ mailId: input.inboundEmailMessageId, companyId, storedCompanyId, mailboxId: text(row.mailbox_id),
       environment, reason, receivedAt, dueAt: received ? addEdielAckDeadline(received).toISOString() : null })
     if (storedCompanyId) {
@@ -1021,6 +1062,14 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // A file where every UNH belongs to one company is split the same way: the
   // database accepts one reception per mail row, so message two and later would
   // never be stored on the file's own row.
+  // Utan filens original finns inget att kvittera från. Delarna behandlas, och filens svar blir ett ärende.
+  if (file && fileOriginal === 'held') {
+    const receivedAt = text(row.received_at), received = receivedAt ? new Date(receivedAt) : null
+    await recordRejectedInterchangeCase({ mailId: input.inboundEmailMessageId, companyId: null, storedCompanyId: text(row.company_id),
+      mailboxId: text(row.mailbox_id), environment, receivedAt, dueAt: received ? addEdielAckDeadline(received).toISOString() : null,
+      cause: 'interchange_file_contrl_held',
+      reason: fileCaseReason(file.messageCount, 'Meddelandena behandlas var för sig, men filens svar kunde inte skapas. Kontrollera att exakt ett bolag självt har mottagaradressens Ediel-id, och välj sedan "Processa om".', received ?? new Date()) })
+  }
   const postTenants: Awaited<ReturnType<typeof resolvePostTenant>>[] = []
   for (const post of posts) postTenants.push(await resolvePostTenant(post))
   const split = planInterchangeTenantSplit(postTenants.map(tenant => ({ status: tenant.status, companyId: tenant.companyId })))
@@ -1051,12 +1100,17 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
       return { status: 'manual_review', companyId: null, parseResultId: null }
     }
     const statuses: string[] = []
+    // Ett fel hos ett bolag stoppar inte de andra bolagens meddelanden. Jobbet försöker igen med det som felade.
+    const failures: unknown[] = []
     for (const [index, post] of posts.entries()) {
       const childId = perUnh[index].childInboundEmailMessageId
-      statuses.push(childId
-        ? (await processInboundEmailMessage({ ...input, inboundEmailMessageId: childId, lease: undefined })).status
-        : (await processParsedOriginal(post, postTenants[index])).status)
+      try {
+        statuses.push(childId
+          ? (await processInboundEmailMessage({ ...input, inboundEmailMessageId: childId, lease: undefined })).status
+          : (await processParsedOriginal(post, postTenants[index])).status)
+      } catch (error) { failures.push(error) }
     }
+    if (failures.length) throw failures[0]
     const allProcessed = statuses.every(status => status === 'processed')
     await updateInboundEmailProcessingStatus({
       inboundEmailMessageId: input.inboundEmailMessageId,

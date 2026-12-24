@@ -21,6 +21,7 @@ import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft';
 import {readRetainedProdatDocumentHold} from '@/lib/ediel/ack/retainedProdatDocumentHold';
+import { isInterchangeFile, isInterchangeFilePart } from '@/lib/ediel/ack/interchangeFile';
 import {readUnattributedTechnicalIntake} from '@/lib/ediel/inbound/receptions';
 import {createReceivedErrApplicationAcks} from '@/lib/ediel/flows/receivedErrApplicationAcks';
 import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lifeEventSource';
@@ -176,7 +177,7 @@ async function createAckBlockedEvent(params: {
   });
 }
 
-async function createAckIfMissing(params: {
+type CreateAckInput = {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -187,7 +188,13 @@ async function createAckIfMissing(params: {
   relatedTransactionReference?:string;
   onProtectedExisting?:()=>void;
   onCreated?:(id:string)=>void;
-}) {
+};
+/** Bara en CONTRL kan utebli: när originalet är en del av en fil. */
+async function createAckIfMissing(params: CreateAckInput & { ackFamily: "APERAK" | "UTILTS_ERR" }): Promise<EdielMessageRow>;
+async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageRow|null>;
+async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageRow|null> {
+  // NY.54, R5.20: filen besvaras med en enda CONTRL, från filens eget original. En del får ingen egen.
+  if(params.ackFamily==='CONTRL'&&await isInterchangeFilePart(params.sourceMessage))return null;
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,
@@ -1155,7 +1162,7 @@ export async function processInboundEdielMessage(params: {
         // Automatic test communication needs both the protected syntax owner
         // and the actual freshly persisted or protected retained CONTRL. This
         // local result never authorizes the separate business-source owner.
-        if(syntax.ok && qualifiedSyntax?.syntaxDecision==='accepted' && qualifiedSyntax.sourceHash===endpoint.sourceHash
+        if(technicalAck && syntax.ok && qualifiedSyntax?.syntaxDecision==='accepted' && qualifiedSyntax.sourceHash===endpoint.sourceHash
           && technicalAck.company_id===endpoint.companyId && technicalAck.environment===endpoint.environment
           && technicalAck.direction==='outbound' && technicalAck.message_family==='CONTRL'
           && technicalAck.related_message_id===message.id && typeof technicalAck.raw_payload==='string' && technicalAck.raw_payload.length>0) {
@@ -1186,10 +1193,11 @@ export async function processInboundEdielMessage(params: {
 
   if(protectedIntake) {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
-      message:'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
+      message:isInterchangeFile(message.raw_payload)?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
+        :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
     // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
-    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT')
+    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload))
       await answerWrongRecipient({actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
     return message;
   }

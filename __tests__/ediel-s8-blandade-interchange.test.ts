@@ -8,7 +8,7 @@ type Mail = { id: string; company_id: string | null; raw: string; split_parent_i
 const io = vi.hoisted(() => ({ mails: new Map<string, Mail>(), attributed: [] as Array<[string, string]>, rpcError: null as string | null,
   splits: [] as Array<Record<string, unknown>>, inserts: [] as Array<{ table: string; row: Record<string, unknown> }> }))
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn(async () => 'msg1'),
-  unresolved: vi.fn(), safe: vi.fn() }))
+  unresolved: vi.fn(), safe: vi.fn(), heldCase: vi.fn() }))
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
@@ -57,6 +57,8 @@ vi.mock('@/lib/inbound-mail/inboundStatusUpdater', () => ({
   updateInboundEmailProcessingStatus: mocks.status, createParseResult: mocks.parse,
   createInboundEdielMessage: mocks.link, createUnresolvedInboundEdielMessage: mocks.unresolved, applySafeInboundStatusUpdate: mocks.safe,
 }))
+// Ärendet skrivs mot en riktig databas i r4456-shared-address-contrl. Här räcker att det begärs för filen.
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async importOriginal => ({ ...await importOriginal<object>(), recordRejectedInterchangeCase: mocks.heldCase }))
 vi.mock('@/lib/inbound-mail/inboundTaskFactory', () => ({ createInboundMailTask: mocks.task }))
 vi.mock('@/lib/inbound-mail/inboundTenantResolver', () => ({ resolveTenantForInboundEdiel: mocks.tenant }))
 
@@ -108,6 +110,8 @@ describe('V2-BLANDADE: UNH till olika bolag i samma interchange', () => {
     for (const call of mocks.status.mock.calls.filter(call => call[0].inboundEmailMessageId === 'mail1')) expect(call[0].companyId ?? null).toBeNull()
     const last = mocks.status.mock.calls.filter(call => call[0].inboundEmailMessageId === 'mail1').at(-1)![0]
     expect(last).toMatchObject({ companyId: null, matchStatus: 'interchange_split_per_unh' })
+    // NY.54: utan ett tekniskt original (här saknas aktören) hålls filens CONTRL med ett ärende på filen.
+    expect(mocks.heldCase).toHaveBeenCalledWith(expect.objectContaining({ mailId: 'mail1', cause: 'interchange_file_contrl_held' }))
     expect(last.matchPayload.originalsPerUnh).toEqual([
       expect.objectContaining({ index: 0, transactionReference: 'M1', companyId: A, childInboundEmailMessageId: 'child-a1' }),
       expect.objectContaining({ index: 1, transactionReference: 'M2', companyId: B, childInboundEmailMessageId: 'child-b1' }),

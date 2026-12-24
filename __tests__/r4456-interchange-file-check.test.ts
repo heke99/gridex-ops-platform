@@ -9,6 +9,7 @@ import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyPendingMigrations } from './helpers/pendingMigrations'
 
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer; companyId: string | null }>, attribute: (async () => undefined) as (mail: string, company: string) => Promise<void> }))
@@ -54,6 +55,7 @@ const files = async () => (await mails()).filter(row => !row.split_parent_id)
 const parts = async () => (await mails()).filter(row => row.split_parent_id)
 const cases = () => rows<Case>(`select id, company_id, status, issue_type, severity, environment, reason, inbound_email_message_id mail,
   extracted_identifiers#>>'{responseRisk,dueAt}' due, to_jsonb(i)::text everything from ediel_unresolved_items i order by created_at, id`)
+const blockedCases = () => rows<{ mail: string; company_id: string | null; cause: string | null }>(`select inbound_email_message_id mail, company_id, extracted_identifiers#>>'{responseRisk,cause}' cause from ediel_unresolved_items where issue_type = 'inbound_mail_processing_blocked' order by created_at, id`)
 type Original = { id: string; company_id: string | null; direction: string; message_family: string; status: string; processing_status: string; mail: string | null; raw_payload: string }
 const originals = () => rows<Original>(`select id, company_id, direction, message_family, status, processing_status, inbound_email_message_id mail, raw_payload from ediel_messages where direction = 'inbound' order by created_at, id`)
 const outbound = () => rows<Original>(`select id, company_id, message_family, raw_payload from ediel_messages where direction = 'outbound'`)
@@ -147,10 +149,7 @@ insert into public.tenant_actor_identifiers(company_id, environment, actor_id, i
 insert into public.tenant_actor_roles(company_id, environment, actor_id, role_code, valid_from) values ('${company}', 'production', '${actorId}', 'electricity_supplier', now() - interval '2 days');
 insert into public.tenant_counterparty_relations(id, company_id, environment, counterparty_actor_id, relation_type, is_enabled, valid_from, edi_agreement_reference, edi_agreement_signed_on, mandate_roles, svk_approved_on)
   values ('${id(n)}', '${company}', 'production', '${id(50)}', 'ediel_transport_agent', true, now() - interval '2 days', 'EDI-1', '2020-01-01', '{electricity_supplier}', '2020-01-01');`
-    // Databasfunktionen kopierar brevlådans tidskälla till delen. Tabellens regel tillåter den bara på ett hämtat mejl,
-    // så funktionen måste rättas i en egen migrering innan hämtade filer kan delas. Här är den rättad.
-    const { rows: [child] } = await db.query<{ definition: string }>(`select pg_get_functiondef('public.gridex_ediel_split_interchange_child_v1'::regproc) definition`)
-    await db.exec(child.definition.replace('parent.received_at_source', 'NULL'))
+    await applyPendingMigrations(db, '20270104')
     // Så är Supabase uppsatt: rollerna får använda tilläggen (pgcrypto) i extensions.
     await db.exec('grant usage on schema extensions to anon, authenticated, service_role')
     await db.exec(`set session_replication_role = replica;
@@ -206,8 +205,8 @@ describe('en felfri fil till flera bolag', () => {
     expect(run.debug.autoProcessedEdielMessages).toBe(3)
     for (const message of messages) expect((await events(message.id)).length, message.id).toBeGreaterThan(0)
     expect((await parts()).map(row => row.match_status)).not.toContain('protocol_response_held')
-    expect((await cases()).map(item => item.issue_type)).not.toContain('inbound_mail_processing_blocked')
-    // Filens CONTRL sänds först med 2.2b. Ingen del får en egen.
+    // Inget bolag har själv adressen här, så filens CONTRL hålls med ett enda ärende på filen (NY.54). Ingen del får en egen.
+    expect(await blockedCases()).toEqual([{ mail: mail.id, company_id: null, cause: 'interchange_file_contrl_held' }])
     expect((await outbound()).filter(row => row.message_family === 'CONTRL')).toEqual([])
     expect(await f3()).toEqual([])
 
@@ -272,7 +271,8 @@ describe('en felfri fil till flera bolag', () => {
     expect(duplicate).toMatchObject({ company_id: null, processing_status: 'manual_review', match_status: STOPPED, plan: { outcome: 'negative', sent: false } })
     expect(await originals()).toEqual(first)
     expect((await parts()).map(row => row.split_parent_id)).toEqual([original.id, original.id, original.id])
-    expect((await cases()).filter(item => item.issue_type === 'inbound_mail_processing_blocked').map(item => item.mail)).toEqual([duplicate.id])
+    // Den första filens kvittens väntar på en ägare till adressen (NY.54). Dubbletten är ett eget ärende.
+    expect(await blockedCases()).toEqual([{ mail: original.id, company_id: null, cause: 'interchange_file_contrl_held' }, { mail: duplicate.id, company_id: null, cause: STOPPED }])
     // En del i den första filen är fortfarande ingen dubblett. En del i den andra vore det.
     const look = { environment: 'production' as const, senderEdielId: '11111', interchangeReference: 'FIL1', requireSuccessfulRead: true }
     for (const part of await parts()) expect(await findInterchangeReferenceReuse({ ...look, inboundEmailMessageId: part.id })).toEqual([])
