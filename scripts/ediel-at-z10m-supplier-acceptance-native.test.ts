@@ -173,7 +173,7 @@ async function receive(f:Fixture,wire:string,boundary?:ReceiveBoundary){
         evidenceBuilt:evidence!==null,recording:recording?{error:recording.error?{code:recording.error.code,message:recording.error.message}:null,
           dataVersion:(recording.data as {version?:unknown}|null)?.version}:null}
     }catch(diagnosticError){diagnostic={diagnosticFailure:diagnosticError instanceof Error?diagnosticError.message:String(diagnosticError)}}
-    throw new Error(JSON.stringify({normalProcessFailure:error instanceof Error?error.message:String(error),postFailureApplicationRead,diagnostic}),{cause:error})
+    console.log('DIAG orsak '+JSON.stringify(error));throw new Error(JSON.stringify({normalProcessFailure:error instanceof Error?error.message:String(error),postFailureApplicationRead,diagnostic}),{cause:error})
   }
   const saved=await supabaseService.from('ediel_messages').select('*').eq('id',sourceId!).eq('company_id',f.companyId).single()
   expect(saved.error).toBeNull()
