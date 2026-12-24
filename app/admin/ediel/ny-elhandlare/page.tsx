@@ -1,3 +1,5 @@
+import { createProductionRouteFromWizardAction } from '@/app/admin/platform/go-live/[companyId]/route-wizard/actions'
+import { OperationsContact } from '@/components/admin/companies/OperationsContact'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -45,31 +47,34 @@ export default async function NyElhandlarePage({searchParams}:{searchParams:Prom
     {params.agentError && <p role="alert">Kontrollera att ombudets Ediel-id är verifierat och giltigt.</p>}
     {params.agentSaved && <p role="status">Ombudets inställning har sparats.</p>}
     {companies.error && <p role="alert">Bolagslistan kunde inte läsas.</p>}
-    {company && companies.data?.some(c=>c.id===company) && <Guide key={company+env} company={company} env={env} userId={userId} params={params}/>}
+    {company && companies.data?.some(c=>c.id===company) && <Guide key={company+env} company={company} env={env} superAdmin={roles.some(isPlatformSuperAdminRole)} userId={userId} params={params}/>}
   </main>
 }
 
-async function Guide({company,env,userId,params}:{company:string;env:'test'|'production';userId:string;params:Params}) {
+async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;company:string;env:'test'|'production';userId:string;params:Params}) {
   const local = <T extends string,>(table:string, fields:T) => db.from(table).select(fields).eq('company_id',company)
   const scoped = <T extends string,>(table:string,fields:T) => local(table,fields).eq('environment',env)
-  const [companyRow,profile,roles,relation,agt,domains,prices,billing,drafts,areaStatus] = await Promise.all([
-    db.from('companies').select('production_ediel_id,test_ediel_id,primary_contact_email,billing_terms_summary').eq('id',company).single(),
+  const [companyRow,profile,roles,relation,agt,domains,prices,versions,billing,drafts,areaStatus,production] = await Promise.all([
+    db.from('companies').select('status,production_ediel_id,test_ediel_id,primary_contact_email,billing_terms_summary').eq('id',company).single(),
     scoped('tenant_ediel_profiles','is_enabled').is('valid_to',null).maybeSingle(),
     scoped('tenant_actor_roles','role_code').is('valid_to',null),
-    scoped('tenant_counterparty_relations','id,counterparty_actor_id,valid_to')
+    scoped('tenant_counterparty_relations','id,counterparty_actor_id,valid_to,is_enabled')
       .eq('relation_type','ediel_transport_agent').order('valid_from',{ascending:false}).limit(1).maybeSingle(),
     db.from('ediel_agt_readiness').select('actor_role,message_family,portal_status,evidence_approved_at,needs_retest').eq('company_id',company),
     local('tenant_email_domains','domain,status'),
-    local('price_plans','name,status'),
+    local('price_plans','id,name,status'),
+    local('price_plan_versions','price_plan_id,published_at,valid_from,valid_to').eq('status','published'),
     scoped('billing_provider_connections','provider,status'),
     scoped('ediel_supplier_drafts','draft').eq('actor_user_id',userId).maybeSingle(),
     areasReady(company,env),
+    local('ediel_production_state','state,first_live_send_approved_at').maybeSingle(),
   ])
-  if (!companyRow.data || [profile,roles,relation,agt,domains,prices,billing,drafts].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
+  if (!companyRow.data || [profile,roles,relation,agt,domains,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
   const c = companyRow.data
   const id = env==='production' ? c.production_ediel_id : c.test_ediel_id
   const draft = drafts.data?.draft ?? {}
-  const today = stockholmDateForInstant(new Date())
+  const instant = new Date()
+  const today = stockholmDateForInstant(instant)
   const day = draft.validFrom || today
   const agent = await db.rpc('gridex_platform_agent_v1',{p_environment:env,p_on:day}).single<{ediel_id:string;actor_id:string}>()
   if (!agent.data?.ediel_id || !agent.data.actor_id) return <p role="alert">Giltigt ombud saknas för miljön. Be en superadministratör kontrollera plattformens inställning.</p>
@@ -79,13 +84,30 @@ async function Guide({company,env,userId,params}:{company:string;env:'test'|'pro
     .or('valid_from.is.null,valid_from.lte.'+day).or('valid_to.is.null,valid_to.gte.'+day).maybeSingle() : null
   const transport = agent.data.actor_id
   const [routes,certs] = transport ? await Promise.all([
-    db.from('platform_actor_routes').select('communication_address').eq('actor_id',transport).eq('environment',env).eq('is_verified',true),
-    db.from('platform_actor_certificates').select('status').eq('actor_id',transport).in('status',['valid','expires_soon']),
+    db.from('platform_actor_routes').select('communication_address,message_family,valid_from,valid_to').eq('status','active').eq('actor_id',transport).eq('environment',env).eq('is_verified',true),
+    db.from('platform_actor_certificates').select('status,valid_from,valid_to').eq('environment',env).eq('actor_id',transport).in('status',['valid','expires_soon']),
   ]) : [null,null]
-  const address = [...new Set(routes?.data?.map(r=>r.communication_address).filter(Boolean))].join(', ')
+  if (routes?.error || certs?.error) return <p role="alert">Det gick inte att läsa adresser och certifikat. Försök igen.</p>
+  const now = instant.getTime()
+  const certificate = certs?.data?.some(row => (!row.valid_from || Date.parse(row.valid_from) <= now)
+    && (!row.valid_to || Date.parse(row.valid_to) > now))
+  const addresses = ['PRODAT','UTILTS'].map(family => ({
+    family, address: routes?.data?.find(row => row.message_family === family && row.communication_address?.trim()
+      && (!row.valid_from || row.valid_from <= day) && (!row.valid_to || row.valid_to >= day))?.communication_address,
+  }))
+  const settings = [
+    !c.primary_contact_email?.trim() && 'Ange en kontaktadress.',
+    !c.billing_terms_summary?.trim() && 'Ange faktureringsvillkor.',
+    !domains.data?.some(d => d.status === 'verified') && 'Verifiera avsändardomänen.',
+    !versions.data?.some(v => v.published_at && Date.parse(v.published_at)<=now && prices.data?.some(p=>p.id===v.price_plan_id)
+      && (!v.valid_from || v.valid_from<=day) && (!v.valid_to || v.valid_to>=day)) && 'Publicera ett pris för startdagen.',
+    !billing.data?.some(b => b.status === 'active') && 'Aktivera faktureringspartnern.',
+  ].filter((message): message is string => typeof message === 'string')
   const r = relation.data
   const represented = r?.counterparty_actor_id===transport && (!r.valid_to || Date.parse(r.valid_to)>new Date().getTime())
   const proof = represented ? await db.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:r.id}) : null
+  // Balansansvar hanteras i ett eget steg. Databasens samtliga villkor gäller fortfarande vid aktivering.
+  const agreementGaps = proof?.data?.gaps?.filter((gap:string) => !/^(Godkänd balansansvarig i |Nätområde och godkänd balansansvarig )/.test(gap))
   const url = page+'?company='+company+'&environment='+env
   const tests = supplierTestStatus(agt.data ?? [])
   const steps = [
@@ -110,29 +132,54 @@ async function Guide({company,env,userId,params}:{company:string;env:'test'|'pro
         <button disabled={!supplier?.data} className={button} name="intent" value="prepare">Registrera avstängt</button></div>
       </form>}
     </>},
-    ...own ? [] : [{title:'Uppdrag och bevis',owner:'Gridex handläggare',done:proof?.data?.gaps?.length===0,
+    ...own ? [] : [{title:'Uppdrag och bevis',owner:'Gridex handläggare',done:agreementGaps?.length===0,
       body:<>
         {profile.data && !represented && <Transfer company={company} env={env}/>}
-        {proof?.data?.gaps?.map((gap:string)=><p key={gap}>{gap}</p>)}
+        {agreementGaps?.map((gap:string)=><p key={gap}>{gap}</p>)}
         <Link className="underline" href={'/admin/ediel/ombud?company='+company}>Kontrollera avtal och bevis eller avsluta uppdrag</Link>
       </>}],
-    {title:'Gemensamma uppgifter',owner:'Gridex',done:!!address && !!certs?.data?.length,body:<p>UNB-id · {agent.data.ediel_id}<br/>Ediel-adress · {address || missing}<br/>Certifikat · {certs?.data?.length?'Finns':missing}</p>},
+    {title:'Gemensamma uppgifter',owner:'Gridex',done:!!certificate && addresses.every(a=>a.address),body:<>
+      <p>UNB-id · {agent.data.ediel_id}</p>
+      {addresses.map(({family,address})=><p key={family}>{address ? family+' · '+address : 'Adress saknas för '+family}</p>)}
+      <p>Certifikat · {certificate ? 'Finns' : missing}</p>
+    </>},
     {title:'Balansansvar',owner:'Bolaget och en oberoende granskare',done:areaStatus,body:<Areas company={company} env={env}/>},
-    {title:'Bolagets inställningar',owner:'Bolagsadministratören',done:!!(c.primary_contact_email && c.billing_terms_summary && domains.data?.length && prices.data?.length && billing.data?.length),body:<>
+    {title:'Bolagets inställningar',owner:'Bolagsadministratören',done:settings.length===0,body:<>
+      <OperationsContact companyId={company}/>
+      {settings.map(message=><p key={message}>{message}</p>)}
       <Link className="underline" href={'/admin/ediel/kontaktprofil?company='+company+'&environment='+env}>Kontaktprofiler och utkast till nätföretag</Link>
       <p>Kontakt · {c.primary_contact_email || missing}</p><p>Avsändardomän · {domains.data?.map(x=>x.domain+' ('+x.status+')').join(', ')||missing}</p>
       <p>Prisplan · {prices.data?.map(x=>x.name+' ('+x.status+')').join(', ')||missing}</p>
       <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p><p>Faktureringspartner · {billing.data?.map(x=>x.provider+' ('+x.status+')').join(', ')||missing}</p>
     </>},
+    ...env==='production' ? [{title:'Förbered rutter',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<>
+      <p>Förbered PRODAT och UTILTS för bolagets registrerade roller. Sändning kräver separat godkännande för drift efter provkörningen.</p>
+      {profile.data?.is_enabled ? <p>Rutterna är förberedda.</p>
+        : !profile.data ? <p>Registrera identitet och roller först.</p>
+        : !own && !(represented && r?.is_enabled) ? <p>Aktivera uppdraget först.</p>
+        : superAdmin && <form action={createProductionRouteFromWizardAction}>
+          <input type="hidden" name="company_id" value={company}/>
+          <input type="hidden" name="from_onboarding" value="true"/>
+          <input type="hidden" name="message_family" value="PRODAT"/>
+          <input type="hidden" name="message_family" value="UTILTS"/>
+          <button className={button}>Förbered rutter</button>
+        </form>}
+    </>}] : [],
     {title:'Aktörstest',owner:'Bolaget och superadministratören',done:tests.done,body:<>
+      <p>Ange bolagets eget Ediel-id {id || ''} som aktör i portalbeviset. {own ? '' : 'Ombudets id hör till transporten.'}</p>
       {tests.missing.map(family => <p key={family}>Elleverantör · {family} · Teststatus saknas</p>)}
       <Link className="underline" href="/admin/ediel/anslutningsstatus">Kontrollera bolagets teststatus</Link>
     </>},
-    {title:'Godkännande för drift',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<Link className="underline" href={'/admin/platform/go-live/'+company}>Öppna driftprövningen</Link>},
+    {title:'Godkännande för drift',owner:'Superadministratören',done:env==='production' && production.data?.state==='live' && !!production.data.first_live_send_approved_at,body:<>
+      {env==='production' && c.status==='onboarding' && <p>Kontrollera avtalen och <Link className="underline" href="/admin/companies">aktivera bolaget i bolagslistan</Link> före slutgodkännandet.</p>}
+      <Link className="underline" href={'/admin/platform/go-live/'+company}>Öppna driftprövningen</Link>
+    </>},
   ]
   const selected = steps.find(s=>s.title===params.step) ?? steps.find(s=>!s.done) ?? steps[steps.length-1]
   return <>
     {params.error==='areas' ? <p role="alert">Ange minst ett nätområde. Kontrollera koderna och försök igen.</p> : params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
+    {params.status==='created' && <p role="status">Rutterna är förberedda. Fortsätt med aktörstestet.</p>}
+    {(params.status==='failed' || params.status==='blocked') && <p role="alert">Rutterna kunde inte förberedas. Kontrollera uppdrag, roller, adresser och startdag.</p>}
     {params.saved && <p role="status">Utkastet är sparat.</p>}
     {params.prepared && <p role="status">Bolaget är registrerat och avstängt.</p>}
     <nav aria-label="Steg" className="flex flex-wrap gap-3">{steps.map((s,i)=><Link key={s.title} className={selected===s?button:input} aria-current={selected===s?'step':undefined} href={url+'&step='+encodeURIComponent(s.title)}>{i+1}. {s.title}{s.done?' ✓':''}</Link>)}</nav>

@@ -1,8 +1,8 @@
 // r4456: NY.53, NY.58
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
-import { A as tenant, BRP, OTHER_GRID, approvedBrp } from './helpers/registeredSupplyBasisFixture'
-import { createNewBusinessDatabase, APPROVER, seed } from './helpers/newBusinessGateDatabase'
+import { A as tenant, BRP, OTHER_GRID, approvedBrp, loadRetentionCatalogs } from './helpers/registeredSupplyBasisFixture'
+import { createNewBusinessDatabase, APPROVER, PLATFORM_ADMIN, OUTSIDER, seed } from './helpers/newBusinessGateDatabase'
 import { CLIENT_A as A, CLIENT_B as B, GRIDEX, GRIDEX_ACTOR, REGISTRAR, approveFully, decide, refusal, setGate, uid } from './helpers/newBusinessGateDatabase'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
@@ -11,7 +11,7 @@ beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies = on')
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence',
-    '20270110010000_agent_handover','20270110040000_expected_areas']) await applyForwardMigration(db, migration)
+    '20270110010000_agent_handover','20270110040000_expected_areas','20270120543100_agent_activation']) await applyForwardMigration(db, migration)
 }, 180000)
 beforeEach(async () => { await db.exec('begin') })
 afterEach(async () => { await db.exec('rollback') })
@@ -45,7 +45,7 @@ it('stoppar självrepresentation även när rollens aktör saknas', async () => 
   await expect(db.query("select gridex_admin_create_ediel_transport_agent_v1($1,'production',$2,now(),$3)",[GRIDEX,GRIDEX_ACTOR,REGISTRAR])).rejects.toThrow(/not_distinct/)
 })
 
-it('kräver biträdesavtal och spärrar även komplett uppdrag i väntan på 2.2', async () => {
+async function completeMandate() {
   expect((await refusal(db, () => db.query("select gridex_admin_set_agent_mandate_v1($1,$2,null,'Byten',null,$3)",
     [A,uid(61),REGISTRAR])))?.message).toBe('agent_mandate_incomplete')
   await change(false)
@@ -73,8 +73,49 @@ it('kräver biträdesavtal och spärrar även komplett uppdrag i väntan på 2.2
     assignment_reference:'Uppdrag',assignment_signed_on:'2025-12-03',processing_signed_on:'2025-12-03',notice_reference:'Anmälan' })])
   expect((await refusal(db, () => change(true)))?.message).toBe('agent_evidence_incomplete')
   await save(A)
-  expect((await refusal(db, () => change(true)))?.message).toMatch(/shared_ack_pending/)
-  await expect(db.query('update tenant_counterparty_relations set is_enabled=true where company_id=$1',[A])).rejects.toThrow(/shared_ack_pending/)
+}
+
+const activate = (actor: string | null = REGISTRAR, reason = 'Klar för aktörstest', company = A) =>
+  db.query('select gridex_admin_set_ediel_transport_agent_status_v1($1,$2,true,$3,$4) status', [company, uid(61), reason, actor])
+const direct = () => db.query('update tenant_counterparty_relations set is_enabled=true, agreement_updated_by=$2 where company_id=$1 and id=$3', [A, REGISTRAR, uid(61)])
+
+it('aktiverar bara ett komplett och giltigt uppdrag efter superadmins beslut med skäl och kräver ny AGT', async () => {
+  await completeMandate()
+  await db.exec('set local role service_role')
+  expect((await db.query('select gridex_admin_agent_activation_actor_v1($1) as allowed, gridex_admin_agent_activation_actor_v1($2) as denied', [REGISTRAR, PLATFORM_ADMIN])).rows)
+    .toEqual([{ allowed: true, denied: false }])
+  expect(await refusal(db, () => db.exec('delete from gridex_ediel_readiness.agent_activation_intents'))).toMatchObject({ code: '42501' })
+  for (const actor of [null, PLATFORM_ADMIN, OUTSIDER]) {
+    expect((await refusal(db, () => activate(actor)))?.message).toBe('agent_activation_forbidden')
+  }
+  for (const reason of [' ', '\t\n', 'x'.repeat(1001)]) {
+    expect((await refusal(db, () => activate(REGISTRAR, reason)))?.message).toBe('ediel_transport_agent_invalid_input')
+  }
+  for (const other of [B, GRIDEX]) {
+    expect((await refusal(db, () => activate(REGISTRAR, 'Prov', other)))?.message).toBe('ediel_transport_agent_not_in_company')
+  }
+  expect((await refusal(db, direct))?.message).toBe('agent_activation_requires_rpc')
+  const result = await activate()
+  expect(result.rows).toEqual([{ status: { changed: true, enabled: true, relationId: uid(61), agtRequired: true } }])
+  expect((await activate()).rows).toEqual([{ status: { changed: false, enabled: true, relationId: uid(61), agtRequired: false } }])
+  await db.exec('reset role')
+  expect((await db.query(`select company_id,svk_approval_reference,agreement_updated_by from tenant_counterparty_relations
+      where company_id=$1 and id=$2 and is_enabled`, [A, uid(61)])).rows).toEqual([
+    { company_id: A, svk_approval_reference: 'Beslut', agreement_updated_by: REGISTRAR },
+  ])
+  expect((await db.query(`select company_id,source_id,created_by from ediel_retest_invalidations
+    where source_type='ombud_status_change' and reason like '%Klar för aktörstest%'`)).rows)
+    .toEqual([{ company_id: A, source_id: uid(61), created_by: REGISTRAR }])
+  await change(false)
+  expect((await refusal(db, direct))?.message).toBe('agent_activation_requires_rpc')
+})
+
+it('nekar före första dagen och från första ögonblicket utanför uppdraget', async () => {
+  await completeMandate()
+  await seed(db, `update tenant_counterparty_relations set valid_from=now()+interval '10 days' where id='${uid(61)}'`)
+  expect((await refusal(db, () => activate()))?.message).toBe('agent_mandate_not_started')
+  await seed(db, `update tenant_counterparty_relations set valid_from='2026-01-05',valid_to=statement_timestamp() where id='${uid(61)}'`)
+  expect((await refusal(db, () => activate()))?.message).toBe('agent_mandate_ended')
 })
 
 it('stoppar nya affärer för det avslutade bolaget', async () => {
@@ -88,4 +129,39 @@ it('stoppar nya affärer för det avslutade bolaget', async () => {
 
 it('nekar överlappande uppdrag i samma miljö', async () => {
   await expect(db.query("select gridex_admin_create_ediel_transport_agent_v1($1,'production',$2,now(),$3)",[A,GRIDEX_ACTOR,REGISTRAR])).rejects.toThrow(/overlap/)
+})
+
+it('tillåter anslutning och drift men aldrig aktivering av ett pausat eller stängt bolag', async () => {
+  await completeMandate()
+  const status = (value: string) => seed(db, `update companies set status='${value}' where id='${A}'`)
+  for (const blocked of ['paused', 'suspended', 'archived', 'pending_deletion', 'closed']) {
+    await status(blocked)
+    expect((await refusal(db, () => activate()))?.message).toBe('agent_activation_company_unavailable')
+  }
+  await seed(db, `update companies set status='active',is_paused=true where id='${A}'`)
+  expect((await refusal(db, () => activate()))?.message).toBe('agent_activation_company_unavailable')
+  await seed(db, `update companies set is_active=false,is_paused=false where id='${A}'`)
+  expect((await refusal(db, () => activate()))?.message).toBe('agent_activation_company_unavailable')
+  // Använd anslutningsstatus från samma anrop som i guiden för det kompletta uppdraget.
+  await loadRetentionCatalogs(db)
+  await db.exec('set local role service_role')
+  const provision = await db.query('select public.canonical_provision_company($1) as result', [JSON.stringify({
+    actor_user_id: REGISTRAR, company_id: uid(470), name: 'Elhandel 470', slug: 'prov-470',
+    organization_number: '999990-1235', primary_contact_email: 'kontakt@470.test', idempotency_key: 'prov-470',
+  })])
+  expect(provision.rows[0]).toMatchObject({ result: { company_id: uid(470), external_delivery_queued: false } })
+  await db.exec('reset role')
+  expect((await db.query('select status,is_active from companies where id=$1', [uid(470)])).rows)
+    .toEqual([{ status: 'onboarding', is_active: true }])
+  await seed(db, `update companies set (status,is_active,is_paused,lifecycle_status,suspended_at,archived_at,closed_at)
+    =(select status,is_active,is_paused,lifecycle_status,suspended_at,archived_at,closed_at from companies where id='${uid(470)}')
+    where id='${A}'`)
+  expect((await activate()).rows[0]).toMatchObject({ status: { enabled: true, agtRequired: true } })
+  await change(false)
+  await seed(db, `update companies set is_active=false where id='${A}'`)
+  expect((await activate()).rows[0]).toMatchObject({ status: { enabled: true, agtRequired: true } })
+  await status('paused')
+  await change(false)
+  expect((await db.query('select is_enabled from tenant_counterparty_relations where company_id=$1 and id=$2', [A, uid(61)])).rows)
+    .toEqual([{ is_enabled: false }])
 })

@@ -398,6 +398,15 @@ export async function createProductionRouteFromWizardAction(
   const companyId = text(formData, "company_id")?.toLowerCase();
   if (!companyId) throw new Error("Bolag saknas.");
 
+  const onboarding = text(formData, "from_onboarding") === "true";
+  async function prepareOnboardingRoutes(routes: string[] | null) {
+    const { data, error } = await supabaseService.rpc("gridex_prepare_onboarding_routes_v1" as never, {
+      p_company_id: companyId, p_actor_user_id: admin.userId, p_routes: routes,
+    } as never);
+    if (error) throw error;
+    if (data !== true) throw new Error("Bolagets rutter kunde inte förberedas.");
+  }
+
   let outcome: { status: "created" | "blocked" | "failed"; message: string } | null = null;
 
   try {
@@ -410,6 +419,11 @@ export async function createProductionRouteFromWizardAction(
         message: "Välj minst PRODAT eller UTILTS för production route.",
       };
     } else {
+      if (onboarding) {
+        if (selectedFamilies.length !== 2 || text(formData, "sender_ediel_id") || text(formData, "sender_sub_address"))
+          throw new Error("Använd bolagets registrerade uppgifter för båda meddelandefamiljerna.");
+        await prepareOnboardingRoutes(null);
+      }
       const actorSetting = await getProductionActorSetting(companyId);
       if (!actorSetting) {
         outcome = {
@@ -612,6 +626,7 @@ export async function createProductionRouteFromWizardAction(
               },
             );
             if (updateError) throw updateError;
+            if (onboarding) await prepareOnboardingRoutes(created.map(item => item.profileId));
 
             try {
               await supabaseService.from("production_route_wizard_runs").insert({
@@ -672,5 +687,13 @@ export async function createProductionRouteFromWizardAction(
     status: "failed" as const,
     message: "Production route kunde inte skapas. Försök igen efter att du kontrollerat konfigurationen.",
   };
+  if (onboarding) {
+    revalidatePath("/admin/ediel/ny-elhandlare");
+    const query = new URLSearchParams({
+      company: companyId, environment: "production", step: finalOutcome.status === "created" ? "Aktörstest" : "Förbered rutter",
+      status: finalOutcome.status,
+    });
+    redirect("/admin/ediel/ny-elhandlare?" + query);
+  }
   routeWizardRedirect(companyId, finalOutcome.status, finalOutcome.message);
 }

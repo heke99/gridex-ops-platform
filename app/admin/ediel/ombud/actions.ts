@@ -7,7 +7,6 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import {
-  AGENT_ACTIVATION_STOP,
   setAgentMandate,
   createTransportAgentRelation,
   setTransportAgentStatus,
@@ -33,7 +32,15 @@ const messages = new Map([
   ['agent_mandate_ended', 'Uppdraget har redan avslutats.'],
   ['agent_mandate_overlap', 'Bolaget har redan ett uppdrag under den perioden.'],
   ['agent_mandate_incomplete', 'Fyll i de uppgifter som saknas för uppdraget.'],
-  ['agent_shared_ack_pending', AGENT_ACTIVATION_STOP],
+  ['agent_activation_forbidden', 'Bara en superadmin får aktivera ombudet.'],
+  ['agent_activation_company_unavailable', 'Ombudet kan bara aktiveras för ett aktivt bolag eller ett bolag under anslutning.'],
+  ['agent_mandate_not_started', 'Uppdraget har inte börjat ännu.'],
+  ['agent_evidence_incomplete', 'Kontrollera att alla avtal, datum och godkännanden finns.'],
+  ['supplier_areas_incomplete', 'Kontrollera nätområden och godkänd balansansvarig för både förbrukning och produktion.'],
+  ['ediel_transport_agent_not_in_company', 'Uppdraget hittades inte för det valda bolaget.'],
+  ['ediel_transport_agent_invalid_input', 'Ange ett skäl med högst 1 000 tecken.'],
+  ['ediel_transport_agent_ambiguous', 'Det finns redan ett aktivt ombud för bolaget i den här miljön.'],
+  ['ediel_transport_agent_mandate_role_not_held', 'Kontrollera att bolaget har alla roller i mandatet.'],
 ])
 
 function text(formData: FormData, key: string): string | null {
@@ -142,13 +149,13 @@ export async function setTransportAgentStatusAction(formData: FormData): Promise
     if (!relationId || !isUuid(relationId)) throw new Error('Relationen saknas.')
     if (!reason) throw new Error('Ange skäl.')
     const requested = text(formData, 'enabled')
-    if (requested === 'true') throw new Error(AGENT_ACTIVATION_STOP)
-    if (requested !== 'false') throw new Error('Välj en giltig status.')
-    const enabled = false
+    if (requested !== 'true' && requested !== 'false') throw new Error('Välj en giltig status.')
+    const enabled = requested === 'true'
     const result = await setTransportAgentStatus({ companyId, relationId, enabled, reason, actorUserId: userId })
     await audit({ actorUserId: userId, companyId, entityId: relationId, action: 'ediel_transport_agent_status_changed',
       metadata: { enabled, reason, changed: result.changed, agtRequired: result.agtRequired } })
     if (!result.changed) return 'Statusen var redan satt.'
+    if (enabled) return 'Ombudet är aktiverat. Ny AGT krävs innan bolaget går i drift.'
     return 'Ombudet är avaktiverat. Ny AGT krävs innan bolaget går i drift.'
   })
 }

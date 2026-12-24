@@ -60,11 +60,21 @@ it('avvisar ett ogiltigt slutdatum innan något sparas', async () => {
   expect(mocks.rpc).not.toHaveBeenCalled()
 })
 
-it('stoppar aktivering även vid direktanrop men tillåter avaktivering', async () => {
+it('kräver skäl och låter databasen kontrollera aktör, mandat och bevis vid aktivering', async () => {
   const data = form(2)
   data.set('enabled', 'true')
-  await expect(setTransportAgentStatusAction(data)).rejects.toThrow('2.2')
+  data.set('reason', '  ')
+  await expect(setTransportAgentStatusAction(data)).rejects.toThrow('Ange skäl')
   expect(mocks.rpc).not.toHaveBeenCalled()
+  data.set('reason', ' Nytt uppdrag ')
+  mocks.rpc.mockResolvedValueOnce({ error: { message: 'agent_activation_forbidden' } })
+  await expect(setTransportAgentStatusAction(data)).rejects.toThrow('superadmin')
+  expect(mocks.audit).not.toHaveBeenCalled()
+  mocks.rpc.mockResolvedValueOnce({ data: { changed: true, agtRequired: true }, error: null })
+  await expect(setTransportAgentStatusAction(data)).rejects.toThrow('Ombudet är aktiverat. Ny AGT')
+  expect(mocks.rpc).toHaveBeenCalledWith('gridex_admin_set_ediel_transport_agent_status_v1',
+    { p_enabled: true, p_company_id: id(2), p_relation_id: id(5), p_reason: 'Nytt uppdrag', p_actor_user_id: id(9) })
+  expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({ company_id: id(2), entity_id: id(5), actor_user_id: id(9) }))
   data.set('enabled', 'false')
   mocks.rpc.mockResolvedValueOnce({ data: { changed: true, agtRequired: true }, error: null })
   await expect(setTransportAgentStatusAction(data)).rejects.toThrow('status=ok')
@@ -134,4 +144,31 @@ it('sparar publiceringsdagen på bolaget och byter avtal utan att tömma gemensa
   await expect(saveTransportAgentAgreementAction(data)).rejects.toThrow('Ett aktivt uppdrag')
   expect(mocks.rpc.mock.calls[1][0]).toBe('gridex_admin_set_ediel_transport_agent_agreement_v2')
   expect(mocks.rpc.mock.calls[1][1]).not.toHaveProperty('p_svk_approved_on')
+})
+
+it('visar aktivering för rätt bolag bara när mandatet gäller och det gemensamma godkännandet finns', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { Evidence } = await import('@/app/admin/ediel/ombud/evidence')
+  const base = {
+    edi_agreement_reference: 'A', edi_agreement_signed_on: '2025-01-01', mandate_roles: ['electricity_supplier'],
+    svk_approved_on: null, svk_approval_reference: null, processing_reference: 'B', mandate_functions: 'Byte',
+    valid_from: '2025-02-01T00:00:00Z', valid_to: null as string | null,
+  }
+  async function render(allowed = true, mandate = base, proof = { svk_approved_on: '2025-01-03', svk_approval_reference: 'C', gaps: [] as string[] }) {
+    mocks.rpc.mockResolvedValueOnce({ data: proof }).mockResolvedValueOnce({ data: null })
+    return renderToStaticMarkup(await Evidence({
+      company: id(1), relation: id(4), start: '2025-02-01', enabled: false, mandate, allowed,
+    }))
+  }
+  const ready = await render()
+  expect(ready).toContain('Aktivera ombudet')
+  expect(ready).toContain('name="enabled" value="true"')
+  expect(ready).toContain('name="reason"')
+  expect(ready).toContain(`name="company_id" value="${id(1)}"`)
+  expect(await render(false)).not.toContain('Aktivera ombudet')
+  expect(await render(true, { ...base, valid_from: '2099-01-01T00:00:00Z' })).not.toContain('Aktivera ombudet')
+  expect(await render(true, { ...base, valid_to: '2025-02-02T00:00:00Z' })).not.toContain('Aktivera ombudet')
+  expect(await render(true, { ...base, mandate_functions: ' ' })).not.toContain('Aktivera ombudet')
+  expect(await render(true, base, { svk_approved_on: '', svk_approval_reference: '', gaps: [] })).not.toContain('Aktivera ombudet')
+  expect(await render(true, base, { svk_approved_on: '2025-01-03', svk_approval_reference: 'C', gaps: ['BRP'] })).not.toContain('Aktivera ombudet')
 })

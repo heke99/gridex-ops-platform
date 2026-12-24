@@ -1,5 +1,6 @@
 import { getPortfolioMonthForCompany } from '@/lib/analytics/customerPortfolio'
 import Link from 'next/link'
+import { OperationsContact } from '@/components/admin/companies/OperationsContact'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -1550,6 +1551,8 @@ export default async function CompanyDetailPage({
         </section>
 
         <CompanyEdielConfiguration company={company} config={edielConfig} />
+
+        <OperationsContact companyId={company.id} />
 
         <TenantPlatformControls
           companyId={company.id}
