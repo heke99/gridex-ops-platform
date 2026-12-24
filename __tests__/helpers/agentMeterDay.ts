@@ -44,7 +44,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false) {
+function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false) {
   const quantity = custom ?? hourQuantity
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)
@@ -53,7 +53,8 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
   // The local civil day in UTC (23, 24 or 25 hours), written in the single fixed offset of local noon.
   const civilStart = localMidnightUtc(year, month, day), civilEnd = localMidnightUtc(year, month, day + 1)
   if (lateDelivery) must(civilEnd <= Date.now(), 'E66 delivery requested before the end of the measured day')
-  const hours = Math.round((civilEnd - civilStart) / 3600_000)
+  const step = quarter ? 900_000 : 3600_000
+  const intervals = Math.round((civilEnd - civilStart) / step)
   const stampAt = (utcMs: number) => { const d = new Date(utcMs + offset * 60000); return `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}` }
   const startStamp = stampAt(civilStart), endStamp = stampAt(civilEnd)
   const txRef = `H${createHash('sha256').update(`${f.companyId}:${f.external}:${year}-${month}-${day}${custom ? `:${Array.from({ length: 25 }, (_, hour) => custom(hour)).join(',')}` : ''}`).digest('hex').slice(0, 15).toUpperCase()}`
@@ -69,7 +70,7 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
     .replace('202607010000202607010015:719', `${startStamp}${endStamp}:719`)
     // A late delivery is a newer version: its registration time (DTM+597) is the sending time, not the period end.
     .replace('DTM+597:202607010020:203', `DTM+597:${lateDelivery ? documentStamp : endStamp}:203`)
-    .replace("DTM+354:15:806'", "DTM+354:1:805'")
+    .replace("DTM+354:15:806'", quarter ? "DTM+354:15:806'" : "DTM+354:1:805'")
     .replace('IDE+24+GRIDEX2607E66001', `IDE+24+${txRef}`)
     .replace('735999260731000007', f.external)
     .replace(/^(UNB\+UNOC:3\+[^+]*\+[^+]*\+)260831:1811/, `$1${documentStamp.slice(2, 8)}:${documentStamp.slice(8, 12)}`)
@@ -77,14 +78,15 @@ function hourlyDayWire(f: Ground, year: number, month: number, day: number, cust
     .replaceAll('+91100:ZZ+', `+${f.receiver}:ZZ+`).replaceAll('NAD+MS+91100:', `NAD+MS+${f.receiver}:`)
     .replaceAll('+21660:ZZ+', `+${f.agent}:ZZ+`).replaceAll('NAD+MR+21660:', `NAD+MR+${f.sender}:`))
   const observations: string[] = []
-  for (let hour = 0; hour < hours; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * 3600_000)}:203'`, "STS+7++21::260'")
+  for (let hour = 0; hour < intervals; hour++) observations.push(`SEQ++${hour + 1}'`, `QTY+136:${quantity(hour)}'`, `DTM+597:${stampAt(civilStart + hour * step)}:203'`, "STS+7++21::260'")
   const fixture = utiltsNativeSourceFixture(utiltsRecountUnt(utiltsTestEnvironmentWire([...head, ...observations, "UNT+0+1'", lines[lines.length - 1]].join('\n'))), sourceId)
   const receivedMs = Date.UTC(Number(nextDay.slice(0, 4)), Number(nextDay.slice(4, 6)) - 1, Number(nextDay.slice(6, 8)), 6, 30) - offset * 60000
   return { sourceId, raw: fixture.raw, parsed: fixture.parsed, receivedAt: new Date(lateDelivery ? Math.max(civilEnd, Date.now() - 60000) : Math.min(receivedMs, Date.now() - 60000)).toISOString() }
 }
 
 
-export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number) {
+export type MeterOptions = { quarter?: boolean; capture?: (replay: () => Promise<number>) => void }
+export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number, options: MeterOptions = {}) {
   const [year, month, day] = date.split('-').map(Number)
   const dataRequestId = randomUUID()
   const statements: string[] = []
@@ -93,7 +95,7 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number)
   const dataRequest = { id: dataRequestId, company_id: f.companyId, customer_id: f.customerId, site_id: f.siteId, metering_point_id: f.pointId, grid_owner_id: f.gridId, request_scope: 'billing_underlay', response_payload: {} } as GridOwnerDataRequestRow
   registerUtiltsIssuer(sql, literal, f.receiver, f.actorUserId)
 
-  const wire = hourlyDayWire(f, year, month, day, () => String(kwh), true)
+  const wire = hourlyDayWire(f, year, month, day, () => String(kwh), true, options.quarter)
   sql(`INSERT INTO public.ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,execution_context_snapshot,application_reference,sender_ediel_id,receiver_ediel_id,interchange_reference,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
      SELECT ${literal(wire.sourceId)},${[f.companyId, f.customerId, f.siteId, f.pointId, f.gridId, dataRequestId].map(literal).join(',')},'test','inbound','edifact','UTILTS','E66','received',${literal(wire.raw)},'{}',${literal(wire.receivedAt)},'{}',${literal(wire.parsed.applicationReference)},${literal(f.receiver)},${literal(f.agent)},${literal(wire.parsed.interchangeReference)},pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
      FROM public.ediel_message_profiles profile JOIN public.ediel_rule_packs pack ON pack.id=profile.rule_pack_id WHERE profile.message_code='E66' AND profile.direction IN ('inbound','both') AND profile.is_enabled ORDER BY profile.profile_key LIMIT 1;`)
@@ -119,6 +121,7 @@ export async function meterDay(db: PGlite, f: Ground, date: string, kwh: number)
   const outcomes = await persistUtiltsTransactionResults(persistInput)
   must(outcomes.length > 0, 'utilts_no_outcomes')
 
-  const stored = await ingestBoundUtiltsMetering({ actorUserId: f.actorUserId, message: source, boundOutcomes: outcomes })
-  return { source: source.id, count: stored.length }
+  const replay = async () => (await ingestBoundUtiltsMetering({ actorUserId: f.actorUserId, message: source, boundOutcomes: outcomes })).length
+  options.capture?.(replay)
+  return { source: source.id, count: await replay() }
 }
