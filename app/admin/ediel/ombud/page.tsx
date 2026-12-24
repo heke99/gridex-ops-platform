@@ -1,3 +1,4 @@
+import { Publication } from './publication'
 import { Evidence } from './evidence'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -70,6 +71,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
         <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Visa</button>
       </form>
       {!companyId && <p>Välj ett bolag.</p>}
+      {companyId && <Publication company={companyId}/>}
       {readError && <p role="alert">Ombudsuppgifterna kunde inte läsas.</p>}
 
       {companyId && rows.map((relation) => {
