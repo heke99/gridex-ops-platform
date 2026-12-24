@@ -8,6 +8,9 @@ import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
 import {afterAll, afterEach, beforeAll, beforeEach, expect, it, vi} from 'vitest'
 
+// Each case starts Python; a loaded runner with coverage needs more than the default 5 s.
+vi.setConfig({ testTimeout: 60_000 })
+
 const s01DependencyExtensions = [
   {
     "name": "gridex_utilts_binding.esco_local_time_v1",
