@@ -27,7 +27,7 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection']) await applyForwardMigration(db, migration)
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -205,4 +205,48 @@ it('skiljer senare erbjudanden från villkor som gäller den pågående mottagni
   expect(calculateStatement((await read())[0]).amountSekExVat).toBe(60)
   await add('consumer','100')
   expect(calculateStatement((await read())[0]).amountSekExVat).toBe(120)
+})
+it('checks consecutive agent appointments by delivery day and refuses gaps or competing coverage',async()=>{
+  await qualified()
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
+     values ($1,'production_contract','2026-01-01',$3,$2)`,[id(2),id(12),
+     JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,{included:true}])))])
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set end_date='2027-01-02' where id='${id(52)}';
+    update public.tenant_counterparty_relations set valid_to='2027-01-02 00:00+01' where company_id='${id(2)}';
+    insert into public.tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to)
+    values ('${id(201)}','${id(2)}','production','${id(202)}','ediel_transport_agent',true,'2027-01-02 00:00+01','2027-01-03 00:00+01');
+    set local session_replication_role=origin`)
+  const [basis]=await read(2)
+  expect(basis.agentCoverage).toEqual({'2027-01-01':expect.any(String),'2027-01-02':id(201)})
+  expect(basis.mandates).toHaveLength(1)
+  expect((await read(1))[0].isAgent).toBe(false)
+  expect((await read(3))[0].agentCoverage).toEqual({'2027-01-01':expect.any(String)})
+  for (const boundary of ['2027-01-02 00:01+01','2027-01-01 23:59+01']) {
+    await db.exec(`set local session_replication_role=replica;
+      update public.tenant_counterparty_relations set valid_from='${boundary}' where id='${id(201)}';
+      set local session_replication_role=origin`)
+    const [changed]=await read(2)
+    const day=boundary.substring(0,10)
+    expect(changed.agentCoverage?.[day]).toBeNull()
+    expect(calculateStatement(changed).holds).toContainEqual({code:'mandate_missing',day})
+  }
+})
+it('saves covered delivery after the appointment ends, but rechecks any uncovered day in SQL',async()=>{
+  await qualified()
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
+     values ($1,'production_contract','2026-01-01',$3,$2)`,[id(2),id(12),
+     JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,{included:true}])))])
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(2),id(12),id(22),JSON.stringify({status:'exempt',validFrom:'2027-01-01',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01'})])
+  const end = (time:string)=>db.exec(`set local session_replication_role=replica;
+    update public.tenant_counterparty_relations set valid_to='${time}' where company_id='${id(2)}';
+    set local session_replication_role=origin`)
+  await end('2027-01-02 00:00+01')
+  const [basis]=await read(2)
+  const result=calculateStatement(basis)
+  expect(await save(basis,2,result)).toMatchObject({invoiceable:true})
+  await end('2027-01-01 23:59+01')
+  const [gap]=await read(2)
+  expect(calculateStatement(gap).invoiceable).toBe(false)
+  await expect(save(gap,2,result)).rejects.toThrow(/result_invalid/)
 })

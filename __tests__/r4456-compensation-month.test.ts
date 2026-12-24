@@ -11,6 +11,7 @@ function basis(companyId = 'own'): StatementBasis {
     companyId, customerId: 'customer', supplyPeriodId: 'supply', meteringPointId: 'point', periodMonth: '2026-11',
     firstDay: '2026-11-01', lastDay: '2026-11-01', priceArea: 'SE3', contractId: null, contractSnapshotId: null,
     contractProduction: null, cancelled: false, isAgent: companyId !== 'own',
+    agentCoverage: { '2026-11-01': 'authorized' },
     confirmedFeeVatPercent: null, exemptionWarningDistanceSek: null,
     mandates: [{ id: 'm', validFrom: '2026-10-01', sequence: 1, mandate: { calculation: { included: true } } }],
     models: [{ id: 'm', validFrom: '2026-10-01', sequence: 1, selfBillingTerms: null,
@@ -135,4 +136,10 @@ it('visar avdraget på ersättningsraden utan att dra av det ännu en gång', ()
   const b = basis()
   b.models[0].model!.adjustmentOrePerKwh = '-2'
   expect(calculateStatement(b).lines[0]).toMatchObject({ adjustmentOrePerKwh: '-2', averageOrePerKwh: '48', amountSekExVat: 0.48 })
+})
+it('stops only agent calculations without evidence for the delivery day',()=>{
+ const b=basis('a')
+ expect(calculateStatement({...b,agentCoverage:{}}).holds).toEqual([{code:'mandate_missing',day:b.firstDay}])
+ expect(calculateStatement({...b,agentCoverage:{[b.firstDay]:'authorized'}}).invoiceable).toBe(true)
+ expect(calculateStatement(basis()).invoiceable).toBe(true)
 })

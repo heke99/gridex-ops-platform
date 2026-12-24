@@ -10,6 +10,8 @@ export type StatementBasis = {
   companyId: string; customerId: string; supplyPeriodId: string; meteringPointId: string
   periodMonth: string; firstDay: string; lastDay: string; cancelled: boolean; priceArea: string | null
   isAgent: boolean; contractId: string | null; contractSnapshotId: string | null; contractProduction: Row | null
+  agentCoverage?: Record<string, string | null>
+  signedTermVersionId?: null
   confirmedFeeVatPercent: string | null; exemptionWarningDistanceSek: string | null
   mandates: Array<{ id: string; sequence: number; validFrom: string; mandate: Record<string, { included: boolean }> | null }>
   models: Array<{ id: string; sequence: number; validFrom: string; model: Row | null
@@ -38,9 +40,9 @@ function matchesSnapshot(snapshot: Row | null, price: string): boolean {
 }
 
 export function calculateStatement(b: StatementBasis): CompensationResult {
-  const stop = (code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid'): CompensationResult => ({
+  const stop = (code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid', day = b.firstDay): CompensationResult => ({
     amountSekExVat: null, amountSekIncVat: null, feesSekIncVat: null, fees: [], lines: [], groups: [],
-    holds: [{ code, day: b.firstDay }], invoiceable: false,
+    holds: [{ code, day }], invoiceable: false,
   })
   if (b.cancelled) return stop('cancelled')
   if (typeof b.isAgent !== 'boolean') return stop('mandate_missing')
@@ -59,7 +61,7 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     if (!current) return stop('model_invalid')
     if (b.isAgent) {
       const mandate = b.mandates.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]?.mandate
-      if (mandate?.calculation?.included !== true) return stop('mandate_missing')
+      if (!nonempty(b.agentCoverage?.[day]) || mandate?.calculation?.included !== true) return stop('mandate_missing', day)
     }
     if (models.at(-1)?.id === current.id) continue
     const snapshot = b.contractId === null ? null : b.contractProduction
