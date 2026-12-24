@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -19,7 +19,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const tree = execFileSync('git', ['rev-parse', `${revision}^{tree}`], { encoding: 'utf8' }).trim()
   const {
-    signatures, publicEntry, ownedPersistence, ownedMetering, mixedSeal, durableOwners, privateE66Owners,
+    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedSeal, durableOwners, privateE66Owners,
     laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
   } = createUtiltsPersistenceCatalogFixture()
   const catalog = sql<PersistenceCatalogReceipt>(`WITH RECURSIVE
@@ -75,8 +75,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
       FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' OR n.nspname LIKE 'gridex\\_%' ESCAPE '\\'),
     'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 32_000_000)
   const actual = new Map(catalog.functions.map(fn => [fn.signature, fn]))
-  const expected = persistenceCatalogOwners.map(([signature, migration, functionName]) => {
-    const committed = committedPersistenceBody(revision, migration, functionName)
+  const expected = persistenceCatalogOwners.map(([signature, migration, functionName, manifest]) => {
+    const committed = committedPersistenceBody(revision, migration, functionName, manifest)
     const patch = persistenceCatalogBodyPatches[signature]
     const s01Precision=signature==='gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)'
     const installed = signature === publicEntry ? committedSc046ReturnStateBody(revision, committed)
@@ -91,8 +91,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
   const predecessorBody = expected[0]
   const durableWrapper = committedDurableE66WrapperBody(revision, predecessorBody.body)
   const installedOwners = [
-    { signature: publicEntry, ...committedSg11E66WrapperBody(revision, durableWrapper.body) },
-    { ...predecessorBody, signature: ownedPersistence },
+    { signature: publicEntry, ...committedResponseActorBody(revision, publicEntry, committedSg11E66WrapperBody(revision, durableWrapper.body).body) },
+    { signature: ownedPersistence, ...committedResponseActorBody(revision, ownedPersistence, predecessorBody.body) },
     ...expected.slice(1),
   ]
   // Conservative named-call discovery supplies the late-bound callsite review.
@@ -173,7 +173,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const fn = actual.get(signature)!
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
       manifest ?? 'migration-history-manifest.additions.json')
-    expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body) : body)
+    expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body)
+      : signature === scopedMetering ? committedResponseActorBody(revision, signature, body).body : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]

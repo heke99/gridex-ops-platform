@@ -39,6 +39,7 @@ import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProce
 import { sendOutboxItem } from '@/lib/ediel/outbox/sendOutboxItem'
 import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyPendingMigrations } from './helpers/pendingMigrations'
 
 const SENDER = '7350000000001', RECEIVER = '21660'
 let reference = 0
@@ -80,6 +81,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223340000_ediel_held_packaging_contrl_release']) await applyForwardMigration(io.db, file)
+  await applyPendingMigrations(io.db, '20270104')
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
   await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
@@ -137,10 +139,11 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     expect(await rows(`select status from ediel_unresolved_items`)).toEqual([{ status: 'resolved' }])
     expect(await rows(`select action, actor_user_id from audit_logs where entity_type='inbound_email_message'`)).toEqual([{ action: 'ediel_packaging_contrl_released', actor_user_id: OPERATOR }])
     expect((await listHeldPackagingContrls())[0]).toMatchObject({ released: true, queued: { outboxStatus: 'queued' } })
-    // Köposten har ingen egen väg ut: den ordinarie sändvägen stoppar bolag som inte är godkända för produktion.
+    // Köposten har ingen egen väg ut: den går genom den ordinarie sändvägen. NY.68: en kvittens stoppas inte av att
+    // bolaget saknar godkännande för produktion. Den stannar här i nästa kontroll, eftersom provet saknar inloggning för brevlådan. Inget lämnar provet.
     const [item] = await rows<{ id: string }>('select id from ediel_outbox')
-    expect(await sendOutboxItem({ actorUserId: OPERATOR, outboxItemId: item.id })).toMatchObject({ status: 'blocked', messageId: null })
-    expect(await rows('select status, blocked_reason from ediel_outbox')).toEqual([{ status: 'blocked_tenant_state', blocked_reason: 'capability_not_ready' }])
+    expect(await sendOutboxItem({ actorUserId: OPERATOR, outboxItemId: item.id })).toMatchObject({ status: 'failed', messageId: null })
+    expect(await rows('select status, blocked_reason, last_error from ediel_outbox')).toEqual([{ status: 'failed', blocked_reason: null, last_error: 'ediel_original_mailbox_smtp_custody_required' }])
     expect(delivery).not.toHaveBeenCalled()
   }, 60_000)
 
