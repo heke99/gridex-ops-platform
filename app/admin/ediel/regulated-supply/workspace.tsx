@@ -7,7 +7,7 @@ const control='mt-1 w-full rounded border border-gray-400 bg-white p-2 text-blac
 async function body(response:Response){const value=await response.json();if(!response.ok&&value.status!=='held')throw Error(value.error??'Åtgärden kunde inte genomföras.');return value}
 async function encoded(file:File){if(!file.size||file.size>8*1024*1024)throw Error('Välj ett original på högst 8 MB.');const bytes=new Uint8Array(await file.arrayBuffer());let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value)}
 function missing(m:string[]){return m.some(code=>/issuer|representation/.test(code))?'Ett autentiskt intyg och utfärdarens aktuella rättsliga mandat saknas.':m.some(code=>/separate.*review/.test(code))?'En annan behörig granskare måste pröva originalet.':m.length?'Original, avtal, anläggning, nätägare eller aktuellt mandat behöver kompletteras.':''}
-export default function RegulatedSupplyWorkspace({choices,agreements,initialArtifactId,canArchive,canReview}:{choices:GroundChoice[];agreements:Agreement[];initialArtifactId:string;canArchive:boolean;canReview:boolean}){
+export default function RegulatedSupplyWorkspace({choices,agreements,initialArtifactId,initialMessageId,canArchive,canReview}:{choices:GroundChoice[];agreements:Agreement[];initialArtifactId:string;initialMessageId?:string;canArchive:boolean;canReview:boolean}){
  const [artifactId,setArtifactId]=useState(initialArtifactId),[artifact,setArtifact]=useState<Artifact|null>(null),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false)
  async function load(id:string){const value=await body(await fetch(`/api/ediel/regulated-supply-sources/${encodeURIComponent(id)}`,{cache:'no-store'}));setArtifact(value);setArtifactId(id)}
  useEffect(()=>{let current=true;if(initialArtifactId)fetch(`/api/ediel/regulated-supply-sources/${encodeURIComponent(initialArtifactId)}`,{cache:'no-store'}).then(body).then(value=>{if(current)setArtifact(value)}).catch(error=>{if(current)setFeedback(error.message)});return()=>{current=false}},[initialArtifactId])
@@ -21,6 +21,17 @@ export default function RegulatedSupplyWorkspace({choices,agreements,initialArti
   if(result.status==='held'){setFeedback(missing(result.missing??[]));return}await load(result.artifactId);window.history.replaceState(null,'',`?artifactId=${encodeURIComponent(result.artifactId)}`);setFeedback('Originalet är arkiverat och inväntar en separat granskare.')
  })}
  async function review(event:FormEvent<HTMLFormElement>){event.preventDefault();const form=new FormData(event.currentTarget);await act(async()=>{if(!artifact)throw Error('Öppna ett underlag först.');const result=await body(await fetch(`/api/ediel/regulated-supply-sources/${artifact.artifactId}/review`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceHash:artifact.sourceHash,scopeHash:artifact.scopeHash,decision:String(form.get('decision')),reason:String(form.get('reason'))})}));await load(artifact.artifactId);setFeedback(result.status==='authorized'?'Rättsgrunden är källkvalificerad med aktuellt mandat. Nätägarens meddelande prövas separat.':result.status==='rejected'?'Underlaget har avslagits.':missing(result.missing??[]))})}
+ async function link(event:FormEvent<HTMLFormElement>){
+  event.preventDefault()
+  const form=new FormData(event.currentTarget)
+  if(!artifact || artifact.status!=='authorized')return
+  await act(async()=>{
+   await body(await fetch(`/api/ediel/regulated-supply-sources/${encodeURIComponent(artifact.artifactId)}/link`,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({messageId:form.get('message'),reason:form.get('reason')})}))
+   setFeedback('Underlaget är kopplat och leveransen har registrerats.')
+  })
+ }
  return <div className="space-y-8" aria-busy={busy}><p role="status" aria-live="polite">{feedback}</p>
   {canArchive&&<section aria-labelledby="archive-title"><h2 id="archive-title" className="text-xl font-semibold">Arkivera rättsligt original</h2><p>Om flera aktuella avtal eller anläggningar har samma identitet måste kopplingen först utredas.</p><form onSubmit={archive} className="mt-3 space-y-4">
    <label className="block">Avtal och anläggning<select aria-label="Avtal och anläggning" name="contract" required defaultValue="" className={control}><option value="">Välj entydigt avtal</option>{choices.map(c=><option key={c.contractId} value={c.contractId}>{c.label}</option>)}</select></label>
@@ -34,6 +45,13 @@ export default function RegulatedSupplyWorkspace({choices,agreements,initialArti
   </form></section>}
   <section aria-labelledby="review-title"><h2 id="review-title" className="text-xl font-semibold">Öppna och granska original</h2><form onSubmit={event=>{event.preventDefault();void act(()=>load(artifactId))}} className="mt-3 space-y-3"><label className="block">Underlagsreferens<input aria-label="Underlagsreferens" required value={artifactId} onChange={event=>{setArtifactId(event.target.value);setArtifact(null)}} className={control}/></label><button className={button} disabled={busy}>Öppna underlag</button></form>
    {artifact&&<div className="mt-4 space-y-3"><dl><dt>Status</dt><dd>{artifact.status==='authorized'?'Källkvalificerad rättsgrund':artifact.status==='held'?'Behöver kompletteras':artifact.status==='rejected'?'Avslaget':'Arkiverat, väntar på granskning'}</dd><dt>Anläggning</dt><dd>{artifact.scope.point}</dd><dt>Gäller från</dt><dd>{artifact.scope.startAt}</dd><dt>Original</dt><dd>{artifact.sourceReference} · {artifact.sourceVersion} · {artifact.byteLength} byte</dd><dt>Kontrollsumma för originalet</dt><dd className="break-all font-mono text-sm">{artifact.sourceHash}</dd></dl><p>{missing(artifact.missing)}</p><a className="inline-block text-blue-700 underline" href={`/api/ediel/regulated-supply-sources/${artifact.artifactId}/source`}>Ladda ned arkiverat original</a><p><a className="text-blue-700 underline" href={`?artifactId=${artifact.artifactId}`}>Länk för annan granskare</a></p>
+    {canReview&&artifact.status==='authorized'&&<form onSubmit={link} className="space-y-3 rounded border p-4">
+     <h3 className="font-semibold">Koppla till en mottagen anvisning</h3>
+     <p>För underlag som godkändes efter att Z04A kom in. Kontrollera anläggningen och startdagen ovan. Leveransen registreras om alla kontroller går igenom.</p>
+     <label className="block">Meddelandets id<input name="message" required defaultValue={initialMessageId} className={control}/></label>
+     <label className="block">Skäl till kopplingen<textarea name="reason" required maxLength={1000} className={control}/></label>
+     <button disabled={busy} className={button}>Koppla och pröva leveransen</button>
+    </form>}
     {canReview&&<form onSubmit={review} className="space-y-3"><p>Kontrollera original, utfärdarintyg, parter och anläggning. Uppladdaren får inte godkänna sitt eget original.</p><label className="block">Beslut<select aria-label="Beslut" name="decision" className={control}><option value="hold">Begär komplettering</option><option value="approve">Godkänn styrkt rättsgrund</option><option value="reject">Avslå</option></select></label><label className="block">Motivering<textarea aria-label="Motivering" name="reason" required maxLength={4000} className={control}/></label><button className={button} disabled={busy}>Registrera granskning</button></form>}
    </div>}
   </section>
