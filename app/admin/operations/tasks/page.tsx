@@ -46,6 +46,7 @@ export const dynamic = 'force-dynamic'
 type TasksPageProps = {
  searchParams: Promise<{
  status?: string
+ page?: string
  priority?: string
  q?: string
  decision?: string
@@ -231,7 +232,9 @@ export default async function AdminOperationsTasksPage({
 
  const taskId = resolvedSearchParams.taskId
  if (taskId !== undefined && !isUuid(taskId)) throw new InvalidReadModelResponseError()
- const tasks = await listAllOperationTasks(supabase, {
+ const requestedPage = Number(resolvedSearchParams.page)
+ const result = await listAllOperationTasks(supabase, {
+ page: Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1,
  taskId,
  status,
  priority,
@@ -239,6 +242,14 @@ export default async function AdminOperationsTasksPage({
  companyId,
  })
 
+ const { tasks, page, pages } = result
+ // Bolaget hämtas alltid från den behörighetskontrollerade sessionen.
+ function pageLink(destination: number) {
+   const params = new URLSearchParams({ status, priority, page: String(destination) })
+   if (query) params.set('q', query)
+   if (taskId) params.set('taskId', taskId)
+   return '/admin/operations/tasks?' + params.toString()
+ }
  if (taskId && tasks.some(task => task.id !== taskId)) throw new InvalidReadModelResponseError()
  if (companyId && tasks.some(task => task.company_id !== companyId)) throw new InvalidReadModelResponseError()
 
@@ -316,7 +327,6 @@ export default async function AdminOperationsTasksPage({
  ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status)
  )
  const ownResponseRisks = openTasks.filter((task) => task.task_type === 'ediel_response_risk' && task.assigned_to === context.userId)
- const blockedTasks = tasks.filter((task) => task.status === 'blocked')
  const criticalTasks = tasks.filter((task) => task.priority === 'critical')
  const likelyResolvedTasks = openTasks.filter((task) =>
  isTaskLikelyResolved({
@@ -393,23 +403,23 @@ export default async function AdminOperationsTasksPage({
  <section className="grid gap-4 xl:grid-cols-4">
  <KpiCard
  label="Öppna uppgifter"
- value={openTasks.length}
- hint="Alla inlästa uppgifter som fortfarande kräver handläggning."
+ value={result.open}
+ hint="Alla som kräver handläggning med valda filter."
  />
  <KpiCard
  label="Blockerade"
- value={blockedTasks.length}
+ value={result.blocked}
  hint="Uppgifter som stoppar nästa steg."
  />
  <KpiCard
  label="Kritiska"
  value={criticalTasks.length}
- hint="Högsta prioritet i arbetskön."
+ hint="Högsta prioritet på den här sidan."
  />
  <KpiCard
  label="Kan sannolikt stängas"
  value={likelyResolvedTasks.length}
- hint="Datat ser ut att vara kompletterat redan."
+ hint="Uppgifter på den här sidan som verkar vara kompletterade."
  />
  </section>
 
@@ -486,7 +496,7 @@ export default async function AdminOperationsTasksPage({
  Behöver hanteras först
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Sorterad vy för det som bör hanteras först.
+ Prioriterade uppgifter på den här sidan.
  </p>
  </div>
 
@@ -632,8 +642,13 @@ export default async function AdminOperationsTasksPage({
  Uppgiftslista
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- {tasks.length} träffar.
+ {result.total} träffar. Sida {page} av {pages}.
+ {openTasks.length < result.open && <span className="block">Visar {openTasks.length} av {result.open} öppna uppgifter. Fler öppna uppgifter finns på andra sidor.</span>}
  </p>
+ {pages > 1 && <nav aria-label="Bläddra bland driftuppgifter" className="mt-3 flex gap-5 text-sm font-semibold">
+ {page > 1 && <Link className="underline" href={pageLink(page - 1)}>Föregående sida</Link>}
+ {page < pages && <Link className="underline" href={pageLink(page + 1)}>Nästa sida</Link>}
+ </nav>}
  </div>
 
  <div className="overflow-x-auto">

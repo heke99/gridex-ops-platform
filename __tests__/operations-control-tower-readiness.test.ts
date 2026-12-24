@@ -29,7 +29,7 @@ vi.mock('@/lib/operations/switchActivationPresentation', () => ({
   readSwitchActivationPresentation: async () => ({ byRequestId: {}, unavailable: false }),
 }))
 vi.mock('@/lib/operations/db', () => ({
-  listAllOperationTasks: async () => [],
+  listAllOperationTasks: async () => ({ tasks: [], page: 1, pages: 1, total: 0, open: 0, blocked: 0 }),
   listAllSupplierSwitchRequests: async () => [request],
   listPowersOfAttorneyByCustomerIds: async () => [power],
   listSupplierSwitchEventsByRequestIds: async () => [],

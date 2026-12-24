@@ -1211,66 +1211,97 @@ export async function listCustomerOperationTasks(
   return (data ?? []) as CustomerOperationTaskRow[];
 }
 
+type OperationTaskFilter = {
+  status?: string | null
+  priority?: string | null
+  taskId?: string | null
+  query?: string | null
+  companyId?: string | null
+  limit?: number
+}
+
+type OperationTaskPage = {
+  tasks: CustomerOperationTaskRow[]
+  open: number
+  blocked: number
+  total: number
+  page: number
+  pages: number
+}
+
+const activeTaskStatuses = ['open', 'in_progress', 'blocked', 'action_required']
+const closedTaskStatuses = ['done', 'cancelled', 'completed']
+
+export function listAllOperationTasks(supabase: SupabaseClient, options: OperationTaskFilter & { page: number }): Promise<OperationTaskPage>
+export function listAllOperationTasks(supabase: SupabaseClient, options?: OperationTaskFilter): Promise<CustomerOperationTaskRow[]>
 export async function listAllOperationTasks(
   supabase: SupabaseClient,
-  options: {
-    status?: string | null;
-    priority?: string | null;
-    taskId?: string | null;
-    query?: string | null;
-    companyId?: string | null;
-    limit?: number;
-  } = {},
-): Promise<CustomerOperationTaskRow[]> {
-  let taskQuery = supabase
-    .from("customer_operation_tasks")
-    .select("*")
-    .order("created_at", { ascending: true });
+  options: OperationTaskFilter & { page?: number } = {},
+): Promise<OperationTaskPage | CustomerOperationTaskRow[]> {
+  const size = options.limit ?? 200
+  const filter = (statuses: string[]) => options.status && options.status !== 'all'
+    ? statuses.filter(s => s === options.status) : statuses
+  const active = filter(activeTaskStatuses)
+  const closed = filter(closedTaskStatuses)
+  const search = options.query?.trim()
 
-  if (options.taskId) taskQuery = taskQuery.eq("id", options.taskId);
-  if (options.status && options.status !== "all") {
-    taskQuery = taskQuery.eq("status", options.status);
+  function query(statuses: string[], count = false) {
+    let q = supabase.from('customer_operation_tasks').select(count ? 'id' : '*',
+      count ? { count: 'exact', head: true } : {})
+    if (options.companyId) q = q.eq('company_id', options.companyId)
+    if (options.taskId) q = q.eq('id', options.taskId)
+    if (options.priority && options.priority !== 'all') q = q.eq('priority', options.priority)
+    if (statuses.length === 1) q = q.eq('status', statuses[0])
+    else if (statuses.length) q = q.in('status', statuses)
+    if (search) {
+      // Citattecken och jokertecken i fritext får inte ändra filtret i PostgREST.
+      const pattern = search.replace(/[\\%_]/g, '\\$&').replace(/["\\]/g, '\\$&')
+      const matches = ['title', 'description', 'task_type', 'status', 'priority']
+        .map(column => column + '.ilike."%' + pattern + '%"')
+      if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(search)) {
+        for (const column of ['site_id', 'customer_id', 'metering_point_id']) matches.push(column + '.eq.' + search)
+      }
+      q = q.or(matches.join(','))
+    }
+    return q
   }
 
-  if (options.priority && options.priority !== "all") {
-    taskQuery = taskQuery.eq("priority", options.priority);
+  async function countRows(statuses: string[]) {
+    if (!statuses.length) return 0
+    const { count, error } = await query(statuses, true)
+    if (error) throw error
+    if (count === null) throw new Error('Antalet driftuppgifter kunde inte hämtas.')
+    return count
   }
 
-  if (options.companyId) {
-    taskQuery = taskQuery.eq("company_id", options.companyId);
+  async function read(statuses: string[], offset: number, limit: number, newest = false) {
+    let q = query(statuses)
+    if (newest) q = q.order('resolved_at', { ascending: false, nullsFirst: false }).order('updated_at', { ascending: false })
+    else q = q.order('created_at', { ascending: true })
+    q = q.order('id', { ascending: true })
+    const { data, error } = await (offset ? q.range(offset, offset + limit - 1) : q.limit(limit))
+    if (error) throw error
+    return (data ?? []) as CustomerOperationTaskRow[]
   }
 
-  const { data, error } = await taskQuery.limit(options.limit ?? 200);
-
-  if (error) throw error;
-
-  let tasks = (data ?? []) as CustomerOperationTaskRow[];
-
-  const normalizedQuery = (options.query ?? "").trim().toLowerCase();
-
-  if (!normalizedQuery) {
-    return tasks;
+  if (options.page === undefined && options.taskId && (!options.status || options.status === 'all')) {
+    return read([], 0, size)
   }
-
-  tasks = tasks.filter((task) => {
-    const haystack = [
-      task.title,
-      task.description,
-      task.task_type,
-      task.status,
-      task.priority,
-      task.site_id,
-      task.customer_id,
-      task.metering_point_id,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-
-    return haystack.includes(normalizedQuery);
-  });
-
-  return tasks;
+  const [open, blocked, finished] = options.page === undefined ? [0, 0, 0] : await Promise.all([
+    countRows(active), countRows(filter(['blocked'])), countRows(closed),
+  ])
+  const total = open + finished
+  const pages = Math.max(1, Math.ceil(total / size))
+  const page = Math.min(pages, Math.max(1, options.page ?? 1))
+  const offset = (page - 1) * size
+  const tasks = active.length && (options.page === undefined || offset < open) ? await read(active, offset, size) : []
+  if (closed.length && tasks.length < size && (options.page === undefined || finished)) {
+    const recent = await read(closed, Math.max(0, offset - open), size - tasks.length, true)
+    const shown = new Set(tasks.map(task => task.id))
+    tasks.push(...recent.filter(task => !shown.has(task.id)))
+  }
+  if (options.page === undefined) return tasks
+  return { tasks, page, pages, total, open, blocked }
 }
 
 export async function listSupplierSwitchRequestsByCustomerId(
