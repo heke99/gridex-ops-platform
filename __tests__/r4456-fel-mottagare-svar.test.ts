@@ -98,7 +98,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
-  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql']) {
+  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await io.db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8'))
   }
   settingAtBirth = await rows('select enabled, updated_by from ediel_wrong_recipient_erasure_settings')
@@ -199,6 +199,32 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     expect(text).not.toContain('avgöra vem det gäller')
   }, 60_000)
 
+  it('ändringen av larmkön stannar när köns innehåll är ett annat, och rör inga rättigheter', async () => {
+    const queues = `select oid::regprocedure::text name, md5(prosrc) body, proacl::text acl, proowner::text owner from pg_proc where proname in ('gridex_ops_alarm_mail_queue_v1','gridex_ops_alarm_mail_queue_sources_v1') order by 1`
+    const migration = readFileSync('supabase/migrations/20261231700000_ops_alarm_mail_wrong_recipient.sql', 'utf8')
+    const before = await rows<{ name: string; body: string; acl: string }>(queues)
+    const inner = before.find(queue => queue.name.includes('_sources_v1')) ?? before[0]
+    const outer = before.find(queue => queue.name.includes('_queue_v1'))
+    expect(outer?.acl).toContain('service_role=X')
+    expect(outer?.acl).not.toMatch(/anon=|authenticated=|[{,]=X/)
+    const replaceBody = async (from: string, to: string) => {
+      const [{ sql }] = await rows<{ sql: string }>(`select pg_get_functiondef('${inner.name}'::regprocedure) sql`)
+      expect(sql).toContain(from)
+      await io.db.exec(sql.replace(from, () => to))
+    }
+    const added = `WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' `
+    await io.db.exec('begin')
+    try {
+      // Köns form före ändringen: samma resultat igen, med samma ägare och rättigheter.
+      await replaceBody(added, '')
+      await io.db.exec(migration)
+      expect(await rows(queues)).toEqual(before)
+      await replaceBody(added, 'WHEN false THEN NULL ')
+      await expect(io.db.exec(migration)).rejects.toThrow('ops_alarm_wrong_recipient_prerequisite_changed')
+    } finally { await io.db.exec('rollback') }
+    expect(await rows(queues)).toEqual(before)
+  }, 60_000)
+
   it('ett fel när ärendet ska stängas rullar inte tillbaka att svaret är sänt', async () => {
     await answer(z04())
     await io.db.exec(`create or replace function prov_stopp() returns trigger language plpgsql as $$ begin raise exception 'prov_stopp'; end $$; create trigger prov_stopp before update on ediel_unresolved_items for each row execute function prov_stopp()`)
@@ -276,12 +302,24 @@ describe('IN.10, VA10 när det inte är fel mottagare', () => {
   }, 60_000)
 
   it.each([
+    ['ett kort nummer som bara ingår i vårt', '90000001', '559000-0001'],
+    ['ett annat kort nummer', '90000002', '90000001'],
+    ['inget nummer på någon sida', '', ''],
+  ])('en registrerad aktör med %s får fortfarande det negativa svaret', async (_name, theirs, ours) => {
+    await seed(`${registered(60, theirs)}; update companies set org_number='${ours}' where id='${OTHER}'`)
+    await answer(z04())
+    expect(await acks()).toHaveLength(1)
+  }, 60_000)
+
+  it.each([
     ['ett annat av våra bolag har id:t', actorId(OTHER, WRONG)],
     ['två av våra bolag har id:t', `${actorId(OTHER, WRONG)}; ${actorId(COMPANY, WRONG)}`],
     ['id:t har nyss gått ut hos oss', actorId(OTHER, WRONG, `,now()-interval '1 day'`)],
     ['registret visar bolagets egen aktör', `${registered(60)}; ${actorId(OTHER, '7399999999999').replace(id(41), id(60))}`],
     ['registret visar en aktör med en roll i bolaget', `${registered(60)}; insert into tenant_actor_roles(company_id,environment,actor_id,role_code) values ('${OTHER}','production','${id(60)}','supplier')`],
     ['registret visar ett av våra organisationsnummer', `${registered(60, '165590000001')}; update companies set org_number='559000-0001' where id='${OTHER}'`],
+    ['registret visar vårt danska nummer med åtta siffror', `${registered(60, 'DK 90 00 00 01')}; update companies set org_number='90000001' where id='${OTHER}'`],
+    ['registret visar vårt norska nummer med nio siffror', `${registered(60, '900 000 001')}; update companies set org_number='900000001' where id='${OTHER}'`],
     ['registret visar ett ombud för ett av bolagen', `${registered(60)}; ${agent(60)}`],
     ['registret visar ombudets andra id', `${registered(60, '5590000002')}; insert into platform_market_actors(id,name,org_number) values ('${id(61)}','Ombudet','559000-0002'); ${agent(61)}`],
   ])('inget svar när %s, bara ett ärende', async (_name, sql) => {
