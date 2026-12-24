@@ -15,8 +15,21 @@ function isProtectedOutboundFamily(message: EdielMessageRow): boolean {
     && !isPrescribedEdielResponse(message)
 }
 
+export const REPLACED_RESCISSION_BLOCKER = 'Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.'
+
+/** NY.47: ett avtal får bara en Z08H. En som har ersatts stoppas här för gott, utan att hindra resten av kön. */
+async function isReplacedRescission(message: EdielMessageRow): Promise<boolean> {
+  if (message.message_family !== 'PRODAT' || message.message_code !== 'Z08' || !message.company_id) return false
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'ediel_supply_rescission_replaced_v1', args: { p_company_id: string; p_message_id: string }) => PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc('ediel_supply_rescission_replaced_v1', { p_company_id: message.company_id, p_message_id: message.id })
+  if (error) throw error
+  return data === true
+}
+
 export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow): Promise<string | null> {
   if (!isProtectedOutboundFamily(message)) return null
+  if (await isReplacedRescission(message)) return REPLACED_RESCISSION_BLOCKER
 
   const productionApprovalBlocker = await getProductionSendApprovalBlocker({
     companyId: message.company_id ?? null,

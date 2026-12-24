@@ -1,6 +1,8 @@
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import { listCompanyBrp } from '@/lib/ediel/production/brpRegister'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import CompanyBrpRegister, { companyBrpFeedback } from './company-register'
 import SignedBrpWorkspace from './workspace'
 
 export const dynamic = 'force-dynamic'
@@ -8,7 +10,7 @@ export const dynamic = 'force-dynamic'
 const recentContractLimit = 100
 
 export default async function SignedBrpPage({ searchParams }: {
-  searchParams: Promise<{ artifactId?: string | string[]; contract?: string | string[] }>
+  searchParams: Promise<{ artifactId?: string | string[]; contract?: string | string[]; ok?: string | string[]; error?: string | string[] }>
 }) {
   const rights = ['communication.read', 'customers.read', 'contracts.read']
   const access = await requireAdminPageAccess({ allOf: rights })
@@ -45,10 +47,14 @@ export default async function SignedBrpPage({ searchParams }: {
   const selectedById = id ? contracts.findIndex(contract => contract.id === id) : -1
   if (selectedById > 0) contracts.unshift(...contracts.splice(selectedById, 1))
   const write = ['communication.write', 'customers.write', 'contracts.write'].every(p => access.permissions.includes(p))
+  const canReview = write && access.permissions.includes('ediel.source.review')
+  const register = await listCompanyBrp({ companyId: access.companyId, actorUserId: access.userId }).catch(() => null)
 
   return (
     <main className="mx-auto max-w-4xl p-4 sm:p-6">
-      <h1 className="mb-2 text-2xl font-semibold">BRP i undertecknat avtal</h1>
+      <h1 className="mb-6 text-2xl font-semibold">Balansansvarig</h1>
+      <CompanyBrpRegister rows={register} userId={access.userId} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
+      <h2 className="mb-2 text-lg font-semibold">BRP i undertecknat avtal</h2>
       <p className="mb-6">Arkivera det undertecknade avtalet och originalet som uttryckligen anger samma balansansvariga part. En annan behörig granskare måste pröva originalen och utfärdarens aktuella mandat innan uppgiften får användas.</p>
       {write && (
         <div className="mb-6 space-y-2">
@@ -68,7 +74,7 @@ export default async function SignedBrpPage({ searchParams }: {
         contracts={contracts}
         initialArtifactId={artifactId}
         canArchive={write}
-        canReview={write && access.permissions.includes('ediel.source.review')}
+        canReview={canReview}
       />
     </main>
   )
