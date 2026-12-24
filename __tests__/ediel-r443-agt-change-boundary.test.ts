@@ -121,6 +121,11 @@ beforeAll(async () => {
       valid_from,mandate_roles,edi_agreement_reference,edi_agreement_signed_on,svk_approved_on)
       select '${uid(78)}',company_id,'test',counterparty_actor_id,relation_type,false,valid_from,mandate_roles,
         edi_agreement_reference,edi_agreement_signed_on,svk_approved_on from tenant_counterparty_relations;`)
+  // The company is not live here, so the approved actor test (20261231882000) never stands in for the evidence per code.
+  await db.exec(`alter table public.companies add column status text;
+    ${ddl('public.ediel_production_state', 'TABLE')}
+    ${ddl('public.ediel_mailboxes', 'TABLE')}
+    ${ddl('public.ediel_send_locks', 'TABLE')}`)
   const source = readFileSync('supabase/migrations/20260930161907_ediel_readiness_current_source_scope.sql', 'utf8')
   await db.exec(source.slice(source.indexOf('-- BEGIN CANONICAL SOURCE PROJECTION'), source.indexOf('-- END CANONICAL SOURCE PROJECTION')))
   const helper = 'gridex_ediel_readiness.agt_current_for_agent_change'
@@ -134,6 +139,10 @@ beforeAll(async () => {
     'gridex_ediel_readiness.capture_before_route_dependencies_v1',
     'gridex_ediel_readiness.capture_before_registry_markets_v1',
     'gridex_ediel_readiness.capture',
+    'gridex_ediel_readiness.new_business_role_v1',
+    'gridex_ediel_readiness.requires_own_agreement_v1',
+    'gridex_ediel_readiness.actor_test_send_proof_v1',
+    'gridex_ediel_readiness.require_own_sender_v1',
     'public.ediel_record_scoped_capability_evidence_v1',
     'public.ediel_scoped_capability_readiness_v1',
     'public.ediel_require_scoped_capability_for_message_v1',
