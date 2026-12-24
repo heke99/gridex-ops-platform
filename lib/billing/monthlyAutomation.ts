@@ -16,7 +16,7 @@ type MonthlyBillingAutomationStatus = 'running' | 'completed' | 'completed_with_
 export type MonthlyBillingAutomationCompanyResult = {
   companyId: string
   billingMonth: string
-  status: MonthlyBillingAutomationStatus
+  status: MonthlyBillingAutomationStatus | 'busy'
   automationRunId: string | null
   metering?: MeteringAutopilotResult | null
   underlayResult?: Awaited<ReturnType<typeof generateBillingUnderlaysForMonth>> | null
@@ -173,12 +173,37 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
 
 export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null } = {}) {
   await assertPlatformSchemaReady()
+  const periodMonth = billingMonth(input.billingMonth)
   const companies = await listCompanies(input.companyId)
   const results: MonthlyBillingAutomationCompanyResult[] = []
   for (const company of companies) {
     const companyId = text(company.id)
     if (!companyId) continue
-    results.push(await runMonthlyBillingAutomationForCompany({ companyId, billingMonth: input.billingMonth, actorUserId: input.actorUserId, companyConfig: company }))
+    try {
+      const result = await runMonthlyBillingAutomationForCompany({
+        companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
+      })
+      results.push(result)
+    } catch (error) {
+      // A refused claim must never finish or replace the current owner's run.
+      // Keep database details and lock tokens out of the scheduler response.
+      if (error instanceof AutomationAlreadyRunningError) {
+        results.push({ companyId, billingMonth: periodMonth, status: 'busy', automationRunId: null,
+          error: 'En månadskörning pågår redan för bolaget.' })
+      } else {
+        console.error('[monthly-billing] company_failed', { companyId, periodMonth })
+        results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null,
+          error: 'Månadskörningen kunde inte slutföras för bolaget.' })
+      }
+    }
   }
-  return { billingMonth: billingMonth(input.billingMonth), processed: results.length, completed: results.filter((row) => row.status === 'completed').length, completedWithBlockers: results.filter((row) => row.status === 'completed_with_blockers').length, failed: results.filter((row) => row.status === 'failed').length, results }
+  return {
+    billingMonth: periodMonth,
+    processed: results.length,
+    completed: results.filter(row => row.status === 'completed').length,
+    completedWithBlockers: results.filter(row => row.status === 'completed_with_blockers').length,
+    busy: results.filter(row => row.status === 'busy').length,
+    failed: results.filter(row => row.status === 'failed').length,
+    results,
+  }
 }
