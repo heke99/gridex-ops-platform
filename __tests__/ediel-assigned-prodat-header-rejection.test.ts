@@ -353,3 +353,16 @@ it('felaktig 311 i Z04H ska kunna rättas till 23-DDQ-PRODAT',()=>{
  expect(parseEdifactPayload(original).applicationReference).toBe('23-DGI-PRODAT')
  expect(observeAssignedProdatHeaderNegativeField(original)).toBe('311')
 })
+
+const tasks = vi.hoisted(()=>vi.fn())
+vi.mock('@/lib/inbound-mail/inboundTaskFactory',()=>({createInboundMailTask:tasks}))
+it('opens an own task instead of a second envelope if transport is uncertain',async()=>{
+ const {createCanonicalAckMessage}=await import('@/lib/ediel/core/kernel')
+ const {sourceMessage,draft}=await corrected311Draft()
+ const error={message:'ediel_header_edition_review_required',code:'23514'}
+ io.rpc.mockResolvedValue({data:null,error})
+ await expect(createCanonicalAckMessage({actorUserId:actor,sourceMessage,ackFamily:'APERAK',outcome:'negative',draft})).rejects.toMatchObject(error)
+ expect(tasks).toHaveBeenCalledWith(expect.objectContaining({companyId:company,actorUserId:actor,taskType:'ediel_prodat_edition_expired',
+  metadata:expect.objectContaining({edielMessageId:source})}))
+ expect(io.rpc).toHaveBeenCalledTimes(1)
+})
