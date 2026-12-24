@@ -12,6 +12,8 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  readKind:'null' as 'null'|'denied'|'undefined'|'malformed'|'falseError'|'zeroError'|'emptyError'|'undefinedError'|'nanError'|'missingError'|'thrown', runtimeMessage:null as EdielMessageRow|null, runtimeActive:false, tableError:'', mutationStage:'' as string, mutationApplied:0, permissions:{} as Record<string,boolean>, permissionError:'', registryFailure:false, registryKind:'valid', mixedConcurrent:false, executorActor:'' as string, mutation:'' as string, unconfirmed:false, captureFailure:false, deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Record<string,unknown>)=>sourceRpc(name,args),from:(table:string)=>tablePort(table)}}))
 // Pass through the actual runtime with original arguments/result identity.
 // Mutation probes act only while this actual invocation is awaiting its ports.

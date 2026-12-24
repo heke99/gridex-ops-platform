@@ -1,5 +1,6 @@
 import {buildAperakDraft,type EdielAperakApplicationError} from '@/lib/ediel/ack'
 import {getEdielMessageById} from '@/lib/ediel/db'
+import type {EdielMessageRow} from '@/lib/ediel/types'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {readReceivedProdatFinalResponsePlan,receivedProdatFinalResponseQualification} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
 import {readExistingAckBeforeDraft} from '@/lib/ediel/core/ackDraftSource'
@@ -8,6 +9,7 @@ import {createCanonicalAckMessage} from '@/lib/ediel/core/kernel'
 import type {ProdatAckObjectScope} from '@/lib/ediel/ack/sourceCorrelation'
 import {createOutboxItem} from '@/lib/ediel/outbox/createOutboxItem'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {otherProdatObjectLineIndices,prodatAckObjectScopes} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 
 /** Manual approval consumes actual native own effects. Each own response and
@@ -22,7 +24,7 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
  const selected=input.objectLineIndices===undefined?physical:physical.filter(group=>input.objectLineIndices!.includes(group.segments[0].index))
  if(input.objectLineIndices&&(!input.objectLineIndices.length||new Set(input.objectLineIndices).size!==input.objectLineIndices.length||selected.length!==input.objectLineIndices.length))throw new Error('prodat_structural_response_scope_required')
  const ids:string[]=[]
- const fixed=new Set<number>()
+ const fixed=new Set<number>(),savedAnswers={},repaired=new Map<string,{retained:EdielMessageRow;lines:number[]}>()
  // Read the actual fixed original before requiring any prospective primary
  // receipt/current owner. This is physical source membership, not acceptance.
  for(const group of selected){
@@ -31,15 +33,20 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
   const reference=segmentComposite(refs[0],1,wire.una)[1]
   if(!reference)continue
   const retained=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:source,ackFamily:'APERAK',ackScope:'object',acknowledgedReferences:[reference],
-   acknowledgedProdatObjects:[{objectId:group.itemId,identityAgency:group.identityAgency,firstLineIndex:lineIndex,lineItemReference:reference}]})
+   acknowledgedProdatObjects:[{objectId:group.itemId,identityAgency:group.identityAgency,firstLineIndex:lineIndex,lineItemReference:reference}],savedAnswers})
   if(!retained)continue
   if(retained.ack_outcome!=='positive'){
    if(input.objectLineIndices)throw new Error('blocked_final_ack_exists: Originalets ACK-utfall är oföränderligt.')
    fixed.add(lineIndex);continue
   }
+  const own=repaired.get(retained.id)??{retained,lines:[]}
+  own.lines.push(lineIndex);repaired.set(retained.id,own);fixed.add(lineIndex)
+ }
+ // One saved answer has one place in the outbox, however many installations it carries.
+ for(const {retained,lines} of repaired.values()){
   await createOutboxItem({actorUserId:input.actorUserId,message:retained,sourceMessageId:source.id,status:'prepared',queueOnlyIfInserted:true,
-   payload:{createdBy:'retained_source_response',sourceMessageId:source.id,objectLineIndices:[lineIndex],ackFamily:'APERAK',outcome:'positive'}})
-  fixed.add(lineIndex);if(!ids.includes(retained.id))ids.push(retained.id)
+   payload:{createdBy:'retained_source_response',sourceMessageId:source.id,objectLineIndices:lines,ackFamily:'APERAK',outcome:'positive'}})
+  ids.push(retained.id)
  }
  const remaining=selected.filter(group=>!fixed.has(group.segments[0].index)).map(group=>group.segments[0].index)
  if(!remaining.length)return ids
@@ -62,12 +69,15 @@ export async function createReceivedProdatCommittedEffectAcks(input:{actorUserId
    return {ercCode:'100',fieldCode:null,text:'OK',referenceQualifier:own.itemId?'Z07':null,referenceNumber:own.itemId,lineItemReference:plan.acknowledgedReferences[0]}
   })
   const applicationErrors=[...input.ownNegativeErrors,...positives]
+  // An installation that is neither rejected nor executed stays open and gets its own answer later (NY.02).
+  const answered=[...final.plans.map(plan=>plan.objectLineIndices[0]),...prodatAckObjectScopes({sourceWire:wire,messageCode:source.message_code,outcome:'negative',applicationErrors:input.ownNegativeErrors}).map(own=>own.firstLineIndex)]
+  const open=otherProdatObjectLineIndices(wire,source.message_code,answered)
   let ack=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:final.sourceMessage,ackFamily:'APERAK',outcome:'negative',ackScope:'object',
    acknowledgedReferences:applicationErrors.map(error=>error.lineItemReference).filter((reference):reference is string=>Boolean(reference))})
   const retained=ack!==null
   if(!ack){
    const qualification=await readSourceBoundOutboundAckRulePackEvidence({companyId:input.companyId,environment:source.environment,sourceMessageId:source.id})
-   const draft=buildAperakDraft({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,outcome:'negative',ackScope:'object',ackSourceQualification:qualification,applicationErrors})
+   const draft=buildAperakDraft({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,outcome:'negative',ackScope:'object',ackSourceQualification:qualification,applicationErrors,prodatOpenObjectLineIndices:open})
    ack=await createCanonicalAckMessage({actorUserId:input.actorUserId,sourceMessage:qualification.sourceMessage,ackFamily:'APERAK',outcome:'negative',draft})
   }
   await createOutboxItem({actorUserId:input.actorUserId,message:ack,sourceMessageId:source.id,status:retained?'prepared':'queued',queueOnlyIfInserted:true,

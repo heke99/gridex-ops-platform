@@ -20,6 +20,8 @@ const port = vi.hoisted(() => ({
 
 // Only the external DB and IMAP ports are replaced. Runtime, admission, ACK
 // original qualification, coordinator, writer and alarm consumer are actual.
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service', () => {
   class Query {
     filters: Array<(row: Row) => boolean> = []

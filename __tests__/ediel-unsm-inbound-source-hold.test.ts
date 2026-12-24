@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ get: vi.fn(), event: vi.fn(), endpoint: vi.fn(), record: vi.fn(), capture: vi.fn(),
   actor: vi.fn(), rpc: vi.fn(), from: vi.fn(), canonicalAck: vi.fn() }))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: mocks.rpc, from: mocks.from } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: mocks.get, createEdielMessageEvent: mocks.event,
   getEdielRouteProfileByCommunicationRouteId: vi.fn(), listAckMessagesForSource: vi.fn(), listEdielMessagesByIds: vi.fn(),

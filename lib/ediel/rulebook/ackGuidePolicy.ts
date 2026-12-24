@@ -304,9 +304,9 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
    // per own installation in multiple APERAK messages.
    // Native immutable own response receipts qualify each actual final scope;
    // siblings omitted from this wire cannot be inferred accepted or rejected.
-   const outcomes=new Map<number,boolean>()
+   const outcomes=new Map<number,boolean>(),known=objects.map(object=>({object,refs:references(source,object.segments,'LI'),id:value(source,object.segments[0],3)}))
    for(const group of groups){
-    const li=one(references(wire,group,'LI')),objectId=one(references(wire,group,'Z07')),matches=objects.filter(object=>li?references(source,object.segments,'LI').includes(li):objectId?value(source,object.segments[0],3)===objectId:false)
+    const li=one(references(wire,group,'LI')),objectId=one(references(wire,group,'Z07')),matches=known.filter(own=>li?own.refs.includes(li):objectId?own.id===objectId:false).map(own=>own.object)
     if(functionCode==='27'&&!li&&!objectId)continue
     if(matches.length!==1){add('ACK_PRODAT_OWN_OBJECT_SCOPE_MISMATCH','ERC ska avse en entydig egen anläggning i ursprungsmeddelandet.','RFF/A209/A226');continue}
     const original=matches[0],physicalId=segmentComposite(original.segments[0],3,source.una)[0]??'',originalLi=one(references(source,original.segments,'LI'))

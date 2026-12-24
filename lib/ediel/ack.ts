@@ -797,6 +797,8 @@ function buildAckDraft(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
   prodatAcknowledgementLineIndices?:readonly number[]
+  /** Installations that this answer leaves open. Each gets its own later answer. */
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -884,7 +886,7 @@ function buildAckDraft(params: {
             relatedTransactionReference: params.relatedTransactionReference ?? null,
             utiltsHeaderRejected: params.utiltsHeaderRejected,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
-            prodatOpenObjectLineIndices:common?.openObjects?.map(own=>own.lineIndex),
+            prodatOpenObjectLineIndices:common?.openObjects?.map(own=>own.lineIndex)??params.prodatOpenObjectLineIndices,
           })
         : buildUtiltsErrSegments({
             sourceMessage: params.sourceMessage,
@@ -1088,6 +1090,7 @@ export function buildAperakDraft(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -1104,6 +1107,7 @@ export function buildAperakDraft(params: {
     relatedTransactionReference: params.relatedTransactionReference ?? null,
     utiltsHeaderRejected: params.utiltsHeaderRejected,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
   })
 }
 
@@ -1136,6 +1140,7 @@ export function buildAckDraftForSource(params: {
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -1159,6 +1164,7 @@ export function buildAckDraftForSource(params: {
       relatedTransactionReference: params.relatedTransactionReference ?? null,
       utiltsHeaderRejected: params.utiltsHeaderRejected,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
       ackSourceQualification:params.ackSourceQualification,
     prodatCommonHeaderRejectionEvidence:params.prodatCommonHeaderRejectionEvidence,
     })

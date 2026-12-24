@@ -8,7 +8,7 @@ import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
 import {tenantDb} from '@/lib/supabase/tenantDb'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatDocumentState} from '@/lib/ediel/prodat/prodatDocumentFields'
-import {prodatAckObjectScopes,resolveProdatAckMessageFunction} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {nameableProdatErrors,otherProdatObjectLineIndices,prodatAckObjectScopes,resolveProdatAckMessageFunction} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 
 /** Fynd 025: a non-PRODAT own ACK that was persisted as `draft` but never got
  * its outbox row (enqueue failed after creation) may be queued on replay.
@@ -36,23 +36,29 @@ export function isProtectedProdatDocumentReferenceHold(error:unknown):boolean{
 /** Operational construction follows protected replay first, then the actual
  * immutable source capability. The public synchronous builder remains a pure
  * observational renderer and cannot provide this original authority itself. */
-export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraftForSource>[0]&{actorUserId:string;onDocumentReferenceHold?:(hold:Error)=>void}):Promise<
+export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraftForSource>[0]&{actorUserId:string;onDocumentReferenceHold?:(hold:Error)=>void
+ /** NY.02: reject the faulty installations alone and leave the others open for their own answer. */
+ leaveOtherProdatObjectsOpen?:boolean}):Promise<
  {kind:'existing';message:EdielMessageRow;queueRepair?:boolean}|{kind:'draft';draft:CreateEdielMessageInput}
 >{
- let references:string[],scope:'interchange'|'message'|'transaction'|'object'
+ // The installation of an error that cannot be named to the sender stays open for a person; the others keep their answer.
+ if(input.leaveOtherProdatObjectsOpen&&input.ackFamily==='APERAK'&&input.outcome==='negative')input={...input,applicationErrors:nameableProdatErrors(input.sourceMessage,input.applicationErrors)}
+ let references:string[],scope:'interchange'|'message'|'transaction'|'object',open:number[]|undefined
  const sourceWire=input.ackFamily==='APERAK'&&input.sourceMessage.raw_payload?tokenizeEdifact(input.sourceMessage.raw_payload):null
  const sourceUnh=sourceWire?.segments.find(token=>token.tag==='UNH')
  const isProdat=input.ackFamily==='APERAK'&&sourceWire&&sourceUnh&&segmentComposite(sourceUnh,2,sourceWire.una)[0]==='PRODAT'
  if(isProdat){
+  // Both reads below look among the same saved answers, which are read and checked once.
+  const savedAnswers={}
   // True P27/header originals cover the whole source and are read before any
   // fresh error qualification. A P34 original never satisfies this read.
-  const whole=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,ackFamily:'APERAK',outcome:input.outcome,ackScope:'message'})
+  const whole=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,savedAnswers,ackFamily:'APERAK',outcome:input.outcome,ackScope:'message'})
   if(whole)return {kind:'existing',message:whole}
   let referenceError:unknown,objects:ReturnType<typeof prodatAckObjectScopes>=[]
   try{objects=prodatAckObjectScopes({sourceWire,messageCode:input.sourceMessage.message_code,outcome:input.outcome??'positive',applicationErrors:input.applicationErrors,relatedTransactionReference:input.relatedTransactionReference,prodatAcknowledgementLineIndices:input.prodatAcknowledgementLineIndices});references=objects.flatMap(own=>own.lineItemReference?[own.lineItemReference]:[])}
   catch(error){referenceError=error;references=[]}
   if(objects.length){
-   const original=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,ackFamily:'APERAK',outcome:input.outcome,ackScope:'object',acknowledgedReferences:references,acknowledgedProdatObjects:objects})
+   const original=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,savedAnswers,ackFamily:'APERAK',outcome:input.outcome,ackScope:'object',acknowledgedReferences:references,acknowledgedProdatObjects:objects})
    if(original)return {kind:'existing',message:original}
   }
   // A255 cannot copy an absent physical header BGM/1004. Preserve both
@@ -69,6 +75,7 @@ export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraf
   if(fn==='34'&&referenceError)throw referenceError
   if(fn==='34'&&!objects.length)throw new Error('aperak_prodat_requested_scope_unqualified')
   scope=fn==='27'?'message':'object'
+  if(input.leaveOtherProdatObjectsOpen&&fn==='34'&&input.outcome==='negative')open=otherProdatObjectLineIndices(sourceWire,input.sourceMessage.message_code,objects.map(own=>own.firstLineIndex))
  }else{
   references=input.ackFamily==='CONTRL'||input.utiltsHeaderRejected?[]:input.relatedTransactionReference?[input.relatedTransactionReference]
    :getUtiltsAckTransactionTargets(input.sourceMessage).map(target=>target.reference)
@@ -87,5 +94,5 @@ export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraf
    commonEvidence=(await readProdatCommonHeaderRejectionEvidence({companyId,environment:input.sourceMessage.environment,
      sourceMessageId:input.sourceMessage.id,expectedRawPayload:input.sourceMessage.raw_payload,actorUserId:input.actorUserId})).evidence
  }
- return {kind:'draft',draft:buildAckDraftForSource({...input,ackScope:scope,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonEvidence})}
+ return {kind:'draft',draft:buildAckDraftForSource({...input,prodatOpenObjectLineIndices:open,ackScope:scope,ackSourceQualification,prodatCommonHeaderRejectionEvidence:commonEvidence})}
 }

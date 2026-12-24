@@ -977,7 +977,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     attachProdatRegelMatning(held,base.prodatRegelMatning)
     // Attach historical evidence only to the unchanged held report. No address
     // availability or accepted APP/FUNCTION/response owner is established here.
-    if(originalNull&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){
+    // The same evidence carries a rejection of the installations that are wrong whatever the address says (NY.02).
+    if((originalNull||responsePlan.some(response=>response.family==='APERAK'))&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){
      try{
       await assertEdielTenantActor({companyId:historyCompanyId,actorUserId,permissionAnyOf:['ediel.read','communication.read']})
       if(!sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical))return held
@@ -988,6 +989,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       held.validationReport={...held.validationReport,rulePackEvidence:{profileKey:evidence.profileKey,
        ...(evidence.databaseProfileKey!==undefined?{databaseProfileKey:evidence.databaseProfileKey}:{}),messageProfileId:evidence.messageProfileId,
        rulePackId:evidence.rulePackId,sourceHash:evidence.sourceHash,version:evidence.originalVersion,snapshot:evidence.originalSnapshot}}
+      const facet=buildReceivedProdatResponseValidation(message,held)
+      if(facet?.responses.length)initialProdatResponseOwners.set(held,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),facet})
      }catch{ /* A denied/unavailable current READ or registry leaves the original hold intact. */ }
     }
     return held

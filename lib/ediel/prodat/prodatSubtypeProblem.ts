@@ -1,5 +1,6 @@
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
+import {prodatCharacteristicValues} from '@/lib/ediel/prodat/prodatCharacteristicFields'
 import {findProdatSubtypeRule,PRODAT_SUBTYPE_RULES} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import {PRODAT_CANONICAL_PROFILES} from '@/lib/ediel/rulebook/prodatRulebook'
 
@@ -34,4 +35,12 @@ export function hasProdatSubtypeProblem(raw:unknown):boolean{
    return rule?.transactionReasonCode===value&&rule.allowedMessageCodes.some(allowed=>allowed===code)}
   return installations.length>0&&(installations.some(values=>values.length!==1||!known(values[0]))||new Set(installations.map(([value])=>value)).size>1)
  }catch{return false}
+}
+
+/** The subtype (223) that selects the rules of the message: the first readable one, unless it is unknown for the code and
+ * exactly one valid subtype stands beside it. The unknown one is then rejected on its own installation (NY.02). */
+export function prodatMessageSubtype(segments:Parameters<typeof prodatCharacteristicValues>[1],una:Parameters<typeof prodatCharacteristicValues>[2],code:string|null):string|null{
+ const values=[...new Set(prodatCharacteristicValues('223',segments,una).map(value=>value.toUpperCase()))]
+ const known=values.length>1?values.filter(value=>findProdatSubtypeRule(value,code as Parameters<typeof findProdatSubtypeRule>[1])?.allowedMessageCodes.some(allowed=>allowed===code)):[]
+ return (known.length===1?known[0]:values[0])??null
 }

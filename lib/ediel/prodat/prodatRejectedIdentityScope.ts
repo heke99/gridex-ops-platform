@@ -53,11 +53,15 @@ const messageWithoutIdentity = rememberMessageReading((source, una, code: string
     || all.problems.some(problem => problem.fieldNumber === '314')) return held
   // Only the first register of an installation carries the subtype.
   const owners = groups.filter(group => group.registerPosition === 1)
-  const reasons = prodatCharacteristicValues('223', all.tokens, una), rule = findProdatSubtypeRule(reasons[0], code)
-  if (reasons.length !== owners.length || rule?.transactionReasonCode !== reasons[0]
-    || prodatIdentityOmissionCases().some(entry => entry.messageCode === code && entry.transactionReason === reasons[0])
-    || reasons.some(reason => reason !== reasons[0])
-    || evaluateProdatTransactionReason({rawSegments, una, code}).issues.length
+  const own = owners.map(group => prodatCharacteristicValues('223', group.segments, una))
+  // An installation whose own subtype is missing or unknown is rejected for that too (NY.02). It does not stop the others,
+  // and the subtype of the message is the one the others carry.
+  const known = (value: string | undefined) => value !== undefined && findProdatSubtypeRule(value, code)?.transactionReasonCode === value
+  const wrongSubtypes = owners.filter((_, index) => !known(own[index][0])).length
+  const [reason, ...others] = new Set(own.flat().filter(known)), {issues} = evaluateProdatTransactionReason({rawSegments, una, code})
+  if (reason === undefined || others.length || own.some(values => values.length > 1) || own.flat().length !== prodatCharacteristicValues('223', all.tokens, una).length
+    || prodatIdentityOmissionCases().some(entry => entry.messageCode === code && entry.transactionReason === reason)
+    || issues.length !== wrongSubtypes || issues.some(issue => issue.code !== 'PRODAT_TRANSACTION_REASON_INVALID')
     || code !== 'Z05' && !isPlainMessage(code, all.tokens, una, unb)) return held
   const references = new Map<string, number>()
   for (const li of owners.map(group => reference(group, una))) if (li !== null) references.set(li, (references.get(li) ?? 0) + 1)
@@ -78,8 +82,7 @@ function isPlainMessage(code: string, tokens: ReturnType<typeof prodatRegisterGr
   return tokens.every((token, index) => {
     if (token.tag !== 'CCI' || segmentComposite(token, 2, una)[0]?.trim().toUpperCase() !== 'Z13') return true
     const value = tokens[index + 1], parts = value ? segmentComposite(value, 1, una) : []
-    return segmentUntrimmedRaw(token) === `CCI${element}${element}Z13` && !!value
-      && segmentUntrimmedRaw(value) === `CAV${element}${parts[0]}${una.componentDataElementSeparator.repeat(parts.length - 1)}`
+    return segmentUntrimmedRaw(token) === `CCI${element}${element}Z13` && (value?.tag !== 'CAV' || segmentUntrimmedRaw(value) === `CAV${element}${parts[0]}${una.componentDataElementSeparator.repeat(parts.length - 1)}`)
   })
 }
 

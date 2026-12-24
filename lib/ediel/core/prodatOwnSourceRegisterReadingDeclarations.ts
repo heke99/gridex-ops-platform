@@ -1,3 +1,4 @@
+import {prodatRejectedOwnLines} from '@/lib/ediel/prodat/prodatRejectedOwnLines'
 import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -55,7 +56,9 @@ function physicalSource(source:EdielMessageRow) {
     ||application.length!==1||application[0]!=='23-DDQ-PRODAT'||segmentComposite(documents[0],1,wire.una)[0]!=='Z04'
     ||prodatRegisterReadingMarket(wire.segments,wire.una)!=='electricity'
     ||source.environment!==(segmentComposite(interchanges[0],11,wire.una)[0]==='1'?'test':'production'))return null
-  const grouped=prodatRegisterGroups(wire.segments,wire.una,'Z04')
+  // An installation that is rejected on its own line (209, 223) states nothing here. The others are read as if alone (NY.02).
+  const rejected=prodatRejectedOwnLines(wire.segments.map(row=>row.raw),wire.una,'Z04')
+  const grouped={groups:prodatRegisterGroups(wire.segments,wire.una,'Z04').groups.filter(group=>!rejected.has(group.lineIndex))}
   const first=grouped.groups.filter(group=>group.firstLineIndex===group.lineIndex)
   if(!first.length||grouped.groups.some(group=>group.messageIndex!==0||!group.validRegisterChain)
     ||first.some(group=>!group.itemId||!['9','89'].includes(group.identityAgency??'')))return null

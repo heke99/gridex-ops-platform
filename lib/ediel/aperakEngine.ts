@@ -402,15 +402,14 @@ export function renderAperakEdiel(params: {
   // object does not grant success for an untouched sibling. Only actual own
   // outcomes supplied by the processing owner may complete a mixed response.
   if (hasProdatWire && bgmFunction === '34' && sourceWire) {
-    const objects = prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups.filter(group => group.registerPosition === 1)
+    const objects = prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups.filter(group => group.registerPosition === 1).map(group => {
+      const refs = group.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
+      return { lineIndex: group.lineIndex, itemId: group.itemId, li: refs.length === 1 ? segmentComposite(refs[0], 1, sourceWire.una)[1] : null }
+    })
     const answered = new Set<number>()
     for (const error of errors) {
-      const matches = objects.filter(group => {
-        const refs = group.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
-        const li = refs.length === 1 ? segmentComposite(refs[0], 1, sourceWire.una)[1] : null
-        return (error.lineItemReference ? error.lineItemReference === li : error.referenceNumber === group.itemId)
-          && (!error.referenceNumber || error.referenceNumber === group.itemId)
-      })
+      const matches = objects.filter(({ itemId, li }) => (error.lineItemReference ? error.lineItemReference === li : error.referenceNumber === itemId)
+        && (!error.referenceNumber || error.referenceNumber === itemId))
       if (matches.length !== 1) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
       answered.add(matches[0].lineIndex)
     }

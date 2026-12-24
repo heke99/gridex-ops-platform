@@ -171,7 +171,6 @@ describe('inbound PRODAT profile coverage', () => {
   const correct = kind('Z05', 'L'), reporting = kind('Z15', 'V')
   it.each([
     ['two subtypes', inboundProdatWire(correct, ['Z22', 'Z23'], { lines: ['1', '3'] })],
-    ['a subtype on the first installation only', recount(inboundProdatWire(correct, ['Z22', 'Z22'], { lines: ['1', '3'] }).replace(/CCI\+\+Z13'CAV\+Z22'(?=RFF\+LI:OWN-2)/, ''))],
     ['a subtype in the header', inboundProdatWire(correct, ['Z22'], { lines: ['2'] }).replace(/(LIN[^']*')(CCI\+\+Z13'CAV\+Z22')/, '$2$1')],
     ['two subtypes on one installation', recount(inboundProdatWire(correct, ['Z22'], { lines: ['2'] }).replace("CAV+Z22'", "CAV+Z22'CCI++Z13'CAV+Z22'"))],
     ['an unknown subtype', inboundProdatWire(correct, ['Z99'], { lines: ['2'] })],
@@ -186,6 +185,16 @@ describe('inbound PRODAT profile coverage', () => {
     expect(result.resolved).toEqual([])
     expect(result.stored).toEqual([])
     expect(result.negative).toEqual([expect.objectContaining({ p_company_id: company, p_inbound_email_message_id: mailId, p_expected_raw_payload: raw })])
+  })
+  // NY.02, FK-PF-Z05L-223: the installation without a valid subtype is rejected alone, by the rules the others state themselves.
+  it.each([
+    ['missing', recount(inboundProdatWire(correct, ['Z22', 'Z22']).replace(/CCI\+\+Z13'CAV\+Z22'(?=RFF\+LI:OWN-2)/, ''))],
+    ['unknown', inboundProdatWire(correct, ['Z22', 'Z99'])],
+  ])('stores a message where the subtype of one installation is %s with the profile of the others', async (_name, raw) => {
+    const result = await receive(raw)
+    expect(result.refusal).toBeNull()
+    expect(result.negative).toEqual([])
+    expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(correct) }])
   })
   // FK-PF-Z14V-226, FK-PF-Z15V-226 and the same rows for VH, N and C: a missing own reference is answered with 41/226.
   // A malformed C829 (258) is likewise for the ordinary rules to judge. Both need the stored original.

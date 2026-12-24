@@ -455,7 +455,8 @@ export async function createCanonicalAckMessage(params: {
   }
 
   if(params.ackFamily==='APERAK' && prodatWire && (!isListedProdatDocumentCode(prodatDocumentValue('202',prodatWire.segments,prodatWire.una))
-    ||observeAssignedProdatHeaderNegativeField(params.sourceMessage.raw_payload))) {
+    // An original with its own rule profile, such as one valid subtype beside a faulty one, is answered the ordinary way.
+    ||params.sourceMessage.canonical_rule_pack_id==null&&observeAssignedProdatHeaderNegativeField(params.sourceMessage.raw_payload))) {
     if(params.outcome!=='negative' || allowSequencedTransactionAck)throw new Error('canonical_common_header_negative_only')
     const {sourceMessage,evidence}=await readProdatCommonHeaderRejectionEvidence({companyId,environment,
       sourceMessageId:params.sourceMessage.id,expectedRawPayload:params.sourceMessage.raw_payload!,actorUserId})

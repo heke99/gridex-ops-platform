@@ -10,6 +10,8 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./helpers/prodatOwnSourceReadingAdapter')).prodatOwnSourceReadingAdapter(()=>io.ownSourceReadings,{rpc:(name:string,args:Record<string,unknown>)=>sourceRpc(name,args),from:(table:string)=>tablePort(table)})}))
 // The copy probe still executes the real validator first. It replaces only
 // that actual return object's identity, never its national checks or facts.
@@ -210,6 +212,8 @@ function setMessage(message:EdielMessageRow){io.message=message;io.tables.ediel_
 const run=()=>processInboundEdielMessage({actorUserId:actor,edielMessageId:io.message.id})
 const native=(name:string)=>io.calls.filter(call=>call.name===name)
 const aperak=()=>io.drafts.filter(draft=>draft.messageFamily==='APERAK')
+/** r4456 NY.02: the faulty installation is rejected alone. Its sibling is never named, so it stays open for its own answer. */
+const rejectedAlone=()=>aperak().map(draft=>[draft.ackOutcome,String(draft.rawPayload).match(/ERC\+[^:']*/g),String(draft.rawPayload).match(/RFF\+(?:Z07|LI):[^']*/g)])
 const finalPositive=()=>aperak().filter(draft=>String(draft.rawPayload).includes('ERC+100'))
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
  io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
@@ -237,7 +241,7 @@ it('protected E source-read failure preserves own national negative while withho
  expect(io.actualDecision?.syntaxDecision).toBe('accepted')
  const errors=io.actualDecision?.responsePlan.flatMap(plan=>plan.applicationErrors??[])
  expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:'310',referenceNumber:pointB})]))
- expect(aperak()).toEqual([]);expect(finalPositive()).toEqual([]);expect(native('ediel_apply_customer_life_event_source_v1')).toEqual([])
+ expect(rejectedAlone()).toEqual([['negative',['ERC+42'],[`RFF+Z07:${pointB}`,'RFF+LI:CASE-2']]]);expect(finalPositive()).toEqual([]);expect(native('ediel_apply_customer_life_event_source_v1')).toEqual([])
  expect(io.message.validation_report).toMatchObject({customerLifeEventSourceIncident:{kind:'source_read_unavailable',authorizesBusinessEffects:false}})
 })
 it('a failing E effect retains its own national error without inventing a final outcome for an untouched sibling',async()=>{
@@ -245,7 +249,7 @@ it('a failing E effect retains its own national error without inventing a final 
  expect(native('ediel_apply_customer_life_event_source_v1')).toHaveLength(1)
  const errors=io.actualDecision?.responsePlan.flatMap(plan=>plan.applicationErrors??[])
  expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:'310',referenceNumber:pointB})]))
- expect(aperak()).toEqual([]);expect(finalPositive()).toEqual([])
+ expect(rejectedAlone()).toEqual([['negative',['ERC+42'],[`RFF+Z07:${pointB}`,'RFF+LI:CASE-2']]]);expect(finalPositive()).toEqual([])
  expect(io.events.some(event=> (event.payload as {customerLifeEventEffect?:string;authorizesBusinessEffects?:boolean})?.customerLifeEventEffect==='held'&&(event.payload as {authorizesBusinessEffects?:boolean}).authorizesBusinessEffects===false)).toBe(true)
 })
 it('same-invocation full APP and own function-good scope reaches its native effect while an unknown sibling stays held',async()=>{
@@ -278,7 +282,7 @@ it('complete mixed supply source reaches one native owner before committed ACKs 
  setMessage(supplyMessage());const original=io.message.raw_payload;io.domainResult=supplyResult();await run()
  expect(io.actualDecision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'accepted'})
  expect(native('ediel_apply_supply_source_v1')).toHaveLength(1);expect(io.message.raw_payload).toBe(original)
- expect(io.trace.indexOf('ediel_apply_supply_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(aperak()).toEqual([])
+ expect(io.trace.indexOf('ediel_apply_supply_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(rejectedAlone()).toEqual([['negative',['ERC+41'],[`RFF+Z07:${pointB}`,'RFF+LI:CASE-2']]])
  expect(io.trace.indexOf('ediel_project_supply_end_followup_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
  expect(native('ediel_project_supply_end_followup_v1')).toHaveLength(1)
  expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1)
@@ -288,7 +292,7 @@ it('source-qualified N decline without object identity reaches its own parent, p
  setMessage(permissionMessage());io.domainResult=permissionResult();await run()
  expect(io.actualDecision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'accepted'})
  expect(native('ediel_apply_permission_source_v1')).toHaveLength(1);expect(native('ediel_apply_supply_source_v1')).toHaveLength(0)
- expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(aperak()).toEqual([])
+ expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(rejectedAlone()).toEqual([['negative',['ERC+42'],['RFF+LI:REQUEST-2']]])
  expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
  expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({payload:expect.objectContaining({fullyApplied:false,reviewRequired:true,
   permissionResults:[{permissionId:id(93),applied:true,status:'declined'}],sourceObjectPartition:expect.arrayContaining([expect.objectContaining({object:expect.objectContaining({objectId:null}),status:'rejected'})])})})]))

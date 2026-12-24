@@ -36,10 +36,10 @@ const answers = (id: string) => rows<{ company_id: string; family: string; outco
 const read = async (id: string) => (await answers(id)).map(answer => [answer.family, answer.outcome, ...answer.family === 'APERAK'
   ? [answer.raw.match(/'BGM\+[^']*\+(\d+)'/)?.[1], ...answer.raw.split(/(?=ERC\+)/).slice(1).map(group =>
     `${group.match(/ERC\+(\d+)/)![1]}/${group.match(/FTX\+AAO\+\+(\d+)/)?.[1]}@${group.match(/RFF\+LI:([^']+)/)?.[1]?.split('-')[1]}`)] : []].join(' '))
-const tasks = (id: string) => rows<{ company_id: string; type: string; status: string; minutes: number; reason: string | null; open: number }>(`select t.company_id,t.task_type "type",t.status,
-  (extract(epoch from t.due_at-m.message_received_at)/60)::int minutes,t.metadata->>'heldReason' reason,(t.metadata->>'openInstallations')::int "open"
+const tasks = (id: string) => rows<{ company_id: string; type: string; status: string; minutes: number; reason: string | null; open: number[] }>(`select t.company_id,t.task_type "type",t.status,
+  (extract(epoch from t.due_at-m.message_received_at)/60)::int minutes,t.metadata->>'heldReason' reason,t.metadata->'openLines' "open"
   from customer_operation_tasks t join ediel_messages m on m.id::text=t.metadata->>'edielMessageId' where m.id=$1`, [id])
-const review = (own: { id: string }, reason: string | null, open: number) => ({ company_id: own.id, type: 'ediel_subtype_review', status: 'open', minutes: 30, reason, open })
+const review = (own: { id: string }, reason: string | null, open: number[]) => ({ company_id: own.id, type: 'ediel_answer_review', status: 'open', minutes: 30, reason, open })
 
 async function receive(input: MailWire, change: (wire: string) => string = wire => wire, own = company(input.code)) {
   const before = await effects(), id = await mailIn(io.db, own, change(mailWire(own, input)))
@@ -71,10 +71,10 @@ describe('undertypen saknas eller är okänd', () => {
   it('ett värde som är längre än fältet tillåter är ett syntaxfel: bara negativ CONTRL', async () => {
     expect((await receive({ code: 'Z05', objects: objects('A'.repeat(60)) })).answer).toEqual(['CONTRL negative'])
   }, T)
-  it('rätta anläggningar i samma meddelande avvisas inte utan går till en person', async () => {
+  it('rätta anläggningar i samma meddelande avvisas inte: de får sin vanliga behandling, här en uppgift', async () => {
     const { answer, tasks, own } = await receive({ code: 'Z05', objects: objects('Z22', null, 'Z22') })
     expect(answer).toEqual(['CONTRL positive', 'APERAK negative 34 41/223@2'])
-    expect(tasks).toEqual([review(own, null, 2)])
+    expect(tasks).toEqual([review(own, null, [1, 3])])
   }, T)
 })
 
@@ -82,7 +82,7 @@ describe('det som paketet inte ger svar på går till en person i tid', () => {
   it('olika giltiga undertyper: inget påhittat fel', async () => {
     const { answer, tasks, own } = await receive({ code: 'Z05', objects: objects('Z22', 'Z23') })
     expect(answer).toEqual(['CONTRL positive'])
-    expect(tasks).toEqual([review(own, 'different_subtypes', 2)])
+    expect(tasks).toEqual([review(own, 'different_subtypes', [1, 2])])
   }, T)
   it('Z04A och Z04D får sin vanliga uppgift, inte två', async () => {
     const { id, answer, tasks: own } = await receive({ code: 'Z04', objects: objects('Z26', 'Z70') })
@@ -90,22 +90,34 @@ describe('det som paketet inte ger svar på går till en person i tid', () => {
     expect(own).toEqual([])
     expect(await rows(`select task_type "type",title from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [id])).toMatchObject([{ title: 'Avgör en anmälan med både Z04A och Z04D' }])
   }, T)
-  it.each<[string, (wire: string) => string, string]>([
-    ['två undertyper i samma uppgift', wire => recount(wire.replace("CAV+Z99'", "CAV+Z22'CAV+Z23'")), 'several_subtypes_on_one_installation'],
-    ['två undertyper på samma anläggning', wire => recount(wire.replace("CAV+Z99'", "CAV+Z99'CCI++Z13'CAV+Z22'")), 'several_subtypes_on_one_installation'],
-    ['fel radnummer', wire => wire.replace('LIN+2+', 'LIN+3+'), 'line_number'],
-    ['ärendereferensen saknas', wire => recount(wire.replace(/RFF\+LI:[^']*-1'/, '')), 'installation_or_reference'],
-    ['anläggningen saknas', wire => wire.replace(/LIN\+1\+\+[^']*'/, "LIN+1'"), 'installation_or_reference'],
-  ])('%s', async (_name, change, reason) => {
+  it.each<[string, (wire: string) => string]>([
+    ['två undertyper i samma uppgift', wire => recount(wire.replace("CAV+Z99'", "CAV+Z22'CAV+Z23'"))],
+    ['två undertyper på samma anläggning', wire => recount(wire.replace("CAV+Z99'", "CAV+Z99'CCI++Z13'CAV+Z22'"))],
+  ])('%s', async (_name, change) => {
     const { answer, tasks, own } = await receive({ code: 'Z05', objects: objects('Z99', 'Z22') }, change)
     expect(answer).toEqual(['CONTRL positive'])
-    expect(tasks).toMatchObject([{ company_id: own.id, type: 'ediel_subtype_review', reason, minutes: 30 }])
+    expect(tasks).toMatchObject([{ company_id: own.id, type: 'ediel_answer_review', open: [1, 2], minutes: 30 }])
+  }, T)
+})
+describe('ett annat fel bredvid den okända undertypen', () => {
+  // En rätt rad ger meddelandet dess undertyp. Då avvisas den felaktiga raden med alla sina fel, precis som reglerna säger.
+  it('fel radnummer avvisar hela meddelandet', async () => {
+    const { answer, tasks } = await receive({ code: 'Z05', objects: objects('Z99', 'Z22') }, wire => wire.replace('LIN+2+', 'LIN+3+'))
+    expect(answer).toEqual(['CONTRL positive', 'APERAK negative 27 42/314@2 42/223@1'])
+    expect(tasks).toEqual([])
+  }, T)
+  it('saknad ärendereferens och saknad anläggning avvisas på samma rad, och den rätta raden har en uppgift', async () => {
+    const noReference = await receive({ code: 'Z05', objects: objects('Z99', 'Z22') }, wire => recount(wire.replace(/RFF\+LI:[^']*-1'/, '')))
+    expect(noReference.answer).toEqual(['CONTRL positive', 'APERAK negative 34 41/226@undefined 42/223@undefined'])
+    const noPoint = await receive({ code: 'Z05', objects: objects('Z99', 'Z22') }, wire => wire.replace(/LIN\+1\+\+[^']*'/, "LIN+1'"))
+    expect(noPoint.answer).toEqual(['CONTRL positive', 'APERAK negative 34 41/209@1 42/223@1'])
+    for (const { own, tasks } of [noReference, noPoint]) expect(tasks).toEqual([review(own, null, [2])])
   }, T)
 })
 it('fel processreferens och okänd undertyp: en person avgör', async () => {
   const { answer, tasks } = await receive({ code: 'Z05', objects: objects('Z99'), application: '23-DGI-PRODAT' }, undefined, clientB)
   expect(answer).toEqual(['CONTRL positive'])
-  expect(tasks).toEqual([review(clientB, 'application_reference', 0)])
+  expect(tasks).toEqual([review(clientB, 'application_reference', [1])])
 }, T)
 const recount = (wire: string) => wire.replace(/UNT\+\d+\+/, `UNT+${wire.slice(wire.indexOf('UNH+'), wire.indexOf('UNZ+')).split("'").length - 1}+`)
 
@@ -151,6 +163,9 @@ it('koden och databasen väljer samma meddelanden, och de nya funktionerna är s
     const [{ chosen }] = await rows<{ chosen: boolean }>('select gridex_ediel_header_negative_birth.classify_subtypes_v1($1) is not null chosen', [wire])
     expect([wire.match(/BGM\+[^+]+/)![0], ...wire.match(/CCI\+\+Z13'CAV\+[^']*/g) ?? [], hasProdatSubtypeProblem(wire)]).toEqual([wire.match(/BGM\+[^+]+/)![0], ...wire.match(/CCI\+\+Z13'CAV\+[^']*/g) ?? [], chosen])
   }
-  for (const name of ['classify_subtypes_v1(text)', 'subtype_evidence_v1(jsonb,jsonb)', 'first_subtype_group_v1(jsonb,jsonb)', 'subtype_task_v1(ediel_messages,jsonb)']) for (const role of ['anon', 'authenticated', 'service_role'])
-    expect(await rows('select has_function_privilege($1,$2,\'execute\') ok', [role, `gridex_ediel_header_negative_birth.${name}`])).toEqual([{ ok: false }])
+  for (const name of ['gridex_ediel_header_negative_birth.classify_subtypes_v1(text)', 'gridex_ediel_header_negative_birth.subtype_evidence_v1(jsonb,jsonb)', 'gridex_ediel_header_negative_birth.first_subtype_group_v1(jsonb,jsonb)',
+    'gridex_received_sources.prodat_open_installations_v1(uuid,uuid)', 'gridex_received_sources.record_prodat_answer_review_v1(uuid,uuid,boolean)', 'gridex_received_sources.settle_prodat_answer_review_v1()']) for (const role of ['anon', 'authenticated', 'service_role'])
+    expect(await rows('select has_function_privilege($1,$2,\'execute\') ok', [role, name])).toEqual([{ ok: false }])
+  for (const [role, ok] of [['anon', false], ['authenticated', false], ['service_role', true]])
+    expect(await rows('select has_function_privilege($1,$2,\'execute\') ok', [role, 'public.ediel_record_prodat_answer_review_v1(uuid,uuid)'])).toEqual([{ ok }])
 }, T)
