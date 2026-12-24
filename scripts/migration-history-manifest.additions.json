@@ -634,7 +634,7 @@
     "20261223580000_protected_customer_undecided.sql": "e7a2c580afae5d68c7e191d79727fc5c762ff3c89c85695320ba54b861f9f24a",
     "20261223920000_ediel_message_standard_email.sql": "4d374a125268d0f35ae4a5830796fa291c7f41bc9eea70f3cf1e0370ef9eb7af",
     "20261223920100_inert_client_policy_cleanup.sql": "3589f2c9455ddb3795c8973fbb0b3327b54f9c615c3493dd9e711a2f8284a91d",
-    "20261226400000_company_new_business_gate.sql": "9fc3d55ed2ee13203a609bfac1a1378eee58beeb48ee914c4b7b3937a6dd6c6e",
+    "20261226400000_company_new_business_gate.sql": "e39471d991d313475b209f2c23df88eccfd50e968263c56e07d37bfc909f8baf",
     "20261226410000_ediel_rule_edition_agt_retest_window.sql": "14fc0c52d25ed16a2efac8bd89e2befdbd03098c3e99d5898a10fbda313057c3",
     "20261226600000_protected_person_across_merged_cards.sql": "d480a4a8421d52973e1d31cd8e9f57c5c1611c6d1edbca6c3851d1d130155f02",
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
@@ -652,6 +652,7 @@
     "20261226900000_ediel_rule_review_edition_kept.sql": "17cd9c6816d1ae815d1ec1d7a0cf19b6bcd5c3a5320a413ab562c721218416b3",
     "20261226200000_ediel_z15c_keep_closed_permission.sql": "91451b5cb4d7793b53e3ed2cd00160a13c3146b43e17e412da43ac35dd8bc540",
     "20261227900000_ediel_z15_ending_review.sql": "a19cc222a8913cb3abc6b5791d0c6671b3cf451eb0d88803caec63afee480eb5",
-    "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05"
+    "20261226500000_corrected_underlay_exits.sql": "ccfbd364a928e3754aceab9eba6e10bfbc39821669f479ca6355347ed2109e05",
+    "20261226300000_z02_country_never_stops_application.sql": "4871eefec4adaaa154e872d2dfc9a34a72f9b12e8259e9e97df828ed76f668e2"
   }
 }

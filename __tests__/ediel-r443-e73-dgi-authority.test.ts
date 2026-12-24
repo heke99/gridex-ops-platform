@@ -1,9 +1,10 @@
-// r4456: TR.12, TR.14 (E73 med DGI-fullmakt när ruttens certifikat har gått ut)
+// r4456: GR.08, GR.20, TR.12, TR.14 (E73 med DGI-fullmakt när ruttens certifikat har gått ut)
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import * as versions from '@/lib/ediel/rulebook/versionSelector'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { renderProdat } from '@/lib/ediel/prodatEngine'
 import { buildUtiltsOutboundDraft } from '@/lib/ediel/utilts'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 
 const received='2026-10-25T01:00:00Z'
 type Environment = 'test' | 'production'
@@ -83,6 +84,7 @@ async function installWire(db: PGlite) {
     decoder(schema, 'gridex_received_sources.permission_time_v1', '$_$'),
     decoder(schema, 'gridex_utilts_binding.wire_tokens_v1', '$_$'),
     decoder(schema, 'gridex_utilts_binding.supported_point_v1', '$$'),
+    z02ReadingSql(schema),
     decoder(schema, 'gridex_ack_authority.wire_v1', '$_$'),
     decoder(parties, 'gridex_utilts_binding.e73_reply_parties_v1', '$parties$'),
     decoder(range, 'gridex_utilts_binding.e73_request_wire_range_v1', '$request$', true),
