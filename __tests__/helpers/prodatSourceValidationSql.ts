@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {z02ReadingSql} from './z02ReadingSql'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -32,6 +33,7 @@ export async function createProdatSourceValidationSql(){
  const {db,run,forward}=await replay.createReplayFixture()
  if(existsSync(forward))await db.exec(readFileSync(forward,'utf8'))
  const schema=readFileSync('supabase/schema.sql','utf8')
+ await db.exec(z02ReadingSql(schema))
  for(const name of CURRENT_VALIDATORS)await db.exec(currentDefinition(schema,name))
  await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;CREATE SCHEMA IF NOT EXISTS gridex_ediel_ack_guide')
  for(const name of CURRENT_ANSWER_RULES)await db.exec(currentDefinition(schema,name))
