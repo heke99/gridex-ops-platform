@@ -70,6 +70,7 @@ function Field({ label, value }: { label: string; value: string | number | null 
 }
 
 const MORE_TOOLS: Array<{ href: string; label: string }> = [
+ { href: '/admin/ediel/transportkontroller', label: 'Transportkontroller' },
  { href: '/admin/ediel/automation', label: 'Automation och SLA' },
  { href: '/admin/ediel/rule-profiles', label: 'Regelprofiler' },
  { href: '/admin/ediel/masterdata-reconciliation', label: 'Masterdata' },
