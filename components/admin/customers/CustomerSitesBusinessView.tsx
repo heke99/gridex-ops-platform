@@ -1,7 +1,9 @@
+import ProductionProposal from '@/components/admin/production/ProductionProposal'
 import { formatAdminDate } from '@/lib/ui/format'
 import type { CustomerSiteRow, GridOwnerRow, MeteringPointRow } from '@/lib/masterdata/types'
 
 type Props = {
+  canPlanProduction?: boolean
   companyId: string | null
   customerId: string
   primarySiteId: string | null
@@ -20,7 +22,7 @@ function Field({ label, value }: { label: string; value: string }) {
 }
 
 /** Server view: accepts only records in the current customer's company/site graph. */
-export default function CustomerSitesBusinessView({ companyId, customerId, primarySiteId, focusedSiteId, sites, meteringPoints, gridOwners }: Props) {
+export default function CustomerSitesBusinessView({ canPlanProduction, companyId, customerId, primarySiteId, focusedSiteId, sites, meteringPoints, gridOwners }: Props) {
   if (!companyId) return <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Anläggningsuppgifter kunde inte visas för valt bolag.</p>
   const ownSites = sites.filter(site => site.company_id === companyId && site.customer_id === customerId)
   const ownerName = (id: string | null) => id ? gridOwners.find(owner => owner.id === id)?.name || 'Nätägaruppgifter saknas' : 'Inte angiven'
@@ -61,6 +63,7 @@ export default function CustomerSitesBusinessView({ companyId, customerId, prima
               <div className="flex flex-wrap items-center justify-between gap-2"><p className="break-all text-sm font-semibold text-slate-900">{point.meter_point_id || 'Mätpunktsnummer saknas'}</p><Status value={point.status} /></div>
               <p className="mt-1 text-xs text-slate-600">{ownerName(point.grid_owner_id ?? siteOwnerId)} · {point.price_area_code || site.price_area_code || 'Elområde saknas'} · {TYPE[point.measurement_type] ?? 'Mätningstyp behöver kontrolleras'}</p>
               {point.start_date || point.end_date ? <p className="mt-1 text-xs text-slate-600">Från {formatAdminDate(point.start_date, 'inte angivet')} · Till {formatAdminDate(point.end_date, 'inte angivet')}</p> : null}
+              {canPlanProduction && point.measurement_type === "production" && point.customer_id === customerId ? <ProductionProposal target={{companyId,customerId,pointId:point.id}}/> : null}
             </div>)}
           </div>}
         </article>
