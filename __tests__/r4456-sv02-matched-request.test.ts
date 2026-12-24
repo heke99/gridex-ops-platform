@@ -24,8 +24,8 @@ import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { prodat, file } from './helpers/sharedAddressStack'
 
 const DDQ = '23-DDQ-PRODAT'
-const receive = (application: string) => applySafeInboundStatusUpdate({ companyId: 'company', environment: 'test', actorUserId: 'actor', parseResultId: 'parse', inboundEmailMessageId: 'mail',
-  parsed: parseEdifactPayload(file([prodat('1', '33333')]).replace(`++${DDQ}'`, application ? `++${application}'` : "'")),
+const receive = (application: string, reason = 'Z22') => applySafeInboundStatusUpdate({ companyId: 'company', environment: 'test', actorUserId: 'actor', parseResultId: 'parse', inboundEmailMessageId: 'mail',
+  parsed: parseEdifactPayload(file([prodat('1', '33333').replace('CAV+Z22', 'CAV+' + reason)]).replace(`++${DDQ}'`, application ? `++${application}'` : "'")),
   outboundMatch: { status: 'matched', entityType: 'outbound_request', entityId: 'request', reasons: [], candidates: [] } as never,
   meteringPointMatch: { status: 'missing', entityId: null, reasons: [], candidates: [] } as never })
 beforeEach(() => { port.updates = []; port.tasks = []; port.birthError = null })
@@ -53,4 +53,10 @@ it('ett annat fel stoppar mottagningen och döljs inte', async () => {
   port.birthError = new Error('assigned_prodat_negative_scope_required')
   await expect(receive('')).rejects.toThrow('assigned_prodat_negative_scope_required')
   expect(port.tasks).toEqual([])
+})
+
+// r4456: 13.2b
+it.each(['', '23-DGI-PRODAT'])('Z04A med fel i 311 (%s) lämnar matchad begäran orörd', async application => {
+  await receive(application, 'Z26')
+  expect(port.updates).not.toContain('outbound_requests')
 })

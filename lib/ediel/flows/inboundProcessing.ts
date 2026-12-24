@@ -30,6 +30,7 @@ import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/edie
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
 import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
+import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
@@ -1228,6 +1229,14 @@ export async function processInboundEdielMessage(params: {
       message: "S-läge: svaret har sparats som ett ärende för en person. Inget tillämpas och inget affärssvar skapas utan personens beslut.",
       payload: { energySharingSMode: "held_for_person", transactions: sModeHold.results },
     });
+    return tenantResolvedMessage;
+  }
+
+  // 13.2b. Ett fel i 311 på Z04A kräver ett eget beslut, även vid känt områdesbesked.
+  if (selectedSyntax.ok && tenantResolvedMessage.message_family === 'PRODAT' && tenantResolvedMessage.message_code === 'Z04'
+    && tenantResolvedMessage.direction === 'inbound' && tenantResolvedMessage.raw_payload
+    && applicationReview(tenantResolvedMessage.raw_payload)) {
+    await settleSupplyNotice(tenantResolvedMessage);
     return tenantResolvedMessage;
   }
 
