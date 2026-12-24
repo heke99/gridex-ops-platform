@@ -57,6 +57,11 @@ export async function assertZ03ContractStart(input: {
 function hold(): never {
   throw new Error('Z03 stoppades eftersom bytesärendet eller startdatumet inte stämmer med meddelandet.')
 }
+function holdBilateral(): never {
+  throw new Error('Z03 med Z25 (AV05) stoppades eftersom bytesärendet inte stämmer med meddelandet. Det har inte skickats.')
+}
+const AGREEMENT_ENDED = 'Z03 med Z25 (AV05) stoppades. Överenskommelsen med nätföretaget gäller inte längre för bytet, eller har ändrats sedan meddelandet köades. Det har inte skickats.'
+const AGREEMENT_UNREAD = 'Z03 med Z25 (AV05) stoppades. Överenskommelsen med nätföretaget kunde inte prövas före sändning. Det har inte skickats.'
 
 function identity(m: EdielMessageRow) {
   return JSON.stringify([m.id, m.company_id, m.environment, m.direction, m.message_code, m.message_family,
@@ -71,8 +76,10 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
   if (!hasSwitch && message.message_code !== 'Z03') return null
   const reasons = prodatCharacteristicValues('223', segments, una)
   const reason = reasons[0]
-  // Cancellation and bilateral preparation have independent authority checks.
-  if (reasons.length === 1 && (reason === 'Z24' || reason === 'Z25')) return null
+  // Cancellation has its own authority check.
+  if (reasons.length === 1 && reason === 'Z24') return null
+  const bilateral = reasons.length === 1 && reason === 'Z25'
+  const stop: () => never = bilateral ? holdBilateral : hold
   const companyId = message.company_id, customerId = message.customer_id, siteId = message.site_id
   const pointId = message.metering_point_id, switchId = message.switch_request_id
   const lines = segments.filter(s => s.tag === 'LIN')
@@ -80,7 +87,7 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
   const saved = identity(message)
   // A registered TGT fixture has no customer switch. Only the canonical database
   // gate may qualify it, and only for the exact persisted test payload.
-  if (!switchId && message.environment === 'test' && message.message_code === 'Z03' && hasSwitch && companyId) {
+  if (!bilateral && !switchId && message.environment === 'test' && message.message_code === 'Z03' && hasSwitch && companyId) {
     return async () => {
       const {data, error} = await (tenantDb(companyId).from('ediel_messages')
         .select(testMessageColumns.join(',')) as ScopedSelect).eq('id', message.id)
@@ -96,9 +103,11 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
   return async () => {
     if (!hasSwitch || message.message_family !== 'PRODAT' || message.message_code !== 'Z03' ||
         headers.length !== 1 || lines.length !== 1 || dates.length !== 1 || reasons.length !== 1 ||
-        (reason !== 'Z22' && reason !== 'Z23') || segments.indexOf(dates[0]) < segments.indexOf(lines[0]) ||
+        (reason !== 'Z22' && reason !== 'Z23' && reason !== 'Z25') || segments.indexOf(dates[0]) < segments.indexOf(lines[0]) ||
         !companyId || !customerId || !siteId || !pointId || !switchId || !message.source_operation_id ||
-        saved !== identity(message)) hold()
+        saved !== identity(message)) stop()
+    // En omsändning efter kvittens saknar egen prövning av överenskommelsen. H stoppas där och får förberedas på nytt.
+    if (bilateral && message.source_operation_id !== switchId) stop()
     if (message.source_operation_id !== switchId) {
       if (!message.original_message_id || !message.raw_payload) hold()
       const basis = await readRecoveryOriginalBasis({companyId, messageId:message.id, actorUserId})
@@ -118,17 +127,25 @@ export function z03StartAuthority(message: EdielMessageRow, wire: ReturnType<typ
         row.metering_point_id !== pointId || row.grid_owner_id !== message.grid_owner_id ||
         row.lifecycle_blocked !== false || row.paused_at != null || row.inbound_z04_message_id != null ||
         row.outbound_z03_message_id !== message.id || !['prepared','queued','submitted'].includes(row.status) ||
-        row.request_type !== (reason === 'Z22' ? 'switch' : 'move_in') ||
+        row.request_type !== (reason === 'Z23' ? 'move_in' : 'switch') ||
+        (bilateral && (row.prodat_variant !== 'H' || row.prodat_reason !== 'Z25')) ||
         (row.prodat_reason != null && row.prodat_reason !== reason) ||
-        (row.prodat_variant != null && row.prodat_variant !== (reason === 'Z22' ? 'L' : 'LK'))) hold()
+        (row.prodat_variant != null && row.prodat_variant !== (bilateral ? 'H' : reason === 'Z22' ? 'L' : 'LK'))) stop()
     const contractId = row.customer_contract_id ?? row.contract_id
     if (!contractId || (row.contract_id != null && row.contract_id !== contractId) ||
-        (originalContract && originalContract !== contractId)) hold()
+        (originalContract && originalContract !== contractId)) stop()
     originalContract = contractId
     const requestedStart = strictIsoDate(row.requested_start_date, 'Z03 startdatum')
     const date = segmentComposite(dates[0], 1, una)
-    if (date.length !== 3 || date[1] !== requestedStart.replaceAll('-', '') + '0000' || date[2] !== '203') hold()
+    if (date.length !== 3 || date[1] !== requestedStart.replaceAll('-', '') + '0000' || date[2] !== '203') stop()
     await assertZ03ContractStart({companyId, contractId, customerId, siteId, pointId, requestedStart})
+    if (bilateral) {
+      // Läser om överenskommelsen, granskningen och meddelandet i databasen. Körs även omedelbart före sändning.
+      const current = await supabaseService.rpc('ediel_require_switch_original_current_v1', {
+        p_company_id: companyId, p_message_id: message.id,
+      })
+      if (current.error) throw new Error(/^(?:bilateral_prodat|switch_original)_/.test(current.error.message ?? '') ? AGREEMENT_ENDED : AGREEMENT_UNREAD, { cause: current.error })
+    }
     if (saved !== identity(message)) hold()
   }
 }

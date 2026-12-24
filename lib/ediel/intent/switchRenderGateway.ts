@@ -12,13 +12,22 @@ import {getEdielMessageIntentById,evaluateIntentValidation,updateIntentLifecycle
 import {finalizeOutboundDraft} from '@/lib/ediel/flows/shared'
 import {supabaseService} from '@/lib/supabase/service'
 import {swapUnsentZ03,type Z03Replacement} from '@/lib/ediel/production/switchBasisPreflight'
+import {requireBilateralSwitchAgreement,Z03H_CONTENT_MISMATCH} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import type {DecisionBackedOutboundContext} from '@/lib/ediel/flows/routeDecisionContext'
 
-function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|null) {
+// AV05. H gäller bara när bytet, avsikten och meddelandet säger samma sak. En blandning stoppas alltid.
+const token=(value:unknown)=>String(value??'').trim().toUpperCase()
+function bilateralChoice(variants:unknown[],reasons:unknown[]):boolean{
+ const h=[...variants.map(value=>token(value)==='H'),...reasons.map(value=>token(value)==='Z25')]
+ if(!h.includes(true))return false
+ if(h.includes(false))throw new Error(Z03H_CONTENT_MISMATCH)
+ return true
+}
+
+function assertSwitchWire(raw:string,registry:SourceQualifiedRegistryDispatch|null,bilateral:boolean) {
  const {segments,una}=tokenizeEdifact(raw)
- if(prodatCharacteristicValues('223',segments,una).some(value=>value.toUpperCase()==='Z25')){
-  throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
- }
+ const reasons=prodatCharacteristicValues('223',segments,una).map(token)
+ if(bilateral?reasons.length!==1||reasons[0]!=='Z25':reasons.includes('Z25'))throw new Error(Z03H_CONTENT_MISMATCH)
  if(!registry)return
  const envelope=EdifactEnvelopeCodec.decode(raw)
  const recipient=readProdatParty('DO',segments,una)
@@ -67,7 +76,7 @@ export async function assertSwitchRenders(input:{routeContext:DecisionBackedOutb
   routeProfileId:routeContext.routeDecision.edielRouteProfileId??'',receiverEdielId:routeContext.receiverEdielId,receiverSubaddress:routeContext.receiverSubAddress??null}})
  const draft=await buildProdatZ03FromSwitch({...source,legalReceiverCountry:registry?.countryCode})
  if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
- assertSwitchWire(draft.rawPayload,registry)
+ assertSwitchWire(draft.rawPayload,registry,bilateralChoice([source.switchRequest.prodat_variant],[source.switchRequest.prodat_reason]))
 }
 
 /**
@@ -86,10 +95,9 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   ||!intent.interchangeReference||!intent.messageReference||!intent.transactionReference
   ||!['L','LK','H'].includes(String(intent.payload.transactionSubtype))||typeof intent.payload.documentReference!=='string')throw new Error('switch_validated_source_intent_required')
  const request=input.source.switchRequest
- if(intent.payload.transactionSubtype==='H'||String(request.prodat_variant??'').trim().toUpperCase()==='H'
-  ||[request.prodat_reason,intent.payload.reasonForTransaction].some(value=>String(value??'').trim().toUpperCase()==='Z25')){
-  throw new Error('AV05 är inte aktiverad för Z03H.')
- }
+ const bilateral=bilateralChoice([intent.payload.transactionSubtype,request.prodat_variant],[intent.payload.reasonForTransaction,request.prodat_reason])
+ // Prövas på nytt här, också för ett sparat original, så att inget köas på en överenskommelse som har upphört.
+ if(bilateral)await requireBilateralSwitchAgreement({companyId:intent.companyId,actorUserId:input.actorUserId,environment:input.routeContext.environment,switchId:request.id})
  const registry=await resolveSwitchRegistry({...input,scope:{...intent,companyId:intent.companyId}})
  const scope={companyId:intent.companyId}
  let message=intent.edielMessageId?await getEdielMessageById(intent.edielMessageId,scope):null
@@ -100,7 +108,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  if(!message){
   const draft=await buildProdatZ03FromSwitch({...input.source,legalReceiverCountry:registry?.countryCode,wireReferences:{documentReference:intent.payload.documentReference,transactionReference:intent.transactionReference!,interchangeReference:intent.interchangeReference,messageReference:intent.messageReference}})
   if(!draft.rawPayload?.trim())throw new Error('switch_draft_payload_required')
-  assertSwitchWire(draft.rawPayload,registry)
+  assertSwitchWire(draft.rawPayload,registry,bilateral)
   draft.intentId=intent.id
   // Vid ett byte finns utskicket inte än. Bytet sparar det och länkar sedan meddelandet, i samma transaktion.
   // Dubblettkontrollen nedan söker ändå på det nya utskickets id, så att det gamla Z03:t inte tas för en dubblett.
@@ -123,7 +131,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
  const originalHash=original.immutable_payload_hash
  if(!message.raw_payload||typeof originalHash!=='string'||!original.immutable_rendered_at
   ||createHash('sha256').update(message.raw_payload,'utf8').digest('hex')!==originalHash)throw new Error('switch_original_immutable_payload_required')
- assertSwitchWire(message.raw_payload,registry)
+ assertSwitchWire(message.raw_payload,registry,bilateral)
  const wasDraft=message.status==='draft'
  let outcome:Record<string,unknown>|null=null
  if(wasDraft&&input.replacement){
