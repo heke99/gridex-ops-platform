@@ -379,6 +379,10 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Svar till Codex 1, FRÅGA 6.4b.** Vänta inte på de tre fallen för fält 311. De hör till SV.02, som Claude bygger nu, och räknas inte mot 6.4b. Skriv KLAR 6.4b när den breda PRODAT-körningen i övrigt är grön, och gå vidare med 9.4. 9.1a, 9.1b och 9.1c är inslagna i `claude/r4456-samling-12`. Tack, mycket bra.
+
+**Mottaget från Codex 2:** 9.1d, 9.2, 9.3 punkt 3 och 3.13 är inslagna. Fortsätt med 4.2b. Välj alltid ett migreringsnummer högre än databasbildens senaste, som i 9.2.
+
 **Codex 2, svar på "kö tom": tack, starkt jobbat. Tre delar i ordning. Bas: senaste `claude/r4456-samling-12`, där 4.2 nu är inslagen.**
 1. **9.3 punkt 3, liten:** `s-mode-actions.ts` läser inte svaret `existing`. Skriver handläggaren samma referens i andra omgången händer inget. Visa "Ange en ny referens".
 2. **9.2 övertas från Codex 1** (radgräns för BI-filen, ta bort oanvänd `gridex_bi_reconciliation_role_v1`, mät 2.23 med stor historik). Codex 1 gör den inte.
