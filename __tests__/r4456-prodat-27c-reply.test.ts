@@ -11,6 +11,7 @@ import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigr
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { ruleEditionBlock } from './helpers/smodeDb'
+import { reachableOutboxErrors } from './helpers/outboxRowErrors'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 
 const io = vi.hoisted(() => ({ rpc: vi.fn() }))
@@ -30,6 +31,7 @@ beforeAll(async () => {
   // Alla föregångare i samma ordning som i drift, även 10.2b (20270120540200) som ändrar samma kontroll av utkorgen.
   await applyPendingMigrations(db, '20270120566001')
   await applyForwardMigration(db, '20270120566001_prodat_renew_unsent_header')
+  await applyForwardMigration(db, '20270120567001_ediel_outbox_row_hold')
   // Load the registered header, correction and process projections from the public migrations.
   for (const [file, name] of [
     ['20260930205320_ediel_prodat_common_header_rejection_authority', 'gridex_ediel_common_header.source_editions'],
@@ -351,3 +353,124 @@ it('records the outcome of an attempt that was claimed before midnight',async()=
     expect(await row(ack)).toMatchObject({status:'delivery_uncertain',attempts:1,locked_at:null})
   } finally { await db.exec('rollback') }
 },30000)
+
+// r4456: SV.02, J10, 6.3. En rad som faller på sin egen kontroll får inte stoppa sändkön för de andra bolagen.
+type Claimed = { id: string; company_id: string }
+const fetchQueue = async (limit = 5) => (await db.query<{ items: Claimed[] }>("select to_jsonb(c.items) items from gridex_ediel_outbox_claim.claim_v1(null,null,$1,'w3','15 minutes') c", [limit])).rows[0].items.map(item => item.company_id)
+const queueRow = async (company: string) => (await db.query(`select status,blocked_reason,last_error,attempts,send_attempt_count,current_send_attempt_id is null no_attempt,locked_at is null and locked_by is null free
+  from public.ediel_outbox where company_id=$1`, [company])).rows[0]
+const cases = async () => (await db.query("select company_id,issue_type,status,payload->>'errorCode' code from public.ediel_manual_review_items order by company_id")).rows
+const stopped = (code: string) => ({ status: 'blocked', blocked_reason: 'ediel_outbox_row_check_failed', last_error: code, attempts: 0, send_attempt_count: 0, no_attempt: true, free: true })
+const issued = { status: 'sending', blocked_reason: null, last_error: null, attempts: 1, send_attempt_count: 1, no_attempt: false, free: false }
+// Ett meddelande med egen regelversion, som klarar kontrollen både före och efter skiftet.
+async function healthy(i: number) {
+  await db.exec('set local session_replication_role=replica')
+  await db.query(`insert into public.ediel_messages(id,company_id,environment,direction,message_family,message_code,status,raw_payload,rule_profile_version_id,rule_pack_checksum)
+    values($1,$2,'test','outbound','PRODAT','Z03','queued','synthetic',$1,'c')`, [id(7100 + i), id(i)])
+  await db.query("insert into public.ediel_outbox(company_id,ediel_message_id,status,lock_key,message_family,environment,created_at) values($1,$2,'queued',$2::uuid::text,'PRODAT','test',now()+$3*interval '1 minute')", [id(i), id(7100 + i), i])
+  await db.exec('set local session_replication_role=origin')
+}
+const inRollback = async (run: () => Promise<void>) => { await db.exec('begin'); try { await run() } finally { await db.exec('rollback') } }
+
+it.each(['202', '311', '223'])('hands out the other companies when a queued %s crosses midnight', async field => inRollback(async () => {
+  await expired(0, field, true)
+  await healthy(1)
+  await healthy(2)
+  await db.exec('savepoint queued')
+  // 4.2d håller en utgången rad med sin egen orsak.
+  expect(await fetchQueue()).toEqual([id(1), id(2)])
+  expect(await queueRow(id(0))).toMatchObject({ status: 'blocked', blocked_reason: 'ediel_header_edition_expired', attempts: 0 })
+  await db.exec('rollback to queued')
+  // Utan den triggern faller den vanliga kontrollen. Raden hålls ändå, och bara den.
+  await db.exec('alter table public.ediel_outbox disable trigger ediel_00_retired_header_envelope')
+  expect(await fetchQueue()).toEqual([id(1), id(2)])
+  const code = (await queueRow(id(0)) as { last_error: string }).last_error
+  expect(code).toMatch(/^[a-z_]+$/)
+  expect(await queueRow(id(0))).toEqual(stopped(code))
+  expect(await queueRow(id(1))).toEqual(issued)
+  expect(await queueRow(id(2))).toEqual(issued)
+  expect(await cases()).toEqual([{ company_id: id(0), issue_type: 'ediel_outbox_row_check_failed', status: 'open', code }])
+  // Körjournalen tar en rad i taget och ska gå förbi den stoppade.
+  await db.exec('rollback to queued; alter table public.ediel_outbox disable trigger ediel_00_retired_header_envelope')
+  expect([await fetchQueue(1), await fetchQueue(1), await fetchQueue(1)]).toEqual([[id(1)], [id(2)], []])
+  // Vägen tillbaka till kön prövar hela kontrollen igen.
+  await db.exec('savepoint back')
+  await expect(db.query("update public.ediel_outbox set status='queued',blocked_reason=null where company_id=$1", [id(0)])).rejects.toThrow(code)
+  await db.exec('rollback to back')
+  // En stängd uppgift öppnas igen om samma meddelande stoppas på nytt.
+  await db.exec("update public.ediel_manual_review_items set status='resolved'; set local session_replication_role=replica; update public.ediel_outbox set status='queued',blocked_reason=null where status='blocked'; set local session_replication_role=origin")
+  expect(await fetchQueue()).toEqual([])
+  expect(await cases()).toEqual([{ company_id: id(0), issue_type: 'ediel_outbox_row_check_failed', status: 'open', code }])
+}), 60000)
+
+// Vägvalet och underlagets övriga kontroller är ersatta. witness_v1 är den riktiga.
+async function routes(limitTo: number[]) {
+  for (const i of limitTo) await expired(i, '311', true)
+  vi.setSystemTime(new Date(march))
+  await db.exec(`alter table public.ediel_outbox disable trigger ediel_00_retired_header_envelope;
+    create table public.prov_vag(company_id uuid, email text, technical text);
+    create or replace function gridex_ediel_common_header.witness_before_route_v1(m public.ediel_messages) returns gridex_ediel_common_header.negative_witnesses language sql as
+      $$ select w from gridex_ediel_common_header.negative_witnesses w join gridex_ediel_common_header.negative_consumptions c on c.witness_id=w.id where c.ack_message_id=m.id $$;
+    create or replace function gridex_ediel_technical_ack.require_source_v1(p_company_id uuid, p_message_id uuid) returns jsonb language plpgsql as
+      $$ declare t text; begin select technical into t from public.prov_vag where company_id=p_company_id; if t is not null then raise exception 'prov tekniskt fel' using errcode=t; end if; return '{}'; end $$;
+    create or replace function gridex_ediel_common_header.require_current_scope_v1(e jsonb) returns void language sql as $$ select $$;
+    create or replace function gridex_ediel_technical_ack.select_configured_reply_route_v2(c uuid, e jsonb, reply_family text, current_smtp_from text, current_smtp_host text, current_smtp_port integer) returns jsonb language sql as
+      $$ select jsonb_build_object('receiverEmail',v.email,'receiverEdielId','99001') from public.prov_vag v where v.company_id=c $$`)
+  for (const i of limitTo) await db.query("insert into public.prov_vag values($1,'receiver@example.test',null)", [id(i)])
+  await db.exec('set local session_replication_role=replica')
+  await db.query("update public.ediel_outbox set created_at=now()+interval '1 second' where company_id=$1", [id(1)])
+  await db.exec('set local session_replication_role=origin')
+}
+
+it('holds only the reply whose route was changed while it was queued', async () => inRollback(async () => {
+  await routes([0, 1])
+  await healthy(2)
+  await db.exec('savepoint unchanged')
+  expect(await fetchQueue()).toEqual([id(0), id(1), id(2)])
+  await db.exec('rollback to unchanged')
+  await db.query("update public.prov_vag set email='changed@example.test' where company_id=$1", [id(1)])
+  expect(await fetchQueue()).toEqual([id(0), id(2)])
+  expect(await queueRow(id(1))).toEqual(stopped('ediel_common_header_negative_current_route_required'))
+  expect(await cases()).toEqual([{ company_id: id(1), issue_type: 'ediel_outbox_row_check_failed', status: 'open', code: 'ediel_common_header_negative_current_route_required' }])
+  // När vägen är rättad går raden att köa och hämta igen.
+  await db.query("update public.prov_vag set email='receiver@example.test' where company_id=$1", [id(1)])
+  await db.exec('alter table public.ediel_outbox disable trigger ediel_outbox_reply_profile_admission')
+  await db.query("update public.ediel_outbox set status='queued',blocked_reason=null,last_error=null where company_id=$1", [id(1)])
+  expect(await fetchQueue()).toEqual([id(1)])
+}), 60000)
+
+it.each(['40001', '40P01', '55P03', '57014', '53200', '25P02', '42883', '42501', 'P0001'])('still stops everything on the technical error %s', async state => inRollback(async () => {
+  await routes([0])
+  await healthy(1)
+  await db.query('update public.prov_vag set technical=$1', [state])
+  await db.exec('savepoint before')
+  await expect(fetchQueue()).rejects.toMatchObject({ code: state, message: 'prov tekniskt fel' })
+  await db.exec('rollback to before')
+  expect(await queueRow(id(0))).toMatchObject({ status: 'queued', attempts: 0 })
+  expect(await queueRow(id(1))).toMatchObject({ status: 'queued', attempts: 0 })
+  expect(await cases()).toEqual([])
+}), 60000)
+
+it('stops only the row that points at another company, without naming that message in the case', async () => inRollback(async () => {
+  await healthy(0)
+  await healthy(1)
+  await healthy(2)
+  await db.exec('set local session_replication_role=replica')
+  await db.query('update public.ediel_outbox set ediel_message_id=$1 where company_id=$2', [id(7102), id(1)])
+  await db.exec('set local session_replication_role=origin')
+  expect(await fetchQueue()).toEqual([id(0), id(2)])
+  expect(await queueRow(id(1))).toEqual(stopped('ediel_outbox_message_tenant_mismatch'))
+  expect((await db.query('select company_id,ediel_message_id from public.ediel_manual_review_items')).rows).toEqual([{ company_id: id(1), ediel_message_id: null }])
+}), 60000)
+
+it('decides for every code the row checks can give whether the row or the whole queue is stopped', async () => {
+  const shared = /^(ediel_rule_(edition_missing|not_valid|param_unknown|unknown|param_input_invalid)|invalid_claim_limit|worker_id_required|ediel_retest_window_unit_unsupported|ediel_reply_source_scope_required|local_wait_\w+|ediel_reconciliation_\w+|restriction_ediel_\w+|ediel_wrong_recipient_receipt_check_failed)$/
+  const verdicts = (await db.query<{ code: string; own: boolean }>("select c code,gridex_ediel_outbox_claim.row_error_v1('P0001',c||':1') own from unnest($1::text[]) c", [await reachableOutboxErrors(db)])).rows
+  expect(verdicts.length).toBeGreaterThan(200)
+  expect(verdicts.filter(({ code, own }) => own === shared.test(code))).toEqual([])
+  const own = (state: string, text: string) => value('gridex_ediel_outbox_claim.row_error_v1($1,$2)', [state, text])
+  expect([await own('P0002', 'query returned no rows'), await own('P0002', 'ediel_rule_unknown:x'), await own('22P02', 'invalid input syntax'), await own('40001', 'ediel_technical_ack_basis_required')]).toEqual([true, false, true, false])
+  expect((await db.query(`select proname,has_function_privilege('authenticated',oid,'execute') a,has_function_privilege('anon',oid,'execute') b,has_function_privilege('service_role',oid,'execute') s
+    from pg_proc where pronamespace='gridex_ediel_outbox_claim'::regnamespace and proname in ('row_error_v1','take_v1') order by 1`)).rows)
+    .toEqual(['row_error_v1', 'take_v1'].map(proname => ({ proname, a: false, b: false, s: true })))
+})
