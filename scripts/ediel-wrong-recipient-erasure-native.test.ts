@@ -164,7 +164,15 @@ describe('SV.11 tömning efter sänt svar, riktig databas', () => {
     expect((await eraseAnsweredWrongRecipientContent()).erased).toBe(1)
     const outbox = (status: string) => sql(`UPDATE public.ediel_outbox SET status='${status}' WHERE ${answersOf(message.id)}`)
     for (const status of ['delivery_uncertain', 'failed', 'superseded', 'sent']) expect(() => outbox(status), status).not.toThrow()
-    for (const status of ['prepared', 'queued', 'sending']) expect(() => outbox(status), status).toThrow('ediel_wrong_recipient_answer_already_sent')
+    for (const status of ['draft', 'prepared', 'queued', 'sending']) {
+      outbox(status)
+      expect(list(`SELECT status, blocked_reason, blocked_at IS NOT NULL AS timed FROM public.ediel_outbox
+        WHERE company_id=${literal(company)} AND ${answersOf(message.id)}`), status)
+        .toEqual(Array(2).fill({ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_answer_already_sent', timed: true }))
+    }
+    expect(list(`SELECT company_id, status FROM public.ediel_manual_review_items
+      WHERE issue_type='ediel_wrong_recipient_answer_already_sent' AND ${answersOf(message.id)}`))
+      .toEqual(Array(2).fill({ company_id: company, status: 'open' }))
     // Samma väg som driften: tjänsterollen.
     for (const family of ['APERAK', 'CONTRL']) {
       const { error } = await supabaseService.from('ediel_messages').update({ contrl_status: 'received', status: 'acknowledged' } as never).eq('related_message_id', message.id).eq('message_family', family)
