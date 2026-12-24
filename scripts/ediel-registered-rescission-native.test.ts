@@ -22,6 +22,7 @@ import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {processInboundEdielMessage} from '@/lib/ediel/flows/inboundProcessing'
 import {prepareAndQueueSupplyRescissionZ08} from '@/lib/ediel/flows/prodatSupplyRescission'
+import {getEdielOutboundReadinessBlocker,REPLACED_RESCISSION_BLOCKER} from '@/lib/ediel/outbox/readinessGuard'
 import {edielSmtpConfig} from '@/lib/ediel/mailReadiness'
 import {registerCompanyBrp,reviewCompanyBrp} from '@/lib/ediel/production/brpRegister'
 import {archiveSupplyRescission,reviewSupplyRescission} from '@/lib/ediel/production/supplyRescissionIntake'
@@ -87,11 +88,35 @@ it('SV.07/NY.47: the registered rescission alone, approved by a second person, q
  const approved=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,...review})
  expect(approved.status,JSON.stringify(approved)).toBe('authorized')
  // 4. Z08H is queued and sent the same day with the day after the last supply day in field 211.
- const queued=await prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(approved.mandateId),preferredRouteId:f.routeId})
+ // The company's send stop holds the first Z08H without any attempt. A second original is then approved and replaces it.
+ const queue=(mandateId:unknown)=>prepareAndQueueSupplyRescissionZ08({companyId:f.companyId,actorUserId:f.actorUserId,mandateId:String(mandateId),preferredRouteId:f.routeId})
+ const first=await queue(approved.mandateId)
+ expect(first.status,JSON.stringify(first)).toBe('queued');if(!('message'in first))throw Error('registered rescission held')
+ const outbox=()=>sql<Row>(`SELECT jsonb_object_agg(ediel_message_id,status) FROM public.ediel_outbox WHERE company_id=${literal(f.companyId)} AND message_code='Z08'`)
+ const hold=()=>sql(`UPDATE public.ediel_outbox SET status='blocked',last_error='active_ediel_send_lock' WHERE company_id=${literal(f.companyId)} AND message_code='Z08'`)
+ hold()
+ sourceSession.client=archiverSession
+ const second=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',supplyPeriodId:f.periodId,effectiveAt,rulePackId,
+  source:{bytesBase64:Buffer.from(`SYNTHETIC SECOND ORIGINAL: ${quote}.`).toString('base64'),mimeType:'text/plain',reference:'SYNTHETIC SECOND REGISTERED RESCISSION',version:'1'}})
+ sourceSession.client=reviewerSession
+ const replacing=await reviewSupplyRescission({companyId:f.companyId,actorUserId:f.reviewer,...review,artifactId:String(second.artifactId),sourceHash:String(second.sourceHash),scopeHash:String(second.scopeHash)})
+ expect(replacing.status,JSON.stringify(replacing)).toBe('authorized')
+ const queued=await queue(replacing.mandateId)
  expect(queued.status,JSON.stringify(queued)).toBe('queued');if(!('message'in queued))throw Error('registered rescission held')
  expect(queued.message.raw_payload).toContain(`${nextDay.replaceAll('-','')}0000:203`)
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_outbox WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(queued.message.id)}`)).toBe(1)
+ // Releasing the stop requeues both with every trigger on. The replaced one is stopped at sending, before the provider.
+ hold()
+ sql(`INSERT INTO public.ediel_send_locks(company_id,environment,lock_key,locked) VALUES(${literal(f.companyId)},'test','synthetic',true) ON CONFLICT(company_id,environment) DO UPDATE SET locked=true`)
+ const production=sql<string|null>(`SELECT to_jsonb((SELECT state FROM public.ediel_production_state WHERE company_id=${literal(f.companyId)}))`)
+ sql(`INSERT INTO public.ediel_production_state(company_id,state) VALUES(${literal(f.companyId)},'live') ON CONFLICT(company_id) DO UPDATE SET state='live'`)
+ sql(`UPDATE public.ediel_send_locks SET locked=false WHERE company_id=${literal(f.companyId)} AND environment='test'`)
+ sql(`UPDATE public.ediel_production_state SET state=${literal(production??'disabled')} WHERE company_id=${literal(f.companyId)}`)
+ expect(outbox()).toEqual({[first.message.id]:'queued',[queued.message.id]:'queued'})
  const calls=provider.mock.calls.length
+ expect(await getEdielOutboundReadinessBlocker((await getEdielMessageById(first.message.id))!)).toBe(REPLACED_RESCISSION_BLOCKER)
+ await expect(sendEdielMessageViaSmtp((await getEdielMessageById(first.message.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})).rejects.toThrow('supply_rescission_current_mandate_required')
+ expect(provider).toHaveBeenCalledTimes(calls)
  await sendEdielMessageViaSmtp((await getEdielMessageById(queued.message.id))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
  expect(provider).toHaveBeenCalledTimes(calls+1)
  const sentMessage=(await getEdielMessageById(queued.message.id))!

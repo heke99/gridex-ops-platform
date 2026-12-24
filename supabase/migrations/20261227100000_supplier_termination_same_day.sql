@@ -571,7 +571,8 @@ $$;
 -- meddelandet: det nekades, anslutningen kom aldrig till stånd eller försöket släpptes innan det började. Är flera
 -- försök gjorda avgör det mest osäkra. En tillfälligt nekad sändning som väntar på nästa försök räknas däremot.
 -- Har försöken ett utfall gäller det före utkorgens läge. En Z08H som nätföretaget har avvisat räknas inte.
-CREATE FUNCTION gridex_supply_rescission.original_may_be_sent_v1(o gridex_supply_rescission.outbound_operations) RETURNS boolean
+-- Har den ersatts av ett senare original kan inget nytt försök börja. Då räknas bara det som redan kan ha gått ut.
+CREATE FUNCTION gridex_supply_rescission.original_may_be_sent_v1(o gridex_supply_rescission.outbound_operations, replaced boolean DEFAULT false) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
@@ -589,9 +590,9 @@ CREATE FUNCTION gridex_supply_rescission.original_may_be_sent_v1(o gridex_supply
   SELECT NOT EXISTS (SELECT 1 FROM gridex_ack_authority.source_correlations s WHERE s.company_id = o.company_id AND s.source_message_id = o.message_id
       AND s.environment = o.environment AND s.source_payload_hash = o.payload_hash AND s.ack_outcome = 'negative')
     AND (EXISTS (SELECT 1 FROM public.ediel_messages msg WHERE msg.company_id = o.company_id AND msg.id = o.message_id AND msg.message_sent_at IS NOT NULL)
-      OR EXISTS (SELECT 1 FROM queue WHERE status = 'sent' OR status = 'delivery_uncertain' AND NOT EXISTS (SELECT 1 FROM tries))
+      OR EXISTS (SELECT 1 FROM queue WHERE status = 'sent' OR status = 'delivery_uncertain' AND NOT replaced AND NOT EXISTS (SELECT 1 FROM tries))
       OR EXISTS (SELECT 1 FROM tries WHERE outcome NOT IN ('explicit_negative','all_rejected','pre_connect_negative','released'))
-      OR EXISTS (SELECT 1 FROM tries WHERE outcome = 'explicit_negative')
+      OR NOT replaced AND EXISTS (SELECT 1 FROM tries WHERE outcome = 'explicit_negative')
         AND EXISTS (SELECT 1 FROM queue WHERE status NOT IN ('failed','blocked','superseded','delivery_uncertain')))
 $$;
 
@@ -613,7 +614,7 @@ BEGIN
   FOR other IN SELECT o.* FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates y ON y.id = o.mandate_id AND y.company_id = o.company_id
      WHERE y.company_id = a.company_id AND y.artifact_id <> a.id AND o.environment = a.environment AND y.scope ->> 'contractId' = a.scope ->> 'contractId'
   LOOP
-    IF (other.recorded_at, other.message_id) > (own.recorded_at, own.message_id) OR gridex_supply_rescission.original_may_be_sent_v1(other) THEN
+    IF (other.recorded_at, other.message_id) > (own.recorded_at, own.message_id) OR gridex_supply_rescission.original_may_be_sent_v1(other, own.message_id IS NOT NULL) THEN
       RETURN true;
     END IF;
     -- Osänd: den väntar i utkorgen, eller har skapats utan plats där och utan något försök.
@@ -636,23 +637,17 @@ BEGIN
 END;
 $$;
 
--- Ett original som har ersatts av ett senare för samma avtal går inte att lägga i kön igen. Utskicket prövar samma sak.
-CREATE FUNCTION gridex_supply_rescission.replaced_original_queue_v1() RETURNS trigger
-    LANGUAGE plpgsql SECURITY DEFINER
+-- Om en Z08H har ersatts av ett senare original för samma avtal. Den går då aldrig att sända. Utskicket stoppar den
+-- och skriver varför i utkorgen.
+CREATE FUNCTION public.ediel_supply_rescission_replaced_v1(p_company_id uuid, p_message_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates m ON m.id = o.mandate_id AND m.company_id = o.company_id
+  SELECT EXISTS (SELECT 1 FROM gridex_supply_rescission.outbound_operations o JOIN gridex_supply_rescission.mandates m ON m.id = o.mandate_id AND m.company_id = o.company_id
       JOIN gridex_supply_rescission.mandates n ON n.company_id = m.company_id AND n.scope ->> 'contractId' = m.scope ->> 'contractId'
       JOIN gridex_supply_rescission.outbound_operations later ON later.mandate_id = n.id AND later.company_id = n.company_id AND later.environment = o.environment
-     WHERE o.company_id = NEW.company_id AND o.message_id = NEW.ediel_message_id AND (later.recorded_at, later.message_id) > (o.recorded_at, o.message_id)) THEN
-    RAISE EXCEPTION 'z08h_other_original_exists' USING ERRCODE = '55000';
-  END IF;
-  RETURN NEW;
-END;
+     WHERE o.company_id = p_company_id AND o.message_id = p_message_id AND (later.recorded_at, later.message_id) > (o.recorded_at, o.message_id))
 $$;
-CREATE TRIGGER supply_rescission_replaced_original_queue BEFORE INSERT OR UPDATE OF status ON public.ediel_outbox
-  FOR EACH ROW WHEN (NEW.status IN ('draft','prepared','queued','blocked_tenant_state')) EXECUTE FUNCTION gridex_supply_rescission.replaced_original_queue_v1();
 
 -- Hindret för att sända just nu, eller NULL. Prövas vid granskning, utkast och varje sändningsförsök,
 -- så att en Z08H som ligger kvar i utkorgen över midnatt inte går ut av sig själv.
@@ -1190,8 +1185,7 @@ BEGIN
     'public.gridex_termination_notice_responsible_v1(public.customer_operation_tasks)',
     'gridex_supply_rescission.artifact_responsible_v1()',
     'gridex_supply_rescission.other_original_v1(gridex_supply_rescission.artifacts)',
-    'gridex_supply_rescission.original_may_be_sent_v1(gridex_supply_rescission.outbound_operations)',
-    'gridex_supply_rescission.replaced_original_queue_v1()',
+    'gridex_supply_rescission.original_may_be_sent_v1(gridex_supply_rescission.outbound_operations,boolean)',
     'public.gridex_set_termination_notice_responsible_v1(uuid,uuid)',
     'public.gridex_ops_alarm_mail_queue_sources_v1()',
     'public.gridex_termination_notice_alarms_v1()',
@@ -1206,6 +1200,7 @@ BEGIN
     'public.gridex_correct_supplier_termination_kind_v1(uuid,uuid,uuid,text,date,boolean,date,text,text,uuid)',
     'public.gridex_termination_notice_people_v1(uuid,uuid,uuid[])',
     'public.ediel_list_waiting_supply_rescissions_v1(uuid,uuid)',
+    'public.ediel_supply_rescission_replaced_v1(uuid,uuid)',
     'public.gridex_assign_termination_notice_v1(uuid,uuid,uuid,uuid)',
     'public.ediel_approve_late_supply_rescission_v1(uuid,uuid,uuid,text)',
     'public.gridex_settle_rescission_notices_v1(timestamptz,integer)',

@@ -193,13 +193,14 @@ export const brpFieldSource = (db: PGlite, t: Tenant, day: string, changes: Reco
 export const revokeBrp = (db: PGlite, t: Tenant, registrationId: string) =>
   must(call(db, 'service_role', 'ediel_revoke_company_brp_v1', { p_company_id: t.company, p_actor_user_id: t.registrar, p_registration_id: registrationId, p_reason: 'Avtalet är uppsagt' }))
 
-/** Tabelläsningar i provets egen transaktion, en i taget. Sparpunkten tas alltid tillbaka, så inget skrivs. */
-function readBridge(db: () => PGlite) {
+/** Tabelläsningar i provets egen transaktion, en i taget. Sparpunkten tas tillbaka, så inget skrivs om inte provet begär det. */
+function readBridge(db: () => PGlite, keep: () => boolean) {
   let last: Promise<unknown> = Promise.resolve()
   const transaction = (work: (tx: PGlite) => Promise<unknown>) => {
     const run = last.then(async () => {
       await db().exec('savepoint registered_read')
-      try { return await work(db()) } finally { await db().exec('rollback to savepoint registered_read; release savepoint registered_read') }
+      let written = false
+      try { const result = await work(db()); written = keep(); return result } finally { await db().exec(`${written ? 'reset role;' : 'rollback to savepoint registered_read;'} release savepoint registered_read`) }
     })
     last = run.catch(() => undefined)
     return run
@@ -207,9 +208,9 @@ function readBridge(db: () => PGlite) {
   return pgliteServiceClient(() => ({ transaction }) as unknown as PGlite)
 }
 /** supabaseService mot samma databas och samma transaktion som provet. Tabelläsningar bara när provet begär dem. */
-export const serviceBridge = (db: () => PGlite, reads = false) => ({
+export const serviceBridge = (db: () => PGlite, reads = false, writes = () => false) => ({
   rpc: async (name: string, args: Record<string, unknown>) => call<unknown>(db(), 'service_role', name, args),
-  from: reads ? readBridge(db).from : (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
+  from: reads ? readBridge(db, writes).from : (table: string) => { throw Error(`oväntad tabelläsning ${table}`) },
 })
 
 /** En pågående leverans som en gång anmäldes med Z03. Kedjan bakåt till nätägarens svar är ersatt:

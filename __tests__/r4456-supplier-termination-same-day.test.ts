@@ -10,9 +10,21 @@ import {
 } from './helpers/registeredSupplyBasisFixture'
 import { selectedInvoiceeFact } from './fixtures/prodat-ud'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, send: vi.fn(), writes: false }))
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', async () => ({ supabaseService: (await import('./helpers/registeredSupplyBasisFixture')).serviceBridge(() => io.db, true) }))
+vi.mock('@/lib/supabase/service', async () => {
+  const service = (await import('./helpers/registeredSupplyBasisFixture')).serviceBridge(() => io.db, true, () => io.writes)
+  // Motpartens beredskap (väg och certifikat) har egna prov.
+  const ready = { select: () => ready, eq: () => ready, limit: async () => ({ data: [{ can_use_for_prodat: true }], error: null }) }
+  return { supabaseService: { ...service, from: (table: string) => table === 'actor_readiness_status' ? ready : service.from(table) } }
+})
+// Utskicket går genom den riktiga utkorgen och spärren före sändning. Bara SMTP och kontrollerna av väg, takt och bolagsläge är ersatta.
+vi.mock('@/lib/ediel/transport', () => ({ sendEdielMessageViaSmtp: io.send }))
+vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: async () => null }))
+vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ takeEdielSmtpToken: async () => ({ allowed: true }) }))
+vi.mock('@/lib/ediel/outbox/routeContract', () => ({ evaluateEdielRouteContract: async () => ({ ok: true, fingerprint: 'syntetisk' }) }))
+vi.mock('@/lib/ediel/outbox/projectSentSources', () => ({ projectSentEdielSourceState: async () => undefined }))
+vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: async () => ({ allowed: true }) }))
 // Behörigheten i appen, bolagets avsändaridentitet och kundläsningen har egna prov.
 vi.mock('@/lib/ediel/services/authorization', () => ({ assertEdielTenantActor: async () => undefined }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', async original => ({ ...await original<typeof import('@/lib/ediel/tenant/tenantEdielIdentity')>(), resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: A.supplier, transportEdielId: A.supplier }) }))
@@ -54,6 +66,10 @@ async function asOwner(work: () => Promise<unknown>) {
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(TERMINATED) })
   db = await createRegisteredSupplyDatabase(); io.db = db
+  // Schemafångsten saknar de interna utlösarna. Sändningsstoppets två läses ur sina migreringar, så att de är på som i drift.
+  for (const file of ['20260903160000_ediel_send_lock_state_convergence.sql', '20260903161000_ediel_send_lock_release_requeues_outbox.sql']) {
+    await db.exec(readFileSync(`supabase/migrations/${file}`, 'utf8').match(/^create or replace function private\.[\s\S]*?^\$\$;$/m)![0])
+  }
   await db.exec('set session_replication_role = replica')
   await db.query(`insert into public.grid_owners(id, name, owner_code, ediel_id) values ($1, 'Syntetiskt nät', 'SYN', $2)`, [OWNER, GRID.ediel])
   await db.query(`update public.metering_points set grid_owner_id = $1, product_direction = 'consumption'`, [OWNER])
@@ -63,7 +79,7 @@ beforeAll(async () => {
 }, 300_000)
 afterAll(async () => { await db?.close(); vi.useRealTimers() })
 beforeEach(async () => { at(TERMINATED); await db.exec('begin') })
-afterEach(async () => { await db.exec('rollback') })
+afterEach(async () => { io.writes = false; await db.exec('rollback') })
 
 const RESCISSION: SupplierTerminationFacts = { kind: 'rescission', supplyEndOn: LAST_DAY, disconnectionRequested: false }
 /** Prövningen av klagomål och tvist, registrerad som handläggaren gör det. Den görs på uppsägningsdagen och gäller åtgärdsdagen. */
@@ -106,8 +122,8 @@ const messageId = () => `26700000-0000-4000-8000-${String(900000 + ++sequence).p
 async function sent(mandateId: string, options: { sentAt?: string; aperak?: 'positive' | 'negative'; z05l?: boolean; environment?: string; unsent?: boolean } = {}) {
   const z08h = messageId(), z05l = messageId(), environment = options.environment ?? 'test', time = options.sentAt ?? new Date().toISOString()
   await asOwner(async () => {
-    const message = (id: string, direction: string, family: string, code: string) => db.query(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload, message_sent_at, message_received_at) values ($1, $2, $3, $4, $5, $6, 'syntetiskt', $7, $8)`,
-      [id, A.company, direction, family, code, environment, direction === 'outbound' && !options.unsent ? time : null, direction === 'inbound' ? time : null])
+    const message = (id: string, direction: string, family: string, code: string) => db.query(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload, immutable_payload_hash, rule_profile_version_id, rule_pack_checksum, receiver_ediel_id, status, message_sent_at, message_received_at) values ($1, $2, $3, $4, $5, $6, 'syntetiskt', $7, $8, $7, $9, 'queued', $10, $11)`,
+      [id, A.company, direction, family, code, environment, sha256('syntetiskt'), PROFILE, GRID.ediel, direction === 'outbound' && !options.unsent ? time : null, direction === 'inbound' ? time : null])
     await message(z08h, 'outbound', 'PRODAT', 'Z08')
     await db.query(`insert into gridex_supply_rescission.outbound_operations(message_id, company_id, environment, actor_user_id, mandate_id, payload_hash, capability, creation_txid) values ($1, $2, $3, $4, $5, $6, '{}', 1)`, [z08h, A.company, environment, A.registrar, mandateId, sha256('syntetiskt')])
     if (options.z05l) {
@@ -345,11 +361,8 @@ describe('ett avtal får bara en Z08H', () => {
     if (observed) await event('provider_result', { classification: outcome === 'unknown' ? 'uncertain' : outcome })
   })
   const tried = (journal: 'transport' | 'dispatch', outcome: string, status = 'failed') => async (message: string) => { await asOwner(() => db.query('delete from public.ediel_outbox where ediel_message_id = $1', [message])); await outbox(message, status); await attempt(message, SCHEMA[journal], outcome) }
-  /** Ändrar läget i utkorgen, som när någon försöker igen, med spärren för ersatta original på. Tabellens övriga villkor har egna prov. */
-  const requeue = async (message: string, status: string) => {
-    await db.exec('savepoint requeue')
-    try { await asOwner(async () => { await db.exec('alter table public.ediel_outbox enable always trigger supply_rescission_replaced_original_queue'); await db.query('update public.ediel_outbox set status = $2 where ediel_message_id = $1', [message, status]) }) } catch (error) { await db.exec('rollback to savepoint requeue'); throw error }
-  }
+  /** Ändrar läget i utkorgen med alla tabellens utlösare på, som när någon försöker igen. */
+  const requeue = (message: string, status: string) => db.query('update public.ediel_outbox set status = $2 where ediel_message_id = $1', [message, status])
   const waiting = async () => (await must(call<Array<{ artifactId: string }>>(db, 'service_role', 'ediel_list_waiting_supply_rescissions_v1', { p_company_id: A.company, p_actor_user_id: A.reviewer }))).map(item => item.artifactId)
 
   it.each(['före', 'efter'])('ett andra underlag, arkiverat %s det positiva svaret, kan inte godkännas och väntar inte på granskning', async when => {
@@ -413,7 +426,7 @@ describe('ett avtal får bara en Z08H', () => {
     expect(await must(reviewRescission(db, A, await must(archiveRescission(db, A, supply, '2027-01-25'))))).toMatchObject({ status: 'authorized' })
   })
 
-  it('ett nekat original går inte att köa eller sända när ett nytt har skapats, även om det nya är nekat eller avvisat', async () => {
+  it('ett nekat original går inte att sända när ett nytt har skapats, även om det köas igen och det nya är nekat eller avvisat', async () => {
     await terminate()
     const { review } = await approved(), first = review.mandateId!
     const one = await sent(first, { unsent: true })
@@ -427,13 +440,16 @@ describe('ett avtal får bara en Z08H', () => {
     await requeue(one.z08h, 'failed')
     const two = await sent(next.mandateId!, { unsent: true })
     expect(await mandate(first)).toBeNull(); expect(await mandate(next.mandateId!)).not.toBeNull()
-    await expect(requeue(one.z08h, 'queued')).rejects.toThrow(BLOCK)
-    await requeue(one.z08h, 'superseded')
+    await requeue(one.z08h, 'queued')
+    // Det gamla kan inte börja ett nytt försök, så det hindrar inte det nya ens medan det ligger i kön.
+    expect(await mandate(first)).toBeNull(); expect(await mandate(next.mandateId!)).not.toBeNull()
+    await requeue(one.z08h, 'delivery_uncertain')
+    expect(await mandate(next.mandateId!)).not.toBeNull()
     await tried('transport', 'explicit_negative')(two.z08h)
     expect(await mandate(first)).toBeNull()
     await answered(two.z08h, 'negative')
+    await requeue(one.z08h, 'queued')
     expect(await mandate(first)).toBeNull()
-    await expect(requeue(one.z08h, 'queued')).rejects.toThrow(BLOCK)
   })
 
   it('ett godkänt underlag som inte är köat stoppar nästa, tills uppsägningen har rättats', async () => {
@@ -453,7 +469,7 @@ describe('ett avtal får bara en Z08H', () => {
     expect(await must(reviewRescission(db, A, await second()))).toMatchObject({ status: 'authorized' })
   })
 
-  it('av två redan godkända går den som köas först, och den andra stoppas i köning och utskick', async () => {
+  it('av två godkända stoppas den som inte är köad, och finns två original går bara det senaste', async () => {
     await terminate()
     const { review } = await approved(), first = review.mandateId!
     const other = await secondMandate(first, await second())
@@ -467,6 +483,95 @@ describe('ett avtal får bara en Z08H', () => {
     expect(await mandate(first)).toBeNull(); expect(await mandate(other)).not.toBeNull()
     await attempt(one.z08h, 'gridex_ediel_transport')
     expect(await mandate(first)).toBeNull(); expect(await mandate(other)).toBeNull()
+  })
+
+  describe('bolagets sändningsstopp', () => {
+    const LOCK = 'active_ediel_send_lock'
+    const queue = async () => Object.fromEntries((await rows<{ m: string; status: string; error: string | null }>('select ediel_message_id as m, status, last_error as error from public.ediel_outbox')).map(row => [row.m, [row.status, row.error]]))
+    /** En ersatt Z08H, dess ersättare och en orelaterad Z03, alla stoppade av bolagets sändningsstopp. */
+    const stopped = async (environment = 'test') => {
+      await terminate()
+      const { review } = await approved(), a = await sent(review.mandateId!, { unsent: true })
+      await outbox(a.z08h, 'blocked')
+      const next = await must(reviewRescission(db, A, await second()))
+      const b = await sent(next.mandateId!, { unsent: true }), z03 = messageId()
+      await outbox(b.z08h, 'blocked')
+      await asOwner(async () => {
+        await db.query(`insert into public.ediel_messages(id, company_id, direction, message_family, message_code, environment, raw_payload, immutable_payload_hash, rule_profile_version_id, rule_pack_checksum, receiver_ediel_id, status) values ($1, $2, 'outbound', 'PRODAT', 'Z03', 'test', 'syntetisk Z03', $3, $4, $3, $5, 'queued')`, [z03, A.company, sha256('syntetisk Z03'), PROFILE, GRID.ediel])
+        await db.query(`insert into public.ediel_production_state(company_id, state) values ($1, 'live') on conflict (company_id) do update set state = 'live'`, [A.company])
+      })
+      await outbox(z03, 'blocked')
+      await asOwner(async () => {
+        await db.query('update public.ediel_outbox set last_error = $1', [LOCK])
+        if (environment === 'production') for (const table of ['public.ediel_messages', 'public.ediel_outbox', 'gridex_supply_rescission.outbound_operations', 'gridex_supply_rescission.mandates', 'gridex_supply_rescission.artifacts']) await db.query(`update ${table} set environment = 'production' where company_id = $1`, [A.company])
+      })
+      return { a: a.z08h, b: b.z08h, z03, mandateA: review.mandateId!, mandateB: next.mandateId! }
+    }
+    const lock = (locked: boolean) => db.query(`insert into public.ediel_send_locks(company_id, environment, lock_key, locked, status) values ($1, 'test', 'syntetiskt', $2, $3)
+      on conflict (company_id, environment) do update set locked = excluded.locked, status = excluded.status`, [A.company, locked, locked ? 'active' : 'released'])
+
+    it('hävs stoppet går det nya originalet och en orelaterad Z03, och den ersatta stoppas för gott med skäl', async () => {
+      const { a, b, z03, mandateA, mandateB } = await stopped()
+      await lock(true)
+      expect(await queue()).toEqual({ [a]: ['blocked', LOCK], [b]: ['blocked', LOCK], [z03]: ['blocked', LOCK] })
+      await lock(false)
+      expect(await queue()).toEqual({ [a]: ['queued', null], [b]: ['queued', null], [z03]: ['queued', null] })
+      expect(await mandate(mandateA)).toBeNull(); expect(await mandate(mandateB)).not.toBeNull()
+
+      const { claimEdielOutboxItems } = await import('@/lib/ediel/outbox/claimOutboxItems')
+      const { sendOutboxItem } = await import('@/lib/ediel/outbox/sendOutboxItem')
+      const { REPLACED_RESCISSION_BLOCKER } = await import('@/lib/ediel/outbox/readinessGuard')
+      const went: string[] = []
+      io.writes = true
+      io.send.mockReset().mockImplementation(async (message: { id: string }) => {
+        went.push(message.id)
+        const dispatchObservedAt = new Date().toISOString()
+        await asOwner(() => db.query(`update public.ediel_messages set status = 'sent', message_sent_at = $2 where id = $1`, [message.id, dispatchObservedAt]))
+        return { messageId: '<syntetiskt>', dispatchObservedAt, delivery: 'new_acceptance' }
+      })
+      const round = async () => {
+        const items = await claimEdielOutboxItems({ workerId: 'prov', companyId: A.company, environment: 'test' })
+        for (const item of items) await sendOutboxItem({ actorUserId: A.registrar, outboxItemId: item.id, workerId: 'prov', alreadyClaimed: true })
+        return items.length
+      }
+      expect(await round()).toBe(3)
+      const after = { [a]: ['blocked', REPLACED_RESCISSION_BLOCKER], [b]: ['sent', null], [z03]: ['sent', null] }
+      expect(await queue()).toEqual(after)
+      expect(went.sort()).toEqual([b, z03].sort())
+      // Läget är slutligt: varken nästa omgång eller ett nytt stopp väcker den.
+      expect(await round()).toBe(0)
+      await lock(true); await lock(false)
+      expect(await queue()).toEqual(after)
+      expect(await round()).toBe(0)
+    })
+
+    it('återgång till live släpper hela bolagets kö även när en ersatt Z08H är med', async () => {
+      const { a, b, z03 } = await stopped('production'), check = messageId(), dry = messageId(), snapshot = messageId()
+      await asOwner(async () => {
+        await db.query(`update public.companies set status = 'active' where id = $1`, [A.company])
+        await db.query(`insert into public.ediel_configuration_snapshots(id, company_id, snapshot_version, payload, configuration_hash, reason) values ($1, $2, 1, '{}', 'syntetisk', 'prov')`, [snapshot, A.company])
+        await db.query(`update public.ediel_production_state set state = 'paused', state_version = 1, configuration_snapshot_id = $2 where company_id = $1`, [A.company, snapshot])
+        await db.query(`insert into public.ediel_production_readiness_checks(id, company_id, status, configuration_snapshot_id) values ($1, $2, 'ready', $3)`, [check, A.company, snapshot])
+        await db.query(`insert into public.ediel_go_live_events(id, company_id, event_type, to_status, configuration_snapshot_id, created_at) values ($1, $2, 'production_dry_run', 'allowed', $3, now())`, [dry, A.company, snapshot])
+        await db.query(`insert into public.ediel_send_locks(company_id, environment, lock_key, locked, status) values ($1, 'production', 'syntetiskt', true, 'active')`, [A.company])
+      })
+      const [{ result }] = await rows<{ result: { state: string; changed: boolean } }>(`select public.canonical_transition_ediel_production_v1_unchecked($1, 'live', 1, $2, $3, $4, 'Syntetisk återgång', $5, 'prov-live') as result`, [A.company, snapshot, check, dry, A.registrar])
+      expect(result).toMatchObject({ changed: true, state: 'live' })
+      expect(await rows('select state from public.ediel_production_state where company_id = $1', [A.company])).toEqual([{ state: 'live' }])
+      expect(await rows(`select locked, status from public.ediel_send_locks where company_id = $1 and environment = 'production'`, [A.company])).toEqual([{ locked: false, status: 'released' }])
+      expect(await queue()).toEqual({ [a]: ['queued', null], [b]: ['queued', null], [z03]: ['queued', null] })
+      const replaced = (message: string, company = A.company) => must(call<boolean>(db, 'service_role', 'ediel_supply_rescission_replaced_v1', { p_company_id: company, p_message_id: message }))
+      expect([await replaced(a), await replaced(b), await replaced(z03), await replaced(a, B.company)]).toEqual([true, false, false, false])
+    })
+
+    it('ett bolag som inte får sända kan parkera hela omgången, med den ersatta Z08H i den', async () => {
+      const { a, b, z03 } = await stopped()
+      await lock(true); await lock(false)
+      const { items } = await must(call<{ items: Array<{ id: string }> }>(db, 'service_role', 'gridex_claim_ediel_outbox_progress_v1', { p_environment: 'test', p_company_id: A.company, p_limit: 25, p_worker_id: 'prov' }))
+      expect(items).toHaveLength(3)
+      for (const item of items) expect(await must(call(db, 'service_role', 'canonical_block_claimed_ediel_outbox_item', { p_outbox_item_id: item.id, p_worker_id: 'prov', p_reason: 'syntetiskt' }))).toBe('blocked_tenant_state')
+      expect((await rows<{ m: string; status: string }>('select ediel_message_id as m, status from public.ediel_outbox')).map(row => [row.m, row.status]).sort()).toEqual([a, b, z03].map(m => [m, 'blocked_tenant_state']).sort())
+    })
   })
 
   it('en avvisad andra Z08H skriver inte över det positiva beviset', async () => {
@@ -952,8 +1057,8 @@ describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
 
 it('ingen klientroll når de nya funktionerna', async () => {
   expect(await rows(`select p.oid::regprocedure::text as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(array['anon', 'authenticated']) r
-    where (n.nspname = 'public' and p.proname in ('gridex_complaint_block_gaps_v1', 'gridex_complaint_block_gaps_v2', 'gridex_termination_handler_eligible_v1', 'gridex_termination_notice_responsible_v1', 'gridex_set_termination_notice_responsible_v1', 'ediel_list_waiting_supply_rescissions_v1', 'gridex_rescission_bars_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3', 'gridex_correct_supplier_termination_kind_v1',
+    where (n.nspname = 'public' and p.proname in ('gridex_complaint_block_gaps_v1', 'gridex_complaint_block_gaps_v2', 'gridex_termination_handler_eligible_v1', 'gridex_termination_notice_responsible_v1', 'gridex_set_termination_notice_responsible_v1', 'ediel_list_waiting_supply_rescissions_v1', 'ediel_supply_rescission_replaced_v1', 'gridex_rescission_bars_v1', 'gridex_apply_termination_kind_v1', 'gridex_record_supplier_termination_withdrawal_v3', 'gridex_correct_supplier_termination_kind_v1',
       'ediel_approve_late_supply_rescission_v1', 'gridex_settle_rescission_notices_v1', 'gridex_termination_notice_alarms_v1', 'gridex_ops_alarm_mail_queue_v1', 'gridex_complete_termination_grid_notice_v3')
-      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'other_original_v1', 'original_may_be_sent_v1', 'replaced_original_queue_v1', 'sent_rescission_v1', 'artifact_responsible_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
+      or n.nspname = 'gridex_supply_rescission' and p.proname in ('termination_blocks_v1', 'send_day_block_v1', 'other_original_v1', 'original_may_be_sent_v1', 'sent_rescission_v1', 'artifact_responsible_v1')) and has_function_privilege(r, p.oid, 'execute')`)).toEqual([])
   expect(await rows(`select has_function_privilege('service_role', 'public.gridex_record_supplier_termination_withdrawal_v2(uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,text,text,date,text,date,text,text,uuid)', 'execute') as old`)).toEqual([{ old: false }])
 })
