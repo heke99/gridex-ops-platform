@@ -994,6 +994,28 @@ describe('uppgiften stängs av bevis', () => {
     expect((await task()).status).toBe('in_progress')
   })
 
+  it('ingen klient kan skapa uppgiften eller göra om en annan uppgift till den', async () => {
+    await terminate()
+    const { metadata } = await task()
+    const forged = JSON.stringify({ ...metadata, lateSendApproval: { reason: 'förfalskad' } })
+    const insert = (type: string) => db.query<{ id: string }>(`insert into public.customer_operation_tasks(company_id, customer_id, task_type, title, status, metadata) values ($1, $2, $3, 'Prov', 'open', $4::jsonb) returning id`, [A.company, A.customer, type, forged])
+    const { rows: [ordinary] } = await insert('manual_review')
+    for (const role of ['service_role', 'authenticated']) {
+      for (const work of [() => insert('grid_termination_notice'), () => db.query(`update public.customer_operation_tasks set task_type = 'grid_termination_notice' where id = $1`, [ordinary.id])]) {
+        await db.exec('savepoint forged')
+        await db.exec(`select set_config('request.jwt.claims', '${JSON.stringify({ sub: A.registrar, role })}', true), set_config('request.jwt.claim.sub', '${A.registrar}', true); set local row_security = on; set local role ${role}`)
+        await expect(work()).rejects.toThrow('termination_notice_requires_registration')
+        await db.exec('rollback to savepoint forged')
+      }
+    }
+    // En vanlig uppgift går fortfarande att skapa och ändra.
+    await db.exec('set local role service_role')
+    const { rows: [other] } = await insert('manual_review')
+    await db.query(`update public.customer_operation_tasks set task_type = 'follow_up' where id = $1`, [other.id])
+    await db.exec('reset role')
+    expect(await rows(`select count(*)::int as n from public.customer_operation_tasks where task_type = 'grid_termination_notice'`)).toEqual([{ n: 1 }])
+  })
+
   it('ett annat bolag når inte uppsägningen', async () => {
     await terminate()
     const { artifact } = await approved()

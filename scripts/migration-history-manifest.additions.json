@@ -653,6 +653,7 @@
     "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4",
     "20261230100000_ediel_resend_requires_proof_of_loss.sql": "165f0643d7bb0f11cd9f5cc44f42ac55b7d0c5f41588de05ee78db6ac61eaf16",
     "20261227700000_metering_value_retention_period.sql": "fec7e7cf5655480e55cfe9c76e520adc58e5de379f3f27a5e7bae28ce9c516c6",
-    "20261231400000_billing_underlay_items_expand_once.sql": "b2c2e8f9adb85eab8d0e36f08de957ef54f9b1c9fe1ffd177f4c255d36874aca"
+    "20261231400000_billing_underlay_items_expand_once.sql": "b2c2e8f9adb85eab8d0e36f08de957ef54f9b1c9fe1ffd177f4c255d36874aca",
+    "20261231850000_termination_notice_task_client_origin.sql": "1fd39b740100e257e0cedc019b96a6aaaf7bb23b3413c7dd25302ccd78cb7cde"
   }
 }
