@@ -12,10 +12,11 @@ import { mapFacilityBusinessError, normalizeFacilityId, recordFacilityDataIssue 
 import { ensureCustomerPortalUserLink } from "@/lib/customer-portal/customerResolver";
 import { applyCustomerSiteAddressCandidate } from "@/lib/customer-sites/addressIntake";
 import { ensureCustomerApplicationWorkflow, transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
-import { commitApplicationProvisioning, failApplicationProvisioning } from "@/lib/website/provisioningSaga";
+import { failApplicationProvisioning, type commitApplicationProvisioning } from "@/lib/website/provisioningSaga";
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
+import { commitWebsiteApplication, holdWebsiteApplication } from "./customerApplicationCommit";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
 import { normalizeRawApplication, patchWebsiteSiteCanonicalFields, requestedAnnualConsumption, runEnergyResolution } from "./customerApplicationCore";
@@ -1235,6 +1236,8 @@ export async function processWebsiteCustomerApplication(input: {
     const email = normalizedEmail(body.customer.email);
 
     let legalAcceptanceIds: Record<string, string> = {};
+    // NY.68: satt när avtalet väntar på bolagets aktörstest i stället för att tecknas.
+    let waitingId: string | null = null;
 
     if (contract && publicOffer && selectedOfferReference) {
       const signatureResult = await stage("legal_acceptance", () =>
@@ -1254,8 +1257,11 @@ export async function processWebsiteCustomerApplication(input: {
       );
       contract = signatureResult.contract;
       legalAcceptanceIds = signatureResult.acceptanceIds;
+      waitingId = signatureResult.waitingId;
       responsePayload.contract_status = contract.status;
-      responsePayload.signed_at = contract.signed_at ?? agreementAcceptedAt;
+      responsePayload.signed_at = waitingId
+        ? null
+        : contract.signed_at ?? agreementAcceptedAt;
       responsePayload.withdrawal_deadline_at =
         contract.withdrawal_deadline_at ?? null;
       responsePayload.signature_snapshot_sha256 =
@@ -1373,11 +1379,10 @@ export async function processWebsiteCustomerApplication(input: {
         throw applicationUpdateResult.error;
     }
 
-    // This is the durable commit point. No external grid-owner or Ediel automation
-    // is allowed before all internal references, legal state and workflow metadata
-    // are atomically verified in PostgreSQL.
-    const workflow = await stage("application_workflow", () =>
-      commitApplicationProvisioning({
+    const commit = {
+      responsePayload,
+      warnings: [...readiness.warnings, ...poaWarnings],
+      provisioning: {
         companyId: input.client.company_id,
         applicationId: application.id,
         customerId: resolvedCustomerResult.customer.id,
@@ -1417,77 +1422,17 @@ export async function processWebsiteCustomerApplication(input: {
             clean(body.contract?.starts_at) ??
             clean(body.site?.move_in_date),
         },
-      }),
-    );
-
-    if (workflow.continuationJobId) {
-      const queuedWarnings = [...readiness.warnings, ...poaWarnings];
-      const processingResponsePayload: Record<string, unknown> = {
-        ...responsePayload,
-        application_id: application.id,
-        workflow_id: workflow.workflowId,
-        workflow_state: "canonical_data_committed",
-        continuation_job_id: workflow.continuationJobId,
-        status: "accepted",
-        next_step: "automatic_processing",
-        next_action: {
-          code: "automatic_processing",
-          message:
-            "Ansökan är mottagen och OPS fortsätter automatiskt med utskick, anläggningsuppgifter och leverantörsbyte.",
-        },
-        communication: {
-          triggered: [],
-          queued: [],
-          sent: [],
-          failed: [],
-          pending: true,
-          source_of_truth: "communication_logs",
-        },
-      };
-
-      await stage("application_workflow_committed", () =>
-        transitionCustomerApplicationWorkflow({
-          companyId: input.client.company_id,
-          applicationId: application.id,
-          state: "canonical_data_committed",
-          eventCode: "workflow.canonical_data_committed",
-          idempotencyKey: `workflow.canonical_data_committed:${application.id}`,
-          snapshotPatch: {
-            next_action: "customer_application_continuation",
-            continuation_job_id: workflow.continuationJobId,
-            initial_readiness_state: workflow.state,
-          },
-        }),
-      );
-
-      const { error: processingUpdateError } = await supabaseService
-        .from("website_customer_applications")
-        .update({
-          status: "processing",
-          next_step: "automatic_processing",
-          response_payload: processingResponsePayload,
-          warnings: queuedWarnings,
-          updated_at: new Date().toISOString(),
+      } satisfies Parameters<typeof commitApplicationProvisioning>[0],
+    };
+    const committedPayload = waitingId
+      ? await holdWebsiteApplication({
+          ...commit,
+          waitingId,
+          legalVersions: legalAcceptanceVersions,
+          confirmationExpected: Boolean(email),
         })
-        .eq("id", application.id)
-        .eq("company_id", input.client.company_id);
-      if (processingUpdateError) throw processingUpdateError;
-
-      return successResponse(processingResponsePayload, queuedWarnings);
-    }
-
-    throw new WebsiteApplicationError({
-      message:
-        "Kundansökan är committad men fortsättningsjobbet saknas. Kör migrationen för canonical customer_application_continuation innan API-kanalen används.",
-      status: 503,
-      code: "customer_application_continuation_not_ready",
-      stage: "application_workflow_committed",
-      details: {
-        application_id: application.id,
-        workflow_id: workflow.workflowId,
-        operation_id: workflow.operationId,
-      },
-    });
+      : await commitWebsiteApplication(commit);
+    return successResponse(committedPayload, commit.warnings);
   } catch (error) {
     const appError =
       error instanceof WebsiteApplicationError

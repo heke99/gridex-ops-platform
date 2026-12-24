@@ -19,6 +19,7 @@ import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessE
 import { runManualGridOwnerFollowUpWatchdog } from '@/lib/customer-operations/manualGridOwnerFollowUps'
 import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronStep'
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
+import { releaseWaitingNewBusiness } from '@/lib/customer-contracts/releaseWaitingNewBusiness'
 import { runRuleReviewSweep } from '@/lib/ediel/reviews/ruleReviewSweep'
 
 export const runtime = 'nodejs'
@@ -122,6 +123,9 @@ async function run(request: NextRequest) {
   const customerApplicationReconciliation = await step('customerApplicationReconciliation', () => reconcileCustomerApplicationContinuationJobs({
     limit: Math.min(requestedLimit * 2, 100),
   }))
+  // NY.68: agreements that waited for an approved actor test. Before the
+  // confirmations, so that a newly signed agreement is confirmed in this run.
+  const waitingNewBusiness = await step('waitingNewBusiness', () => releaseWaitingNewBusiness({ limit: requestedLimit }))
   // Signed contracts whose confirmation mail could not be queued at signing
   // time (F27). Retries never sign again; idempotency keys are stable.
   const contractConfirmations = await step('contractConfirmations', () => processPendingContractConfirmations(
@@ -218,6 +222,7 @@ async function run(request: NextRequest) {
     exactAddressResolution,
     legacyFacilityRequestReconciliation,
     customerApplicationReconciliation,
+    waitingNewBusiness,
     contractConfirmations,
     customerOperations,
     z01ResponseSla,

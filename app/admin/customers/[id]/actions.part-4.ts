@@ -11,6 +11,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 
 import { supabaseService } from "@/lib/supabase/service"
+import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
 
 
@@ -619,6 +620,11 @@ export async function registerCustomerLifecycleDecisionAction(
     revalidatePath("/admin/customer-cases");
     revalidatePath("/admin/billing/export-center");
     return;
+  }
+
+  // NY.68: ett tecknat avtal som bolaget avvisar eller avbryter väntar på ett godkänt aktörstest. Kundens ånger går alltid.
+  if (decisionType !== "withdrawal" && await companyEndingRefusal({ companyId, customerId, contractId: selectedContractId, endedBy: "supplier" })) {
+    redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=waits#lifecycle-decisions`);
   }
 
   let switchContext: Record<string, unknown> | null = null;
