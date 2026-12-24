@@ -25,7 +25,7 @@ export type Configuration = {
 }
 type Statement = Customer & {
   id: string; periodMonth: string; facilityId: string; invoiceable: boolean; cancellation: boolean; totalOre: string | null
-  issued: boolean; holds: { code: string }[]
+  issued: boolean; correctionOf?: string | null; holds: { code: string }[]
 }
 export type Card = { statements: Statement[]; documents: Document[]; responses: Array<Customer & { id: string; documentId: string; response: string; receivedOn: string }> }
 export async function selfBillingRpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -44,6 +44,11 @@ export async function readSelfBillingCard(scope: Scope) {
 
 export function selfBillingError(error: unknown) {
   const messages: Record<string,string> = {
+    self_billing_correction_reason_required: 'Ange skälet till rättelsen.',
+    self_billing_original_required: 'En rättelse kräver en tidigare självfaktura för samma leveransperiod.',
+    self_billing_manual_correction_required: 'Öppna kundkortet på nytt och välj rättelse med skäl.',
+    self_billing_correction_reason_changed: 'Rättelsen har redan registrerats med ett annat skäl.',
+    self_billing_vat_limit_exceeded: 'Kontrollera kundens momsstatus och omsättning vid leveransen.',
     self_billing_response_invalid: 'Kontrollera beskedets datum och referens.',
     self_billing_document_not_found: 'Dokumentet hittades inte för den här kunden.',
     self_billing_agreement_required: 'Kundens avtal om självfakturering saknas eller behöver förnyas.',

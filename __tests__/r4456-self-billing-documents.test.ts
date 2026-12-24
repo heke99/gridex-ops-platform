@@ -1,95 +1,10 @@
 // r4456: NY.65, NY.67, PB.08, PF.01, PF.02, PF.03, PF.04, PF.05, PF.06, PF.17, PF.18, PF.19
-import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
-import { MANDATE_STEPS } from '@/lib/production/companySettings'
-import { calculateStatement, type StatementBasis } from '@/lib/production/compensationMonth'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { readMigration } from './helpers/canonicalPgliteSchema'
-import { addProductionConstraints } from './helpers/r443ProductionForm'
-import { seedTwoTenants } from './helpers/twoTenantNativeSql'
+import { expect, it, vi } from 'vitest'
+import { setupSelfBillingDocuments, db, id, fixed, value, read, save, mandate, agreement, vat, statement, issue, documents } from './helpers/selfBillingDocuments'
 
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
-let db: PGlite
-const id = (n: number) => `39000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const fixed = { name: 'Fast', kind: 'fixed', adjustmentOrePerKwh: '0', fixedOrePerKwh: '50', monthlyFeeSekExVat: '0', negativePrice: 'floor_zero' }
-const value = async <T>(sql: string, params: unknown[] = []) => Object.values((await db.query<Record<string, unknown>>(sql, params)).rows[0])[0] as T
-const read = (n = 1, actor = id(10 + n)) => value<StatementBasis[]>('select public.ediel_production_compensation_inputs_v1($1,$2,$3,null,null,$4)', [id(n), '2026-01', actor,id(n+50)])
-const save = (b: StatementBasis, n = 1, result = calculateStatement(b)) =>
-  value<{id: string; supersedesId: string | null; invoiceable: boolean; replayed: boolean; alert: string | null; holds: unknown[]}>(
-    'select public.ediel_save_production_compensation_v1($1,$2,$3,$4,$5,$6)', [id(n), '2026-01', id(10+n), b.supplyPeriodId, JSON.stringify(b), JSON.stringify(result)])
-beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
-  for (const n of [1,3]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) }, ['billing_underlay.read','billing_underlay.write','customers.read','masterdata.write'])
-  await db.exec(addProductionConstraints(false))
-  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
-    where t.tgname='e035_process_after_write' on conflict do nothing`)
-  for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
-    await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
-  }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents']) await applyForwardMigration(db, migration)
-  await db.exec('set session_replication_role=replica')
-  await db.exec(`insert into public.admin_users(user_id,role,is_active) values ('${id(14)}','super_admin',true)`)
-  for (const n of [1,2,3]) {
-    const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
-    await db.exec(`
-      update public.companies set legal_name=case when ${n}>1 then 'Juridisk köpare ${n}' end,address_line_1='Testvägen 1',city='Teststad',postal_code='11111' where id='${company}';
-      insert into public.customers(id,company_id,customer_number,full_name,billing_street,billing_postal_code,billing_city)
-       values ('${customer}','${company}','K-${n}','Syntetisk kund ${n}','Testvägen 2','22222','Teststad');
-      insert into public.customer_sites(id,company_id,customer_id) values ('${site}','${company}','${customer}');
-      insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,product_direction,price_area_code,grid_area_code)
-        values ('${point}','${company}','${customer}','${site}','${site}','73599900000000000${n}','production','SE3','TST');
-      insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,end_date,source_process)
-        values ('${supply}','${company}','${customer}','${point}','2026-01-01','2026-01-01','production_receipt_obligation');
-      insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by,self_billing_terms)
-        values ('${company}','receipt_terms','2026-01-01','${JSON.stringify(fixed)}','${id(n+10)}','Avtalad rutin');
-      insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,billing_gate_status,product_code,source_transaction_reference,direction)
-        select '${company}','${customer}','${site}','${point}','${supply}',t,t+interval '15 minutes',1.25,'ediel_utilts','${id(n+60)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
-        from generate_series('2026-01-01 00:00+01'::timestamptz,'2026-01-01 23:45+01',interval '15 minutes') t;
-      ${n === 1 ? '' : `insert into public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from)
-        values ('${company}','production','${id(n+70)}','ediel_transport_agent',true,'2025-12-01');`}
-    `)
-  }
-  await db.exec('set session_replication_role=origin')
-  for (const n of [2,3]) await mandate(n,true)
-}, 300_000)
-afterAll(async () => { await db?.close() })
-beforeEach(async () => { await db.exec('begin'); await qualified() })
-afterEach(async () => { await db.exec('rollback') })
+setupSelfBillingDocuments(['20270120400006_self_billing_corrections','20270120400007_self_billing_correction_target'])
 
-// Only the upstream wire validation is substituted, inside the individual transaction.
-async function qualified() {
-  await db.exec(`create or replace function gridex_received_sources.supply_period_source_basis_v1(p_company_id uuid,p_period_id uuid,p_start timestamptz,p_end timestamptz)
-    returns jsonb language sql as $f$ select '{"qualified":true}'::jsonb $f$`)
-  await db.exec(`create or replace function gridex_billing_source.bases_v1(p_company uuid,p_values uuid[],p_precision boolean,p_capture boolean)
-    returns jsonb language sql as $f$ select jsonb_agg(jsonb_build_object('b',jsonb_build_object('qualified',true,'qualityEstablished',true,'quality',null,
-      'version',1,'normalizedValueId',n.id,'sourceMessageId',n.source_message_id,'quantityKwh',gridex_utilts_binding.canonical_decimal_v2(n.quantity_kwh::text))) order by v.i)
-      from unnest(p_values) with ordinality v(id,i) join public.normalized_metering_values n on n.id=v.id and n.company_id=p_company $f$`)
-}
-type Doc = { number:string; kind:string; issuedOn:string; objectionUntil:string; originalNumber:string|null; buyer:{name:string}
-  kwh:string; amountOre:string; vatOre:string; totalOre:string; lines:Array<{kwh:string;amountSekExVat:number}> }
-async function mandate(n:number, included:boolean) {
-  const values = Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,!included && step==='self_billing' ? {included:false,responsible:'Köparen'} : {included:true}]))
-  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
-     values ($1,'production_contract','2026-01-01',$2,$3)`,[id(n),JSON.stringify(values),id(10+n)])
-}
-async function agreement(n:number, electronicConsent=true) {
-  const settingsId = await value<string>('select public.ediel_save_self_billing_settings_v1($1,$2,$3)',[id(n),id(14),JSON.stringify({
-    termsText:'Avtalad rutin',approvalMethod:'silent',objectionFrom:'issuedOn',approvalInstructions:'Svara till köparen',objectionInstructions:'Invänd hos köparen',objectionDays:7,
-  })])
-  await value('select public.ediel_record_self_billing_agreement_v1($1,$2,$3,$4)',[id(n),id(n+10),id(n+20),JSON.stringify({
-    choice:'accepted',agreedOn:'2026-01-01',evidenceReference:'Undertecknat avtal',settingsId,electronicConsent,prefix:'P-001',firstNumber:1,
-  })])
-}
-async function vat(n:number,taxable=false) {
-  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(n),id(n+10),id(n+20),JSON.stringify({
-    status:taxable?'taxable':'exempt',vatNumber:taxable?'SE000000000001':null,validFrom:'2026-01-01',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01',
-  })])
-}
-async function statement(n=1) { return (await save((await read(n))[0],n)).id }
-const issue = (s:string,n=1,electronic=true,customer=id(n+20)) => value<{replayed:boolean;documents:Doc[]}>(
-  'select public.ediel_issue_production_self_billing_v1($1,$2,$3,$4,$5)',[id(n),id(n+10),customer,s,electronic])
-const documents = (s:string,n=1) => value<Doc[]>('select public.ediel_read_production_self_billing_v1($1,$2,$3,$4)',[id(n),id(n+10),id(n+20),s])
 it('requires a customer agreement', async () => {
   await vat(1)
   await expect(issue(await statement())).rejects.toThrow(/agreement/)
@@ -230,4 +145,52 @@ it('checks the actual actor even for a service role invocation', async () => {
 it('blocks missing VAT despite consent', async () => {
   await agreement(1)
   await expect(issue(await statement())).rejects.toThrow(/statement_held/)
+})
+
+it('NY.65 issues the exempt sale and the following taxable threshold sale together',async()=>{
+  await agreement(1)
+  await vat(1)
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(1),id(11),id(21),JSON.stringify({
+    status:'taxable',vatNumber:'SE000000000001',validFrom:'2026-01-02',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01',
+  })])
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by,self_billing_terms)
+    values ($1,'receipt_terms','2026-01-01',$2,$3,'Avtalad rutin')`,[id(1),JSON.stringify({...fixed,fixedOrePerKwh:'60000'}),id(11)])
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set end_date='2026-01-02' where id='${id(51)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(51)}',t,t+interval '15 minutes',1.25,
+      'ediel_utilts','${id(61)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('2026-01-02 00:00+01'::timestamptz,'2026-01-02 23:45+01'::timestamptz,interval '15 minutes') t;
+    set local session_replication_role=origin`)
+  const s = await save((await read())[0])
+  expect(s).toMatchObject({invoiceable:true,alert:'over'})
+  expect((await issue(s.id)).documents).toMatchObject([{amountOre:'14400000',vatOre:'1800000',totalOre:'16200000',
+    lines:[{vatStatus:'exempt',amountSekExVat:72000,vatSek:0},{vatStatus:'taxable',amountSekExVat:72000,vatSek:18000}]}])
+})
+it.each(['2024-12','2025-01','2026-02'])('NY.65 rechecks the delivery year of %s before issuance',async month=>{
+  await agreement(1)
+  const day = month+'-01'
+  await db.exec(`set local session_replication_role=replica;
+    insert into public.customer_supply_periods(id,company_id,customer_id,metering_point_id,start_date,end_date,source_process)
+    values ('${id(91)}','${id(1)}','${id(21)}','${id(41)}','${day}','${day}','production_receipt_obligation');
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,
+      period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,
+      billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(91)}',t,t+interval '15 minutes',2501,
+      'ediel_utilts','${id(92)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('${day} 00:00+01'::timestamptz,'${day} 23:45+01'::timestamptz,interval '15 minutes') t;
+    set local session_replication_role=origin`)
+  await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by,self_billing_terms)
+    values ($1,'receipt_terms',$2,$3,$4,'Avtalad rutin')`,[id(1),day,JSON.stringify(fixed),id(11)])
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(1),id(11),id(21),JSON.stringify({
+    status:'taxable',vatNumber:'SE000000000001',validFrom:day,registeredForOtherBusiness:false,statedBy:'Kund',statedAt:day,
+  })])
+  await vat(1)
+  const original = await statement()
+  const another = await save((await read(1,id(11),month,id(91)))[0])
+  expect(another).toMatchObject({invoiceable:true,alert:'over'})
+  if (month==='2026-02') expect((await issue(original)).documents).toMatchObject([{kind:'invoice',amountOre:'6000',vatOre:'0'}])
+  else await expect(issue(original)).rejects.toThrow(/vat_limit/)
 })

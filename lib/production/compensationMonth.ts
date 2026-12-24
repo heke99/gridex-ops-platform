@@ -10,6 +10,8 @@ export type StatementBasis = {
   companyId: string; customerId: string; supplyPeriodId: string; meteringPointId: string
   periodMonth: string; firstDay: string; lastDay: string; cancelled: boolean; priceArea: string | null
   isAgent: boolean; contractId: string | null; contractSnapshotId: string | null; contractProduction: Row | null
+  agentCoverage?: Record<string, string | null>
+  signedTermVersionId?: null
   confirmedFeeVatPercent: string | null; exemptionWarningDistanceSek: string | null
   mandates: Array<{ id: string; sequence: number; validFrom: string; mandate: Record<string, { included: boolean }> | null }>
   models: Array<{ id: string; sequence: number; validFrom: string; model: Row | null
@@ -38,9 +40,9 @@ function matchesSnapshot(snapshot: Row | null, price: string): boolean {
 }
 
 export function calculateStatement(b: StatementBasis): CompensationResult {
-  const stop = (code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid'): CompensationResult => ({
+  const stop = (code: 'cancelled' | 'mandate_missing' | 'contract_price_unconfirmed' | 'production_values_invalid' | 'model_invalid', day = b.firstDay): CompensationResult => ({
     amountSekExVat: null, amountSekIncVat: null, feesSekIncVat: null, fees: [], lines: [], groups: [],
-    holds: [{ code, day: b.firstDay }], invoiceable: false,
+    holds: [{ code, day }], invoiceable: false,
   })
   if (b.cancelled) return stop('cancelled')
   if (typeof b.isAgent !== 'boolean') return stop('mandate_missing')
@@ -59,9 +61,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
   for (let day = b.firstDay; day <= b.lastDay; day = addCalendarDays(day, 1)) {
     const current = b.models.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]
     if (!current) return stop('model_invalid')
-    if (b.isAgent) {
+    if (b.isAgent && b.agentCoverage?.[day] !== 'own') {
       const mandate = b.mandates.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]?.mandate
-      if (mandate?.calculation?.included !== true) return stop('mandate_missing')
+      if (!nonempty(b.agentCoverage?.[day]) || mandate?.calculation?.included !== true) return stop('mandate_missing', day)
     }
     const snapshot = b.contractId === null ? null : b.contractProduction
     const signedModel = snapshot?.price_model
@@ -96,30 +98,43 @@ export async function prepareProductionMonth(input: Month) {
   const periods = list.data as unknown as string[]
   if (!Array.isArray(periods) || !periods.every(nonempty) || new Set(periods).size !== periods.length)
     throw new Error('production_month_scope_invalid')
-  const receipts: Array<Receipt & { supplyPeriodId: string }> = []
+  type Step = 'read' | 'calculate' | 'save'
+  type Failed = { id: null; invoiceable: false; failureStep: Step }
+  const receipts: Array<(Receipt | Failed) & { supplyPeriodId: string }> = []
   const savedIds = new Set<string>()
   for (const id of periods) {
-    const result = await supabaseService.rpc('ediel_production_compensation_inputs_v1' as never, {
-      ...scope, p_supply_period_id: id,
-    } as never)
-    if (result.error) throw result.error
-    const bases = result.data as unknown as StatementBasis[]
-    const basis = bases?.[0]
-    if (!Array.isArray(bases) || bases.length !== 1 || basis?.companyId !== input.companyId ||
-        basis.supplyPeriodId !== id || basis.periodMonth !== input.billingMonth ||
-        !nonempty(basis.customerId) || !nonempty(basis.meteringPointId) ||
-        !basis.firstDay.startsWith(input.billingMonth+'-') || !basis.lastDay.startsWith(input.billingMonth+'-') ||
-        (!basis.cancelled && basis.firstDay > basis.lastDay)) throw new Error('production_month_scope_invalid')
-    const statement = calculateStatement(basis)
-    const saved = await supabaseService.rpc('ediel_save_production_compensation_v1' as never, {
-      ...scope, p_supply_period_id: basis.supplyPeriodId, p_basis: basis, p_result: statement,
-    } as never)
-    if (saved.error) throw saved.error
-    const row = saved.data as unknown as Receipt
-    if (!nonempty(row?.id) || typeof row.invoiceable !== 'boolean' || (row.invoiceable && !statement.invoiceable) ||
-      savedIds.has(row.id) || typeof row.replayed !== 'boolean' || ![null, 'over', 'near'].includes(row.alert)) throw new Error('production_compensation_receipt_invalid')
-    savedIds.add(row.id)
-    receipts.push({ supplyPeriodId: basis.supplyPeriodId, id: row.id, invoiceable: row.invoiceable, alert: row.alert, replayed: row.replayed })
+    let step: Step = 'read'
+    try {
+      const result = await supabaseService.rpc('ediel_production_compensation_inputs_v1' as never, {
+        ...scope, p_supply_period_id: id,
+      } as never)
+      if (result.error) throw result.error
+      const bases = result.data as unknown as StatementBasis[]
+      const basis = bases?.[0]
+      if (!Array.isArray(bases) || bases.length !== 1 || basis?.companyId !== input.companyId ||
+          basis.supplyPeriodId !== id || basis.periodMonth !== input.billingMonth ||
+          !nonempty(basis.customerId) || !nonempty(basis.meteringPointId) ||
+          !basis.firstDay.startsWith(input.billingMonth+'-') || !basis.lastDay.startsWith(input.billingMonth+'-') ||
+          (!basis.cancelled && basis.firstDay > basis.lastDay)) throw new Error('production_month_scope_invalid')
+      step = 'calculate'
+      const statement = calculateStatement(basis)
+      step = 'save'
+      const saved = await supabaseService.rpc('ediel_save_production_compensation_v1' as never, {
+        ...scope, p_supply_period_id: basis.supplyPeriodId, p_basis: basis, p_result: statement,
+      } as never)
+      if (saved.error) throw saved.error
+      const row = saved.data as unknown as Receipt
+      if (!nonempty(row?.id) || typeof row.invoiceable !== 'boolean' || (row.invoiceable && !statement.invoiceable) ||
+        savedIds.has(row.id) || typeof row.replayed !== 'boolean' || ![null, 'over', 'near'].includes(row.alert)) throw new Error('production_compensation_receipt_invalid')
+      savedIds.add(row.id)
+      receipts.push({ supplyPeriodId: basis.supplyPeriodId, id: row.id, invoiceable: row.invoiceable, alert: row.alert, replayed: row.replayed })
+    } catch (error) {
+      // Broken identity, authorization or lock ownership affects the entire run.
+      const e = error as { code?: string; message?: string } | null
+      if (e?.code === '42501' || /scope|(?:^|_)lock|lease|forbidden|receipt_invalid/i.test(e?.message ?? '')) throw error
+      // Retain the period in the run metadata and the exclusion list for ordinary billing.
+      receipts.push({ supplyPeriodId: id, invoiceable: false, id: null, failureStep: step })
+    }
   }
   return { receipts, blocked: receipts.filter(r => !r.invoiceable).length }
 }

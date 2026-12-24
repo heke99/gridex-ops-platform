@@ -1,4 +1,5 @@
 // r4456: NY.66, PF.13, PB.06, GD3, GD5, GD6, SV.10
+import { MANDATE_STEPS } from '@/lib/production/companySettings'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { calculateStatement, type StatementBasis } from '@/lib/production/compensationMonth'
@@ -27,8 +28,8 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection',
-    '20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents',
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120000004_production_brp_gaps','20270120000005_production_brp_read_only','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection','20270120390003_production_daily_mandate','20270120390004_production_vat_delivery_order','20270120390005_production_daily_registration',
+    '20270120400000_production_self_billing_agreement','20270120400001_production_self_billing_documents','20270120400003_self_billing_response','20270120400004_self_billing_card',
     '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient','20270120409999_energy_sharing_pair_reviews','20270120410000_production_shared_intervals','20270120410001_production_concurrent_sharing','20270120410002_sharing_review_reason']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
@@ -58,6 +59,8 @@ afterEach(async () => { await db.exec('rollback') })
 
 // Only the upstream wire validation is substituted, inside the individual transaction.
 async function qualified() {
+  await db.exec(`create or replace function gridex_production_settings.own_delivery_v1(c uuid,point uuid,d date,lo timestamptz,hi timestamptz)
+    returns boolean language sql as $f$ select c='${id(1)}' and d between '2027-01-01' and '2027-01-03' $f$`)
   await db.exec(`create or replace function gridex_received_sources.supply_period_source_basis_v1(p_company_id uuid,p_period_id uuid,p_start timestamptz,p_end timestamptz)
     returns jsonb language sql as $f$ select '{"qualified":true}'::jsonb $f$`)
   await db.exec(`create or replace function gridex_billing_source.bases_v1(p_company uuid,p_values uuid[],p_precision boolean,p_capture boolean)
@@ -276,4 +279,44 @@ it('requires a new supported decision to clear an excessive joint claim',async()
   const [restored]=await read()
   expect(calculateStatement(restored)).toMatchObject({amountSekExVat:30,lines:[{kwh:'60',sharedKwh:'60'}]})
   expect(await save(restored)).toMatchObject({supersedesId:before.id})
+})
+
+it('checks sharing before, during and after a single agent day',async()=>{
+  await seed(`
+    update public.customer_supply_periods set end_date='2027-01-03' where id='${id(51)}';
+    insert into public.normalized_metering_values(company_id,customer_id,site_id,metering_point_id,supply_period_id,period_start,period_end,quantity_kwh,source_type,source_message_id,source_metering_value_id,billing_status,billing_gate_status,product_code,source_transaction_reference,direction)
+    select '${id(1)}','${id(21)}','${id(31)}','${id(41)}','${id(51)}',t,t+interval '15 minutes',1.25,'ediel_utilts','${id(61)}',gen_random_uuid(),'billable','eligible','8716867000030',t::text,'production'
+    from generate_series('2027-01-02 00:00+01'::timestamptz,'2027-01-03 23:45+01',interval '15 minutes') t;
+    insert into public.tenant_counterparty_relations(id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to)
+    values ('${id(201)}','${id(1)}','production','${id(202)}','ediel_transport_agent',true,'2027-01-02 00:00+01','2027-01-03 00:00+01');
+  `)
+  await sharing()
+  await review()
+  const [uncovered]=await read()
+  expect(uncovered.agentCoverage).toEqual({'2027-01-01':'own','2027-01-02':id(201),'2027-01-03':'own'})
+  expect(calculateStatement(uncovered).holds).toEqual([{code:'mandate_missing',day:'2027-01-02'}])
+  for(const [day,included] of [['2027-01-02',true],['2027-01-03',false]]) {
+    await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by)
+     values ($1,'production_contract',$2,$3,$4)`,[id(1),day,JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step])=>[step,included?{included}:{included,responsible:'Kundbolaget'}]))),id(11)])
+  }
+  const [b]=await read()
+  expect(b.agentCoverage).toEqual({'2027-01-01':'own','2027-01-02':id(201),'2027-01-03':'own'})
+  expect(b.intervals).toHaveLength(288)
+  expect(calculateStatement(b).amountSekExVat).toBe(90)
+  const receipt=await save(b)
+  expect(receipt.holds).toMatchObject([{code:'vat_status_missing'}])
+  await value('select public.ediel_register_customer_vat_status_v1($1,$2,$3,$4)',[id(1),id(11),id(21),JSON.stringify({status:'exempt',validFrom:'2027-01-01',registeredForOtherBusiness:false,statedBy:'Kund',statedAt:'2026-01-01'})])
+  const correction=await save((await read())[0])
+  expect(correction).toMatchObject({invoiceable:true,supersedesId:receipt.id})
+  expect(await value('select amount_ore::int from gridex_production_settings.compensation_statements where id=$1',[correction.id])).toBe(9000)
+})
+
+it('keeps unregistered own production on hold even with approved sharing',async()=>{
+  await sharing()
+  await review()
+  await db.exec(`create or replace function gridex_production_settings.own_delivery_v1(c uuid,point uuid,d date,lo timestamptz,hi timestamptz)
+    returns boolean language sql as $f$ select false $f$`)
+  const [uncovered]=await read()
+  expect(uncovered.agentCoverage).toEqual({'2027-01-01':null})
+  expect((await save(uncovered)).holds).toMatchObject([{code:'mandate_missing',day:'2027-01-01'}])
 })

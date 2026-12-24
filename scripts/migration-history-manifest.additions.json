@@ -695,6 +695,12 @@
     "20270120409999_energy_sharing_pair_reviews.sql": "ba3305becd898d3e8ebb5ee4f5ced248684ca896a09bd173e770a2b4ee3043c3",
     "20270120410000_production_shared_intervals.sql": "bb34ed67d6656f1cbad7ef89fcaf12c6d4443b389bcfaa40883ec6ad2ee542f8",
     "20270120410001_production_concurrent_sharing.sql": "ffed0481c7f0f55677aa94de45f6a5b96d02aeeacf251292bed166eb16a92600",
-    "20270120410002_sharing_review_reason.sql": "ecd97f584b6be2fa0b61e024d79549661921d7288f7c6f584359e34c46ab96c3"
+    "20270120410002_sharing_review_reason.sql": "ecd97f584b6be2fa0b61e024d79549661921d7288f7c6f584359e34c46ab96c3",
+    "20270120390003_production_daily_mandate.sql": "06b5e2877c429280de33ec910ec5050e22ca9c77df1b0491ea11c4b18d2bee84",
+    "20270120390004_production_vat_delivery_order.sql": "bc1cb203468f7f4f98fb164be560516971e4fb0748b59c8307b20f8c16b49bef",
+    "20270120390005_production_daily_registration.sql": "9d0f0a2d959aa4994c95cccb027eea96c3afdc35a9e9ea62bd6289deff243138",
+    "20270120400005_self_billing_vat_limit.sql": "62a6f592c95ce5dfddc47ba4cdcbae420138df19198a9b3c64553c0564a16dea",
+    "20270120400006_self_billing_corrections.sql": "e8e65b156790c97fcc40301305cd7b4ea7e3296f112581bef8decc9b91d6c7b5",
+    "20270120400007_self_billing_correction_target.sql": "0b7ef82327ffc847075912214a533d48a65871cf6f99b41d20c0474a79b224c3"
   }
 }
