@@ -59,6 +59,7 @@ vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTr
 import { saveEdielRouteProfileAction } from '@/app/admin/ediel/routes/actions'
 import ActorTestCase from '@/app/admin/operations/tasks/ActorTestCase'
 import { closeActorTestCaseAction } from '@/app/admin/operations/tasks/actorTestActions'
+vi.mock('@/lib/ediel/lastResort/areaRetry', () => ({sweepHeldAreaReplies:async()=>({checked:0,closed:0,failed:0})}))
 import { GET } from '@/app/api/cron/ediel/ack-deadlines/route'
 import { renderAlarmMail } from '@/lib/ediel/operations/alarmMail'
 import { sendQueuedEdielMessage } from '@/lib/ediel/orchestrator'

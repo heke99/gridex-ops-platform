@@ -8,6 +8,7 @@ import { validateAutomationUserConfig } from '@/lib/customer-operations/automati
 import { checkAckDeadlines } from '@/lib/ediel/sla/checkAckDeadlines'
 import { sweepActorTestWatch } from '@/lib/ediel/sla/actorTestWatch'
 import { advanceWithdrawalWatches } from '@/lib/ediel/sla/withdrawalWatch'
+import { sweepHeldAreaReplies } from '@/lib/ediel/lastResort/areaRetry'
 import { internalApiError } from '@/lib/http/apiError'
 
 export const runtime = 'nodejs'
@@ -36,8 +37,10 @@ export async function GET(request: NextRequest) {
       console.error('[ediel-ack-deadlines] withdrawal watches failed', { reason: error instanceof Error ? error.message : 'unknown' })
       return null
     })
-    const degraded = result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0 || !actorTests || actorTests.failed > 0
-    return NextResponse.json({ ok: !degraded, result, withdrawals, actorTests }, { status: degraded ? 503 : 200 })
+    // 13.1. Kör efter larmen så att ett omprov aldrig fördröjer aviseringen.
+    const areas = await sweepHeldAreaReplies(actor.userId).catch(() => null)
+    const degraded = !areas || areas.failed > 0 || result.readFailures.length > 0 || Boolean(result.historyFailures?.length) || result.unboundTimers === null || !withdrawals || withdrawals.failed > 0 || !actorTests || actorTests.failed > 0
+    return NextResponse.json({ ok: !degraded, result, withdrawals, actorTests, areas }, { status: degraded ? 503 : 200 })
   } catch (error) {
     return internalApiError({ context: 'ediel-ack-deadlines-cron', error, code: 'ediel_ack_deadlines_failed', message: 'Svarsfristerna kunde inte kontrolleras.' })
   }

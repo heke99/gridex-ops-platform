@@ -64,7 +64,7 @@ const contact = { kind: 'contact', contactedAt: '2026-11-18T11:45', counterparty
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch', '20261230100000_ediel_resend_requires_proof_of_loss']) await applyForwardMigration(io.db, file)
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch', '20261230100000_ediel_resend_requires_proof_of_loss', '20270120571001_last_resort_area_retry']) await applyForwardMigration(io.db, file)
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
   await seed(`insert into auth.users(id,email) values ('${ADMIN}','admin@example.test'),('${OPERATOR}','drift@example.test');
