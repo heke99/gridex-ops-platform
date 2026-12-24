@@ -9,11 +9,14 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 const notNull = fs.readFileSync('supabase/migrations/20261223900000_main_align_prod_not_null.sql', 'utf8')
 const checks = fs.readFileSync('supabase/migrations/20261223900100_prod_not_null_truthful_state_checks.sql', 'utf8')
-// 20261227000000 och 20270102100000 bygger ut uppgifternas CHECK i tur och ordning. Utbyggnaderna tas bort före
+// 20261227000000, 20270102100000 och 20270102213000 bygger ut uppgifternas CHECK i tur och ordning. Utbyggnaderna tas bort före
 // provet och läggs på igen efteråt: då måste villkoret bli exakt det som schema.sql har.
 const TASK_CHECK = 'customer_operation_tasks_customer_id_state_check'
 const extension = ['20261227000000_ediel_supply_reception', '20270102100000_ediel_actor_test_watch']
   .map((name) => /DO \$check\$[\s\S]*?\$check\$;/.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))![0]).join('\n')
+// 1.16f lägger till ett led i villkoret som gäller och nekar att göra det två gånger.
+const replyRoute = [...fs.readFileSync('supabase/migrations/20270102213000_ediel_reply_routes_from_registry.sql', 'utf8').matchAll(/DO \$migration\$[\s\S]*?END \$migration\$;/g)]
+  .map(([block]) => block).filter((block) => block.includes('customer_operation_tasks_customer_id_state_check'))
 
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
@@ -57,11 +60,16 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     expect(await state()).toEqual(once)
     expect((await db.query(`select count(*)::int n from pg_constraint where conname = 'r443_state_check_probe'`)).rows).toEqual([{ n: 0 }])
     await db.exec(extension)
+    expect(replyRoute).toHaveLength(1)
+    await db.exec(replyRoute[0])
     const rebuilt = await taskCheck()
     expect(rebuilt).toContain('ediel_supply_reception')
     expect(rebuilt).toContain('ediel_actor_test_watch')
+    expect(rebuilt).toContain('ediel_reply_route')
     if (extended) expect(rebuilt).toBe(captured)
     await db.exec(extension)
+    expect(await taskCheck()).toBe(rebuilt)
+    await expect(db.exec(replyRoute[0])).rejects.toThrow('ediel_reply_route_case_rule_unexpected')
     expect(await taskCheck()).toBe(rebuilt)
   }, 120_000)
 })

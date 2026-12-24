@@ -9,6 +9,8 @@ import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } fro
 type Row = Record<string, unknown>
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20270102203000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8')
+const releasing = readFileSync('supabase/migrations/20270102212000_ediel_release_quarantined_utilts_routes.sql', 'utf8')
+const later = releasing.slice(releasing.indexOf("target constant regprocedure:='public.gridex_materialize_company_operational_routes("), releasing.indexOf('CREATE OR REPLACE FUNCTION public.ediel_release_utilts_route_v1('))
 const correction = migration.slice(migration.indexOf('UPDATE public.ediel_route_profiles p'))
 const uid = (n: number) => `53000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = uid(1), B = uid(2), owner = uid(3), party = uid(4), settings = uid(5)
@@ -36,7 +38,14 @@ beforeAll(async () => {
   await db.exec(`CREATE TABLE public.gridex_company_route_readiness_v(company_id uuid,operational_route_ready boolean,platform_route_ready boolean,blocker_code text,sender_settings_id uuid,
     platform_actor_route_id uuid,grid_owner_id uuid,grid_owner_name text,grid_owner_ediel_id text,environment text,message_family text,message_code text,production_send_lock_status text,
     send_ready boolean,communication_route_id uuid,ediel_route_profile_id uuid,company_market_party_route_id uuid)`)
-  await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3))
+  // The captured schema already holds the migrated function. Its own edits are undone first; the migration's
+  // fingerprint of the earlier function then proves that exactly that function is migrated here.
+  const quoted = (source: string, tag: 'old' | 'new') => [...source.matchAll(tag === 'old' ? /\$old\$([\s\S]*?)\$old\$/g : /\$new\$([\s\S]*?)\$new\$/g)].map(match => match[1])
+  const [previousInsert, previousUpdate] = quoted(migration, 'old'), [currentInsert, currentUpdate] = quoted(migration, 'new')
+  // 20270102212000 adds two passages and replaces a third in the same function.
+  const [declaration, registryValues, enabled] = quoted(later, 'new')
+  await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3).replace(declaration, () => '').replace(registryValues, () => '').replace(enabled, () => quoted(later, 'old')[2])
+    .replace(currentInsert, () => previousInsert).replace(currentUpdate, () => previousUpdate))
   await db.exec(migration)
 }, 120_000)
 afterAll(() => db.close())

@@ -149,7 +149,10 @@ beforeAll(async () => {
     'public.gridex_require_ediel_agt_for_ombud_change_v1',
     'public.gridex_admin_set_ediel_transport_agent_status_v1',
   ]) {
-    const sql = ddl(name)
+    let sql = ddl(name)
+    // The captured schema may already hold this function as 20270102205000 leaves it. Undo that single edit;
+    // the migration below checks the fingerprint of the earlier function before it makes the edit again.
+    if (name === 'gridex_ediel_readiness.capture_before_route_dependencies_v1') sql = sql.replace(/\$new\$([\s\S]*?)\$new\$/.exec(ended)![1], () => /\$old\$([\s\S]*?)\$old\$/.exec(ended)![1])
     // Provide empty tables for unrelated graph locks, never substitute the locking functions.
     for (const lock of sql.matchAll(/LOCK TABLE ([\w.,\s]+?) IN SHARE MODE/g)) {
       for (const table of lock[1].split(',')) await db.exec('create table if not exists ' + table.trim() + '(id uuid)')
