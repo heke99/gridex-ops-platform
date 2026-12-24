@@ -19,6 +19,10 @@ import { isUuid } from '@/lib/validation/uuid'
 
 const PAGE = '/admin/ediel/ombud'
 const messages = new Map([
+  ['agent_evidence_invalid','Kontrollera referenser och datum. Bevisen får inte vara framtida.'],
+  ['agent_evidence_forbidden','Du saknar rätt att ändra uppdragets bevis.'],
+  ['agent_mandate_active','Starten kan inte ändras på ett aktivt uppdrag.'],
+  ['agent_invalid_notice','Kontrollera anmälningsdagen. Den får inte ligga i framtiden.'],
   ['ediel_transport_agent_not_distinct', 'Bolaget kan inte vara sitt eget ombud.'],
   ['agent_mandate_invalid_end', 'Ange ett slut efter uppdragets start.'],
   ['agent_mandate_not_found', 'Uppdraget hittades inte för det valda bolaget.'],
@@ -71,7 +75,8 @@ async function run(formData: FormData, work: (companyId: string, userId: string)
     message = await work(companyId, context.userId)
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Ändringen kunde inte sparas.'
-    done(companyId, 'error', messages.get(reason) ?? reason)
+    const day = /^agent_first_possible_day (\d{4}-\d{2}-\d{2})$/.exec(reason)
+    done(companyId, 'error', day ? 'Första möjliga bytesdag är '+day[1]+'.' : messages.get(reason) ?? reason)
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/ediel/agt')
@@ -100,7 +105,7 @@ export async function saveTransportAgentAgreementAction(formData: FormData): Pro
       companyId, relationId,
       ediAgreementReference: text(formData, 'edi_agreement_reference'), ediAgreementSignedOn: date(formData, 'edi_agreement_signed_on'),
       mandateRoles: roles, mandateScope: text(formData, 'mandate_scope'),
-      svkApprovedOn: date(formData, 'svk_approved_on'), svkApprovalReference: text(formData, 'svk_approval_reference'),
+      svkApprovedOn: null, svkApprovalReference: null,
       actorUserId: userId,
     })
     await audit({ actorUserId: userId, companyId, entityId: relationId, action: 'ediel_transport_agent_agreement_saved',
@@ -141,5 +146,48 @@ export async function setTransportAgentStatusAction(formData: FormData): Promise
       metadata: { enabled, reason, changed: result.changed, agtRequired: result.agtRequired } })
     if (!result.changed) return 'Statusen var redan satt.'
     return 'Ombudet är avaktiverat. Ny AGT krävs innan bolaget går i drift.'
+  })
+}
+
+export async function saveStartNoticeAction(form:FormData) {
+  await run(form,async (companyId,userId)=>{
+    const relation = text(form,'relation_id')
+    if (!relation || !isUuid(relation)) throw Error('Välj uppdrag.')
+    const {error} = await supabaseService.rpc('gridex_admin_set_agent_start_notice_v1',{
+      p_company_id:companyId,p_relation_id:relation,p_notice_on:date(form,'notice_on'),
+      p_start_on:date(form,'start_on'),p_actor_user_id:userId,
+    })
+    if (error) throw Error(error.message)
+    await audit({companyId,actorUserId:userId,entityId:relation,action:'ediel_transport_agent_start_notice_saved',metadata:{noticeOn:date(form,'notice_on'),startOn:date(form,'start_on')}})
+    return 'Startanmälan är sparad.'
+  })
+}
+
+export async function saveEvidenceAction(form:FormData) {
+  await run(form,async (companyId,userId)=>{
+    const relation = text(form,'relation_id')
+    if (!relation || !isUuid(relation)) throw Error('Välj uppdrag.')
+    const fields = form.get('scope')==='agent'
+      ? ['agent_edi_reference','agent_edi_signed_on','svk_approval_reference','svk_approved_on']
+      : ['notice_reference','assignment_reference','assignment_signed_on','processing_signed_on']
+    const evidence = Object.fromEntries(fields.filter(key=>form.has(key)).map(key=>[key,key.endsWith('_on')?date(form,key):text(form,key)]))
+    const {error} = await supabaseService.rpc('gridex_admin_set_agent_evidence_v1',{
+      p_company_id:companyId,p_relation_id:relation,p_actor_user_id:userId,p_evidence:evidence,
+    })
+    if (error) throw Error(error.message)
+    await audit({companyId,actorUserId:userId,entityId:relation,action:'ediel_transport_agent_evidence_saved',metadata:{fields:Object.keys(evidence)}})
+    return 'Bevisen är sparade.'
+  })
+}
+
+export async function completeHandoverAction(form:FormData) {
+  await run(form,async (companyId,userId)=>{
+    const relation = text(form,'relation_id')
+    if (!relation || !isUuid(relation)) throw Error('Välj uppdrag.')
+    const {error} = await supabaseService.rpc('gridex_complete_agent_handover_v1',{
+      p_company_id:companyId,p_relation_id:relation,p_actor_user_id:userId,
+    })
+    if (error) throw Error('Överlämningen kunde inte kvitteras.')
+    return 'Överlämningen är kvitterad. Ärendena är oförändrade.'
   })
 }
