@@ -25312,7 +25312,7 @@ CREATE FUNCTION gridex_ediel_readiness.aperak_rejects_sender_v1(p_raw text) RETU
     SET search_path TO 'pg_catalog'
     AS $$
   -- Filen tolkas bara när talet finns i den.
-  SELECT CASE WHEN strpos(p_raw, '110') = 0 THEN false ELSE (SELECT coalesce(bool_or(x.erc = '40' AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
+  SELECT CASE WHEN strpos(p_raw, '110') = 0 THEN false ELSE (SELECT coalesce(bool_or(x.erc IS NOT NULL AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
     SELECT t ->> 'tag' AS tag, btrim(t #>> '{elements,3,0}') AS code,
       (SELECT btrim(e #>> '{elements,1,0}') FROM jsonb_array_elements(w.tokens) e WHERE e ->> 'tag' = 'ERC' AND (e ->> 'index')::int < (t ->> 'index')::int ORDER BY (e ->> 'index')::int DESC LIMIT 1) AS erc
       FROM (SELECT coalesce(gridex_utilts_binding.wire_tokens_v1(p_raw), '[]'::jsonb) AS tokens) w, jsonb_array_elements(w.tokens) t WHERE t ->> 'tag' = 'FTX') x) END
@@ -89869,12 +89869,12 @@ BEGIN
    AND (w.claimed_until IS NULL OR w.claimed_until<clock_timestamp()) GROUP BY 1 ORDER BY min(w.requested_at) LOOP
   EXIT WHEN v_left<=0;
   WITH held AS MATERIALIZED (SELECT gridex_ediel_readiness.new_business_hold_v1(v_company,NULL,'contract_sign') IS NOT NULL AS held),
-  due AS (SELECT w.id FROM gridex_ediel_readiness.waiting_new_business w,held h WHERE w.company_id=v_company AND (w.claimed_until IS NULL OR w.claimed_until<clock_timestamp())
+  ready AS (SELECT w.id FROM gridex_ediel_readiness.waiting_new_business w,held h WHERE w.company_id=v_company AND (w.claimed_until IS NULL OR w.claimed_until<clock_timestamp())
     AND (w.status='done' AND w.continuation IS NOT NULL OR w.status IN ('waiting','needs_handler') AND NOT h.held
      -- En ansökan som just sparas får bli klar först.
      AND (w.channel<>'website' OR w.continuation IS NOT NULL OR w.requested_at<clock_timestamp()-interval '15 minutes'))
     ORDER BY w.requested_at,w.id LIMIT v_left FOR UPDATE OF w SKIP LOCKED),
-  taken AS (UPDATE gridex_ediel_readiness.waiting_new_business w SET claimed_until=clock_timestamp()+interval '5 minutes' FROM due WHERE w.id=due.id RETURNING w.id,w.company_id,w.requested_at)
+  taken AS (UPDATE gridex_ediel_readiness.waiting_new_business w SET claimed_until=clock_timestamp()+interval '5 minutes' FROM ready WHERE w.id=ready.id RETURNING w.id,w.company_id,w.requested_at)
   SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'companyId',t.company_id) ORDER BY t.requested_at,t.id),'[]') INTO v_rows FROM taken t;
   v_all:=v_all||v_rows; v_left:=v_left-jsonb_array_length(v_rows);
  END LOOP;
