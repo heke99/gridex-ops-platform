@@ -58,7 +58,7 @@ function done(error: string | null): never {
 }
 
 function rpcErrorCode(message: string): string {
-  return /energy_sharing_[a-z_]+/.exec(message)?.[0] ?? 'energy_sharing_failed'
+  return /energy_sharing_[a-z_]+|sharing_start_question_open/.exec(message)?.[0] ?? 'energy_sharing_failed'
 }
 
 export async function registerEnergySharingCaseAction(formData: FormData) {
@@ -124,5 +124,35 @@ export async function addEnergySharingPointAction(formData: FormData) {
     p_valid_to: input.validTo,
     p_note: input.note,
   } as never)
+  done(error ? rpcErrorCode(error.message) : null)
+}
+
+// SV.10: ärendets startdatum måste vara samma som uppdragets innan mätvärden begärs.
+export async function setEnergySharingStartAction(formData: FormData) {
+  const { supabase, companyId, actorUserId } = await actor()
+  const caseId = text(formData, 'case_id')
+  if (!caseId || !isUuid(caseId)) done('energy_sharing_invalid_command')
+  const { error } = await supabase.rpc('gridex_energy_sharing_set_start_v1' as never, {
+    p_company_id: companyId,
+    p_case_id: caseId,
+    p_sharing_start_date: text(formData, 'sharing_start_date'),
+  } as never)
+  if (!error) await registerStartQuestion(companyId, caseId, actorUserId)
+  done(error ? rpcErrorCode(error.message) : null)
+}
+
+// D26, SV.10: S17 visar inte ändamålet, så ärendet kopplas till uppdraget innan begäran sänds.
+export async function linkEnergySharingServiceAction(formData: FormData) {
+  const { supabase, companyId, actorUserId } = await actor()
+  const caseId = text(formData, 'case_id')
+  const assignmentId = text(formData, 'assignment_id')
+  if (!caseId || !isUuid(caseId) || !assignmentId || !isUuid(assignmentId)) done('energy_sharing_invalid_command')
+  const { error } = await supabase.rpc('gridex_energy_sharing_link_service_v1' as never, {
+    p_company_id: companyId,
+    p_case_id: caseId,
+    p_assignment_id: assignmentId,
+  } as never)
+  // Nätavtalets start är känd först nu och kan ge en fråga om startdatumet.
+  if (!error) await registerStartQuestion(companyId, caseId, actorUserId)
   done(error ? rpcErrorCode(error.message) : null)
 }

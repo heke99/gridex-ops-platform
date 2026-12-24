@@ -75,6 +75,7 @@ import regel_ANVISAD_INFO_FRIST from './frist/ANVISAD-INFO-FRIST'
 import regel_BRP_BORTFALL_FRIST from './frist/BRP-BORTFALL-FRIST'
 import regel_E73_INTERN_SVARSFRIST from './frist/E73-INTERN-SVARSFRIST'
 import regel_E73_TIDIGAST_FRIST from './frist/E73-TIDIGAST-FRIST'
+import regel_ENERGIDELNING_STARTFONSTER from './frist/ENERGIDELNING-STARTFONSTER'
 import regel_KVITTENS_PATAL_FRIST from './frist/KVITTENS-PATAL-FRIST'
 import regel_SISTAHAND_Z04A_FONSTER from './frist/SISTAHAND-Z04A-FONSTER'
 import regel_UPPSAGNING_ANMALAN_FRIST from './frist/UPPSAGNING-ANMALAN-FRIST'
@@ -203,6 +204,7 @@ export const ALL_RULES = [
   regel_BRP_BORTFALL_FRIST,
   regel_E73_INTERN_SVARSFRIST,
   regel_E73_TIDIGAST_FRIST,
+  regel_ENERGIDELNING_STARTFONSTER,
   regel_KVITTENS_PATAL_FRIST,
   regel_SISTAHAND_Z04A_FONSTER,
   regel_UPPSAGNING_ANMALAN_FRIST,
@@ -263,13 +265,13 @@ export const EDIEL_RULE_ID_COLLISIONS: readonly { readonly id: string; readonly 
 ]
 
 /** sha256 över regler, perioder och källtexten som reglerna laddar. */
-export const EDIEL_RULE_EDITION_HASH = '6637b4e5597fd0ddcd431672112c6f83bc76b85dc59b92da1a13ec901e0c3c63'
+export const EDIEL_RULE_EDITION_HASH = 'da80ab97c2d705ec72fb3909a03ccd191dcc3a120eff37892a487adeb7042fb8'
 
 /** Genererade regeldata i generated/ (45 filer); registret kontrollerar generated/index.json mot den. */
 export const EDIEL_RULE_GENERATED_DATA_HASH = '2809176c74b6463b149b8ba1ddc2c2e9955bd7f81fddaba22aebb7295d7cea8c'
 
 /** Helhetens hash: utgåvedata för alla regler, handskrivna och genererade. */
-export const EDIEL_RULE_FULL_DATA_HASH = 'b436e9891bc645814d5176b602748e1b0ae8fa5cad64a87b302c5e451f6a4b89'
+export const EDIEL_RULE_FULL_DATA_HASH = 'ba97b9c0d1ac59589fbcc8d1724321fbdf36da1b92a7df44932e74eed08eba69'
 
 /** Utgåvans datahash (v2): SQL-delmängden (regler som param() kan läsa) och helhetens hash. */
-export const EDIEL_RULE_EDITION_DATA_HASH = 'a8bc4b193d653968467558fa8f10007c44ac312a370895d7166858e02808a3bc'
+export const EDIEL_RULE_EDITION_DATA_HASH = 'e2f0de37e524f1f8df007e64922d31c4022691d3b4fb8705adae426374b4109f'
