@@ -212,6 +212,11 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
   - **P2-B:** `__tests__/ediel-r443-protected-read-guard.test.ts` rad 76 söker `/^2026122\d/` och ser inte våra migreringar `20261231*`. Med `/^202612[23]\d/` är den grön. Lägg till det i `ediel-testfixturer.patch`.
 - Hela testsviten på `e6577b4934`: 54 055 gröna, 74 röda. 73 ligger i sju Ediel-testfiler (62 i `ediel-db01-native-source-basis`). Ett är vårt:
   - **P2-C:** `platform-admin-assigns-company-owner-sql.test.ts` rad 175. Main:s `20261222060000` ger med avsikt inte ägaren rättigheter i OPS egen användarhantering (`p_allow_platform`). En ägare som utser en annan ägare nekas fortfarande, men med `staff_permission_denied` i stället för `staff_role_not_assignable`. Uppdatera provet. Fråga ägaren om bolagets ägare ska kunna hantera användare i OPS; kontrollera först vad ägaren kan göra där i dag.
+- Uppgifter från Ediel-sessionen 2026-12-24 (information, inget ägargodkännande):
+  - Spärren för nya affärer (del 1.1) ligger i main (`803b1e27ce`) och uppges vara i produktion, avstängd.
+  - Migreringsnummer under `20261231800000` uppges vara upptagna. Våra `20261231*` måste därför få nya nummer när vi återupptar arbetet (`numrera.py --dag`, och höj `TAK`).
+  - NY.12: startdatum i Z03L är uppgivet till sista ångerdagen + 4 och i Z03LK till + 1. Pröva mot vår kod och gällande regelutgåva.
+  - Avtal från kundkortet uppges sakna fakturaadress (`lib/customer-contracts/db.ts` runt rad 948). Stäm av med Ediel-samordnaren före ändring.
 - Väntar på Ediel: förslag 1 och 2, steget för provkörning, `ediel-testfixturer.patch`, godkännande av `@pdf-lib/fontkit`, ny schemafil och nya typer.
 
 **Läget 2026-12-22 kväll:** underlagen, Z03-vägen, sändlåset, kvarblivna testutskick och kontrollen av automationskontot är lösta utanför Ediel-koden. Kvar i Ediel-koden är förslag 1 och 2 i [ediel-hinder-forslag.md](ediel-hinder-forslag.md) och steget för provkörning. **Ägaren: vänta med Ediel.** Förslagen är inte införda, och steget byggs inte förrän ägaren säger till. Skarpa byten kan inte skickas förrän dess.
