@@ -2,6 +2,7 @@
 // Två personer beslutar samtidigt på en riktig databas med riktiga inloggningar: högst en version av
 // kunduppgifterna gäller, och en återkallelse låter aldrig en äldre version börja gälla. Ett redan sänt Z03
 // går att återta hela vägen från handläggarens begäran, även när uppgifterna har rättats eller återkallats.
+// Nätets Z04 med framtida start hör till det Z03 som sändes, aldrig till ett som har ersatts.
 // E-postservern är ersatt; inget lämnar provet.
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -17,6 +18,14 @@ import { prepareAndQueueEdielZ03 } from '@/lib/ediel/flows/prodatSwitch'
 import { prepareZ03WithReasonAction } from '@/app/admin/operations/switches/prepare-outbound-action'
 import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
+import { buildCancellationProspectiveZ04 } from './helpers/ediel-cancellation-prospective-source-2ea'
+import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
+import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
+import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
+import { advanceSupplyMarketDeadlines } from '@/lib/ediel/flows/supplyMarketTransition'
+import { assertEdielSmtpReadiness } from '@/lib/ediel/mailReadiness'
+import { matchMeteringPointForInbound, matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
+import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
 
 vi.mock('server-only', () => ({}))
 // Knappens åtgärd körs på riktigt. Bara inloggningen och sidans uppdatering är ersatta.
@@ -42,8 +51,8 @@ async function handlers(f: Fixture) {
   const pdf = Buffer.from(await stored.data!.arrayBuffer())
   // Fixturens egen uppgift är den äldre version som aldrig får börja gälla igen.
   const seeded = sql<{ identity: unknown; masterdata: Record<string, unknown> }>(`SELECT jsonb_build_object('identity',customer_identity,'masterdata',end_user_masterdata) FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)}`)
-  const archive = async (street: string) => {
-    const claims = { customerIdentity: seeded.identity, endUserMasterdata: { ...seeded.masterdata, streetParts: [street] }, sourceReference: 'Syntetiskt avtal', sourceVersion: street, validFrom: '2026-02-01T00:00:00+01:00', validTo: null }
+  const archive = async (street: string, validFrom = '2026-02-01T00:00:00+01:00') => {
+    const claims = { customerIdentity: seeded.identity, endUserMasterdata: { ...seeded.masterdata, streetParts: [street] }, sourceReference: 'Syntetiskt avtal', sourceVersion: street, validFrom, validTo: null }
     const packet = { format: 'ediel_contract_registered_source_v1', kind: 'masterdata_declaration', environment: 'test', contractId: f.contractId, agreementHash: createHash('sha256').update(pdf).digest('hex'), claims }
     const result = await uploader.client.rpc('ediel_archive_contract_original_source_v1', { p_company_id: f.companyId, p_actor_user_id: uploader.id, p_contract_id: f.contractId, p_environment: 'test', p_kind: 'masterdata_declaration',
       p_submission: { agreementBase64: pdf.toString('base64'), sourceBase64: Buffer.from(JSON.stringify(packet)).toString('base64'), issuerKeyId: null, representationId: null, signatureHex: null } })
@@ -122,20 +131,21 @@ function bill(f: Fixture, billing: Partial<Billing>) {
 }
 /** Fixturens kundnummer är ett långt internt id. Avtalet får här ett nummer av den längd som databasen ger en vanlig kund. */
 const numberContract = (f: { companyId: string; contractId: string }) => { sql(`UPDATE public.customer_contracts SET contract_number=public.gridex_next_contract_number(company_id,'100001') WHERE id=${literal(f.contractId)} AND company_id=${literal(f.companyId)}`) }
-/** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. */
-async function switchWithApprovedSource(billing?: Billing) {
+/** Ett leverantörsbyte vars Z03 bygger på en registrerad och godkänd uppgift som går att återkalla. Vid inflyttning gäller uppgiften först från startdagen. */
+async function switchWithApprovedSource(billing?: Billing, moveIn = false) {
   mail()
   const f = await seedNormalSwitchNativeFixture({ deferOriginal: true, requestedStartDate: futureNativeSupplyDate(20), provider: mail })
   numberContract(f)
   if (billing) withoutChoice(f, billing)
-  const people = await handlers(f)
-  const source = await people.archive('Testgatan 1')
+  if (moveIn) sql(`UPDATE public.supplier_switch_requests SET prodat_variant='LK',prodat_reason='Z23',request_type='move_in' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)}`)
+  const people = await handlers(f), validFrom = moveIn ? `${f.requestedStartDate}T00:00:00+01:00` : undefined
+  const source = await people.archive('Testgatan 1', validFrom)
   expect(await people.approve(people.reviewer, source)).toBe('authorized')
   const queued = await prepareAndQueueEdielZ03({ actorUserId: f.actorUserId, switchRequestId: f.switchId, communicationRouteId: f.routeId, environment: 'test' })
   const send = async (id: string) => sendEdielMessageViaSmtp((await getEdielMessageById(id))!, { actorUserId: f.actorUserId, smtpMimeMode: 'nodemailer-attachment' })
-  return { f, ...people, source, queued, send }
+  return { f, ...people, source, validFrom, queued, send }
 }
-const correct = async (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => { expect(await c.approve(c.second, await c.archive('Rättgatan 2'))).toBe('authorized') }
+const correct = async (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => { expect(await c.approve(c.second, await c.archive('Rättgatan 2', c.validFrom))).toBe('authorized') }
 const withdraw = async (c: Awaited<ReturnType<typeof switchWithApprovedSource>>) => { expect(await c.revoke(c.source)).toBe('revoked') }
 
 it.each([['rättats', correct, 'Rättgatan 2'], ['återkallats', withdraw, 'registered_masterdata_revoked']] as const)('ett sänt Z03 går att återta och sända när uppgifterna har %s efteråt', async (_, change, now) => {
@@ -216,6 +226,82 @@ it.each([['utan', false], ['med', true]] as const)('ett vanligt ärende utan spa
   mail()
   await c.send(replacement.id)
   expect((await getEdielMessageById(replacement.id))!.status).toBe('sent')
+})
+
+/** Nätets svar kommer med post och går genom det vanliga intaget. `li` är ärendereferensen som nätet svarar på. */
+async function gridOwnerConfirms(c: Awaited<ReturnType<typeof switchWithApprovedSource>>, li: string, reason: 'Z22' | 'Z23') {
+  const { f } = c, raw = buildCancellationProspectiveZ04({ ...f, caseReference: li }).replace("CAV+Z22'", `CAV+${reason}'`)
+  expect(raw).toContain(`CAV+${reason}'`)
+  const arrived = await seedOriginalMailboxNative(sql, literal, { companyId: f.companyId, environment: 'test', raw, smtpFrom: assertEdielSmtpReadiness().from, reuseCompanyMailbox: true })
+  const outboundMatch = await matchOutboundRequestForInbound({ companyId: f.companyId, environment: 'test', parsed: arrived.parsed, inboundEmailMessageId: arrived.inboundEmailMessageId, parseResultId: arrived.parseResultId })
+  const meteringPointMatch = await matchMeteringPointForInbound({ companyId: f.companyId, parsed: arrived.parsed })
+  const id = await createInboundEdielMessage({ companyId: f.companyId, actorUserId: f.actorUserId, environment: 'test', inboundEmailMessageId: arrived.inboundEmailMessageId, parseResultId: arrived.parseResultId, parsed: arrived.parsed, outboundMatch, meteringPointMatch })
+  if (!id) throw Error(`z04_birth_required ${JSON.stringify({ outboundMatch, meteringPointMatch })}`)
+  expect((await getEdielMessageById(id))!).toMatchObject({ company_id: f.companyId, message_code: 'Z04', rule_profile_key: `PRODAT:Z04:${reason === 'Z22' ? 'L' : 'LK'}:26.A:r3` })
+  await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: id })
+  const partition = sql<unknown>(`SELECT payload->'sourceObjectPartition' FROM public.ediel_message_events WHERE company_id=${literal(f.companyId)} AND ediel_message_id=${literal(id)} AND payload ? 'sourceObjectPartition' ORDER BY created_at DESC LIMIT 1`)
+  return { id, partition }
+}
+/** Kvittensen på Z04 behöver en egen väg till nätet. */
+function acknowledgementRoute(f: Fixture) {
+  const config = assertEdielSmtpReadiness(), route = randomUUID()
+  sql(`INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,grid_owner_id,environment_type,target_system,is_active,target_email)
+    VALUES(${literal(route)},${literal(f.companyId)},'Synthetic Z04 ACK route','ediel_ack',${literal(f.gridId)},'bilateral_test','ediel',true,'recipient@example.invalid');
+    INSERT INTO public.ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
+    VALUES(${literal(randomUUID())},${literal(f.companyId)},${literal(route)},'Synthetic Z04 ACK profile','test','edifact','edifact',${literal(f.sender)},${literal(f.receiver)},'23-DDQ-PRODAT',true,true,'unencrypted',${literal(config.from)},${literal(config.host)},${config.port},'recipient@example.invalid','recipient@example.invalid')`)
+}
+/** Allt som en bekräftad eller startad leverans skulle ändra i bolaget. */
+const market = (f: Fixture) => sql<{ periods: Record<string, unknown>[], activations: unknown[] }>(`SELECT jsonb_build_object(
+  'periods',(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.id),'[]') FROM public.customer_supply_periods p WHERE company_id=${literal(f.companyId)}),
+  'switches',(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM public.supplier_switch_requests s WHERE company_id=${literal(f.companyId)}),
+  'contracts',(SELECT jsonb_agg(to_jsonb(k) ORDER BY k.id) FROM public.customer_contracts k WHERE company_id=${literal(f.companyId)}),
+  'originals',(SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM public.ediel_messages m WHERE company_id=${literal(f.companyId)} AND direction='outbound' AND message_code='Z03'),
+  'requests',(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM public.outbound_requests r WHERE company_id=${literal(f.companyId)}),
+  'confirmations',(SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n.source_message_id),'[]') FROM gridex_received_sources.normal_switch_confirmations n WHERE company_id=${literal(f.companyId)}),
+  'activations',(SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.period_id),'[]') FROM gridex_received_sources.normal_supply_activations a WHERE company_id=${literal(f.companyId)}))`)
+const caseReference = (raw: string | null) => {
+  const wire = tokenizeEdifact(raw ?? ''), own = wire.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, wire.una)[0] === 'LI')
+  expect(own).toHaveLength(1)
+  return segmentComposite(own[0], 1, wire.una)[1]
+}
+
+it.each([['Z04L', 'Z22', false], ['Z04LK', 'Z23', true]] as const)('%s med framtida start hör till det Z03 som sändes, inte till det som ersattes', async (_, reason, moveIn) => {
+  const c = await switchWithApprovedSource({ street: 'Testgatan 1', postalCode: '12345', city: 'Teststad' }, moveIn), { f } = c
+  acknowledgementRoute(f)
+  const first = (await getEdielMessageById(c.queued.id))!
+  expect(first.raw_payload).toContain(`CAV+${reason}'`)
+  await correct(c)
+  expect(await press(c)).toBeNull()
+  const replacement = (await getEdielMessageById(switchState(c).switch.outbound_z03_message_id))!
+  expect(replacement.id).not.toBe(first.id)
+  expect(parties(replacement.raw_payload, 'UD').join()).toContain('Rättgatan 2')
+  await c.send(replacement.id)
+  expect((await getEdielMessageById(replacement.id))!.status).toBe('sent')
+  const [abandoned, current] = [caseReference(first.raw_payload), caseReference(replacement.raw_payload)]
+  expect(abandoned).not.toBe(current)
+
+  // Nätet svarar på det avbrutna Z03:t. Svaret hålls, och ingenting i ärendet ändras.
+  const before = market(f)
+  expect(before.periods).toEqual([])
+  expect((await gridOwnerConfirms(c, abandoned, reason)).partition).toEqual([expect.objectContaining({ disposition: 'held', reason: 'normal_z04_exact_sent_original_required' })])
+  expect(market(f)).toEqual(before)
+
+  // Nätet svarar på ersättaren.
+  const confirmed = await gridOwnerConfirms(c, current, reason)
+  expect(confirmed.partition).toEqual([expect.objectContaining({ disposition: 'applied' })])
+  const after = market(f)
+  expect(after.periods).toEqual([expect.objectContaining({ company_id: f.companyId, customer_id: f.customerId, contract_id: f.contractId, metering_point_id: f.pointId, status: 'confirmed_by_grid_owner', start_date: f.requestedStartDate, actual_start_date: null,
+    source_message_id: confirmed.id, source_switch_request_id: f.switchId, metadata: expect.objectContaining({ normalSourceBasis: expect.objectContaining({ originalMessageId: replacement.id }) }) })])
+  expect(Date.parse(String(after.periods[0].market_start_at))).toBe(Date.parse(`${f.requestedStartDate}T00:00:00+01:00`))
+  expect(sql(`SELECT jsonb_agg(jsonb_build_object('original',original_message_id,'source',source_message_id,'li',source_object->>'li')) FROM gridex_received_sources.normal_switch_confirmations WHERE company_id=${literal(f.companyId)}`)).toEqual([{ original: replacement.id, source: confirmed.id, li: current }])
+  expect(after.activations).toEqual([])
+
+  // Tidskörningen före startdagen ändrar ingenting. Svaret saknar skäl: handläggaren har rätt att köra.
+  expect(await advanceSupplyMarketDeadlines({ actorUserId: f.actorUserId, companyId: f.companyId, limit: 10 })).toEqual({ updated: 0 })
+  const swept = await supabaseService.rpc('ediel_advance_supply_deadlines_v1', { p_company_id: f.companyId, p_actor_user_id: f.actorUserId, p_limit: 10 })
+  expect(swept.error).toBeNull()
+  expect(swept.data).toEqual({ updated: 0, normalActivated: 0 })
+  expect(market(f)).toEqual(after)
 })
 
 it('utan fullständig faktureringsadress i avtalet skapas inget Z03, varken första gången eller som ersättning', async () => {
