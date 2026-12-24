@@ -1,9 +1,10 @@
 {
- "sha": "91b0ad9db0ba8dbb5fb4cadf545683c0636cff86",
+ "sha": "9fd8e163eba0a98ff3c6b4f00d5f1f3ca31659a3",
  "shards": 1,
- "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-wrong-recipient-erasure-native.test.ts"
- ]
+ "typecheck": true,
+ "files": [
+  "__tests__/r4456-supplier-termination-same-day.test.ts",
+  "__tests__/wire-namespace-ledger-rebuild-guard.test.ts"
+ ],
+ "native": []
 }
