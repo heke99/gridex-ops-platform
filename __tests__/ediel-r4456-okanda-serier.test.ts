@@ -46,6 +46,13 @@ vi.mock('@/lib/ediel/flows/shared', () => ({ ensureActorUserId: (id: string) => 
 vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMeteringValue: io.meter }))
 vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill, findOpenOutboundBySource: vi.fn(), syncGridOwnerDataRequestReceivedFromEdiel: vi.fn() }))
 
+// The action of the person: access and the scoped read are modelled, the reception below it is real.
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/ediel/actionAccess', () => ({ requireEdielWriteActionAccess: async () => ({ userId: UTILTS_FIXTURE_ACTOR, companyId: null }), requireEdielSendActionAccess: vi.fn() }))
+vi.mock('@/lib/ediel/inbound/businessAckMessages', () => ({ listBusinessAckMessagesForSource: async () => [] }))
+vi.mock('@/app/admin/ediel/actions.part-1', async original => ({ ...await original<Record<string, unknown>>(),
+  requireScopedEdielMessageForAction: io.get, revalidateEdiel: vi.fn(), revalidateRelatedMessage: vi.fn() }))
+
 const RECEIVED = '2026-11-07T15:10:00Z'
 const SENDER = '91100'
 const OTHER_COMPANY = '99999999-9999-4999-8999-999999999999'
@@ -196,6 +203,23 @@ describe('ägarens beslut: alla koder i listan tas emot', () => {
     expectHeld(await run(message), 'SERIES_ROLE', 'ONE')
     expect(warnings()).toMatchObject([{ company_id: utiltsOwnerCompany, message: expect.stringContaining('avsedd för en balansansvarig'),
       payload: { productReview: { transactions: [{ transactionId: 'ONE', product }] } } }])
+  })
+})
+
+describe('Kör engine säger när en serie väntar på handläggare', () => {
+  const press = async (message: EdielMessageRow) => {
+    const { runEdielOperationalMessageAction } = await import('@/app/admin/ediel/actions.part-3'), form = new FormData()
+    form.set('edielMessageId', message.id)
+    return runEdielOperationalMessageAction(form)
+  }
+  const cases = [['S01', '23-DDK-S01-S', 'L354'], ['S03', '23-DDQ-S03-S', 'L915'], ['S04', '23-DDK-S04-S', 'L131'], ['S05', S05, 'M346Q'], ['S08', '23-DDK-S08-S', 'S419'], ['E31', E31, 'L917']] as const
+  it.each(cases)('%s', async (code, app, product) => {
+    io.known = { balance: [], owners: {}, allowed: [] }
+    expect(await press(receipt(code, app, [listedArea(code, 'ONE', product)]))).toEqual({ status: 'manual_review_required' })
+    expect(warnings()).toHaveLength(1)
+  })
+  it.each(cases.filter(([code]) => ['S03', 'S05', 'E31'].includes(code)))('men %s som är sparad är behandlad', async (code, app, product) => {
+    expect(await press(receipt(code, app, [listedArea(code, 'ONE', product)]))).toEqual({ status: 'processed' })
   })
 })
 

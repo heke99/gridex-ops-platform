@@ -214,9 +214,11 @@ const seriesSchema = z.object({ companyId: uuid, seriesId: uuid, messageCode: z.
 type Series = z.infer<typeof seriesSchema>
 const SERIES = 'meter_reading_series'
 
-/** Förbrukning eller förlust enligt tidsserieproduktens PT-kod. Okänd produkt gissas aldrig. */
+/** Förbrukning eller förlust enligt tidsserieproduktens PT-kod. Okänd produkt gissas aldrig.
+ * Nyckeln är den som databasen sparar: LIN, de fem PIA-koderna och parterna. Dygnsavräkningen slutar på |T. */
 function shareCategory(productId: string | null, messageCode: string): 'consumption' | 'loss' | null {
-  const types = new Set(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.productCode === productId && row.messageCode === messageCode && row.tuple[3] === 'Z58').map(row => row.tuple[1]))
+  const series = productId?.endsWith('|T') ? undefined : /^\d{13}:([A-Z0-9]+(?:\+[A-Z0-9]+){4})(?:\|[A-Z0-9]+:[A-Z0-9]+)*$/.exec(productId ?? '')?.[1]
+  const types = new Set(UTILTS_TIME_SERIES_PRODUCTS.filter(row => row.tuple.join('+') === series && row.messageCode === messageCode && row.tuple[3] === 'Z58').map(row => row.tuple[1]))
   if (types.size !== 1) return null
   return types.has('U82') || types.has('U85') ? 'consumption' : types.has('Z83') || types.has('Z86') ? 'loss' : null
 }

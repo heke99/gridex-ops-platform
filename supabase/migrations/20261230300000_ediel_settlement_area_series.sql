@@ -61,6 +61,16 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  ) v(series,code,message,process,line,parties,kind,exchange) WHERE v.series=p_series AND v.message=p_message
 $$;
 
+-- False for a stored E31 or S03 that is known not to be a monthly share of consumption or loss:
+-- quarter and hour series, daily settlement (E31-T) and M350, the sum for a whole area.
+-- A key that is not from the list stays true, so that a person still sees it.
+CREATE FUNCTION gridex_utilts_binding.area_series_may_be_share_v1(p_product_id text, p_message text) RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ WITH key AS (SELECT split_part(split_part(p_product_id,'|',1),':',2) series)
+ SELECT NOT EXISTS(SELECT FROM key, gridex_utilts_binding.area_product_v1(key.series,p_message) WHERE p_product_id LIKE '%|T'
+  OR split_part(key.series,'+',4)<>'Z58' OR split_part(key.series,'+',2) NOT IN('U82','U85','Z83','Z86'))
+$$;
+
 -- The exact area identity of one transaction in the received original, or NULL.
 -- `agreement` holds the code and the five PIA codes when the series needs one.
 CREATE FUNCTION gridex_utilts_binding.settlement_area_identity_v1(tokens jsonb, transaction_id text) RETURNS jsonb
@@ -306,20 +316,24 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $
     AND (b.valid_to IS NULL OR b.valid_to>=((period.z-interval '1 minute') AT TIME ZONE interval '1 hour')::date)) END
 $$;
 
--- The legal ids that own one of the areas during the whole period: the company's own row
--- that is named by the area code, and the platform's area register. Empty when nobody is known.
+-- The legal ids that own one of the areas during the whole period. The platform's area register
+-- is dated and decides when it knows the area in any part of the period. The company's own row
+-- has no dates, so it only counts when the platform says nothing. Empty when nobody is known.
 CREATE FUNCTION gridex_utilts_binding.area_owner_ids_v1(p_company uuid, p_environment text, p_identity jsonb) RETURNS text[]
 LANGUAGE sql STABLE SET search_path TO 'pg_catalog' SET "TimeZone" TO 'UTC' AS $$
  WITH period AS (SELECT ((p_identity->>'periodStart')::timestamptz AT TIME ZONE interval '1 hour')::date a,
   (((p_identity->>'periodEnd')::timestamptz-interval '1 minute') AT TIME ZONE interval '1 hour')::date z),
+ platform AS (SELECT g.grid_area_code code,g.grid_owner_id owner,
+   (g.valid_from IS NULL OR g.valid_from<=period.a) AND (g.valid_to IS NULL OR g.valid_to>=period.z) whole
+  FROM period, public.platform_grid_areas g WHERE g.is_active AND g.grid_owner_id IS NOT NULL AND p_identity->'areas' ? g.grid_area_code
+   AND (g.valid_from IS NULL OR g.valid_from<=period.z) AND (g.valid_to IS NULL OR g.valid_to>=period.a)),
  owners AS (
   SELECT o.ediel_id id FROM public.grid_owners o WHERE o.company_id=p_company AND o.environment=p_environment AND o.is_active
-   AND p_identity->'areas' ? o.owner_code
-  UNION SELECT unnest(ARRAY[p.ediel_id,o.ediel_id]) FROM period, public.platform_grid_areas g
-   JOIN public.platform_grid_owners p ON p.id=g.grid_owner_id AND p.is_active
+   AND p_identity->'areas' ? o.owner_code AND NOT EXISTS(SELECT FROM platform WHERE platform.code=o.owner_code)
+  UNION SELECT coalesce(nullif(btrim(p.ediel_id),''),o.ediel_id) FROM platform
+   JOIN public.platform_grid_owners p ON p.id=platform.owner AND p.is_active
    LEFT JOIN public.grid_owners o ON o.id=p.ops_grid_owner_id AND o.is_active AND (o.company_id IS NULL OR o.company_id=p_company)
-   WHERE g.is_active AND p_identity->'areas' ? g.grid_area_code
-    AND (g.valid_from IS NULL OR g.valid_from<=period.a) AND (g.valid_to IS NULL OR g.valid_to>=period.z))
+   WHERE platform.whole)
  SELECT coalesce(array_agg(DISTINCT btrim(id)) FILTER(WHERE nullif(btrim(id),'') IS NOT NULL),'{}') FROM owners
 $$;
 
@@ -398,11 +412,12 @@ REVOKE ALL ON FUNCTION public.gridex_approve_utilts_area_series_v1(uuid,text,uui
 GRANT EXECUTE ON FUNCTION public.gridex_read_utilts_area_series_v1(uuid,text,uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.gridex_approve_utilts_area_series_v1(uuid,text,uuid,uuid,text,text) TO service_role;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.area_product_v1(text,text) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION gridex_utilts_binding.area_series_may_be_share_v1(text,text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.settlement_area_identity_v1(jsonb,text) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.settlement_area_item_matches_v1(jsonb,jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.s05_product_agreed_v1(public.ediel_messages,text) FROM PUBLIC, anon, authenticated, service_role;
 
--- Only the quoted texts change in the three owners. Everything else in them stays.
+-- Only the quoted texts change in the four owners. Everything else in them stays.
 CREATE FUNCTION pg_temp.r4456_patch(p_function regprocedure, p_hash text, p_old text, p_new text) RETURNS void
 LANGUAGE plpgsql AS $f$
 DECLARE body text; profile text;
@@ -475,5 +490,11 @@ SELECT pg_temp.r4456_patch('gridex_utilts_binding.settlement_recipient_review_v1
  $old$right(app,2)='-T' AND roles && ARRAY['DDQ','DDK'] THEN$old$,
  $new$right(app,2)='-T' AND roles && ARRAY['DDQ','DDK']
      AND NOT (split_part(app,'-',2)='DDQ' AND array_remove(array_remove(roles,'MS'),'MR')=ARRAY['DDQ','DDQ']) THEN$new$);
+
+-- M11, M12 and M13 are deadlines for monthly shares. The other received series never enter the queue.
+SELECT pg_temp.r4456_patch('public.gridex_metering_series_candidates_v1(timestamptz,integer,uuid,uuid)',
+ 'ddeecd2f50fbe0db4c2615527b03def89d23f9ffcd7d902187d75cf123c42ec3',
+ $old$WHERE (s.message_code IN ('S03', 'E31') OR$old$,
+ $new$WHERE ((s.message_code IN ('S03', 'E31') AND gridex_utilts_binding.area_series_may_be_share_v1(s.product_id, s.message_code)) OR$new$);
 
 COMMIT;

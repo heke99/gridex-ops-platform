@@ -11,16 +11,23 @@ import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptio
 import { explainAreaSeries, listedProduct, listedS05Product } from '@/lib/ediel/utilts/receivedProductReview'
 import { storableAreaTransactions } from './helpers/areaSeriesModel'
 import { buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
+import { runMeteringDeadlineReviews } from '@/lib/metering/meteringDeadlineReviews'
 import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+import { callRpc, tableReader } from './helpers/ruleReviewDb'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { areaMessage, e31Area, listedArea, s05Area } from './helpers/omradesserieMeddelande'
 import { retainDeclaredUtiltsReceipt } from './helpers/utiltsCanonicalOwnerIo'
 import { energyHandoffMessage, observationHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 
+const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1', 'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 vi.mock('server-only', () => ({}))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: vi.fn(), rpc: vi.fn() } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => tableReader(() => db, ['ediel_rule_reviews'])(table), rpc: async (name: string, args: Record<string, unknown>) => {
+  const result = await callRpc(db, name, args, SETS)
+  return SETS.includes(name) && Array.isArray(result.data) ? { ...result, data: result.data.map(row => (row as Record<string, unknown>)[name]) } : result
+} } }))
+vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 
 const MIGRATION = '20261230300000_ediel_settlement_area_series.sql'
 const A = '10000000-0000-4000-8000-000000000001', B = '10000000-0000-4000-8000-000000000002'
@@ -303,8 +310,8 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       if (!expected) await expect(save(source, items), name).rejects.toThrow(SENDER)
     }
     // The register for the area goes before the general setting.
-    const ground = async (ediel: string, from = '2026-01-01T00:00:00Z') => { await db.exec('set session_replication_role = replica'); await db.query(`insert into gridex_brp_changes.registry_grounds(id,company_id,environment,dso_actor_id,brp_actor_id,dso_ediel_id,brp_ediel_id,grid_area_code,registry_version,source_reference,source_sha256,registry_snapshot,approved_by,approved_at,valid_from)
-      values($5,$1,'test',$2,$2,'91100',$3,'TES','1','ref',repeat('a',64),'{}',$4,now(),$6)`, [A, BRP, ediel, USER, GROUND, from]); await db.exec('set session_replication_role = origin') }
+    const ground = async (ediel: string, from = '2026-01-01T00:00:00Z', company = A) => { await db.exec('set session_replication_role = replica'); await db.query(`insert into gridex_brp_changes.registry_grounds(id,company_id,environment,dso_actor_id,brp_actor_id,dso_ediel_id,brp_ediel_id,grid_area_code,registry_version,source_reference,source_sha256,registry_snapshot,approved_by,approved_at,valid_from)
+      values($5,$1,'test',$2,$2,'91100',$3,'TES','1','ref',repeat('a',64),'{}',$4,now(),$6)`, [company, BRP, ediel, USER, GROUND, from]); await db.exec('set session_replication_role = origin') }
     const clear = () => db.exec(`set session_replication_role = replica; delete from gridex_brp_changes.registry_grounds; delete from gridex_brp_changes.revocations; set session_replication_role = origin`)
     await ground('55555')
     expect(await state(source)).toEqual({ ONE: 'sender_unknown' })
@@ -317,8 +324,15 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     await clear()
     await ground('91100', '2026-09-30T23:10:00Z')
     expect(await state(source), 'gäller inte hela perioden').toEqual({ ONE: 'sender_unknown' })
+    // The register row of another company says nothing about this company, for or against.
+    await clear()
+    await ground('91100', '2026-01-01T00:00:00Z', B)
+    expect(await state(source), 'bara ett annat bolags rad').toEqual({ ONE: 'sender_unknown' })
     await clear()
     await balance(A, '91100')
+    await ground('55555', '2026-01-01T00:00:00Z', B)
+    expect(await state(source), 'ett annat bolags avvikande rad').toEqual({ ONE: 'ready' })
+    await clear()
   })
 
   it('kräver att E31 och S03 kommer från områdets kända nätägare', async () => {
@@ -335,6 +349,16 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       await stops('area_unknown')
       await register(`update public.grid_owners set company_id='${A}' where id='${GROUND}'`)
       expect(await state(source)).toEqual({ ONE: 'ready' })
+      // The company's own row has no dates. It never goes before what the platform says about the period.
+      const platform = async (owner: string, from: string | null, until: string | null) => register(`update public.platform_grid_owners set ediel_id='${owner}', ops_grid_owner_id='${GROUND}';
+        update public.platform_grid_areas set valid_from=${from ? `'${from}'` : 'null'}, valid_to=${until ? `'${until}'` : 'null'}`)
+      await platform('55555', null, null)
+      await stops('sender_unknown')
+      await platform('55555', '2026-10-01', '2026-10-15')
+      await stops('area_unknown')
+      await platform('91100', null, null)
+      expect(await state(source)).toEqual({ ONE: 'ready' })
+      await register(`update public.platform_grid_owners set ops_grid_owner_id=null`)
       await register(`delete from public.grid_owners where id='${GROUND}'; update public.platform_grid_owners set ediel_id='91100'; update public.platform_grid_areas set valid_to=null`)
       expect(await state(source)).toEqual({ ONE: 'ready' })
     }
@@ -472,4 +496,39 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     const { rows: tables } = await db.query(`select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role') and has_table_privilege(r.oid,'gridex_utilts_binding.area_series_approvals','select,insert,update,delete')`)
     expect(tables).toEqual([])
   })
+
+  // The daily review reads every stored S03 and E31. The keys are the ones the database saves.
+  it('ger bara månadens andelstal en frist i bevakningen, och ingen mottagen serie ett falskt ärende', async () => {
+    const september = (transaction: string[]) => transaction.map(line => line.replace('202610010000202611010000', '202609010000202610010000').replace(/2026100100(00|30|15)|202610010200/g, value => value.replace('20261001', '20260901')))
+    const RULES: Record<string, [string, string]> = { L915: ['M11', 'consumption'], U915: ['M11', 'consumption'], L916: ['M11', 'loss'], U916: ['M11', 'loss'],
+      L917: ['M12', 'consumption'], U917: ['M12', 'consumption'], L918: ['M12', 'loss'], U918: ['M12', 'loss'] }
+    const stored: { name: string; id: string; company: string; expected: [string, string] | undefined }[] = []
+    const cases = [...LISTED.filter(item => item.code !== 'S05').flatMap(item => [{ ...item, app: `23-DDQ-${item.code}-S`, company: A }, ...(item.code === 'E31' ? [{ ...item, app: '23-DDQ-E31-T', company: A }] : [])]),
+      { code: 'E31' as const, product: 'L917', phase: undefined, app: '23-DDQ-E31-S', company: B }]
+    expect(cases).toHaveLength(24 * 2 + 5 + 1)
+    for (const { code, product, phase, app, company } of cases) {
+      const source = await receive(code, [september(listedArea(code, 'ONE', product))], { app, phase, company }), [answer] = await save(source, await rows(source))
+      expect(answer, `${product} ${app}`).toMatchObject({ disposition: 'accepted', versionState: 'current' })
+      stored.push({ name: `${product} ${app} ${company.at(-1)}`, id: answer.seriesId, company, expected: app.endsWith('-T') ? undefined : RULES[product] })
+    }
+    expect(stored.filter(item => item.expected)).toHaveLength(9)
+    expect(await runMeteringDeadlineReviews({ actorUserId: null, limit: 500, now: new Date('2026-11-08T04:00:00Z') })).toMatchObject({ failed: 0 })
+    const found = (await db.query<{ subject_key: string; company_id: string; rule_id: string; status: string; outcome: Record<string, unknown> }>(
+      `select subject_key, company_id, rule_id, status, outcome from public.ediel_rule_reviews where subject_type='meter_reading_series'`)).rows
+    for (const { name, id, company, expected } of stored) {
+      expect([name, found.filter(row => row.subject_key === id).map(row => [row.company_id, row.rule_id, row.status, row.outcome.category, row.outcome.result])])
+        // S03 for September was due on 24 August and came in November. That is still recorded as late.
+        .toEqual([name, expected ? [[company, expected[0], 'observed', expected[1], expected[0] === 'M11' ? 'late' : 'on_time']] : []])
+    }
+    // The others never wait in the queue, where they would hold back the rest.
+    const queue = (await db.query<{ id: string }>(`select c->>'seriesId' id from public.gridex_metering_series_candidates_v1('2026-11-08T04:00:00Z',500) c`)).rows.map(row => row.id)
+    expect(stored.filter(item => queue.includes(item.id)).map(item => item.name)).toEqual([])
+    // A corrected monthly share needs the time of the preliminary calculation, as before. A corrected daily series does not.
+    for (const [app, expected] of [['23-DDQ-E31-S', [['M13', 'preliminary_calculation_time_missing']]], ['23-DDQ-E31-T', []]] as const) {
+      const source = await receive('E31', [september(listedArea('E31', 'ONE', 'L917', { quantity: '9', latest: '202611050000' }))], { app }), [answer] = await save(source, await rows(source))
+      expect((await saved(source))[0], app).toMatchObject({ version_no: 2, supersedes_series_id: stored.find(item => item.name === `L917 ${app} 1`)!.id })
+      await runMeteringDeadlineReviews({ actorUserId: null, limit: 500, now: new Date('2026-11-08T05:00:00Z') })
+      expect((await db.query<{ rule_id: string; r: string }>(`select rule_id, outcome->>'result' r from public.ediel_rule_reviews where subject_key=$1`, [answer.seriesId])).rows.map(row => [row.rule_id, row.r]), app).toEqual(expected)
+    }
+  }, 120_000)
 })
