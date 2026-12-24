@@ -82,7 +82,8 @@ const planned=async(raw:string,payloadHash=hash(raw),objectId=POINT)=>(await db.
 let rightsBefore:unknown
 
 beforeAll(async()=>{
- db=await createFullCanonicalDatabase()
+ // Kör hela bytet och dess spärr mot ändrade funktioner på databasbilden före landrättningen.
+ db=await createFullCanonicalDatabase('5a472867bed06d7178fc2a49b6b6d2fdd84c919d')
  // Production registers every correction-process producer table; its capture trigger always runs.
  await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
   join pg_proc p on p.oid=t.tgfoid where p.proname='capture_v1' and p.pronamespace='gridex_correction_process'::regnamespace`)

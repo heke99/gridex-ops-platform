@@ -1,3 +1,4 @@
+import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import Link from 'next/link'
 import { formatSupplierSwitchDate, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
@@ -30,6 +31,7 @@ export default function CustomerDeliveryCaseLinks({ canReadSwitches, companyId, 
           {supplierSwitchRequestTypeLabel(request.request_type)} · {[site.site_name, site.facility_id].filter(Boolean).join(' · ') || 'Anläggning'}
         </Link>
         <p className="text-sm text-slate-700">Önskad leveransstart {formatSupplierSwitchDate(request.requested_start_date)}</p>
+        <SwitchWithdrawalWarning request={request} />
       </li>)}
     </ul>
   </section>

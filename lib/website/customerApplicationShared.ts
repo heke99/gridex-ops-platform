@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { calculateEarliestSwitchStartDate } from "@/lib/operations/switchStartDate";
 import { supabaseService } from "@/lib/supabase/service";
 import { customerIntakeStatusForReadiness, type WebsiteApplicationReadiness } from "@/lib/website/applicationReview";
 import { EnergyResolutionBindingError } from "@/lib/energy/resolutionBinding";
@@ -251,22 +252,8 @@ export async function updateCustomerIntakeStatus(
   if (error && !missingSchema(error)) throw error;
 }
 
-function addBusinessDays(date: Date, days: number): Date {
-  const output = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
-  );
-  let remaining = days;
-  while (remaining > 0) {
-    output.setUTCDate(output.getUTCDate() + 1);
-    const day = output.getUTCDay();
-    if (day !== 0 && day !== 6) remaining -= 1;
-  }
-  return output;
-}
-
 export function calculatedEarliestStartDate(): string {
-  // MVP-policy: produktion räknar datum server-side, inte i UI. Detta kan senare ersättas med tenant-/nätägarregler.
-  return addBusinessDays(new Date(), 14).toISOString().slice(0, 10);
+  return calculateEarliestSwitchStartDate({ requestType: "switch" }).earliestValidStartDate;
 }
 
 export function operationalErrorMessage(error: unknown): string {

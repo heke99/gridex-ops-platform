@@ -1,5 +1,7 @@
 // Webbansökans sista steg efter ett tecknat avtal: den bestående starten av automatiken och svaret till anroparen.
 // Steget görs direkt efter signeringen. Har avtalet väntat på bolagets aktörstest (NY.68) görs samma steg när det är tecknat.
+import type { WebsiteEarlyStartRequest } from "./earlyStart";
+import { recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
 import { supabaseService } from "@/lib/supabase/service";
 import { legalAcceptanceTypeForModule } from "@/lib/website/publicContracts";
 import { transitionCustomerApplicationWorkflow } from "@/lib/website/applicationWorkflow";
@@ -13,6 +15,7 @@ export const WAITING_COMPANY_APPROVAL_MESSAGE =
   "Beställningen är mottagen och sparad. Avtalet är inte tecknat ännu, eftersom elhandelsbolaget väntar på ett godkännande. Avtalet tecknas när godkännandet är klart. Kunden behöver inte beställa igen och kan ångra sig under tiden.";
 
 export type WebsiteApplicationCommit = {
+  earlyStartRequest?: WebsiteEarlyStartRequest;
   provisioning: Parameters<typeof commitApplicationProvisioning>[0];
   responsePayload: Record<string, unknown>;
   warnings: string[];
@@ -92,6 +95,19 @@ export async function commitWebsiteApplication(input: WebsiteApplicationCommit):
     .eq("company_id", companyId);
   if (processingUpdateError) throw processingUpdateError;
 
+  const { customerId, contractId } = input.provisioning;
+  const request = input.earlyStartRequest;
+  if (customerId && contractId && input.responsePayload.contract_status === WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS &&
+      request?.requested === true && Number.isSafeInteger(request.version) && request.version > 0) {
+    try {
+      await recordEarlyStartRequest({
+        companyId, customerId, contractId, source: "website", reference: applicationId, version: request.version,
+      });
+    } catch {
+      // Det frivilliga valet får inte stoppa ansökan. Utan registrering kvarstår varningen.
+    }
+  }
+
   return processingResponsePayload;
 }
 
@@ -152,7 +168,7 @@ export async function holdWebsiteApplication(input: WebsiteApplicationCommit & {
       p_company_id: companyId,
       p_waiting_id: input.waitingId,
       p_continuation: {
-        commit: { provisioning: input.provisioning, responsePayload: input.responsePayload, warnings: input.warnings },
+        commit: { earlyStartRequest: input.earlyStartRequest, provisioning: input.provisioning, responsePayload: input.responsePayload, warnings: input.warnings },
         legalVersions: input.legalVersions,
         confirmationExpected: input.confirmationExpected,
       },
@@ -171,6 +187,7 @@ export async function continueReleasedWebsiteApplication(companyId: string, cont
   const acceptanceIds = websiteAcceptanceIds(signature.acceptance_ids, legalVersions);
   const confirmation = continuation.confirmationExpected === true && contractLegalMailEvidenceReady({ acceptanceIds, legalVersions });
   await commitWebsiteApplication({
+    earlyStartRequest: commit.earlyStartRequest,
     warnings: commit.warnings,
     responsePayload: {
       ...commit.responsePayload,

@@ -1,3 +1,5 @@
+import { WithdrawalPreview } from './SwitchWithdrawalWarning'
+import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
@@ -39,6 +41,7 @@ export type Z01RepairEvent = {
 }
 
 type Props = {
+  withdrawalBySite?: WithdrawalBySite
   customerId: string
   companyId?: string | null
   sites: CustomerSiteRow[]
@@ -153,6 +156,7 @@ function z01EventEdielMessageLabel(event: Z01RepairEvent): string {
 }
 
 export default function CustomerBusinessActionsCard({
+  withdrawalBySite,
   customerId,
   companyId,
   sites,
@@ -316,6 +320,9 @@ export default function CustomerBusinessActionsCard({
 
           {primaryAction ? (
             <div className={`min-w-[220px] rounded-2xl border p-4 ${primaryActionTone(primaryAction.status)}`}>
+              {primaryAction.kind === 'supplier_switch' && primarySite ? (
+                <WithdrawalPreview preview={withdrawalBySite?.[primarySite.id]} />
+              ) : null}
               {primaryAction.kind ? (
                 <CustomerOperationAutomationForm
                   kind={primaryAction.kind}

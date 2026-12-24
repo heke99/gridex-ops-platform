@@ -35,12 +35,21 @@ it('renews during long computations and stops after completion', async()=>{
   expect(renew).toHaveBeenCalledTimes(2)
 })
 
-it('carries the same guard through the real service client without forwarding denied writes', async()=>{
+it.each(['default', 'request'])('uses masked fetch through the real %s client without forwarding denied writes', async(kind)=>{
   const send = vi.fn<typeof fetch>(async () => Response.json(true))
   vi.doMock('@/lib/env/supabaseServer',()=>({ getSupabaseServiceEnv:()=>({url:origin,serviceRoleKey:'synthetic'}) }))
   vi.doMock('@/lib/customers/protectedCustomerMask',()=>({protectedCustomerFetch:send}))
   try {
-    const {supabaseService} = await import('@/lib/supabase/service')
+    vi.resetModules()
+    const {withBillingLease} = await import('@/lib/billing/monthLease')
+    const service = await import('@/lib/supabase/service')
+    const supabaseService = kind === 'default' ? service.supabaseService
+      : service.createSupabaseServiceRequestClient({requestId:'synthetic'})
+    const read = async () => supabaseService.from('billing_underlays').select('status')
+    await read()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(new Headers(send.mock.calls[0][1]?.headers).has('x-gridex-billing-run')).toBe(false)
+    send.mockClear()
     await withBillingLease(scope,async()=>{
       await supabaseService.from('billing_underlays').update({status:'pending'}).eq('company_id','one')
       expect(String(send.mock.calls[0][0])).toContain('gridex_renew_monthly_billing_run_v1')

@@ -1,5 +1,6 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { supabaseService } from '@/lib/supabase/service'
 
 
@@ -42,7 +43,10 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),
   ])
-  const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  const siteReadiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  const readiness = await resolveSwitchReadinessDate(supabaseService, {
+    readiness: siteReadiness, companyId: job.company_id, customerId: job.customer_id, siteId, contractId: clean(record(job.payload).contract_id), normalSwitch: !site.move_in_date,
+  })
   await syncOperationTasksFromReadiness(supabaseService, readiness)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
@@ -120,6 +124,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     requestType,
     requestedStartDate,
     companyId: job.company_id,
+    contractId: clean(jobPayload.contract_id),
     automationOrigin: 'customer_operation_job',
     automationKey: `customer-operation:${job.customer_id}:${siteId}:${candidate.id}`,
   })
@@ -130,6 +135,9 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     supplierSwitchRequestId: String(request.id),
   })
 
+  if (request.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
+    return {status:'needs_review',result:{supplier_switch_request_id:request.id,blockers:request.metadata.supplier_switch_blockers}}
+  }
   const started = await startSupplierSwitchForWorker({
     actorUserId,
     customerId: job.customer_id,

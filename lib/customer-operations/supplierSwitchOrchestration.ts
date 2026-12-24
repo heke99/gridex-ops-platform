@@ -465,6 +465,14 @@ export async function ensureSupplierSwitchRequestForReadySite(
   // EU 2026/855 III.1 steg 1.2–1.4: a date from the current supplier no longer
   // raises an existing request's start date.
   const existing = foundExisting
+  if (existing?.status === 'manual_followup_required' &&
+      existing.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
+    const previous = existing.metadata.supplier_switch_blockers
+    if (Array.isArray(previous)) {
+      const review = previous.find(row => row?.code === 'supplier_switch_send_window_expired')
+      if (review && typeof review.message === 'string') reviewBlockers.push(review)
+    }
+  }
   const canonicalReadiness = await checkSupplierSwitchReadiness({
     companyId,
     customerId,
@@ -475,13 +483,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     treatNormalIssuesAsBlockers: false,
   })
   const exactContractId = clean(canonicalReadiness.readinessSnapshot.contract_id)
-  const commercial = canonicalReadiness.readinessSnapshot.manual_supplier_commercial
-  if (!existing && !requestedStartDate && !site.move_in_date
-    && commercial && typeof commercial === 'object' && !Array.isArray(commercial)
-    && 'applies' in commercial && commercial.applies === true
-    // The customer's own signed start intent is Gridex's floor; whether the
-    // current supplier's reply is verified no longer matters (EU 2026/855).
-    && 'manualTermsPresent' in commercial && commercial.manualTermsPresent === true) {
+  if (!existing && !requestedStartDate && !site.move_in_date && exactContractId) {
     requestedStartDate = await readCanonicalNormalStartDate({ companyId, customerId, siteId, contractId: exactContractId })
     if (!requestedStartDate) {
       return {
@@ -718,6 +720,15 @@ export async function ensureSupplierSwitchRequestForReadySite(
       supplier_switch_information: currentSupplierInformation,
     },
   })
+
+  requestedStartDate = request.requested_start_date ?? requestedStartDate
+  const createdBlockers = request.metadata?.supplier_switch_blockers
+  if (Array.isArray(createdBlockers)) {
+    for (const blocker of createdBlockers) {
+      if (blocker?.code === 'supplier_switch_send_window_expired' && typeof blocker.message === 'string'
+        && !reviewBlockers.some(item => item.code === blocker.code)) reviewBlockers.push(blocker)
+    }
+  }
 
   const operationId = normalizeUuidOrNull(input.operationId, 'operation_id')
   if (operationId) {

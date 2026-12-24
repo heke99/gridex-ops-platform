@@ -1,5 +1,6 @@
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
+import {inboundProdatApplicationProcess,isWrongInboundProdatApplicationReference,type InboundProdatApplicationProcess} from '@/lib/ediel/rulebook/prodatInboundApplicationProcess'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -7,9 +8,16 @@ import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/d
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 
 export type AssignedProdatHeaderNegativeField='202'|'311'|'223'
+export type AssignedProdatHeaderNegative=Readonly<{field:'202'|'223'}>|Readonly<{field:'311';
+ originalApplicationReference:string|null;process:InboundProdatApplicationProcess}>
 /** Observation selects the protected intake command only. It grants no guide,
  * legal role, operational profile, response or business authority. */
 export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedProdatHeaderNegativeField|null {
+ return observeAssignedProdatHeaderNegative(raw)?.field??null
+}
+/** SV.02: fält 311 bär också originalets värde och den process som ger rätt kod.
+ * Samma svar som gridex_ediel_header_negative_birth.classify_v1 ger för 311. */
+export function observeAssignedProdatHeaderNegative(raw:unknown):AssignedProdatHeaderNegative|null {
  if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>262144||!validateEdifactEnvelope(raw).syntaxOk)return null
  try{
   const wire=tokenizeEdifact(raw),{segments,una}=wire
@@ -23,15 +31,35 @@ export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedPr
    ||segments.indexOf(bgm[0])>=segments.indexOf(groups.groups[0].segments[0]))return null
   const selectors=segments.filter(row=>row.tag==='CCI'&&segmentComposite(row,2,una)[0]?.trim().toUpperCase()==='Z13')
   const absent=[!code[0]?'202':null,!app[0]?'311':null,!selectors.length?'223':null].filter(Boolean)
-  if(absent.length!==1)return null
-  const field=absent[0] as AssignedProdatHeaderNegativeField
-  if(field==='223')return code[0]==='Z04'&&app[0]==='23-DDQ-PRODAT'?field:null
-  if(field==='202'&&app[0]!=='23-DDQ-PRODAT'||field==='311'&&code[0]!=='Z04'||selectors.length!==1)return null
+  if(absent.length>1)return null
+  const field=(absent[0]??'311') as AssignedProdatHeaderNegativeField
+  if(field==='223')return code[0]==='Z04'&&app[0]==='23-DDQ-PRODAT'?{field}:null
+  if(field==='202'&&app[0]!=='23-DDQ-PRODAT'||selectors.length!==1)return null
   const own=groups.groups[0].segments,index=own.indexOf(selectors[0]),cav=own[index+1]
   if(index<0||!cav||cav.tag!=='CAV'||segmentComposite(selectors[0],2,una).join(':')!=='Z13'
-   ||segmentComposite(cav,1,una).join(':')!=='Z25'||own[index+2]?.tag==='CAV')return null
-  return field
+   ||own[index+2]?.tag==='CAV')return null
+  const reason=segmentComposite(cav,1,una).join(':')
+  if(field==='202')return reason==='Z25'?{field}:null
+  const process=inboundProdatApplicationProcess(code[0],reason)
+  if(!process||app[0]&&!isWrongInboundProdatApplicationReference(app[0],process.applicationReference))return null
+  // Samma krav på originalets egen form som databasen ställer innan 311 besvaras.
+  const lines=segments.filter(row=>row.tag==='LIN'),line=lines[0],identity=segmentComposite(line,3,una)
+  const references=segments.slice(segments.indexOf(line)).filter(row=>row.tag==='RFF'&&segmentComposite(row,1,una)[0]==='LI')
+   .map(row=>segmentComposite(row,1,una)[1]??'')
+  if(lines.length!==1||segmentComposite(line,1,una).join(':')!=='1'||segmentComposite(line,2,una).join(':')!==''
+   ||!/^[0-9]{18}$/.test(identity[0]??'')||!['9','89'].includes(identity[3]??'')
+   ||segmentComposite(bgm[0],3,una)[0]!=='9'||segmentComposite(bgm[0],4,una)[0]!=='AB'
+   ||references.length!==1||!references[0]||references[0].length>35)return null
+  return {field:'311',originalApplicationReference:app[0]||null,process}
  }catch{return null}
+}
+
+/** SV.02: mottagaren har inte rollen, eller anvisningen för dagen saknas. Då skapas inget svar.
+ * Originalet sparas på vanligt sätt och en handläggare får ärendet. */
+export function assignedProdat311Unanswerable(raw:unknown,error:unknown):boolean{
+ const message=typeof error==='object'&&error!==null&&'message' in error?String(error.message):''
+ return ['assigned_prodat_negative_311_supplier_process_required','assigned_prodat_negative_original_guide_required'].includes(message)
+  &&observeAssignedProdatHeaderNegativeField(raw)==='311'
 }
 
 /** SQL owns the actual retained assigned mail/parse, current actor, source UUID,

@@ -44,6 +44,7 @@ export type IntakeField =
   | 'movedFromCity'
   | 'movedFromSupplierName'
   | 'contractOfferId'
+  | 'requestedStartMode'
   | 'contractStartDate'
   | 'contractStatus'
   | 'contractSigningMethod'

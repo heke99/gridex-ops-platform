@@ -78,7 +78,7 @@ import { answerWrongRecipient } from '@/lib/ediel/ack/wrongRecipientAck'
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
-import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
+import { syncActorTestingGlobally } from "./inboundActorTestingSync";
 import {
   resolveCanonicalRuntimeDecisionWithRegistry,
   hasReceivedCanonicalProdatPartialOwner,
@@ -301,68 +301,6 @@ function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
       report.fileEngineMode === "agt" ||
       String(systemTest?.suite ?? "").toUpperCase() === "AGT")
   );
-}
-
-async function syncActorTestingGlobally(params: {
-  actorUserId: string;
-  message: EdielMessageRow;
-  phase:
-    | "pre_business_processing"
-    | "post_ack_processing"
-    | "post_generic_processing";
-  autoRespond?: boolean;
-  autoSend?: boolean;
-}): Promise<boolean> {
-  if (!isActorTestingInboundCandidate(params.message)) return false;
-
-  try {
-    const synced = await syncActorTestingForMessage({
-      actorUserId: params.actorUserId,
-      edielMessage: params.message,
-      autoRespond: params.autoRespond,
-      autoSend: params.autoSend,
-    });
-
-    if (!synced) return false;
-
-    await createEdielMessageEvent({
-      actorUserId: params.actorUserId,
-      edielMessageId: params.message.id,
-      eventType: "linked",
-      eventStatus: "success",
-      message:
-        "Meddelandet synkades automatiskt till Aktörstest & Produktionssättning.",
-      payload: {
-        actorTestingGlobalHook: true,
-        phase: params.phase,
-        companyId: synced.companyId,
-        testKey: synced.testKey,
-        status: synced.status,
-        // The AGT engine can also return earlier responses that it reattached.
-        linkedAckMessageIds: synced.createdAckMessages.map(
-          (message) => message.id,
-        ),
-      },
-    });
-
-    return true;
-  } catch (error) {
-    await createEdielMessageEvent({
-      actorUserId: params.actorUserId,
-      edielMessageId: params.message.id,
-      eventType: "manual_note",
-      eventStatus: "warning",
-      message:
-        "Aktörstest-synk kunde inte köras automatiskt för inbound-meddelandet.",
-      payload: {
-        actorTestingGlobalHook: true,
-        phase: params.phase,
-        error: formatErrorMessage(error, "Aktörstest-synk misslyckades."),
-      },
-    }).catch(() => null);
-
-    return false;
-  }
 }
 
 function canonicalResponsePlanFromMessage(
@@ -1467,7 +1405,7 @@ export async function processInboundEdielMessage(params: {
     try {
       const handled = acceptedTechnicalAcknowledgementCompanyId !== null &&
         acceptedTechnicalAcknowledgementCompanyId === runtimeMessage.company_id &&
-        await syncActorTestingGlobally({
+        isActorTestingInboundCandidate(runtimeMessage) && await syncActorTestingGlobally({
           actorUserId, message: runtimeMessage, phase: "pre_business_processing",
           autoRespond: true, autoSend: true,
         });
@@ -1517,7 +1455,7 @@ export async function processInboundEdielMessage(params: {
   ) {
     await processInboundAckMessage({ actorUserId, message: runtimeMessage });
     if(runtimeMessage.message_family==='UTILTS_ERR')await acknowledgeCommittedReceivedErr(actorUserId,runtimeMessage);
-    await syncActorTestingGlobally({
+    if (isActorTestingInboundCandidate(runtimeMessage)) await syncActorTestingGlobally({
       actorUserId,
       message: runtimeMessage,
       phase: "post_ack_processing",

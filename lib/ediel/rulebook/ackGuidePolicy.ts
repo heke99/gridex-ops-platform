@@ -168,10 +168,10 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   const supplied=input.commonHeaderOriginal
   const evidence=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:supplied.companyId,environment:supplied.environment}):null
   const field=evidence?commonHeaderRejectionField(evidence):null
-  const corrected=Boolean(evidence&&field?.fieldCode==='311'&&field.ercCode==='41'&&input.policy.family==='APERAK'
+  const corrected=Boolean(evidence&&field?.fieldCode==='311'&&input.policy.family==='APERAK'
     &&commonHeaderOriginalSource(evidence)?.raw_payload===input.sourceRawPayload
     &&all('BGM').length===1&&value(wire,all('BGM')[0],3)==='27'&&all('ERC').length===1&&all('FTX').length===1
-    &&equal(segmentComposite(all('ERC')[0],1,wire.una),['41','','260'])
+    &&equal(segmentComposite(all('ERC')[0],1,wire.una),[field.ercCode,'','260'])
     &&equal(segmentComposite(all('FTX')[0],3,wire.una),['311','','260'])
     &&equal(segmentComposite(all('FTX')[0],4,wire.una),[field.text]))
   const expectedApplication=corrected?[commonHeaderReplyApplicationReference(evidence!)??'']:segmentComposite(original,7,source.una)

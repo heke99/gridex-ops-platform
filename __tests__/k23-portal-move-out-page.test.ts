@@ -29,9 +29,17 @@ vi.mock('@/lib/supabase/service', async () => {
   const { createClient } = await import('@supabase/supabase-js')
   return { supabaseService: createClient('http://127.0.0.1:54321', 'synthetic-portal-key', {
     auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: async input => {
+    global: { fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
       const resource = url.pathname.split('/').at(-1)!
+      if (url.pathname === '/rest/v1/rpc/gridex_merged_read_ids_v1') {
+        expect(init?.method).toBe('POST')
+        const args = JSON.parse(String(init?.body))
+        const roots = io.tables.customers.filter(row => row.company_id === company).map(row => row.id)
+        expect(args.p_company_id).toBe(company)
+        expect([roots, [customer]]).toContainEqual(args.p_root_ids)
+        return Response.json(args.p_root_ids)
+      }
       if (!Object.hasOwn(io.tables, resource)) throw new Error(`Unexpected read ${resource}`)
       let rows = io.tables[resource]
       for (const [field, filter] of url.searchParams) {

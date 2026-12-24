@@ -69,6 +69,10 @@ vi.mock('@/lib/supabase/service', async () => {
             if (resource === 'ediel_require_portal_retention_access_v1'
               || resource === 'gridex_read_portal_captured_invoice_pdf_v1') return reply(null)
             const args = JSON.parse(String(init?.body)) as Row
+            if (resource === 'gridex_merged_read_ids_v1') {
+              expect(args).toEqual({ p_company_id: company, p_root_ids: [customer] })
+              return reply([customer])
+            }
             if (resource === 'gridex_read_consolidated_invoice_customer_document_v1') {
               if (io.priceSeriesDocumentProof) {
                 expect(args).toEqual({ p_company_id: company, p_customer_ids: [customer], p_invoice_id: invoiceId })

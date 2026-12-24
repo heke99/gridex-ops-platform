@@ -144,6 +144,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
       preflight,
       decision,
       readiness,
+      warnings: readiness.warnings,
       message:
         readiness.blockers[0]?.message ?? 'Leverantörsbytet är inte redo att skickas.',
     }
@@ -170,7 +171,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
       siteId: readinessSiteId, meteringPointId: row.metering_point_id ?? preflight.meteringPointId ?? '',
       switchRequestId: input.switchRequestId, actorUserId: input.actorUserId })
     if (!receipt) throw new Error('supplier_switch_queue_commit_unconfirmed')
-    return { ok: true, preflight, decision, duplicate: true, dispatchReceipt: receipt,
+    return { ok: true, preflight, decision, warnings: readiness.warnings, duplicate: true, dispatchReceipt: receipt,
       message: receipt.state === 'accepted' ? 'Transportacceptans finns för det ursprungliga meddelandet.'
         : receipt.state === 'in_progress' ? 'Utskicket för det ursprungliga meddelandet pågår.' : 'Leverantörsbytet är redan köat.' }
   }
@@ -180,5 +181,5 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
     switchRequestId: input.switchRequestId,
   })
 
-  return { ok: true, preflight, decision, message }
+  return { ok: true, preflight, decision, warnings: readiness.warnings, message }
 }

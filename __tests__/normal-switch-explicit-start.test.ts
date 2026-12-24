@@ -285,3 +285,31 @@ describe('first normal switch after verified commercial reply',()=>{
   expect(continuation().reviewReasons).toContain('customer_requested_start_intent_invalid')
  })
 })
+
+describe('NY.12, tecknat startval vid nytt byte',()=>{
+ it('räknar om snarast när ansökan har väntat och loggar båda dagarna',async()=>{
+  seedFirst({requested:'2027-03-11'})
+  await apply()
+  expectScopedJob('2027-03-16')
+  expect(creationCalls()[0]).toMatchObject({args:{p_event:{
+   message:expect.stringMatching(/2027-03-11.*2027-03-16/),
+   payload:{requestedStartDate:'2027-03-11',effectiveStartDate:'2027-03-16'}
+  }}})
+  expect(row('customer_contracts').requested_start_date).toBe('2027-03-11')
+ })
+ it('behåller för nära valt datum och ger handläggaren första möjliga dag',async()=>{
+  seedFirst({mode:'specific_date',requested:'2027-03-15'})
+  await apply()
+  expect(jobs()).toHaveLength(0)
+  expect(row('supplier_switch_requests')).toMatchObject({requested_start_date:'2027-03-15',status:'manual_followup_required'})
+  expect(io.db.tables.customer_operation_tasks).toContainEqual(expect.objectContaining({
+   company_id:CO,customer_id:CU,site_id:SI,metering_point_id:MP,status:'open',
+   description:expect.stringMatching(/2027-03-15.*2027-03-16/),
+  }))
+ })
+ it.each(['2027-03-16','2027-04-02'])('köar valt datum %s genast',async requested=>{
+  seedFirst({mode:'specific_date',requested})
+  await apply()
+  expectScopedJob(requested)
+ })
+})

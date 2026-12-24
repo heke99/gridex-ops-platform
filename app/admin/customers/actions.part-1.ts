@@ -1,3 +1,4 @@
+import { strictIsoDate } from "@/lib/time/stockholm"
 import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
@@ -105,6 +106,8 @@ export type CreateCustomerGraphParams = {
   movedFromCity: string | null;
   movedFromSupplierName: string | null;
   contractOfferId: string | null;
+  /** Set by the staff switch form. Imports retain their own date handling. */
+  requestedStartMode?: "specific_date" | "earliest_possible" | null;
   contractStartDate: string | null;
   contractStatus: ContractStatus | null;
   /**
@@ -220,6 +223,7 @@ export const INTAKE_VALUE_FIELDS: IntakeField[] = [
   "movedFromCity",
   "movedFromSupplierName",
   "contractOfferId",
+  "requestedStartMode",
   "contractStartDate",
   "contractStatus",
   "contractSigningMethod",
@@ -894,6 +898,21 @@ export function validateCreateCustomerParams(
     errors.invoiceDeliveryMethod = CONSOLIDATED_INVOICE_DELIVERY_REQUIRED_MESSAGE;
   }
 
+  if (params.requestedStartMode !== undefined && intakeHasContract(params)) {
+    if (!params.intakeFlowType) {
+      errors.intakeFlowType = "Välj registreringsflöde.";
+    } else if (params.intakeFlowType === "switch") {
+      if (params.requestedStartMode === "specific_date") {
+        try {
+          strictIsoDate(params.contractStartDate);
+        } catch {
+          errors.contractStartDate = "Ange ett giltigt startdatum för leverantörsbytet.";
+        }
+      } else if (params.requestedStartMode !== "earliest_possible") {
+        errors.requestedStartMode = "Välj Snarast möjligt eller Valt datum.";
+      }
+    }
+  }
   Object.assign(errors, validateContractSigningChoice(params));
   return errors;
 }
@@ -914,15 +933,18 @@ export function buildCreateCustomerParams(
   actorUserId: string,
   companyId: string,
 ): CreateCustomerGraphParams {
+  const intakeFlowType = normalizeIntakeFlowType(getNullableString(formData, "intakeFlowType"));
+  const contractOfferId = getNullableString(formData, "contractOfferId");
+  const contractTypeOverride = getString(formData, "contractTypeOverride");
+  const switchContract = intakeFlowType === "switch" && Boolean(contractOfferId || contractTypeOverride);
+  const mode = switchContract ? getString(formData, "requestedStartMode") : null;
   return {
     actorUserId,
     companyId,
     customerType: normalizeCustomerType(
       getString(formData, "customerType") || "private",
     ),
-    intakeFlowType: normalizeIntakeFlowType(
-      getNullableString(formData, "intakeFlowType"),
-    ),
+    intakeFlowType,
     firstName: getNullableString(formData, "firstName"),
     lastName: getNullableString(formData, "lastName"),
     companyName: getNullableString(formData, "companyName"),
@@ -942,7 +964,7 @@ export function buildCreateCustomerParams(
       "priceAreaCode",
     ) as PriceAreaCode | null,
     gridAreaCode: getNullableString(formData, "gridAreaCode"),
-    moveInDate: getNullableString(formData, "moveInDate"),
+    moveInDate: switchContract ? null : getNullableString(formData, "moveInDate"),
     annualConsumptionKwh: parseNumber(
       getString(formData, "annualConsumptionKwh"),
     ),
@@ -976,8 +998,9 @@ export function buildCreateCustomerParams(
     movedFromPostalCode: getNullableString(formData, "movedFromPostalCode"),
     movedFromCity: getNullableString(formData, "movedFromCity"),
     movedFromSupplierName: getNullableString(formData, "movedFromSupplierName"),
-    contractOfferId: getNullableString(formData, "contractOfferId"),
-    contractStartDate: getNullableString(formData, "contractStartDate"),
+    contractOfferId,
+    requestedStartMode: mode === "earliest_possible" || mode === "specific_date" ? mode : null,
+    contractStartDate: mode === "earliest_possible" ? null : getNullableString(formData, "contractStartDate"),
     contractStatus: getNullableString(
       formData,
       "contractStatus",
@@ -988,9 +1011,7 @@ export function buildCreateCustomerParams(
     contractSignedDate: getNullableString(formData, "contractSignedDate"),
     requireContractSigningChoice: true,
     overrideReason: getNullableString(formData, "overrideReason"),
-    contractTypeOverride: getString(formData, "contractTypeOverride")
-      ? parseContractType(getString(formData, "contractTypeOverride"))
-      : null,
+    contractTypeOverride: contractTypeOverride ? parseContractType(contractTypeOverride) : null,
     fixedPriceOrePerKwh: parseNumber(
       getString(formData, "fixedPriceOrePerKwh"),
     ),

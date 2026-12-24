@@ -37,6 +37,7 @@ function table(name: string) {
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
 const routines = [
+  'area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1',
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',

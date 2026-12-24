@@ -1,6 +1,7 @@
 {
   "description": "Routes vars importgraf når lib/ediel/rulebook/faltkrav.ts. next.config.ts spårar lib/ediel/rules/generated/falt.*.json och index.json till dem. Skrivs av: node scripts/ediel-rule-route-tracing.cjs --write",
   "routes": [
+    "/admin/billing",
     "/admin/billing/export-center/[id]/download",
     "/admin/company-actor-status",
     "/admin/controltower",
@@ -17,6 +18,8 @@
     "/admin/ediel/ai-list",
     "/admin/ediel/ai-purpose-sources",
     "/admin/ediel/anvisningar",
+    "/admin/ediel/auto-readiness",
+    "/admin/ediel/bi-list",
     "/admin/ediel/certificate-trust/certificates",
     "/admin/ediel/contract-originals",
     "/admin/ediel/control-tower",
@@ -32,6 +35,7 @@
     "/admin/ediel/outbox/[id]/attempt/[attemptId]",
     "/admin/ediel/process-watches",
     "/admin/ediel/prodat-recovery",
+    "/admin/ediel/prodat-varden",
     "/admin/ediel/producer-mandates",
     "/admin/ediel/requested-changes",
     "/admin/ediel/requested-customer-changes",
@@ -49,6 +53,7 @@
     "/admin/ediel/test-center/invoice-test",
     "/admin/ediel/test-center/metering-to-invoice",
     "/admin/ediel/test-center/metering-to-invoice/trace/[edielMessageId]",
+    "/admin/ediel/transportkontroller",
     "/admin/ediel/unresolved",
     "/admin/facility-requests",
     "/admin/inbound-mail",
@@ -102,6 +107,7 @@
     "/api/admin/ediel/recovery",
     "/api/cron/billing/monthly",
     "/api/cron/ediel/ack-deadlines",
+    "/api/cron/ediel/actor-readiness",
     "/api/cron/ediel/alarm-mail",
     "/api/cron/ediel/drift-alarms",
     "/api/ediel/ai-purpose-sources",
@@ -179,6 +185,11 @@
     "/api/v1/staff/cases/[reference]/status",
     "/api/v1/website/customer-applications",
     "/api/v1/website/customer-events",
-    "/api/webhooks/manual-inbound"
+    "/api/v1/website/legal-bundle",
+    "/api/v1/website/quote",
+    "/api/webhooks/manual-inbound",
+    "/confirm/identity/[token]",
+    "/portal/avtal",
+    "/sign/contract/[token]"
   ]
 }

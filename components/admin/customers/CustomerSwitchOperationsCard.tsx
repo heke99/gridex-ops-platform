@@ -1,5 +1,7 @@
 'use client'
 
+import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
+import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
 import CustomerSwitchCreatePanel from '@/components/admin/customers/CustomerSwitchCreatePanel'
 import {
@@ -126,6 +128,7 @@ function SwitchRequestSection({
 }
 
 export default function CustomerSwitchOperationsCard({
+ withdrawalBySite,
  customerId,
  sites,
  meteringPoints,
@@ -137,7 +140,7 @@ export default function CustomerSwitchOperationsCard({
  edielRecommendationRoutes,
  isPlatformAdmin = false,
  allowTenantStartSwitch = false,
-}: CustomerSwitchOperationsCardProps) {
+}: CustomerSwitchOperationsCardProps & { withdrawalBySite?: WithdrawalBySite }) {
  const switchOutboundRequests = outboundRequests.filter(
  (request) => request.request_type === 'supplier_switch'
  )
@@ -185,12 +188,13 @@ export default function CustomerSwitchOperationsCard({
  </div>
  </div>
  </section>
+ {latestSwitch ? <SwitchWithdrawalWarning request={latestSwitch} /> : null}
  {allowTenantStartSwitch ? (
  <SwitchRequestSection
  title="Starta leverantörsbyte"
- description="Välj startdatum och starta bytet när kundens uppgifter är klara."
+ description="Kontrollera avtalets startdatum och starta bytet när kundens uppgifter är klara."
  >
- <CustomerSwitchCreatePanel customerId={customerId} sites={sites} />
+ <CustomerSwitchCreatePanel withdrawalBySite={withdrawalBySite} customerId={customerId} sites={sites} />
  </SwitchRequestSection>
  ) : (
  <section className="rounded-3xl border border-slate-200 bg-slate-50 p-6 shadow-sm">
@@ -429,7 +433,7 @@ export default function CustomerSwitchOperationsCard({
  title="Starta leverantörsbyte"
  description="Starta nytt leverantörsbyte eller bytesspår direkt från kundkortet."
  >
- <CustomerSwitchCreatePanel customerId={customerId} sites={sites} />
+ <CustomerSwitchCreatePanel withdrawalBySite={withdrawalBySite} customerId={customerId} sites={sites} />
  </SwitchRequestSection>
 
  <SiteLifecycleSection
@@ -502,6 +506,7 @@ export default function CustomerSwitchOperationsCard({
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
  {reason}
+ <SwitchWithdrawalWarning request={request} />
  </div>
  </div>
  <span
