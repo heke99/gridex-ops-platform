@@ -1,3 +1,4 @@
+import { tableDdl } from './helpers/canonicalPgliteSchema'
 import { firstIde, secondIde, rejectedIde, mixedResult, installMixed, mixedWire } from './helpers/e66MixedEvidenceFixture'
 import { incoming, installSync, routine, otherSource, runSync, seedReply } from './helpers/e66RequestSyncFixture'
 import { createHash } from 'node:crypto'
@@ -278,6 +279,10 @@ let syncInstalled = false
 async function setupSync() {
   if (syncInstalled) return
   await installSync(db,actor,company)
+  await db.exec(`CREATE SCHEMA gridex_ediel_responses;
+    ALTER TABLE metering_points ADD product_direction text, ADD measurement_type text;
+    ${routine('gridex_ediel_responses.agent_at_receipt_v1')}
+    ${routine('gridex_utilts_binding.e66_business_coverage_v1')}`)
   await db.exec(sql('20261216000715_ediel_e66_sync_party_binding'))
   expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(1)
   syncInstalled = true
@@ -464,10 +469,17 @@ describe('request status and acknowledgement',()=>{
     expect(await requestState()).toEqual(received)
   }))
 
-  it('E66 SQL sync holds an endpoint assigned to two companies pending separate authority',async()=>withSync('DDQ','DDQ',async()=>{
+  // 20270103110000: an endpoint may be shared, but the principal must own a relation.
+  it.each([true,false])('E66 SQL sync at a shared endpoint with own authority %s',async own=>withSync('DDQ','DDQ',async()=>{
     await db.exec(`INSERT INTO tenant_counterparty_relations
       SELECT id,'${otherSource}',environment,relation_type,is_enabled,valid_from,valid_to,counterparty_actor_id FROM tenant_counterparty_relations`)
-    await bindingHeld()
+    if (own) {
+      await expect(sync()).resolves.toMatchObject({status:'received'})
+      expect(await requestState()).toEqual(received)
+    } else {
+      await db.query('DELETE FROM tenant_counterparty_relations WHERE company_id=$1',[company])
+      await bindingHeld()
+    }
   }))
 
   it('E66 SQL sync rechecks DGI authority on replay even after a valid first result',async()=>withSync('DGI','DGI',async()=>{
@@ -480,9 +492,22 @@ describe('request status and acknowledgement',()=>{
 
 // Compare each accepted IDE with its own E73 evidence and grant, including
 // the re-read of a basis already sealed when the grant was still current.
+const grantHistory = [
+  'public.ediel_grant_revocation_bases', 'public.ediel_service_history',
+  'gridex_service_administration.commands', 'gridex_service_administration.scope_versions',
+].map(tableDdl).join('\n')
 async function withMixed(requested:string,reply:string,check:()=>Promise<void>,reverse=false) {
   return withSync(requested,reply,async()=>{
     await installMixed(db,actor,reverse)
+    await db.exec(`ALTER TABLE ediel_service_assignments ADD status text DEFAULT 'active';
+      ALTER TABLE ediel_service_evidence ADD kind text, ADD permission_termination_at timestamptz, ADD permission_termination_reason text;
+      ALTER TABLE ediel_assignment_permission_links ADD created_at timestamptz DEFAULT now();
+      ALTER TABLE metering_permissions ADD data_erased_at timestamptz;
+      ALTER TABLE metering_permission_sites ADD id uuid DEFAULT gen_random_uuid(), ADD permission_end_at timestamptz;
+      ${grantHistory}
+      ${routine('gridex_service_administration.scope_v1')}
+      ${routine('gridex_ediel_services.local_stop_v1')}
+      ${routine('gridex_ediel_services.late_value_scope_v1')}`)
     await check()
   }, {reverse})
 }
@@ -523,7 +548,7 @@ describe('mixed E66 per IDE',()=>{
   it.each([false,true])('keeps mixed production reply and Seen decisions stable on replay, missing quarter %s',missing=>withMixed('DGI','DGI',async()=>{
     await db.exec(sql('20261229700000_ediel_production_mixed_reply'))
     await db.exec(`
-      ALTER TABLE metering_points ADD product_direction text DEFAULT 'production',ADD measurement_type text DEFAULT 'production';
+      UPDATE metering_points SET product_direction='production',measurement_type='production';
       UPDATE metering_values SET reading_type='production',direction='production';
       UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v) FROM metering_values v WHERE v.id=r.value_id;
       ALTER TABLE ediel_ack_transaction_results ADD finalized_at timestamptz, ADD response_message_id uuid;
@@ -704,7 +729,7 @@ describe('mixed E66 per IDE',()=>{
       ${routine('public.gridex_normalize_platform_role')}
       ${routine('public.gridex_get_user_permissions_in_company')}
       ${routine('public.gridex_actor_has_company_permission')}
-      ALTER TABLE metering_points ADD product_direction text DEFAULT 'production',ADD measurement_type text;
+      UPDATE metering_points SET product_direction='production';
       ALTER TABLE metering_values ADD quality_code text, ADD value_kwh numeric DEFAULT 1;
       ALTER TABLE normalized_metering_values ADD quality_status text,ADD quantity_kwh numeric DEFAULT 1,
         ADD period_start timestamptz,ADD period_end timestamptz,ADD IF NOT EXISTS direction text,ADD IF NOT EXISTS status text;

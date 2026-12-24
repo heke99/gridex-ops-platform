@@ -15,7 +15,7 @@ const root = path.resolve(import.meta.dirname, '..')
 const migration = fs.readFileSync(path.join(root, 'supabase/migrations/20261211000600_dgi_e66_unassigned_object_err.sql'), 'utf8')
 // 20261213420000 (G2-DGI-PENDING) later rewrites one branch of the same function under a prosrc pin. This test
 // therefore reads the function from the last capture before it (bf2ad0b88, schema 89d6e0ea) and separately
-// proves that the current capture is exactly that body with the 420000 replacement.
+// proves the 420000 replacement before replaying the later 20270120190002–4 migrations.
 const pendingHold = fs.readFileSync(path.join(root, 'supabase/migrations/20261213420000_ediel_dgi_e66_assignment_pending_hold.sql'), 'utf8')
 const PRE_PENDING_HOLD_CAPTURE = 'bf2ad0b88'
 const sqlConstant = (name: string) => {
@@ -26,7 +26,7 @@ const sqlConstant = (name: string) => {
 
 describe('G2-DGI-HOLD i databasen', () => {
   it('ändrar bara grenen utan kvalificerande uppdrag', () => {
-    const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     const main = functionBody('gridex_ediel_services.periodic_reason_projection_v1', preCapture)
     const replaced = functionBody('gridex_ediel_services.periodic_reason_projection_v1', migration)
     const oldBranch = "  IF reason IS NULL THEN RAISE EXCEPTION 'ediel_periodic_reason_current_contract_source_fact_required' USING ERRCODE='42501';END IF;"
@@ -43,14 +43,32 @@ describe('G2-DGI-HOLD i databasen', () => {
     expect(branch).toContain("RAISE EXCEPTION 'ediel_periodic_reason_current_contract_source_fact_required'")
   })
 
-  it('den aktuella fångsten är fångsten före 20261213420000 med exakt dess ersättning', () => {
-    const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  it('fångsten följer exakt 20261213420000 och de tre senare periodändringarna', async () => {
+    const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     const before = functionBody('gridex_ediel_services.periodic_reason_projection_v1', preCapture)
     const oldBranch = sqlConstant('old_branch'), newBranch = sqlConstant('new_branch')
     // The pinned prosrc of 20261213420000 is exactly this pre-capture body.
     expect(createHash('sha256').update(before).digest('hex')).toBe(sqlConstant('body_sha256'))
     expect(before.split(oldBranch)).toHaveLength(2)
-    expect(functionBody('gridex_ediel_services.periodic_reason_projection_v1')).toBe(before.replace(oldBranch, newBranch))
+    const db = new PGlite()
+    try {
+      await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+        CREATE SCHEMA gridex_ediel_services;
+        CREATE TABLE public.ediel_messages (id uuid);
+        CREATE TABLE public.ediel_service_assignments (id uuid);
+        CREATE TABLE public.ediel_data_access_grants (id uuid);
+        CREATE TABLE public.metering_permission_sites (id uuid);`)
+      const body = async () => (await db.query<{ prosrc: string }>(
+        "SELECT prosrc FROM pg_proc WHERE oid='gridex_ediel_services.periodic_reason_projection_v1(uuid,text,uuid)'::regprocedure"
+      )).rows[0].prosrc
+      await db.exec(migration)
+      expect(await body()).toBe(before)
+      await db.exec(pendingHold)
+      expect(await body()).toBe(before.replace(oldBranch, newBranch))
+      for (const file of ['20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason', '20270120190004_periodic_customer_change'])
+        await db.exec(fs.readFileSync(path.join(root, 'supabase/migrations', file + '.sql'), 'utf8'))
+      expect(await body()).toBe(functionBody('gridex_ediel_services.periodic_reason_projection_v1'))
+    } finally { await db.close() }
   })
 
   it('kompileras', async () => {

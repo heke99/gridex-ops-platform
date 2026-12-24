@@ -144,6 +144,11 @@ beforeAll(async () => {
     CREATE TABLE gridex_outbound_dispatch.reservations(message_id uuid PRIMARY KEY,attempt_id uuid,state text);
     CREATE TABLE gridex_outbound_dispatch.events(id uuid PRIMARY KEY,message_id uuid,attempt_id uuid,company_id uuid,environment text,kind text);
     CREATE SCHEMA gridex_ediel_duplicate_responses; CREATE SCHEMA gridex_ediel_business_incidents;`)
+  await db.exec(`CREATE SCHEMA gridex_ediel_responses; CREATE SCHEMA gridex_ediel_technical_ack;
+    ALTER TABLE public.ediel_messages ADD message_standard text;`)
+  await db.exec(captured('CREATE TABLE gridex_ediel_technical_ack.sources (', '\n);'))
+  await db.exec(captured('CREATE FUNCTION gridex_ediel_responses.company_may_respond_v1('))
+  await db.exec(captured('CREATE FUNCTION gridex_ediel_duplicate_responses.require_response_read_actor_v1('))
   await db.exec(captured('CREATE FUNCTION gridex_ediel_duplicate_responses.require_business_read_actor_v1('))
   await db.exec(captured('CREATE FUNCTION public.gridex_guard_history_truncate_v1()'))
   await db.exec(captured('CREATE TABLE gridex_ediel_business_incidents.incidents (', '\n);'))

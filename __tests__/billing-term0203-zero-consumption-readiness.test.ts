@@ -254,7 +254,19 @@ describe('TERM02.03 zero consumption readiness', () => {
     })
   })
 
-  it.each(['production', 'consumption_correction'])('keeps a complete zero %s period blocked', async direction => {
+  it('routes complete zero production to separate settlement without storing a consumption underlay', async () => {
+    seedEngine([{ ...zeroConsumption, direction: 'production' }])
+    const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+    const { results } = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09' })
+    expect(results).toMatchObject([{
+      underlayId: null, status: 'needs_review', sourceRows: 1,
+      warnings: expect.arrayContaining([expect.stringContaining('production_settled_separately:')]),
+    }])
+    expect(rpcCalls.some(call => call.fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+  })
+
+  it('keeps a complete zero consumption_correction period blocked', async () => {
+    const direction = 'consumption_correction'
     const commands = await engineCommands([{ ...zeroConsumption, direction }])
     expect(commands).toHaveLength(1)
     expect(commands[0].underlay).toMatchObject({
