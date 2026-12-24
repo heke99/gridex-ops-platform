@@ -18,6 +18,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: '00000000-0000-4000-8000-000000000010' }) }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: io.scope }) }))
 vi.mock('@/lib/customer-operations/automationConfig', () => ({ validateAutomationUserConfig: async () => ({ ok: true, userId: '00000000-0000-4000-8000-000000000010' }) }))
+// Svepet av aktörstestärenden provas i r4456-actor-test-watch*.test.ts.
+vi.mock('@/lib/ediel/sla/actorTestWatch', () => ({ sweepActorTestWatch: async () => ({ opened: 0, closed: 0, failed: 0 }) }))
 vi.mock('@/lib/ediel/transport', () => ({ sendEdielMessageViaSmtp: io.send }))
 vi.mock('@/lib/ediel/transport/smtpThrottle', () => ({ takeEdielSmtpToken: async () => ({ allowed: true }) }))
 vi.mock('@/lib/ediel/transport/acceptedProjection', () => ({ readAcceptedEdielTransportProjection: async () => null }))

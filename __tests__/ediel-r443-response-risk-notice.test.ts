@@ -11,6 +11,8 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => pgliteServiceClient(() => io.db) }))
+// Svepet av aktörstestärenden provas i r4456-actor-test-watch*.test.ts.
+vi.mock('@/lib/ediel/sla/actorTestWatch', () => ({ sweepActorTestWatch: async () => ({ opened: 0, closed: 0, failed: 0 }) }))
 vi.mock('@/lib/customer-operations/automationConfig', () => ({ validateAutomationUserConfig: vi.fn() }))
 
 import { validateAutomationUserConfig } from '@/lib/customer-operations/automationConfig'
