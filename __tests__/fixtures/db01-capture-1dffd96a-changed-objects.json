@@ -1,0 +1,533 @@
+{
+ "changed": [
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "gridex_store_billing_underlay_before_source_v2(uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "require_before_prodat_scope_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "ACL",
+   "FUNCTION counterparty_answered_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "ACL",
+   "FUNCTION uncertain_delivery_at_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "counterparty_answered_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "uncertain_delivery_at_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION committed_supply_receptions_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION rejected_supply_notice_identity_scope_v1(p_raw text, p_object jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION supply_reception_objects_v1(p_raw text)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION supply_reception_period_v1(p_reason text, p_document timestamp with time zone, p_start timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "supply_reception_receipts supply_reception_receipts_pkey"
+  ],
+  [
+   "gridex_received_sources",
+   "CONSTRAINT",
+   "supply_reception_receipts supply_reception_receipts_source_message_id_first_line_inde_key"
+  ],
+  [
+   "gridex_received_sources",
+   "FK CONSTRAINT",
+   "supply_reception_receipts supply_reception_receipts_canonical_assessment_id_fkey"
+  ],
+  [
+   "gridex_received_sources",
+   "FK CONSTRAINT",
+   "supply_reception_receipts supply_reception_receipts_source_message_id_fkey"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "committed_supply_receptions_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_structural_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_supply_notice_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_reception_objects_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_reception_period_v1(text, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "ROW SECURITY",
+   "supply_reception_receipts"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "supply_reception_receipts"
+  ],
+  [
+   "gridex_received_sources",
+   "TRIGGER",
+   "supply_reception_receipts immutable_rows"
+  ],
+  [
+   "gridex_received_sources",
+   "TRIGGER",
+   "supply_reception_receipts immutable_truncate"
+  ],
+  [
+   "gridex_service_administration",
+   "FUNCTION",
+   "manual_hold_v1(uuid, uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION message_may_have_left_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION termination_not_sent_task_v1()"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION termination_refused_v1(o gridex_service_permission.origins)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION z13_covering_v1(a public.ediel_service_assignments, p public.metering_permissions)"
+  ],
+  [
+   "gridex_service_permission",
+   "ACL",
+   "FUNCTION z13_sites_covered_v1(a public.ediel_service_assignments, p public.metering_permissions)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "context_source_base_v1(uuid, uuid, uuid, bigint, text, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "message_may_have_left_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "require_original_source_current_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "reserve_v1(uuid, uuid, uuid, bigint, text, uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "termination_not_sent_task_v1()"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "termination_refused_v1(gridex_service_permission.origins)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "z13_covering_v1(public.ediel_service_assignments, public.metering_permissions)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "z13_sites_covered_v1(public.ediel_service_assignments, public.metering_permissions)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_record_supply_reception_v1(p_company_id uuid, p_message_id uuid, p_title text, p_description text, p_due_at timestamp with time zone, p_urgent boolean, p_refresh boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_outbox_possibly_delivered_v1(p_outbox_ids uuid[], p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_resend_evidence_v1(p_company_id uuid, p_outbox_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_earliest_erasure_day_v1(p_company_id uuid, p_period_end timestamp with time zone, p_role text, p_bookkeeping_date date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_retention_list_v1(p_company_id uuid, p_day date, p_after_facility text, p_facility_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_metering_retention_periods_v1(p_company_id uuid, p_day date, p_facilities text[], p_due_only boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_permission_default_erase_at_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_set_company_fiscal_year_end_v1(p_company_id uuid, p_actor_user_id uuid, p_fiscal_year_end date)"
+  ],
+  [
+   "public",
+   "ACL",
+   "TABLE company_fiscal_year_ends"
+  ],
+  [
+   "public",
+   "CHECK CONSTRAINT",
+   "ediel_outbound_requeues ediel_outbound_requeues_proof_of_loss"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN ediel_outbound_requeues.counterparty_contact"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN metering_permissions.data_erase_at"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN metering_permissions.data_erased_at"
+  ],
+  [
+   "public",
+   "CONSTRAINT",
+   "company_fiscal_year_ends company_fiscal_year_ends_pkey"
+  ],
+  [
+   "public",
+   "FK CONSTRAINT",
+   "company_fiscal_year_ends company_fiscal_year_ends_company_id_fkey"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_queue_prodat_retry_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamp with time zone, boolean, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_prodat_bilateral_positive_source_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_recorded_prodat_bilateral_ack_source_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_service_permission_origin_current_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_data_purge_candidates_v1(uuid, text[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_outbox_possibly_delivered_v1(uuid[], uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_resend_evidence_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_last_resort_notice_task_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_earliest_erasure_day_v1(uuid, timestamp with time zone, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_retention_list_v1(uuid, date, text, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_retention_periods_v1(uuid, date, text[], boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_permission_default_erase_at_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_purge_permission_data_v1(uuid, uuid, boolean, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_ediel_outbox_reconciliation_attempt_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_ediel_withdrawal_fact_v1(uuid, uuid, text, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_set_company_fiscal_year_end_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "POLICY",
+   "company_fiscal_year_ends company_fiscal_year_ends_service_role_read"
+  ],
+  [
+   "public",
+   "ROW SECURITY",
+   "company_fiscal_year_ends"
+  ],
+  [
+   "public",
+   "TABLE",
+   "company_fiscal_year_ends"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_data_purge_policies"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_outbound_requeues"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_outbox ediel_termination_not_sent_task"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "metering_permissions metering_permissions_erase_default_tg"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "gridex_store_billing_underlay_before_source_v2(uuid, jsonb, jsonb, uuid)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "require_before_prodat_scope_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_structural_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_service_administration",
+   "FUNCTION",
+   "manual_hold_v1(uuid, uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "context_source_base_v1(uuid, uuid, uuid, bigint, text, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "require_original_source_current_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_service_permission",
+   "FUNCTION",
+   "reserve_v1(uuid, uuid, uuid, bigint, text, uuid, uuid)"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN metering_permissions.data_erase_at"
+  ],
+  [
+   "public",
+   "COMMENT",
+   "COLUMN metering_permissions.data_erased_at"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_queue_prodat_retry_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_requeue_outbound_new_interchange_v1(uuid, uuid, uuid, text, text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_prodat_bilateral_positive_source_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_recorded_prodat_bilateral_ack_source_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_service_permission_origin_current_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_data_purge_candidates_v1(uuid, text[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_last_resort_notice_task_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_purge_permission_data_v1(uuid, uuid, boolean, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_ediel_outbox_reconciliation_attempt_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_ediel_withdrawal_fact_v1(uuid, uuid, text, jsonb, uuid)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_data_purge_policies"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ediel_outbound_requeues"
+  ]
+ ],
+ "removed": [
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_permission_default_erase_at_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_permission_default_erase_at_v1()"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "metering_permissions metering_permissions_erase_default_tg"
+  ]
+ ]
+}
