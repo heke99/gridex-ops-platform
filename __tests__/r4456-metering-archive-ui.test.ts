@@ -52,6 +52,8 @@ it('avgränsar lista, nästa sida och läsning till vart och ett av tre bolag', 
     const listing = { companyId:id(n), items:[{...entry,rows:[row]}],nextSiteId:entry.siteId }
     ports.rpc.mockResolvedValue({data:listing,error:null})
     const html = renderToStaticMarkup(await Page())
+    expect(html).toContain('Avsluta medgivandet')
+    expect(html).toContain('historiken är levererad')
     expect(ports.rpc).toHaveBeenLastCalledWith('gridex_list_metering_archive_v1', { p_company_id:id(n), p_after_site_id:null })
     expect(html).toContain(entry.facilityId)
     expect(html).toContain('name="basis"')

@@ -13,6 +13,9 @@ export default async function MeteringArchivePage() {
   return (
     <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       <AdminHeader title="Arkiv för låsta mätvärden" subtitle="Mätvärden från tillstånd för energitjänster." />
+      {access && <p>När historiken är levererad får du fortsätta använda den för det ändamål kunden godkänt
+        så länge medgivandet och tidsgränserna gäller. Avsluta medgivandet när uppgiften är klar.
+        Om kunden återkallar tillståndet ska användningen upphöra direkt.</p>}
       {access?.owner && <Link className="inline-block underline" prefetch={false} href="/admin/ediel/metering-archive/access">Hantera behörighet till arkivet</Link>}
       {!access ? <p>Välj ett bolag där du har åtkomst.</p>
         : !list ? <p>Bolagets ägare behöver ge dig särskild behörighet för att läsa arkivet.</p>
