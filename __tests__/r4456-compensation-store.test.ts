@@ -27,7 +27,7 @@ beforeAll(async () => {
   for (const file of ['20261001070000_ediel_finance_copy_class_retention.sql','20261001015945_ediel_process_journal_class_retention.sql']) {
     await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;$/m)![0])
   }
-  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation']) await applyForwardMigration(db, migration)
+  for (const migration of ['20261229000000_ediel_production_direction_and_consumption_link','20261229100000_ediel_production_company_settings','20261229400000_ediel_customer_vat_status','20270120390000_production_compensation','20270120390001_production_term_notice','20270120390002_production_term_selection']) await applyForwardMigration(db, migration)
   await db.exec('set session_replication_role=replica')
   for (const n of [1,2,3]) {
     const company = id(n), customer = id(n+20), site = id(n+30), point = id(n+40), supply = id(n+50)
@@ -187,4 +187,22 @@ it('holds overlapping deliveries at a point before summing compensation', async 
     select company_id,customer_id,metering_point_id,start_date-1,end_date,source_process from public.customer_supply_periods where id='${id(51)}';
     set local session_replication_role=origin`)
   expect((await save((await read())[0])).holds).toMatchObject([{ code:'production_values_invalid' }])
+})
+
+it('skiljer senare erbjudanden från villkor som gäller den pågående mottagningen', async () => {
+  await qualified()
+  await db.exec(`set local session_replication_role=replica;
+    update public.customer_supply_periods set start_date='2026-03-01' where company_id='${id(1)}';
+    update public.customers set customer_type='private' where company_id='${id(1)}';
+    set local session_replication_role=origin;`)
+  const add = async (scope:string, price:string) => db.query(`insert into gridex_production_settings.term_versions
+    (company_id,kind,valid_from,price_model,created_by,notice_scope,notified_on)
+    values ($1,'receipt_terms','2026-12-01',$2,$3,$4,case when $4='none' then null else date '2026-08-01' end)`,
+    [id(1),JSON.stringify({ ...fixed, fixedOrePerKwh: price }),id(11),scope])
+  await add('none','75')
+  expect(calculateStatement((await read())[0]).amountSekExVat).toBe(60)
+  await add('business','90')
+  expect(calculateStatement((await read())[0]).amountSekExVat).toBe(60)
+  await add('consumer','100')
+  expect(calculateStatement((await read())[0]).amountSekExVat).toBe(120)
 })
