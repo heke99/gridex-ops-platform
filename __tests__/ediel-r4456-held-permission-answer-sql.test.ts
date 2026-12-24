@@ -17,6 +17,7 @@ const ESCO: Record<string, string> = { [A]: '12345', [B]: '67890' }
 const ACTOR: Record<string, string> = { [A]: ACTOR_A, [B]: ACTOR_B }
 const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B }
 const DSO = '54321', PRODUCT = '8716867000030', ENDING = '202701200000'
+const WRONG_CUSTOMER = 'permission_original_customer_scope_unavailable'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 type Own = { point: string, li?: string, start?: string, end?: string, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string, customer?: string, denial?: boolean }
@@ -40,7 +41,7 @@ async function asService<T>(sql: string, args: unknown[]) {
 function wire(code: string, li: string, company: string, objects: Own[]) {
   const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
   const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
-    `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => own.denial ? [`LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'CCI++Z13', 'CAV+Z96', 'CCI++Z23', `CAV+${own.status}`] : [
+    `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => own.denial ? [`LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'CCI++Z13', 'CAV+Z96', 'CCI++Z23', `CAV+${own.status}`, ...(own.customer ? [`NAD+UD+${own.customer}:SE1:260`] : [])] : [
       own.point ? `LIN+${i + 1}++${own.point}:::9` : `LIN+${i + 1}`, `RFF+LI:${own.li ?? li}`, 'RFF+Z05:TES', `RFF+Z09:${own.permissionId ?? `PERM-${own.point.slice(-5)}`}`, `NAD+UD+${own.customer ?? 'PERSON-A'}:SE1:260`, 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
       ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), `DTM+90:${own.start ?? '202601010000'}:203`, ...(own.end === '' ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
       ...(own.permissionEnd ? [`DTM+164:${own.permissionEnd}:203`] : []), ...(own.endReason ? ['CCI++Z25', `CAV+${own.endReason}`] : []), 'CCI++Z14', `CAV+::::${PRODUCT}`]), 'UNT', 'UNZ+1+I']
@@ -52,6 +53,7 @@ function wire(code: string, li: string, company: string, objects: Own[]) {
 async function migrate() {
   const [{ done }] = await query<{ done: boolean }>(`select to_regclass('gridex_received_sources.permission_held_answer_receipts') is not null done`)
   if (!done) for (const name of MIGRATIONS) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20261231600000_ediel_z15_same_customer.sql', 'utf8'))
 }
 async function sentZ13(li: string, company: string, objects: Own[], environment: string) {
   const message = randomUUID(), raw = wire('Z13', li, company, objects)
@@ -85,17 +87,17 @@ async function receive(code: string, permission: Pick<Permission, 'li' | 'compan
   return { message, result: await apply(message, permission.company) }
 }
 /** Z13 som vi sände. */
-async function requested(points = 1, company = A): Promise<Permission> {
+async function requested(points = 1, company = A, own: Partial<Own> = {}): Promise<Permission> {
   const permission: Permission = { id: randomUUID(), li: `LI-${++serial}`, company, points: Array.from({ length: points }, () => `7359990000${String(++serial).padStart(8, '0')}`) }
-  const z13 = await sentZ13(permission.li, company, permission.points.map(point => ({ point })), 'test')
+  const z13 = await sentZ13(permission.li, company, permission.points.map(point => ({ point, ...own })), 'test')
   await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`,
     [permission.id, company, CUSTOMER[company], z13, permission.li, DSO])
   return permission
 }
 /** Nätföretagets Z14 som öppnade tillståndet. */
-async function openPermission(points = 1, company = A) {
-  const permission = await requested(points, company)
-  expect((await receive('Z14', permission, permission.points.map(point => ({ point, status: 'A74' })))).result).toMatchObject({ applied: true })
+async function openPermission(points = 1, company = A, own: Partial<Own> = {}) {
+  const permission = await requested(points, company, own)
+  expect((await receive('Z14', permission, permission.points.map(point => ({ point, ...own, status: 'A74' })))).result).toMatchObject({ applied: true })
   return permission
 }
 const ending = (point: string, own: Partial<Own> = {}): Own => ({ point, status: 'A75', permissionEnd: ENDING, endReason: 'B78', ...own })
@@ -183,7 +185,7 @@ describe('återtagande (Z15C) som hålls', () => {
   it.each<[string, Partial<Own>]>([['utan något tidigare avslut', {}], ['ett annat datum än avslutet', { permissionEnd: '202701210000' }]])('fel kund, %s: inget svar, och larmet säger att kunden inte stämmer', async (name, own) => {
     const permission = await openPermission(), [point] = permission.points
     if (own.permissionEnd) expect((await receive('Z15', permission, [ending(point)])).result.applied).toBe(true)
-    expect(await held('Z15', permission, [withdrawal(point, { ...own, customer: 'PERSON-B' })]), name).toMatchObject({ reasons: ['z15c_original_ending_not_bound'], answered: [], waiting: [late('customer')] })
+    expect(await held('Z15', permission, [withdrawal(point, { ...own, customer: 'PERSON-B' })]), name).toMatchObject({ reasons: [WRONG_CUSTOMER], answered: [], waiting: [late('customer')] })
   })
   it('utan kund-id: inget svar, men larm', async () => {
     const permission = await openPermission()
@@ -221,6 +223,58 @@ describe('avslut (Z15V, Z15VH) som hålls', () => {
     for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending(point, { reason: 'S18', endReason: 'B77' }), 'permissionType'], [ending(point, { customer: 'PERSON-B' }), 'customer'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
       expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: [], waiting: [late(wrong)] })
     }
+  })
+})
+
+describe('ett besked för en annan kund ändrar inget', () => {
+  const VH: Partial<Own> = { reason: 'S18', start: '202501010000', end: '202612010000' }
+  const stopped = (...points: string[]) => ({ reasons: points.map(() => WRONG_CUSTOMER), answered: [], waiting: points.map(() => late('customer')) })
+  it.each<[string, Partial<Own>, string]>([['Z15V', {}, 'PERSON-B'], ['Z15VH', VH, 'PERSON-B'], ['Z15V utan kund-id', {}, ''], ['Z15VH utan kund-id', VH, '']])('%s: hålls med larm och svarstid, och rätt kund går sedan igenom', async (_name, own, customer) => {
+    const permission = await openPermission(1, A, own), [point] = permission.points
+    expect(await held('Z15', permission, [ending(point, { ...own, customer })])).toMatchObject({ ...stopped(point), alarms: [] })
+    const { message, result } = await receive('Z15', permission, [ending(point, own)])
+    expect(result).toMatchObject({ applied: true, status: 'ended' })
+    expect({ answered: (await answers(message)).length, waiting: await waiting(message) }).toEqual({ answered: 1, waiting: [] })
+  })
+  it.each<[string, Partial<Own>]>([['V', {}], ['VH', VH]])('Z15C (%s): ett avslutat tillstånd öppnas inte för fel kund, men för rätt', async (_name, own) => {
+    const permission = await openPermission(1, A, own), [point] = permission.points
+    expect((await receive('Z15', permission, [ending(point, own)])).result.applied).toBe(true)
+    for (const customer of ['PERSON-B', '']) expect(await held('Z15', permission, [withdrawal(point, { ...own, reason: 'Z24', customer })])).toMatchObject({ ...stopped(point), alarms: ['z15c_not_applied'] })
+    expect((await receive('Z15', permission, [withdrawal(point, { ...own, reason: 'Z24' })])).result).toMatchObject({ applied: true, status: 'active' })
+  })
+  it('flera anläggningar: bara den med rätt kund avslutas och besvaras', async () => {
+    const permission = await openPermission(2), [first, second] = permission.points
+    const { message, result } = await receive('Z15', permission, [ending(first), ending(second, { customer: 'PERSON-B' })])
+    expect(result.manifest).toMatchObject([{ status: 'applied' }, { status: 'held', reason: WRONG_CUSTOMER }])
+    expect((await answers(message)).map(answer => answer.objectScope.objectId)).toEqual([first])
+    expect(await waiting(message)).toEqual([late('customer')])
+    expect(await query('select facility_id,status from metering_permission_sites where metering_permission_id=$1 order by facility_id', [permission.id])).toEqual([{ facility_id: first, status: 'ended' }, { facility_id: second, status: 'approved' }])
+  })
+  it('samma besked igen ger inget nytt larm', async () => {
+    const permission = await openPermission(), { message } = await held('Z15', permission, [ending(permission.points[0], { customer: 'PERSON-B' })])
+    expect(await apply(message)).toMatchObject({ applied: false, idempotent: true })
+    expect(await waiting(message)).toEqual([late('customer')])
+  })
+  it('ett annat bolag eller en annan miljö: tillståndet rörs inte, även när kunden är rätt', async () => {
+    const permission = await openPermission(), [point] = permission.points, other = await openPermission(1, B)
+    for (const customer of ['PERSON-A', 'PERSON-B']) {
+      expect(await held('Z15', { li: permission.li, company: B }, [ending(point, { customer })])).toMatchObject({ answered: [] })
+      expect(await held('Z15', permission, [ending(point, { customer })], 'production')).toMatchObject({ answered: [] })
+    }
+    expect((await receive('Z15', other, [ending(other.points[0])])).result.applied).toBe(true)
+    expect(await query('select status from metering_permissions where id=$1', [permission.id])).toEqual([{ status: 'active' }])
+  })
+  it.each<[string, Partial<Own>]>([['Z14V', {}], ['Z14VH', VH]])('%s: öppnar inget för fel kund eller utan kund-id', async (_name, own) => {
+    const permission = await requested(1, A, own), [point] = permission.points
+    for (const customer of ['PERSON-B', '']) expect(await held('Z14', permission, [{ point, ...own, status: 'A74', customer }])).toMatchObject({ answered: [], waiting: [late('customer')] })
+    expect((await receive('Z14', permission, [{ point, ...own, status: 'A74' }])).result.applied).toBe(true)
+  })
+  it('Z14N: en annan kund hålls. Utan kund, som profilen säger, gäller nekandet', async () => {
+    const permission = await requested()
+    expect(await held('Z14', permission, [{ point: '', denial: true, status: 'A13', customer: 'PERSON-B' }])).toMatchObject(stopped(''))
+    expect((await receive('Z14', permission, [{ point: '', denial: true, status: 'A13' }])).result).toMatchObject({ applied: true, status: 'rejected_active' })
+    const same = await requested()
+    expect((await receive('Z14', same, [{ point: '', denial: true, status: 'A13', customer: 'PERSON-A' }])).result.applied).toBe(true)
   })
 })
 
