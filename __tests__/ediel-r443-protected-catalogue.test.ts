@@ -134,6 +134,21 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     for (const name of gated) expect([name, refused('ordinary', name), refused('handler', name)]).toEqual([name, true, false])
   })
 
+  it('3.13 prövar behörigheten för skyddad kund före värdena i ett produktionsförslag', async () => {
+    for (const [reader, customer, error] of [
+      ['ordinary', 'skyddad', 'production_proposal_forbidden'],
+      ['ordinary', 'granne', 'production_selection_invalid'],
+      ['handler', 'skyddad', 'production_selection_invalid'],
+    ]) {
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try {
+        await expect(db.query(`select public.gridex_production_proposal_v1(
+          sweep.id('x','company'),sweep.id($1,'customers'),sweep.id($1,'metering_points'),
+          null,null,null,null,null)`, [customer])).rejects.toThrow(error)
+      } finally { await db.exec('reset role') }
+    }
+  })
+
   it('en vanlig kund syns som förut, och den behöriga handläggaren ser båda', () => {
     const daily = ['customers', 'customer_sites', 'metering_points', 'customer_contracts', 'customer_contract_documents', 'customer_invoices', 'customer_invoice_lines', 'ediel_messages', 'outbound_requests',
       'supplier_switch_requests', 'supplier_switch_events', 'grid_owner_information_requests', 'grid_owner_data_requests', 'manual_email_outbox', 'manual_inbound_messages', 'customer_operation_tasks', 'customer_events',
