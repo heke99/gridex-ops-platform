@@ -105,7 +105,8 @@ BEGIN
      encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex'),m.created_by);
   FOR o IN SELECT b.* FROM public.ediel_outbox b WHERE b.company_id=s.company_id
     AND b.ediel_message_id=a.id ORDER BY b.id FOR UPDATE NOWAIT LOOP
-   IF o.environment IS DISTINCT FROM s.environment OR o.status NOT IN ('draft','prepared','queued','failed')
+   IF o.environment IS DISTINCT FROM s.environment OR (o.status IN ('draft','prepared','queued','failed')
+     OR (o.status='blocked' AND o.blocked_reason='ediel_header_edition_expired')) IS NOT TRUE
      OR o.sent_at IS NOT NULL OR o.attempts<>0 OR o.send_attempt_count<>0 OR o.current_send_attempt_id IS NOT NULL
      OR o.locked_at IS NOT NULL OR o.locked_by IS NOT NULL THEN
     RAISE EXCEPTION 'ediel_header_edition_review_required' USING ERRCODE='23514';
@@ -144,17 +145,61 @@ REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.expired_v1(public.edie
  gridex_ediel_header_negative_birth.same_decision_v1(public.ediel_messages,uuid,text),
  gridex_ediel_header_negative_birth.ledger_v1(public.ediel_messages) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Har sändningsutgåvan skiftat sedan det osända svaret skrevs? Läser bara. Utkorgens kontroll körs
+-- som anroparen och når därför inte det privata schemat.
+CREATE FUNCTION public.gridex_ediel_header_edition_expired_v1(p_company_id uuid,p_message_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
+ SELECT coalesce((
+  SELECT gridex_ack_authority.prodat_original_edition_v1(m.raw_payload,'APERAK')
+    <> gridex_ediel_source_rules.prodat_send_edition_v1((clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date)
+  FROM public.ediel_messages m
+  WHERE m.company_id=p_company_id AND m.id=p_message_id AND m.direction='outbound' AND m.message_family='APERAK'
+   AND m.message_sent_at IS NULL AND m.execution_context_snapshot ? 'prodatCommonHeaderNegativeWitnessId'
+ ),false)
+$$;
+REVOKE ALL ON FUNCTION public.gridex_ediel_header_edition_expired_v1(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_ediel_header_edition_expired_v1(uuid,uuid) TO service_role;
+
 CREATE FUNCTION gridex_ediel_header_negative_birth.retired_outbox_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE
+ reason text;
 BEGIN
- IF NEW.status IN ('draft','prepared','queued','sending') THEN
-  PERFORM FROM public.ediel_messages m WHERE m.company_id=NEW.company_id AND m.id=NEW.ediel_message_id
-    AND m.environment=NEW.environment AND m.message_family='APERAK'
-    AND m.execution_context_snapshot ? 'prodatCommonHeaderNegativeWitnessId' FOR SHARE;
-  IF FOUND AND EXISTS(SELECT FROM gridex_ediel_header_negative_birth.renewals r
-   WHERE r.company_id=NEW.company_id AND r.environment=NEW.environment AND r.prior_id=NEW.ediel_message_id)
-   THEN RAISE EXCEPTION 'ediel_header_envelope_retired' USING ERRCODE='23514'; END IF;
+ IF NEW.status IS NULL OR NEW.status NOT IN ('draft','prepared','queued','sending') THEN RETURN NEW; END IF;
+ PERFORM FROM public.ediel_messages m WHERE m.company_id=NEW.company_id AND m.id=NEW.ediel_message_id
+   AND m.environment=NEW.environment AND m.message_family='APERAK'
+   AND m.execution_context_snapshot ? 'prodatCommonHeaderNegativeWitnessId' FOR SHARE;
+ IF NOT FOUND THEN RETURN NEW; END IF;
+ IF EXISTS(SELECT FROM gridex_ediel_header_negative_birth.renewals r
+  WHERE r.company_id=NEW.company_id AND r.environment=NEW.environment AND r.prior_id=NEW.ediel_message_id) THEN
+  reason:='ediel_header_envelope_retired';
  END IF;
+ IF TG_OP='UPDATE' THEN
+  IF (NEW.status='sending' OR OLD.status='sending') AND NEW.company_id=OLD.company_id AND NEW.ediel_message_id=OLD.ediel_message_id THEN
+   IF reason IS NULL AND public.gridex_ediel_header_edition_expired_v1(NEW.company_id,NEW.ediel_message_id) THEN
+    reason:='ediel_header_edition_expired';
+   END IF;
+   IF reason IS NOT NULL THEN
+    -- Köhämtningen gäller flera bolag. Håll bara den här raden, utan att räkna ett försök.
+    -- Ett nytt kuvert får ersätta raden om inget försök har gjorts.
+    NEW.status:='blocked';NEW.blocked_reason:=reason;NEW.blocked_at:=clock_timestamp();
+    NEW.locked_at:=NULL;NEW.locked_by:=NULL;NEW.attempts:=OLD.attempts;NEW.send_attempt_count:=OLD.send_attempt_count;
+    NEW.current_send_attempt_id:=OLD.current_send_attempt_id;NEW.sent_at:=OLD.sent_at;
+    BEGIN
+     INSERT INTO public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,description,status,payload)
+     VALUES(NEW.company_id,NEW.ediel_message_id,reason,'Svaret har en tidigare PRODAT-utgåva',
+      'Svaret hann inte sändas före utgåveskiftet och är stoppat. Behandla det mottagna meddelandet på nytt så att svaret skapas i den nya utgåvan.',
+      'open',jsonb_build_object('outboxId',NEW.id,'environment',NEW.environment))
+     ON CONFLICT (ediel_message_id,issue_type) DO NOTHING;
+    EXCEPTION WHEN OTHERS THEN
+     -- Spärren består även om uppgiften inte kan sparas.
+     RAISE WARNING 'ediel_header_edition_review_not_opened %',SQLSTATE;
+    END;
+    RETURN NEW;
+   END IF;
+  END IF;
+ END IF;
+ IF reason IS NOT NULL THEN RAISE EXCEPTION 'ediel_header_envelope_retired' USING ERRCODE='23514'; END IF;
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_header_negative_birth.retired_outbox_v1() FROM PUBLIC, anon, authenticated, service_role;
@@ -170,9 +215,19 @@ BEGIN
  -- A superseded row cannot be sent. Only this writer's reservation can
  -- authorize its closure. Queueing still needs the entire fresh route.
  ('public.gridex_validate_ediel_outbox_tenant_and_snapshot()',
- '1f92c0652cec1c52c031880df2ae84c39276049b976a4b2c28657541c2a222f6',jsonb_build_array(
+ -- Byggd ovanpå 20270120540200, som håller ett svar när kvittot på ett tömt original inte går att läsa.
+ '754530a86ec0ffc4e6c5eac2199efb6776d6ac27a0a289dd8d984a2fd059a202',jsonb_build_array(
   jsonb_build_array($a$    perform public.gridex_require_outbound_reply_basis_v1(m);$a$,
-   $b$    if tg_op='UPDATE' and new.status='superseded' and old.status in ('draft','prepared','queued','failed')
+   $b$    if tg_op='UPDATE' and m.message_family='APERAK' and new.ediel_message_id=old.ediel_message_id and new.company_id=old.company_id
+       and ((new.status='blocked' and new.blocked_reason in ('ediel_header_envelope_retired','ediel_header_edition_expired'))
+         or (old.status='sending' and new.status not in ('draft','prepared','queued','sending'))) then
+      -- Raden prövades när den hämtades. Ett utgåveskifte efter det får inte stoppa köhämtningen
+      -- eller hindra att utfallet sparas. Raden kan inte sändas härifrån.
+      if not public.gridex_ediel_header_edition_expired_v1(m.company_id,m.id) then
+        perform public.gridex_require_outbound_reply_basis_v1(m);
+      end if;
+    elsif tg_op='UPDATE' and new.status='superseded' and (old.status in ('draft','prepared','queued','failed')
+         or (old.status='blocked' and old.blocked_reason='ediel_header_edition_expired'))
        and m.message_family='APERAK' and m.environment=new.environment and old.ediel_message_id=m.id
        and old.company_id=new.company_id and old.environment=new.environment
        and current_user=(select pg_catalog.pg_get_userbyid(c.relowner) from pg_catalog.pg_class c
@@ -198,7 +253,8 @@ BEGIN
    $b$  IF gridex_ediel_header_negative_birth.expired_v1(candidate,source) THEN CONTINUE; END IF;
   qualified:=gridex_ediel_duplicate_responses.read_business_original_v1$b$))),
  ('gridex_ediel_ack_replay.create_scope_v2(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)',
- '7cda2dfd5094176ccd2f7e8b54d84e917093d50ec28b0aba8e7468a81183bf8f',jsonb_build_array(
+ -- Byggd ovanpå 20270120540400, som prövar den egna identiteten vid mottagningen.
+ '0dd8740f5d2b71c8381c8db1f6b3b80e0ba4f3c06c983de55fdbb7425aa6d4f5',jsonb_build_array(
   jsonb_build_array($a$ INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard$a$,
    $b$ IF common THEN m.requeue_of_message_id:=gridex_ediel_header_negative_birth.renew_v1(m,s); END IF;
  INSERT INTO public.ediel_messages(id,requeue_of_message_id,company_id,environment,direction,message_standard$b$),

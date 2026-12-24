@@ -22,7 +22,9 @@ vi.mock('@/lib/supabase/service', () => {
 
 beforeAll(async () => {
   for (const [k,v] of Object.entries(smtpEnvironment)) vi.stubEnv(k,v)
-  io.db = await startSupplyReceptionStack(db => applyForwardMigration(db,'20270120563001_received_prodat_blank_endings'))
+  io.db = await startSupplyReceptionStack(async db => {
+    for (const file of ['20270103140000_ediel_test_system_traffic','20270103150000_ediel_file_contrl_every_family','20270120563001_received_prodat_blank_endings']) await applyForwardMigration(db,file)
+  })
 },300000)
 afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
 

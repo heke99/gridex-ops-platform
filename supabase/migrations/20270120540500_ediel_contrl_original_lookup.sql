@@ -25,7 +25,7 @@ DECLARE
   next_pos integer;
 BEGIN
   SELECT prosrc, pg_get_functiondef(oid) INTO STRICT body, definition FROM pg_proc WHERE oid = target;
-  IF encode(sha256(convert_to(body,'UTF8')),'hex') <> '690a675a3b10b92da56e8fe5cfdb7f781c553abb63d3176097f6bf8f1167654a' THEN
+  IF encode(sha256(convert_to(body,'UTF8')),'hex') <> '0f063b70a5154094be4120b9d3e4549b6617c405c9ac5fb17eb25a23ca5fe9c2' THEN
     RAISE EXCEPTION 'ediel_technical_ack_original_lookup_predecessor_changed';
   END IF;
   -- Hämta samma uttryck från indexet så att frågan aldrig får en egen variant.
@@ -69,6 +69,9 @@ BEGIN
      AND old.e->'receiver' = evidence#>'{originalUNB,receiver}'
      AND old.e->>'applicationReference' = evidence#>>'{originalUNB,applicationReference}'
      AND old.e->>'uciReference' = evidence#>>'{originalUNB,uciReference}'
+     -- En fil som kom igen (20270103150000) är aldrig ett konkurrerande original.
+     AND (old.id = source.id OR NOT gridex_unattributed_intake.is_repeated_v1(source.id)
+       AND NOT gridex_unattributed_intake.is_repeated_v1(old.id))
    HAVING count(*) = 1 AND bool_and(old.id = source.id AND old.environment = m.environment
      AND (old.company_id = m.company_id OR old.company_id IS NULL))
  ) THEN RAISE EXCEPTION 'ediel_technical_ack_original_ambiguous'; END IF;

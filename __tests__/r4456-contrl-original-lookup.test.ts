@@ -49,7 +49,17 @@ beforeAll(async () => {
     await db.exec(functionDdl(fn))
   }
   const before = isCaptured(migration) ? canonicalSchemaForPglite('f20f67b10') : undefined
-  await db.exec(functionDdl(schema + '.require_contrl_v1', before))
+  // Föregångaren är funktionen efter 20270103150000 (en fil som kom igen är inget konkurrerande original).
+  const repeated = readMigration('20270103150000_ediel_file_contrl_every_family.sql')
+  await db.exec(`create schema gridex_unattributed_intake;
+    ${/^CREATE TABLE gridex_unattributed_intake\.repeated_files[\s\S]*?^\);$/m.exec(repeated)![0]}
+    ${/^CREATE FUNCTION gridex_unattributed_intake\.is_repeated_v1[\s\S]*?^\$\$;$/m.exec(repeated)![0]}`)
+  let predecessor = functionDdl(schema + '.require_contrl_v1', before)
+  if (!predecessor.includes('is_repeated_v1')) {
+    const [, from, to] = /replace_in_function\('gridex_ediel_technical_ack\.require_contrl_v1\(public\.ediel_messages\)',\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$/.exec(repeated)!
+    predecessor = predecessor.replace(from, () => to)
+  }
+  await db.exec(predecessor)
   await db.exec(`revoke all on all functions in schema ${schema} from public;
     grant insert on public.ediel_messages to service_role;
     insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value)
@@ -141,6 +151,18 @@ it.each(['I', 'AB?+CD'])('godtar ett obundet original med eget mottagningskvitto
     expect((await db.query(check, [ack(ref)])).rows).toMatchObject([{ evidence: { companyId: a } }])
     await extra(wire(ref), gridex)
     await expect(db.query(check, [ack(ref)])).rejects.toThrow('ediel_technical_ack_original_ambiguous')
+  } finally { await db.exec('rollback') }
+})
+
+it('räknar inte en fil som kom igen, men en ny fil med samma referens räknas', async () => {
+  await db.exec('begin')
+  try {
+    await extra(wire(prefix), b)
+    await db.exec(`insert into gridex_unattributed_intake.repeated_files(source_message_id,inbound_email_message_id)
+      select id,'${id(30)}' from ediel_messages where company_id='${b}' and raw_payload like '%+${prefix}++%'`)
+    expect((await db.query(check, [ack()])).rows).toMatchObject([{ evidence: { companyId: a } }])
+    await extra(wire(prefix), gridex)
+    await expect(db.query(check, [ack()])).rejects.toThrow('ediel_technical_ack_original_ambiguous')
   } finally { await db.exec('rollback') }
 })
 

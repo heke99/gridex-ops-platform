@@ -8,6 +8,7 @@ import { readProdatCommonHeaderRejectionEvidence } from '@/lib/ediel/ack/prodatC
 import { observeReceivedProdatHeaderRejection } from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
+import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { readMigration } from './helpers/canonicalPgliteSchema'
 import { ruleEditionBlock } from './helpers/smodeDb'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
@@ -26,9 +27,8 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(march) })
   db = await createFullCanonicalDatabase()
   await db.exec(ruleEditionBlock(readMigration('20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql')))
-  await applyForwardMigration(db, '20270103400000_ediel_z03h_bilateral_agreement')
-  await applyForwardMigration(db, '20270120500000_prodat_ack_editions')
-  await applyForwardMigration(db, '20270120519000_prodat_negative_reply_edition')
+  // Alla föregångare i samma ordning som i drift, även 10.2b (20270120540200) som ändrar samma kontroll av utkorgen.
+  await applyPendingMigrations(db, '20270120566001')
   await applyForwardMigration(db, '20270120566001_prodat_renew_unsent_header')
   // Load the registered header, correction and process projections from the public migrations.
   for (const [file, name] of [
@@ -295,3 +295,59 @@ it.each(['prepared','entered','locked','uncertain'])('holds %s transport without
     expect(await value('(select count(*)::int from gridex_ediel_header_negative_birth.renewals)')).toBe(0)
   } finally { await db.exec('rollback') }
 })
+
+// Samma utkorgskontroll ändras av 4.2d och 10.2b. Båda ska gälla samtidigt.
+const row = async (ack: string) => (await db.query<{ status: string; blocked_reason: string | null; attempts: number; send_attempt_count: number; current_send_attempt_id: string | null; locked_at: string | null }>(
+  'select status,blocked_reason,attempts,send_attempt_count,current_send_attempt_id,locked_at from public.ediel_outbox where ediel_message_id=$1',[ack])).rows[0]
+const claim = (ack: string) => db.query(`update public.ediel_outbox set status='sending',locked_at=now(),locked_by='w',attempts=attempts+1,
+  send_attempt_count=send_attempt_count+1,current_send_attempt_id=gen_random_uuid() where ediel_message_id=$1`,[ack])
+
+it('closes the replaced envelope and still blocks a reply whose erasure receipt cannot be read',async()=>{
+  await db.exec('begin')
+  try {
+    const {ack,prepare,queue,next}=await expired(1,'223',true)
+    await db.exec('savepoint renewed')
+    expect(await prepare(next)).toBe(ack)
+    expect(await queue()).toBe('superseded')
+    await db.exec('rollback to renewed; set local session_replication_role=replica')
+    await db.query("update public.ediel_messages set message_sent_at=$2,status='sent' where id=$1",[ack,march])
+    await db.query("update public.ediel_outbox set status='failed' where ediel_message_id=$1",[ack])
+    await db.exec(`set local session_replication_role=origin;
+      create or replace function gridex_unattributed_intake.answered_before_erasure_v1(m public.ediel_messages) returns boolean language plpgsql as $$ begin raise exception 'read failed'; end $$`)
+    await db.query("update public.ediel_outbox set status='queued' where ediel_message_id=$1",[ack])
+    expect(await row(ack)).toMatchObject({status:'blocked',blocked_reason:'ediel_wrong_recipient_receipt_check_failed',attempts:0,current_send_attempt_id:null})
+  } finally { await db.exec('rollback') }
+},30000)
+
+it('holds only the expired row when the queue is claimed, and lets the new envelope replace it',async()=>{
+  await db.exec('begin')
+  try {
+    const {ack,prepare,next}=await expired(2,'202',true)
+    await claim(ack)
+    expect(await row(ack)).toEqual({status:'blocked',blocked_reason:'ediel_header_edition_expired',attempts:0,send_attempt_count:0,current_send_attempt_id:null,locked_at:null})
+    expect(await value("(select array_agg(issue_type) from public.ediel_manual_review_items where ediel_message_id=$1)",[ack])).toEqual(['ediel_header_edition_expired'])
+    await db.exec('savepoint held')
+    await expect(db.query("update public.ediel_outbox set status='queued',blocked_reason=null where ediel_message_id=$1",[ack])).rejects.toThrow()
+    await db.exec('rollback to held')
+    expect(await prepare(next)).toBe(ack)
+    expect(await row(ack)).toMatchObject({status:'superseded'})
+    // En rad som ändå står i kö med ett ersatt kuvert hålls vid hämtningen. Hämtningen av andra rader fortsätter.
+    await db.exec('set local session_replication_role=replica')
+    await db.query("update public.ediel_outbox set status='queued' where ediel_message_id=$1",[ack])
+    await db.exec('set local session_replication_role=origin')
+    await claim(ack)
+    expect(await row(ack)).toMatchObject({status:'blocked',blocked_reason:'ediel_header_envelope_retired',attempts:0})
+  } finally { await db.exec('rollback') }
+},30000)
+
+it('records the outcome of an attempt that was claimed before midnight',async()=>{
+  await db.exec('begin')
+  try {
+    const {ack}=await expired(0,'311',true)
+    await db.exec('set local session_replication_role=replica')
+    await db.query("update public.ediel_outbox set status='sending',attempts=1,send_attempt_count=1,locked_at='2027-03-31T21:00:00Z',locked_by='w',updated_at='2027-03-31T21:00:00Z',current_send_attempt_id=gen_random_uuid() where ediel_message_id=$1",[ack])
+    await db.exec('set local session_replication_role=origin')
+    await db.query('select * from gridex_ediel_outbox_claim.claim_v1(null,null,5,$1,$2::interval)',['w2','15 minutes'])
+    expect(await row(ack)).toMatchObject({status:'delivery_uncertain',attempts:1,locked_at:null})
+  } finally { await db.exec('rollback') }
+},30000)
