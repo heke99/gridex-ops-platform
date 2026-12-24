@@ -6,24 +6,25 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { CLIENT_A, CLIENT_B, GRIDEX, OUTSIDER, PLATFORM_ADMIN, approveFully, begin, createNewBusinessDatabase, decideMessage, message, refusal, rollback, seed, setGate, uid } from './helpers/newBusinessGateDatabase'
+import { DEFAULT_ROWS, PRODUCTION_TRACES, actorRole, actorSettings } from './helpers/newBusinessCompanyKinds'
 
 let db: PGlite
 const LIST = 'gridex_ediel_readiness.new_business_companies_v1()'
-const role = (id: string, code: string, to = 'null') => `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from,valid_to) values('${id}','production','${uid(900)}','${code}','2026-01-01',${to})`
-const profile = (id: string, enabled: boolean, to = 'null') => `insert into tenant_ediel_profiles(company_id,environment,is_enabled,valid_from,valid_to) values('${id}','production',${enabled},'2026-01-01',${to})`
-/** Namn, stoppas bolaget, och vad som skiljer det från ett nytt bolag i testmiljön. */
+const role = actorRole
+const test = (id: string) => actorSettings(id, 'test')
+/** Namn, stoppas bolaget, och vad som skiljer det från ett bolag utan några uppgifter. */
 const CASES: Array<[string, boolean, (id: string) => string]> = [
-  ['skarp miljö utan roll', true, id => `update companies set operating_environment='production' where id='${id}'`],
-  ['aktivt utan roll', true, id => `insert into ediel_production_state(company_id,state) values('${id}','live')`],
-  ['pausat utan roll', true, id => `insert into ediel_production_state(company_id,state) values('${id}','paused')`],
-  ['utgången roll', true, id => role(id, 'electricity_supplier', `'2026-06-01'`)],
-  ['utgången profil', true, id => profile(id, true, `'2026-06-01'`)],
-  ['gällande roll, bolaget är pausat', true, id => `${role(id, 'electricity_supplier')}; update companies set status='paused' where id='${id}'`],
-  ['gällande roll, bolaget är arkiverat', true, id => `${role(id, 'electricity_supplier')}; update companies set status='archived',is_active=false,archived_at=now() where id='${id}'`],
+  ['inga Ediel-uppgifter alls', true, () => 'select 1'],
+  ['bara en testroll', true, id => role(id, 'electricity_supplier', 'null', 'test')],
+  ['testinställning utan Ediel-id', true, id => actorSettings(id, 'test').replaceAll(`'99${id.slice(-3)}'`, `' '`)],
+  ...PRODUCTION_TRACES.map(([name, sql]): [string, boolean, (id: string) => string] => [`testuppgifter och ${name}`, true, id => `${test(id)}; ${sql(id)}`]),
+  ['gällande roll, bolaget är pausat', true, id => `${role(id)}; update companies set status='paused' where id='${id}'`],
+  ['gällande roll, bolaget är arkiverat', true, id => `${role(id)}; update companies set status='archived',is_active=false,archived_at=now() where id='${id}'`],
   ['bara energitjänst', true, id => role(id, 'energy_service_company')],
   ['okänd roll', true, id => role(id, 'balance_responsible')],
-  ['testmiljö', false, id => `insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from) values('${id}','test','${uid(900)}','electricity_supplier','2026-01-01')`],
-  ['avstängd profil', false, id => profile(id, false)],
+  ['testbolag', false, test],
+  ['testbolag i registret över aktörer', false, id => `insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) values('${id}','test','${uid(900)}','EdielId','99${id.slice(-3)}')`],
+  ...DEFAULT_ROWS.map(([name, sql]): [string, boolean, (id: string) => string] => [`testbolag med ${name}`, false, id => `${test(id)}; ${sql(id)}`]),
 ]
 const ids = CASES.map((_, n) => uid(800 + n))
 const idOf = (name: string) => ids[CASES.findIndex(([x]) => x === name)]
@@ -92,8 +93,8 @@ it('ett godkänt bolag försvinner ur båda samtidigt', async () => {
 it('bolag med energitjänst prövas för båda rollerna, eftersom avtal frågar efter elhandel och meddelanden efter energitjänst', async () => {
   const esco = idOf('bara energitjänst')
   expect((await listed()).filter(row => row.company_id === esco).map(row => row.actor_role).sort()).toEqual(['esco', 'supplier'])
-  // Ett bolag med godkänd elhandel men utan godkänd energitjänst står kvar, för dess meddelanden stoppas.
-  await seed(db, role(CLIENT_A, 'energy_service_company', `'2026-06-01'`))
+  // Ett bolag med godkänd elhandel men utan godkänd energitjänst står kvar, för dess meddelanden stoppas. Bolagskortet skapar ingen roll.
+  await seed(db, actorSettings(CLIENT_A, 'production', 'energy_service_company'))
   await approveFully(db, [CLIENT_A])
   const list = await stoppedByList()
   expect(list).toContain(CLIENT_A)

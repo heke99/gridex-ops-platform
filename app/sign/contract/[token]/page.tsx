@@ -245,7 +245,9 @@ export default async function ContractSigningPage({
           <section role="status" className="rounded-3xl border border-amber-300 bg-amber-50 p-6">
             <h2 className="text-lg font-semibold text-amber-950">Avtalet väntar</h2>
             <p className="mt-2 text-sm leading-6 text-amber-950">
-              Vi tog emot ditt godkännande {dateTime(approved.requestedAt)}. {receipt.company_name} väntar på ett godkännande innan avtalet kan tecknas. Du behöver inte göra något mer. När avtalet är tecknat får du en bekräftelse, och ångerfristen räknas från den dagen.
+              Vi tog emot ditt godkännande {dateTime(approved.requestedAt)}. {receipt.company_name} {approved.status === 'needs_handler'
+                ? 'behöver gå igenom avtalet innan det kan tecknas, och hör av sig till dig.'
+                : 'väntar på ett godkännande innan avtalet kan tecknas. Du behöver inte göra något mer.'} När avtalet är tecknat får du en bekräftelse, och ångerfristen räknas från den dagen.
             </p>
             <p className="mt-2 text-sm leading-6 text-amber-950">
               Har du ändrat dig? Kontakta {receipt.company_name}, så tecknas inte avtalet.

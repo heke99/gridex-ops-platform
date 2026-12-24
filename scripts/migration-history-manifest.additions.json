@@ -668,7 +668,7 @@
     "20261230000000_correct_customer_sources.sql": "41289425a00ae0f02c8cf375aaa9ad052547fe94699f6397bb7ab43930ac7a6c",
     "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7",
     "20261231870000_ediel_portal_proof_super_admin_approval.sql": "513af0192d3a598968f5533ee26c2a8831de24c25ea83061f22c2645d33d2cc7",
-    "20270101100000_new_business_waits_for_actor_test.sql": "879b5deefcc54b57abad6819fd6bd9c6603029d83a1d4aceaec2802083bb65e0",
-    "20270101110000_new_business_gate_lists_every_stopped_company.sql": "d14cee1584c30ddb3d56af88624611804ef9e79a256fe25edcd391d6fda29573"
+    "20270101100000_new_business_waits_for_actor_test.sql": "10a98b3d83592790ecd0c0ed608f1d1a87b884e6ff08fa6be91de06ad972933f",
+    "20270101110000_new_business_gate_lists_every_stopped_company.sql": "497a788f1f7cfcb8dec856f6143de7f849f464e70eba368f4f3e9e4270537d4a"
   }
 }

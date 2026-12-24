@@ -18,6 +18,8 @@ const MISSING: Readonly<Record<string, string>> = {
   super_admin_approval: 'godkännande av en superadmin',
   production_identity: 'entydiga uppgifter i drift',
 }
+// Spärren på elavtal frågar alltid efter elhandel. Därför har varje bolag en sådan rad.
+const SUPPLIER_ROW = 'Raden för elhandlare gäller elavtal: nya avtal, uppsägningar och hävningar. Den visas även för bolag som bara har energitjänst.'
 const IDENTITY = [
   ['legalEdielId', 'Bolagets Ediel-id'], ['unbEdielId', 'Id i UNB'], ['transportAgentEdielId', 'Ombudets Ediel-id'],
   ['edielAddress', 'Ediel-adress'], ['systemName', 'System'], ['systemVersion', 'Version'],
@@ -93,6 +95,7 @@ export default function NewBusinessSection({ overview, feedback }: { overview: N
               {!enabled && stoppedCompanies.length > 0 ? (
                 <fieldset className="space-y-2">
                   <legend className="font-semibold">De här bolagen stoppas när spärren slås på. Bekräfta varje bolag.</legend>
+                  <p>{SUPPLIER_ROW}</p>
                   {stoppedCompanies.map((company) => (
                     <label key={company.companyId} className="flex items-start gap-2">
                       <input type="checkbox" name="acknowledgedCompanyIds" value={company.companyId} required className="mt-1" />
@@ -146,7 +149,8 @@ export default function NewBusinessSection({ overview, feedback }: { overview: N
 
           <div className="space-y-4">
             <h3 className="text-lg font-black text-slate-950">Status per bolag, roll och meddelandetyp</h3>
-            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Inget aktivt bolag har en marknadsroll i drift.</p> : null}
+            <p className="text-sm text-slate-700">{SUPPLIER_ROW}</p>
+            {overview.companies.length === 0 ? <p className="text-sm text-slate-700">Det finns bara testbolag.</p> : null}
             {overview.companies.map((company) => (
               <article key={`${company.companyId}|${company.actorRole}`} className="rounded-2xl border border-slate-200 p-4">
                 <h4 className="font-bold text-slate-950">{companyLabel(company)}</h4>
