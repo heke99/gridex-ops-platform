@@ -45,7 +45,7 @@ import { checkInterchangeFile, planOmbudContrl, type InterchangeFileCheck } from
 import { addEdielAckDeadline, edielAckDeadlineMinutesAt } from '@/lib/ediel/ackDeadline'
 import { persistProdatParse } from './duplicateContrlPlan'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
-import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
+import { parseInterchange, splitInterchangePerMessage, splitMessageSegments } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -322,7 +322,7 @@ function splitPostUnhMessage(rawPayload: string): string {
   const parsed = parseInterchange(rawPayload)
   if (parsed.messages.length !== 1) throw new Error('ediel_split_post_single_unh_required')
   const terminator = parsed.una.segmentTerminator
-  return parsed.messages[0].segments.map(segment => segment.raw).join(terminator) + terminator
+  return splitMessageSegments(parsed.messages[0]).join(terminator) + terminator
 }
 
 async function createSplitInterchangeChild(input: { parentInboundEmailMessageId: string; companyId: string; post: ParsedEdifactEnvelope }): Promise<string> {
