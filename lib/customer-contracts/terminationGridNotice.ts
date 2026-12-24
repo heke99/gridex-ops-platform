@@ -11,6 +11,7 @@
 import { evaluateRule } from '@/lib/ediel/rules/registry'
 import { supabaseService } from '@/lib/supabase/service'
 import type { CustomerContractEventRow } from './types'
+import { SupplierTerminationWaitingError } from './waitingNewBusiness'
 
 export const GRID_TERMINATION_NOTICE_TASK_TYPE = 'grid_termination_notice'
 export const GRID_TERMINATION_NOTICE_RULE = 'UPPSAGNING-ANMALAN-FRIST' as const
@@ -152,6 +153,8 @@ export async function registerSupplierTerminationWithdrawal(input: {
     p_disconnection_source: input.disconnectionSource ?? null,
   })
   if (error) throw new Error(`supplier_termination_failed:${error.message ?? 'okänt fel'}`)
+  // NY.68: begäran är sparad, men uppsägningen är inte gjord.
+  if ((data as { waiting?: unknown } | null)?.waiting === true) throw new SupplierTerminationWaitingError()
   const row = (data ?? {}) as { result?: unknown; event?: CustomerContractEventRow; taskId?: string | null }
   if (!row.event?.id || !['created', 'existing', 'not_applicable'].includes(String(row.result))) {
     throw new Error('supplier_termination_unexpected_result')

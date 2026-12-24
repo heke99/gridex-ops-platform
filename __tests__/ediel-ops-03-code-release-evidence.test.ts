@@ -101,9 +101,23 @@ const valueConstraintReplayPin = workspaceReplayPin.replace(
   '9247df96f59bcf706b75a3fa76b3a7913a6b5851ffc183c75f68a47028d9e30f',
   '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
 )
+// The replay script reserves the local database ports, so only the two wrapper digests differ again.
+const reservedPortsReplayPin = valueConstraintReplayPin.replace(
+  '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
+  '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
+)
+function reviewedReservedPortsReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '003c88302aed4d3130482f4b81a6aa40a857485520e1929ca91d84e92c28473e') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(reservedPortsReplayPin).length !== 3) throw Error('fixture_reserved_ports_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(reservedPortsReplayPin, valueConstraintReplayPin))
+  if (sha256(restored) !== '4966a8443b1a9216d7dc6a940476528cbadb1f3441edc6af012b81ef79e86059') throw Error('fixture_reserved_ports_replay_pin_digest')
+  return restored
+}
 // Invert only the quality-release-gates timeout raise (75 -> 100 minutes, 2026-12-24). The
 // unit suite took 61 minutes on a slow runner and the cap ended the job during the build.
 function reviewedQualityGatesTimeout100Workflow(bytes: Buffer) {
+  bytes = reviewedReservedPortsReplayWorkflow(bytes)
   if (sha256(bytes) !== '4966a8443b1a9216d7dc6a940476528cbadb1f3441edc6af012b81ef79e86059') return bytes
   const source = bytes.toString('utf8')
   const current = '  quality-release-gates:\n', raised = '    timeout-minutes: 100\n'
@@ -1145,10 +1159,12 @@ it.each([
   ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(valueConstraintReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(reservedPortsReplayPin)
+    ? source.replace(reservedPortsReplayPin, valueConstraintReplayPin)
+    : source.includes(valueConstraintReplayPin)
     ? source.replace(valueConstraintReplayPin, workspaceReplayPin)
     : source.includes(workspaceReplayPin)
     ? source.replace(workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent)

@@ -56,6 +56,8 @@ vi.mock('@/lib/supabase/service', () => {
     supabaseService: {
       from: (table: string) => query(table),
       rpc: async (name: string, args: Record<string, unknown>) => {
+        // NY.68: spärren för nya affärer är av i de här proven.
+        if (name === 'gridex_new_business_wait_v1') return { data: { hold: null, waiting: null }, error: null }
         io.calls.push(`rpc:${name}`)
         io.rpc.push({ name, args })
         return { data: io.rpcData, error: io.rpcError }

@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async () => ({ data: { id: 'snapshot', configuration_hash: 'hash' }, error: null }),
 } }))
 vi.mock('@/lib/ediel/actorTesting', () => ({ ACTOR_TEST_CASES: [] }))
-vi.mock('@/lib/ediel/certificationEvidence', () => ({ getEdielCertificationEvidenceReadiness: async () => ({ ready: true }) }))
+vi.mock('@/lib/ediel/certificationEvidence', () => ({ getEdielCertificationEvidenceReadiness: async () => ({ ready: true, missing: [], items: [] }) }))
 vi.mock('@/lib/ediel/operations/runtimeHealth', () => ({ getLatestSystemClockHealth: async () => null }))
 vi.mock('@/lib/ediel/ruleEditionReadiness', () => ({ readEdielRuleEditionReadiness: async () => ({ status: 'match' }) }))
 

@@ -183,6 +183,27 @@
       "owner": "postgres",
       "acl": "{=X/postgres,postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}",
       "bodyMD5": "5dd35b48278930851ee15d5cb945c344"
+    },
+    {
+      "identity": "gridex_ediel_readiness.guard_contract_signing_v1()",
+      "ddl": "CREATE OR REPLACE FUNCTION gridex_ediel_readiness.guard_contract_signing_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE v_hold jsonb;\nBEGIN\n IF NEW.status IS NULL OR NEW.status NOT IN ('signed','active') THEN RETURN NEW; END IF;\n -- Ett avtal som redan \u00e4r tecknat, eller som har varit det, \u00e4r ingen ny aff\u00e4r.\n IF TG_OP='UPDATE' AND OLD.status NOT IN ('draft','pending_signature','signature_failed') THEN RETURN NEW; END IF;\n v_hold:=gridex_ediel_readiness.new_business_hold_v1(NEW.company_id,NEW.customer_id,'contract_sign');\n IF v_hold IS NOT NULL THEN PERFORM gridex_ediel_readiness.raise_new_business_hold_v1(v_hold); END IF;\n RETURN NEW;\nEND $function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres}",
+      "bodyMD5": "94013e5934930c4ddc0b7fe3688d25d0"
+    },
+    {
+      "identity": "gridex_ediel_readiness.close_waiting_for_contract_v1()",
+      "ddl": "CREATE OR REPLACE FUNCTION gridex_ediel_readiness.close_waiting_for_contract_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE w record; v_done boolean:=NEW.status IN ('signed','active');\nBEGIN\n FOR w IN SELECT x.id,x.action,x.channel FROM gridex_ediel_readiness.waiting_new_business x WHERE x.company_id=NEW.company_id AND x.customer_contract_id=NEW.id AND x.finished_at IS NULL\n   AND (NOT v_done OR x.action='contract_sign') FOR UPDATE LOOP\n  UPDATE gridex_ediel_readiness.waiting_new_business x SET status=CASE WHEN v_done THEN 'done' ELSE 'cancelled' END,finished_at=clock_timestamp(),request=NULL,\n   continuation=CASE WHEN v_done THEN x.continuation END,claimed_until=NULL,last_error=NULL,updated_at=clock_timestamp() WHERE x.id=w.id;\n  IF NOT v_done AND w.action='contract_sign' AND w.channel='website' THEN\n   -- Den som fr\u00e5gar efter ans\u00f6kan ska inte f\u00e5 svaret att avtalet fortfarande v\u00e4ntar.\n   UPDATE public.website_customer_applications a SET next_step='contract_cancelled',updated_at=now(),response_payload=coalesce(a.response_payload,'{}'::jsonb)\n     ||jsonb_build_object('contract_status',NEW.status,'next_step','contract_cancelled','next_action',jsonb_build_object('code','contract_cancelled','message','Avtalet \u00e4r avbrutet och tecknas inte.'))\n    WHERE a.company_id=NEW.company_id AND a.contract_id=NEW.id AND a.next_step='waiting_company_approval';\n  END IF;\n END LOOP;\n RETURN NULL;\nEND $function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres}",
+      "bodyMD5": "d5c60d3b02b518aba4206a924706ff83"
+    },
+    {
+      "identity": "gridex_ediel_readiness.move_waiting_with_contract_v1()",
+      "ddl": "CREATE OR REPLACE FUNCTION gridex_ediel_readiness.move_waiting_with_contract_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nBEGIN\n UPDATE gridex_ediel_readiness.waiting_new_business x SET customer_id=NEW.customer_id,updated_at=clock_timestamp(),\n   request=CASE WHEN x.action='contract_sign' AND x.finished_at IS NULL THEN x.request||'{\"customerMerged\":true}' ELSE x.request END\n  WHERE x.company_id=NEW.company_id AND x.customer_contract_id=NEW.id;\n UPDATE public.customer_operation_tasks t SET customer_id=NEW.customer_id,metadata=t.metadata||jsonb_build_object('customerId',NEW.customer_id)\n  FROM gridex_ediel_readiness.waiting_new_business x WHERE x.company_id=NEW.company_id AND x.customer_contract_id=NEW.id AND t.id=x.task_id AND t.company_id=NEW.company_id;\n RETURN NULL;\nEND $function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres}",
+      "bodyMD5": "632916f0bf6e8d4d627c8af6842a870e"
     }
   ],
   "triggers": [
@@ -395,6 +416,27 @@
       "enabled": "O",
       "function": "gridex_ediel_retention.record_target_guard_v1()",
       "bodyMD5": "1d9b3eef510d995f78e1efccbbbe9a2c"
+    },
+    {
+      "name": "zzz_new_business_gate",
+      "ddl": "CREATE TRIGGER zzz_new_business_gate BEFORE INSERT OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_ediel_readiness.guard_contract_signing_v1()",
+      "enabled": "O",
+      "function": "gridex_ediel_readiness.guard_contract_signing_v1()",
+      "bodyMD5": "94013e5934930c4ddc0b7fe3688d25d0"
+    },
+    {
+      "name": "zzz_new_business_waiting_closed",
+      "ddl": "CREATE TRIGGER zzz_new_business_waiting_closed AFTER UPDATE ON customer_contracts FOR EACH ROW WHEN (new.status IS DISTINCT FROM old.status AND (new.status = ANY (ARRAY['signed'::text, 'active'::text, 'terminated'::text, 'cancelled'::text, 'expired'::text]))) EXECUTE FUNCTION gridex_ediel_readiness.close_waiting_for_contract_v1()",
+      "enabled": "O",
+      "function": "gridex_ediel_readiness.close_waiting_for_contract_v1()",
+      "bodyMD5": "d5c60d3b02b518aba4206a924706ff83"
+    },
+    {
+      "name": "zzz_new_business_waiting_moved",
+      "ddl": "CREATE TRIGGER zzz_new_business_waiting_moved AFTER UPDATE OF customer_id ON customer_contracts FOR EACH ROW WHEN (new.customer_id IS DISTINCT FROM old.customer_id AND new.company_id = old.company_id) EXECUTE FUNCTION gridex_ediel_readiness.move_waiting_with_contract_v1()",
+      "enabled": "O",
+      "function": "gridex_ediel_readiness.move_waiting_with_contract_v1()",
+      "bodyMD5": "632916f0bf6e8d4d627c8af6842a870e"
     }
   ],
   "candidateSQLSHA256": "83b072dfedbe98813b848caebdd2578231934b893169b5ae77f8cc97d4702e8d",

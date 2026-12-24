@@ -19,8 +19,9 @@ export async function signContractAction(formData: FormData) {
     null
   const userAgent = requestHeaders.get('user-agent')
 
+  let waiting = false
   try {
-    await finalizeOnlineContractSignature({
+    const result = await finalizeOnlineContractSignature({
       token,
       ipAddress,
       userAgent,
@@ -29,6 +30,8 @@ export async function signContractAction(formData: FormData) {
       dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
       dynamicPriceRiskVersion: String(formData.get('dynamic_price_risk_version') ?? ''),
     })
+    // Sidan läser själv att godkännandet är sparat och att avtalet väntar.
+    waiting = result?.waiting === true
   } catch (error) {
     unstable_rethrow(error)
     // The signature may already be committed (e.g. a double click, or only the
@@ -48,5 +51,5 @@ export async function signContractAction(formData: FormData) {
     }
   }
 
-  redirect(`/sign/contract/${token}?signed=1`)
+  redirect(waiting ? `/sign/contract/${token}` : `/sign/contract/${token}?signed=1`)
 }

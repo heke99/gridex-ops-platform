@@ -87,7 +87,7 @@ vi.mock('@/lib/integrations/tenantWebsiteReadiness', () => ({
   },
   reconcileTenantWebsiteCapabilities: () => { throw Error('unexpected_post_RPC_readiness') },
 }))
-vi.mock('@/lib/ediel/certificationEvidence', () => ({ REQUIRED_PRODUCTION_EVIDENCE: [], recordEdielCertificationEvidence: () => { throw Error('unexpected_certification') } }))
+vi.mock('@/lib/ediel/certificationEvidence', () => ({ PLATFORM_EVIDENCE: [], registerPlatformEvidence: () => { throw Error('unexpected_certification') } }))
 vi.mock('@/lib/website/publicContracts', () => ({ listPublicContractOffers: () => { throw Error('unexpected_post_RPC_offers') }, publicContractResponse: () => { throw Error('unexpected_post_RPC_offers') } }))
 vi.mock('@/lib/external-contracts/publicationDto', () => ({ mapContractPublicationToPublicDto: () => { throw Error('unexpected_post_RPC_publication') } }))
 vi.mock('@/lib/integrations/tenantContext', () => ({ loadExternalTenantContext: () => { throw Error('unexpected_post_RPC_context') } }))

@@ -25,6 +25,7 @@ vi.mock('@/lib/ediel/operations/z01ResponseSlaWatchdog', () => ({ runZ01Response
 vi.mock('@/lib/operations/powerOfAttorneyExpiry', () => ({ expireOverduePowersOfAttorney: stepFn('poaExpiry') }))
 vi.mock('@/lib/operations/supplierSwitchActivationSweep', () => ({ processReadySupplierSwitchActivations: stepFn('supplierSwitchActivations') }))
 vi.mock('@/lib/website/customerApplicationReconciliation', () => ({ reconcileCustomerApplicationContinuationJobs: stepFn('customerApplicationReconciliation') }))
+vi.mock('@/lib/customer-contracts/releaseWaitingNewBusiness', () => ({ releaseWaitingNewBusiness: stepFn('waitingNewBusiness') }))
 vi.mock('@/lib/customer-contracts/onlineSigning', () => ({ processPendingContractConfirmations: stepFn('contractConfirmations') }))
 vi.mock('@/lib/website/legacyFacilityRequestReconciliation', () => ({ reconcileLegacyFacilityRequestLinks: stepFn('legacyFacilityRequestReconciliation') }))
 vi.mock('@/lib/energy/pendingExactAddressResolution', () => ({ processPendingExactAddressResolutions: stepFn('exactAddressResolution') }))
@@ -39,7 +40,7 @@ vi.mock('@/lib/ediel/retention/decisionEvidenceRetention', () => ({advanceComple
 import { POST } from '@/app/api/internal/customer-operations/cron/route'
 
 const ALL = [
-  'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'contractConfirmations',
+  'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
   'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
   'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
 ]

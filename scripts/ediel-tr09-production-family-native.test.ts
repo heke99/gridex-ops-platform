@@ -447,7 +447,7 @@ async function diagnoseProductionPrerequisites(s: Fixture) {
     utiltsPassed: readinessResult.utilts_passed, utiltsTotal: readinessResult.utilts_total, readEffects: 0})
   const attempt = async (stage: string) => {
     try {
-      const result = await runProductionDryRun(s.f.companyId, s.f.actorUserId, s.ack)
+      const result = await runProductionDryRun(s.f.companyId, s.f.actorUserId)
       console.info('TR09 actual readiness diagnostic', {stage,
         status: result.success ? 'READY_INPUTS' : 'BLOCKED', dryRunStatus: result.status,
         blockers: result.blockingIssues.map(issue => issue.code), wouldSend: result.previewMetadata.wouldSend})

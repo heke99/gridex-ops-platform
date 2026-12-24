@@ -1394,6 +1394,7 @@ export async function CustomerAdminDetailPage({
             sites={sites}
             meteringPoints={meteringPoints}
             contracts={customerContracts as CustomerContractRow[]}
+            companyEndingWaits={resolvedSearchParams.decision === "waits"}
           />
         </SectionAnchor>
       ) : null}

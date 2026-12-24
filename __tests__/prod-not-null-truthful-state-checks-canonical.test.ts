@@ -9,10 +9,11 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 
 const notNull = fs.readFileSync('supabase/migrations/20261223900000_main_align_prod_not_null.sql', 'utf8')
 const checks = fs.readFileSync('supabase/migrations/20261223900100_prod_not_null_truthful_state_checks.sql', 'utf8')
-// 20261227000000 bygger ut uppgifternas CHECK med mottagningsuppgiften. Utbyggnaden tas bort före provet och
-// läggs på igen efteråt: då måste villkoret bli exakt det som schema.sql har.
+// 20261227000000 och 20270102100000 bygger ut uppgifternas CHECK i tur och ordning. Utbyggnaderna tas bort före
+// provet och läggs på igen efteråt: då måste villkoret bli exakt det som schema.sql har.
 const TASK_CHECK = 'customer_operation_tasks_customer_id_state_check'
-const extension = /DO \$check\$[\s\S]*?\$check\$;/.exec(fs.readFileSync('supabase/migrations/20261227000000_ediel_supply_reception.sql', 'utf8'))![0]
+const extension = ['20261227000000_ediel_supply_reception', '20270102100000_ediel_actor_test_watch']
+  .map((name) => /DO \$check\$[\s\S]*?\$check\$;/.exec(fs.readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))![0]).join('\n')
 
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
@@ -58,6 +59,7 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     await db.exec(extension)
     const rebuilt = await taskCheck()
     expect(rebuilt).toContain('ediel_supply_reception')
+    expect(rebuilt).toContain('ediel_actor_test_watch')
     if (extended) expect(rebuilt).toBe(captured)
     await db.exec(extension)
     expect(await taskCheck()).toBe(rebuilt)

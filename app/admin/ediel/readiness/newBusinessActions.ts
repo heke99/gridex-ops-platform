@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { approvePortalStatus, registerPortalStatus, savePortalSystem, setNewBusinessGate } from '@/lib/tenant/edielPortalStatus'
+import { approvePortalStatus, markTestCompany, registerPortalStatus, savePortalSystem, setNewBusinessGate, unmarkTestCompany } from '@/lib/tenant/edielPortalStatus'
 import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -58,4 +58,19 @@ export async function setNewBusinessGateAction(form: FormData): Promise<void> {
     actorUserId: operator.userId, enabled: text(form, 'enabled') === 'true', reason: text(form, 'reason') ?? '',
     acknowledgedCompanyIds: form.getAll('acknowledgedCompanyIds').filter((value): value is string => isUuid(value)),
   }))
+}
+
+/** Databasen kräver superadmin. */
+export async function markTestCompanyAction(form: FormData): Promise<void> {
+  const operator = await requirePlatformAdminActionAccess()
+  const companyId = text(form, 'companyId')
+  if (!isUuid(companyId)) finish('ediel_test_company_missing')
+  finish(await markTestCompany({ actorUserId: operator.userId, companyId: companyId as string, reason: text(form, 'reason') ?? '' }))
+}
+
+export async function unmarkTestCompanyAction(form: FormData): Promise<void> {
+  const operator = await requirePlatformAdminActionAccess()
+  const companyId = text(form, 'companyId'), markId = text(form, 'markId')
+  if (!isUuid(companyId) || !isUuid(markId)) finish('ediel_test_company_mark_missing')
+  finish(await unmarkTestCompany({ actorUserId: operator.userId, companyId: companyId as string, markId: markId as string }))
 }
