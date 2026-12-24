@@ -1,9 +1,10 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { EDIEL_TRANSPORT_AGENT_RELATION, transportAgentAgreementGaps } from '@/lib/ediel/tenant/transportAgentAgreement'
+import { AGENT_ACTIVATION_STOP, EDIEL_TRANSPORT_AGENT_RELATION, agentMandateGaps } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
-import { createTransportAgentAction, saveTransportAgentAgreementAction, setTransportAgentStatusAction } from './actions'
+import { createTransportAgentAction, saveAgentMandateAction, saveTransportAgentAgreementAction, setTransportAgentStatusAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,6 +15,8 @@ type Relation = {
   is_enabled: boolean
   valid_from: string
   valid_to: string | null
+  processing_reference: string | null
+  mandate_functions: string | null
   edi_agreement_reference: string | null
   edi_agreement_signed_on: string | null
   mandate_roles: string[] | null
@@ -34,7 +37,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
   const [relations, roles, actors] = companyId
     ? await Promise.all([
         supabaseService.from('tenant_counterparty_relations')
-          .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
+          .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
           .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false }),
         supabaseService.from('tenant_actor_roles').select('environment,role_code').eq('company_id', companyId),
         supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
@@ -69,11 +72,13 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
       {readError && <p role="alert">Ombudsuppgifterna kunde inte läsas.</p>}
 
       {companyId && rows.map((relation) => {
-        const gaps = transportAgentAgreementGaps(relation)
+        const gaps = agentMandateGaps(relation)
+        const validTo = relation.valid_to ? stockholmDateForInstant(relation.valid_to) : ''
         const envRoles = rolesByEnv.get(relation.environment) ?? []
         return (
           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
             <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
+            <p className="text-sm">Start {stockholmDateForInstant(relation.valid_from)} · {validTo ? `Första dagen utan uppdrag ${validTo}` : 'Inget slut angivet'}</p>
             <p className="text-sm">{gaps.length ? `Saknas för aktivering: ${gaps.join(', ')}.` : 'Avtal, mandat och Svk-godkännande är registrerade.'}</p>
             <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="company_id" value={companyId} />
@@ -90,13 +95,29 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
               <label className="text-sm">Svk-referens<input name="svk_approval_reference" defaultValue={relation.svk_approval_reference ?? ''} maxLength={200} className={input} /></label>
               <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara avtal</button></div>
             </form>
-            <form action={setTransportAgentStatusAction} className="flex flex-wrap items-end gap-3">
+            <form action={saveAgentMandateAction} className="grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="company_id" value={companyId} />
               <input type="hidden" name="relation_id" value={relation.id} />
-              <input type="hidden" name="enabled" value={relation.is_enabled ? 'false' : 'true'} />
-              <label className="min-w-0 grow text-sm">Skäl<input required name="reason" maxLength={1000} className={input} /></label>
-              <button type="submit" className="rounded border border-slate-900 px-4 py-2">{relation.is_enabled ? 'Avaktivera ombudet (kräver ny AGT)' : 'Aktivera ombudet (kräver ny AGT)'}</button>
+              <label className="text-sm">Biträdesavtal (referens)
+                <input name="processing_reference" defaultValue={relation.processing_reference ?? ''} className={input} />
+              </label>
+              <label className="text-sm">Första dagen utan uppdrag (svensk tid)
+                <input type="date" name="valid_to" defaultValue={validTo} className={input} />
+              </label>
+              <label className="text-sm sm:col-span-2">Funktioner som ingår i uppdraget
+                <textarea name="mandate_functions" defaultValue={relation.mandate_functions ?? ''} className={input} />
+              </label>
+              <div><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara uppdrag</button></div>
             </form>
+            {!relation.is_enabled ? <p role="status" className="rounded bg-amber-50 p-3">{AGENT_ACTIVATION_STOP}</p> : (
+              <form action={setTransportAgentStatusAction} className="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="company_id" value={companyId} />
+                <input type="hidden" name="relation_id" value={relation.id} />
+                <input type="hidden" name="enabled" value="false" />
+                <label className="min-w-0 grow text-sm">Skäl<input required name="reason" maxLength={1000} className={input} /></label>
+                <button type="submit" className="rounded border border-slate-900 px-4 py-2">Avaktivera ombudet (kräver ny AGT)</button>
+              </form>
+            )}
           </article>
         )
       })}

@@ -86,3 +86,34 @@ export async function setTransportAgentStatus(input: {
     p_reason: input.reason, p_actor_user_id: input.actorUserId,
   })
 }
+
+export const AGENT_ACTIVATION_STOP =
+  'Aktivering är spärrad tills kvittenser för flera bolag med samma ombud är klara (del 2.2).'
+
+export function agentMandateGaps(relation: TransportAgentAgreement & {
+  processing_reference: string | null
+  mandate_functions: string | null
+  svk_approval_reference: string | null
+}): string[] {
+  const gaps = transportAgentAgreementGaps(relation)
+  if (relation.svk_approved_on && !relation.svk_approval_reference?.trim()) gaps.push('Svk-referens')
+  if (!relation.processing_reference?.trim()) gaps.push('biträdesavtal')
+  if (!relation.mandate_functions?.trim()) gaps.push('funktioner')
+  return gaps
+}
+
+export async function setAgentMandate(input: {
+  companyId: string
+  relationId: string
+  processingReference: string | null
+  functions: string | null
+  validTo: string | null
+  actorUserId: string
+}): Promise<string> {
+  requireCompany(input.companyId)
+  return call<string>('gridex_admin_set_agent_mandate_v1', {
+    p_company_id: input.companyId, p_relation_id: input.relationId,
+    p_processing_reference: input.processingReference, p_functions: input.functions,
+    p_valid_to: input.validTo, p_actor_user_id: input.actorUserId,
+  })
+}

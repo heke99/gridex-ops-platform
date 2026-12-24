@@ -7,15 +7,26 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import {
+  AGENT_ACTIVATION_STOP,
+  setAgentMandate,
   createTransportAgentRelation,
   setTransportAgentAgreement,
   setTransportAgentStatus,
 } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
-import { stockholmLocalToUtc } from '@/lib/time/stockholm'
+import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
 
 const PAGE = '/admin/ediel/ombud'
+const messages = new Map([
+  ['ediel_transport_agent_not_distinct', 'Bolaget kan inte vara sitt eget ombud.'],
+  ['agent_mandate_invalid_end', 'Ange ett slut efter uppdragets start.'],
+  ['agent_mandate_not_found', 'Uppdraget hittades inte för det valda bolaget.'],
+  ['agent_mandate_ended', 'Uppdraget har redan avslutats.'],
+  ['agent_mandate_overlap', 'Bolaget har redan ett uppdrag under den perioden.'],
+  ['agent_mandate_incomplete', 'Fyll i de uppgifter som saknas för uppdraget.'],
+  ['agent_shared_ack_pending', AGENT_ACTIVATION_STOP],
+])
 
 function text(formData: FormData, key: string): string | null {
   const value = formData.get(key)
@@ -25,7 +36,12 @@ function text(formData: FormData, key: string): string | null {
 function date(formData: FormData, key: string): string | null {
   const value = text(formData, key)
   if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error('Ange datum som ÅÅÅÅ-MM-DD.')
-  return value
+  return value ? strictIsoDate(value, 'Datumet') : null
+}
+
+function midnight(value: string) {
+  const [year, month, day] = value.split('-').map(Number)
+  return stockholmLocalToUtc({ year, month, day }).toISOString()
 }
 
 function company(formData: FormData): string {
@@ -54,7 +70,8 @@ async function run(formData: FormData, work: (companyId: string, userId: string)
     companyId = company(formData)
     message = await work(companyId, context.userId)
   } catch (error) {
-    done(companyId, 'error', error instanceof Error ? error.message : 'Ändringen kunde inte sparas.')
+    const reason = error instanceof Error ? error.message : 'Ändringen kunde inte sparas.'
+    done(companyId, 'error', messages.get(reason) ?? reason)
   }
   revalidatePath(PAGE)
   revalidatePath('/admin/ediel/agt')
@@ -68,7 +85,7 @@ export async function createTransportAgentAction(formData: FormData): Promise<vo
     const validFrom = date(formData, 'valid_from')
     if (environment !== 'test' && environment !== 'production') throw new Error('Välj miljö.')
     if (!actorId || !isUuid(actorId) || !validFrom) throw new Error('Välj ombud och giltig från.')
-    const id = await createTransportAgentRelation({ companyId, environment, counterpartyActorId: actorId, validFrom: stockholmLocalToUtc({ year: Number(validFrom.slice(0, 4)), month: Number(validFrom.slice(5, 7)), day: Number(validFrom.slice(8, 10)) }).toISOString(), actorUserId: userId })
+    const id = await createTransportAgentRelation({ companyId, environment, counterpartyActorId: actorId, validFrom: midnight(validFrom), actorUserId: userId })
     await audit({ actorUserId: userId, companyId, entityId: id, action: 'ediel_transport_agent_created', metadata: { environment, counterpartyActorId: actorId, validFrom } })
     return 'Ombudet är registrerat som inaktivt. Fyll i avtal, mandat och Svk-godkännande innan det aktiveras.'
   })
@@ -92,17 +109,37 @@ export async function saveTransportAgentAgreementAction(formData: FormData): Pro
   })
 }
 
+export async function saveAgentMandateAction(formData: FormData): Promise<void> {
+  await run(formData, async (companyId, userId) => {
+    const relationId = text(formData, 'relation_id')
+    if (!relationId || !isUuid(relationId)) throw new Error('Relationen saknas.')
+    const validTo = date(formData, 'valid_to')
+    const processingReference = text(formData, 'processing_reference')
+    const functions = text(formData, 'mandate_functions')
+    await setAgentMandate({
+      companyId, relationId, processingReference, functions,
+      validTo: validTo ? midnight(validTo) : null, actorUserId: userId,
+    })
+    await audit({ actorUserId: userId, companyId, entityId: relationId, action: 'ediel_transport_agent_mandate_saved',
+      metadata: { validTo, hasProcessingReference: !!processingReference, hasFunctions: !!functions } })
+    return 'Uppdraget är sparat.'
+  })
+}
+
 export async function setTransportAgentStatusAction(formData: FormData): Promise<void> {
   await run(formData, async (companyId, userId) => {
     const relationId = text(formData, 'relation_id')
     const reason = text(formData, 'reason')
     if (!relationId || !isUuid(relationId)) throw new Error('Relationen saknas.')
     if (!reason) throw new Error('Ange skäl.')
-    const enabled = text(formData, 'enabled') === 'true'
+    const requested = text(formData, 'enabled')
+    if (requested === 'true') throw new Error(AGENT_ACTIVATION_STOP)
+    if (requested !== 'false') throw new Error('Välj en giltig status.')
+    const enabled = false
     const result = await setTransportAgentStatus({ companyId, relationId, enabled, reason, actorUserId: userId })
     await audit({ actorUserId: userId, companyId, entityId: relationId, action: 'ediel_transport_agent_status_changed',
       metadata: { enabled, reason, changed: result.changed, agtRequired: result.agtRequired } })
     if (!result.changed) return 'Statusen var redan satt.'
-    return `Ombudet är ${enabled ? 'aktiverat' : 'avaktiverat'}. Ny AGT krävs innan bolaget går i drift.`
+    return 'Ombudet är avaktiverat. Ny AGT krävs innan bolaget går i drift.'
   })
 }
