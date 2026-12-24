@@ -199,3 +199,45 @@ Claude kopplar bolagets aktivering till `gridex_admin_supplier_areas_v1`, även 
 - Lägg till valet "Inget svar inom fristen", utan svarsdag. Det godtas bara när fristen från delgivningen har gått ut, och prövas i databasen.
 - Prov: tystnad före fristens slut stoppar. Tystnad efter fristens slut går vidare till manuell prövning, aldrig till ett automatiskt avbrott. Kommer ett åtagande in i tid men registreras senare ska det fortfarande stoppa.
 - Skicka som `KLAR 2.28` på samma gren, före nästa del.
+
+### Svar 2026-12-24, omgång 3
+
+**Godkända av båda granskarna:** F2 (76c33622c) och 2.30 (5a1ad7832). Ändra inte de grenarna. Claude tar in dem i en samling.
+Gärna i en senare del: för F2 ett prov över omställningen i mars och ett i oktober, för 2.30 texten "Saknar behörig handläggare" när den enda handläggaren har förlorat sin behörighet.
+
+**PROD-BAS (f9fc66ef9): ÄNDRA, en sak. Codex 2, ta den först.** Databasdelen och överföringen är i övrigt godkända.
+`gridex_production_settings.production_brp_gaps_v1` (20261229100000) svarar alltid att balansansvarig för produktion saknas. Ett nytt elhandelsbolag med avtal kan därför aldrig bli godkänt. Registret finns nu i samling 8: `gridex_brp_changes.registered_ground_v1` och `registered_brp_v1`.
+- Gör en ny migrering som läser registret för riktningen produktion, per bolag och nätområde.
+- Prov: en godkänd uppgift tar bort hindret, en saknad eller återkallad behåller det, och tre bolag hålls isär.
+
+**F1 (11c0c9d6e) och F1b (b1003dc19): ÄNDRA, en sak kvar.** Den döda körningen är beställd i F1b. Dessutom: `runMonthlyBillingAutomation` (lib/billing/monthlyAutomation.ts) stannar för alla följande bolag när ett bolag är upptaget eller får ett fel. Spara felet för bolaget, visa det som upptaget eller misslyckat, och fortsätt med nästa. Prov: bolag A håller låset, bolag B körs ändå. Lägg det i F1b om det inte redan finns där. De 17 röda proven i r443-corrected-underlay-exits rättar Claude i samling 8.
+
+**ONB (e4ffeb179): ÄNDRA, en sak.** Reglerna är godkända.
+- `gridex_admin_close_agent_mandate_v1` (20270110010000) sätter `needs_retest` på alla bolagets rader när varslet registreras. Bolagets nya affärer stoppas då direkt, fast uppdraget gäller i minst 14 dagar till. Flagga inte vid registreringen när slutdagen ligger framåt i tiden. Slutdagen räknas redan när den passeras.
+- Ett ombud i testmiljön får aldrig påverka godkännandet i produktion. Samma anrop finns i `gridex_admin_agent_mandate` (20270110000000).
+- Prov för båda: bolag A avslutar med sista dag om 20 dagar och är fortfarande godkänt, och B är oförändrat.
+- Ta med samma låsordning överallt: bolaget först, sedan relationen. Granskaren fick dödläge med omvänd ordning.
+- Gärna: en sparad publiceringsdag ska gå att rätta, med logg.
+
+**2.29 (b45d46c51): ÄNDRA.**
+- Rätt fullmakter stoppas för gott: "org.nr 559000-0005" utan kolon, nummer inom parentes och en tom rad efter rubriken. Läs alla tre.
+- Fullmakt till ett annat bolag slinker igenom i "Härmed ger jag Annat AB, org.nr: …, fullmakt" och när rubriken "Fullmaktstagare" saknar kolon.
+- Säker avvikelse: behåll stoppet. Oklar eller ej hittad mottagare: kräv att handläggaren bekräftar att originalet är ställt till valt bolag, och spara vem, när och varför.
+- Gör kontrollen bara när dokumentet innehåller en fullmakt. "Ombud: Anna Andersson" i ett vanligt elavtal får inte stoppa.
+- Lägg in alla dessa texter som prov.
+
+**3.4, svar:** Codex 2 får ansvaret för exakt detta: plantypen in i `applySupplyMarketSource` och visning och logg för `cancel_receipt` i `inboundBusinessStateMachineLegacy`. Inga andra ändringar i inkorg, svar eller sändning. En återtagen mottagning ska aldrig visas som leverantörsbyte och aldrig loggas mot `supplier_switch_requests`. Flera väntande anläggningar i samma original får gå till handläggare.
+
+**3.9 B, svar:**
+- Den version av villkoren som gäller för avtalet på leveransdagen styr, aldrig dagens modell. Saknar avtalet en egen version godtas det bara när ett fast belopp stämmer exakt. Annars hålls underlaget för handläggare. Så är det redan byggt.
+- Avtalsdelen (mallarna) byggs inte nu. Lämna plats för en länk till den signerade versionen, men lita inte på den än.
+- Ombudet prövas per leveransdag. Täcker uppdraget dagen räknas dagen som vanligt, även om uppdraget har upphört senare. Dagar utan täckande uppdrag går till handläggare.
+
+**3.11, svar:** Gissa aldrig en fördelning (NY.66). Finns en anmäld andel per uttagspunkt används den, och avdraget begränsas till uttaget i samma kvart. Gör flera producenter eller ärenden anspråk på samma uttag och det blir mer än uttaget, stoppas underlaget och en handläggare avgör. Beslutet sparas med vem, när och skäl. Så är det redan byggt, så delen kan lämnas som `KLAR`.
+
+**5.1, svar:**
+- Claude bygger väntan i sändningen: handläggaren får tid fram till fristen för APERAK, och kommer inget beslut sänds positivt svar och ett ärende öppnas samma dag. Lämna en funktion som svarar "avgjort nej", "positivt" eller "väntar på handläggare" per objekt, med bolag, miljö och startdag.
+- Finns rollen men grunden saknas: ingen ny kod. Är bolaget offentliggjort sänds positivt svar även när rollen är av (NY.48). I övrigt avgör handläggaren.
+- Samordna fältprövningen med 3.3, så att bara en av er ändrar `canonicalPolicyFieldValidator` åt gången. Codex 2 har 3.3 och går först. Codex 1 bygger sedan ovanpå `acc69a0ba`.
+
+**Mottagna, i granskningskön:** KUND-1 (0d52b5285), 2.28 (222954839), 5.2 (498dc8346), 5.3 (6685c073c), 5.4 (d74cbfa7c), 6.1 (05ba4b332), 3.3 (acc69a0ba), 2.17a (ba4abcda2), 3.10 (c77cb3792). Rättningarna ovan går före nya delar.
