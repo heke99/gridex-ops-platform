@@ -24,6 +24,7 @@ import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGeneration
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
+import { compactE66SourceMetadata, conflictedPriceContract, isPriceTimelineConflict, refusedPriceBasisContract } from "./underlayStoreIssues";
 import {
   addDays,
   clipMeteringRowToSegment,
@@ -733,36 +734,6 @@ async function reviewLockedEstimateReconciliations(input: {
   return reviews;
 }
 
-function compactE66SourceMetadata(item: JsonRecord): JsonRecord {
-  const metadata = object(item.metadata);
-  const basis = object(metadata.source_basis);
-  return {
-    ...item,
-    metadata: {
-      ...metadata,
-      // The native writer retains the full authoritative basis separately.
-      billing_gate_snapshot: { status: object(metadata.billing_gate_snapshot).status },
-      source_basis: {
-        version: basis.version,
-        qualified: basis.qualified,
-        reason: basis.reason,
-        projectionVersion: basis.projectionVersion,
-        normalizedValueId: basis.normalizedValueId,
-        sourceMessageId: basis.sourceMessageId,
-        sourcePayloadHash: basis.sourcePayloadHash,
-        contractHash: basis.contractHash,
-        observationOrdinal: basis.observationOrdinal,
-        quantityKwh: basis.quantityKwh,
-        quantityType: basis.quantityType,
-        quality: basis.quality,
-        qualityEstablished: basis.qualityEstablished,
-        productCode: basis.productCode,
-        registerCode: basis.registerCode,
-      },
-    },
-  };
-}
-
 type GenerateUnderlaysInput = {
   companyId: string;
   billingMonth: string;
@@ -773,36 +744,6 @@ type GenerateUnderlaysInput = {
   separateProductionPeriodIds?: readonly string[];
   intentKey?: string;
 };
-
-function isPriceTimelineConflict(issue: JsonRecord): boolean {
-  return issue.code === "PT409" && issue.message === "billing_price_timeline_changed";
-}
-
-// TERM01.05: the store names the contract whose supply/contract/price basis it refused.
-function isPriceBasisRefusal(issue: JsonRecord): boolean {
-  return issue.code === "23514" && issue.message === "billing_underlay_supply_contract_price_basis_required";
-}
-
-function refusedPriceBasisContract(error: unknown, companyId: string): string | null {
-  return isPriceBasisRefusal(object(error)) ? scopedContract(error, companyId) : null;
-}
-
-function conflictedPriceContract(error: unknown, companyId: string): string | null {
-  return isPriceTimelineConflict(object(error)) ? scopedContract(error, companyId) : null;
-}
-
-function scopedContract(error: unknown, companyId: string): string | null {
-  const issue = object(error);
-  if (typeof issue.details !== "string") return null;
-  let scope: JsonRecord;
-  try {
-    scope = object(JSON.parse(issue.details));
-  } catch {
-    return null;
-  }
-  return scope.companyId === companyId.toLowerCase() && typeof scope.contractId === "string" &&
-    isUuid(scope.contractId) ? scope.contractId : null;
-}
 
 type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationReceipt>> & {
   priceTimelineReviewContractIds?: readonly string[];
