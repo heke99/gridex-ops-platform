@@ -3,7 +3,15 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ports = vi.hoisted(() => ({ roster: vi.fn(), check: vi.fn() }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  rpc: async (name: string, args: Record<string,unknown>) => {
+    if (name === 'gridex_internal_job_finish_v1') return { data: true }
+    if (name !== 'gridex_internal_job_claim_v1') throw Error(name)
+    const dueAt = new Date().toISOString()
+    return { data: { companyId: args.p_company_id, job: args.p_job, token: '01000000-0000-4000-8000-000000000001',
+      periods: [{ day: dueAt.slice(0,10), dueAt, current: true }] } }
+  },
+} }))
 vi.mock('@/lib/analytics/cron', async (original) => ({
   ...await original<typeof import('@/lib/analytics/cron')>(), listAnalyticsCompanyIds: ports.roster,
 }))

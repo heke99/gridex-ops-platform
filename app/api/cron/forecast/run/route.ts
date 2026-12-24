@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
-import { runCompanyForecast } from '@/lib/forecasting/forecastRuns'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
-import { hasCustomerAnalyticsData } from '@/lib/analytics/monthlyMetricsBuilder'
+import { runAnalyticsRequest } from '@/lib/analytics/internalJobs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -23,10 +22,8 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return analyticsCronFailure('forecast/run', error)
   }
-  const { results, failed } = await runAnalyticsCompanyBatch('forecast/run', companies, async (companyId) => {
-    if (!(await hasCustomerAnalyticsData(companyId))) return { items: 0, missing: 0, skipped: 'no_customer_data' }
-    return { ...(await runCompanyForecast({ companyId, periodStart: month })) }
-  })
+  const { results, failed } = await runAnalyticsCompanyBatch('forecast/run', companies, (companyId) =>
+    runAnalyticsRequest(companyId, 'forecast/run', request.nextUrl.searchParams.has('month') ? month : null))
   return analyticsCronResponse({ month, results, failed })
 }
 

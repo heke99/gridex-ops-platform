@@ -5,7 +5,8 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn(), startDay: vi.fn() }))
+const io = vi.hoisted(() => ({ jobs: vi.fn(), drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn(), startDay: vi.fn() }))
+vi.mock('@/lib/analytics/internalJobs', () => ({ watchInternalJobs: io.jobs }))
 vi.mock('@/lib/ediel/ops/driftAlarms', () => ({ runEdielDriftAlarms: io.drift }))
 vi.mock('@/lib/ediel/retention/operationalLogRetention', () => ({ purgeEdielOperationalLogs: io.purge }))
 vi.mock('@/lib/ediel/services/heldDgiE66Sweep', () => ({ sweepHeldDgiE66: io.sweep, raiseHeldDgiE66SweepAlarms: io.alarms }))
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv('CRON_SECRET', 'cron-secret'); vi.stubEnv('EDIEL_CRON_SECRET', '')
   io.drift.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, alarms: [], unavailable: {}, failedWrites: 0 }))
+  io.jobs.mockResolvedValue({ completed: 0, failed: 0, alarms: 0 })
   io.purge.mockResolvedValue({})
   io.startDay.mockResolvedValue({ skipped: null, failedWrites: 0, runs: [] })
   io.sweep.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, status: 'done', heldFound: 1,
@@ -90,4 +92,14 @@ it('an unauthorized call runs neither the drift alarms nor the sweep', async () 
   expect((await POST(request('?environment=production', 'wrong-secret'))).status).toBe(401)
   expect(io.drift).not.toHaveBeenCalled()
   expect(io.sweep).not.toHaveBeenCalled()
+})
+
+it('kör interna jobb bara för produktionsschemat med analysbehörighet', async () => {
+  await POST(request('?environment=test'))
+  expect(io.jobs).not.toHaveBeenCalled()
+  vi.stubEnv('EDIEL_CRON_SECRET', 'only-ediel')
+  await POST(request('?environment=production', 'only-ediel'))
+  expect(io.jobs).not.toHaveBeenCalled()
+  await POST(request())
+  expect(io.jobs).toHaveBeenCalledOnce()
 })

@@ -161,8 +161,7 @@ describe('customer portfolio phase 2', () => {
 describe('analytics performance rollups', () => {
   const rollups = readFileSync('supabase/migrations/20261003150000_portfolio_analytics_rollups_performance.sql', 'utf8')
   const builder = readFileSync('lib/analytics/monthlyMetricsBuilder.ts', 'utf8')
-  const daily = readFileSync('app/api/cron/analytics/daily/route.ts', 'utf8')
-  const monthly = readFileSync('app/api/cron/analytics/monthly/route.ts', 'utf8')
+  const jobs = readFileSync('lib/analytics/internalJobs.ts', 'utf8')
 
   it('never sums metering values client-side (PostgREST row cap truncates totals)', () => {
     expect(builder).not.toMatch(/from\('metering_values'\)/)
@@ -188,7 +187,7 @@ describe('analytics performance rollups', () => {
   })
 
   it('refreshes last month daily and the 12-month rollup monthly', () => {
-    expect(daily).toContain('buildCompanyMonthlyMetrics(companyId, addMonths(month, -1))')
-    expect(monthly).toContain('rebuildMeteringMonthlyConsumption(companyId, addMonths(month, -11), month)')
+    expect(jobs).toContain('buildCompanyMonthlyMetrics(companyId, addMonths(month, -1))')
+    expect(jobs).toContain('rebuildMeteringMonthlyConsumption(companyId, addMonths(month, -11), month)')
   })
 })
