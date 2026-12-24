@@ -47,6 +47,7 @@ export function disconnectionBody(kind: DisconnectionKind, form: FormData, choic
     firstWarning: payment ? undefined : yesNo(form, 'firstWarning'),
     unpaid: payment ? yesNo(form, 'unpaid') : undefined, disputed: payment ? yesNo(form, 'disputed') : undefined,
     lastDayRule: payment ? value(form, 'lastDayRule') : undefined, municipalResponse: payment ? value(form, 'municipalResponse') : undefined,
+    municipalResponseOn: payment ? value(form, 'municipalResponseOn') : undefined,
     decision: value(form, 'decision'),
   })
 }
@@ -67,7 +68,7 @@ const GAP_TEXT: [RegExp, string][] = [
   [/betalningsuppmaning_(ej_delgiven|delgivning_avviker|saknar_)/, 'Betalningsuppmaningens innehåll eller delgivning är inte styrkt.'],
   [/_frist_ej_utgangen/, 'Fristen efter delgivningen har inte gått ut.'],
   [/_fordran_(ej_obetald|tvistig)/, 'Fordran är betald eller bestriden.'],
-  [/_underrattelse_avviker|socialnamnd/, 'Underrättelsen till socialnämnden är inte styrkt.'],
+  [/_underrattelse_avviker|socialnamnd/, 'Kontrollera underrättelsen till socialnämnden, svaret och svarsdagen.'],
   [/K08_sista_dag/, 'Ange hur fristens sista dag ska bestämmas.'],
   [/avbrott_manuellt_beslut_saknas/, 'Den som prövar avbrottet har inte beslutat att gå vidare.'],
   [/betalningsstatus_andrad_efter_provning/, REVIEW_CHANGE_TEXT.betalningsstatus_andrad_efter_provning],
@@ -85,6 +86,14 @@ function YesNo({ name, label }: { name: string; label: string }) {
 }
 function Day({ name, label, required = false }: { name: string; label: string; required?: boolean }) {
   return <label className="block">{label}<input aria-label={label} type="date" name={name} required={required} className={control}/></label>
+}
+function MunicipalResponse() {
+  const [response, setResponse] = useState('')
+  return <>
+    <label className="block">Socialnämndens svar<select aria-label="Socialnämndens svar" name="municipalResponse" value={response} onChange={event => setResponse(event.target.value)} className={control}><option value="">Ej bedömt</option><option value="no_undertaking">Inget åtagande</option><option value="written_undertaking">Skriftligt åtagande</option><option value="unknown">Okänt</option></select></label>
+    {(response === 'no_undertaking' || response === 'written_undertaking') &&
+      <Day key={response} name="municipalResponseOn" label="Socialnämndens svarsdag" required/>}
+  </>
 }
 function Text({ name, label, max }: { name: string; label: string; max: number }) {
   return <label className="block">{label}<input aria-label={label} name={name} required maxLength={max} className={control}/></label>
@@ -163,7 +172,7 @@ export default function DisconnectionAssessmentForms({ choices }: { choices: Dis
       {cause === 'payment' && <>
         <YesNo name="unpaid" label="Fordran är obetald i dag"/><YesNo name="disputed" label="Fordran är bestriden"/>
         <label className="block">Fristens sista dag<select aria-label="Fristens sista dag" name="lastDayRule" defaultValue="" className={control}><option value="">Ej bedömt</option><option value="unchanged">Oförändrad</option><option value="shift">Flyttas till nästa vardag</option><option value="unknown">Okänt</option></select></label>
-        <label className="block">Socialnämndens svar<select aria-label="Socialnämndens svar" name="municipalResponse" defaultValue="" className={control}><option value="">Ej bedömt</option><option value="no_undertaking">Inget åtagande</option><option value="written_undertaking">Skriftligt åtagande</option><option value="unknown">Okänt</option></select></label>
+        <MunicipalResponse key={reviewScope}/>
       </>}
       <label className="block">Beslut<select aria-label="Beslut" name="decision" defaultValue="" className={control}><option value="">Inget beslut</option><option value="hold">Avvakta</option><option value="proceed">Gå vidare när villkoren är styrkta</option></select></label>
       <button className={button} disabled={busy || !choices.length}>Registrera prövning</button>

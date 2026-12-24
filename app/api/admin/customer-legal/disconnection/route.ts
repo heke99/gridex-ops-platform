@@ -21,7 +21,13 @@ const body = z.discriminatedUnion('kind', [
     harmExceptionEstablished: z.boolean().optional(), firstWarning: z.boolean().optional(), unpaid: z.boolean().optional(),
     disputed: z.boolean().optional(), lastDayRule: z.enum(['shift', 'unchanged', 'unknown']).optional(),
     municipalResponse: z.enum(['no_undertaking', 'written_undertaking', 'unknown']).optional(),
-    decision: z.enum(['proceed', 'hold']).optional() }).strict(),
+    municipalResponseOn: z.iso.date().optional(),
+    decision: z.enum(['proceed', 'hold']).optional() }).strict().refine(review => {
+      const known = review.municipalResponse === 'no_undertaking' || review.municipalResponse === 'written_undertaking'
+      return known
+        ? review.cause === 'payment' && !!review.municipalResponseOn && review.municipalResponseOn <= review.assessedOn
+        : review.municipalResponseOn === undefined
+    }),
   // Utan noticeRecordId används kundens enda öppna underrättelse; databasen prövar att den gäller samma uppmaning.
   z.object({ kind: z.literal('payment_demand'), ...scope, demandReference: text(64), noticeRecordId: uuid.optional(), dispatchedOn: day,
     dispatchReference: text(200), includesDisconnectionInformation: z.boolean(), includesAlternativesInformation: z.boolean() }).strict(),

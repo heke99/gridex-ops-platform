@@ -88,6 +88,7 @@ export async function createRegisteredSupplyDatabase(withMigration = true): Prom
     await applyForwardMigration(db, SWITCH_ALARM_MIGRATION)
     await applyForwardMigration(db, SAME_DAY_MIGRATION)
     await applyForwardMigration(db, CLIENT_ORIGIN_MIGRATION)
+    await applyForwardMigration(db, '20270120280000_customer_disconnection_response_day.sql')
   }
   await seedTwoTenants(db, { companyA: A.company, companyB: B.company, adminA: A.registrar, adminB: B.registrar }, PERMISSIONS)
   await db.exec('set session_replication_role = replica')

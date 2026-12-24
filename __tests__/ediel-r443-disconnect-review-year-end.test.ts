@@ -3,6 +3,7 @@
 // den faktiska åtgärdsdagen och samma ärende över årsskiftet. Beslutets orsak verifieras i
 // den ordinarie Z08H-kön (POST-rutten). Migreringarna 20261222200000 och 20261222200100
 // körs i PGlite; bara bolagsbehörigheten och rutten runt kön är testersättningar.
+import { seedDisconnectionReviewScope } from './helpers/disconnectionReviewScope'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
@@ -106,8 +107,10 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261222200000_customer_disconnection_reviews.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200100_customer_disconnection_review_rule.sql', 'utf8'))
   await db().exec(readFileSync('supabase/migrations/20261222200400_customer_disconnection_assessment.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL)`, [A])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private')`, [cust, A])
+  await seedDisconnectionReviewScope(db(), contract, point)
 }, 60_000)
 afterAll(async () => { await db().close() })
 beforeEach(async () => { await db().exec('DELETE FROM customer_disconnection_reviews; DELETE FROM audit_logs') })

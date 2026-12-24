@@ -1,3 +1,4 @@
+// r4456: C04, C08
 // r443: C01, C05, C02, C06, C03, C04, C07, C08
 // R44.3 rad 98 (C02, EL 11 kap. 2 §) och 102 (C06, L 16 kap. 2 §). Den dokumenterade
 // bedömningen (väsentlighet, skälig tid, rättelse, varning, skaderisk, uppmaningens dag)
@@ -5,6 +6,7 @@
 // API-rutten och styr den ordinarie Z08H-kön och sändningskontrollen. Migreringarna
 // 20261222200000, 200100 och 200400 körs i PGlite; bara behörighetsvakten, den nativa
 // kvalificerings-RPC:n och routningen efter den rättsliga spärren är testersättningar.
+import { seedDisconnectionReviewScope } from './helpers/disconnectionReviewScope'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { DISCONNECTION_FRESHNESS_TABLES_SQL } from './helpers/disconnectionFreshnessTables'
@@ -102,6 +104,7 @@ vi.mock('@/lib/ediel/intent/intentEngine', () => ({ createEdielMessageIntent: cl
 vi.setConfig({ testTimeout: 30_000 })
 const db = () => port.db as PGlite
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const gridex = id(71), ownCustomer = id(72)
 const A = id(1), B = id(2), actor = id(3), mandate = id(30), executor = id(40)
 const cust = id(6), custB = id(26), contract = id(9), point = id(8)
 const reference = 'H' + mandate.replaceAll('-', '')
@@ -124,8 +127,11 @@ beforeAll(async () => {
     '20261222200100_customer_disconnection_review_rule', '20261222200400_customer_disconnection_assessment']) {
     await db().exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
   }
-  await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
-  await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$4,'private')`, [cust, A, custB, B])
+  await db().exec('SET check_function_bodies = on')
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
+  await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL), ($3, NULL)`, [A, B, gridex])
+  await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$4,'private'),($5,$6,'private')`, [cust, A, custB, B, ownCustomer, gridex])
+  await seedDisconnectionReviewScope(db(), contract, point)
 }, 30_000)
 afterAll(async () => { await db().close() })
 beforeEach(async () => {
@@ -152,7 +158,8 @@ function review(day: string, patch: Record<string, unknown> = {}, company = A, c
     firstWarning: true, decision: 'proceed', ...patch }, company)
 }
 const payment = (patch: Record<string, unknown> = {}) => ({ cause: 'payment', firstWarning: undefined, unpaid: true, disputed: false,
-  lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', ...patch })
+  lastDayRule: 'unchanged', municipalResponse: 'no_undertaking',
+  municipalResponseOn: patch.municipalResponse === 'unknown' ? undefined : '2026-12-01', ...patch })
 async function notice(sentOn: string, customerId = cust, company = A, demandReference = 'D1') {
   return recordCustomerLegalEvent({ companyId: company, kind: 'social_services_notice', customerId, contractId: contract, meteringPointId: point,
     occurredOn: sentOn, actorUserId: actor, details: { municipalityCode: '0180', paymentDemandReference: demandReference, paymentDemandSentOn: sentOn,
@@ -214,6 +221,70 @@ async function send(now: string, eventAt: string): Promise<string[] | 'qualified
   } finally { port.rpcOverride = null; vi.useRealTimers() }
 }
 const both = async (day: string) => [await queue(day + 'T09:00:00Z', day + 'T10:00:00Z'), await send(day + 'T09:00:00Z', day + 'T10:00:00Z')]
+
+describe('C04/C08 svarsdag för socialnämndens besked', () => {
+  it.each([
+    ['C04', '2026-11-23', '2026-11-24', '2026-12-16'],
+    ['C08', '2027-01-22', '2027-01-23', '2027-02-16'],
+  ])('%s sparar dagen, stoppar odaterade besked och behåller spärren vid åtagande', async (rule, sent, served, day) => {
+    const evidence = await demand(await notice(sent), sent)
+    expect((await serve(evidence.body.result, served)).body.result).toBe(true)
+    const dated = payment({ municipalResponseOn: served })
+    const saved = await review(day, dated)
+    expect(saved.status).toBe(201)
+    const current = async () => (await db().query(`SELECT id, municipal_response_on::text AS response_day
+      FROM customer_disconnection_reviews WHERE company_id=$1 AND superseded_at IS NULL`, [A])).rows
+    expect(await current()).toEqual([{ id: saved.body.result, response_day: served }])
+    expect(await both(day)).toEqual(['queued', 'qualified'])
+    for (const municipalResponse of ['no_undertaking', 'written_undertaking']) {
+      expect((await review(day, payment({ municipalResponse, municipalResponseOn: undefined }))).status).toBe(400)
+    }
+    for (const municipalResponseOn of ['2026-11-31', '2027-02-17']) {
+      expect((await review(day, payment({ municipalResponseOn }))).status).toBe(400)
+    }
+    expect(await current()).toEqual([{ id: saved.body.result, response_day: served }])
+    // En äldre prövning utan dokumenterad svarsdag får inte släppas igenom.
+    await db().query('UPDATE customer_disconnection_reviews SET municipal_response_on = NULL WHERE company_id=$1 AND id=$2', [A, saved.body.result])
+    const held = [rule + '_underrattelse_avviker']
+    expect(await both(day)).toEqual([held, held])
+    expect((await review(day, { ...dated, municipalResponse: 'written_undertaking' })).status).toBe(201)
+    expect(await both(day)).toEqual([held, held])
+  })
+
+  it('databasen avvisar odaterade svar och lösa svarsdagar direkt i registreringsfunktionen', async () => {
+    const direct = (patch: Row) => rpc('gridex_record_customer_disconnection_review_v1', {
+      p_company_id: A, p_actor_user_id: actor, p_review: {
+        ...ids(), matter: 'D1', municipalityCode: '0180', actionOn: '2026-12-16', assessedOn: '2026-12-16',
+        source: 'ärende KL-17', applicableLawReviewed: true, complaint: 'none', resolution: 'none',
+        ...payment(patch),
+      },
+    })
+    for (const patch of [
+      { municipalResponseOn: undefined }, { municipalResponseOn: null }, { municipalResponseOn: '2026-12-17' },
+      { municipalResponse: 'written_undertaking', municipalResponseOn: undefined },
+      { municipalResponse: 'unknown', municipalResponseOn: '2026-12-01' },
+      { municipalResponse: undefined, municipalResponseOn: '2026-12-01' },
+    ]) {
+      expect(await direct(patch)).toMatchObject({ error: { code: '22023' } })
+    }
+    expect((await db().query('SELECT id FROM customer_disconnection_reviews WHERE company_id=$1', [A])).rows).toEqual([])
+    expect(await direct({ municipalResponseOn: '2026-12-01' })).toMatchObject({ data: expect.any(String), error: null })
+  })
+
+  it('håller isär svarsdagar för två uppdragsbolag och Gridex egen elhandel', async () => {
+    const parties = [[A, cust, '2026-12-01'], [B, custB, '2026-12-02'], [gridex, ownCustomer, '2026-12-03']] as const
+    for (const [company, customer, municipalResponseOn] of parties) {
+      expect((await review('2026-12-16', payment({ municipalResponseOn }), company, customer)).status).toBe(201)
+    }
+    for (const [company, customer, responseDay] of parties) {
+      await db().exec(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('test.company', '${company}', true)`)
+      try {
+        expect((await db().query(`SELECT customer_id, municipal_response_on::text AS response_day
+          FROM customer_disconnection_reviews`)).rows).toEqual([{ customer_id: customer, response_day: responseDay }])
+      } finally { await db().exec('ROLLBACK') }
+    }
+  })
+})
 
 describe('C02 annan orsak än utebliven betalning', () => {
   const day = '2026-12-10'
@@ -361,18 +432,18 @@ describe('C06/C07/C08 från 2027-01-01 och över årsskiftet', () => {
 
   it('utebliven betalning 2027 prövas mot C07-fristen och C08-underrättelsen', async () => {
     const noticeId = await notice('2027-01-22')
-    await review('2027-02-15', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20' }))
+    await review('2027-02-15', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20', municipalResponseOn: '2027-01-26' }))
     const evidence = await demand(noticeId, '2027-01-22')
     await serve(evidence.body.result, '2027-01-25')
     expect(await both('2027-02-15')).toEqual([['C07_frist_ej_utgangen'], ['C07_frist_ej_utgangen']])
-    await review('2027-02-16', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20' }))
+    await review('2027-02-16', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20', municipalResponseOn: '2027-01-26' }))
     expect(await both('2027-02-16')).toEqual(['queued', 'qualified'])
     await review('2027-02-16', payment({ requestedOn: '2027-01-02', remedyBy: '2027-01-20', municipalResponse: 'unknown' }))
     expect(await both('2027-02-16')).toEqual([['C08_underrattelse_avviker'], ['C08_underrattelse_avviker']])
   })
 
   it('decemberuppmaning med januaridelgivning: C04-underrättelse, C07-frist och ny kontroll vid sändning', async () => {
-    const facts = { requestedOn: '2026-11-20', remedyBy: '2026-12-10' }
+    const facts = { requestedOn: '2026-11-20', remedyBy: '2026-12-10', municipalResponseOn: '2027-01-05' }
     const noticeId = await notice('2026-12-28')
     const evidence = await demand(noticeId, '2026-12-28')
     await serve(evidence.body.result, '2027-01-04')
@@ -387,7 +458,7 @@ describe('C06/C07/C08 från 2027-01-01 och över årsskiftet', () => {
     await review('2027-01-26', payment({ ...facts, unpaid: false }))
     expect(await send('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toEqual(['C07_fordran_ej_obetald'])
     // Underrättelsen sändes 2026: C04 gäller även när åtgärden sker 2027.
-    await review('2027-01-26', payment({ ...facts, municipalResponse: 'unknown' }))
+    await review('2027-01-26', payment({ ...facts, municipalResponse: 'unknown', municipalResponseOn: undefined }))
     expect(await send('2027-01-26T09:00:00Z', '2027-01-26T10:00:00Z')).toEqual(['C04_underrattelse_avviker'])
   })
 
@@ -581,7 +652,7 @@ describe('formuläret på sidan för hävningsunderlag till kön', () => {
   const reviewFields = (day: string, extra: Record<string, string> = {}) => ({ matter: 'D1', municipalityCode: '0180', actionOn: day, assessedOn: day,
     source: 'ärende KL-17', applicableLawReviewed: 'yes', complaint: 'none', resolution: 'none', cause: 'payment', material: 'yes',
     requestedOn: '2026-11-01', remedyBy: '2026-11-20', individualPeriodVerified: 'yes', remedied: 'no', seriousHarmRisk: 'no', firstWarning: 'yes',
-    unpaid: 'yes', disputed: 'no', lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', decision: 'proceed', ...extra })
+    unpaid: 'yes', disputed: 'no', lastDayRule: 'unchanged', municipalResponse: 'no_undertaking', municipalResponseOn: '2026-12-01', decision: 'proceed', ...extra })
 
   it('prövning, uppmaning och delgivning från formulärets fält låter kön gå vidare; obesvarade val stoppar', async () => {
     await notice('2026-11-23')
