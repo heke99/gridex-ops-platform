@@ -131,7 +131,7 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION gridex_regulated_supply.cancel_receipt_v1(public.ediel_messages,uuid,jsonb,jsonb,uuid[]) FROM PUBLIC, anon, authenticated, service_role;
 
--- Begränsa ändringen till den prövade versionen från 20261229500000.
+-- Begränsa ändringen till den prövade versionen från 20270120250002.
 DO $change$
 DECLARE
   target oid:='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure;
@@ -140,7 +140,7 @@ DECLARE
   missing constant text:=$b$   IF coalesce(cardinality(ids),0)<>1 THEN RETURN jsonb_build_object('applied',false,'reason','z04c_exact_original_unavailable');END IF;$b$;
 BEGIN
   SELECT p.prosrc, pg_get_functiondef(p.oid), to_jsonb(p)-'prosrc' INTO STRICT src,definition,properties FROM pg_proc p WHERE p.oid=target;
-  IF encode(sha256(convert_to(src,'UTF8')),'hex')<>'85c11bd0544d08117cf014de0cd010be1987d0cb0ca377fb37773ba095cab04e'
+  IF encode(sha256(convert_to(src,'UTF8')),'hex')<>'4216af347e4958fd7c7b3b5101575f21952e3f13953c4bb86892f5694e8de4dd'
     OR strpos(src,registration)=0 OR strpos(src,missing)=0 THEN RAISE EXCEPTION 'production_cancellation_predecessor_changed'; END IF;
   updated:=replace(src,registration,$r$   PERFORM gridex_regulated_supply.lock_graph_v1();
    IF gridex_regulated_supply.receipt_cancelled_v1(m.company_id,m.id,own->>'point') THEN

@@ -1,5 +1,6 @@
 -- r4456: PM.10, NY.63. The caller records a single effect for each
 -- admitted scope. Never run its siblings again in the same invocation.
+-- Builds on the version from 20261229500000.
 BEGIN;
 SET LOCAL check_function_bodies=on;
 SET LOCAL lock_timeout='5s';
@@ -13,7 +14,7 @@ DECLARE
 BEGIN
  SELECT prosrc,to_jsonb(p)-'prosrc' INTO STRICT original,attributes FROM pg_proc p WHERE oid=target;
  IF encode(sha256(convert_to(original,'UTF8')),'hex') IS DISTINCT FROM
-    'c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e'
+    '85c11bd0544d08117cf014de0cd010be1987d0cb0ca377fb37773ba095cab04e'
     OR cardinality(string_to_array(original,needle))<>2
  THEN RAISE EXCEPTION 'z05lk_effect_source_changed'; END IF;
  revised:=replace(original,needle,$a$ IF wire->>'code'='Z05' AND reason='Z23' THEN

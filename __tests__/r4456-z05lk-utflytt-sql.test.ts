@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import { apply, db, end, parties, query, seed, setupMoveOut, start } from './helpers/z05lkMoveOut'
 
 setupMoveOut([
+  '20261229000000_ediel_production_direction_and_consumption_link', '20261229100000_ediel_production_company_settings', '20261229500000_ediel_production_receipt_obligation',
   '20270120250000_z05lk_independent_end',
   '20270120250001_z05lk_ack_scope',
   '20270120250002_z05lk_effect_scope',
