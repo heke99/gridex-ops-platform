@@ -15,7 +15,7 @@ const TONE: Readonly<Record<string, string>> = {
 const MISSING: Readonly<Record<string, string>> = {
   portal_approved_with_evidence: 'portalens status Godkänd med bevis',
   portal_approved_with_evidence_after_change: 'ett nytt bevis på Godkänd, daterat efter ändringen',
-  second_person_approval: 'godkännande av en andra person',
+  super_admin_approval: 'godkännande av en superadmin',
   production_identity: 'entydiga uppgifter i drift',
 }
 const IDENTITY = [
@@ -31,9 +31,9 @@ function Evidence({ reference }: { reference: string }) {
     : <span className="break-all">{reference}</span>
 }
 
-function Family({ company, family, name, currentUserId }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; currentUserId: string }) {
+function Family({ company, family, name, mayApprove }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; mayApprove: boolean }) {
   const { decision } = family
-  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'second_person_missing'
+  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'super_admin_approval_missing'
   return (
     <div className={`rounded-2xl border p-4 text-sm ${TONE[decision.status ?? 'not_approved']}`}>
       <p className="font-bold">{FAMILY[name]}: {STATUS[decision.status ?? 'not_approved']}</p>
@@ -52,15 +52,14 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
           <dt>Godkänt av</dt><dd>{family.approvedBy ? `${family.approvedByName ?? family.approvedBy}, ${formatAdminDateTime(family.approvedAt)}` : '—'}</dd>
         </dl>
       ) : null}
-      {waiting && family.registeredBy === currentUserId ? <p className="mt-3 font-semibold">Du registrerade beviset. En annan person måste godkänna det.</p> : null}
-      {waiting && family.registeredBy !== currentUserId && family.registeredAt ? (
+      {waiting && !mayApprove ? <p className="mt-3 font-semibold">En superadmin måste godkänna beviset.</p> : null}
+      {waiting && mayApprove && family.registeredAt ? (
         <form action={approvePortalStatusAction} className="mt-3">
           <input type="hidden" name="companyId" value={company.companyId} />
           <input type="hidden" name="actorRole" value={company.actorRole} />
           <input type="hidden" name="messageFamily" value={name} />
           <input type="hidden" name="evidenceRegisteredAt" value={family.registeredAt} />
           <p className="mb-2">Datumet {formatAdminDateTime(family.portalStatusAt)} är angivet av {family.registeredByName ?? 'den som registrerade'}. Kontrollera det mot beviset innan du godkänner.</p>
-          <p className="mb-2">Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.</p>
           <button className={BUTTON}>Godkänn beviset</button>
         </form>
       ) : null}
@@ -69,7 +68,7 @@ function Family({ company, family, name, currentUserId }: { company: NewBusiness
 }
 
 /** NY.68: om bolagen får göra nya affärer, vad som saknas, och spärren som administratören slår på. */
-export default function NewBusinessSection({ overview, currentUserId, feedback }: { overview: NewBusinessOverview | null; currentUserId: string; feedback: string | null }) {
+export default function NewBusinessSection({ overview, feedback }: { overview: NewBusinessOverview | null; feedback: string | null }) {
   const message = feedback && Object.hasOwn(PORTAL_FEEDBACK, feedback) ? PORTAL_FEEDBACK[feedback] : null
   const enabled = overview?.settings.enforcementEnabled === true
   const stopped = (overview?.companies ?? []).filter((company) => company.families[0].decision.outcome !== 'tillåt')
@@ -79,7 +78,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
       <div>
         <h2 id="nya-affarer-rubrik" className="text-xl font-black text-slate-950">Får bolaget göra nya affärer?</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en andra person har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
+          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en superadmin har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
         </p>
       </div>
       {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
@@ -155,7 +154,7 @@ export default function NewBusinessSection({ overview, currentUserId, feedback }
                   I drift nu: Ediel-id {company.current.legalEdielId ?? 'okänt'}, id i UNB för PRODAT {company.current.unbEdielIds?.join(', ') ?? 'okänt'}, ombud {company.current.transportAgentEdielId ?? ('transportAgentEdielId' in company.current ? 'inget' : 'okänt')}, Ediel-adress {company.current.edielAddresses?.join(', ') ?? 'okänd'}.
                 </p>
                 <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} currentUserId={currentUserId} />)}
+                  {FAMILIES.map((name, index) => <Family key={name} name={name} company={company} family={company.families[index]} mayApprove={overview.mayApprove} />)}
                 </div>
               </article>
             ))}

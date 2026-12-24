@@ -81,7 +81,7 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
 
 export type AgtApprovalRow = { portal_status: string | null; evidence_approved_at: string | null; needs_retest: boolean }
 
-/** NY.68: portalen visar Godkänd, en andra person har godkänt beviset och inget har ändrats sedan dess. */
+/** NY.68: portalen visar Godkänd, en superadmin har godkänt beviset och inget har ändrats sedan dess. */
 export function agtRowApproved(row: AgtApprovalRow): boolean {
   return row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
 }
@@ -102,7 +102,7 @@ export type OnboardingState = {
   agentVerifiedRoutes: number
   /** Ombudets certifikat godkänt i förtroendelistan (delat förtroende). */
   agentTrusted: boolean
-  /** AGT-rader för bolaget, med portalens status och den andra personens godkännande. */
+  /** AGT-rader för bolaget, med portalens status och superadminens godkännande. */
   agt: AgtApprovalRow[]
   /** Bolag i samma miljö bakom samma ombud som klarat provkörningen. */
   trialRunCompanies: number
