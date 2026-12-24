@@ -52,3 +52,20 @@ export async function Areas({ company, env }: { company: string; env: Environmen
     <Link className="underline" href={'/admin/ediel/signed-brp-declarations?companyId='+company+'#balansansvariga'}>Öppna registret för balansansvariga</Link>
   </div>
 }
+
+/** Reminder on the approval page. It informs only: it never changes readiness or stops an approval. */
+export async function AreasReminder({ company }: { company: string }) {
+  const result = await readAreas(company, 'production')
+  if (result?.ready) return null
+  const missing = result?.areas.filter(area => !area.expected || !area.consumption || !area.production) ?? []
+  return <section className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950">
+    <h2 className="font-black">Nätområden och balansansvariga är inte klara</h2>
+    <p className="mt-2">{!result
+      ? 'Uppgifterna kunde inte läsas. Ladda om sidan.'
+      : missing.length
+        ? `Kontrollera ${missing.map(area => area.code ?? 'uppgift utan områdeskod').join(', ')}. Balansansvarig behövs för både förbrukning och produktion.`
+        : 'Inga nätområden är angivna för bolaget.'}</p>
+    <p className="mt-2">Detta gäller elleverantörer. Påminnelsen stoppar inte godkännandet.</p>
+    <Link className="mt-2 inline-block underline" href={`/admin/ediel/ny-elhandlare?company=${encodeURIComponent(company)}&environment=production`}>Öppna nätområden</Link>
+  </section>
+}

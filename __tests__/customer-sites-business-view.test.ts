@@ -94,3 +94,12 @@ it('gives same-name sites distinct accessible metering region names', () => {
   expect(html).toContain('aria-label="Mätpunkter för anläggning 1: Bostad"')
   expect(html).toContain('aria-label="Mätpunkter för anläggning 2: Bostad"')
 })
+
+// r4456: NY.63
+it('offers a proposal only for an authorized production point of this customer',()=>{
+  const props={companyId:'company-a',customerId:'customer',primarySiteId:'one',sites:[site('one')],gridOwners:owners,
+    meteringPoints:[point('only','one',{measurement_type:'production'}),point('other','one',{measurement_type:'production',customer_id:'elsewhere'}),point('normal','one')]}
+  const label='Meddelandeförslag för produktion'
+  expect(renderToStaticMarkup(React.createElement(SitesView,props))).not.toContain(label)
+  expect(renderToStaticMarkup(React.createElement(SitesView,{...props,canPlanProduction:true})).split(label)).toHaveLength(2)
+})

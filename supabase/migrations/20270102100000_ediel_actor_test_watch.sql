@@ -611,3 +611,5 @@ END $$;
 
 RESET lock_timeout;
 RESET statement_timeout;
+
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();

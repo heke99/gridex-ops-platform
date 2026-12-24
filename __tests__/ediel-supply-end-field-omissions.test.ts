@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 // masterplan: AT-Z05H-SUPPLIER, AT-Z08H-SUPPLIER
 import {describe,expect,it,vi} from 'vitest'
 vi.mock('server-only',()=>({}))
@@ -79,7 +80,7 @@ describe('actual optional H08 installation renderer and physical child consumer'
   // Catalog evidence permits pure protocol rendering. It grants no agreement,
   // producer, reception, signature, legal or transport authority.
   const policy=resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:'Z08',direction:'outbound',subtypeOrReasonCode:'H',referenceDate:'2026-10-07',applicationReference:'23-DDQ-PRODAT',mode:'catalog_evidence'})
-  const rendered=buildProfiledProdatSegments({policy,context:{code:'Z08',bgmReference:'SYNTHETIC',transactionReference:'SYNTHETIC-H',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'735123456789012345',meterPointIdAgency:'9',customerId:'199001011234',customerIdCodeListQualifier:'SE2',customerIdAgency:'260',customerName:'Synthetic',customerAddress:'Street',customerPostalCode:'12345',customerCity:'Town',customerCountry:'SE',reasonForTransaction:'Z25',contractEndDate:'2026-10-16T12:30:00Z',...(selected?{siteAddress:'Site Street'}:{})},generatedAt:new Date('2026-10-07T12:00:00Z')})
+  const rendered=buildProfiledProdatSegments({policy,context:{code:'Z08',bgmReference:'SYNTHETIC',transactionReference:'SYNTHETIC-H',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'735123456789012345',meterPointIdAgency:'9',customerId:'199001011234',customerIdCodeListQualifier:'SE2',customerIdAgency:'260',customerName:'Synthetic',customerAddress:'Street',customerPostalCode:'12345',customerCity:'Town',customerCountry:'SE',reasonForTransaction:'Z25',contractEndDate:'2026-10-15T23:00:00Z',...(selected?{siteAddress:'Site Street'}:{})},generatedAt:new Date('2026-10-07T12:00:00Z')})
   return EdifactEnvelopeCodec.encode({sender:'12345',receiver:'54321',senderQualifier:'ZZ',receiverQualifier:'ZZ',interchangeReference:'SYNTHETIC',applicationReference:'23-DDQ-PRODAT',acknowledgementRequest:true,environment:'test',messages:[{messageReference:'SYNTHETIC',messageTypeToken:'PRODAT:D:97A:UN:E2SE6A',businessSegments:rendered.segments}]})
  }
  it('actual renderer omits the optional parent when no installation address was selected',()=>{

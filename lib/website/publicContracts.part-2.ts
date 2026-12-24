@@ -353,6 +353,7 @@ export function publicContractResponse(offer: PublicContractOffer) {
 }
 
 export type WebsiteLegalBundle = {
+  offerCustomerType: PublicContractOffer["customer_type"];
   offer_reference: string;
   bundle_version: string;
   required_types: string[];
@@ -560,6 +561,7 @@ export async function buildWebsiteLegalBundle(
 
   return {
     offer_reference: offerReference,
+    offerCustomerType: offer.customer_type,
     bundle_version: bundleVersionReference,
     required_types: requiredTypes,
     present_types: presentTypes,

@@ -25,6 +25,8 @@ export type ActiveZ01Input = {
   meteringPointId?: string | null
   operationId?: string | null
   gridOwnerId?: string | null
+  /** The job has no authorization of its own: never take over a draft bound to another scope. */
+  exactPoint?: boolean
 }
 
 /** Another active request the caller must reuse or stop at. Only an unprepared one depends on the grid owner. */
@@ -33,7 +35,8 @@ export function isSameZ01(row: Row, input: ActiveZ01Input): boolean {
     && row.site_id === input.siteId && row.request_type === 'z01_customer_masterdata'
     && ACTIVE_STATUSES.includes(String(row.status)) && !isRejectedZ01Request(row)
     && same(row.metering_point_id, input.meteringPointId)
-    && (hasOpenZ01(row) || same(row.grid_owner_id, input.gridOwnerId))
+    && (hasOpenZ01(row) || (same(row.grid_owner_id, input.gridOwnerId)
+      && (!input.exactPoint || (row.metering_point_id ?? null) === (input.meteringPointId ?? null))))
 }
 
 /**

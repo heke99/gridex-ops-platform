@@ -99,7 +99,9 @@ export default async function BillingAiParserPage() {
                     ? 'Fullmaktstagarens organisationsnummer stämmer. Granska originalet och rätten att anlita ombud innan du beslutar.'
                     : assessment === 'mismatch'
                       ? 'Fullmakten är ställd till ett annat bolag. Godkännande är spärrat.'
-                      : 'Kontrollera fullmaktens mottagare och omfattning i originalet.'}
+                      : assessment === 'unidentified'
+                        ? 'Uppgift saknas. Kontrollera fullmaktstagarens organisationsnummer i originalet.'
+                        : 'Kontrollera fullmaktens mottagare och omfattning i originalet.'}
                 </p>}
                 <div className="mt-4 grid gap-3 lg:grid-cols-2">
                   <pre className="max-h-52 overflow-auto rounded-2xl bg-slate-50 p-3 text-xs text-slate-700">{asJson(row.extracted_fields)}</pre>

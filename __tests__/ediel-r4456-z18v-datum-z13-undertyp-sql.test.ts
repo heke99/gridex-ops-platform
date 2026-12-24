@@ -494,7 +494,7 @@ describe('NY.45: en andra Z13 prövas mot samma undertyp', () => {
     await addCustomer(id, A.company)
     return id
   }
-  const HISTORY = { mode: 'VH' as const, start: '2026-06-30T22:00:00Z', end: '2026-09-30T22:00:00Z' }
+  const HISTORY = { mode: 'VH' as const, start: '2026-06-30T23:00:00Z', end: '2026-09-30T23:00:00Z' }
   const SAME = 'z13_same_sites_open_or_approved'
   async function waiting(own: Parameters<typeof mission>[0]) {
     const m = await mission(own), message = await queued(requestZ13(m))
@@ -699,7 +699,7 @@ describe('uppgiften när en begäran för hand hålls', () => {
   it.each([
     ['väntar på svar', { mode: 'V' as const }, false, 'TILLSTAND-7 (väntar på svar). Väntar på svar: begär svar (Z14) från nätföretaget.'],
     ['godkänd Z13V', { mode: 'V' as const }, true, 'TILLSTAND-7 (godkänt). Godkänt: avsluta tillståndet med Z18V först, om det inte längre behövs.'],
-    ['godkänd Z13VH', { mode: 'VH' as const, start: '2026-06-30T22:00:00Z', end: '2026-09-30T22:00:00Z' }, true, 'TILLSTAND-7 (godkänt). Godkänt: be nätföretaget sända Z15VH när historiken är levererad.'],
+    ['godkänd Z13VH', { mode: 'VH' as const, start: '2026-06-30T23:00:00Z', end: '2026-09-30T23:00:00Z' }, true, 'TILLSTAND-7 (godkänt). Godkänt: be nätföretaget sända Z15VH när historiken är levererad.'],
   ])('tillstånd finns redan (%s): vilket det är och vad handläggaren ska göra', async (_name, kind, approved, expected) => {
     const customer = randomUUID()
     await addCustomer(customer, A.company)
@@ -741,7 +741,7 @@ describe('rättigheter', () => {
 
 /** NY.45, NY.42: Z15VH uteblir. En handläggare stänger Z13VH hos oss, och ett nytt får sändas. */
 describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
-  const HISTORY = { mode: 'VH' as const, start: '2026-06-30T22:00:00Z', end: '2026-09-30T22:00:00Z' }
+  const HISTORY = { mode: 'VH' as const, start: '2026-06-30T23:00:00Z', end: '2026-09-30T23:00:00Z' }
   const REASON = 'Nätföretaget svarar inte på frågan om Z15VH.'
   const SAME = 'z13_same_sites_open_or_approved', CLOSED = 'history_permission_closed_locally'
   beforeAll(async () => { await db.exec(readFileSync(CLOSING, 'utf8')) }, 120_000)

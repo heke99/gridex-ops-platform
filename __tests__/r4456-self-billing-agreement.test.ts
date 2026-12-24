@@ -79,7 +79,9 @@ it('låser en använd serie, bevarar tidigare avtal och stoppar nya handlingar v
   expect(await read(3)).toMatchObject({ series: { prefix: 'NEW', firstNumber: 7, used: true } })
   await record(3, { choice: 'revoked', evidenceReference: 'Test B', agreedOn: '2026-01-03' })
   expect(await agreement(3)).toBeNull()
-  expect(await agreement(3, '2026-01-02')).toBeNull()
+  // 20270120400006 preserves the terms in force on the requested historical day.
+  expect(await agreement(3, '2026-01-02')).toMatchObject({ settingsId: updated, prefix: 'NEW', firstNumber: 7, electronicConsent: false })
+  expect(await agreement(3, '2026-01-03')).toBeNull()
   await record(2, { choice: 'own_invoice', evidenceReference: 'Test C', agreedOn: '2026-01-04' })
   expect(await agreement(2)).toBeNull()
   expect(await read(2)).toMatchObject({ agreement: { choice: 'own_invoice' } })

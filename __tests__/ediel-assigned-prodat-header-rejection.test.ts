@@ -1,3 +1,4 @@
+// r4456: SV.02, F11
 import {beforeEach,expect,it,vi} from 'vitest'
 import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {guideOrderedFixtureRaw} from '@/__tests__/helpers/prodatGuideOrderedFixture'
@@ -331,4 +332,24 @@ it.each([null,'invalid-retained-clock'] as const)('omits optional PRODAT178 for 
    .toEqual([['137','202701011300','203']])
   expect(segmentComposite(wire.segments.find(row=>row.tag==='BGM'),3,wire.una)).toEqual(['27'])
  }finally{vi.useRealTimers()}
+})
+
+// SV.02. Kontrollera möjligheten att nå den befintliga, källbundna rättelsen.
+// Ingen roll eller mottagare injiceras i produktionskoden.
+it('DDQ, saknat 311 i Z04H når APERAK med egen applikationsreferens',async()=>{
+ const {draft}=await corrected311Draft()
+ expect(draft.applicationReference).toBe('23-DDQ-PRODAT')
+})
+it.each([
+ ['Z04','Z22','23-DDQ-PRODAT'],
+ ['Z14','S17','23-DGI-PRODAT'],
+])('tomt 311 i %s, förväntad svarskod för %s är %s', (code,reason,expected)=>{
+ const original=payload('311').replace('BGM+Z04','BGM+'+code).replace('CAV+Z25','CAV+'+reason)
+ expect(parseEdifactPayload(original).applicationReference).toBeNull()
+ expect(observeAssignedProdatHeaderNegativeField(original),'Kan inte nå 311-rättelse till '+expected).toBe('311')
+})
+it('felaktig 311 i Z04H ska kunna rättas till 23-DDQ-PRODAT',()=>{
+ const original=payload().replace('23-DDQ-PRODAT','23-DGI-PRODAT')
+ expect(parseEdifactPayload(original).applicationReference).toBe('23-DGI-PRODAT')
+ expect(observeAssignedProdatHeaderNegativeField(original)).toBe('311')
 })

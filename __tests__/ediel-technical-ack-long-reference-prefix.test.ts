@@ -43,8 +43,26 @@ function functionBody(definition:string){
  if(end<start)throw Error('closed_capture_body_unavailable')
  return definition.slice(start,end)
 }
+const sharedFileHash='690a675a3b10b92da56e8fe5cfdb7f781c553abb63d3176097f6bf8f1167654a'
+function fileGuardEdits(){
+  const file=readFileSync(resolve('supabase/migrations/20270103110000_ediel_shared_address_file_contrl.sql'),'utf8')
+  const edits=[...file.matchAll(/replace_in_function\('gridex_ediel_technical_ack\.require_contrl_v1\(public\.ediel_messages\)',\s*\$old\$([\s\S]*?)\$old\$,\s*\$new\$([\s\S]*?)\$new\$,1\);/g)]
+  expect(edits).toHaveLength(2)
+  return edits
+}
 function closedEpochDefinition(definition:string,epoch:Epoch){
  let body=functionBody(definition),hash=digest(body)
+ // NY.54 added two file-level guards. Reverse both only for this pinned historical test.
+ if(hash===sharedFileHash){
+  const edits=fileGuardEdits()
+  for(const [,original,patch] of edits){
+   expect(body.split(patch)).toHaveLength(2)
+   body=body.replace(patch,()=>original)
+  }
+  hash=digest(body)
+  expect(hash).toBe(currentCaptureHash)
+  definition=definition.replace(functionBody(definition),()=>body)
+ }
  if(hash===currentCaptureHash){
   if(body.split(currentParentLookup).length!==2)throw Error('closed_capture_transform_unrecognized')
   const historical=body.replace(currentParentLookup,()=>prefixParentLookup)
@@ -232,11 +250,17 @@ it('an independently changed predecessor is refused without altering its body or
 })
 it('the current capture reconstructs the exact source-qualified prefix body and round-trips every byte',()=>{
  const actual=definition('gridex_ediel_technical_ack.require_contrl_v1'),body=functionBody(actual)
- expect(digest(body)).toBe(currentCaptureHash)
+ expect(digest(body)).toBe(sharedFileHash)
  const historical=functionBody(closedEpochDefinition(actual,'new'))
  expect(digest(historical)).toBe(epochHashes.new)
  expect(historical.split(prefixParentLookup)).toHaveLength(2)
- expect(historical.replace(prefixParentLookup,()=>currentParentLookup)).toBe(body)
+ let rebuilt=historical.replace(prefixParentLookup,()=>currentParentLookup)
+ expect(digest(rebuilt)).toBe(currentCaptureHash)
+ for(const [,original,patch] of fileGuardEdits()){
+  expect(rebuilt.split(original)).toHaveLength(2)
+  rebuilt=rebuilt.replace(original,()=>patch)
+ }
+ expect(rebuilt).toBe(body)
 })
 it('a capture outside the source-qualified bodies fails before guard installation',()=>{
  const actual=definition('gridex_ediel_technical_ack.require_contrl_v1'),body=functionBody(actual)

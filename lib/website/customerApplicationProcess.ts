@@ -16,6 +16,7 @@ import { failApplicationProvisioning, type commitApplicationProvisioning } from 
 import { buildPublicLegalUrl, loadCompanySlugById } from "@/lib/legal/publicLegalDocuments";
 import { validateWebsiteQuote, WebsiteQuoteValidationError, type WebsiteQuoteRecord } from "@/lib/pricing/websiteQuotes";
 import { websiteSettlementForContract, type WebsiteSettlement } from "@/lib/pricing/websiteSettlement";
+import type { WebsiteEarlyStartRequest } from "./earlyStart";
 import { commitWebsiteApplication, holdWebsiteApplication } from "./customerApplicationCommit";
 import { finalizeWebsiteContractSignature, loadExistingIdentity, upsertPortalIdentity } from "./customerApplicationCommunication";
 import type { WebsiteContractCreateResult } from "./customerApplicationCommunication";
@@ -1237,11 +1238,13 @@ export async function processWebsiteCustomerApplication(input: {
 
     let legalAcceptanceIds: Record<string, string> = {};
     // NY.68: satt när avtalet väntar på bolagets aktörstest i stället för att tecknas.
+    let earlyStartRequest: WebsiteEarlyStartRequest | undefined;
     let waitingId: string | null = null;
 
     if (contract && publicOffer && selectedOfferReference) {
       const signatureResult = await stage("legal_acceptance", () =>
         finalizeWebsiteContractSignature({
+          customerType: body.customer.customer_type,
           companyId: input.client.company_id,
           customerId: resolvedCustomerResult.customer.id,
           contract: contract as WebsiteContractCreateResult,
@@ -1257,6 +1260,7 @@ export async function processWebsiteCustomerApplication(input: {
       );
       contract = signatureResult.contract;
       legalAcceptanceIds = signatureResult.acceptanceIds;
+      earlyStartRequest = signatureResult.earlyStartRequest;
       waitingId = signatureResult.waitingId;
       responsePayload.contract_status = contract.status;
       responsePayload.signed_at = waitingId
@@ -1380,6 +1384,7 @@ export async function processWebsiteCustomerApplication(input: {
     }
 
     const commit = {
+      earlyStartRequest,
       responsePayload,
       warnings: [...readiness.warnings, ...poaWarnings],
       provisioning: {

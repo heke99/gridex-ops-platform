@@ -1,7 +1,7 @@
 // r4456: PM.13, NY.24, NY.62
 // Fält 319 i mottagen Z04D genom det riktiga inkommande flödet mot hela databasschemat i PGlite: uppgiften till
 // handläggaren och att en omkörning upprepar det sparade beslutet i stället för att slå upp referensen igen. Inget sänds.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -12,7 +12,7 @@ import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { clientA, clientB, companies, gridex, noticeWire, receive, smtpEnvironment, startSupplyReceptionStack, type Company } from './helpers/supplyReceptionStack'
 
 type Reply = { data: unknown; error: { code?: string; message: string } | null }
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, replies: {} as Record<string, Reply>, calls: [] as string[], broken: null as string | null }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, replies: {} as Record<string, Reply>, calls: [] as string[], pauseLookup: null as null | (() => Promise<void>), broken: null as string | null }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
 vi.mock('server-only', () => ({}))
@@ -21,7 +21,10 @@ vi.mock('@/lib/supabase/service', () => {
   return { supabaseService: { from: client.from, rpc: (name: string, args?: Record<string, unknown>) => {
     io.calls.push(name)
     const reply = name in io.replies ? Promise.resolve(io.replies[name]) : client.rpc(name, args)
-    return Object.assign(reply, { abortSignal: () => reply })
+    const pause = name === LOOKUP && io.pauseLookup
+    if (pause) io.pauseLookup = null
+    const result = pause ? reply.then(async value => { await pause(); return value }) : reply
+    return Object.assign(result, { abortSignal: () => result })
   } } }
 })
 // Ett avbrott mellan beslut och svar: det valda svaret kan inte sparas.
@@ -39,7 +42,7 @@ import { getEdielMessageById } from '@/lib/ediel/db'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { decideZ04DReferences } from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 
-const T = 120_000, LOOKUP = 'ediel_match_production_reference_v1', TASK = 'ediel_ensure_production_reference_task_v1'
+const T = 120_000, LOOKUP = 'ediel_first_production_reference_v1', TASK = 'ediel_ensure_production_reference_task_v1'
 const rows = async <R,>(sql: string, params: unknown[] = []) => (await io.db.query<R>(sql, params)).rows
 let facility = 0
 const facilities = () => { facility += 1; const own = `7351234567${String(facility).padStart(4, '0')}`; return { point: `${own}1000`, consumptionPoint: `${own}9000`, other: `${own}8000` } }
@@ -63,7 +66,7 @@ const tasks = (id: string) => rows<{ id: string; company: string; status: string
   where task_type='ediel_production_reference' and metadata->>'edielMessageId'=$1`, [id])
 const supplyTasks = (id: string) => rows<{ company: string; status: string }>(`select company_id company, status from customer_operation_tasks where metadata->>'lastResortMessageId'=$1`, [id])
 const holds = (id: string) => rows<{ message: string }>(`select message from ediel_message_events where ediel_message_id=$1 and payload->>'productionReferenceDecision'='held'`, [id])
-const lookups = () => io.calls.filter(name => name === LOOKUP).length
+const lookups = () => io.calls.filter(name => name === LOOKUP || name === 'ediel_match_production_reference_v1').length
 const as = async (sql: string) => io.db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 /** Beslutet tas men svaret kan inte sparas. */
 async function decideOnly(c: Company, wire: string) {
@@ -79,7 +82,7 @@ beforeAll(async () => {
   io.db = await startSupplyReceptionStack(async db => {
     await db.exec('set check_function_bodies = on')
     for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link',
-      '20270120330000_ediel_match_production_reference', '20270120335000_ediel_saved_production_reference']) await applyForwardMigration(db, name)
+      '20270120330000_ediel_match_production_reference', '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference']) await applyForwardMigration(db, name)
   })
   await io.db.exec(addProductionConstraints(false))
 }, 300_000)
@@ -148,6 +151,68 @@ describe('uppgiften till handläggaren', () => {
     expect(await answers(id)).toEqual(first)
   }, T)
 })
+
+it('en förhandsvisning i lästransaktion låser inget beslut och en främmande källa får inte skriva', async () => {
+  const c = gridex, f = facilities(), wire = notice(c, f), id = await receive(io.db, c, wire)
+  const hash = createHash('sha256').update(wire).digest('hex')
+  const stored = () => rows('select lines from gridex_received_sources.production_reference_decisions where source_message_id=$1', [id])
+  const result = await io.db.transaction(async tx => {
+    await tx.exec('set transaction read only; set local role service_role')
+    return tx.query(`select public.ediel_first_production_reference_v1($1,$2,'test',$3,false) #>> '{decision,lines,0,result}' as checked`,
+      [c.id,id,hash])
+  })
+  expect(result.rows).toEqual([{ checked: 'unknown' }])
+  const args = { p_company_id: c.id, p_message_id: id, p_environment: 'test', p_payload_hash: hash, p_commit: true }
+  for (const change of [{ p_company_id: clientA.id }, { p_environment: 'production' }, { p_payload_hash: '0'.repeat(64) }]) {
+    const reply = await pgliteServiceClient(() => io.db).rpc(LOOKUP, { ...args, ...change })
+    expect(reply.error).toMatchObject({ code: '42501' })
+  }
+  expect(await stored()).toEqual([])
+  await pendingConsumption(io.db, c, f.consumptionPoint)
+  await again(c, id)
+  expect(await stored()).toEqual([{ lines: [{ lineIndex: 0, result: 'known' }] }])
+  expect(await aperak(id)).toMatchObject([{ outcome: 'positive' }])
+  expect(await tasks(id)).toEqual([])
+  expect(await rows(`select rolname from pg_roles where rolname in ('service_role','anon','authenticated')
+    and has_table_privilege(rolname,'gridex_received_sources.production_reference_decisions','select,insert,update,delete')`)).toEqual([])
+}, T)
+
+function barrier() {
+  let release!: () => void
+  const ready = new Promise<void>(resolve => { release = resolve })
+  return { ready, release }
+}
+
+it.each(['known', 'unknown'])('två samtidiga prövningar behåller det först sparade beslutet (%s)', async winner => {
+  const c = clientA, f = facilities(), id = await receive(io.db, c, notice(c, f))
+  if (winner === 'known') await pendingConsumption(io.db, c, f.consumptionPoint)
+  // Pausa när 319 sparats men innan någon fullständig prövning har sparats.
+  const lookedUp = barrier(), resume = barrier()
+  io.pauseLookup = () => { lookedUp.release(); return resume.ready }
+  const delayed = again(c, id).then(() => null, (error: unknown) => error)
+  await Promise.race([lookedUp.ready, delayed.then(error => { throw error ?? new Error('lookup missing') })])
+  try {
+    if (winner === 'unknown') await pendingConsumption(io.db, c, f.consumptionPoint)
+    else await as(`update website_customer_applications set status='cancelled' where company_id='${c.id}' and external_customer_id='${f.consumptionPoint}'`)
+    const original = (await getEdielMessageById(id))!
+    const preview = await decideZ04DReferences(original)
+    expect(preview.issues).toHaveLength(winner === 'known' ? 0 : 1)
+    await expect(decideZ04DReferences(original, true)).rejects.toThrow('production_reference_decision_unproven')
+    await again(c, id)
+  } finally { resume.release() }
+  const conflict = await delayed
+  expect(lookups()).toBe(3)
+  const decisions = () => rows(`select distinct o->'reasonCodes' ? 'PRODAT_CONSUMPTION_REFERENCE_UNKNOWN' as unknown
+    from gridex_received_sources.prodat_application_facets f,
+    lateral jsonb_array_elements(f.application_facts_text::jsonb->'objects') o where f.source_message_id=$1`, [id])
+  expect(await decisions()).toEqual([{ unknown: winner === 'unknown' }])
+  expect(conflict).toBeNull()
+  await again(c, id)
+  expect(lookups()).toBe(3)
+  expect(await decisions()).toEqual([{ unknown: winner === 'unknown' }])
+  expect(await aperak(id)).toMatchObject([{ company: c.id, outcome: winner === 'known' ? 'positive' : 'negative' }])
+  expect(await tasks(id)).toHaveLength(winner === 'known' ? 0 : 1)
+}, T)
 
 describe('omkörningen upprepar det sparade beslutet', () => {
   it.each(['kund', 'ansökan'])('anläggningen blir känd genom %s mellan beslut och svar: svaret är fortfarande 42/319', async kind => {
@@ -277,8 +342,9 @@ it('tre bolag hålls isär: samma referens är känd hos ett och okänd hos de a
     }
   }
   expect(await rows(`select p.proname, p.provolatile, has_function_privilege('service_role',p.oid,'execute') service, has_function_privilege('authenticated',p.oid,'execute') signed_in, has_function_privilege('anon',p.oid,'execute') anonymous
-    from pg_proc p where p.proname in ('ediel_read_production_reference_decision_v1','ediel_ensure_production_reference_task_v1','production_reference_faults_v1') order by 1`)).toEqual([
+    from pg_proc p where p.proname in ('ediel_first_production_reference_v1','ediel_read_production_reference_decision_v1','ediel_ensure_production_reference_task_v1','production_reference_faults_v1') order by 1`)).toEqual([
     { proname: 'ediel_ensure_production_reference_task_v1', provolatile: 'v', service: true, signed_in: false, anonymous: false },
+    { proname: 'ediel_first_production_reference_v1', provolatile: 'v', service: true, signed_in: false, anonymous: false },
     { proname: 'ediel_read_production_reference_decision_v1', provolatile: 'v', service: true, signed_in: false, anonymous: false },
     { proname: 'production_reference_faults_v1', provolatile: 'i', service: false, signed_in: false, anonymous: false }])
 }, T)

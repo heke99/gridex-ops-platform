@@ -69,13 +69,13 @@ it('använder endast styrkt andel för rätt punktpar, bolag och dag', async () 
   for (const n of [1,2,3]) {
     expect(await read(n)).toBeNull()
     const reviewId = await save(n, { share: '0.'+n })
-    expect(await read(n,'2027-01-01')).toEqual({ reviewId,share:'0.'+n })
-    expect(await read(n,'2027-02-28')).toEqual({ reviewId,share:'0.'+n })
+    expect(await read(n,'2027-01-01')).toEqual({ reviewId,share:'0.'+n,external:false })
+    expect(await read(n,'2027-02-28')).toEqual({ reviewId,share:'0.'+n,external:false })
     expect(await read(n,'2027-03-01')).toBeNull()
   }
   const changed = await save(1,{ share:'0.25',validFrom:'2027-02-01' })
   expect(await read(1)).toBeNull()
-  expect(await read(1,'2027-02-03')).toEqual({ reviewId:changed,share:'0.25' })
+  expect(await read(1,'2027-02-03')).toEqual({ reviewId:changed,share:'0.25',external:false })
   await expect(save(1,{ revoked:true,reviewId:id(99),evidenceReference:'Återkallelse' })).rejects.toThrow('energy_sharing_review_missing')
   await save(1,{ revoked:true,reviewId:changed,evidenceReference:'Återkallelse' })
   expect(await read(1,'2027-02-03')).toBeNull()
@@ -159,7 +159,7 @@ it('läser den styrkta fördelningen i en skrivskyddad transaktion även med kop
   await db.exec('begin read only')
   try {
     expect((await db.query('show transaction_read_only')).rows).toEqual([{transaction_read_only:'on'}])
-    expect(await read(1)).toEqual({reviewId,share:'0.3'})
+    expect(await read(1)).toEqual({reviewId,share:'0.3',external:false})
     expect(await read(1,'2027-03-01')).toBeNull()
   } finally { await db.exec('rollback') }
 })

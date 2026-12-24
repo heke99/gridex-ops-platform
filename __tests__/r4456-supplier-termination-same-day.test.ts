@@ -1034,7 +1034,7 @@ describe('uppgiften stängs av bevis', () => {
 
 describe('larmkön med uppsägningarna ovanpå de äldre källorna', () => {
   const queueSection = () => { const sql = readFileSync(`supabase/migrations/${SAME_DAY_MIGRATION}`, 'utf8'), from = sql.indexOf('-- LARMKÖN:'); return sql.slice(from, sql.indexOf('\n$$;', sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_ops_alarm_mail_queue_v1()', from)) + 4) }
-  const functions = () => rows(`select p.proname as name, p.prosecdef as definer, p.proconfig as config, has_function_privilege('service_role', p.oid, 'execute') as service,
+  const functions = () => rows<{ name: string; definer: boolean; config: string[] | null; service: boolean; client: boolean; others: boolean; body: string }>(`select p.proname as name, p.prosecdef as definer, p.proconfig as config, has_function_privilege('service_role', p.oid, 'execute') as service,
     has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute') as client,
     exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where a.grantee <> p.proowner) as others, md5(p.prosrc) as body
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('gridex_ops_alarm_mail_queue_sources_v1', 'gridex_ops_alarm_mail_queue_v1') order by 1`)

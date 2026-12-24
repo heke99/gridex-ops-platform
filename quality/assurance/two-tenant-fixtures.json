@@ -2896,7 +2896,7 @@
    "evidence": [
     "app/portal/fakturor/[id]/pdf/route.ts:25#const context = await getCustomerPortalContext()",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
-    "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
+    "lib/customer-portal/db.ts:245#.eq('company_id', context.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

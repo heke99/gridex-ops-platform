@@ -2,6 +2,7 @@
 import { SWITCH_T24_LABEL, SWITCH_T24_REVIEW_RESULTS } from '@/lib/ediel/operations/switchT24Text'
 
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
+  Q2: 'Nätavtalets start vid begäran om mätvärden',
   T24: SWITCH_T24_LABEL, T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
   'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', J12: 'Mätföreskriften EIFS 2025:1 efter årsskiftet', 'Sak.S07': 'Energidelning med start före anmälan',
   'PM.14': 'Ofullständig mätning av inmatad el',
@@ -13,10 +14,11 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { utilts_code_review: 'Kontrollera UTILTS-meddelandet', permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  network_contract_start_missing: 'Kontrollera nätavtalets startdatum med nätföretaget. Den här uppgiften stoppar inte begäran om mätvärden.',
   ...SWITCH_T24_REVIEW_RESULTS,
   metering_period_review: 'Kontrollera mätperioden mot kundens återkallelse och nätföretagets slutdatum. Inga mätvärden har sparats från meddelandet.',
   production_response_partial: 'Svaret täcker bara en del av den begärda inmatningen. Kontrollera vilka kvartsvärden som saknas med nätföretaget.',

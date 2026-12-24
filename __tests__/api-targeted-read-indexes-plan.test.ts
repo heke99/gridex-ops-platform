@@ -23,6 +23,9 @@ const NOW = '2026-12-02T12:00:00Z'
 const customerId = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
 let db: PGlite
+// NY.42 added these two indexes after API-166. Check both the original
+// migration transition and the current planner with the full set of indexes.
+const laterMeteringIndexes = ['metering_values_customer_read_at_idx', 'metering_values_company_read_at_id_idx']
 const before: Record<string, string> = {}
 const beforeRows: Record<string, unknown> = {}
 
@@ -107,7 +110,8 @@ beforeAll(async () => {
   await db.exec(tableDdl('public.customers'))
   for (const [table, index] of Object.entries(NEW_INDEXES)) {
     await db.exec(tableDdl(table))
-    for (const ddl of tableIndexes(table, [index])) await db.exec(ddl)
+    const exclude = table === 'public.metering_values' ? [index, ...laterMeteringIndexes] : [index]
+    for (const ddl of tableIndexes(table, exclude)) await db.exec(ddl)
   }
   await db.exec(functionDdl('public.gridex_portal_monthly_consumption_v1'))
   await db.exec('alter table gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner')
@@ -179,5 +183,19 @@ describe('API targeted read indexes (20261201180000)', () => {
     expect(plan).not.toMatch(/Rows Removed by Filter: \d{3,}/)
     expect(after.rows).toEqual(beforeRows.monthly)
     expect(after.rows.map((row) => (row as { month_key: string }).month_key)).toEqual(['2026-02', '2026-01'])
+
+    const indexes = tableIndexes('public.metering_values')
+    for (const name of laterMeteringIndexes) {
+      const ddl = indexes.find(statement => statement.startsWith(`CREATE INDEX ${name} `))
+      if (!ddl) throw new Error(`Missing NY.42 index ${name}`)
+      await db.exec(ddl)
+    }
+    await db.exec('analyze public.metering_values')
+    const current = await nestedPlans(db, monthly)
+    const currentPlan = current.plans.join('\n')
+    expect(currentPlan).toMatch(/Index (Only )?Scan using metering_values_(customer_read_at|portal_consumption)_idx on metering_values mv .*actual rows=500 loops=1/)
+    expect(currentPlan).toMatch(/Index Cond: .*company_id = .*customer_id = ANY/)
+    expect(currentPlan).not.toMatch(/Rows Removed by Filter: \d{3,}/)
+    expect(current.rows).toEqual(beforeRows.monthly)
   })
 })

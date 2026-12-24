@@ -1,17 +1,17 @@
 // r4456: NY.58
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import {
   CLIENT_A as A, CLIENT_B as B, GRIDEX, REGISTRAR, createNewBusinessDatabase, refusal, uid,
 } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec("SET check_function_bodies = on; SET timezone = 'America/New_York'")
-  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
+  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110010000_agent_handover']) {
+    await applyForwardMigration(db, migration)
   }
 }, 180000)
 beforeEach(async () => {
@@ -46,13 +46,14 @@ it.each([
 })
 
 it('avslut kräver anmälan och bedöms på första dagen utan uppdrag', async () => {
-  const close = (day: string) => db.query(`UPDATE tenant_counterparty_relations
-    SET valid_to=$3::date::timestamp AT TIME ZONE 'Europe/Stockholm', agent_notice_on='2026-03-17'
-    WHERE company_id=$1 AND id=$2`,[A,uid(61),day])
+  // 20270110010000 checks the handover before checking its notice.
+  const close = (day: string, notice: string | null = '2026-03-17') => db.query(`UPDATE tenant_counterparty_relations
+    SET valid_to=$3::date::timestamp AT TIME ZONE 'Europe/Stockholm', agent_notice_on=$4,
+        agent_handover='Överlämnat i provet',agent_closed_at=now(),agent_closed_by=$5,agreement_updated_by=$5
+    WHERE company_id=$1 AND id=$2`,[A,uid(61),day,notice,REGISTRAR])
   await expect(refusal(db, () => db.query("UPDATE tenant_counterparty_relations SET valid_to='2026-03-31' WHERE company_id=$1 AND id=$2",
-    [A,uid(61)]))).resolves.toMatchObject({message:'agent_invalid_notice'})
-  // Kolumnen tillkommer i nästa migrering för överlämning.
-  await db.exec('ALTER TABLE tenant_counterparty_relations ADD COLUMN IF NOT EXISTS agent_notice_on date')
+    [A,uid(61)]))).resolves.toMatchObject({message:'agent_handover_required'})
+  await expect(refusal(db, () => close('2026-03-31', null))).resolves.toMatchObject({message:'agent_invalid_notice'})
   expect((await refusal(db, () => close('2026-03-30')))?.message).toContain('2026-03-31')
   expect((await refusal(db, () => close('2026-04-06')))?.message).toContain('2026-04-07')
   expect((await close('2026-03-31')).affectedRows).toBe(1)

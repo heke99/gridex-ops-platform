@@ -70,6 +70,8 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
       values ('${'c'.repeat(40)}','1','1','production','20261231887000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
     insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231887000') on conflict (id) do update set is_ready=true;
     ${platformEvidence('TGT')};${platformEvidence('RESTORE_REPLAY')};
+    insert into gridex_production_settings.term_versions(company_id,kind,terms_text,price_model,valid_from,created_by)
+      select id,'receipt_terms','Påhittade villkor','{"model":"prov"}','2026-01-01','${APPROVER}' from companies where id in ('${GRIDEX}','${CLIENT_A}','${CLIENT_B}');
     insert into ediel_production_state(company_id,state,state_version,blocked_reason,approved_at) values ('${GRIDEX}','blocked',7,'configuration_changed','2026-09-01');
     insert into ediel_send_locks(company_id,environment,lock_key,locked,locked_reason) values ('${GRIDEX}','production','a',true,'configuration_changed')`)
   return db

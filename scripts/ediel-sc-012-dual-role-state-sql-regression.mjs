@@ -41,6 +41,7 @@ const functions = [
   'public.gridex_swedish_legal_identity_v1',
   'gridex_received_sources.normal_switch_scope_effect_v1',
   'gridex_regulated_supply.lock_graph_v1',
+  'gridex_regulated_supply.waiting_production_objects_v1',
   'gridex_bilateral_prodat.lock_graph_v1',
   'gridex_bilateral_prodat.lock_source_receipts_v1',
   'gridex_bilateral_prodat.lock_closure_v1',

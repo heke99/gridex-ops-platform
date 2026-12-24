@@ -1,8 +1,8 @@
 // r4456: NY.53, NY.58
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { CLIENT_A as A, CLIENT_B as B, GRIDEX, GRIDEX_ACTOR, OUTSIDER, REGISTRAR, createNewBusinessDatabase, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 let change: string
@@ -15,7 +15,7 @@ beforeAll(async () => {
   await db.exec("set check_function_bodies = on; set timezone = 'America/New_York'")
   for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110003000_agent_handover_task',
     '20270110010000_agent_handover','20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas','20270110041000_supplier_audit']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   await seed(db,`
     insert into platform_market_actors(id,name) values ('${agent}','Nytt ombud'),('${GRIDEX_ACTOR}','Gammalt ombud');

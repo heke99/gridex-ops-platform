@@ -188,6 +188,21 @@ export function committedS01AreaPrecisionBody(revision: string, base: {body: str
   return {body:s01AreaExpectedPrecisionBody(base.body,source),migrationHash}
 }
 
+// R44.5.6: the area series of S05 and E31 replace one text in the body above.
+export function committedAreaSeriesPrecisionBody(revision: string, base: { body: string; migrationHash: string }) {
+  const migration = '20270120222000_ediel_settlement_area_series.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  const migrationHash = createHash('sha256').update(source).digest('hex')
+  expect(migrationHash, migration).toBe(manifest.files[migration])
+  const patches = [...source.matchAll(/'gridex_utilts_binding\.persist_consumption_before_precision_v1\([^']*',\s*'([0-9a-f]{64})',\s*\$old\$([\s\S]*?)\$old\$, \$new\$([\s\S]*?)\$new\$\)/g)]
+  expect(patches, migration).toHaveLength(1)
+  const [, guardHash, previous, replacement] = patches[0]
+  expect(createHash('sha256').update(base.body).digest('hex'), `${migration}:predecessor`).toBe(guardHash)
+  expect(base.body.split(previous), `${migration}:replacement anchor`).toHaveLength(2)
+  return { body: base.body.replace(previous, () => replacement), migrationHash }
+}
+
 export type PersistenceCatalogFunction = {
   oid: number; signature: string; name: string; schema: string; owner: string; language: string;
   securityDefiner: boolean; kind: string; config: string[] | null; argumentNames: string[] | null;

@@ -28,6 +28,7 @@ import {
 import { TenantWebsiteGoLivePanel } from "@/components/admin/go-live/TenantWebsiteGoLivePanel";
 import { CertificationEvidencePanel } from "@/components/admin/go-live/CertificationEvidencePanel";
 import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
+import { AreasReminder } from "@/app/admin/ediel/ny-elhandlare/areas";
 import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
 import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
 
@@ -192,6 +193,7 @@ export default async function PlatformGoLiveCompanyPage({
         ) : null}
 
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
+        <AreasReminder company={companyId} />
         {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}
 
         <ActorCompanyIdentityCard summary={summary} />

@@ -1,7 +1,8 @@
 // r4456: PM.14
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
-import { functionDdl, readMigration, tableDdl } from './helpers/canonicalPgliteSchema'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { canonicalSchema, functionDdl, tableIndexes, tableDdl } from './helpers/canonicalPgliteSchema'
 
 const db = new PGlite()
 const id = (n: number) => '7d1a0000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -19,9 +20,15 @@ const state = async (tenant: Tenant) => (await db.query(
     $1,$2,$3,$4::timestamptz,$4::timestamptz+interval '24 hours')`,
   [tenant.company, tenant.production, tenant.customer, start])).rows[0]
 
+async function restrict(tenant: Tenant) {
+  await db.query("update ediel_messages set application_reference='23-DGI-E66-T' where company_id=$1 and id=$2",[tenant.company,tenant.message])
+  await db.query("update normalized_metering_values set source_message_id=$1 where company_id=$2 and metering_point_id=$3",
+    [tenant.message,tenant.company,tenant.production])
+}
+
 beforeAll(async () => {
   await db.exec(`
-    CREATE TABLE metering_points (id uuid primary key, company_id uuid, product_direction text, measurement_type text);
+    CREATE TABLE metering_points (id uuid primary key, company_id uuid, product_direction text, measurement_type text, customer_id uuid);
     CREATE TABLE customer_supply_periods (id uuid primary key default gen_random_uuid(), company_id uuid,
       metering_point_id uuid, customer_id uuid, status text, start_date date, end_date date,
       actual_start_date date, actual_end_date date, market_start_at timestamptz, market_end_at timestamptz,
@@ -30,20 +37,42 @@ beforeAll(async () => {
       energy_direction text, status text, actual_start_date date, actual_start_at date, confirmed_start_date date,
       confirmed_start_at date, grid_owner_confirmed_start_at date, ediel_confirmed_start_at date, ends_at date);
     CREATE TABLE ediel_messages (id uuid primary key, company_id uuid, message_received_at timestamptz, environment text default 'test',
-      message_family text default 'UTILTS', message_code text default 'E66', direction text default 'inbound');
+      message_family text default 'UTILTS', message_code text default 'E66', direction text default 'inbound',
+      grid_owner_data_request_id uuid, customer_id uuid, metering_point_id uuid, site_id uuid, message_standard text default 'edifact', application_reference text);
+    -- 20270120312003 and 20270120312004 also check partial E73 replies.
+    CREATE SCHEMA gridex_utilts_binding;
+    CREATE SCHEMA gridex_e66_intake;
+    ${tableDdl('public.grid_owner_data_requests')}
+    ${tableDdl('public.metering_values')}
+    ${tableDdl('public.ediel_ack_transaction_results')}
+    ${tableDdl('gridex_utilts_binding.metering_application_receipts')}
+    ${tableDdl('gridex_e66_intake.mixed_e73_request_basis')}
+    ${['e73_sent_request_range_v1','e66_business_coverage_v1','verify_sealed_e73_v1','review_partial_production_v1']
+      .map(name => functionDdl('gridex_utilts_binding.'+name)).join('\n')}
     ${tableDdl('public.ediel_rule_reviews')}
     ${tableDdl('public.ediel_rule_review_events')}
     ${functionDdl('public.gridex_ediel_rule_review_record_v1')}
     CREATE TABLE data_attribution_anomalies (company_id uuid, resolved_at timestamptz);
     ${tableDdl('public.normalized_metering_values')}
+    CREATE SCHEMA gridex_ediel_ack_replay;
+    CREATE SCHEMA gridex_metering_method_changes;
+    ${functionDdl('gridex_metering_method_changes.canonical_tuple_projection_v1')}
+    ${functionDdl('gridex_metering_method_changes.requested_method_supported_v1')}
+    ${['public.metering_value_sources','public.ediel_data_access_grants','public.ediel_service_assignments','public.ediel_service_evidence',
+      'gridex_ediel_ack_replay.metering_value_permission_links','gridex_ediel_ack_replay.metering_permission_series_scopes',
+      'gridex_ediel_ack_replay.metering_permission_limits','gridex_ediel_ack_replay.metering_permission_data_locks'].map(tableDdl).join('\n')}
+    ${functionDdl('gridex_ediel_ack_replay.permission_site_locked_v1')}
+    ${functionDdl('gridex_ediel_ack_replay.metering_value_readable_v1')}
+    ${canonicalSchema.match(/^CREATE VIEW public\.normalized_metering_values_readable_v1 [^;]*;/m)![0]}
+    ${tableIndexes('public.normalized_metering_values').find(sql => sql.startsWith('CREATE INDEX normalized_production_withdrawals_idx '))}
     ${tableDdl('public.metering_series_watch')}
     ${['supply_period_match','value_is_final','day_direction','day_values','day_state','day_reception','daily_control']
       .map(name => functionDdl('public.gridex_metering_'+name+'_v1')).join('\n')}
   `)
   for (const t of tenants) {
     await db.query("insert into ediel_messages values($1,$2,'2027-06-04 09:02+02')",[t.message,t.company])
-    await db.query("insert into metering_points values($1,$3,'production','production'),($2,$3,'consumption','consumption')",
-      [t.production,t.consumption,t.company])
+    await db.query("insert into metering_points values($1,$3,'production','production',$4),($2,$3,'consumption','consumption',$4)",
+      [t.production,t.consumption,t.company,t.customer])
     await db.query(`insert into customer_supply_periods(company_id,metering_point_id,customer_id,status,start_date)
       select company_id,id,$2,'active','2027-01-01' from metering_points where company_id=$1`,[t.company,t.customer])
     // Full consumption day and first 95 quarters of production, same customer.
@@ -54,22 +83,18 @@ beforeAll(async () => {
       cross join generate_series($2::timestamptz,$2::timestamptz+interval '23 hours 45 minutes',interval '15 minutes') h
       where p.company_id=$1 and (p.product_direction='consumption' or h<$2::timestamptz+interval '23 hours 45 minutes')`,[t.company,start])
   }
-  // Exercise both supported upstream definitions. The simulated read view
-  // withholds one point independently of the direction and interval checks.
-  await db.exec(`
-    CREATE VIEW public.normalized_metering_values_readable_v1 AS
-      SELECT * FROM public.normalized_metering_values WHERE metering_point_id <> '${client2.production}';
-    ${functionDdl('public.gridex_metering_day_values_v1')
-      .replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')
-      .replace('public.normalized_metering_values ', 'public.normalized_metering_values_readable_v1 ')}
-  `)
-  await db.exec(readMigration('20270120312000_production_daily_watch.sql'))
+  // A DGI source without a permission is hidden by the canonical view.
+  await applyForwardMigration(db,'20270120312000_production_daily_watch.sql')
+  await applyForwardMigration(db,'20270120312002_production_withdrawal_review.sql')
+  await db.exec('begin')
+  await restrict(client2)
   expect(await state(client2)).toEqual({coverage_seconds:0,final_seconds:0})
   expect(await state(own)).toEqual({coverage_seconds:85500,final_seconds:85500})
-  await db.exec('drop view public.normalized_metering_values_readable_v1')
-  await db.exec(functionDdl('public.gridex_metering_day_values_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
-  await db.exec(readMigration('20270120312000_production_daily_watch.sql'))
-  await db.exec(readMigration('20270120312002_production_withdrawal_review.sql'))
+  // Before the permission view was installed the same PM.14 filter read the table.
+  await db.exec(functionDdl('public.gridex_metering_day_values_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')
+    .replace('public.normalized_metering_values_readable_v1 ', 'public.normalized_metering_values '))
+  expect(await state(client2)).toEqual({coverage_seconds:85500,final_seconds:85500})
+  await db.exec('rollback')
 }, 30_000)
 beforeEach(async () => {
   await db.exec('BEGIN')
@@ -100,6 +125,7 @@ it('keeps three companies and both directions separate at the local deadline on 
   expect((await db.query("select received_message_id,received_basis from metering_series_watch where status='mottagen'")).rows)
     .toEqual([{received_message_id:own.message,received_basis:'ediel_message'}])
   expect(await state(client2)).toEqual({coverage_seconds:85500,final_seconds:85500})
+  await db.exec('rollback')
 })
 
 it.each([
@@ -191,8 +217,8 @@ it('does not report a withdrawal on inaccessible rows or another customer’s pe
   await receive(client1)
   await withdraw(own)
   await withdraw(client1)
-  await db.exec(`create view public.normalized_metering_values_readable_v1 as select * from public.normalized_metering_values
-    where company_id <> '${own.company}'`)
+  await restrict(own)
+  expect(await state(own)).toEqual({coverage_seconds:0,final_seconds:0})
   await db.query('update customer_supply_periods set customer_id=$2 where company_id=$1',[client1.company,client2.customer])
   for(const t of [own,client1]) await nextControl(t)
   expect(await reviews()).toEqual([])

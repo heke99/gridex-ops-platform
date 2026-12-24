@@ -31,6 +31,7 @@ import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
+import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -232,9 +233,11 @@ export async function uploadCustomerIntakeDocuments(params: {
     result.uploadedDocumentIds.push(document.id);
     // NY.68: dokumentet är sparat, men avtalet kan vänta på bolagets aktörstest.
     const wait = params.contractId
-      ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => null)
+      ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => "unknown" as const)
       : null;
-    result.uploadedLabels.push(wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
+    result.uploadedLabels.push(wait === "unknown"
+      ? "signerat avtal (det gick inte att kontrollera om avtalet väntar på bolagets aktörstest)"
+      : wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
 
     await insertAuditLog({
       actorUserId: params.actorUserId,
@@ -877,7 +880,11 @@ export async function createCustomerGraph(
     sourceChannel: "admin",
   });
 
-  const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot(params, offer, contractType) : null;
+  // Calculate once on the server. Keep the date out of the replay key for "earliest possible".
+  const switchMode = hasContract && params.intakeFlowType === "switch" ? params.requestedStartMode : null;
+  const calculatedStart = switchMode === "earliest_possible" ? calculatedEarliestStartDate() : null;
+  const contractStartDate = calculatedStart ?? normalizeOptionalString(params.contractStartDate);
+  const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot({ ...params, contractStartDate }, offer, contractType) : null;
   // A simple manual PDF contract has no prior canonical customer selection.
   // Keep its exact prices on the unsigned contract; the real import creates its
   // first immutable receipt. Catalog/complex selections are never inferred.
@@ -1022,8 +1029,13 @@ export async function createCustomerGraph(
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
           notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
           optional_fee_lines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
-          starts_at: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
-          expected_start_at: normalizeOptionalString(params.expectedStartDate),
+          ...(switchMode ? {
+            requested_start_mode: switchMode,
+            requested_start_date: contractStartDate,
+            calculated_earliest_start_date: calculatedStart,
+          } : {}),
+          starts_at: contractStartDate ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
+          expected_start_at: normalizeOptionalString(params.expectedStartDate) ?? (switchMode ? contractStartDate : null),
           confirmed_start_at: normalizeOptionalString(params.confirmedStartDate),
           actual_start_at: normalizeOptionalString(params.actualStartDate),
           start_date_source: normalizeOptionalString(params.startDateSource),

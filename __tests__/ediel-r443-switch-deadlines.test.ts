@@ -132,7 +132,7 @@ it('T16 holds the deadline without a qualified calendar basis for the change', (
 
 const ddq = { companyId: 'C', environment: 'test', caseId: 'case', objectId: 'point', legalPartyId: 'supplier', role: 'DDQ' } as const
 const proof = <K extends string>(kind: K, stamp = at) => ({ ...ddq, kind, at: stamp, reference: 'evidence' })
-const plan = proof('balanceChange', '2027-09-01T00:00:00+02:00')
+const plan = proof('balanceChange', '2027-09-01T00:00:00+01:00')
 const receipt = proof('networkReceivedZ09B', '2027-07-31T21:59:59Z')
 function notice(input: SupplyNotice) {
   const result = observeSupplyNotice(ddq, input)
@@ -156,7 +156,7 @@ it('T18 measures actual network receipt before the preceding calendar month', ()
   const input = { rule: 'T18', trigger: plan, ordinary: true, received: receipt } as const
   expect(notice(input)).toMatchObject({ date: '2027-07-31', status: 'observed', message: 'Z09B' })
   expect(notice({ ...input, received: { ...receipt, at: '2027-07-31T22:00:00Z' } }).status).toBe('late')
-  expect(notice({ ...input, received: null, trigger: { ...plan, at: '2028-04-01T00:00:00+02:00' } }).date).toBe('2028-02-29')
+  expect(notice({ ...input, received: null, trigger: { ...plan, at: '2028-04-01T00:00:00+01:00' } }).date).toBe('2028-02-29')
   expect(notice({ ...input, ordinary: false }).status).toBe('held')
   expect(notice({ ...input, trigger: { ...plan, at } }).status).toBe('held')
   expect(notice({ ...input, received: { ...receipt, objectId: 'other' } }).status).toBe('held')
@@ -195,7 +195,7 @@ const original = {
 } as const
 it('T27 requires Z04 in the preceding month and distinguishes starts before and after the change', () => {
   const input = { rule: 'T27', trigger: proof('newSupplyZ04', '2027-08-03T10:00:00Z'), plan, start: '2027-08-24', original } as const
-  expect(notice(input)).toMatchObject({ validity: '2027-09-01', f216Minute: '202708312300', date: null, message: 'Z09B' })
+  expect(notice(input)).toMatchObject({ validity: '2027-09-01', f216Minute: '202709010000', date: null, message: 'Z09B' })
   expect(notice({ ...input, start: '2027-09-02', original: { ...original, marketStartAt: '2027-09-02T00:00:00+01:00' } })).toMatchObject({ validity: '2027-09-02', f216Minute: '202709020000', advice: 'asSoonAsPossible' })
   expect(notice({ ...input, start: '2027-09-01', original: { ...original, marketStartAt: '2027-09-01T00:00:00+01:00' } }).status).toBe('held')
   expect(notice({ ...input, trigger: { ...input.trigger, at }, original: { ...original, receivedAt: at } }).status).toBe('held')
@@ -234,7 +234,7 @@ it.each(Object.keys(ddq))('supply notice holds foreign %s on the triggering even
 
 it('T18 rejects a fractional month boundary and an unbound network receipt', () => {
   const input = { rule: 'T18', trigger: plan, ordinary: true, received: receipt } as const
-  expect(notice({ ...input, trigger: proof('balanceChange', '2027-09-01T00:00:00.000001+02:00') }).status).toBe('held')
+  expect(notice({ ...input, trigger: proof('balanceChange', '2027-09-01T00:00:00.000001+01:00') }).status).toBe('held')
   for (const key of Object.keys(ddq)) {
     expect(notice({ ...input, received: { ...receipt, [key]: 'other' } }).status).toBe('held')
   }
@@ -258,10 +258,10 @@ it('T06 and T12 use the original F210 day in fixed UTC+1 during summer time', ()
   expect(observe({ rule: 'T06', basis: { ...basis, startAt: '2027-03-28T22:00:00' } }).date).toBeNull()
 })
 
-it.each(['2027-08-31T22:00:00Z', '2027-09-01T00:00:00+02:00', '2027-08-31T23:00:00+01:00'])(
+it.each(['2027-08-31T23:00:00Z', '2027-09-01T01:00:00+02:00', '2027-09-01T00:00:00+01:00'])(
   'T27 holds the same instant as the planned switch across offsets %s', marketStartAt => {
     const result = notice({ rule: 'T27', trigger: proof('newSupplyZ04', original.receivedAt), plan,
-      start: '2027-08-31', original: { ...original, marketStartAt } })
+      start: '2027-09-01', original: { ...original, marketStartAt } })
     expect(result.status).toBe('held')
     expect(result).not.toHaveProperty('f216Minute')
   },

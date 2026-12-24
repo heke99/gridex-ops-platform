@@ -416,7 +416,7 @@ async function applyCanonicalRuntimeDecision(params: {
     try{deathStatusContext=await loadCustomerLifeEventValidationContext(params.message,params.actorUserId)}
     catch(error){lifeEventSourceReadFailure=formatErrorMessage(error,'Kundhändelsens skyddade källa kunde inte läsas.')}
   }
-  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId});
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId},{commitZ04DReference:true});
   // Registrets PRODAT-regler i läget logg sparas per bolag. Kastar aldrig och ändrar varken beslut eller kvittens.
   await recordCanonicalProdatRuleLog({...params.message,company_id:params.resolvedCompanyId},decision);
   // Only the opaque result of this exact rule invocation may keep independent

@@ -102,6 +102,14 @@ async function run(command: (actor: { actorUserId: string, companyId: string }) 
   done(error)
 }
 
+// A replay for a closed decision is harmless. Only an open second round needs a new reference.
+function checkDecision(result: Record<string, unknown>, reason: string) {
+  const request = result.request as { status?: string; hold_reason?: string } | undefined
+  if (result.result === 'existing' && request?.status === 'held' && request.hold_reason === reason) {
+    throw new Error('ediel_smode_new_reference_required')
+  }
+}
+
 /**
  * D43.6, Sak.S07: beslut om en Z13S med bakåtdaterad start. Ett beslut avgör både posten och
  * Sak.S07-prövningen för samma fråga (20261223700400). Referensen anger det uttryckliga beskedet.
@@ -110,8 +118,9 @@ export async function decideSModeRetroactiveAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
     const decision = text(formData, 'decision')
     if (decision !== 'approved' && decision !== 'rejected') throw new Error('ediel_smode_invalid_command')
-    await decideSModeRetroactive(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+    const result = await decideSModeRetroactive(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
       requestId: text(formData, 'request_id'), decision, decisionRef: text(formData, 'decision_ref') })
+    checkDecision(result, 'retroactive_sak_s07')
   })
 }
 
@@ -120,8 +129,9 @@ export async function decideSModeRepeatHoldAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
     const decision = text(formData, 'decision')
     if (decision !== 'release' && decision !== 'withdraw') throw new Error('ediel_smode_invalid_command')
-    await decideSModeRepeatHold(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+    const result = await decideSModeRepeatHold(await serviceRpc(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
       requestId: text(formData, 'request_id'), decision, decisionRef: text(formData, 'decision_ref') })
+    checkDecision(result, 'repeat_answer_pending')
   })
 }
 

@@ -1,3 +1,4 @@
+// r4456: NY.32, R5.25
 import {beforeEach,expect,it,vi} from 'vitest'
 import {NextRequest} from 'next/server'
 const port=vi.hoisted(()=>({access:vi.fn(),archive:vi.fn(),read:vi.fn(),bytes:vi.fn(),review:vi.fn(),revoke:vi.fn()}))
@@ -21,3 +22,17 @@ it('rejects oversized declared source before streaming/native',async()=>{const r
 it('sanitizes native failure',async()=>{port.archive.mockRejectedValue(Error('PRIVATE SOURCE/ISSUER SECRET'));const response=await archive(request(input));expect(response.status).toBe(403);expect(await response.text()).not.toContain('PRIVATE')})
 
 it('withdraws only the exact archived owncompany source, with current reviewer authority',async()=>{port.revoke.mockResolvedValue({status:'held',artifactId,missing:['network_registry_source_withdrawn']});const command={sourceHash:hash,claimsHash:hash,reason:'Actual original withdrawal'};expect((await revoke(request(command),ctx)).status).toBe(409);expect(port.revoke).toHaveBeenCalledWith({...command,artifactId,companyId,actorUserId:userId})})
+
+it('NY.32 använder BI endast när ändamålet valts uttryckligen',async()=>{
+ const submission=request(input)
+ submission.nextUrl.searchParams.set('purpose','BI')
+ port.archive.mockResolvedValue({status:'archived',artifactId,sourceHash:hash,claimsHash:hash,missing:[]})
+ expect((await archive(submission)).status).toBe(201)
+ expect(port.archive).toHaveBeenCalledWith({...input,companyId,actorUserId:userId},'BI')
+ const command={sourceHash:hash,claimsHash:hash,decision:'approve',reason:'Independent review',clause:{locator:'page1',quote:'original'}}
+ const approval=request(command)
+ approval.nextUrl.searchParams.set('purpose','BI')
+ port.review.mockResolvedValue({status:'held',artifactId,missing:['authentic_current_network_registry_issuer_and_representation']})
+ expect((await review(approval,ctx)).status).toBe(409)
+ expect(port.review).toHaveBeenCalledWith({...command,artifactId,companyId,actorUserId:userId},'BI')
+})

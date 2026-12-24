@@ -21,7 +21,7 @@ vi.mock('@/lib/supabase/server',()=>({createSupabaseServerClient:async()=>{
 vi.mock('nodemailer',()=>({default:{createTransport}}))
 // No catalog, canonical, source, legal review, ACK or effect consumer is mocked.
 import {nativeSql as sql,literal,seedNormalSwitchNativeFixture,type NormalSwitchFixtureInput} from './helpers/ediel-h05h08-normal-switch-native-fixture'
-import {historicalHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,recordNationalRescissionReview,registerNationalRescissionTermination,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
+import {currentHFixture,nationalRescissionNativeChain,nationalRescissionFixturePlan,recordNationalRescissionReview,registerNationalRescissionTermination,type NationalRescissionFixturePlan} from './helpers/nationalRescissionNative'
 import {createBilateralProdatGroundNativeFixture} from './helpers/ediel-bilateral-prodat-profile-native-fixture'
 import {seedOriginalMailboxNative} from './helpers/originalMailboxNative'
 import {archiveBilateralProdatGround,reviewBilateralProdatGround,readBilateralProdatGroundArtifact,readBilateralProdatGroundScope,readBilateralProdatGroundBytes} from '@/lib/ediel/production/bilateralProdatProfileIntake'
@@ -70,8 +70,8 @@ import {processPendingInvoiceProviderEvents} from '@/lib/billing/providerEventPr
 import {supabaseService} from '@/lib/supabase/service'
 import {expectGreyNote,expectStoredGreyNote} from '../__tests__/helpers/greyNote'
 
-const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport})
-const {originate,actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
+const {queuedOriginal,acceptedOriginal}=currentHFixture({send:provider,createTransport})
+const {actualNationalSourceSession,nationalNativeOperator}=nationalRescissionNativeChain({provider,sourceSession})
 async function authorized(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={}){
  const stage=await seedNormalSwitchNativeFixture({requestedStartDate:'2026-10-15',deferOriginal:true,initialSubtype:'H',...input})
  sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(stage.actorUserId)},${literal(stage.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`)
@@ -168,12 +168,9 @@ async function retainAcceptedH05Basis(f:Ground,m:Awaited<ReturnType<typeof accep
 async function publicH04Reception(input:Pick<NormalSwitchFixtureInput,'bindingMonths'|'billingAddress'|'customerType'>={},declaration:'declared'|'absent'|'malformed'='declared'){
  const f=await authorized(input);smtp();provider.mockClear()
  vi.stubEnv('EDIEL_SMTP_HOST','smtp.example.invalid')
- // AV05 forbids a fresh H start. Receive later effects only against an
- // independently checked pre-AV05 test original with a mock SMTP receipt.
- await expect(originate(f)).rejects.toThrow('AV05')
- expect(provider).not.toHaveBeenCalled()
- const original=await historicalOriginal(f)
- await historicalAcceptance(f,original)
+ // AV05: the reviewed synthetic agreement lets today's code queue and send the H original (mock SMTP).
+ const original=await queuedOriginal(f)
+ await acceptedOriginal(f,original)
  const originalBefore=custody(original.id),originalTransport=await retainedTransportBytes(f,original.id)
  const parsed=tokenizeEdifact(original.raw_payload!),rff=parsed.segments.find(s=>s.tag==='RFF'&&segmentComposite(s,1,parsed.una)[0]==='LI'),dtm=parsed.segments.find(s=>s.tag==='DTM'&&segmentComposite(s,1,parsed.una)[0]==='92')
  const li=segmentComposite(rff,1,parsed.una)[1],start=segmentComposite(dtm,1,parsed.una)[1]

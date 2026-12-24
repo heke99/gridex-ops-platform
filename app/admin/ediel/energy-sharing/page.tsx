@@ -9,6 +9,9 @@ import {
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
+import { PointTests } from './PointTests'
+import type { PointTest } from '@/lib/ediel/energySharing/pointTest'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { PairReview, type Review } from './PairReview'
 import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
 import { PointRegistration } from './PointRegistration'
@@ -19,6 +22,8 @@ import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SMod
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
+  ediel_smode_new_reference_required: 'Ange en ny referens. Den förra gäller ett tidigare beslut.',
+  sharing_test_invalid: 'Kontrollera miljö och deltagarbeslut. Ange rapportreferens, besked och bekräfta provets omfattning endast när rapport finns.',
   energy_sharing_end_date_required: 'Ange sista delningsdagen. Den får inte ligga före delningens start.',
   energy_sharing_external_invalid: 'Kontrollera uttagspunktens id, andel, giltighetstid och referens till anmälan.',
   energy_sharing_external_conflict: 'Kontrollera vilken elhandlare som ansvarar för uttagspunkten under perioden.',
@@ -113,6 +118,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       .order('point_type')
       .order('metering_point_id')
   const confirmedIds = rows.filter(row => row.status === 'bekraftad').map(row => row.id)
+  const today = stockholmDateForInstant(new Date())
+  const { data: pointTests, error: testError } = pointError || !confirmedIds.length
+    ? { data: [], error: null }
+    : await supabase.rpc('gridex_sharing_point_tests_v1' as never, { p_company_id: guard.companyId, p_case_ids: confirmedIds } as never)
   const { data: reviews, error: reviewError } = pointError || !confirmedIds.length
     ? { data: [], error: null }
     : await supabase.rpc('gridex_energy_sharing_pair_overview_v1' as never, { p_company_id: guard.companyId, p_case_ids: confirmedIds } as never)
@@ -209,6 +218,10 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                   <button type="submit" className="rounded border px-3 py-1">Spara startdatum</button>
                 </form>
               )}
+              {row.status === 'bekraftad' && !pointError && (testError || !Array.isArray(pointTests)
+                ? <p role="alert">Provrapporterna kunde inte läsas. Läs in sidan igen.</p>
+                : <PointTests companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
+                    today={today} tests={pointTests as PointTest[]}/>)}
               {row.status === 'bekraftad' && !pointError && (reviewError
                 ? <p role="alert">Prövningarna kunde inte läsas. Läs in sidan igen.</p>
                 : <PairReview companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}

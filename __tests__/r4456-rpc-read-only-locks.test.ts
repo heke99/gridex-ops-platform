@@ -91,8 +91,17 @@ describe('schema.sql', () => {
   ])('läsaren känner igen %s', (_name, sql, found) => { expect(readOnlyWriters(sql).map(item => item.path)).toEqual(found) })
 
   it('har ingen ny public-funktion som är märkt skrivskyddad men når en radlåsning eller skrivning', () => {
-    // De två är rättade av 20270103130000 och försvinner härifrån med nästa avbild. Lägg inte till fler: märk funktionen VOLATILE.
-    const corrected = [CURRENT[0], RETRY[0]].map(name => `public.${name}`)
-    expect(readOnlyWriters(readFileSync('supabase/schema.sql', 'utf8')).filter(item => !corrected.includes(item.name)).map(item => item.path)).toEqual([])
+    const schema = readFileSync('supabase/schema.sql', 'utf8')
+    // De två väljer själva väg: bara utanför en skrivskyddad transaktion tar de radlåsningen, annars läser de utan lås.
+    // Lägg inte till fler: märk funktionen VOLATILE.
+    const choosing = ['gridex_production_settings.production_brp_gaps_v1', 'public.gridex_last_resort_lookup_v1']
+    for (const name of choosing) {
+      const body = schema.slice(schema.indexOf(`CREATE FUNCTION ${name}(`)).split('\n$$;')[0]
+      expect(body, name).toContain(`current_setting('transaction_read_only')`)
+      expect(body, name).toContain('gridex_production_settings.read_registered_brp_v1(')
+    }
+    const locking = 'gridex_brp_changes.registered_brp_v1 <- gridex_brp_sources.registry_basis_v1'
+    expect(readOnlyWriters(schema).map(item => item.path)
+      .filter(path => !choosing.some(name => path.endsWith(`${name} <- ${locking}`)))).toEqual([])
   })
 })

@@ -1,3 +1,4 @@
+import { supplierReplyForOperator } from '@/lib/customer-operations/supplierReplyForOperator'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
@@ -85,6 +86,9 @@ function businessStatus(row: CustomerOperationTimelineRow) {
 
 function businessEvent(row: CustomerOperationTimelineRow) {
   const code = row.eventCode ?? ''
+  if (code === 'supplier_switch.current_supplier_information') {
+    return {title:'Information om kundens nuvarande avtal', message:supplierReplyForOperator(row.payload?.current_supplier_information)}
+  }
   const titles: Record<string, string> = {
     'facility.address_incomplete': 'Adressen behöver kompletteras',
     'facility.grid_owner_suggested': 'Förslag på nätägare behöver bekräftas',

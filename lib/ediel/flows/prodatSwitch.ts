@@ -4,7 +4,7 @@ import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
 import { bilateralSwitchMatches, switchPointIdentifier } from '../prodat/bilateralSwitchScope'
 import { readContractRequestedMethodSource } from '../production/contractRequestedMethodSource'
-import {qualifyBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
+import {requireBilateralSwitchAgreement} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 // lib/ediel/flows/prodatSwitch.ts
 //
 // Supplier-switch domain flow. A SupplierSwitchRequest may originate PRODAT
@@ -166,15 +166,13 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     throw new Error(`PRODAT Z03 stoppades av canonical switch-gate: ${switchGate.error.message}`)
   }
 
-  if (subtype === 'L' || subtype === 'LK') {
-    if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
-      throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
-    }
-    await assertZ03ContractStart({
-      companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
-      pointId: meteringPoint.id, requestedStart: switchRequest.requested_start_date,
-    })
+  if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
+    throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
   }
+  await assertZ03ContractStart({
+    companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
+    pointId: meteringPoint.id, requestedStart: switchRequest.requested_start_date,
+  })
 
   const reasonForTransaction = reasonForSubtype(subtype)
   const canonicalRule = await resolveCanonicalRulePack({
@@ -216,7 +214,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   const meteringPointIdentifier = switchPointIdentifier(meteringPoint, subtype === 'H') || null
   if (subtype === 'H') {
     const scope = { companyId, switchId: switchRequest.id, actorUserId, environment: routeContext.environment }
-    const qualified = await qualifyBilateralProdatSwitchPreparation(scope)
+    const qualified = await requireBilateralSwitchAgreement(scope)
     if (qualified.rulePackId !== canonicalRule.rulePackId || qualified.messageProfileId !== canonicalRule.messageProfileId
       || qualified.sourceVersion !== canonicalRule.originalVersion || qualified.objectId !== meteringPointIdentifier
       || qualified.gridAreaCode !== meteringPoint.grid_area_code?.trim()) {
@@ -227,9 +225,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       ...scope, contractId, pointId: meteringPoint.id, customerId: switchRequest.customer_id,
       siteId: site.id, requestedStartDate: switchRequest.requested_start_date ?? '',
     }, basis, canonicalRule.unhAssociationCode)) throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
-    // R44.3 Q2. An older, matching bilateral receipt is evidence for review
-    // only. AV05 is inactive, so do not allocate a new outbound or intent.
-    throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
+    // AV05. Överenskommelsen gäller nu. Den prövas igen när meddelandet köas och omedelbart före sändning.
   }
 
   const source = {
@@ -391,7 +387,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     companyId,
     eventType: 'ediel_prepared',
     eventStatus: 'queued',
-    message: `Ediel PRODAT Z03${subtype} förberett via canonical 26.A rule pack.`,
+    message: `Ediel PRODAT Z03${subtype} förberett enligt PRODAT ${canonicalRule.originalVersion}.`,
     payload: {
       actorUserId,
       edielMessageId: message.id,

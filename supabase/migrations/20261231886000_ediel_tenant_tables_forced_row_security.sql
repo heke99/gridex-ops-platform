@@ -37,6 +37,13 @@ ALTER TABLE public.manual_email_outbox FORCE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   ON public.ediel_messages, public.ediel_outbox, public.metering_values, public.billing_underlays, public.customer_invoices FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON public.manual_email_outbox FROM PUBLIC, anon;
+-- Vakterna nedan gällde bara inloggade, som inte längre når tabellen. De behålls och gäller nu alla roller, så att en rättighet
+-- som ges av misstag senare fortfarande möter dem. Den sista nekade bara anonyma, som inte har någon rättighet kvar, och tas bort.
+ALTER POLICY tenant_lifecycle_select_guard ON public.ediel_outbox TO PUBLIC;
+ALTER POLICY tenant_lifecycle_insert_guard ON public.ediel_outbox TO PUBLIC;
+ALTER POLICY tenant_lifecycle_update_guard ON public.ediel_outbox TO PUBLIC;
+ALTER POLICY tenant_lifecycle_delete_guard ON public.ediel_outbox TO PUBLIC;
+DROP POLICY IF EXISTS tenant_lifecycle_anon_deny_guard ON public.manual_email_outbox;
 
 -- Sant för ett original som mottagningen håller utan bolag: oförändrat sedan det togs emot, eller tömt med ett kvitto efter svaret.
 CREATE FUNCTION gridex_unattributed_intake.is_registered_v1(m public.ediel_messages) RETURNS boolean

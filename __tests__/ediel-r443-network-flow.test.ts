@@ -109,7 +109,7 @@ beforeAll(async () => {
       },
       then: async (ok:(v:unknown)=>void, fail:(v:unknown)=>void) => {
         try {
-          expect(table).toBe('normalized_metering_values')
+          expect(table).toBe('normalized_metering_values_readable_v1')
           const values = await db.query(`select * from normalized_metering_values where company_id=$1
             and metering_point_id=any($2::uuid[]) and revision_status=$3 and period_start<$4 and period_end>$5
             and ($6::uuid is null or id>$6) and ($7::text is null or status<>$7) order by id limit 1000`,

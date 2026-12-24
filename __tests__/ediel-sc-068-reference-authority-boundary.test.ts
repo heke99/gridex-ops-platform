@@ -213,7 +213,8 @@ it('SC-068 unchanged TEST original is held by actual production admission and cu
     expect(end).toBeGreaterThan(start)
     return schema.slice(start, end + 3)
   }
-  const ownerNames = ['gridex_ediel_inbound_context.derive_before_received_err_response_v1', 'gridex_ediel_inbound_context.derive',
+  const ownerNames = ['gridex_ediel_technical_ack.envelope', 'gridex_ediel_responses.receipt_instant_v1',
+    'gridex_ediel_inbound_context.derive_before_received_err_response_v1', 'gridex_ediel_inbound_context.derive',
     'gridex_ediel_inbound_context.require_before_received_err_response_v1', 'gridex_ediel_inbound_context.require_v1',
     'gridex_ediel_inbound_context.capture', 'public.ediel_require_inbound_legal_context_v1', 'gridex_received_sources.seal_utilts_insert_v1',
     'gridex_ediel_source_rules.capture_before_outbound_owner_v1', 'gridex_ediel_source_rules.capture_before_native_ack_guide_v1',
@@ -227,7 +228,8 @@ it('SC-068 unchanged TEST original is held by actual production admission and cu
     // current owner bodies and empty captured table declarations for the
     // ordinary E66 negative path. No private accepted source witness is seeded.
     await db.exec(`CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_received_err_response;CREATE SCHEMA gridex_ediel_source_rules;
-      ALTER TABLE public.ediel_messages ADD COLUMN message_standard text,ADD COLUMN status text,ADD COLUMN execution_context_snapshot jsonb,
+      CREATE SCHEMA gridex_ediel_responses; CREATE SCHEMA gridex_ediel_technical_ack;
+      ALTER TABLE public.ediel_messages ADD COLUMN inbound_email_message_id uuid, ADD COLUMN message_standard text,ADD COLUMN status text,ADD COLUMN execution_context_snapshot jsonb,
       ADD COLUMN immutable_payload_hash text,ADD COLUMN message_sent_at timestamptz,ADD COLUMN canonical_rule_pack_id uuid,
       ADD COLUMN rule_profile_version_id uuid,ADD COLUMN rule_profile_version text,ADD COLUMN rule_pack_checksum text,
       ADD COLUMN rule_profile_key text,ADD COLUMN rule_pack_snapshot jsonb;
@@ -235,7 +237,7 @@ it('SC-068 unchanged TEST original is held by actual production admission and cu
       -- retention transition. No retention owner or deletion acceptance proof.
       CREATE FUNCTION public.ediel_is_qualified_retention_transition_v1(public.ediel_messages,public.ediel_messages)
       RETURNS boolean LANGUAGE sql AS $$SELECT false$$;`)
-    for (const table of ['gridex_received_err_response.receipts', 'gridex_ediel_source_rules.receipts', 'gridex_received_sources.validation_assessments',
+    for (const table of ['public.inbound_email_messages', 'gridex_received_err_response.receipts', 'gridex_ediel_source_rules.receipts', 'gridex_received_sources.validation_assessments',
       'public.ediel_rule_packs', 'public.ediel_message_profiles', 'public.ediel_rule_pack_sources']) await db.exec(tableDefinition(table))
     await db.exec(z02ReadingSql(schema))
     for (const definition of definitions) await db.exec(definition.ddl.replace('CREATE FUNCTION ', 'CREATE OR REPLACE FUNCTION '))

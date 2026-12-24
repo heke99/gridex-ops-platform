@@ -272,6 +272,10 @@ function queuedE66QualityIssue(wire: ReturnType<typeof tokenizeEdifact>): string
 function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: ReturnType<typeof tokenizeEdifact>): void {
   let prodat = message.message_family === 'PRODAT'
   let restricted = false
+  // AV05. Ett eget Z03 med Z25 går vidare till z03StartAuthority, som läser om överenskommelsen före sändning.
+  // Det gäller bara ett ensamt Z03. Z04 och Z05 med Z25, och blandade meddelanden, stoppas alltid.
+  const codes = segments.filter(segment => segment.tag === 'BGM').map(segment => segmentComposite(segment, 1, una)[0]?.trim().toUpperCase())
+  const ownZ03H = codes.length === 1 && codes[0] === 'Z03' && prodatCharacteristicValues('223', segments, una).length === 1
   for (const [index, segment] of segments.entries()) {
     if (segment.tag === 'UNH') {
       restricted = false
@@ -281,9 +285,9 @@ function assertQueuedProdatExport(message: EdielMessageRow, { segments, una }: R
     } else if (prodat && segment.tag === 'BGM') {
       // AV05 applies to the actual PRODAT message, not Z08H or a Z25 qualifier.
       restricted = ['Z03', 'Z04', 'Z05'].includes(segmentComposite(segment, 1, una)[0]?.trim().toUpperCase())
-    } else if (prodat && restricted && segment.tag === 'CCI' &&
+    } else if (prodat && restricted && !ownZ03H && segment.tag === 'CCI' &&
       prodatCharacteristicValues('223', segments.slice(index, index + 2), una).some(reason => reason.toUpperCase() === 'Z25')) {
-      throw new Error('AV05 är inte aktiverad för Z03, Z04 eller Z05 med Z25.')
+      throw new Error('AV05 tillåter bara ett eget Z03 med Z25. Z04, Z05 och blandade meddelanden med Z25 sänds inte.')
     } else if (prodat && message.environment !== 'test' && segment.tag === 'DTM' && segmentComposite(segment, 1, una)[0]?.trim() === '329') {
       throw new Error('PRODAT F249 saknar verifierat underlag för sändning.')
     }

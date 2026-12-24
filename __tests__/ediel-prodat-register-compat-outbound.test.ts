@@ -79,12 +79,12 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(io.from).not.toHaveBeenCalled()
  })
  it('uses protected literal end-user name and address components separately from the installation address',async()=>{
-  const p=input(),lines=['End-user street','','Box 12'],invoicee=selectedInvoiceeFact(id,'company','9','198112189876',lines,'SE2','45678','Owned Town','FI')
+  const p=input(),lines=['End-user street','Box 12'],invoicee=selectedInvoiceeFact(id,'company','9','198112189876',lines,'SE2','45678','Owned Town','FI')
   p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeObjects:[invoicee]}}}
   io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Legal Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,
    customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:2,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{name:['Source','Legal Customer'],street:lines,postCode:'45678',city:'Owned Town',country:'FI'}}})
   const draft=await buildProdatZ03FromSwitch(p)
-  expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Source:Legal Customer+End-user street::Box 12+Owned Town++45678+FI')
+  expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Source:Legal Customer+End-user street:Box 12+Owned Town++45678+FI')
   expect(draft.rawPayload).not.toContain('Source:Legal Customer+Street')
  })
  it('holds absent own UD source despite complete installation and saved customer previews',async()=>{
@@ -230,9 +230,10 @@ it('F260 rejects a conflicting selected point before requesting BRP',async()=>{
  await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('prodat_switch_grid_area_mismatch')
  expect(io.prepareQualifiedBrpSource).not.toHaveBeenCalled()
 })
-it('F208 renders the registry country independently of a Swedish sender',async()=>{
+it('F208 requires a Swedish recipient independently of a Swedish sender',async()=>{
  const p=validSwitchInput()
  Object.assign(p,{legalReceiverCountry:'NO'})
- const draft=await buildProdatZ03FromSwitch(p)
- expect(draft.rawPayload).toContain("NAD+DO+54321:160:SVK+++++++NO'")
+ await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('Fält 208')
+ Object.assign(p,{legalReceiverCountry:'SE'})
+ expect((await buildProdatZ03FromSwitch(p)).rawPayload).toContain("NAD+DO+54321:160:SVK+++++++SE'")
 })

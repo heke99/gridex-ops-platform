@@ -117,7 +117,7 @@ describe('F27: durable signed-contract confirmation continuation', () => {
   it('archive failure after signing leaves a pending continuation, not a false queued state', async () => {
     h.archive.mockRejectedValueOnce(new Error('synthetic_archive_unavailable'))
     const result = await finalizeOnlineContractSignature({ token: 'a'.repeat(64) })
-    expect(result.receipt.status).toBe('signed')
+    expect(result.receipt?.status).toBe('signed')
     expect(result.confirmationState).toBe('pending')
     expect(h.send).not.toHaveBeenCalled()
     expect(h.contracts.get('contract-1')?.document_sha256).toBeNull()

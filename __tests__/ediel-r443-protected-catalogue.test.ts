@@ -22,11 +22,22 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   const migrations = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261222').sort()
   for (const name of migrations) await applyForwardMigration(db, name)
-  await db.exec(fs.readFileSync(`supabase/migrations/${migrations.find(name => name.startsWith('20261223580000'))}`, 'utf8'))
 }, 600_000)
 afterAll(async () => { await db.close() })
 
 describe('varje läsbar tabell, vy och funktion är prövad (R19)', { timeout: 60_000 }, () => {
+  it('kräver även index utan angivet namn och rätt sorteringsordning', async () => {
+    const file = '20270110172000_transport_reviews'
+    await db.exec('BEGIN')
+    try {
+      await db.exec('DROP INDEX gridex_transport_reviews.observations_company_id_recorded_at_idx')
+      await expect(applyForwardMigration(db, file)).rejects.toThrow('index på gridex_transport_reviews.observations')
+      await db.exec('CREATE INDEX ON gridex_transport_reviews.observations(company_id, recorded_at ASC)')
+      await expect(applyForwardMigration(db, file)).rejects.toThrow('index på gridex_transport_reviews.observations')
+    } finally { await db.exec('ROLLBACK') }
+    await applyForwardMigration(db, file)
+  })
+
   it('en tabell har radregeln, saknar tillåtande läsregel eller har ett granskat skäl', async () => {
     const open = await column(`select n.nspname || '.' || c.relname as name from ${READABLE} and c.relkind in ('r', 'p', 'f', 'm')
       and (not c.relrowsecurity or exists (select from pg_policy p where p.polrelid = c.oid and p.polpermissive and p.polcmd in ('r', '*')
@@ -70,6 +81,17 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
 
   beforeAll(async () => {
     await db.exec(fs.readFileSync('__tests__/fixtures/protected-customer-sweep.sql', 'utf8'))
+    // 2.17a. Pröva leverantörens vanliga läsrätt även när övriga provrader kräver ett aktivt tillstånd.
+    await db.exec(`SET session_replication_role = replica;
+      UPDATE public.metering_values SET permission_id = NULL
+        WHERE id IN (sweep.id('skyddad','metering_values'), sweep.id('granne','metering_values'));
+      INSERT INTO public.ediel_producer_mandates(id,company_id,environment,producer_customer_id,metering_point_id,
+        operations,scope_description,document_reference,valid_from,recorded_by)
+        SELECT sweep.id(w,'mandat'),sweep.id('x','company'),'test',sweep.id(w,'customers'),sweep.id(w,'metering_points'),
+          ARRAY['start'],sweep.marker(w),'D-1',current_date,sweep.id('x','handler') FROM unnest(ARRAY['skyddad','granne']) w;
+      INSERT INTO public.ediel_producer_handlers(company_id,mandate_id,handlers)
+        SELECT sweep.id('x','company'),sweep.id(w,'mandat'),ARRAY[sweep.id('x','handler')] FROM unnest(ARRAY['skyddad','granne']) w;
+      SET session_replication_role = origin`)
     for (const [reader, role] of [['ordinary', 'authenticated'], ['handler', 'authenticated'], ['anon', 'anon']]) {
       await db.exec(reader === 'anon' ? `select set_config('request.jwt.claims', '{"role":"anon"}', false), set_config('request.jwt.claim.sub', '', false)` : `select sweep.sign_in('${reader}')`)
       await db.exec(`set role ${role}`)
@@ -112,6 +134,21 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     for (const name of gated) expect([name, refused('ordinary', name), refused('handler', name)]).toEqual([name, true, false])
   })
 
+  it('3.13 prövar behörigheten för skyddad kund före värdena i ett produktionsförslag', async () => {
+    for (const [reader, customer, error] of [
+      ['ordinary', 'skyddad', 'production_proposal_forbidden'],
+      ['ordinary', 'granne', 'production_selection_invalid'],
+      ['handler', 'skyddad', 'production_selection_invalid'],
+    ]) {
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try {
+        await expect(db.query(`select public.gridex_production_proposal_v1(
+          sweep.id('x','company'),sweep.id($1,'customers'),sweep.id($1,'metering_points'),
+          null,null,null,null,null)`, [customer])).rejects.toThrow(error)
+      } finally { await db.exec('reset role') }
+    }
+  })
+
   it('en vanlig kund syns som förut, och den behöriga handläggaren ser båda', () => {
     const daily = ['customers', 'customer_sites', 'metering_points', 'customer_contracts', 'customer_contract_documents', 'customer_invoices', 'customer_invoice_lines', 'ediel_messages', 'outbound_requests',
       'supplier_switch_requests', 'supplier_switch_events', 'grid_owner_information_requests', 'grid_owner_data_requests', 'manual_email_outbox', 'manual_inbound_messages', 'customer_operation_tasks', 'customer_events',
@@ -127,6 +164,21 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     for (const name of functions) {
       const hit = (reader: string, key: 'protected_hit' | 'neighbour_hit') => results.some(row => row.reader === reader && row.kind === 'function' && row.name.endsWith(`.${name}`) && row[key])
       expect([name, hit('ordinary', 'neighbour_hit'), hit('ordinary', 'protected_hit'), hit('handler', 'protected_hit')]).toEqual([name, true, false, true])
+    }
+  })
+
+  it('skyddet följer producentuppdrag och delningsärende även till deras underlag', async () => {
+    for (const reader of ['ordinary', 'handler']) {
+      await db.exec(`select sweep.sign_in('${reader}'); set role authenticated`)
+      try {
+        for (const [table, key, target] of [
+          ['ediel_producer_handlers', 'mandate_id', 'mandat'], ['energy_sharing_point_tests', 'case_id', 'energy_sharing_cases'],
+        ]) {
+          const visible = await column(`select distinct w as name from unnest(array['granne','skyddad']) w
+            join public.${table} t on t.${key}=sweep.id(w,'${target}') order by w`)
+          expect(visible, table + ' ' + reader).toEqual(reader === 'ordinary' ? ['granne'] : ['granne', 'skyddad'])
+        }
+      } finally { await db.exec('reset role') }
     }
   })
 

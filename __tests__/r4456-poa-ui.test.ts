@@ -63,3 +63,8 @@ it('tar handläggaren och bolaget från sessionen och för vidare ett aktivt val
   await reviewDocumentAiExtractionAction(data)
   expect(io.review.mock.lastCall?.[0].recipientConfirmed).not.toBe(true)
 })
+
+it('visar uppgift saknas när mottagarens nummer inte kan identifieras',async()=>{
+  io.rows=[row('A','unidentified')]
+  expect(await page()).toContain('Uppgift saknas')
+})

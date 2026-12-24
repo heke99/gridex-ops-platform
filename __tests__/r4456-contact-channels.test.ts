@@ -1,17 +1,17 @@
 // r4456: NY.56, NY.57
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import {
   createNewBusinessDatabase, CLIENT_A, CLIENT_B, GRIDEX, GRIDEX_ACTOR, REGISTRAR, PLATFORM_ADMIN, seed, uid, refusal,
 } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('SET check_function_bodies=on')
   for (const migration of ['20270110020000_supplier_guide','20270110030000_agent_contacts','20270110031000_supplier_agent_setting','20270110050000_contact_channels']) {
-    await db.exec(readFileSync('supabase/migrations/'+migration+'.sql','utf8'))
+    await applyForwardMigration(db, migration)
   }
   await seed(db,`INSERT INTO platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified)
     VALUES ('${uid(710)}','EdielId','22001',true)`)

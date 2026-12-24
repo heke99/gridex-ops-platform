@@ -1,3 +1,4 @@
+import { installResponseActor, responseActor } from './helpers/r443ResponseActor'
 import { measurementQuarter } from '@/lib/ediel/operations/messages166'
 import { parseMeteringObservations } from '@/lib/ediel/utilts/meteringObservationParser'
 import { parseUtilts } from '@/lib/ediel/utilts/parseUtilts'
@@ -36,6 +37,7 @@ function table(name: string) {
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
 const routines = [
+  'area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1',
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',
@@ -51,7 +53,7 @@ async function effects() {
 }
 async function publicPersist(raw: string, transactions: unknown[], sid = source, code = 'E66') {
   await db.exec('set local role service_role')
-  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,null) result`,[company,sid,code,raw,JSON.stringify(transactions),environment])).rows[0].result
+  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,$7) result`,[company,sid,code,raw,JSON.stringify(transactions),environment,responseActor])).rows[0].result
   await db.exec('reset role')
   return answer
 }
@@ -81,12 +83,11 @@ async function boot() {
   await db.exec(`create role service_role;create role anon;create role authenticated;
     create schema gridex_received_sources;create schema gridex_ediel_inbound_context;create schema gridex_received_reading_expectations;
     create function gridex_utilts_binding.lock_storage_graph_v1() returns void language sql as $$select$$;
-    create function gridex_utilts_binding.require_execution_actor_v1(uuid,uuid) returns void language plpgsql as $$begin
-      if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select '{"actorRole":"electricity_supplier"}'::jsonb$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
+  await installResponseActor(db, company)
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
   await db.exec(`revoke all on function gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)
@@ -136,7 +137,7 @@ describe('R18 spring E66 SQL persistence', () => {
     const contracts=await prepareUtiltsConsumptionContracts({message,runtime,policy,matches:[],dataRequest:null,
       fallback:{customerId:null,siteId:null,meteringPointId:null,gridOwnerId:null},allowConsumption:true})
     expect(contracts[0].observations).toMatchObject(expected)
-    const args=prepareUtiltsPersistenceRpcArguments({companyId:company,environment,sourceMessageId:source,messageCode:'E66',rawPayload:raw,transactions,contracts,actorUserId:company})
+    const args=prepareUtiltsPersistenceRpcArguments({companyId:company,environment,sourceMessageId:source,messageCode:'E66',rawPayload:raw,transactions,contracts,actorUserId:responseActor})
     const result=await publicPersist(raw,args.p_transactions)
     expect(result[0]).toMatchObject({persistenceStatus:'persisted',versionState:'current'})
     expect((await publicPersist(raw,args.p_transactions))[0]).toMatchObject({idempotentReplay:true})

@@ -280,7 +280,7 @@ describe('normal switch insert-only intent source', () => {
 })
 
 it.each([{ legacy: 'missing' }, { legacy: 'stale' }, { objectId: '735123456789012346' }, { gridAreaCode: 'ABC' }, { contractHash: 'f'.repeat(64) },
-  { senderEdielId: '21660' }, { receiverEdielId: '67890' }, { rulePackId: uid(29) }, { sourceVersion: '27.A:r1' }])
+  { senderEdielId: '21660' }, { receiverEdielId: '67890' }, { rulePackId: uid(29) }, { sourceVersion: '27.A:r1' }, { none: true }])
 ('Z03H checks receipt %j before creating outbound or intent', async change => {
   vi.mocked(findOrCreateSwitchOutbound).mockClear()
   Object.assign(io.point, { ediel_metering_point_id: '735123456789012345', ediel_reference: null, meter_point_id: null })
@@ -300,19 +300,21 @@ it.each([{ legacy: 'missing' }, { legacy: 'stale' }, { objectId: '73512345678901
     legalReceiverId: '54321', requestedMethod: 'Z03', gridArea: 'TES', protectedContractHash: 'a'.repeat(64) }
   io.rpc.mockImplementation(async (name: string) => {
     if (name === 'gridex_assert_supplier_switch_ready') return { data: { ok: true } }
-    if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: receipt }
+    if (name === 'ediel_qualify_bilateral_prodat_switch_preparation_v1') return { data: 'none' in change ? null : receipt }
     if (name === 'ediel_contract_metering_request_source_v1') return { data: basis }
     throw Error('Unexpected RPC')
   })
   if ('legacy' in change) {
-    await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) })).rejects.toThrow('AV05')
+    // r4456: AV05. Överenskommelsen gäller och täcker bytet, så en avsikt skapas. Utan den stoppas allt, se nedan.
+    await prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) })
     expect(io.rpc).toHaveBeenCalledWith('ediel_contract_metering_request_source_v1', expect.anything())
-    expect(findOrCreateSwitchOutbound).not.toHaveBeenCalled()
-    expect(io.writes).toEqual([])
+    expect(findOrCreateSwitchOutbound).toHaveBeenCalledOnce()
+    expect(io.rows.map(row => row.payload)).toEqual([expect.objectContaining({ transactionSubtype: 'H', reasonForTransaction: 'Z25' })])
+    expect(io.rows[0].facility_id ?? io.rows[0].metering_point_id).toBe('735123456789012345')
     return
   }
   await expect(prepareAndQueueEdielZ03({ actorUserId: uid(9), switchRequestId: uid(4) }))
-    .rejects.toThrow('sourceVersion' in change ? 'receipt_unqualified' : 'bilateral_profile_scope_changed')
+    .rejects.toThrow('none' in change ? 'AV05' : 'sourceVersion' in change ? 'receipt_unqualified' : 'bilateral_profile_scope_changed')
   expect(findOrCreateSwitchOutbound).not.toHaveBeenCalled()
   expect(io.writes).toEqual([])
 })

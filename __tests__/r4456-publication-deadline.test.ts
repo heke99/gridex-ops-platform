@@ -1,18 +1,18 @@
 // r4456: NY.58
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import {
   createNewBusinessDatabase, CLIENT_A as A, CLIENT_B as B, GRIDEX, REGISTRAR, OUTSIDER, approveFully, refusal,
 } from './helpers/newBusinessGateDatabase'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec(addProductionConstraints(false))
   await db.exec("SET check_function_bodies=on; SET timezone='America/New_York'")
-  await db.exec(readFileSync('supabase/migrations/20270110006000_publication_deadline.sql','utf8'))
+  await applyForwardMigration(db, '20270110006000_publication_deadline')
 },180000)
 beforeEach(async () => { await db.exec('BEGIN') })
 afterEach(async () => { await db.exec('ROLLBACK') })
@@ -21,7 +21,7 @@ afterAll(async () => { await db?.close() })
 const save = (company: string, elapsed: number, actor = REGISTRAR) => db.query(
   "SELECT gridex_admin_set_agent_publication_v1($1,(now() AT TIME ZONE 'Europe/Stockholm')::date - $2::integer,$3)",
   [company,elapsed,actor])
-const read = async (company: string) => (await db.query(
+const read = async (company: string) => (await db.query<{ overview: Record<string, unknown> }>(
   'SELECT gridex_agent_publication_v1($1) AS overview',[company])).rows[0].overview
 
 it('öppnar en enda uppgift vid 14 dagar och lånar inget godkännande från ett annat bolag', async () => {

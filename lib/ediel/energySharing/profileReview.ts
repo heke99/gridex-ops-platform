@@ -4,7 +4,8 @@ import type { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
 import { REPORTING_PURPOSES } from '@/lib/ediel/prodat/prodatReportingPermissionContext'
 import { validProdatDateValue } from '@/lib/ediel/prodat/prodatDateFields'
 import { instant } from '@/lib/ediel/rules/tid'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
+import { energySharingStartWindow } from './startWindow'
 
 type Scope = Parameters<typeof reviewApplication>[0]
 type Profile = 'Z13V' | 'Z13S' | 'Z13VH' | 'Z14V' | 'Z14S' | 'Z14VH' | 'Z14N' | 'Z15V' | 'Z15S' | 'Z18V' | 'Z18S'
@@ -22,6 +23,8 @@ export type SharingProof = {
   schedule?: { frequency: string, product: string },
   customerKind?: 'individual' | 'legal_entity',
   history?: { method: string, period: string },
+  /** Verified network contract start for Z13S. Null means missing, absent on legacy evidence. */
+  networkStart?: string | null,
 }
 
 const present = (value: unknown, limit = Infinity): value is string =>
@@ -130,7 +133,17 @@ export function reviewSharingProfile(scope: Scope, tx: SharingTransaction, proof
     : !date(321, f[321]) || f[321] !== proof.fixedEnd || f[321] <= f[302]) return result('interval')
   if (request) {
     if (!validSharingIdentifier(f[261], 35) || f[261] !== proof.agreement) return result('agreement')
-    // The outbound event does not establish K02 for the recipient.
+    if (profile === 'Z13S' && Object.hasOwn(proof, 'networkStart')) {
+      // SV.10. F302 is already in market time. Compare its calendar date with the Swedish day.
+      const start = f[302].slice(0, 4) + '-' + f[302].slice(4, 6) + '-' + f[302].slice(6, 8)
+      let networkStart: string
+      try { networkStart = strictIsoDate(proof.networkStart) } catch { return result('network_start') }
+      const window = energySharingStartWindow({ start, networkStart, day })
+      if (window.result === 'outside') return result('energy_sharing_start_outside_window')
+      // Preparation may persist a future request. The database rechecks the date at reservation.
+      return { ...result('D43.1', 'continue_checks'), sendDay: window.sendDay }
+    }
+    // Preserve the review of older evidence. It never grants permission to send.
     if (!history && f[302].slice(0, 8) < day.replaceAll('-', '')) return { ...result('Sak.S07'), deadline: null }
   } else if (f[322] !== 'A74' || !date(326, f[326]) || f[326] !== proof.decisionTime
     || f[508] !== (history ? proof.history?.period : '15:806')) return result('approval')

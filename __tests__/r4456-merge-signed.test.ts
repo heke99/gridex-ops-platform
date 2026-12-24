@@ -1,16 +1,17 @@
 // r4456: R19, F12
-import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { A, B, createRegisteredSupplyDatabase } from './helpers/registeredSupplyBasisFixture'
 import { GRIDEX, refusal, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 let db: PGlite
 const primary = uid(80), own = uid(81), draft = uid(82)
 beforeAll(async()=>{
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies=on')
-  await db.exec(readFileSync('supabase/migrations/20270110110000_merge_signed.sql','utf8'))
+  await applyForwardMigration(db, '20270110110000_merge_signed')
+  await applyForwardMigration(db, '20270110167000_merge_pending_contracts')
   await seed(db,`
     insert into companies(id,name,status,is_active) values ('${GRIDEX}','Egen handel','active',true);
     insert into customers(id,company_id,customer_type,full_name,customer_number,status) values
@@ -34,7 +35,27 @@ const snapshot = async () => (await db.query(`select to_jsonb(c) as contract,to_
   where c.company_id=$1 and c.id=$2`,[A.company,A.contract])).rows
 const target = async () => (await db.query('select merged_into_customer_id from customers where company_id=$1 and id=$2',[A.company,A.customer])).rows[0]
 
+async function ended() {
+  await db.exec('reset role')
+  await seed(db,`update customer_contracts set status='terminated',signed_at=current_date-60,ends_at=current_date-20
+    where company_id='${A.company}' and id='${A.contract}'`)
+  await db.exec('set local role service_role')
+}
+
+it('nekar pågående avtal utan att röra kundkort, avtal, dokument eller utkast',async()=>{
+  const before=await snapshot()
+  expect(before).toHaveLength(1)
+  expect((await refusal(db,()=>merge()))?.message).toBe('customer_merge_contract_pending')
+  expect(await target()).toEqual({merged_into_customer_id:null})
+  expect(await snapshot()).toEqual(before)
+  expect((await db.query('select customer_id from customer_contracts where company_id=$1 and id=$2',[A.company,draft])).rows)
+    .toEqual([{customer_id:A.customer}])
+  expect((await db.query('select id from customer_merge_events where company_id=$1 and merged_customer_id=$2',[A.company,A.customer])).rows)
+    .toEqual([])
+})
+
 it('slår ihop kundkorten utan att ändra avtal, dokument, anläggning eller mätpunkt',async()=>{
+  await ended()
   const before=await snapshot()
   expect(before).toHaveLength(1)
   await merge()
@@ -46,6 +67,7 @@ it('slår ihop kundkorten utan att ändra avtal, dokument, anläggning eller mä
 })
 
 it('bevarar skyddet och döljer personuppgifterna i sammanläggningen',async()=>{
+  await ended()
   await db.exec('reset role')
   await seed(db,`insert into customer_protected_identities(company_id,customer_id,evidence_reference,evidence_date,registered_by)
     values ('${A.company}','${A.customer}','Underlag','2026-01-01','${A.reviewer}')`)
@@ -69,6 +91,7 @@ it('avvisar ett främmande kort och rullar tillbaka hela försöket',async()=>{
 })
 
 it('behåller även låsta avtal utan anläggning samt avtalshändelser, men flyttar fristående uppgifter',async()=>{
+  await ended()
   await db.exec('reset role')
   await seed(db,`
     insert into customer_contracts(id,company_id,customer_id,status,locked_at)
@@ -77,6 +100,12 @@ it('behåller även låsta avtal utan anläggning samt avtalshändelser, men fly
       values ('${A.company}','${A.customer}','${A.contract}','signed');
     insert into customer_sites(id,company_id,customer_id,site_name) values ('${uid(85)}','${A.company}','${A.customer}','Andra anläggningen');
   `)
+  await db.exec('set local role service_role')
+  expect((await refusal(db,()=>merge()))?.message).toBe('customer_merge_contract_pending')
+  expect(await target()).toEqual({merged_into_customer_id:null})
+  await db.exec('reset role')
+  await seed(db,`update customer_contracts set status='expired',locked_at=current_date-60,ends_at=current_date-20
+    where company_id='${A.company}' and id='${uid(83)}'`)
   await db.exec('set local role service_role')
   await merge()
   expect((await db.query('select customer_id from customer_contracts where company_id=$1 and id=any($2)',[A.company,[uid(83),uid(84)]])).rows)
@@ -88,6 +117,7 @@ it('behåller även låsta avtal utan anläggning samt avtalshändelser, men fly
 })
 
 it('avvisar en blandad lista från flera bolag utan delvis sparad flytt',async()=>{
+  await ended()
   expect((await refusal(db,()=>merge(A.registrar,[A.customer,B.customer])))?.message).toBe('customer_merge_source_not_found_for_tenant')
   expect(await target()).toEqual({merged_into_customer_id:null})
   expect((await db.query('select customer_id from customer_contracts where company_id=$1 and id=$2',[A.company,draft])).rows)
@@ -95,6 +125,7 @@ it('avvisar en blandad lista från flera bolag utan delvis sparad flytt',async()
 })
 
 it('skiljer två källkort och bevarar ett utkast som delar det signerade avtalets anläggning',async()=>{
+  await ended()
   const second=uid(90),shared=uid(91),secondSigned=uid(92),secondDraft=uid(93)
   await db.exec('reset role')
   await seed(db,`
@@ -108,6 +139,12 @@ it('skiljer två källkort och bevarar ett utkast som delar det signerade avtale
   await db.exec('set local role service_role')
   const originals = async () => (await db.query('select * from customer_contracts where company_id=$1 and id=any($2) order by id',
     [A.company,[A.contract,shared,secondSigned]])).rows
+  expect((await refusal(db,()=>merge(A.registrar,[A.customer,second])))?.message).toBe('customer_merge_contract_pending')
+  expect(await target()).toEqual({merged_into_customer_id:null})
+  await db.exec('reset role')
+  await seed(db,`update customer_contracts set status='terminated',signed_at=current_date-60,ends_at=current_date-20
+    where company_id='${A.company}' and id='${secondSigned}'`)
+  await db.exec('set local role service_role')
   const before=await originals()
   expect(before).toHaveLength(3)
   await merge(A.registrar,[A.customer,second])

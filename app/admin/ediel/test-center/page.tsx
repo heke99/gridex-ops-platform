@@ -192,7 +192,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               <option value="L3">L3 - Z05</option>
               <option value="L4">L4 - Z06</option>
               <option value="L5">L5 - Z10</option>
-              <option value="L7">L7 - Z09</option>
+              <option value="L7">L7 - Z09F eller Z09G</option>
               <option value="UL1">UL1 - S03</option>
               <option value="UL2">UL2 - E66-KVART</option>
               <option value="UL3">UL3 - E66-SCH</option>

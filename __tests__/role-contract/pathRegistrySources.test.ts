@@ -61,6 +61,9 @@ vi.mock('next/navigation', () => ({
   notFound: () => {
     throw new Error('notFound')
   },
+  unstable_rethrow: (error: unknown) => {
+    throw error
+  },
 }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 vi.mock('@/lib/supabase/server', () => ({
