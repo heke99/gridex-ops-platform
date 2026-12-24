@@ -75,6 +75,17 @@ function EndingFacts({ refs }: { refs: Review['input_refs'] }) {
   return facts.length ? <p className="text-sm">Nätföretaget angav {facts.join(' · ')}{text('requestedEndDate') ? `. Vi begärde slutdatum ${formatAdminDate(text('requestedEndDate'))}` : ''}.</p> : null
 }
 
+function ReviewSource({ subject, refs, guard }: { subject: string; refs: Review['input_refs']; guard: { permissions: string[]; isPlatformAdmin: boolean } }) {
+  const message = subject === 'late_metering' ? refs?.edielMessageId : subject === 'production_partial' ? refs?.sourceMessageId : null
+  const links = [
+    isUuid(message) && { path: '/admin/messages/'+message, label: 'Öppna meddelandet' },
+    subject === 'production_partial' && isUuid(refs?.requestId) && { path: '/admin/operations/grid-owner-requests/'+refs?.requestId, label: 'Öppna nätägarbegäran' },
+    subject === 'production_withdrawal' && isUuid(refs?.customerId) && { path: '/admin/customers/'+refs?.customerId+'?tab=billing-metering', label: 'Öppna kundens mätvärden' },
+    subject === 'sharing_start' && isUuid(refs?.energySharingCaseId) && { path: '/admin/ediel/energy-sharing', label: 'Öppna energidelning' },
+  ]
+  return <>{links.map(link => link && canOpenAdminHref(guard, link.path) ? <p key={link.path} className="text-sm"><Link href={link.path} className="underline">{link.label}</Link></p> : null)}</>
+}
+
 export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
   const guard = await requireAdminPageAccess({ allOf: [RULE_REVIEW_PERMISSION] })
   const params = await searchParams
@@ -102,6 +113,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
+      <p>Handläggare som får ändra mätuppgifter kan ta ansvar för en prövning och registrera beslut.</p>
       <p>Systemet prövar frister och regler och sparar underlaget. Det som är oklart eller försenat avgör du här. Inget skickas eller ändras automatiskt.</p>
       <form method="get" className="flex flex-wrap items-end gap-3">
         <label>Visa<select name="view" defaultValue={params.view === 'all' ? 'all' : ''} className={field}><option value="">Kräver åtgärd</option><option value="all">Alla</option></select></label>
@@ -126,6 +138,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
               {row.subject_type === 'held_reply' && !row.documentation?.endingEffectId ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
               {row.rule_id === 'NY.44' || row.subject_type === 'held_reply' || row.subject_type === 'utilts_code_review' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
+              <ReviewSource subject={row.subject_type} refs={row.input_refs} guard={guard} />
               {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}

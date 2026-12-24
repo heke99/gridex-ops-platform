@@ -139,7 +139,11 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       listOutboundRequests: async () => records.outbound ?? [], listOutboundDispatchEventsByRequestIds: async () => [],
     }
     if (name === '@/lib/operations/db') return {
-      listAllOperationTasks: async () => records.tasks ?? [],
+      listAllOperationTasks: async () => ({
+        tasks: records.tasks ?? [], page: 1, pages: 1, total: records.tasks?.length ?? 0,
+        open: records.tasks?.filter(t => !['done', 'cancelled', 'completed'].includes(String(t.status))).length ?? 0,
+        blocked: records.tasks?.filter(t => t.status === 'blocked').length ?? 0,
+      }),
       listAllSupplierSwitchRequests: async () => [],
       listPowersOfAttorneyByCustomerIds: async () => [], listSupplierSwitchEventsByRequestIds: async () => [],
       canWriteOperationTaskCompany: async (_: unknown, id: string) => companyAdmin && ['active', 'onboarding'].includes(companyStatuses[id] ?? selectedCompanyStatus),
@@ -163,6 +167,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === './UnderlayCorrectionDecision') return load('app/admin/operations/tasks/UnderlayCorrectionDecision.tsx')
     if (name === './correctionActions') return actions
     if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
+    if (name === './TaskGuide') return load('app/admin/operations/tasks/TaskGuide.tsx')
+    if (name === '@/lib/operations/taskGuide') return load('lib/operations/taskGuide.ts')
     if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
     if (name === './actorTestActions') return actions
     if (name === './ProductionReceiptButton') return load('app/admin/operations/tasks/ProductionReceiptButton.tsx')

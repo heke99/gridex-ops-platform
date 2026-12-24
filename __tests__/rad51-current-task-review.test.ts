@@ -92,6 +92,15 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
           expect(args).toEqual({ p_company_id: io.company })
           return Response.json(io.canWrite)
         }
+        if (port === 'customer_operation_tasks' && init?.method === 'HEAD') {
+          expect(query.get('select')).toBe('id')
+          expect(query.get('company_id')).toBe(io.company ? 'eq.' + io.company : null)
+          expect(new Headers(init.headers).get('prefer')).toContain('count=exact')
+          const filter = query.get('status')!
+          const statuses = filter.startsWith('eq.') ? [filter.slice(3)] : filter.slice(4, -1).split(',')
+          const count = io.tasks.filter(row => visible(row) && statuses.includes(row.status)).length
+          return new Response(null, { headers: { 'Content-Range': '*/' + count } })
+        }
         expect(init?.method).toBe('GET')
         if (port === 'customers') {
           expect(query.getAll('company_id')).toEqual(io.company ? ['not.is.null', 'eq.' + io.company] : ['not.is.null'])
@@ -123,9 +132,15 @@ function sdk(lane: 'session' | 'service'): SupabaseClient {
           }
           expect(query.get('company_id')).toBe(io.company ? 'eq.' + io.company : null)
           if (query.get('select') === '*') {
-            expect(query.get('limit')).toBe('200')
+            const limit = Number(query.get('limit'))
+            expect(limit).toBeGreaterThan(0)
+            const closed = statusFilter === 'in.(done,cancelled,completed)'
+            const open = io.tasks.filter(row => visible(row) && !['done','cancelled','completed'].includes(row.status)).length
+            expect(limit).toBe(closed ? 200 - open : 200)
+            const statuses = statusFilter!.startsWith('eq.') ? [statusFilter!.slice(3)] : statusFilter!.slice(4,-1).split(',')
+            const offset = Number(query.get('offset'))
             if (io.fault === 'foreign_task_list') return Response.json([task(OTHER_TASK, OTHER_COMPANY, OTHER_CUSTOMER)])
-            return Response.json(io.tasks.filter(row => visible(row) && (!statusFilter || statusFilter === 'eq.' + row.status)))
+            return Response.json(io.tasks.filter(row => visible(row) && statuses.includes(row.status)).slice(offset, offset + limit))
           }
           const localStatus = ['open', 'new', 'pending', 'action_required', 'blocked']
           const additional = query.has('or') ? ['in_progress','pending_review'] : []
@@ -169,7 +184,7 @@ vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; chil
 import WorkQueuePage from '@/app/admin/work-queue/page'
 import OperationsTasksPage from '@/app/admin/operations/tasks/page'
 
-const renderTasks = async (params: { status?: string; q?: string } = {}) =>
+const renderTasks = async (params: { status?: string; q?: string; page?: string; priority?: string } = {}) =>
   renderToStaticMarkup(await OperationsTasksPage({ searchParams: Promise.resolve(params) }))
 const render = async () => renderToStaticMarkup(await WorkQueuePage())
 const privateCalls = () => io.calls.filter(call => call.credential === service)
@@ -267,4 +282,31 @@ it('never reaches the private task review after page denial or for another selec
   io.company = OTHER_COMPANY
   expect(await render()).not.toContain(reviewTitle)
   expect(privateCalls()).toEqual([])
+})
+
+it('links an edition review to that exact task in both work queue sources', async () => {
+  io.tasks = [{ ...task(TASK), task_type:'ediel_prodat_edition_expired',title:'Kontrollera utgåvan' }]
+  io.reviewedTasks.clear()
+  for (const summary of [[],io.tasks.map(central)]) {
+    io.summary = summary
+    expect(await render()).toContain('/admin/operations/tasks?taskId='+TASK)
+  }
+})
+
+it('bläddrar i en lång kö och bevarar urvalet i samma bolag', async () => {
+  io.tasks = Array.from({length:250}, (_,i) => ({...task(id(i+1)), task_type:'ediel_actor_test_watch'}))
+  io.tasks.push({...task(id(999), OTHER_COMPANY, OTHER_CUSTOMER), task_type:'ediel_actor_test_watch'})
+  const filter = {status:'open',priority:'high',q:'Slutfaktura'}
+  const first = await renderTasks(filter)
+  expect(first).toContain('Visar 200 av 250 öppna uppgifter')
+  expect(first).toContain('/admin/operations/tasks?status=open&amp;priority=high&amp;page=2&amp;q=Slutfaktura')
+  const last = await renderTasks({...filter,page:'2'})
+  expect(last).toContain('Visar 50 av 250 öppna uppgifter')
+  expect(last).toContain('/admin/operations/tasks?status=open&amp;priority=high&amp;page=1&amp;q=Slutfaktura')
+  expect(last).not.toContain('Nästa sida')
+  for (const {query} of io.calls.filter(call => call.port === 'customer_operation_tasks')) {
+    expect(query.get('status')).toBe('eq.open')
+    expect(query.get('priority')).toBe('eq.high')
+    expect(query.get('or')).toContain('title.ilike."%Slutfaktura%"')
+  }
 })

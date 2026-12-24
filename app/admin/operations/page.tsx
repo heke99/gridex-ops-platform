@@ -431,7 +431,7 @@ export default async function AdminOperationsPage() {
  const sites = (sitesQuery.data ?? []) as unknown as CustomerSiteRow[]
 
  const [
- tasks,
+ taskPage,
  switchRequests,
  outboundRequests,
  underlays,
@@ -441,7 +441,7 @@ export default async function AdminOperationsPage() {
  meteringPoints,
  edielSummary,
  ] = await Promise.all([
- listAllOperationTasks(supabase, { companyId, limit: 200 }),
+ listAllOperationTasks(supabase, { companyId, limit: 200, page: 1 }),
  listAllSupplierSwitchRequests(supabase, { companyId, limit: 200 }),
  listOutboundRequests({
  status: 'all',
@@ -491,10 +491,7 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
 })
 )
 
- const openTasks = tasks.filter((task) =>
- ['open', 'in_progress', 'blocked'].includes(task.status)
- )
- const blockedTasks = tasks.filter((task) => task.status === 'blocked')
+ const { tasks } = taskPage
  const unresolvedOutbound = outboundRequests.filter(
  (request) => request.channel_type === 'unresolved'
  )
@@ -716,14 +713,14 @@ powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
  <section className="grid gap-5 md:grid-cols-2 xl:grid-cols-5">
  <KpiCard
  label="Öppna arbetsuppgifter"
- value={openTasks.length}
+ value={taskPage.open}
  hint="Operativa uppgifter som ännu inte är slutförda."
  />
  <KpiCard
  label="Blockerade uppgifter"
- value={blockedTasks.length}
+ value={taskPage.blocked}
  hint="Uppgifter som kräver beslut eller komplettering."
- tone={blockedTasks.length > 0 ? 'danger' : 'neutral'}
+ tone={taskPage.blocked > 0 ? 'danger' : 'neutral'}
  />
  <KpiCard
  label="Ej matchade utskick"
