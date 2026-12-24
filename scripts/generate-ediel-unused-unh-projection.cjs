@@ -9,11 +9,16 @@ function load(file){
  const module={exports:{}};cache.set(file,module.exports)
  const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
  new Function('require','module','exports',output)(specifier=>{
-  const resolved=specifier.startsWith('@/')?specifier.slice(2):path.posix.normalize(path.posix.join(path.posix.dirname(file),specifier))+'.ts'
-  const allowed=['lib/ediel/core/edifactReferenceConstraints.ts','docs/ediel/masterplan-v2/registers/source_manifest.json']
+  if(!specifier.startsWith('@/')&&!specifier.startsWith('.'))throw Error(`Unexpected UNH source dependency: ${specifier}`)
+  const logical=path.posix.normalize(specifier.startsWith('@/')?specifier.slice(2):path.posix.join(path.posix.dirname(file),specifier))
+  const resolved=/\.(ts|json)$/.test(logical)?logical:logical+'.ts'
+  const allowed=['lib/ediel/core/edifactReferenceConstraints.ts','docs/ediel/masterplan-v2/registers/source_manifest.json',
+   'lib/ediel/rulebook/registeredAssociation.ts','lib/ediel/rulebook/guideRegistry.ts','lib/ediel/rulebook/utilts25A5.ts',
+   'lib/ediel/rules/registry.ts','lib/ediel/rules/defineRule.ts','lib/time/stockholm.ts']
+  const registryInternal=file.startsWith('lib/ediel/rules/')&&resolved.startsWith('lib/ediel/rules/')&&resolved.endsWith('.ts')
   // The generator only reads the constant; actual tokenizer is not executed.
   if(resolved==='lib/ediel/core/edifactTokenizer.ts')return {}
-  if(!allowed.includes(resolved))throw Error(`Unexpected UNH source dependency: ${specifier}`)
+  if(!registryInternal&&!allowed.includes(resolved))throw Error(`Unexpected UNH source dependency: ${specifier}`)
   return load(resolved)
  },module,module.exports)
  cache.set(file,module.exports);return module.exports
