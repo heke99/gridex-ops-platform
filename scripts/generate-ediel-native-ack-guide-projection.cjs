@@ -4,8 +4,24 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const argv=process.argv.slice(2),option=name=>argv[argv.indexOf(name)+1]
 const root=path.resolve(argv.includes('--repo-root')?option('--repo-root'):path.join(__dirname,'..')),target=path.resolve(option('--migration'))
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),inputs={},cache=new Map()
+// The registry reads its generated JSON lazily through generatedFs.ts.
+// Resolve those inputs under the selected checkout too and bind their bytes.
+const registryProcess={
+ cwd:()=>root,
+ getBuiltinModule(name){
+  if(name!=='node:fs')throw Error('Unexpected ACK projection registry dependency')
+  return {readFileSync(file,encoding){
+   const relative=path.relative(root,file).split(path.sep).join('/')
+   if(encoding!=='utf8'||!/^lib\/ediel\/rules\/generated\/[a-z0-9][a-z0-9.-]*\.json$/.test(relative))throw Error('Unexpected ACK projection registry input')
+   const source=fs.readFileSync(file,encoding)
+   inputs[relative]=hash(source)
+   return source
+  }}
+ },
+}
 function load(file){
- if(!path.extname(file))file+='.ts'
+ // './index.generated' is a TypeScript module, not a file extension.
+ if(!/\.(ts|json)$/.test(file))file+='.ts'
  if(cache.has(file))return cache.get(file).exports
  if(!file.startsWith(root+path.sep))throw Error('ACK guide projection input outside repository')
  const source=fs.readFileSync(file,'utf8');inputs[path.relative(root,file)]=hash(source);const module={exports:{}};cache.set(file,module)
@@ -19,7 +35,7 @@ function load(file){
  if(path.extname(file)==='.json'){module.exports={__esModule:true,default:JSON.parse(source)};return module.exports}
  const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
  const localRequire=name=>{if(name.startsWith('@/'))return load(path.join(root,name.slice(2)));if(name.startsWith('.'))return load(path.resolve(path.dirname(file),name));throw Error(`ACK guide source unexpectedly imports runtime service: ${name}`)}
- new Function('require','module','exports',output)(localRequire,module,module.exports);return module.exports
+ new Function('require','module','exports','process',output)(localRequire,module,module.exports,registryProcess);return module.exports
 }
 // Explicit opt-in for a NEW Swedish U5 edition. Historical publications keep
 // their original P/U/T identities; a current source is never a relabelled U.
