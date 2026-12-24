@@ -2,7 +2,7 @@
 // Kontrollen av den förra kroppens sha256 gäller som i drift. Saknade funktioner hoppas över.
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
-import { topLevelStatements } from './forwardMigration'
+import { isCaptured, topLevelStatements } from './forwardMigration'
 import { RULE_EDITION_MIGRATIONS } from './smodeDb'
 
 export async function applyProdatEditionLocks(db: PGlite): Promise<void> {
@@ -14,7 +14,9 @@ export async function applyProdatEditionLocks(db: PGlite): Promise<void> {
   for (const file of ['20270103200000_prodat_edition_received', '20270103210000_z08h_send_edition']) {
     for (const statement of topLevelStatements(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))) {
       if (statement.startsWith('CREATE FUNCTION')) await db.exec(statement)
-      if (!statement.startsWith('DO ')) continue
+      // Only patch predecessors. Captured targets were loaded from schema.sql
+      // and the historical full-database test exercises the original DDL.
+      if (isCaptured(file) || !statement.startsWith('DO ')) continue
       const present = statement.replace(/(\) AS v\(signature, [^)]*\))/, '$1 WHERE to_regprocedure(signature) IS NOT NULL')
       if (present === statement) throw Error(`${file}: listan över funktioner saknas`)
       await db.exec(present)
