@@ -8,6 +8,7 @@ import { eraseAnsweredWrongRecipientContent, readWrongRecipientErasureSetting, s
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 import { storeMailboxFetchMessage } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+import { supabaseService } from '@/lib/supabase/service'
 import { decisionNativeSql as sql, decisionUser, literal } from './helpers/ediel-decision-original-native-fixture'
 
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
@@ -69,7 +70,7 @@ async function answered() {
   const [original] = list<{ id: string }>(`SELECT id FROM public.ediel_messages WHERE inbound_email_message_id=${literal(stored.id)} AND direction='inbound'`)
   await processInboundEdielMessage({ actorUserId: operator, edielMessageId: original.id })
   const answers = list<{ message_family: string; ack_outcome: string; company_id: string }>(`SELECT message_family, ack_outcome, company_id FROM public.ediel_messages WHERE related_message_id=${literal(original.id)} AND direction='outbound' ORDER BY 1`)
-  const why = JSON.stringify({ answers, decision: sql(`SELECT public.ediel_decide_prodat_wrong_recipient_v1(${literal(original.id)},${literal(operator)})`),
+  const why = JSON.stringify({ answers, decision: await supabaseService.rpc('ediel_decide_prodat_wrong_recipient_v1' as never, { p_source_message_id: original.id, p_actor_user_id: operator } as never).then(({ data, error }) => error?.message ?? data),
     events: list(`SELECT event_type, event_status, message FROM public.ediel_message_events WHERE ediel_message_id=${literal(original.id)} ORDER BY created_at`), cases: list(`SELECT issue_type, status, reason FROM public.ediel_unresolved_items WHERE source_message_id=${literal(original.id)}`) })
   expect(answers.map(item => `${item.message_family} ${item.company_id === company}`), why).toEqual(['APERAK true', 'CONTRL true'])
   expect(answers[0].ack_outcome).toBe('negative')
