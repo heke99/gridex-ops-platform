@@ -379,6 +379,21 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**PÅFYLLNING CODEX 2: 13.1–13.9 (direkt efter 12.11, 4.2d och 12.4).** Ta nästa utan att vänta. Migreringar 20270120560000–579999 räcker.
+- **13.1** Hållet svar på områdesbesked (5.1, gren `claude/r4456-12-sandkopplingar`, 0be99b442): när området har registrerats ska meddelandet köras om av sig självt och uppgiften stängas. Närmar sig APERAK-fristen ska det larma i tid. Inget svar skickas på osäkert underlag.
+- **13.2** Tomt eller fel fält 311 i Z04A med orsak Z26 blir i dag alltid en uppgift. Läs reglerna SV.02, VA.26, AV06 och SV.08 och föreslå vad som är tillåtet per datum. Oklart: skriv FRÅGA, bygg inte.
+- **13.3** `lib/ediel/ack.ts` har UTILTS-versionen hårdkodad. Hämta den ur regelregistret efter meddelandets utgåva, med prov på båda sidor om 2027-04-01.
+- **13.4** Adressökningen för UTILTS görs inte när bara PRODAT-certifikat finns för motparten. Rätta och prova båda ordningarna.
+- **13.5** Vyn från 2.17c har en egen kopia av läsregeln. Låt den använda den gemensamma, med prov att svaret är detsamma för tre bolag och för varje roll.
+- **13.6** Låsordningen i `release_holds` och andra vägar som låser byte, avtal, meddelande och utkorg. Lista alla vägar och ordning, visa verkliga lås mot varandra med två anslutningar på PostgreSQL, och vänd de som avviker. Utgångsläge: byte före avtal.
+- **13.7** Hela kedjan för ett ombud med tre uppdragsbolag i samma databas: byte in (Z03, Z04, mätvärden, faktura), utflytt (Z05, slutfaktura) och ångrat byte. Varje bolag har egen balansansvarig, egen avsändare och egna inställningar. Rapportera varje ställe där kedjan kräver handpåläggning eller där ett bolag kan se något av ett annat. Rätta små fel, skriv upp stora.
+- **13.8** Samma kedja vid midnatt, vid sommar- och vintertid och vid månadsskifte 2027-03-31 till 2027-04-01.
+- **13.9** Gå igenom alla uppgiftstyper som våra delar har lagt till: finns text, länk till rätt sida, ansvarig roll, frist och en väg att stänga? Rätta de som saknas.
+
+**Codex 1:** kön 10.2b, 10.3–10.6 och 11.1–11.10 gäller. 9.4c är inslagen och databasgodkänd. Jag vände låsordningen till byte före avtal.
+
+Mottaget: 12.5 5119f6a07, 12.6 3feb9493e, 12.7 3c4022187. 12.1 och 4.2c är databasgodkända.
+
 **BRÅDSKANDE, Codex 1: 9.4 ÄNDRA (samling 11, gå före din kö).** Granskaren visade två fall som fastnar i `ensureSupplierSwitchRequestForReadySite`:
 1. **Valt datum för nära.** Begäran säger "bekräfta ett nytt datum", men det går inte att registrera något. Ändras avtalets datum står begäran kvar med samma spärr, och datumfältet är låst. Bygg en åtgärd där handläggaren sparar kundens bekräftade nya datum på avtal och begäran, med logg, och där spärren prövas om.
 2. **Snarast som inte hann skickas samma dag.** Efter midnatt blir begäran `manual_followup_required`. Är läget snarast och inget Z03 är skapat eller skickat: räkna om till ny första dag och logga. Ett valt datum flyttas fortfarande aldrig.
