@@ -5,7 +5,7 @@ import {
   A, ACTOR_A, DSO, ESCO, PRODUCT, asService, db, ends, hash, openPermission, publish, query, receive, revoke, seed, setupApproval, setupLateValueScope,
 } from './helpers/lateValueScope'
 
-setupLateValueScope(['20270120190001_late_grant_set', '20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason'])
+setupLateValueScope(['20270120190001_late_grant_set', '20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason', '20270120190004_periodic_customer_change'])
 setupApproval()
 
 // One Stockholm winter day. Give each quarter a distinct quantity, so the

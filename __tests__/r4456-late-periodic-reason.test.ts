@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { beforeAll, afterEach, beforeEach, expect, it } from 'vitest'
 import { A, CUSTOMER_A, DSO, ESCO, PRODUCT, db, ends, id, openPermission, query, seed, network, provider, publish, setupApproval, revoke, setupLateValueScope } from './helpers/lateValueScope'
 
-setupLateValueScope(['20270120190001_late_grant_set','20270120190002_late_periodic_reason','20270120190003_renewed_periodic_reason'])
+setupLateValueScope(['20270120190001_late_grant_set','20270120190002_late_periodic_reason','20270120190003_renewed_periodic_reason','20270120190004_periodic_customer_change'])
 setupApproval()
 const app='23-DGI-E66-T', point='735999000000000001'
 const ctx={companyId:A,environment:'test',actorRole:'esco',family:'UTILTS',code:'E66',applicationReference:app,
@@ -85,10 +85,10 @@ it('explains why the case needs a person, without any quantities',async()=>{
  expect(RULE_REVIEW_RESULTS[review.result]).toContain('Kontrollera')
 })
 
-async function renew(assignment:string,old:'ended'|'active'|'revoked'='ended',customer=CUSTOMER_A){
+async function renew(assignment:string,old:'ended'|'active'|'revoked'|'overlap'='ended',customer=CUSTOMER_A){
   if(old==='revoked') await revoke(p,g,'2026-12-09T23:00:00Z')
-  await close()
-  if(old!=='active') await query('update ediel_service_assignments set status=$2 where id=$1',[g.assignment,old])
+  if(old!=='overlap') await close()
+  if(old!=='active' && old!=='overlap') await query('update ediel_service_assignments set status=$2 where id=$1',[g.assignment,old])
   if(customer!==CUSTOMER_A) {
     await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name)
       values($1,$2,'private','active','K-4','Ny kund')`,[customer,A])
@@ -132,13 +132,9 @@ it('does not use the former assignment to override local revocation after renewa
 it.each([499,501])('keeps customer-specific grants separate for a reused facility, assignment %i',async n=>{
   const customer=id(700)
   const {next,current}=await renew(id(n),'ended',customer)
-  // The periodic message identifies the facility, not its new customer. The
-  // reason is held for review when two different customers are in scope.
-  expect(await period('202612120000202612130000')).toMatchObject({
-    status:'held',holdReason:'ediel_periodic_reason_permission_review',expectedReasons:[],
-  })
-  expect(await query("select status from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A]))
-    .toEqual([{status:'action_required'}])
+  const msg=randomUUID()
+  for(let i=0;i<2;i++) expect(await period('202612120000202612130000',msg)).toMatchObject({status:'qualified'})
+  expect(await query("select status from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A])).toEqual([])
   const from='2026-12-11T23:00Z',to='2026-12-12T23:00Z'
   const proof=await storage(from,to)
   expect(proof).toMatchObject([{grant:{id:current.grant},assignment:{id:current.assignment,customer_id:customer},
@@ -153,4 +149,31 @@ it.each([499,501])('keeps customer-specific grants separate for a reused facilit
   await expect(storage(from,to,[current.grant],{metering:{...write.metering,customerId:CUSTOMER_A}})).rejects.toThrow(denied)
   await db.exec('rollback to savepoint new_customer')
   await expect(storage('2026-12-08T23:00Z','2026-12-09T23:00Z',null,write)).rejects.toThrow(denied)
+})
+
+it.each([499,501])('holds two customers covering the same period, assignment %i',async n=>{
+  await renew(id(n),'overlap',id(700))
+  const msg=randomUUID()
+  for(let i=0;i<2;i++) expect(await period('202612120000202612130000',msg)).toMatchObject({status:'held',expectedReasons:[]})
+  expect(await query("select status from ediel_rule_reviews where company_id=$1 and rule_id='NY.46'",[A]))
+    .toEqual([{status:'action_required'}])
+  await expect(storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).rejects.toThrow('ediel_ack_service_scope_upstream_relation_ambiguous')
+})
+
+it.each([
+  ['202612100000202612110000','2026-12-09T23:00Z','2026-12-10T23:00Z'],
+  ['202612092345202612100015','2026-12-09T22:45Z','2026-12-09T23:15Z'],
+  ['202612112345202612120015','2026-12-11T22:45Z','2026-12-11T23:15Z'],
+  ['202612090000202612130000','2026-12-08T23:00Z','2026-12-12T23:00Z'],
+])('holds an uncovered or crossing period %s on a customer change',async(range,start,stop)=>{
+  await renew(id(501),'ended',id(700))
+  expect(await period(range)).toMatchObject({status:'held',expectedReasons:[]})
+  await expect(storage(start,stop)).rejects.toThrow('ediel_ack_service_scope_current_grant_required')
+})
+
+it('does not bypass local revocation when the previous customer has left',async()=>{
+  const {next,current}=await renew(id(499),'ended',id(700))
+  await revoke(next,current,'2026-12-12T08:00:00Z')
+  expect(await period('202612120000202612130000')).toMatchObject({status:'held',holdReason:'ediel_periodic_reason_permission_review'})
+  await expect(storage('2026-12-11T23:00Z','2026-12-12T23:00Z')).rejects.toThrow('ediel_ack_service_scope_current_grant_required')
 })
