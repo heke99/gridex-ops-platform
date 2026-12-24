@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
-import { buildCompanyMonthlyMetrics } from '@/lib/analytics/monthlyMetricsBuilder'
-import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
-import { refreshDashboardAlerts } from '@/lib/analytics/alerts'
-import { addMonths, readAnalyticsMonth } from '@/lib/analytics/utils'
+import { readAnalyticsMonth } from '@/lib/analytics/utils'
+import { runAnalyticsRequest } from '@/lib/analytics/internalJobs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -21,15 +19,8 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return analyticsCronFailure('analytics/daily', error)
   }
-  const { results, failed } = await runAnalyticsCompanyBatch('analytics/daily', companies, async (companyId) => {
-    await buildCompanyMonthlyMetrics(companyId, month)
-    // Late values and back-dated supply changes still land in last month's figures.
-    // Its stored portfolio forecast is never overwritten.
-    await buildCompanyMonthlyMetrics(companyId, addMonths(month, -1))
-    const quality = await scanCompanyDataQuality(companyId, month)
-    await refreshDashboardAlerts(companyId)
-    return { issues: quality.issues }
-  })
+  const { results, failed } = await runAnalyticsCompanyBatch('analytics/daily', companies, (companyId) =>
+    runAnalyticsRequest(companyId, 'analytics/daily', request.nextUrl.searchParams.has('month') ? month : null))
   return analyticsCronResponse({ month, companies: results.length, results, failed })
 }
 

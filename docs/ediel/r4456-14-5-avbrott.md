@@ -5,7 +5,48 @@ Adresser, intervall och lås per körning finns i [drifthandboken](../production
 Proven använder lokal databas och ersatta yttertjänster. Ingen körning
 beställs från en driftmiljö.
 
-## Vad sex timmars bortfall innebär
+## Återtag av interna körningar
+
+Varje lyckad period får ett kvitto för bolaget och jobbet. En senare
+lyckad period döljer därmed aldrig en äldre lucka. När en ordinarie
+körning startar behandlas först högst en saknad tidigare period, sedan
+den aktuella om den behövs. Ett fel i den äldre perioden rapporteras även
+om den aktuella blir klar. Bolag under anslutning och aktiva bolag ingår.
+Automatisk bevakning börjar när migreringen införs eller bolaget skapas,
+beroende på vilket som sker sist.
+
+| Jobb | Ordinarie tid | Möjliga perioder |
+|---|---|---|
+| Dagsanalys | 03.45 UTC | I dag och 35 föregående dagar |
+| Månadsanalys | Första dagen i månaden 04.50 UTC | Denna månad och två tidigare schemastarter. Varje körning avser månaden före starten och uppdaterar dess tolvmånadersunderlag. |
+| Prognos | Måndag 04.05 UTC | Bara innevarande vecka efter dess schemastart |
+| Datakvalitet | 03.25 UTC | I dag och sju föregående dagar |
+| Mätvärdeskontroll | 09.00 svensk tid | Senare samma dag eller följande dag. Fristen räknas från den ursprungliga kördagens mätdygn. |
+
+Det ordinarie svepet för driftlarm kontrollerar öppna luckor var tionde
+minut. För att köra interna jobb måste produktionsanropet också ha
+analysjobbens behörighet. Det väljer högst ett jobb per bolag i en
+omgång på upp till 25 bolag. Ett nytt försök startar bara om det finns
+tid kvar av svepets budget. Den äldsta tillåtna perioden för valt jobb
+tas först. Anrop med uttrycklig analysmånad behåller tidigare funktion
+och kan inte fylla en lucka i schemat.
+
+Efter mer än 24 timmar visas ett driftlarm per bolag och jobb. Nästa svep
+stänger det när det inte längre finns någon tillåten lucka äldre än ett
+dygn. Andra larm berörs inte. Återtaget omfattar inga utskick,
+fakturering, kvittenser, gallring, prisjobb eller ändringar av tillstånd.
+De separata kontrollerna av tillstånd i ordinarie datakvalitetskörning
+ligger kvar.
+
+Under **Systemstatus → Interna körningar** kan en superadministratör
+välja bolag, se senast lyckade kördag och tidigaste återstående lucka.
+Välj jobbet och den planerade kördagen, ange skäl och välj **Starta om**.
+Omstarten loggas i samma transaktion som reservationen. Bolag, period
+och behörighet prövas på nytt. En omstart tillåts även om en period har
+lyckats tidigare. Vid avbrott kan en tidigare reservation finnas kvar
+tills körlåset löper ut. Ett föråldrat kvitto avvisas.
+
+## Ursprunglig genomgång av sex timmars bortfall
 
 Måndag 1 februari 2027 kl. 01.00–07.00 UTC, med den senare tiden undantagen,
 uteblir minst en start för 35 av 36 scheman. Exempelvis försvinner 72
@@ -53,7 +94,10 @@ bolagets köpost kan hämtas precis en gång. Testet flyttar låstiderna i
 provdata. Arbetarnas anrop görs i följd.
 
 Detta visar hur reserverat arbete överlever i databasen. Kalenderprovet
-täcker samtliga scheman. Det finns inget heltäckande prov av samtidig
-körning, avbrott vid varje extern effekt eller återläsning av varje
-utebliven period. Ägaren behöver besluta hur missade tidsfönster ska
-upptäckas och återtas innan automatisk omkörning införs.
+täcker samtliga scheman. Proven i
+`r4456-internal-job-periods.test.ts` och `r4456-internal-job-recovery.test.ts`
+kontrollerar databasens reservationer, tidsfönster, dagberäkning, larm och
+omstart. De simulerar överlapp genom att försöka reservera samma arbete
+igen före kvitto och efter att ett lås har löpt ut. Vid avbrott mellan
+ett genomfört arbetssteg och kvitto kan arbetssteget utföras igen.
+Ingen faktisk schemaläggare eller extern leverans ingår i proven.

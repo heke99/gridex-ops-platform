@@ -1,6 +1,7 @@
 // Steg 4: driftlarm för Ediel (cron, pollning, köer, kvittensfrist, negativa kvittenser).
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
+import { isAnalyticsCronAuthorized } from '@/lib/analytics/cron'
 import { internalApiError } from '@/lib/http/apiError'
 
 export const runtime = 'nodejs'
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
   }
+  const internalDeadline = Date.now() + 100_000
   const requested = request.nextUrl.searchParams.get('environment')
   if (requested !== null && requested !== 'test' && requested !== 'production') {
     return NextResponse.json({ ok: false, error: 'environment måste vara test eller production.' }, { status: 400 })
@@ -59,8 +61,16 @@ export async function POST(request: NextRequest) {
     // r4456 SV.10: begäranden om energidelning som har väntat på sin startdag. Utan koppling, bekräftat
     // ärende och bolagets aktivering ger databasen inga rader.
     const energySharingStartDay = await runEnergySharingStartDaySweep(environments)
+    // Det interna svepet kräver även analysjobbens ordinarie behörighet.
+    // Ett anrop som bara får hantera Ediel kan inte starta en analys.
+    let internalJobs = null
+    if (requested === 'production' && isAnalyticsCronAuthorized(request)) {
+      const { watchInternalJobs } = await import('@/lib/analytics/internalJobs')
+      internalJobs = await watchInternalJobs(internalDeadline)
+    }
     return NextResponse.json({
       ok: !degraded,
+      internalJobs,
       purged,
       purgeError,
       heldDgiE66,

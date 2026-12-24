@@ -75,6 +75,10 @@ beforeEach(() => {
   ports.from.mockReset()
   roster([companyId])
   ports.rpc.mockReset().mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'gridex_internal_job_claim_v1') return { data: {
+      companyId, job: args.p_job, token: companyId, periods: [{ day: '2026-11-01', dueAt: '2026-11-01T04:50:00Z', current: true }],
+    }, error: null }
+    if (name === 'gridex_internal_job_finish_v1') return { data: true, error: null }
     if (name === 'gridex_scan_data_quality_v1') return { data: { issues: 3 }, error: null }
     if (name === 'gridex_company_has_customer_data') return { data: true, error: null }
     if (name === 'gridex_metering_daily_control_v1') return { data: {

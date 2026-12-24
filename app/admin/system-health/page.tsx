@@ -6,6 +6,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { runProductionConsistencyChecks, type ReconciliationCheckResult } from '@/lib/ops/reconciliation'
 import { getOpsHealth } from '@/lib/ops/health'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
+import { internalJobPanel } from './internalJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -122,11 +123,14 @@ function loadRecentApiErrors(companyId: string | null) {
   ])
 }
 
-export default async function SystemHealthPage() {
+export default async function SystemHealthPage({ searchParams }: {
+  searchParams?: Promise<{ jobCompany?: string }>
+} = {}) {
   const context = await requireAdminPageAccess(['admin.dashboard.read'])
   const isPlatformAdmin = isPlatformAdminContext(context)
   const scope = await resolveAdminTenantReadScope(context)
   const companyId = scope.companyId
+  const jobCompany = (await searchParams)?.jobCompany ?? context.companyId
 
   const [
     [apiClientErrors, apiServerErrors, rateLimitEvents],
@@ -190,6 +194,8 @@ export default async function SystemHealthPage() {
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : scope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
+
+      {isPlatformAdmin && await internalJobPanel(context.userId, jobCompany)}
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-5">
         <Card label="API-klientfel" value={apiClientErrors} hint="Senaste 24 timmarna · HTTP 4xx" danger />

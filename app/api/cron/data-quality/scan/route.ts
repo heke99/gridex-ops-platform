@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
-import { scanCompanyDataQuality } from '@/lib/analytics/dataQuality'
 import { readAnalyticsMonth } from '@/lib/analytics/utils'
 import { refreshMeteringPermissionLocks, runDailyMeteringControl, runPermissionDayBoundarySweep } from '@/lib/metering/dailyMeteringControl'
+import { runAnalyticsRequest } from '@/lib/analytics/internalJobs'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
   const { results, failed } = await runAnalyticsCompanyBatch('data-quality/scan', companies, async (companyId) => {
     const now = new Date()
     const [quality, metering, permissions, locks] = await Promise.allSettled([
-      scanCompanyDataQuality(companyId, month),
+      runAnalyticsRequest(companyId, 'data-quality/scan', request.nextUrl.searchParams.has('month') ? month : null),
       runDailyMeteringControl({ companyId, now }),
       runPermissionDayBoundarySweep({ companyId, now }),
       refreshMeteringPermissionLocks(companyId),
