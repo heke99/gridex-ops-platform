@@ -62,7 +62,7 @@ beforeEach(resetNativeEscoFixture)
 afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
 type Fixture=Awaited<ReturnType<typeof seed>>
 const version={selectedVersion:'E2SE6A',messageTypeToken:'PRODAT:D:97A:UN:E2SE6A'}
-const end='2026-09-01T00:00:00Z'
+const end='2026-08-31T23:00:00Z'
 
 function ackRoute(f:Fixture){
  const smtp=edielSmtpConfig()
@@ -176,7 +176,7 @@ async function pendingVH(opts:{f?:Fixture;start?:string;end?:string}={}):Promise
  // Z13VH history must lie before the request day; a second public
  // prospective assignment carries that bounded past period. Given an
  // existing V fixture, the VH assignment is a separate one for the same customer.
- const fields={...f.fields,mode:'VH' as const,data_start:opts.start??'2026-01-01T00:00:00Z',data_end:opts.end??'2026-06-01T00:00:00Z'}
+ const fields={...f.fields,mode:'VH' as const,data_start:opts.start??'2025-12-31T23:00:00Z',data_end:opts.end??'2026-05-31T23:00:00Z'}
  const created=await f.command({action:'create_assignment',commandId:randomUUID(),fields})
  expect(created.status).toBe('held');f={...f,mode:'VH',fields,assignment:String(created.assignmentId)}
  const prepared=await approveAndRequest(f),profile=ackRoute(f)
@@ -247,7 +247,7 @@ it('customer-bound Z13VH: the DSO-declared installation is the only approved obj
 it.each([
  ['S17 reason on the S18 request',{},["CCI++Z13'CAV+S18","CCI++Z13'CAV+S17"]],
  ['foreign LI correlation',{transactionReference:'NO-PRIOR-LI'},null],
- ['broadened report end',{reportEndDate:'2026-09-01T00:00:00Z'},null],
+ ['broadened report end',{reportEndDate:'2026-08-31T23:00:00Z'},null],
  ['broadened product',{},["CCI++Z14'CAV+::::8716867000030","CCI++Z14'CAV+::::8716867000047"]],
  ['another customer',{customerId:'198001011235'},null],
 ] as const)('Z14VH with %s cannot create or widen the permission and gets no positive APERAK',async(_name,change,swap)=>{
@@ -429,7 +429,7 @@ it.each(['327','325','226','223','322','324'] as const)('Z15V missing required f
 // request day; the synthetic E66 measurements are July 2026.
 it('Z14VH history: confirmed E66 inside the approved window reaches the beneficiary only through a published grant',async()=>{
  const outsider=await pendingVH(),outsiderBefore=market(outsider.f,outsider.permissionId)
- const p=await pendingVH({start:'2026-06-01T00:00:00Z',end:'2026-08-01T00:00:00Z'}),{f}=p
+ const p=await pendingVH({start:'2026-05-31T23:00:00Z',end:'2026-07-31T23:00:00Z'}),{f}=p
  await processed(f,await receive(f,z14vh(p),'Z14',VH_PROFILE))
  expect(market(f,p.permissionId).permission.status).toBe('active')
  const link=sql<string>(`SELECT to_jsonb(id) FROM public.ediel_assignment_permission_links WHERE company_id=${lit(f.ids.company)} AND assignment_id=${lit(f.assignment)} AND permission_id=${lit(p.permissionId)}`)
@@ -464,7 +464,7 @@ it('Z14VH history: confirmed E66 inside the approved window reaches the benefici
  // Each refusal comes from its own gate (observed natively): the window and
  // purpose from the grant, a stale version from grant currency, and an
  // unentitled beneficiary from the grant lookup itself.
- for(const [change,code] of [[{startInclusive:'2026-05-01T00:00:00Z'},'ediel_projection_outside_grant'],[{endExclusive:'2026-09-01T00:00:00Z'},'ediel_projection_outside_grant'],[{purpose:'ungranted billing'},'ediel_projection_outside_grant'],[{fields:['secret'] as never},'ediel_projection_outside_grant'],[{expectedGrantVersion:grantVersion()+1},'ediel_grant_not_current'],[{beneficiaryCompanyId:outsider.f.ids.beneficiary},'query returned no rows']] as const){
+ for(const [change,code] of [[{startInclusive:'2026-04-30T23:00:00Z'},'ediel_projection_outside_grant'],[{endExclusive:'2026-08-31T23:00:00Z'},'ediel_projection_outside_grant'],[{purpose:'ungranted billing'},'ediel_projection_outside_grant'],[{fields:['secret'] as never},'ediel_projection_outside_grant'],[{expectedGrantVersion:grantVersion()+1},'ediel_grant_not_current'],[{beneficiaryCompanyId:outsider.f.ids.beneficiary},'query returned no rows']] as const){
   await expect(projectEdielSeriesToBeneficiary({...request(),...change}),JSON.stringify(change)).rejects.toMatchObject({message:expect.stringContaining(code)})
  }
  setOwnAckApplication(f,f.app)
@@ -486,7 +486,7 @@ it('Z14VH history: confirmed E66 inside the approved window reaches the benefici
 // to SC-023/ST-E08.)
 it('Z15V/S17 ends the V permission and leaves a coexisting VH history permission of the same customer untouched',async()=>{
  const a=await activeV(),{f}=a
- const vh=await pendingVH({f,start:'2026-06-01T00:00:00Z',end:'2026-08-01T00:00:00Z'})
+ const vh=await pendingVH({f,start:'2026-05-31T23:00:00Z',end:'2026-07-31T23:00:00Z'})
  expect(vh.permissionId).not.toBe(a.permissionId)
  await processed(vh.f,await receive(vh.f,z14vh(vh),'Z14',VH_PROFILE))
  const vhBefore=market(vh.f,vh.permissionId)
@@ -520,7 +520,7 @@ const historyRows=(permissionId:string)=>sql<{jobs:Record<string,unknown>[];obje
  'skips',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.source_message_id),'[]') FROM gridex_vh_history.skipped_bases x WHERE permission_id=${lit(permissionId)}))`)
 
 it('finite Z14VH opens its history job and same-chain Z15VH closes it without ending the coexisting V or DDQ relation',async()=>{
- const v=await activeV(),p=await pendingVH({f:v.f,start:'2026-01-01T00:00:00Z',end:'2026-06-01T00:00:00Z'}),{f}=p
+ const v=await activeV(),p=await pendingVH({f:v.f,start:'2025-12-31T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
  const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening);await ownAcks(f,opening,p.profile)
  const opened=historyRows(p.permissionId)
  expect(opened.jobs).toHaveLength(1);expect(opened.jobs[0]).toMatchObject({company_id:f.ids.company,permission_id:p.permissionId,opening_source_message_id:opening.id,state:'approved_or_receiving'})
@@ -547,7 +547,7 @@ it('finite Z14VH opens its history job and same-chain Z15VH closes it without en
 // whichever comes first, Z15VH is applied, answered and linked exactly once. A Z15VH that is already received
 // but not applied always stops the closure.
 it.each(['closure first','received first','both at once','reception at once'])('Z15VH and a local closure of the same history permission: %s',async order=>{
- const p=await pendingVH({start:'2026-01-01T00:00:00Z',end:'2026-06-01T00:00:00Z'}),{f}=p
+ const p=await pendingVH({start:'2025-12-31T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
  const close=()=>closeHistoryPermissionLocally({companyId:f.ids.company,actorUserId:f.ids.actor,permissionId:p.permissionId,reason:'Synthetic: no Z15VH has come.'})
  const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening)
  const opened=historyRows(p.permissionId),before=market(f,p.permissionId)

@@ -58,7 +58,7 @@ const version={selectedVersion:'E2SE6A',messageTypeToken:'PRODAT:D:97A:UN:E2SE6A
 const hash=(raw:string)=>createHash('sha256').update(raw).digest('hex')
 // V: ongoing reporting with no end. VH: a bounded history window that lies
 // wholly before the request day (same window as the qualified Z14VH proof).
-const window:Record<Mode,{start:string;end:string|null}>={V:{start:'2026-06-01T00:00:00Z',end:null},VH:{start:'2026-01-01T00:00:00Z',end:'2026-06-01T00:00:00Z'}}
+const window:Record<Mode,{start:string;end:string|null}>={V:{start:'2026-05-31T23:00:00Z',end:null},VH:{start:'2025-12-31T23:00:00Z',end:'2026-05-31T23:00:00Z'}}
 
 // ------------------------------------------------------ Z13 via request_access
 // The same public evidence path as the approved Z14V/Z14VH native proofs. The
@@ -432,7 +432,7 @@ describe.each(['V','VH'] as const)('Z13%s request-time conditions',mode=>{
 it('a VH history window that ends after the request day is held before any Z13',async()=>{
  // Derived from the real clock (the case uses actual database time), so the
  // window keeps ending after the request day whenever the suite runs.
- const end=new Date(Date.now()+30*86400000).toISOString().slice(0,10)+'T00:00:00Z'
+ const end=new Date(Date.now()+30*86400000).toISOString().slice(0,10)+'T23:00:00Z'
  expect(Date.parse(end)).toBeGreaterThan(Date.now())
  const f=await prepareAssignment('VH',{vhEnd:end})
  // The assignment evidence itself qualifies; the request-period rule holds it.

@@ -66,9 +66,11 @@ beforeEach(() => {
 const jsonRows = (table: string, where: string) => `(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY t.id),'[]'::jsonb) FROM ${table} t WHERE ${where})`
 // Preserve multiplicity even for composite-key rows sharing one message ID.
 // Only identifiers/counts/full-row hashes leave this SQL observation boundary.
+// NY.61 adds two columns to metering_points. They stay out of the image only while they are empty: any value written to a historical row still changes its hash.
+const rowImage = `SELECT jsonb_object_agg(e.key,e.value) FROM jsonb_each(to_jsonb(t)) e WHERE NOT(e.key IN('consumption_point_reference','consumption_metering_point_id') AND e.value='null'::jsonb)`
 const hashRows = (table: string, where = 'true') => `(SELECT jsonb_build_object('count',count(*),'rows',
   coalesce(jsonb_agg(jsonb_build_object('id',to_jsonb(t)->'id','message_id',to_jsonb(t)->'message_id',
-    'source_message_id',to_jsonb(t)->'source_message_id','sha256',encode(sha256(convert_to(to_jsonb(t)::text,'UTF8')),'hex'))
+    'source_message_id',to_jsonb(t)->'source_message_id','sha256',encode(sha256(convert_to((${rowImage})::text,'UTF8')),'hex'))
     ORDER BY to_jsonb(t)::text),'[]'::jsonb)) FROM ${table} t WHERE ${where})`
 function catalog(table: string) {
   return sql<Json>(`SELECT jsonb_build_object('oid',c.oid,'type_oid',c.reltype,'owner',c.relowner,'rls',c.relrowsecurity,'force_rls',c.relforcerowsecurity,

@@ -73,7 +73,7 @@ async function receivedEnd(variant:typeof variants[number],candidate:ReceivedEnd
  }
  const f=await receivedLkEnd(true,candidate)
  await configureAckProfile(f.companyId,f.wire)
- return{...f,endPlan:{effectiveAt:'2026-10-16T12:30:00Z',endDate:'2026-10-16',endWireMinute:'202610161330'},effects:()=>lkEffects(f)}
+ return{...f,endPlan:{effectiveAt:'2026-10-16T23:00:00Z',endDate:'2026-10-17',endWireMinute:'202610170000'},effects:()=>lkEffects(f)}
 }
 const immutable=(id:string)=>sql(`SELECT jsonb_build_object('raw',raw_payload,
  'direction',direction,'company',company_id,'hash',immutable_payload_hash,'renderedAt',immutable_rendered_at,'receivedAt',message_received_at,

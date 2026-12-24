@@ -38,7 +38,7 @@ afterEach(()=>{vi.unstubAllEnvs();vi.restoreAllMocks()})
 type Fixture=Awaited<ReturnType<typeof seed>>
 type Authority=Awaited<ReturnType<typeof qualify>>
 // NY.43: the agreement ended earlier, the Z18V says the Swedish date of the day it is sent.
-const agreementEnd='2026-09-01T00:00:00Z'
+const agreementEnd='2026-08-31T23:00:00Z'
 const end=`${stockholmDateForInstant(new Date())}T00:00:00+01:00`
 
 function ackRoute(f:Fixture){
@@ -148,7 +148,7 @@ it.each([
  ['Z09',{permissionId:'NO-PRIOR-PERMISSION'},0],
  ['object',{meterPointId:'735999260731000014'},0],
  // r4456: NY.44, R5.15, KQ7. Same known permission, only another date: answered in time, never restored.
- ['DTM164',{permissionEndDate:'2026-09-02T00:00:00Z'},1],
+ ['DTM164',{permissionEndDate:'2026-09-01T23:00:00Z'},1],
 ] as const)('Z15C foreign %s cannot restore the real ended permission and is answered only when the permission is known',async(_name,change,answered)=>{
  const f=await seed(),a=await qualify(f);ackRoute(f)
  const ended=await receive(f,z15(f,a,false),'PRODAT','Z15','PRODAT:Z15:V:26.A:r3');await process(f,ended)

@@ -357,9 +357,11 @@ function reviewedPoaConfig(bytes: Buffer) {
 // Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
 const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
   'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
-    current: 'cc211fe1419acdae35218adf0d80c724ee3723d4daf06628e148046ee1ae31b8',
+    current: 'c802dc54b2c06a09f407a5ee69367e706ee07c027bd7429093f353f8dee46ff7',
     previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
     steps: [
+      // 2.6: ett testmeddelande får inte gå till en skarp adress, så nätbolaget har en egen skarp adress i fixturen.
+      ["'23-DDQ-PRODAT','email','grid-production@example.invalid'", "'23-DDQ-PRODAT','email','recipient@example.invalid'"],
       ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test','ediel',true,",
         "grid_owner_id,environment_type,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test',true,"],
       ['lifecycle_blocked,validation_snapshot,incoming_supplier_name) VALUES(', 'lifecycle_blocked,validation_snapshot) VALUES('],
@@ -375,9 +377,11 @@ const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: s
     ],
   },
   'scripts/fixtures/ediel-service-evidence-native.ts': {
-    current: 'daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
+    current: '0613be4952a76dfa5aaf118c0aab7107e21fdf1c9464f256153f317ae8f25b6d',
     previous: '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
     steps: [
+      // NY.25: fält 302 är kl. 00.00 i svensk normaltid, så fixturens dataperiod börjar och slutar då.
+      ["data_start:'2026-05-31T23:00:00Z',data_end:mode==='VH'?'2026-12-30T23:00:00Z':null", "data_start:'2026-06-01T00:00:00Z',data_end:mode==='VH'?'2026-12-31T00:00:00Z':null"],
       ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${nativeEscoLiteral(ids.route)},${nativeEscoLiteral(ids.company)},'Synthetic ESCO permission route','metering_access',${nativeEscoLiteral(ids.grid)},'bilateral_test','ediel',true,",
         "grid_owner_id,environment_type,is_active,target_email) VALUES(${nativeEscoLiteral(ids.route)},${nativeEscoLiteral(ids.company)},'Synthetic ESCO permission route','metering_access',${nativeEscoLiteral(ids.grid)},'bilateral_test',true,"],
       ["(${nativeEscoLiteral(ids.ackRoute)},${nativeEscoLiteral(ids.company)},'Synthetic own ACK route','ediel_ack',${nativeEscoLiteral(ids.grid)},'bilateral_test','ediel',true,",
@@ -1214,7 +1218,7 @@ it.each([
 
 it('historical ESCO finite port restores only the reviewed fixture transformations', () => {
   const source = readFileSync('scripts/fixtures/ediel-service-evidence-native.ts')
-  expect(['daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
+  expect(['0613be4952a76dfa5aaf118c0aab7107e21fdf1c9464f256153f317ae8f25b6d', 'daf2e0c4b036c30abc0b7075d444a5bb4e313460f572f30decb83e5182230df0',
     '47d92032e92af019f34e022de328b19db1cee7147b0e392c527d0769b66a40f4',
     'a7b505bdde36865baf098e4a2df86d5030e6341cc50602ad210967e80c92d261',
     '09b779f3e803d1e541f167d4bdb7b700e29a884c7356700dba3d1e565a4a6931',
