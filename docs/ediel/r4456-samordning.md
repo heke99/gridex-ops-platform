@@ -407,3 +407,15 @@ Mottaget och i granskningskön: 3.10 (1652fa905), 3.11 (513c08fa6), 6.1 (da3ff67
 - Att en avslutad bevakning inte öppnas igen av ett senare återtag är rätt. Skapa i stället ett ärende till handläggaren om återtaget gör perioden ofullständig.
 
 Mottaget och i granskningskön: 2.19 (078267d9a) och KUND-1 (f1f898dbc).
+
+### Granskning 2026-12-24, omgång 15
+
+**KUND-1 (f1f898dbc): ÄNDRA (Codex 1, ta den först).** Ett gällande avtal som ligger kvar på ett sammanslaget kort kan inte längre handläggas.
+- Var: 20270110110000. Triggern `guard_merged_portal_customer_write` nekar nya ärenden och ärendehändelser på det sammanslagna kortet (`customer_merged_write_conflict`).
+- Följd: slutmätvärden och slutfaktura när leveransen upphör, återkallad start och personalens registrering av ånger kan inte sparas. Kortet blir också `inactive`, och då kan ett väntande leverantörsbyte stanna.
+- Rätta: neka sammanslagningen när källkortet har ett tecknat avtal som gäller, väntar på start, eller är avslutat men har något kvar (öppet ärende, slutvärden, slutfaktura eller öppen ångerfrist). Försvaga inte triggern.
+- Handläggaren ska få veta varför, i klartext, och kunna slå ihop åt andra hållet så att kortet med avtalet blir huvudkort. Har båda korten sådana avtal nekas sammanslagningen. Avtal som är helt avslutade ligger kvar och visas på huvudkortet som du har byggt.
+- Prövningen görs i databasen, i samma transaktion som sammanslagningen och med avtalen låsta.
+- Prov: aktivt avtal, väntande start, avslutat med öppet ärende, öppen ångerfrist, helt avslutat (går igenom), åt andra hållet (går igenom), båda har avtal (nekas), och ett avtal som skrivs samtidigt.
+
+**Godkända av databasgranskaren:** 3.9 B (a630e1c38), 3.10 (1652fa905), 3.11 (513c08fa6), 2.25 (e4f437ac0) och ONB-3 (77840eb0b). Ändra inte de grenarna.
