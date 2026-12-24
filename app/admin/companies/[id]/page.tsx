@@ -29,6 +29,7 @@ import { getCanonicalTenantContractReadiness, getTenantLegalProfile, type Canoni
 import { legalProfileMissingFieldDetail } from '@/lib/tenant/companyLegalProfile'
 import ProductionSettingsSection from './ProductionSettingsSection'
 import CompensationSettingsForm from './CompensationSettingsForm'
+import SelfBillingSettings from './SelfBillingSettings'
 import { readCompensationSettings, readProductionSettings } from '@/lib/production/companySettings'
 import { saveCompanyBrpAction, saveCompanyEdielActorAction } from './ediel-actions'
 import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './company-profile-actions'
@@ -1489,6 +1490,7 @@ export default async function CompanyDetailPage({
         <CompanyProfileEditor company={company} profile={tenantLegalProfile} />
         <ProductionSettingsSection companyId={company.id} settings={productionSettings} />
         <CompensationSettingsForm companyId={company.id} settings={compensationSettings} />
+        <SelfBillingSettings companyId={company.id} actorUserId={admin.userId} />
 
 
         {actorSummary ? (
