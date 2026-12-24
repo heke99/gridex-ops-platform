@@ -1,10 +1,12 @@
 // ediel-s4: IMAP-arkivering sker bara efter durabel lagring och Seen
 // finding: OPS-1711-52
+// r4456: SV.11, IN.09 (ett brev till fel mottagare tas bort och bevakas inte längre)
 // Sim finding 20261029-3f1a8ab1/claude-track3/001: pollEdielMailbox ran
 // messageFlagsAdd inside `for await (client.fetch(...))`. ImapFlow forbids IMAP
 // commands while a FETCH iteration is open (client-side deadlock). This ImapFlow
 // double rejects any command issued while a fetch is open and only yields the
 // next message after the previous iteration finished.
+import { createHash } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry } from '@/lib/inbound-mail/edielImapScan'
@@ -17,6 +19,7 @@ const io = vi.hoisted(() => ({
   heldTechnical: new Set<number>(),
   heldReads: [] as number[][],
   failHeldRead: false,
+  wrongRecipient: [] as { mailId: string; uid: number; sha256: string; removed: boolean }[],
   fetchOpen: false,
   commandsDuringFetch: [] as string[],
   flagCalls: [] as number[],
@@ -78,6 +81,7 @@ vi.mock('imapflow', async () => { const { EventEmitter } = await import('node:ev
   // so the replay assertions below still see the same mailbox content.
   async mailboxCreate() { this.guard('mailboxCreate'); return { created: true } }
   async messageMove(uid: number) { this.guard('messageMove'); io.archived.push(uid); return { uidMap: new Map() } }
+  async messageDelete(uid: string) { this.guard('messageDelete'); io.messages = io.messages.filter(m => m.uid !== Number(uid)); return true }
   async logout() { return undefined }
 } } })
 
@@ -111,6 +115,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
       return io.failHeldRead ? {data:null,error:{message:'fixture held lookup unavailable'}} :
         {data:uids.filter(uid=>io.heldTechnical.has(uid)),error:null}
     }
+    if (name==="ediel_wrong_recipient_mail_due_v1") return {data:io.wrongRecipient.filter(row=>!row.removed || (args.p_known as number[]).includes(row.uid)),error:null}
+    if (name==="ediel_confirm_wrong_recipient_mail_removed_v1") {
+      for (const row of io.wrongRecipient) if (row.mailId===args.p_mail) row.removed=true
+      return {data:true,error:null}
+    }
     if (name==="gridex_checkpoint_ediel_imap_scan_v1") {
       expect(args.p_expected_metadata).toEqual(io.metadata)
       io.metadata={...io.metadata,ediel_imap_scan_v1:args.p_scan}
@@ -143,7 +152,7 @@ beforeEach(() => {
   io.startPoll.mockClear()
   io.finishPoll.mockClear()
   io.messages = [1, 2, 3].map(uid => ({ uid, seen: false }))
-  io.metadata={};io.heldReads=[];io.heldTechnical.clear();io.failHeldRead=false
+  io.metadata={};io.heldReads=[];io.heldTechnical.clear();io.failHeldRead=false;io.wrongRecipient=[]
   io.fetchOpen = false; io.commandsDuringFetch = []; io.flagCalls = []; io.archived = []; io.receipts.clear(); io.terminal.clear(); io.socketErrorOnFetch = false
 })
 
@@ -293,4 +302,33 @@ it('retains the manual cursor across a lost release receipt until the run link e
   await pollEdielMailbox(options)
   expect(receive).toHaveBeenCalledTimes(2)
   expect(io.flagCalls).toEqual([])
+})
+
+it('deletes an answered wrong-recipient letter once and stops tracking it, even after a lost checkpoint', async () => {
+  const options={mailbox,trackUids:true,maxMessages:3}
+  const row={mailId:'iem-2',uid:2,sha256:createHash('sha256').update('Subject: s2\r\n\r\nbody').digest('hex'),removed:false}
+  await pollEdielMailbox(options)
+  const beforeRemoval=structuredClone(io.metadata)
+  // markSeen: false is an observer run and never changes the mailbox.
+  io.wrongRecipient=[row]
+  await pollEdielMailbox({...options,markSeen:false})
+  expect(io.messages.map(m=>m.uid)).toEqual([1,2,3])
+  expect(await pollEdielMailbox(options)).toMatchObject({fetched:0,errors:[],outcome:'complete'})
+  expect(io.messages.map(m=>m.uid)).toEqual([1,3])
+  expect(io.commandsDuringFetch).toEqual([])
+  expect(JSON.stringify(io.metadata)).not.toContain('"2":{"attempts"')
+  expect(JSON.stringify(io.metadata)).toContain('"3":{"attempts"')
+  // The letter was deleted, but the checkpoint write was lost.
+  io.metadata=beforeRemoval
+  expect(await pollEdielMailbox(options)).toMatchObject({fetched:0,errors:[],outcome:'complete'})
+  expect(JSON.stringify(io.metadata)).not.toContain('"2":{"attempts"')
+})
+
+it('keeps a letter whose bytes differ and reports the failed removal', async () => {
+  const options={mailbox,trackUids:true,maxMessages:3}
+  await pollEdielMailbox(options)
+  io.wrongRecipient=[{mailId:'iem-2',uid:2,sha256:'0'.repeat(64),removed:false}]
+  expect(await pollEdielMailbox(options)).toMatchObject({errors:['imap_wrong_recipient_removal_failed']})
+  expect(io.messages.map(m=>m.uid)).toEqual([1,2,3])
+  expect(JSON.stringify(io.metadata)).toContain('"2":{"attempts"')
 })

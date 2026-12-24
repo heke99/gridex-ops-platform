@@ -28,6 +28,7 @@ const TEXT: Readonly<Record<string, string>> = {
   response_contrl: 'Svarstiden för en CONTRL är hotad eller har passerat. Svaret är inte sänt.',
   response_aperak: 'Svarstiden för en APERAK är hotad eller har passerat. Svaret är inte sänt.',
   party_unclear: 'Ett mottaget meddelande saknar känt bolag. Svarstiden löper och någon måste avgöra vem det gäller.',
+  wrong_recipient: 'Ett mottaget PRODAT är ställt till en aktör som inte finns hos oss. Det negativa svaret är inte bekräftat sänt och svarstiden löper. Meddelandet ska inte sändas vidare.',
   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',
   last_resort_urgent_review: 'Ett ärende om sistahandsleverans kräver skyndsam prövning.',
   last_resort_notice: 'En anmälan om sistahandsleverans har kommit in och ska registreras.',

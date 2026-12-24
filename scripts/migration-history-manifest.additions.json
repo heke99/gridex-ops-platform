@@ -654,6 +654,10 @@
     "20261230100000_ediel_resend_requires_proof_of_loss.sql": "165f0643d7bb0f11cd9f5cc44f42ac55b7d0c5f41588de05ee78db6ac61eaf16",
     "20261227700000_metering_value_retention_period.sql": "fec7e7cf5655480e55cfe9c76e520adc58e5de379f3f27a5e7bae28ce9c516c6",
     "20261231400000_billing_underlay_items_expand_once.sql": "b2c2e8f9adb85eab8d0e36f08de957ef54f9b1c9fe1ffd177f4c255d36874aca",
-    "20261230600000_energy_sharing_v_requests.sql": "646f91a23c58a0a382b9dabe537d9bff91b112e70d0c6ae3c9cc9f7618dd17f2"
+    "20261230600000_energy_sharing_v_requests.sql": "646f91a23c58a0a382b9dabe537d9bff91b112e70d0c6ae3c9cc9f7618dd17f2",
+    "20261227200000_ediel_wrong_recipient_negative_aperak.sql": "c2c56485cb187168dc6d40c3a5c3fdd0dc52196062337c10806b5b8a6d0f5c9c",
+    "20261227300000_ediel_wrong_recipient_erasure.sql": "e7152fd688c0f5c5149a1b018e771a72ff043f08cef5d8d26563cad1d0fa9778",
+    "20261231500000_ediel_wrong_recipient_log_redaction.sql": "2437b882897ad296a23f00bebc117a12d8f566bf1a6f896aa54c315ddf208f8f",
+    "20261231700000_ops_alarm_mail_wrong_recipient.sql": "5af71a5c59234118517263170d91a9c28cc40c775d1651980c10caba0373c53b"
   }
 }

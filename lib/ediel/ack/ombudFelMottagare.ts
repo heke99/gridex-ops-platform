@@ -1,10 +1,12 @@
-// R44.3 B.Q22. The old PRODAT log-mode draft has no established receiver
-// code. Escalate immediately without generating bytes. UTILTS is separate.
+// SV.11 (B.Q22, R5.01, PV.01): ett PRODAT till fel mottagare ska besvaras med negativt APERAK.
+// Här noteras bara att svaret krävs, med regel, kod och text. Databasen fattar beslutet och
+// lib/ediel/ack/wrongRecipientAck.ts köar svaret. UTILTS planeras för sig nedan.
 import { createHash } from 'node:crypto'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { originalAckLegalNadSegment, originalAckPartyIdentities } from '@/lib/ediel/core/originalAckPartyIdentities'
+import { prodatAperakInvalidPrefix } from '@/lib/ediel/prodat/prodatAperakText'
 import { prodatNowDate203 } from '@/lib/ediel/prodat/render/dates'
 import { evaluateRule, periodAt } from '@/lib/ediel/rules/registry'
 import { CANONICAL_ACK_GUIDE_CONSTRAINTS } from '@/lib/ediel/rulebook/ackGuidePolicy'
@@ -14,6 +16,7 @@ import { UTILTS_HEADER_IDENTITY_GUIDE_CONSTRAINTS } from '@/lib/ediel/utilts/hea
 import { buildEdielAckGroupReference } from '@/lib/ediel/core/referenceRegistry'
 
 const REGEL = 'UTILTS-MOTT-208-FEL-MOTTAGARE'
+const PRODAT_REGEL = 'PRODAT-MOTT-208-FEL-MOTTAGARE'
 const FALT = '208'
 /** Ett Ediel-id i fält 208: GS1-nummer (13 siffror) eller kort Ediel-id (5 siffror). */
 const EDIEL_ID = /^(?:\d{5}|\d{13})$/
@@ -36,8 +39,8 @@ export type FelMottagareAperakPlan =
       rawPayload: string
       rawPayloadSha256: string
     }>
-  | Readonly<{ status: 'held'; reason: 'prodat_recipient_code_review'; requiredResponse: 'negative_aperak'
-      sent: false; authorizesBusinessEffect: false }>
+  | Readonly<{ status: 'response_required'; requiredResponse: 'negative_aperak'; ruleId: string; editionHash: string
+      ercCode: string; fieldCode: string; text: string; sent: false; authorizesBusinessEffect: false }>
   | Readonly<{ status: 'not_applicable' | 'held'; reason: string }>
 
 const part = (components: readonly string[]): Part => Object.freeze({ id: components[0], qualifier: components[1] || null, subAddress: components[2] || null })
@@ -65,8 +68,14 @@ export function planFelMottagareAperak(input: {
   if (!EDIEL_ID.test(legalReceiver)) return Object.freeze({ status: 'held', reason: 'legal_receiver_format_invalid' })
   if (family === 'PRODAT') {
     if (input.tenantStatus !== 'unassigned') return Object.freeze({ status: 'held', reason: 'tenant_ambiguous' })
-    return Object.freeze({ status: 'held', reason: 'prodat_recipient_code_review', requiredResponse: 'negative_aperak',
-      sent: false, authorizesBusinessEffect: false })
+    const received = input.receivedAt ? new Date(input.receivedAt) : null
+    if (!received || !Number.isFinite(received.getTime())) return Object.freeze({ status: 'held', reason: 'received_at_required' })
+    const resultat = evaluateRule(PRODAT_REGEL, { finns: false }, received.toISOString())
+    if (periodAt(PRODAT_REGEL, received.toISOString()).lage !== 'aktiv' || resultat.utfall.status !== 'fail' || resultat.vidFel.typ !== 'ERC' || !resultat.vidFel.kod) {
+      return Object.freeze({ status: 'not_applicable', reason: 'rule_not_failing' })
+    }
+    return Object.freeze({ status: 'response_required', requiredResponse: 'negative_aperak', ruleId: PRODAT_REGEL, editionHash: resultat.editionHash,
+      ercCode: resultat.vidFel.kod, fieldCode: FALT, text: `${prodatAperakInvalidPrefix(FALT)} ${legalReceiver}`, sent: false, authorizesBusinessEffect: false })
   }
   const bgm = wire.segments.filter(segment => segment.tag === 'BGM')
   const document = bgm.length === 1 ? segmentComposite(bgm[0], 2, wire.una)[0] : ''
