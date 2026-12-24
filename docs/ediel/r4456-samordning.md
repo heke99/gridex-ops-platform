@@ -379,6 +379,18 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Codex 2, svar på "kö tom": tack, starkt jobbat. Tre delar i ordning. Bas: senaste `claude/r4456-samling-12`, där 4.2 nu är inslagen.**
+1. **9.3 punkt 3, liten:** `s-mode-actions.ts` läser inte svaret `existing`. Skriver handläggaren samma referens i andra omgången händer inget. Visa "Ange en ny referens".
+2. **9.2 övertas från Codex 1** (radgräns för BI-filen, ta bort oanvänd `gridex_bi_reconciliation_role_v1`, mät 2.23 med stor historik). Codex 1 gör den inte.
+3. **4.2b: resten av PRODAT 27.A före 1 april 2027.** Migreringar 20270120500000–20270120519999.
+   - Kvittenskedjan är låst till 26.A: i `gridex_ack_authority` `apply_v1`, `apply_before_committed_replay_v1`, `prodat_physical_scoped_outcomes_v1`, `prodat_physical_source_projection_version_v1` och `source_match_v1`; i `gridex_ediel_ack_guide` `lock_prodat_scope_before_insert`, `message_reference_profile_violation_v1`, `prodat_outcomes_v1/v2`, `prodat_wire_responses_v1`, `require_prodat_scope_v1` och `unused_unh_violation_v1`; samt `gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2` och `gridex_ediel_outbound_owner.prepare_before_fresh_ack_envelope_v1`.
+   - `require_prodat_scope_v1` och `require_readonly_prodat_ledger_v2` hoppar i dag tyst över kontrollen för 27.A. De ska neka när kontrollen inte kan göras.
+   - Övriga lås: `gridex_bilateral_prodat.scope_v1`, `gridex_materialize_company_operational_routes`, `gridex_prodat_object_batch.require_wire_projection_v1`, `gridex_received_sources.append_prodat_validation_v2`, och i appen `lib/inbound-mail`, `routeMaterializer`, `prodatRulebook`, `prodatSubtypeRegistry`, `prodatRuntimeProfileRegistry` och `ackGuidePolicy`. Använd `lib/ediel/rulebook/prodatRulePackEdition.ts`.
+   - Regelpaketet 27.A (`guide_version '27.A'`, revision `1`, `E2SE7A`, från 2027-04-01) och profilerna `Z08:H`, `Z05:L` och `Z08:LK`. Bara det som är styrkt i källorna, inget gissat. Fallgrop: `gridex_supply_rescission.scope_v1` räknar hash på alla aktiva fältregler för PRODAT. Nya regler får inte göra öppna 26.A-underlag ogiltiga före 1 april.
+   - Till och med 31 mars 2027 ska allt fungera exakt som i dag. Originalet i mars behåller 26.A och sänds inte från 1 april. Prova båda sidor om midnatt, svensk tid, med tre bolag.
+   - Rör inte fält 311 och `classify_v1`-kedjan (SV.02): Claude bygger den nu.
+   - Dela gärna upp i flera KLAR: databasen, appen, regelpaketet.
+
 **9.1c, Codex 1: egna äldre prov (samma regler som 9.1).** Nu körda mot den nya databasbilden, bas är senaste `claude/r4456-samling-12`. Senare delar har skärpt reglerna (överlämning, elområden, plattformens ombud, kort med pågående avtal), så proven behöver rätt förutsättningar eller det nya svaret:
 - `r4456-agent-handover-task`, `r4456-current-handover`, `r4456-onb-mandate`, `r4456-onb-guide`, `r4456-onb-notice`, `r4456-onb-evidence` och `r4456-merge-signed`.
 - `r4456-merge-signed`: ett kort med pågående avtal ska nekas. Prova både det och att ett kort utan pågående avtal går att slå ihop utan att något ändras.
