@@ -200,6 +200,35 @@ for (const profile of profiles) describe(`actual ${profile.label} preparer → g
     expect(io.finalize.mock.invocationCallOrder[0]).toBeLessThan(io.rpc.mock.invocationCallOrder[3])
     assertNoFinalProgress()
   })
+  // r4456: 3.13. Utkast ur ett granskat produktionsförslag.
+  const reviewed = (basis: BrpChangeBasis | ProductionContractBasis) => ({ sourceDigest: basis.sourceDigest, brpEdielId: basis.brpEdielId,
+    at: 'boundaryAt' in basis ? basis.boundaryAt : basis.effectiveAt })
+  it('leaves a reviewed proposal as a draft without any outbox entry, and finds the same draft again', async () => {
+    const read = { name: profile.read, data: profile.initial() }, draftFor = reviewed(profile.initial())
+    const reserved = (id: string | null) => ({ name: profile.reserve, data: { status: 'reserved', messageId: id, outboundRequestId: requestId } })
+    io.lifecycle.mockResolvedValue(undefined)
+    rpcScript(profile, [read, read, reserved(null), reserved(messageId)])
+    expect(await profile.prepare({ ...selector, draftFor })).toMatchObject({ status: 'draft', message: { id: messageId, status: 'draft', company_id: companyId } })
+    expect(io.queue).not.toHaveBeenCalled()
+    expect(io.lifecycle).toHaveBeenCalledExactlyOnceWith(intentId, { renderStatus: 'rendered', edielMessageId: messageId, outboundRequestId: requestId, actorUserId })
+    tables.ediel_messages[0].status = 'sent'
+    rpcScript(profile, [read, read, reserved(messageId)])
+    expect(await profile.prepare({ ...selector, draftFor })).toMatchObject({ status: 'existing', message: { id: messageId } })
+    expect(io.finalize).toHaveBeenCalledOnce()
+    expect(io.queue).not.toHaveBeenCalled()
+  })
+  it.each([{ sourceDigest: 'c'.repeat(64) }, { sourceDigest: '' }, { brpEdielId: '99999' }, { at: '2027-01-02T00:00:00+01:00' }])('creates nothing when the reviewed source differs: %o', async patch => {
+    rpcScript(profile, [{ name: profile.read, data: profile.initial() }])
+    expect(await profile.prepare({ ...selector, draftFor: { ...reviewed(profile.initial()), ...patch } })).toEqual({ status: 'held', missing: ['production_reviewed_source_changed'] })
+    for (const port of [io.route, io.intent, io.request, io.finalize, io.queue]) expect(port).not.toHaveBeenCalled()
+  })
+  it('reserves nothing when the source changes between the review check and the gateway', async () => {
+    rpcScript(profile, coherentReads(profile))
+    expect(await profile.prepare({ ...selector, draftFor: reviewed(profile.initial()) })).toEqual({ status: 'held', missing: ['production_reviewed_source_changed'] })
+    expect(io.rpc.mock.calls.map(call => call[0])).toEqual([profile.read, profile.read])
+    expect(io.finalize).not.toHaveBeenCalled()
+    assertNoFinalProgress()
+  })
   for (const scope of ['company', 'event', 'family', 'code'] as const) it(`rejects ${scope} drift in the intent fetched by the actual gateway before fresh source/reservation`, async () => {
     rpcScript(profile, [{ name: profile.read, data: profile.initial() }])
     io.getIntent.mockImplementation(async () => ({ ...savedIntent,

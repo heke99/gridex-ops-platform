@@ -1,3 +1,4 @@
+import { reviewedSourceStop, type ReviewedSource } from '@/lib/ediel/production/reviewedSource'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEdielMessageIntentById, evaluateIntentValidation, updateIntentLifecycle } from '@/lib/ediel/intent/intentEngine'
 import { buildProductionContractDraft } from '@/lib/ediel/intent/renderers/productionContract'
@@ -9,7 +10,8 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 /** The production-contract gateway is a narrow delegate of the same canonical
  * finalizer/outbox. It never renders from the intent's saved descriptive basis. */
 export async function renderAndQueueProductionContract(input: { intentId: string; actorUserId: string; companyId: string; eventId: string;
-  routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string }) {
+  routeContext: Awaited<ReturnType<typeof resolveCanonicalOutboundContext>>; outboundRequestId: string;
+  draftFor?: ReviewedSource }) {
   const intent = await getEdielMessageIntentById(input.intentId)
   if (!intent || intent.companyId !== input.companyId || intent.messageFamily !== 'PRODAT' || intent.messageCode !== 'Z09' || intent.operationId !== input.eventId) throw new Error('production_contract_intent_scope_mismatch')
   const validation = evaluateIntentValidation(intent)
@@ -17,6 +19,8 @@ export async function renderAndQueueProductionContract(input: { intentId: string
   const source = { companyId: input.companyId, eventId: input.eventId, actorUserId: input.actorUserId }
   const basis = await readProductionContractSource(source)
   if (basis.status === 'held') return basis
+  const changed = reviewedSourceStop(input.draftFor, basis)
+  if (changed) return changed
   let reservation = await reserveProductionContractSource({ ...source, intentId: intent.id, outboundRequestId: input.outboundRequestId })
   if (reservation.status === 'held') return reservation
   const outboundRequestId = reservation.outboundRequestId
@@ -44,6 +48,8 @@ export async function renderAndQueueProductionContract(input: { intentId: string
   if (reservation.messageId !== message.id || message.intent_id !== intent.id || message.outbound_request_id !== outboundRequestId) throw new Error('production_contract_final_message_unbound')
   if (message.status !== 'draft') return { status: 'existing' as const, message }
   await updateIntentLifecycle(intent.id, { renderStatus: 'rendered', edielMessageId: message.id, outboundRequestId, actorUserId: input.actorUserId })
+  // Handläggaren granskar utkastet och skickar det själv. Inget läggs i utkorgen.
+  if (input.draftFor) return { status: 'draft' as const, message }
   await queuePreparedEdielMessage({ actorUserId: input.actorUserId, messageId: message.id, outboundRequestId, intentId: intent.id,
     payload: { productionContractEventId: basis.eventId, intentId: intent.id, operationId: basis.eventId, messageFamily: 'PRODAT', messageCode: 'Z09', routeId: input.routeContext.route.id } })
   await updateIntentLifecycle(intent.id, { outboxStatus: 'queued', actorUserId: input.actorUserId })
