@@ -9,6 +9,9 @@ import { canonicalSchema, functionDdl, readMigration, tableDdl } from './canonic
 
 export const ALIGNMENT = readMigration('20261222050000_prod_value_constraints_alignment.sql')
 
+/** Produktionens spärr mot två levande utskick för samma ärende, i den form som migreringen lämnar. Den saknas i schema.sql. */
+export const OUTBOUND_BUSINESS_EVENT_INDEX = [...ALIGNMENT.matchAll(/\$q\$(CREATE UNIQUE INDEX outbound_requests_canonical_business_event_uidx [\s\S]*?)\$q\$/g)].at(-1)![1]
+
 type ProductionForm = {
   /** production: avläst 2026-12-21. main: definitionen före migreringen, null när spärren saknas. */
   checks: { table: string; name: string; production: string; main: string | null }[]

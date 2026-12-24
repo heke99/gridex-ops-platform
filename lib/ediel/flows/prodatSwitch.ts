@@ -367,7 +367,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     ))
   }
 
-  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement}).catch(undo)
+  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(undo)
 
   if(!queuedFromDraft)return message
 

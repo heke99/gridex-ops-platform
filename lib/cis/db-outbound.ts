@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import type {
   CommunicationRouteRow,
@@ -14,6 +15,7 @@ import { decideCommunicationRoute, routeDecisionPayload } from '@/lib/routes/rou
 import type { BusinessProcess } from '@/lib/routes/routeDecisionTypes'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
+import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import {
   buildBatchKey,
   buildContractPayload,
@@ -211,7 +213,7 @@ export async function createOutboundRequest(input: {
   operationId?: string | null
   authorizationDocumentId?: string | null
   replaceOpenSupplierSwitchAttempt?: boolean
-  /** Ärendet har redan ett öppet utskick. Det nya väntar tills det ersätter det gamla. */
+  /** Ärendet har redan ett öppet utskick. Det nya sparas inte här, utan av bytet när det gamla är avbrutet. */
   awaitsReplacement?: boolean
   environment?: EdielEnvironment | null
   failOnMissingEnvironment?: boolean
@@ -347,7 +349,7 @@ export async function createOutboundRequest(input: {
     request_type: input.requestType,
     source_type: input.sourceType ?? 'manual',
     source_id: input.sourceId ?? null,
-    status: facilityIdentityMissing || routeDecision.decisionStatus === 'blocked' ? 'failed' as const : input.awaitsReplacement ? 'waiting_attention' as const : 'queued' as const,
+    status: facilityIdentityMissing || routeDecision.decisionStatus === 'blocked' ? 'failed' as const : 'queued' as const,
     channel_type: channelType,
     agreement_id: routeDecision.gridOwnerAccessAgreementId,
     grid_owner_access_agreement_id: routeDecision.gridOwnerAccessAgreementId,
@@ -389,6 +391,11 @@ export async function createOutboundRequest(input: {
       : routeDecision.decisionStatus === 'blocked'
         ? routeDecision.blockingReasons.map((reason) => reason.message).join(' | ')
         : null,
+  }
+
+  if (input.awaitsReplacement) {
+    if (insertPayload.status === 'failed') throw new Error(heldBasisMessage('switch_z03_replacement_held', ['switch_z03_route_blocked']))
+    return { ...insertPayload, id: randomUUID() } as unknown as OutboundRequestRow
   }
 
   const { data, error } = await supabaseService

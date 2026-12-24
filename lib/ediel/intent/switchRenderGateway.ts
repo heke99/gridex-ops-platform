@@ -74,7 +74,7 @@ export async function assertSwitchRenders(input:{routeContext:DecisionBackedOutb
  * Normal switch business operations supply their source facts and an intent.
  * Only this gateway renders, binds the actual original, then queues it. */
 export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUserId:string;outboundRequestId:string;
- routeContext:DecisionBackedOutboundContext;source:SwitchSource;replacement?:Z03Replacement|null}){
+ routeContext:DecisionBackedOutboundContext;source:SwitchSource;replacement?:(Z03Replacement&{outboundRequest:object})|null}){
  const intent=await getEdielMessageIntentById(input.intentId)
  if(!intent||!intent.companyId?.trim()||intent.validationStatus!=='validated'||!evaluateIntentValidation(intent).ok
   ||intent.companyId!==input.source.switchRequest.company_id||intent.messageFamily!=='PRODAT'||intent.messageCode!=='Z03'
@@ -112,7 +112,7 @@ export async function renderAndQueueNormalSwitch(input:{intentId:string;actorUse
   message=await finalizeOutboundDraft({actorUserId:input.actorUserId,requestType:'supplier_switch',routeContext:input.routeContext,draft,outboundRequestId:input.outboundRequestId,
    duplicateCheck:{sourceType:'supplier_switch_request',sourceId:input.source.switchRequest.id,receiverEdielId:intent.receiverEdielId,messageFamily:'PRODAT',messageCode:'Z03',messageVersion:draft.messageVersion}})
   if(message.environment!==intent.environment||message.intent_id!==intent.id||message.company_id!==intent.companyId||message.outbound_request_id!==input.outboundRequestId)throw new Error('switch_original_intent_binding_conflict')
-  await updateIntentLifecycle(intent.id,{renderStatus:'rendered',edielMessageId:message.id,outboundRequestId:input.outboundRequestId,actorUserId:input.actorUserId})
+  await updateIntentLifecycle(intent.id,{renderStatus:'rendered',edielMessageId:message.id,...(input.replacement?{}:{outboundRequestId:input.outboundRequestId}),actorUserId:input.actorUserId})
  }
  // Queueing may only use the persisted immutable original. A retry never
  // renders another wire or rebinds a non-draft original to recover queue state.

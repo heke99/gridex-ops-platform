@@ -42,6 +42,8 @@ const TEXT: Record<string, string> = {
   switch_z03_replaced: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.',
   switch_z03_other_environment: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.',
   switch_z03_in_transport: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.',
+  switch_z03_open_request: 'Ärendet har redan ett annat öppet utskick. Det är orört, och inget nytt har skapats.',
+  switch_z03_route_blocked: 'Sändningsvägen till nätägaren går inte att använda. Rätta vägen och förbered Z03 på nytt.',
   switch_z03_busy: 'Ärendets Z03 behandlas just nu. Vänta en stund och försök igen.',
   registered_masterdata_revoked: 'Kunduppgifterna ur avtalet är återkallade. Registrera rätt uppgifter på nytt och låt en annan person godkänna.',
   same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det avtal som gäller och låt en annan person godkänna.',

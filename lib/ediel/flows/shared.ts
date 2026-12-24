@@ -128,7 +128,7 @@ export async function findOrCreateSwitchOutbound(params: {
   failOnMissingEnvironment?: boolean
   /** Prövas bara när ett nytt utskick ska skapas, innan något skrivs eller ett äldre försök avbryts. */
   beforeCreate?: () => Promise<void>
-  /** Det köade försöket ligger kvar tills det nya meddelandet är klart. Utskicket väntar så länge. */
+  /** Det köade försöket ligger kvar tills det nya meddelandet är klart. Utskicket sparas av bytet. */
   replacesQueued?: boolean
 }) {
   if (!params.forceCreateNewAttempt) {

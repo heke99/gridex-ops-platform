@@ -48,18 +48,16 @@ export async function checkUnsentZ03(input: Replacement): Promise<Z03Replacement
   return { replacesMessageId: current }
 }
 
-/** Byter det köade Z03:t mot det sparade utkastet i ett steg. Går det inte ligger det gamla kvar köat. Svaret är köns eget. */
-export async function swapUnsentZ03(input: Replacement & Z03Replacement & { messageId: string; payloadHash: string }): Promise<Record<string, unknown>> {
-  const data = await replaceUnsentZ03(input, { p_message_id: input.messageId, p_expected_payload_hash: input.payloadHash, p_replaces_message_id: input.replacesMessageId })
+/** Byter det köade Z03:t mot det sparade utkastet i ett steg, och sparar det nya utskicket. Går det inte ligger det gamla kvar köat. Svaret är köns eget. */
+export async function swapUnsentZ03(input: Replacement & Z03Replacement & { messageId: string; payloadHash: string; outboundRequest: object }): Promise<Record<string, unknown>> {
+  const data = await replaceUnsentZ03(input, { p_message_id: input.messageId, p_expected_payload_hash: input.payloadHash, p_replaces_message_id: input.replacesMessageId, p_outbound_request: input.outboundRequest })
   if (data?.status !== 'queued' || data.messageId !== input.messageId) throw new Error('switch_z03_replacement_unconfirmed')
   return data
 }
 
-/** Tar undan ett utkast som inte ersatte det köade. Det gamla Z03:t rörs inte. */
+/** Tar undan ett utkast som inte ersatte det köade. Det gamla Z03:t rörs inte, och utskicket har aldrig sparats. */
 export async function discardZ03Draft(input: Replacement & { outboundRequestId: string }): Promise<void> {
-  const failure_reason = 'Det nya försöket stoppades innan det ersatte det köade Z03:t.'
-  for (const [table, key, status] of [['ediel_messages', 'outbound_request_id', 'draft'], ['outbound_requests', 'id', 'waiting_attention']] as const) {
-    const { error } = await (tenantDb(input.companyId).from(table).update({ status: 'cancelled', failure_reason, updated_by: input.actorUserId }) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).eq(key, input.outboundRequestId).eq('status', status)
-    if (error) traceApiError('switch_z03_draft_discard', error)
-  }
+  const change = { status: 'cancelled', failure_reason: 'Det nya försöket stoppades innan det ersatte det köade Z03:t.', updated_by: input.actorUserId }
+  const { error } = await (tenantDb(input.companyId).from('ediel_messages').update(change) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).eq('outbound_request_id', input.outboundRequestId).eq('status', 'draft')
+  if (error) traceApiError('switch_z03_draft_discard', error)
 }
