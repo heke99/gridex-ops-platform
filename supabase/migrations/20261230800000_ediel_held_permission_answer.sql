@@ -120,8 +120,10 @@ DECLARE
 BEGIN
   WITH known AS (
     SELECT p.id, p.rff_li_reference, p.permission_id, p.permission_reference FROM public.metering_permissions p
-      LEFT JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = coalesce(p.outbound_z13_message_id, p.source_z13_message_id)
-      WHERE p.company_id = p_message.company_id AND coalesce(z.environment, p_message.environment) = p_message.environment
+      -- Miljön framgår av ärendets meddelanden. Ett utkast utan meddelande är inte känt i någon miljö.
+      JOIN public.ediel_messages z ON z.company_id = p.company_id
+        AND z.id = coalesce(p.outbound_z13_message_id, p.source_z13_message_id, p.inbound_z14_message_id, p.source_z14_message_id)
+      WHERE p.company_id = p_message.company_id AND z.environment = p_message.environment
   ), site AS (
     SELECT k.rff_li_reference, s.facility_id, s.metadata ->> 'permissionId' AS permission_id FROM known k
       JOIN public.metering_permission_sites s ON s.company_id = p_message.company_id AND s.metering_permission_id = k.id
@@ -295,7 +297,8 @@ REVOKE ALL ON FUNCTION public.gridex_ediel_held_supply_deviations_v1(uuid, uuid,
 GRANT EXECUTE ON FUNCTION public.gridex_ediel_held_supply_deviations_v1(uuid, uuid, jsonb) TO service_role;
 
 -- Svarsunderlaget läser båda kvittona med exakt samma kontroller. Verkställda anläggningar ger samma
--- svar som förut. Resten av funktionerna är oförändrade, och okända ändringar stoppar migreringen.
+-- svar som förut. Tidpunkten ingår inte i det hållna svarets kontrollsumma, eftersom den skrivs olika
+-- i olika tidszoner. Resten av funktionerna är oförändrade, och okända ändringar stoppar migreringen.
 DO $patch$
 DECLARE
   v_signature regprocedure := 'gridex_received_sources.committed_permission_effects_v1(uuid,uuid,integer[])'::regprocedure;
@@ -308,7 +311,7 @@ BEGIN
     ('SELECT x.* FROM gridex_received_sources.permission_effect_receipts x WHERE x.source_message_id=m.id AND x.company_id=c AND(tx IS NULL OR x.xmin::text<>tx) ORDER BY x.permission_id LOOP',
      $new$SELECT * FROM (SELECT x.id,x.payload_hash,x.canonical_assessment_id,x.object_scopes,x.applied_at,x.permission_id,0 kind,0 line,jsonb_build_object('previousState',x.previous_state,'previousSites',x.previous_sites,'resultingState',x.resulting_state,'resultingSites',x.resulting_sites,'sourceOriginalId',x.qualified_original_message_id,'objectScopes',x.object_scopes) facts
    FROM gridex_received_sources.permission_effect_receipts x WHERE x.source_message_id=m.id AND x.company_id=c AND(tx IS NULL OR x.xmin::text<>tx)
-  UNION ALL SELECT h.id,h.payload_hash,h.canonical_assessment_id,jsonb_build_array(h.object_scope),h.recorded_at,h.permission_id,1,h.first_line_index,jsonb_build_object('heldAnswer',to_jsonb(h))
+  UNION ALL SELECT h.id,h.payload_hash,h.canonical_assessment_id,jsonb_build_array(h.object_scope),h.recorded_at,h.permission_id,1,h.first_line_index,jsonb_build_object('heldAnswer',to_jsonb(h)-'recorded_at'-'recorded_xact')
    FROM gridex_received_sources.permission_held_answer_receipts h WHERE h.source_message_id=m.id AND h.company_id=c AND h.environment=m.environment AND h.recorded_xact IS DISTINCT FROM pg_current_xact_id_if_assigned()) own ORDER BY kind,permission_id,line LOOP$new$),
     ($old$jsonb_build_object('previousState',e.previous_state,'previousSites',e.previous_sites,'resultingState',e.resulting_state,'resultingSites',e.resulting_sites,'sourceOriginalId',e.qualified_original_message_id,'objectScopes',e.object_scopes)::text$old$, 'e.facts::text')
   LOOP

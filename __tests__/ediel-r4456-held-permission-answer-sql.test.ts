@@ -48,6 +48,11 @@ function wire(code: string, li: string, company: string, objects: Own[]) {
   return `${segments.join("'")}'`
 }
 
+/** Kör migreringarna, om inte schemaexporten redan har dem. */
+async function migrate() {
+  const [{ done }] = await query<{ done: boolean }>(`select to_regclass('gridex_received_sources.permission_held_answer_receipts') is not null done`)
+  if (!done) for (const name of MIGRATIONS) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
+}
 async function sentZ13(li: string, company: string, objects: Own[], environment: string) {
   const message = randomUUID(), raw = wire('Z13', li, company, objects)
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,immutable_rendered_at,immutable_payload_hash,customer_id)
@@ -145,7 +150,7 @@ beforeAll(async () => {
   await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Testkund A'),($3,$4,'private','active','K-2','Testkund B')`, [CUSTOMER_A, A, CUSTOMER_B, B])
   // Svarstiden läses ur den gällande regelutgåvan.
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
-  for (const name of MIGRATIONS) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
+  await migrate()
 }, 120_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
@@ -256,6 +261,28 @@ describe('vad larmet säger om ett besked (Z14) som inte stämmer', () => {
     const permission = await requested()
     expect(await held('Z14', permission, [{ point: permission.points[0], status: 'A74', start: '202602010000', end: '202602010000' }])).toMatchObject({ answered: [], waiting: [late('period')] })
   })
+})
+
+describe('uppgifter som inte ska förväxlas', () => {
+  it.each(['test', 'production'])('ett utkast utan sänd begäran räknas inte som känt i %s', async environment => {
+    const li = `LI-DRAFT-${++serial}`
+    await seed(`insert into metering_permissions(id,company_id,customer_id,status,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'draft',$4,$5)`, [randomUUID(), A, CUSTOMER_A, li, DSO])
+    const { answered, waiting: [alarm] } = await held('Z15', { li, company: A }, [withdrawal('735999999900000021')], environment)
+    expect(answered).toEqual([])
+    expect(alarm.deviations).toContain('caseReference')
+  })
+  it('fel kund när vår begäran saknar anläggning: kunden är fel, inte anläggningen', async () => {
+    const li = `LI-${++serial}`, z13 = await sentZ13(li, A, [{ point: '' }], 'test')
+    await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`, [randomUUID(), A, CUSTOMER_A, z13, li, DSO])
+    expect(await held('Z14', { li, company: A }, [{ point: '735999999900000022', status: 'A74', customer: 'PERSON-B' }])).toMatchObject({ answered: [], waiting: [late('customer')] })
+  })
+  it('kontrollsumman är densamma i alla tidszoner', async () => {
+    const permission = await openPermission(), { message } = await held('Z15', permission, [withdrawal(permission.points[0])])
+    const sums: string[] = []
+    try { for (const zone of ['UTC', 'Europe/Stockholm', 'Asia/Tokyo']) { await db.exec(`set timezone='${zone}'`); sums.push((await answers(message))[0].effectFactsHash) } } finally { await db.exec('reset timezone') }
+    expect(new Set(sums).size).toBe(1)
+  })
+  it('en schemaexport som redan har migreringen går att pröva', async () => { await expect(migrate()).resolves.toBeUndefined() })
 })
 
 describe('ett larm som inte kan sparas stoppar inget, och felet syns', () => {
