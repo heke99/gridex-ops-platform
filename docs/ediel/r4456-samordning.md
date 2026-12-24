@@ -251,3 +251,10 @@ Gärna i 5.4: låt ett hinder som inträffade före fristens slut men blev känt
 - Pröva hela utbudet när valet registreras. Spara det som bevis och lås det mot ändring.
 - Vid avslut: kontrollera att beviset är oförändrat och att det tecknade avtalet gäller det valda erbjudandet. Räkna inte om utbudet.
 - Prov: kundens eget avtal arkiveras tio dagar efter valet, och ett annat avtal i utbudet arkiveras. Båda ärendena ska gå att avsluta.
+
+### Granskning 2026-12-24, omgång 5 (Codex 2)
+
+**PROD-BAS (f5c588b45): ÄNDRA, en sak.** Registret läses nu rätt, men kontrollen kraschar så fort bolaget har en godkänd balansansvarig. `registered_brp_v1` anropar `registry_basis_v1`, som låser rader med `FOR SHARE`. `ediel_production_supply_start_gaps_v1` och `ediel_read_production_settings_v1` är märkta `STABLE` och körs därför skrivskyddat av API:t: "cannot execute SELECT FOR SHARE in a read-only transaction".
+- Läs registret utan radlås i den här kontrollen. Går det inte utan att kopiera prövningen, märk funktionerna och `production_*_gaps_v1` som `VOLATILE`.
+- Prov: läs båda API-funktionerna i en skrivskyddad transaktion efter ett godkännande. Gör samma prov för alla nya `STABLE`-funktioner som anropar andra delars kontroller.
+- Höj också tidsgränsen i `r4456-mottagningsplikt.test.ts`. Provet föll på 120 sekunder när andra prov kördes samtidigt.
