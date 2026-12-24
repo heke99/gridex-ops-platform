@@ -133,9 +133,9 @@ async function step(switchId: string, stepNo: number, occurredAt: string, compan
     reference: `REF-${stepNo}`, source: 'nätägarens driftlogg 2027-01-12' })) form.set(k, v)
   return recordSwitchT24StepAction(form)
 }
-// (EU) 2026/855 tabell III.1: de 24 timmarna gäller 1.13–1.15. Övriga steg har egna villkor.
-const seven = ['2027-01-12T09:00:00+01:00', '2027-01-12T09:10:00.5+01:00', '2027-01-13T08:59:59.999999+01:00', '2027-01-13T09:30:00+01:00',
-  '2027-01-13T09:31:00+01:00', '2027-02-01T00:00:00+01:00', '2027-02-01T08:00:00+01:00']
+// T24, BD-03: de 24 timmarna gäller 1.13–1.19.
+const seven = ['2027-01-12T09:00:00+01:00', '2027-01-12T09:10:00.5+01:00', '2027-01-12T12:00:00+01:00', '2027-01-12T12:10:00+01:00',
+  '2027-01-12T12:11:00+01:00', '2027-01-13T08:00:00+01:00', '2027-01-13T08:59:59.999999+01:00']
 
 describe('J01 registrering av tekniska steg på bytessidan', () => {
   it('stegen sparas med ursprunglig tid för bolagets eget byte och visas på sidan med arbetsdagens källa', async () => {
@@ -150,7 +150,7 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
     const html = renderToStaticMarkup(SwitchT24Panel({ companyId: A, switchRequestId: switchId, originalMessageId: await z03Of(switchId), canRecord: true, observed: await readSwitchT24Observation(A, switchId, true) }))
     expect(html).toContain('2027-01-13T08:59:59.999999+01:00')
     expect(html).toContain('Arbetsdag enligt: Lag (1930:173) 2 §')
-    expect(html).toContain('Stegen 1.13–1.15 slutfördes inom 24 timmar.')
+    expect(html).toContain('Stegen 1.13–1.19 slutfördes inom 24 timmar.')
     expect(html).not.toContain('Registrera steg')
     const audit = (await db().query<{ entity_type: string; actor_user_id: string }>(
       `SELECT entity_type, actor_user_id FROM audit_logs WHERE company_id=$1 ORDER BY entity_type`, [A])).rows
@@ -167,7 +167,9 @@ describe('J01 registrering av tekniska steg på bytessidan', () => {
       return observeSwitchT24ForSwitch(A, switchId)
     }
     expect((await run(seven))?.status).toBe('within')
-    expect((await run([...seven.slice(0, 2), '2027-01-13T09:00:00.000001+01:00', ...seven.slice(3)]))?.status).toBe('late')
+    expect((await run([...seven.slice(0, 4), '2027-01-13T09:00:00.000001+01:00', ...seven.slice(5)]))?.status).toBe('late')
+    // Uppgifterna lämnade först på bytesdagen: varken i tid eller sent.
+    expect((await run([...seven.slice(0, 5), '2027-02-01T00:00:00+01:00', '2027-02-01T08:00:00+01:00']))?.status).toBe('investigate')
     // Fredag 15 januari till lördag 16 januari 2027: beskedet på en lördag.
     const weekend = ['2027-01-15T12:00:00+01:00', '2027-01-15T12:10:00+01:00', '2027-01-16T08:00:00+01:00', '2027-01-16T08:10:00+01:00',
       '2027-01-16T08:20:00+01:00', '2027-01-16T08:30:00+01:00', '2027-01-16T08:40:00+01:00']

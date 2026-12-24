@@ -1,4 +1,4 @@
-// r4456: J01, T24
+// r4456: J01, T24, BD-03, VD01-116, VD01-119
 // Tiderna för de tekniska stegen 1.13–1.19 hämtas från bytets egna meddelanden, och en person
 // larmas när 24 timmar är hotade eller har passerat. Bevakningen, registreringen och larmmejlen
 // körs mot verklig SQL (hela schemat i PGlite). Bara inloggningen och e-postleverantören är utbytta.
@@ -95,6 +95,8 @@ const correct = async (n: number, step: number, occurredAt: string | null, reaso
   return recordSwitchT24Step({ companyId: head.company_id, processId: head.process_id, step, occurredAt, reference: `rättat-${step}`, source: 'Nätföretagets besked', actorUserId: HANDLER, corrects: { stepId: head.id, reason } })
 }
 const CHECKED = { 14: '2027-01-12T10:00:00+01:00' }
+/** Alla steg som nätföretaget gör, inom 24 timmar. Giltigheten kan ligga långt fram. */
+const DONE = { ...CHECKED, 17: '2027-01-12T12:01:00+01:00', 18: '2027-01-12T12:02:00+01:00', 19: '2027-01-12T12:03:00+01:00' }
 
 const watch = (checkedAt: string, limit?: number) => watchSwitchT24({ checkedAt, limit })
 const later = () => seed(`update ediel_rule_reviews set last_reviewed_at = last_reviewed_at - interval '2 days'`)
@@ -145,15 +147,15 @@ const normal = async (n: number, input: Case = {}) => { await start(n, input); a
 describe('byte inom 24 timmar', () => {
   it('visar tiderna ur meddelandena, ger inget larm och är slutprövat', async () => {
     await start(1); await receipt(1); const z04l = await z04(1, '2027-01-12T12:00:00.5+01:00')
-    await mail(1, z04l, MAILED); await register(1, CHECKED)
+    await mail(1, z04l, MAILED); await register(1, DONE)
     expect(await watch('2027-01-12T17:00:00+01:00')).toEqual({ reviewed: 1, changed: 1, alarms: 0, failed: 0 })
     const row = await review(1)
-    expect(row).toMatchObject({ company_id: A, status: 'observed', outcome: { result: 'switch_24h_within', final: true, limitAt: LIMIT, missingSteps: [17, 18, 19], alarms: [], actions: [], startEstimated: true, receivedBy: '2027-01-12T08:15:00.25+00:00' } })
-    expect(times(row)).toEqual({ 13: '2027-01-12T08:14:30.000Z', 14: '2027-01-12T09:00:00.000Z', 15: '2027-01-12T11:00:00.500Z', 16: '2027-01-12T11:05:00.000Z', 17: null, 18: null, 19: null })
-    expect(row.outcome.steps.map(step => step.basis)).toEqual(['sent', 'registered', 'confirmation_arrival', 'customer_mail', null, null, null])
+    expect(row).toMatchObject({ company_id: A, status: 'observed', outcome: { result: 'switch_24h_within', final: true, limitAt: LIMIT, missingSteps: [], alarms: [], actions: [], startEstimated: true, receivedBy: '2027-01-12T08:15:00.25+00:00' } })
+    expect(times(row)).toEqual({ 13: '2027-01-12T08:14:30.000Z', 14: '2027-01-12T09:00:00.000Z', 15: '2027-01-12T11:00:00.500Z', 16: '2027-01-12T11:05:00.000Z', 17: '2027-01-12T11:01:00.000Z', 18: '2027-01-12T11:02:00.000Z', 19: '2027-01-12T11:03:00.000Z' })
+    expect(row.outcome.steps.map(step => step.basis)).toEqual(['sent', 'registered', 'confirmation_arrival', 'customer_mail', 'registered', 'registered', 'registered'])
     expect(row.outcome.steps.slice(0, 4).map(step => step.reference)).toEqual([originalId(1), 'natbolag-14', z04l, expect.any(String)])
     const html = await page(1, '2027-01-12T17:00:00+01:00')
-    for (const text of ['Stegen 1.13–1.15 slutfördes inom 24 timmar.', 'När vi skickade Z03. Uppskattad starttid.', 'Uppskattat: tiden räknas från när vi skickade begäran', 'tagit emot den senast 2027-01-12 09:15:00 CET']) expect(html).toContain(text)
+    for (const text of ['Stegen 1.13–1.19 slutfördes inom 24 timmar.', 'När vi skickade Z03. Uppskattad starttid.', 'Uppskattat: tiden räknas från när vi skickade begäran', 'tagit emot den senast 2027-01-12 09:15:00 CET']) expect(html).toContain(text)
     expect(await watch('2027-02-01T09:00:00+01:00')).toEqual({ reviewed: 0, changed: 0, alarms: 0, failed: 0 })
     await tick()
     expect(sent()).toEqual([])
@@ -171,7 +173,7 @@ describe('byte inom 24 timmar', () => {
 
   it('exakt 24 timmar från sändningen räknas som i tid, en mikrosekund mer gör det inte', async () => {
     for (const [n, last] of [[2, '2027-01-13T09:14:30.000000+01:00'], [3, '2027-01-13T09:14:30.000001+01:00']] as const) {
-      await start(n); await mail(n, await z04(n, last), '2027-01-13T09:16:00+01:00'); await register(n, CHECKED)
+      await start(n); await mail(n, await z04(n, last), last); await register(n, DONE)
     }
     await watch(PASSED)
     expect(await review(2)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_within', alarms: [] } })
@@ -296,13 +298,14 @@ describe('beskedet till kunden (1.16)', () => {
     expect(await review(11)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_customer_not_informed' } })
     await seed(`update tenant_email_outbox set created_at = created_at - interval '6 minutes'`); await tick()
     expect(sent()).toHaveLength(1)
-    expect(await page(11, PASSED)).toContain('Det är vår egen bevakning och ingen överträdelse.')
+    expect(await page(11, PASSED)).toContain('Beskedet ska lämnas så snart resultatet finns, om tekniskt möjligt inom 24 timmar.')
     expect(await page(11, PASSED)).toContain('Det gäller steg 1.16')
     expect(await page(11, PASSED)).not.toContain('nätföretaget. ')
-    // Ett sent mejl till kunden gör inte bytet försenat.
+    // Ett sent mejl till kunden gör inte bytet försenat (VD01-116), men räknas inte som i tid: en person avgör, utan nytt larm.
     await mail(11, z04l, '2027-01-13T10:30:00+01:00')
     await later(); await watch('2027-01-13T10:35:00+01:00')
-    expect(await review(11)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_steps_missing', final: true } })
+    expect(await review(11)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_customer_late', final: true, alarms: [] } })
+    expect(await page(11, '2027-01-13T10:35:00+01:00')).not.toContain('Kunden har inte')
   })
 
   it('utan tidigare larm får kundens besked ett eget mejl, och efter ett sent Z04L kan det bli ett andra', async () => {
@@ -335,28 +338,74 @@ describe('beskedet till kunden (1.16)', () => {
     expect(await page(16, PASSED)).toContain('Lämna beskedet om bytet på annat sätt')
     await register(16, { 16: '2027-01-13T10:30:00+01:00' })
     await later(); await watch('2027-01-13T11:00:00+01:00')
-    expect(await review(16)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_steps_missing' } })
+    expect(await review(16)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_customer_late', alarms: [] } })
+    // Lämnat i tid på annat sätt: inget ärende kvar.
+    await start(49); await z04(49, NOON); await register(49, { 16: '2027-01-12T15:00:00+01:00' })
+    await watch('2027-01-13T12:00:00+01:00')
+    expect(await review(49)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_steps_missing' } })
+  })
+
+  it('ett beslut om att kundens besked uteblev täcker också att det sedan kom sent', async () => {
+    await start(45); const z04l = await z04(45, NOON); await watch(PASSED)
+    expect(await review(45)).toMatchObject({ outcome: { result: 'switch_24h_customer_not_informed' } })
+    await seed(`update ediel_rule_reviews set status = 'resolved', resolved_at = now(), resolved_by = '${HANDLER}', resolution = 'Klart.'`)
+    await mail(45, z04l, '2027-01-13T10:30:00+01:00'); await later(); await watch('2027-01-13T11:00:00+01:00')
+    expect(await review(45)).toMatchObject({ status: 'resolved' })
   })
 })
 
-describe('steg som inte omfattas av de 24 timmarna', () => {
-  it('1.19 på bytesdagen två veckor fram är i tid och ger inget larm; en annan dag går till en person', async () => {
-    for (const n of [17, 18]) await normal(n, { day: '2027-01-26' })
-    await register(17, { ...CHECKED, 17: '2027-01-12T14:00:00+01:00', 18: '2027-01-26T00:05:00+01:00', 19: '2027-01-26T23:59:59+01:00' })
-    await register(18, { ...CHECKED, 19: '2027-01-27T00:00:00+01:00' })
-    await watch('2027-01-28T09:00:00+01:00')
-    expect(await review(17)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_within', missingSteps: [], alarms: [] } })
-    expect(await review(18)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_switch_day_differs', alarms: [] } })
+describe('stegen efter beskedet (1.17–1.19)', () => {
+  it('en bytesdag två veckor fram ger varken larm eller ärende när stegen inte har setts', async () => {
+    await normal(46, { day: '2027-01-26' }); await register(46, CHECKED)
+    for (const at of [PASSED, '2027-01-25T09:00:00+01:00', '2027-01-28T09:00:00+01:00']) {
+      await later(); await watch(at)
+      expect(await review(46)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_steps_missing', missingSteps: [17, 18, 19], alarms: [], actions: [] } })
+    }
     expect(await alarms()).toEqual([])
-    expect(await page(17, '2027-01-28T09:00:00+01:00')).toContain('På bytesdagen 2027-01-26')
   })
 
-  it('den bekräftade bytesdagen gäller före den begärda, och utan dag prövas 1.19 inte', async () => {
+  it('uppgifter som lämnas inom 24 timmar med giltighet två veckor fram är i tid; på bytesdagen avgör en person, utan larm', async () => {
+    for (const n of [17, 18, 47, 48]) await normal(n, { day: '2027-01-26' })
+    await register(47, DONE)
+    await register(17, { ...DONE, 18: '2027-01-26T00:05:00+01:00', 19: '2027-01-26T23:59:59+01:00' })
+    await register(48, { ...DONE, 18: '2027-01-26T00:05:00+01:00' })
+    await register(18, { ...DONE, 19: '2027-01-27T00:00:00+01:00' })
+    await watch('2027-01-28T09:00:00+01:00')
+    expect(await review(47)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_within', missingSteps: [], alarms: [] } })
+    for (const n of [17, 48]) expect(await review(n)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_switch_day_undetermined', alarms: [] } })
+    expect(await review(18)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_switch_day_differs', alarms: [] } })
+    expect(await alarms()).toEqual([])
+    const html = await page(17, '2027-01-28T09:00:00+01:00')
+    expect(html).toContain('med giltighet från bytesdagen 2027-01-26')
+    expect(html).toContain('Det är inte klarlagt om stegen får vänta till bytesdagen.')
+    expect(html).not.toContain('slutfördes inom 24 timmar')
+  })
+
+  it.each([17, 18, 19])('steg 1.%i exakt vid 24 timmar är i tid, en mikrosekund mer är det aldrig', async step => {
+    for (const [n, at] of [[57, '2027-01-13T09:14:30.000000+01:00'], [58, '2027-01-13T09:14:30.000001+01:00']] as const) {
+      await start(n, { day: '2027-01-13' }); await mail(n, await z04(n, NOON), MAILED); await register(n, { ...DONE, [step]: at })
+    }
+    await watch(PASSED)
+    expect(await review(57)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_within' } })
+    expect(await review(58)).toMatchObject(step === 17 ? { status: 'late', outcome: { result: 'switch_24h_parties_late', alarms: [] } }
+      : { status: 'action_required', outcome: { result: 'switch_24h_switch_day_undetermined', alarms: [] } })
+  })
+
+  it('ett sent 1.17 som håller från mottagningen avgörs av en person, och fel ordning räknas aldrig som i tid', async () => {
+    await start(59); await receipt(59, '2027-01-12T11:00:00+01:00'); await mail(59, await z04(59, NOON), MAILED)
+    await register(59, { ...DONE, 14: '2027-01-12T11:30:00+01:00', 17: '2027-01-13T10:30:00+01:00' })
+    await normal(65); await register(65, { ...DONE, 17: '2027-01-12T09:30:00+01:00' })
+    await watch('2027-01-13T12:00:00+01:00')
+    expect(await review(59)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_undetermined', alarms: [] } })
+    expect(await review(65)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_not_assessable' } })
+  })
+
+  it('den bekräftade bytesdagen gäller före den begärda, och utan dag kan 1.19 inte vara på fel dag', async () => {
     await normal(19, { day: '2027-01-26' }); await normal(26, { day: null })
     await seed(`update supplier_switch_requests set confirmed_start_date = '2027-01-27' where id = '${switchId(19)}'`)
-    for (const n of [19, 26]) await register(n, { ...CHECKED, 19: '2027-01-27T08:00:00+01:00' })
+    for (const n of [19, 26]) await register(n, { ...DONE, 19: '2027-01-27T08:00:00+01:00' })
     await watch('2027-01-28T09:00:00+01:00')
-    for (const n of [19, 26]) expect(await review(n)).toMatchObject({ outcome: { result: 'switch_24h_within' } })
+    for (const n of [19, 26]) expect(await review(n)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_switch_day_undetermined' } })
   })
 })
 
@@ -370,7 +419,7 @@ describe('uppgift saknas', () => {
   }
 
   it('registreringen prövar bytet på nytt direkt', () => at('2027-01-14T09:00:00+01:00', async () => {
-    await normal(21); await watch('2027-01-13T09:20:00+01:00')
+    await normal(21); await register(21, { 17: DONE[17], 18: DONE[18], 19: DONE[19] }); await watch('2027-01-13T09:20:00+01:00')
     await expect(post(21, 14, CHECKED[14], { company_id: B })).rejects.toThrow('Du saknar behörighet')
     await post(21, 14, CHECKED[14])
     expect(await review(21)).toMatchObject({ status: 'observed', outcome: { result: 'switch_24h_within' } })
@@ -389,9 +438,9 @@ describe('uppgift saknas', () => {
   }))
 
   it('en felregistrerad tid rättas med en ny rad och ett skäl; den gamla står kvar och syns', () => at('2027-01-14T09:00:00+01:00', async () => {
-    await normal(24); await post(24, 14, '2027-01-12T13:00:00+01:00')
+    await normal(24); await register(24, { 17: '2027-01-12T14:00:00+01:00', 18: '2027-01-12T14:00:00+01:00', 19: '2027-01-12T14:00:00+01:00' }); await post(24, 14, '2027-01-12T13:00:00+01:00')
     expect(await review(24)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_not_assessable' } })
-    const [{ id: wrong }] = await rows<{ id: string }>('select id from ediel_switch_t24_steps')
+    const [{ id: wrong }] = await rows<{ id: string }>('select id from ediel_switch_t24_steps where step = 14')
     const fix = (fields: Record<string, string>) => correctSwitchT24StepAction(form({ company_id: A, switch_request_id: switchId(24), original_message_id: originalId(24), corrects: `14:${wrong}`,
       occurred_at: CHECKED[14], reference: 'svar-2', source: 'Nätföretagets besked', reason: 'Fel klockslag avläst', ...fields }))
     await expect(fix({ reason: ' ' })).rejects.toThrow('reason saknas')
@@ -408,7 +457,7 @@ describe('uppgift saknas', () => {
     await correct(24, 14, null)
     await later(); await watch('2027-01-14T10:00:00+01:00')
     expect(await review(24)).toMatchObject({ outcome: { result: 'switch_24h_steps_missing' } })
-    expect(await rows('select id from ediel_switch_t24_steps')).toHaveLength(3)
+    expect(await rows('select id from ediel_switch_t24_steps where step = 14')).toHaveLength(3)
     await io.db.exec('begin; set local role service_role')
     try { await expect(io.db.query(`update ediel_switch_t24_steps set occurred_at = null`)).rejects.toThrow('permission denied') } finally { await io.db.exec('rollback') }
   }))
@@ -435,7 +484,7 @@ describe('uppgift saknas', () => {
 
   it('en redan sparad tid som inte finns blir en avvikelse och stoppar varken sidan eller bevakningen', async () => {
     await normal(38); await normal(39)
-    await register(38, { 13: '2027-01-12T18:00:00+15:00', 14: '2027-01-30T10:00:00+01:00'.replace('01-30', '02-30') }); await register(39, CHECKED)
+    await register(38, { 13: '2027-01-12T18:00:00+15:00', 14: '2027-01-30T10:00:00+01:00'.replace('01-30', '02-30') }); await register(39, DONE)
     expect(await watch('2027-03-14T10:00:00+01:00')).toMatchObject({ reviewed: 2, failed: 0 })
     expect(await review(38)).toMatchObject({ status: 'action_required', outcome: { result: 'switch_24h_registration_differs', missingSteps: [14, 17, 18, 19] } })
     expect(await page(38, '2027-03-14T10:00:00+01:00')).toContain('2027-02-30T10:00:00+01:00 (ogiltig tid)')
@@ -456,8 +505,8 @@ describe('registrerat underlag', () => {
   })
 
   it('högst en minuts skillnad mot systemets tid är samma händelse', async () => {
-    await normal(35); await register(35, { ...CHECKED, 15: '2027-01-12T11:59:00+01:00' })
-    await normal(36); await register(36, { ...CHECKED, 15: '2027-01-12T11:58:59.999999+01:00' })
+    await normal(35); await register(35, { ...DONE, 15: '2027-01-12T11:59:00+01:00' })
+    await normal(36); await register(36, { ...DONE, 15: '2027-01-12T11:58:59.999999+01:00' })
     await watch('2027-01-12T17:00:00+01:00')
     expect(await review(35)).toMatchObject({ outcome: { result: 'switch_24h_within' } })
     expect(await review(36)).toMatchObject({ outcome: { result: 'switch_24h_registration_differs' } })
@@ -465,7 +514,7 @@ describe('registrerat underlag', () => {
 
   it('nätföretagets egen mottagningstid får ligga före kvittensen men inte efter den', async () => {
     for (const [n, received] of [[53, '2027-01-12T09:15:00+01:00'], [54, '2027-01-12T09:21:00+01:00'], [55, '2027-01-12T09:21:01+01:00'], [56, '2027-01-12T09:13:29+01:00']] as const) {
-      await start(n); await receipt(n, '2027-01-12T09:20:00+01:00'); await mail(n, await z04(n, NOON), MAILED); await register(n, { ...CHECKED, 13: received })
+      await start(n); await receipt(n, '2027-01-12T09:20:00+01:00'); await mail(n, await z04(n, NOON), MAILED); await register(n, { ...DONE, 13: received })
     }
     await watch('2027-01-12T17:00:00+01:00')
     for (const n of [53, 54]) expect(await review(n)).toMatchObject({ outcome: { result: 'switch_24h_within' } })
@@ -557,7 +606,7 @@ describe('bolagsgränsen', () => {
     const foreign = await z04(51, NOON, { company: B, li: 'LI50' })
     // Felaktigt pekande rader i bolag B: samma begäran och samma ärendereferens som bolag A.
     await z04(50, NOON, { company: B })
-    await mail(51, foreign, MAILED, { company: B }); await register(51, CHECKED, B)
+    await mail(51, foreign, MAILED, { company: B }); await register(51, DONE, B)
     await watch(PASSED)
     expect(await review(50)).toMatchObject({ company_id: A, status: 'late', outcome: { result: 'switch_24h_passed', missingSteps: [14, 15, 16, 17, 18, 19], alarms: [{ step: 15 }] } })
     expect(await review(51)).toMatchObject({ company_id: B, status: 'observed', outcome: { result: 'switch_24h_within', alarms: [] } })
@@ -565,7 +614,7 @@ describe('bolagsgränsen', () => {
     expect(await readSwitchT24Timeline(B, switchId(50), PASSED)).toBeNull()
     expect(await readSwitchT24Timeline(A, switchId(51), PASSED)).toBeNull()
     // En rättelse kan inte peka på ett annat bolags uppgift.
-    const [foreignStep] = await rows<{ id: string; process_id: string }>('select id, process_id from ediel_switch_t24_steps')
+    const [foreignStep] = await rows<{ id: string; process_id: string }>('select id, process_id from ediel_switch_t24_steps where step = 14')
     await register(50, { 17: NOON })
     const [own] = await rows<{ process_id: string }>(`select process_id from ediel_switch_t24_steps where company_id = '${A}'`)
     await expect(recordSwitchT24Step({ companyId: A, processId: own.process_id, step: 14, occurredAt: NOON, reference: 'x', source: 'xyz', actorUserId: HANDLER,
@@ -703,7 +752,7 @@ describe('körningen', () => {
     expect(await watch('2027-01-13T10:10:00+01:00', 1)).toMatchObject({ reviewed: 1, alarms: 0 })
     expect(await watch('2027-01-13T10:10:00+01:00')).toMatchObject({ reviewed: 2, alarms: 1 })
     // Sparades registreringen men inte prövningen tar bevakningen om den.
-    await register(61, CHECKED)
+    await register(61, DONE)
     await watch('2027-01-13T10:15:00+01:00')
     expect(await review(61)).toMatchObject({ outcome: { result: 'switch_24h_within' } })
   })
@@ -766,7 +815,7 @@ describe('körningen', () => {
   })
 
   it('varje sparat utfall har en text', async () => {
-    expect(Object.keys(SWITCH_T24_REVIEW_RESULTS)).toHaveLength(17)
+    expect(Object.keys(SWITCH_T24_REVIEW_RESULTS)).toHaveLength(20)
     for (const text of Object.values(SWITCH_T24_REVIEW_RESULTS)) expect(text).toMatch(/^[A-ZÅÄÖ0-9].*\.$/)
   })
 })

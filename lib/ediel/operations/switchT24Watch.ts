@@ -2,12 +2,15 @@
 // en person larmas när 24 timmar är hotade eller har passerat. Gäller byten som skickas från 2026-12-31.
 //
 // Så prövas stegen ((EU) 2026/855, tabell III.1):
-//   1.13–1.15 inom 24 timmar från att vi lämnar begäran (1.13). Bara de avgör utfallet. Starten är
-//        uppskattad: vilket svenskt klockslag som räknas är inte fastställt (VD01-113).
-//   1.16 vårt besked till kunden: så snart resultatet finns, om möjligt inom 24 timmar. Det är
-//        vår egen bevakning. Ett sent besked är ingen överträdelse av de 24 timmarna.
-//   1.17 direkt efter kontrollen och 1.18 från och med bytesdagen: tiden visas, utan egen frist.
-//   1.19 på bytesdagen. Den prövas mot dagen, aldrig mot 24 timmar.
+//   1.13–1.19 ska rymmas inom 24 timmar från att vi lämnar begäran (1.13) (T24, BD-03). Bara när
+//        alla sju tider är kända och ryms räknas bytet som klart i tid. Starten är uppskattad:
+//        vilket svenskt klockslag som räknas är inte fastställt (VD01-113).
+//   1.15 och 1.17 nätföretagets besked till oss och till alla parter: ett sent besked är försenat.
+//   1.16 vårt besked till kunden: så snart resultatet finns, om tekniskt möjligt inom 24 timmar.
+//        Om det var möjligt avgör en person (VD01-116).
+//   1.18 och 1.19 görs inom 24 timmar med framtida giltighet, eller på bytesdagen. Källorna säger
+//        olika (VD01-119, GT7-01), så en tid efter 24 timmar avgörs av en person. En bytesdag långt
+//        fram ger i sig varken larm eller ärende: då saknas bara uppgiften.
 //
 // Det systemet självt kan se:
 //   1.13 när vi skickade Z03L.
@@ -52,7 +55,7 @@ export type SwitchT24Step = {
   deviation: { at: string, reference: string } | null
 }
 export type SwitchT24Result = 'pending' | 'threatened' | 'passed' | 'late' | 'within' | 'undetermined' | 'steps_missing'
-  | 'customer_not_informed' | 'customer_without_email' | 'switch_day_differs' | 'registration_differs' | 'not_assessable'
+  | 'parties_late' | 'customer_late' | 'switch_day_undetermined' | 'customer_not_informed' | 'customer_without_email' | 'switch_day_differs' | 'registration_differs' | 'not_assessable'
   | 'process_unclear' | 'rejected' | 'withdrawn' | 'not_applicable' | 'review_failed'
 /**
  * Ett larm om nätföretagets besked (steg 15) eller vårt besked till kunden (steg 16). `event` avgör vad som är
@@ -134,7 +137,7 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   const now = micros(checkedAt), sent = micros(evidence.sentAt)
   const { steps, received } = buildSteps(facts, now)
   const known = (step: number) => { const item = steps.find(row => row.step === step); return item?.at ? { ...item, at: item.at, time: micros(item.at) } : null }
-  const checked = known(14), answered = known(15), informed = known(16), updated = known(19)
+  const checked = known(14), answered = known(15), informed = known(16), notified = known(17), registered = known(18), updated = known(19)
   const limitAt = switchProcessLimit(evidence.sentAt)
   const outcome = (result: SwitchT24Result, status: RuleReviewStatus, more: Partial<SwitchT24Assessment> = {}): SwitchT24Assessment =>
     ({ result, status, final: false, limitAt, alarms: [], concerns: [], actions: [], switchDate: facts.switchDate, receivedBy: received?.at ?? null, steps, ...more })
@@ -155,27 +158,43 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   const limit = micros(limitAt)
   // Tiden räknas utan uppehåll för helg. Arbetsdagsvillkoret prövas av en person när det inte är styrkt.
   const late = (): RuleReviewStatus => stepsOnWorkingDays(process.workingDaySource,
-    [evidence.sentAt, checked?.at, answered?.at, limitAt].flatMap(at => at ? [{ occurred_at: at }] : [])) ? 'late' : 'action_required'
+    [evidence.sentAt, checked?.at, answered?.at, notified?.at, limitAt].flatMap(at => at ? [{ occurred_at: at }] : [])) ? 'late' : 'action_required'
   const alarm = (phase: 'threatened' | 'passed'): SwitchT24Alarm => ({ step: 15, phase, event: 'answer', dueAt: limitAt })
+  // Från sändningen är tiden för sen. Håller den från mottagningen avgör en person.
+  const unsettled = (time: bigint) => received !== null && time <= micros(received.at) + DAY
   if (!answered) {
     if (now > limit) issues.push({ key: 'passed:15', result: 'passed', status: late(), alarm: alarm('passed') })
     else if (now >= limit - minutes(T24_WARNING_MINUTES)) issues.push({ key: 'before:15', result: 'threatened', alarm: alarm('threatened') })
     else waiting.push('before:15')
   } else if (answered.time > limit) {
-    // Från sändningen är beskedet för sent. Håller det från mottagningen avgör en person.
-    const unsettled = received !== null && answered.time <= micros(received.at) + DAY
-    issues.push({ key: `${unsettled ? 'undetermined' : 'late:15'}:${answered.at}`, result: unsettled ? 'undetermined' : 'late',
-      status: unsettled ? 'action_required' : late(), alarm: alarm('passed') })
+    const open = unsettled(answered.time)
+    issues.push({ key: `${open ? 'undetermined' : 'late:15'}:${answered.at}`, result: open ? 'undetermined' : 'late',
+      status: open ? 'action_required' : late(), alarm: alarm('passed') })
   }
+  if (notified && notified.time > limit) {
+    const open = unsettled(notified.time)
+    issues.push({ key: `${open ? 'undetermined' : 'late'}:17:${notified.at}`, result: open ? 'undetermined' : 'parties_late', status: open ? 'action_required' : late() })
+  }
+  // Är bytet redan sent eller oavgjort ger de villkorade stegen inget eget skäl.
+  const settled = issues.length > 0
   for (const item of steps) {
     if (item.deviation) issues.push({ key: `differs:${item.step}:${item.deviation.at}`, result: 'registration_differs' })
   }
   const slack = minutes(T24_SAME_TIME_MINUTES)
   const wrongOrder = checked && ((answered && checked.time > answered.time + slack) || (received?.registered && checked.time + slack < micros(received.at)))
   if (wrongOrder) issues.push({ key: `order:${[received?.at, checked.at, answered?.at].map(at => at ?? '').join(':')}`, result: 'not_assessable' })
-  if (updated && facts.switchDate && stockholmDateForInstant(updated.at) !== facts.switchDate) {
-    issues.push({ key: `day:${updated.at}:${facts.switchDate}`, result: 'switch_day_differs' })
+  if (answered && informed && informed.time + slack < answered.time) issues.push({ key: `order:16:${informed.at}`, result: 'not_assessable' })
+  for (const step of [notified, registered, updated]) {
+    if (step && checked && step.time + slack < checked.time) issues.push({ key: `order:${step.step}:${step.at}`, result: 'not_assessable' })
   }
+  if (updated && updated.time > limit && facts.switchDate && stockholmDateForInstant(updated.at) !== facts.switchDate) {
+    issues.push({ key: `day:${updated.at}:${facts.switchDate}`, result: 'switch_day_differs' })
+  } else if (!settled) {
+    const open = [registered, updated].flatMap(step => step && step.time > limit ? [`${step.step}:${step.at}`] : [])
+    if (open.length) issues.push({ key: `undetermined:${open.join(':')}`, result: 'switch_day_undetermined' })
+  }
+  // Samma nyckel som när beskedet uteblev: ett beslut om kundens besked täcker också att det kom sent.
+  if (!settled && answered && informed && informed.time > limit) issues.push({ key: 'customer', result: 'customer_late' })
   if (answered && !informed) {
     // Mejlet får vara på väg en stund. Finns en adress väntar larmet dessutom tills fristen närmar sig.
     const mailed = answered.time + minutes(T24_CUSTOMER_MINUTES)
@@ -194,8 +213,8 @@ export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): Switc
   const first = issues.at(0)
   if (first) return outcome(first.result, first.status ?? 'action_required', common)
   if (!final) return outcome('pending', 'watch', common)
-  // Nätföretagets kontroll syns inte här. Det blir inget ärende, men räknas aldrig som uppfyllt.
-  return outcome(checked ? 'within' : 'steps_missing', 'observed', common)
+  // Nätföretagets egna steg syns inte här. Det blir inget ärende, men räknas aldrig som uppfyllt.
+  return outcome(steps.every(item => item.at) ? 'within' : 'steps_missing', 'observed', common)
 }
 
 /** Kundens besked om bytet för en viss Z04L. Bara ett mejl som har lämnats till leverantören räknas. */
