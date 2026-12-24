@@ -2,7 +2,7 @@ import { Publication } from './publication'
 import { Evidence } from './evidence'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { AGENT_ACTIVATION_STOP, EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
+import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
 import { addCalendarDays, currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
@@ -38,15 +38,16 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
   const companyId = requested ?? context.companyId ?? null
 
   const companies = await supabaseService.from('companies').select('id,name').order('name', { ascending: true }).limit(500)
-  const [relations, roles, actors] = companyId
+  const [relations, roles, actors, activation] = companyId
     ? await Promise.all([
         supabaseService.from('tenant_counterparty_relations')
           .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,agent_notice_on,agent_handover,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
           .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false }),
         supabaseService.from('tenant_actor_roles').select('environment,role_code').eq('company_id', companyId),
         supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
+        supabaseService.rpc('gridex_admin_agent_activation_actor_v1', { p_actor_user_id: context.userId }),
       ])
-    : [null, null, null]
+    : [null, null, null, null]
   const today = currentStockholmCalendarDate()
   const rows = (relations?.data ?? []) as Relation[]
   const rolesByEnv = new Map<string, string[]>()
@@ -85,7 +86,8 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
             <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
             <p className="text-sm">Start {stockholmDateForInstant(relation.valid_from)} · {validTo ? `Första dagen utan uppdrag ${validTo}` : 'Inget slut angivet'}</p>
-            <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}/>
+            <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}
+              mandate={relation} allowed={activation?.error ? null : activation?.data === true} />
             <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="company_id" value={companyId} />
               <input type="hidden" name="relation_id" value={relation.id} />
@@ -134,7 +136,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
                 </form>
               </details>
             )}
-            {!relation.is_enabled ? <p role="status" className="rounded bg-amber-50 p-3">{AGENT_ACTIVATION_STOP}</p> : (
+            {relation.is_enabled && (
               <form action={setTransportAgentStatusAction} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="company_id" value={companyId} />
                 <input type="hidden" name="relation_id" value={relation.id} />

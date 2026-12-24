@@ -87,14 +87,17 @@ export async function setTransportAgentStatus(input: {
   })
 }
 
-export const AGENT_ACTIVATION_STOP =
-  'Aktivering är spärrad tills kvittenser för flera bolag med samma ombud är klara (del 2.2).'
-
-export function agentMandateGaps(relation: TransportAgentAgreement & {
+export type AgentMandate = TransportAgentAgreement & {
   processing_reference: string | null
   mandate_functions: string | null
   svk_approval_reference: string | null
-}): string[] {
+}
+
+export function agentMandateCurrent(mandate: { valid_from: string; valid_to: string | null }, now = Date.now()): boolean {
+  return Date.parse(mandate.valid_from) <= now && (mandate.valid_to === null || Date.parse(mandate.valid_to) > now)
+}
+
+export function agentMandateGaps(relation: AgentMandate): string[] {
   const gaps = transportAgentAgreementGaps(relation)
   if (relation.svk_approved_on && !relation.svk_approval_reference?.trim()) gaps.push('Svk-referens')
   if (!relation.processing_reference?.trim()) gaps.push('biträdesavtal')

@@ -1,18 +1,21 @@
 // r4456: 14.4, NY.53, NY.58, NY.68
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { renderToReadableStream } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
-import { BUILD, FINGERPRINT } from './helpers/productionActivationDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import type { EdielMessageRow } from '@/lib/ediel/types'
+import { queue } from './helpers/responseStatusDatabase'
+import { outboundMessage, BUILD, FINGERPRINT, platformEvidence } from './helpers/productionActivationDatabase'
+import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 import { APPROVER, GRIDEX, GRIDEX_ACTOR, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, approve, register, saveSystem, seed, uid } from './helpers/newBusinessGateDatabase'
-import { A, B, BRP, GRID, OTHER_BRP, loadRetentionCatalogs, registerBrp } from './helpers/registeredSupplyBasisFixture'
+import { A, B, BRP, GRID, OTHER_BRP, loadRetentionCatalogs, registerBrp, reviewBrp, must } from './helpers/registeredSupplyBasisFixture'
 
 // Bara gränssnitten mot sessionen, Next och PostgREST ersätts. Guiden, formuläråtgärderna,
-// driftprövningen och databasens regler körs i sin helhet fram till deras faktiska stopp.
+// driftprövningen och databasens regler körs i sin helhet i en lokal databas.
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '' }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -51,8 +54,15 @@ async function setup(db: PGlite) {
   await prepareServiceRole(db)
   await loadRetentionCatalogs(db)
   await db.exec(addProductionConstraints(false))
+  const registry = readFileSync('supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql','utf8')
+  await db.exec(topLevelStatements(registry).find(s=>s.startsWith('INSERT INTO gridex_ediel_readiness.source_editions'))!)
   for (const migration of ['20261226400000_company_new_business_gate','20261226410000_ediel_rule_edition_agt_retest_window',
     '20261231870000_ediel_portal_proof_super_admin_approval']) await applyForwardMigration(db, migration)
+  await applyForwardMigration(db,'20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient')
+  await applyForwardMigration(db,'20270120543000_brp_onboarding_register')
+  await applyForwardMigration(db,'20270120543100_agent_activation')
+  await applyForwardMigration(db,'20270120543200_onboarding_routes')
+  await applyForwardMigration(db,'20270120543300_ediel_operations_contact')
   for (const [k,v] of Object.entries(BUILD)) vi.stubEnv(k,v)
   // Externa förutsättningar i den tomma databasen. Inga färdiga bolag,
   // uppdrag, portalbeslut, produktionsprofiler eller bolagsrutter läggs in här.
@@ -67,6 +77,13 @@ async function setup(db: PGlite) {
     insert into public.platform_actor_routes(actor_id,message_family,environment,communication_address,is_verified,status)
       values ('${GRIDEX_ACTOR}','PRODAT','production','${SHARED_ADDRESS}',true,'active');
     insert into public.platform_actor_certificates(actor_id,environment,status) values ('${GRIDEX_ACTOR}','test','valid');
+    ${platformEvidence('TGT')};${platformEvidence('RESTORE_REPLAY')};
+    insert into public.ediel_rule_packs(id,market,family,guide_version,guide_revision,unh_association_code,valid_from,status,source_document,source_hash)
+      values ('${uid(221)}','electricity','PRODAT','1','1','X','2026-01-01','active','prov','${'1'.repeat(64)}'),
+             ('${uid(222)}','electricity','UTILTS','1','1','X','2026-01-01','active','prov','${'2'.repeat(64)}');
+    insert into public.ediel_message_profiles(id,rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
+      values ('${uid(223)}','${uid(221)}','Z03','L','outbound','x','a','{"reasonForTransaction":"Z22"}',true),
+             ('${uid(225)}','${uid(222)}','E73','','outbound','x','c','{}',true);
     insert into public.platform_release_receipts(release_sha,ci_run_id,deployment_id,environment,schema_migration_version,status,verified_at,capability_fingerprint,capability_components)
       values ('${'c'.repeat(40)}','1','1','production','${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}','verified',now(),'${FINGERPRINT}',
       '{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
@@ -164,10 +181,12 @@ async function areas(db:PGlite) {
   await db.exec('begin')
   for (const [direction,brpEdielId] of [['consumption',BRP.ediel],['production',OTHER_BRP.ediel]]) {
     const row = await registerBrp(db,A,{environment,brpEdielId,direction,validFrom:'2026-01-19'})
-    expect(row.error?.message).toBe('company_brp_forbidden')
+    expect(row.error).toBeNull()
+    expect(row.data?.status).toBe('registered')
+    expect((await must(reviewBrp(db,A,row.data!))).registryGroundId).toBeTruthy()
   }
-  await db.exec('rollback')
-  expect(await areasReady(A.company,environment)).toBe(false)
+  await db.exec('commit')
+  expect(await areasReady(A.company,environment)).toBe(true)
   expect(await guide(A.company,'Balansansvar')).toContain(GRID.area)
   expect(await guide(B.company,'Balansansvar')).not.toContain(GRID.area)
 }
@@ -175,11 +194,14 @@ async function areas(db:PGlite) {
 async function settings(db:PGlite) {
   const client = pgliteServiceClient(() => db)
   const company_id = A.company
-  // Ett testcertifikat räcker i dag för bocken i produktionsguiden.
-  expect(await guide(company_id,'Gemensamma uppgifter')).toContain('Gemensamma uppgifter ✓')
+  // Ett testcertifikat godtas aldrig för produktion.
+  expect(await guide(company_id,'Gemensamma uppgifter')).not.toContain('Gemensamma uppgifter ✓')
   expect((await db.query("select id from public.platform_actor_certificates where environment='production'")).rows).toEqual([])
   expect((await client.from('platform_actor_certificates').insert({actor_id:GRIDEX_ACTOR,environment,status:'valid'})).error).toBeNull()
-  // Guiden godtar att uppgifter finns. Kontrollera statusen som faktiskt visas.
+  expect(await guide(company_id,'Gemensamma uppgifter')).toContain('Adress saknas för UTILTS')
+  await db.query(`insert into public.platform_actor_routes(actor_id,message_family,environment,communication_address,is_verified,status)
+    values ($1,'UTILTS','production',$2,true,'active')`,[GRIDEX_ACTOR,SHARED_ADDRESS])
+  expect(await guide(company_id,'Gemensamma uppgifter')).toContain('Gemensamma uppgifter ✓')
   const title = 'Bolagets inställningar'
   expect(await guide(company_id,title)).not.toContain(title+' ✓')
   expect((await client.from('companies').update({billing_terms_summary:'Testvillkor A'}).eq('id',company_id)).error).toBeNull()
@@ -187,21 +209,134 @@ async function settings(db:PGlite) {
   expect((await client.from('price_plans').insert({company_id,name:'Prisplan A',plan_code:'PROVA',status:'draft'})).error).toBeNull()
   expect((await client.from('billing_provider_connections').insert({company_id,provider:'manual_export',environment,status:'disabled'})).error).toBeNull()
   const summary = await guide(company_id,title)
-  for (const value of [title+' ✓','pending_dns','draft','disabled','Testvillkor A']) expect(summary).toContain(value)
+  expect(summary).not.toContain(title+' ✓')
+  for (const value of ['Verifiera avsändardomänen','Publicera ett pris','Aktivera faktureringspartnern','Testvillkor A']) expect(summary).toContain(value)
+  await db.query("update public.tenant_email_domains set status='verified' where company_id=$1",[company_id])
+  await db.query("update public.billing_provider_connections set status='active' where company_id=$1",[company_id])
+  expect(await guide(company_id,title)).not.toContain(title+' ✓')
+  await db.query(`insert into public.price_plan_versions(company_id,price_plan_id,version_number,content_sha256,status,published_at)
+    select company_id,id,1,repeat('e',64),'published',now() from public.price_plans where company_id=$1`,[company_id])
+  expect(await guide(company_id,title)).toContain(title+' ✓')
   expect(await guide(B.company,title)).not.toContain('Testvillkor A')
+}
+
+// De separata besluten på bolagskortet, testmiljön och villkor för mottagen el.
+// Här finns varken produktionsrutt, produktionsgodkännande eller aktörstest.
+async function prerequisites(db:PGlite) {
+  await seed(db,`
+    update public.companies set esett_status='ready',operating_environment='production' where id='${A.company}';
+    update public.ediel_mailboxes set secret_reference='vault://synthetic',last_successful_poll_at=now() where id='${uid(41)}';
+    insert into public.ediel_brp_settings(company_id,environment,brp_ediel_id,brp_name,is_default,is_active)
+      values ('${A.company}','production','${BRP.ediel}','Balansansvarig A',true,true);
+    insert into gridex_production_settings.term_versions(company_id,kind,terms_text,price_model,valid_from,created_by)
+      values ('${A.company}','receipt_terms','Provvillkor','{"model":"prov"}','2026-01-01','${APPROVER}');
+    insert into public.ediel_actor_settings(id,company_id,environment,actor_name,role,actor_role,ediel_id,actor_ediel_id,is_active)
+      values ('${uid(202)}','${A.company}','test','A','supplier','supplier','${A.supplier}','${A.supplier}',true);
+    insert into public.grid_owners(id,company_id,name,owner_code,ediel_id)
+      values ('${uid(204)}','${A.company}','Nätbolag','ABC','${GRID.ediel}');
+    insert into public.communication_routes(id,company_id,route_name,route_scope,route_type,target_system,is_active,environment_type,grid_owner_id)
+      values ('${uid(203)}','${A.company}','Prov','supplier_switch','ediel_partner','ediel',true,'bilateral_test','${uid(204)}');
+    insert into public.ediel_route_profiles(company_id,actor_setting_id,communication_route_id,route_name,environment,message_standard,message_family,application_reference,sender_ediel_id,is_enabled,is_active,is_production_route,is_test_route,production_mode,encryption_mode,tls_required,receiver_source,dynamic_receiver_strategy,transport_type,metadata)
+      values ('${A.company}','${uid(202)}','${uid(203)}','Prov','test','edifact','PRODAT','PRODAT','${A.supplier}',true,true,false,true,'disabled','smime',true,'selected_metering_point_grid_owner','resolve_from_selected_metering_point_grid_owner','smtp','{}')`)
+}
+
+/** Pröva ordinarie köhämtning, manuell kontroll och transportbeslut utan
+ * transport. Meddelandena och alla köförsök rullas tillbaka i samma prov. */
+async function stopped(db:PGlite, phase:'före'|'paus') {
+  const { claimEdielOutboxItemsWithProgress, claimEdielOutboxItem } = await import('@/lib/ediel/outbox/claimOutboxItems')
+  const { assertCompanyCanSendProductionEdiel } = await import('@/lib/ediel/productionReadiness.part-3')
+  const { resolveSwitchRuntimeEnvironment } = await import('@/lib/ediel/flows/switchEnvironment')
+  const { getTenantOperationDecision } = await import('@/lib/tenant/operationPolicy')
+  const companyId=A.company
+  expect((await db.query("select state from ediel_production_state where company_id=$1",[companyId])).rows)
+    .toEqual(phase==='före'?[]:[{state:'paused'}])
+  expect((await db.query("select message_family from tenant_message_capabilities where company_id=$1 and is_enabled and environment='production' order by 1",[companyId])).rows)
+    .toEqual([{message_family:'PRODAT'},{message_family:'UTILTS'}])
+  expect((await getTenantOperationDecision(companyId,'ediel.production.send')).allowed).toBe(false)
+  await expect(resolveSwitchRuntimeEnvironment({companyId})).rejects.toThrow(/inte aktiv/)
+  const { buildUtiltsOutboundDraft } = await import('@/lib/ediel/utilts')
+  const raw = (await buildUtiltsOutboundDraft({
+    code:'E73', environment, routeDefaultMessageVersion:'E5SE5A', applicationReference:'23-DDQ-E66-T',
+    senderEdielId:A.supplier, receiverEdielId:'91101', gridOwnerDataRequestId:uid(5), externalReference:'E735', transactionReference:'T735',
+    payload:{ requestedMessageCode:'E66', legalSenderEdielId:A.supplier, legalReceiverEdielId:'91101', meterPointId:'735999260731000007',
+      gridAreaId:GRID.area, periodStart:'2026-11-01T00:00:00+01:00', periodEnd:'2026-11-02T00:00:00+01:00',
+      siteType:'consumption', productId:'8716867000030', measurementMethod:'Z04', resolution:'15', readingFrequency:'D' },
+  })).rawPayload!
+  await db.exec('begin')
+  io.db = {
+    query: db.query.bind(db),
+    transaction: async (run:(tx:PGlite)=>Promise<unknown>) => {
+      await db.exec('savepoint request')
+      try { const result = await run(db); await db.exec('reset role; release savepoint request'); return result }
+      catch (error) { await db.exec('rollback to savepoint request; reset role'); throw error }
+    },
+  } as unknown as PGlite
+  try {
+    let n=800
+    for (const [family,code] of [['PRODAT','Z03'],['UTILTS','E73']] as const) {
+      const [profile] = (await db.query<{id:string;communication_route_id:string}>(`select id,communication_route_id from ediel_route_profiles
+        where company_id=$1 and message_family=$2 and environment='production' and is_enabled`,[companyId,family])).rows
+      for (const manual of [true,false]) {
+        const id = await outboundMessage(db,n++,{company:companyId,sender:A.supplier,family,code,route:profile.id,raw:family==='UTILTS'?raw:undefined})
+        await seed(db,`update ediel_messages set communication_route_id='${profile.communication_route_id}' where id='${id}'`)
+        const message = (await db.query<EdielMessageRow>('select * from ediel_messages where id=$1',[id])).rows[0]
+        const outboxItemId=await queue(db,n++,id)
+        expect((await db.query("select gridex_ediel_responses.message_send_open_v1($1,'production',$2) as allowed",[companyId,id])).rows)
+          .toEqual([{allowed:false}])
+        await expect(assertCompanyCanSendProductionEdiel({companyId,message})).rejects.toThrow(/tenant_operation_blocked:ediel.production.send/)
+        if (manual) {
+          expect(await claimEdielOutboxItem({outboxItemId,actorUserId:A.registrar,workerId:'manual'})).toBeNull()
+        }
+      }
+    }
+    const result = await claimEdielOutboxItemsWithProgress({companyId,environment,workerId:'automation'})
+    expect(result.items).toEqual([])
+    expect((await db.query("select message_family,status from ediel_outbox order by id")).rows).toEqual(
+      ['PRODAT','PRODAT','UTILTS','UTILTS'].map(message_family=>({message_family,status:'blocked_tenant_state'})))
+  } finally { io.db=db; await db.exec('rollback') }
+}
+
+async function activateTenant(db: PGlite) {
+  // De andra delarna av etableringen är klara. Provet skapar ingen API-nyckel
+  // och delar aldrig ut ett konto. Den ordinarie bolagskontrollen läser raderna.
+  const c = A.company
+  await seed(db,`
+    insert into integration_api_clients(company_id,name,key_prefix,secret_hash,status,scopes)
+      values ('${c}','Prov','test-a','invalid','active',array['integration_context.read','website_contracts.read',
+        'website_contracts.diagnostics','website_energy_area.resolve','website_quotes.write','website_quotes.validate',
+        'website_applications.write','website_legal.read']);
+    insert into tenant_legal_profiles(company_id,completeness_status,review_required,missing_fields)
+      values ('${c}','verified',false,'{}') on conflict(company_id) do update set completeness_status='verified',review_required=false,missing_fields='{}';
+    insert into contract_products(id,product_code,name,product_category) values ('${uid(301)}','test-a','Exempel','fixed');
+    insert into contract_product_versions(id,contract_product_id,version_number,customer_type,contract_type,pricing_model,content_sha256,energy_direction,status,price_areas,required_legal_modules)
+      values ('${uid(302)}','${uid(301)}',1,'private','fixed','fixed',repeat('1',64),'consumption','approved','{SE3}','{}');
+    insert into tenant_contract_assignments(id,company_id,contract_product_version_id)
+      values ('${uid(303)}','${c}','${uid(302)}');
+    insert into tenant_contract_channels(assignment_id,channel) values ('${uid(303)}','api');
+    insert into contract_publications(id,assignment_id,channel,status) values ('${uid(304)}','${uid(303)}','api','published');
+    insert into legal_bundle_versions(id,company_id,contract_product_version_id,version_number,legal_mode,content_sha256,status,locked_at)
+      values ('${uid(305)}','${c}','${uid(302)}',1,'ops_standard',repeat('2',64),'published',now());
+    update price_plans set status='active' where company_id='${c}';
+    update price_plan_versions set locked_at=now(),snapshot_json='{"price_components":[{"component_code":"invoice_fee","amount":0,"unit":"sek_invoice","calculation_type":"per_invoice"}]}' where company_id='${c}';
+    insert into price_books(id,company_id,price_plan_version_id,status,locked_at)
+      select '${uid(306)}',company_id,id,'published',now() from price_plan_versions where company_id='${c}';
+    insert into contract_publication_versions(contract_publication_id,version_number,contract_product_version_id,legal_bundle_version_id,
+      customer_type,channel,content_sha256,energy_direction,status,locked_at,price_plan_id,price_plan_version_id,price_book_id)
+      select '${uid(304)}',1,'${uid(302)}','${uid(305)}','private','api',repeat('3',64),'consumption','published',now(),price_plan_id,id,'${uid(306)}'
+      from price_plan_versions where company_id='${c}'`)
+  const client = pgliteServiceClient(() => db)
+  const lifecycle = await client.rpc('canonical_transition_tenant_lifecycle',{
+    p_company_id:c,p_target_status:'active',p_expected_state_version:0,
+    p_actor_user_id:REGISTRAR,p_idempotency_key:'prov-bolag-a-klart',p_reason:'Avtal och anslutning kontrollerade',
+  })
+  expect(lifecycle.error).toBeNull()
+  expect(lifecycle.data).toMatchObject({changed:true})
 }
 
 async function route(db:PGlite) {
   const {createProductionRouteFromWizardAction} = await import('@/app/admin/platform/go-live/[companyId]/route-wizard/actions')
   const fields = {company_id:A.company,message_family:['PRODAT','UTILTS']}
-  const before = await submit(createProductionRouteFromWizardAction,fields)
-  expect(before.get('message')).toContain('ediel_actor_settings')
-  const actor = await pgliteServiceClient(() => db).rpc('canonical_save_ediel_actor_profile',{p_command:{
-    company_id:A.company,company_name:'Elhandel '+A.supplier,actor_role:'supplier',production_ediel_id:A.supplier,
-    production_is_active:true,actor_user_id:REGISTRAR,idempotency_key:'prov-profil-a',
-  }})
-  expect(actor.error).toBeNull()
-  const outcome = await submit(createProductionRouteFromWizardAction,fields)
+  const outcome = await submit(createProductionRouteFromWizardAction,{...fields,from_onboarding:'true'})
   expect(outcome.get('status'),outcome.get('message') ?? '').toBe('created')
   const rows = await db.query<{id:string}>(`select id from public.ediel_route_profiles
     where company_id=$1 and environment='production' and message_family='PRODAT'`,[A.company])
@@ -215,19 +350,17 @@ async function portal(db:PGlite) {
     for (const t of [own,A]) {
       const change = {legalEdielId:t.supplier,unbEdielId:own.supplier,
         transportAgentEdielId:t===own ? null : own.supplier,evidenceReference:'prov/'+t.company+'/'+family}
-      if (t===own) {
-        await register(db,t.company,{family,change})
-        await approve(db,t.company,{family})
-      } else {
-        await expect(register(db,t.company,{family,change})).rejects.toThrow('ediel_portal_evidence_identity_mismatch')
-      }
+      if (t!==own) await expect(register(db,t.company,{family,change:{...change,legalEdielId:own.supplier}}))
+        .rejects.toThrow('ediel_portal_evidence_identity_mismatch')
+      await register(db,t.company,{family,change})
+      await approve(db,t.company,{family})
     }
   }
   expect(await guide(GRIDEX,'Aktörstest')).toContain('Aktörstest ✓')
-  expect(await guide(A.company,'Aktörstest')).toContain('Teststatus saknas')
+  expect(await guide(A.company,'Aktörstest')).toContain('Aktörstest ✓')
 }
 
-it('följer ONB från tom databas och visar varför ett nytt uppdragsbolag stannar vid driftprövningen', async () => {
+it('följer ONB från tom databas och prövar ett nytt uppdragsbolag fram till godkännandet', async () => {
   io.user = REGISTRAR
   const db = io.db = await createFullCanonicalDatabase()
   try {
@@ -249,42 +382,58 @@ it('följer ONB från tom databas och visar varför ett nytt uppdragsbolag stann
     const before = await siblings()
     const scope = await agentProof(db)
     await areas(db)
-    expect(await guide(A.company,'Uppdrag och bevis')).toContain('godkänd balansansvarig')
+    expect(await guide(A.company,'Uppdrag och bevis')).not.toMatch(/godkänd balansansvarig/i)
     const {setTransportAgentStatusAction} = await import('@/app/admin/ediel/ombud/actions')
-    const stopped = await submit(setTransportAgentStatusAction,{...scope,enabled:'true',reason:'Prov av ombudsrelation'})
-    expect(stopped.get('message')).toContain('2.2')
+    const activation = await submit(setTransportAgentStatusAction,{...scope,enabled:'true',reason:'Prov av ombudsrelation'})
+    expect(activation.get('status'),activation.get('message')??'').toBe('ok')
     await settings(db)
-    await portal(db)
+    await prerequisites(db)
+    expect(await guide(A.company,'Förbered rutter')).toContain('from_onboarding')
+    const prepare = (company:string, actor:string, ids:string[]|null) =>
+      db.query('select gridex_prepare_onboarding_routes_v1($1,$2,$3)',[company,actor,ids])
+    await expect(prepare(A.company,PLATFORM_ADMIN,null)).rejects.toThrow('supplier_routes_forbidden')
+    await expect(prepare(B.company,REGISTRAR,null)).rejects.toThrow('supplier_routes_mandate')
+    expect((await db.query("select id from ediel_actor_settings where environment='production'")).rows).toEqual([])
+    await prepare(A.company,REGISTRAR,null)
+    await expect(prepare(A.company,REGISTRAR,[uid(105),uid(106)])).rejects.toThrow('supplier_routes_incomplete')
+    expect((await db.query("select id from tenant_message_capabilities where is_enabled")).rows).toEqual([])
     const routeId = await route(db)
+    expect(await guide(A.company,'Förbered rutter')).toContain('Förbered rutter ✓')
+    expect(await guide(A.company,'Godkännande för drift')).not.toContain('Godkännande för drift ✓')
+    await portal(db)
     const final = await guide(A.company,'Godkännande för drift')
     expect(final).toContain('/admin/platform/go-live/'+A.company)
     io.user = APPROVER
     const { readProductionActivationOptions } = await import('@/lib/ediel/productionActivation')
-    // Den andra superadministratören ser båda rutterna. Det återstår tre
-    // spärrar för varje familj även efter bolagskortets extra profil.
     const options = await readProductionActivationOptions(A.company, APPROVER)
     expect(options.mayActivate).toBe(true)
     expect(options.capabilities.map(c=>c.messageFamily).sort()).toEqual(['PRODAT','UTILTS'])
     for (const c of options.capabilities) {
       expect(c.actorRole).toBe('supplier')
-      expect(c.ready).toBe(false)
+      expect(c.ready,c.missing.join(',')).toBe(true)
       expect(c.routes).toHaveLength(1)
-      expect([...c.missing].sort()).toEqual(['actor_test_not_approved','message_code_missing','production_profile_missing'])
+      expect(c.missing).toEqual([])
     }
+    await activateTenant(db)
+    await expect(prepare(A.company,REGISTRAR,null)).rejects.toThrow('supplier_routes_not_onboarding')
+    await stopped(db,'före')
     const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
     const result = await submit(approveCompanyProductionAction,{
       company_id:A.company,capability:'supplier|PRODAT|Z03',route_profile_id:routeId,
     })
-    // FRÅGA 14.4. Den ordinarie superadminvägen stannar här. Ett direkt ingrepp
-    // i profilen eller ombudsrelationen skulle dölja det som ska synas i provet.
-    expect(result.get('status'),result.get('message') ?? '').toBe('blocked')
-    expect(result.get('message')).toContain('aktiv Ediel-profil för produktion')
-    expect(result.get('message')).toContain('Inget skickades.')
+    expect(result.get('status'),result.get('message') ?? '').toBe('live')
     expect(await siblings()).toEqual(before)
-    expect((await db.query(`select id from public.companies where live_ediel_enabled or ediel_production_enabled`)).rows).toEqual([])
-    expect((await db.query(`select company_id,is_enabled from public.tenant_ediel_profiles
-      where environment='production' order by company_id`)).rows).toEqual(companies.map(t=>({company_id:t.company,is_enabled:false})))
-    expect((await db.query('select id from public.tenant_counterparty_relations where is_enabled')).rows).toEqual([])
+    expect((await db.query("select company_id from public.ediel_production_state where state='live'")).rows).toEqual([{company_id:A.company}])
+    expect(await guide(A.company,'Godkännande för drift')).toContain('Godkännande för drift ✓')
+    const client = pgliteServiceClient(() => db)
+    const pause = await client.rpc('canonical_transition_ediel_production',{
+      p_company_id:A.company,p_target_state:'paused',p_expected_state_version:null,
+      p_configuration_snapshot_id:null,p_readiness_check_id:null,p_dry_run_id:null,
+      p_reason:'Återtag i lokal prövning',p_actor_user_id:APPROVER,p_idempotency_key:'prov-paus-1',
+    })
+    expect(pause.error).toBeNull()
+    await stopped(db,'paus')
+    expect(await guide(A.company,'Godkännande för drift')).not.toContain('Godkännande för drift ✓')
     expect((await db.query('select enforcement_enabled from public.ediel_new_business_gate_settings')).rows).toEqual([{enforcement_enabled:false}])
     for (const table of ['ediel_messages','ediel_message_intents','ediel_outbox','outbound_requests','company_invitations']) {
       expect((await db.query(`select count(*)::int as n from public.${table}`)).rows,table).toEqual([{n:0}])
