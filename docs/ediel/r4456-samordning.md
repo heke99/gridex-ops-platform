@@ -453,6 +453,12 @@ Prov för mars, april, oktober och november med timvärden och kvartsvärden. Mi
 
 **Mottagna och i granskning:** 13.8 (1c90f91de), 13.9 (dd54fd033), 14.2 (8617455c7), 16.1 (39ebb4e48).
 
+**ÄNDRA 13.9 till Codex 2, ta den först (liten).** `listAllOperationTasks` i `lib/operations/db.part-1.ts` sorterar nu äldst först men har kvar gränsen 200 rader och räknar in avslutade uppgifter. Med fler än 200 uppgifter syns bara gamla, oftast klara, och nya öppna försvinner.
+- Hämta öppna och blockerade uppgifter för sig, äldst först, och fyll på med de senast avslutade. Avslutade får aldrig tränga undan öppna.
+- Antalen öppna och blockerade räknas i databasen, inte på de hämtade raderna. Finns fler öppna än som visas ska sidan säga det och kunna bläddra.
+- Prov: 250 klara och en ny öppen, 250 öppna, två bolag och plattformsvyn över alla bolag.
+Allt annat i 13.9 är läst utan fynd.
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
