@@ -971,6 +971,10 @@ export async function listEdielMessageEvents(
 export async function updateEdielMessageStatus(
   input: UpdateEdielMessageStatusInput & {
     id?: string
+    switchCancellation?: {
+      companyId: string; switchRequestId: string; messageCode: string
+      expectedStatus: 'draft' | 'prepared' | 'queued' | 'failed'
+    }
     agtCancellation?: { companyId: string; expectedStatus: 'draft' | 'prepared' | 'queued' }
     parsedPayload?: Record<string, unknown>
     validationReport?: Record<string, unknown>
@@ -1001,11 +1005,21 @@ export async function updateEdielMessageStatus(
     updated_at: new Date().toISOString(),
   })
 
+  const draft = input.switchCancellation
+  if (draft && (input.agtCancellation || input.status !== 'cancelled' || !['draft','prepared','queued','failed'].includes(draft.expectedStatus))) {
+    throw new Error('Invalid switch draft cancellation')
+  }
   const guard = input.agtCancellation
   if (guard && (input.status !== 'cancelled' || !['draft', 'prepared', 'queued'].includes(guard.expectedStatus))) {
     throw new Error('Invalid AGT message cancellation')
   }
   const query = supabaseService.from('ediel_messages').update(patch).eq('id', edielMessageId)
+  if (draft) {
+    query.eq('company_id', requireCompanyId(draft.companyId, 'cancel_switch_draft'))
+      .eq('switch_request_id', draft.switchRequestId).eq('environment', 'test')
+      .eq('direction', 'outbound').eq('message_family', 'PRODAT')
+      .eq('message_code', draft.messageCode).eq('status', draft.expectedStatus)
+  }
   if (guard) {
     query.eq('company_id', requireCompanyId(guard.companyId, 'cancel_agt_message'))
       .eq('environment', 'test').eq('test_flag', 1).eq('direction', 'outbound')
@@ -1022,7 +1036,7 @@ export async function updateEdielMessageStatus(
   await createEdielMessageEvent({
     actorUserId: input.actorUserId ?? null,
     edielMessageId,
-    eventCompanyId: guard?.companyId,
+    eventCompanyId: draft?.companyId ?? guard?.companyId,
     eventType: mapStatusToEventType(input.status),
     eventStatus: mapStatusToEventStatus(input.status),
     message: `Status uppdaterad till ${input.status}.`,

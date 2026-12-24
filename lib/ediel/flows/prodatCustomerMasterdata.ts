@@ -230,6 +230,7 @@ function routeResolutionStatusForZ01Blocker(
  * Never crosses the test/production boundary and never sends SMTP.
  */
 async function persistOutboundRouteDecision(params: {
+  companyId: string;
   actorUserId: string;
   outboundId: string;
   decision: RouteDecisionOutput;
@@ -273,6 +274,7 @@ async function persistOutboundRouteDecision(params: {
   const { error } = await supabaseService
     .from("outbound_requests")
     .update(update)
+    .eq("company_id", params.companyId)
     .eq("id", params.outboundId);
   if (
     error &&
@@ -288,12 +290,13 @@ async function persistOutboundRouteDecision(params: {
 // yet: a customer_masterdata outbound must never remain 'queued'/'prepared'
 // with empty blocking_reasons when preparation stops.
 async function blockOutboundRowDirect(params: {
+  companyId: string | null;
   actorUserId: string;
   outboundId: string;
   blocker: CustomerOperationBlocker;
   source: string;
 }): Promise<void> {
-  const { error } = await supabaseService
+  const update = supabaseService
     .from("outbound_requests")
     .update({
       status: "failed",
@@ -312,6 +315,7 @@ async function blockOutboundRowDirect(params: {
     })
     .eq("id", params.outboundId)
     .in("status", ["queued", "prepared"]);
+  const { error } = await (params.companyId ? update.eq("company_id", params.companyId) : update.is("company_id", null));
   if (
     error &&
     !["42703", "PGRST204", "PGRST205"].includes(
@@ -450,6 +454,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
       },
     );
     await blockOutboundRowDirect({
+      companyId: companyId ?? null,
       actorUserId,
       outboundId: outbound.id,
       blocker,
@@ -504,6 +509,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
         route_resolution_status: environmentResolution.blocker.blocker_code,
       };
       await blockOutboundRowDirect({
+        companyId: companyId ?? null,
         actorUserId,
         outboundId: outbound.id,
         blocker: environmentResolution.blocker,
@@ -621,6 +627,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     // blocking_reasons on this early exit — that is exactly the split-brain
     // state a resume worker could later mistake for a sendable request.
     await blockOutboundRowDirect({
+      companyId: companyId ?? null,
       actorUserId,
       outboundId: outbound.id,
       blocker,
@@ -751,6 +758,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     // the outbound: it must carry the (now correct) profile id, sender identity
     // and a route_decision_payload whose environment reflects the real lane.
     await persistOutboundRouteDecision({
+      companyId,
       actorUserId,
       outboundId: outbound.id,
       decision: error.decision,
@@ -869,6 +877,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     };
 
     await persistOutboundRouteDecision({
+      companyId,
       actorUserId,
       outboundId: outbound.id,
       decision: routeContext.routeDecision,
@@ -946,6 +955,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
   // outbound become prepared; this avoids a prepared outbound without an
   // EDIFACT draft when facility/metering identifiers are missing.
   await persistOutboundRouteDecision({
+    companyId,
     actorUserId,
     outboundId: outbound.id,
     decision: routeContext.routeDecision,
@@ -989,6 +999,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
         "Koppla eller materialisera Ediel route profile för nätägaren och kör om kundautomation.",
     });
     await persistOutboundRouteDecision({
+      companyId,
       actorUserId,
       outboundId: outbound.id,
       decision: routeContext.routeDecision,
@@ -1092,6 +1103,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
       firstBlocker?.message ?? "Z01-intent blockerades av pre-render validation.";
     const blockerCode = firstBlocker?.code ?? "intent_validation_blocked";
     await persistOutboundRouteDecision({
+      companyId,
       actorUserId,
       outboundId: outbound.id,
       decision: routeContext.routeDecision,
@@ -1171,6 +1183,7 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
       firstBlocker?.message ?? "Z01 kunde inte renderas/köas via RenderGateway.";
     const blockerCode = firstBlocker?.code ?? "render_failed";
     await persistOutboundRouteDecision({
+      companyId,
       actorUserId,
       outboundId: outbound.id,
       decision: routeContext.routeDecision,

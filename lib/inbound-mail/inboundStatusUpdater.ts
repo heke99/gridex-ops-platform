@@ -792,6 +792,9 @@ async function updateOutboundEdielAckState(input: {
       related_message_id: input.inboundEdielMessageId ?? undefined,
       updated_at: nowIso(),
     })
+    .eq('company_id', input.companyId)
+    .eq('direction', 'outbound')
+    .eq('outbound_request_id', input.outboundRequestId)
     .in('id', messageIds)
 
   if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera outbound ediel_messages ACK-status', safeDbError(updateError))
