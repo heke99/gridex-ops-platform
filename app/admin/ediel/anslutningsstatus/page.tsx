@@ -55,15 +55,24 @@ export default async function ConnectionStatusPage({ searchParams }: { searchPar
   const ids = companies.data.map(row => row.id)
   if (!ids.length) return <p>Inga bolag att visa. <Link href={path}>Till första sidan</Link></p>
   const { relations, tests, now } = await readStatus(ids)
+  const deadlines = new Map(await Promise.all(ids.map(async id => {
+    const { data, error } = await supabaseService.rpc('gridex_agent_publication_v1', { p_company_id: id })
+    return [id, error ? undefined : data] as const
+  })))
   if (relations.error || tests.error || relations.count !== relations.data.length || tests.count !== tests.data.length) return unavailable
   return <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
     <h1 className="text-2xl font-semibold">Anslutningsstatus för Ediel</h1>
     <p>Här visas uppdrag och aktörstest. Ett godkänt test innebär inte att bolaget har startat i produktion.</p>
     {companies.data.map(company => {
+      const deadline = deadlines.get(company.id)
       const mandates = relations.data.filter(row => row.company_id === company.id)
       const approvals = tests.data.filter(row => row.company_id === company.id)
       return <section key={company.id} className="space-y-2 rounded-lg border p-4">
         <h2 className="text-lg font-semibold">{company.name || 'Bolag utan namn'}</h2>
+        {deadline === undefined && <p role="alert">Publiceringsfristen kunde inte läsas.</p>}
+        {deadline?.publishedOn && <p>Publicerat {deadline.publishedOn} · Sista dag {deadline.deadline} · {deadline.approved
+          ? 'Godkänt' : deadline.daysLeft < 0 ? 'Tiden har gått ut' : deadline.daysLeft+' dagar kvar'}</p>}
+        {platform && deadline?.taskOpen && <p><Link className="underline" href={'/admin/ediel/ombud?company='+company.id}>Följ upp bolagets aktörstest</Link></p>}
         <h3 className="font-medium">Ombudsuppdrag</h3>
         {!mandates.length && <p>Inget ombudsuppdrag registrerat.</p>}
         {mandates.map(row => {

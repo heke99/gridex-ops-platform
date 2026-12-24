@@ -106,8 +106,32 @@ it('sparar endast bolagets bevis när ombudets uppgifter inte ändras',async()=>
 it('kvitterar uppgiften bara för valt bolag och uppdrag',async()=>{
   const {completeHandoverAction} = await import('@/app/admin/ediel/ombud/actions')
   mocks.rpc.mockResolvedValueOnce({error:null})
-  await expect(completeHandoverAction(form(2))).rejects.toThrow('status=ok')
-  expect(mocks.rpc).toHaveBeenCalledWith('gridex_complete_agent_handover_v1',{
-    p_company_id:id(2),p_relation_id:id(5),p_actor_user_id:id(9),
+  const data=form(2)
+  data.append('case_id',id(6))
+  data.append('case_id',id(7))
+  await expect(completeHandoverAction(data)).rejects.toThrow('status=ok')
+  expect(mocks.rpc).toHaveBeenCalledWith('gridex_complete_agent_handover_v2',{
+    p_company_id:id(2),p_relation_id:id(5),p_actor_user_id:id(9),p_open_case_ids:[id(6),id(7)],
   })
+})
+
+it('kräver ny läsning om ärendelistan har ändrats',async()=>{
+  const {completeHandoverAction} = await import('@/app/admin/ediel/ombud/actions')
+  mocks.rpc.mockResolvedValueOnce({error:{message:'agent_handover_changed'}})
+  await expect(completeHandoverAction(form(2))).rejects.toThrow('Ärendelistan har ändrats')
+})
+
+it('sparar publiceringsdagen på bolaget och byter avtal utan att tömma gemensamma bevis',async()=>{
+  const {savePublicationAction,saveTransportAgentAgreementAction}=await import('@/app/admin/ediel/ombud/actions')
+  const data=form(1)
+  data.set('published_on','2026-03-20')
+  mocks.rpc.mockResolvedValueOnce({error:null})
+  await expect(savePublicationAction(data)).rejects.toThrow('status=ok')
+  expect(mocks.rpc).toHaveBeenCalledWith('gridex_admin_set_agent_publication_v1',{
+    p_company_id:id(1),p_published_on:'2026-03-20',p_actor_user_id:id(9),
+  })
+  mocks.rpc.mockResolvedValueOnce({error:{message:'agent_active_evidence_required'}})
+  await expect(saveTransportAgentAgreementAction(data)).rejects.toThrow('Ett aktivt uppdrag')
+  expect(mocks.rpc.mock.calls[1][0]).toBe('gridex_admin_set_ediel_transport_agent_agreement_v2')
+  expect(mocks.rpc.mock.calls[1][1]).not.toHaveProperty('p_svk_approved_on')
 })
