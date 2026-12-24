@@ -308,11 +308,11 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 4. Avvisning med kod 110
 -- ---------------------------------------------------------------------------
--- Sant när en APERAK har ERC 40 med koden 110 i samma felgrupp.
+-- Sant när en APERAK har koden 110 i en felgrupp. Koden finns bara i listan över bearbetningsfel, så felgruppens egen kod prövas inte.
 CREATE FUNCTION gridex_ediel_readiness.aperak_rejects_sender_v1(p_raw text) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   -- Filen tolkas bara när talet finns i den.
-  SELECT CASE WHEN strpos(p_raw, '110') = 0 THEN false ELSE (SELECT coalesce(bool_or(x.erc = '40' AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
+  SELECT CASE WHEN strpos(p_raw, '110') = 0 THEN false ELSE (SELECT coalesce(bool_or(x.erc IS NOT NULL AND x.tag = 'FTX' AND x.code = '110'), false) FROM (
     SELECT t ->> 'tag' AS tag, btrim(t #>> '{elements,3,0}') AS code,
       (SELECT btrim(e #>> '{elements,1,0}') FROM jsonb_array_elements(w.tokens) e WHERE e ->> 'tag' = 'ERC' AND (e ->> 'index')::int < (t ->> 'index')::int ORDER BY (e ->> 'index')::int DESC LIMIT 1) AS erc
       FROM (SELECT coalesce(gridex_utilts_binding.wire_tokens_v1(p_raw), '[]'::jsonb) AS tokens) w, jsonb_array_elements(w.tokens) t WHERE t ->> 'tag' = 'FTX') x) END
