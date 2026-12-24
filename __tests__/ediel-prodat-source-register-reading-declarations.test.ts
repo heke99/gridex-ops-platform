@@ -97,7 +97,17 @@ it.each(['214','218'] as const)('valid physical259 still declares TRUE when requ
  expect(issues.some(i=>i.code==='PRODAT_DEPENDENT_CONDITION_UNDETERMINED')).toBe(false)
 })
 
-it.each(['absent','duplicate','malformed','nonlocal','header'] as const)('%s259 remains own unknown and cannot borrow caller FALSE',async declaration=>{
+// NY.19, NY.60: field 259 is left out of Z04A/Z04D exactly when no readings follow.
+it.each(['A','D'] as const)('a complete absence of259 in %s declares that no readings follow',async subtype=>{
+ const {policy,row}=await qualifiedPolicy({subtype,declaration:'absent'})
+ expect(policy.prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:points[0],identityAgency:'9',meterReadingsSentInUtilts:false}])
+ const conditions=policy.prodatDependentConditions.filter(c=>['214','218','259'].includes(c.fieldNumber))
+ expect(conditions).toHaveLength(3)
+ expect(conditions.map(c=>c.status)).toEqual(['not_required','not_required','not_required'])
+ expect(resolveCanonicalMessagePolicy(row)?.prodatDependentFacts).toEqual(policy.prodatDependentFacts)
+})
+
+it.each(['duplicate','malformed','nonlocal','header'] as const)('%s259 remains own unknown and cannot borrow caller FALSE',async declaration=>{
  const {policy}=await qualifiedPolicy({declaration,poisonFalse:true})
  expect(policy.prodatDependentFacts?.registerObjects).toEqual([{meteringPointId:points[0],identityAgency:'9',meterReadingsSentInUtilts:null}])
  const conditions=policy.prodatDependentConditions.filter(c=>['214','218','259'].includes(c.fieldNumber))
@@ -112,20 +122,22 @@ it('physical source TRUE overrides parsed and report FALSE without creating inde
  expect(policy.prodatDependentConditions.filter(c=>['214','218','259'].includes(c.fieldNumber)).every(c=>c.status==='required')).toBe(true)
 })
 
-it('a second physical object without259 stays unknown despite sibling TRUE and a root FALSE',async()=>{
+it('a second physical object without259 declares its own FALSE beside a sibling TRUE',async()=>{
  const {policy}=await qualifiedPolicy({second:'absent',poisonFalse:true})
  expect(policy.prodatDependentFacts?.registerObjects).toEqual([
   {meteringPointId:points[0],identityAgency:'9',meterReadingsSentInUtilts:true},
-  {meteringPointId:points[1],identityAgency:'9',meterReadingsSentInUtilts:null},
+  {meteringPointId:points[1],identityAgency:'9',meterReadingsSentInUtilts:false},
  ])
- expect(policy.prodatDependentConditions.filter(c=>['214','218','259'].includes(c.fieldNumber)).every(c=>c.status==='undetermined')).toBe(true)
 })
 
 it('copying the opaque capability cannot create physical reading authority',async()=>{
  const {row,capability}=await qualifiedPolicy()
  const copied={...capability!}
  expect(sourceQualifiedProdatBilateralCapability(row,copied)).toBeNull()
- expect(()=>resolveCanonicalMessagePolicy(row,undefined,{prodatSourceCapability:copied})).toThrow('prodat_bilateral_capability_required:Z04:A')
+ // NY.19, NY.35: a received Z04A has a policy without a ground. The copy adds nothing to it.
+ const policy=resolveCanonicalMessagePolicy(row,undefined,{prodatSourceCapability:copied})!
+ expect(sourceProdatRegisterReadingDeclarations({message:row,qualification:copied,policy})).toBeNull()
+ expect(policy).toEqual(resolveCanonicalMessagePolicy(row))
 })
 
 it('the public policy refuses an explicit admission clock sixty seconds after its authenticated receipt',async()=>{

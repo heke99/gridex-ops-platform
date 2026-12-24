@@ -2,7 +2,7 @@ import { supabaseService } from '@/lib/supabase/service'
 
 export type EdielAutomationRow = Record<string, unknown>
 
-const OUTBOX_FIELDS = 'id,company_id,ediel_message_id,source_message_id,status,priority,message_family,message_code,ack_outcome,environment,attempts,last_error,locked_at,locked_by,created_at,updated_at,sent_at'
+const OUTBOX_FIELDS = 'id,company_id,ediel_message_id,source_message_id,status,priority,message_family,message_code,ack_outcome,environment,attempts,last_error,current_send_attempt_id,locked_at,locked_by,created_at,updated_at,sent_at'
 export const OUTBOX_READY_STATUSES: readonly string[] = ['prepared', 'queued']
 export const OUTBOX_PROBLEM_STATUSES: readonly string[] = ['failed', 'blocked', 'blocked_tenant_state']
 type OutboxEnvironment = 'production' | 'test'

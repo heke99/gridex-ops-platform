@@ -56,12 +56,13 @@ async function submit(values: Record<string, string>) {
 }
 const now = () => vi.setSystemTime(new Date('2026-11-18T11:00:00Z'))
 const deadline = { kind: 'deadline', expiresAt: '2026-11-18T12:30', agreementReference: 'EDI-avtal 2026 p. 7.5', prescribed: 'no' }
-const contact = { kind: 'contact', contactedAt: '2026-11-18T11:45', counterpartyContact: 'Nätbolaget', reference: 'ärende 7', outcome: 'missing' }
+const contact = { kind: 'contact', contactedAt: '2026-11-18T11:45', counterpartyContact: 'Nätbolaget', reference: 'ärende 7', outcome: 'missing',
+  channel: 'phone', confirmation: 'Filen saknas i deras system' }
 
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
-  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch']) await applyForwardMigration(io.db, file)
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch', '20261230100000_ediel_resend_requires_proof_of_loss']) await applyForwardMigration(io.db, file)
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
   await seed(`insert into auth.users(id,email) values ('${ADMIN}','admin@example.test'),('${OPERATOR}','drift@example.test');
@@ -143,7 +144,8 @@ describe('PROV.A27 återkallelsebevakning', () => {
     await uncertain()
     now()
     for (const patch of [{ ...deadline, agreementReference: '' }, { ...deadline, prescribed: '' }, { ...deadline, expiresAt: '' }, { ...contact, reference: '' },
-      { ...contact, outcome: 'received' }, { ...contact, outcome: 'x' }]) expect(await submit(patch)).toEqual({ status: 'error', message: 'withdrawal_watch_facts_invalid' })
+      { ...contact, outcome: 'received' }, { ...contact, outcome: 'x' },
+      { ...contact, channel: '' }, { ...contact, confirmation: '' }]) expect(await submit(patch)).toEqual({ status: 'error', message: 'withdrawal_watch_facts_invalid' })
     expect(await submit({ ...contact, contactedAt: '2026-11-18T10:00' })).toEqual({ status: 'error', message: 'withdrawal_watch_contact_before_attempt' })
     expect(await submit({ ...contact, attemptId: id(99) })).toEqual({ status: 'error', message: 'withdrawal_watch_not_found' })
     io.scope = OTHER

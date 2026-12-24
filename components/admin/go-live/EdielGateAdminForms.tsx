@@ -1,5 +1,5 @@
 import {
-  requeueEdielOutboundAction,
+  requeueEdielOutboundFormAction,
   setEdielActorIdentifierAction,
   setEdielMessageCapabilityAction,
   setEdielSmtpThrottleLimitAction,
@@ -73,9 +73,9 @@ export function EdielGateAdminForms({ companyId }: { companyId: string }) {
           <button type="submit" className={button}>Spara identitet</button>
         </form>
 
-        <form action={requeueEdielOutboundAction} className="grid gap-3">
+        <form action={requeueEdielOutboundFormAction} className="grid gap-3">
           <h3 className="text-sm font-black">Köa om med nytt UNB/0020</h3>
-          <p className="text-xs text-slate-600">För blockerad, misslyckad eller osäker sändning. Originalet ändras inte.</p>
+          <p className="text-xs text-slate-600">För blockerad, misslyckad, osäker eller sänd men obesvarad sändning. Kan filen ha lämnat oss krävs först en kontakt med motparten, registrerad på sändningsförsökets sida i utkorgen. Originalet ändras inte.</p>
           <input type="hidden" name="company_id" value={companyId} />
           <label className={label}>Outbox-post (id)<input name="outbox_id" required className={input} /></label>
           <Reason />

@@ -124,7 +124,10 @@ function setSource(source:EdielMessageRow){
 }
 /** These are declared immutable birth/legal/activation READ results, never a
  * business agreement or accepted ledger. The real public decoders below verify
- * them; the catalogue only compares the static named guide/profile. */
+ * them; the catalogue only compares the static named guide/profile.
+ * NY.19, NY.35: a received A has its ordinary policy without a bilateral
+ * agreement. The protected rejection serves an A whose policy is unavailable
+ * for another reason; here its row asks for a capability that Z04 does not have. */
 function qualified(){
  const registry=ownerRulePack(),profileKey='PRODAT:Z04:A:26.A:r3'
  const profile={...registry.profile,transactionSubtype:'A',reasonForTransaction:'Z26'}
@@ -148,6 +151,10 @@ function qualified(){
    senderRoles:['grid_owner'],receiverRoles:['supplier'],applicationReferences:['23-DDQ-PRODAT']},
   observedAt:io.source.message_received_at,sourceReceivedAt:io.source.message_received_at,facts:{profile:io.rows.tenant_ediel_profiles[0],
    identifiers:io.rows.tenant_actor_identifiers,roles:io.rows.tenant_actor_roles,transportRelation:null,transportIdentifiers:null}}
+ setQualifiedIntent('energy_sharing')
+}
+function setQualifiedIntent(intent:'energy_sharing'|null){
+ io.source.message_intent=intent;io.rows.ediel_messages[0].message_intent=intent
 }
 // A variable with existing time-anchor shape carries the prospective typed
 // actor input without changing the original public API to write the old RED.
@@ -208,11 +215,28 @@ it.each(['A','D'] as const)('actual actorless %s observation reports physical R2
  console.info('Actual missing210 observation',JSON.stringify({subtype,syntax:decision.syntaxDecision,application:decision.applicationDecision,
   functional:decision.functionalDecision,issues:decision.issues.map(i=>({code:i.code,diagnostic:i.prodatDiagnostic})),reads:io.calls.map(c=>c.name)}))
  expect.soft(decision.syntaxDecision).toBe('accepted')
- if(subtype==='A'){expect.soft(decision.policy).toBeNull();expect.soft(decision.prodatApplicationValidation).toBeUndefined()}
- else expect.soft(decision.policy?.subtype).toBe('D') // D has no bilateral-only policy requirement.
+ expect.soft(decision.policy?.subtype).toBe(subtype) // NY.19, NY.35: neither subtype needs a bilateral agreement to be read.
+ // This source has no active rule-pack evidence, so no object is decided.
  expect.soft(decision.applicationDecision).not.toBe('accepted')
+ expect.soft(decision.prodatApplicationValidation?.objects.some(object=>object.applicationDecision==='accepted')??false).toBe(false)
  expect.soft(decision.prodatSourceFunctionValidation).toBeUndefined()
  expect(own210(decision.issues)).toBe(true)
+})
+it('the ordinary A policy answers its own missing210 with only negative responses',async()=>{
+ qualified()
+ setQualifiedIntent(null)
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,actorFacts())
+ expect(decision.policy?.subtype).toBe('A');expect(decision.applicationDecision).toBe('rejected')
+ expect(hasReceivedZ04RequiredStartRejection(decision,io.source,actor)).toBe(false)
+ const response=readReceivedCanonicalProdatResponseValidation(decision,io.source)
+ expect(response?.responses).toEqual(expect.arrayContaining([
+  expect.objectContaining({ercCode:'41',fieldCode:'210',id:'735123456789012345',li:'CASE-1'}),
+ ]))
+ expect(response?.responses.some(row=>row.ercCode==='100')).toBe(false)
+ expect(response?.objects.map(object=>object.outcome)).toEqual(['negative'])
+ expect(readReceivedCanonicalProdatSourceFunction(decision,io.source)).toBeNull()
+ expect(readReceivedCanonicalProdatResponseValidation(structuredClone(decision),io.source)).toBeNull()
+ expect(io.writes).toEqual([])
 })
 it('public A receiver reaches genuine missing210 decision before the refused canonical writer',async()=>{
  const subtype='A'
@@ -452,12 +476,11 @@ it('invalid full syntax preserves syntax rejection before the new required-start
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source)
  expect(decision.syntaxDecision).toBe('rejected');expect(io.calls).toEqual([])
 })
-it.each(['A','D'] as const)('present own start in %s remains a capability hold, never a false missing210 or archived-date substitute',async subtype=>{
+it.each(['A','D'] as const)('present own start in %s is never a false missing210 or archived-date substitute',async subtype=>{
  setSource(message(subtype,false));expect(validateEdifactSyntax(io.source).ok).toBe(true)
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source)
  expect(own210(decision.issues)).toBe(false)
- if(subtype==='A')expect(decision.policy).toBeNull()
- else expect(decision.policy?.subtype).toBe('D')
+ expect(decision.policy?.subtype).toBe(subtype)
  expect(decision.applicationDecision).not.toBe('accepted');expect(decision.responsePlan.some(p=>p.family==='APERAK'&&p.outcome==='positive')).toBe(false)
 })
 

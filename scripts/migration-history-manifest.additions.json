@@ -648,6 +648,11 @@
     "20261226700000_registered_supply_basis.sql": "d8b761feda13fe2c408a1593d400b61419174d3bda68905f89c257e0a16562df",
     "20261226800000_switch_t24_from_messages.sql": "4776df86ff595c9fec51a73af275bd56636d4d19119241ebcab690165fba8192",
     "20261227100000_supplier_termination_same_day.sql": "b4d7efcf016efb5b5dedb4c11e28a9a13b638c6219a02b82b39433794feb5f3f",
-    "20261230700000_ediel_rule_edition_termination_notice.sql": "41d1068da596769bf6139b00b79761f0e00453b77dd62f76b45a409e64a31d6e"
+    "20261230700000_ediel_rule_edition_termination_notice.sql": "41d1068da596769bf6139b00b79761f0e00453b77dd62f76b45a409e64a31d6e",
+    "20261227000000_ediel_supply_reception.sql": "ec7d9cdea9429d6a3d12a927dbea214343884ddb4930ef91cbbe39efff50e1c3",
+    "20261227800000_ediel_z18v_send_date_z13_subtype.sql": "69c7b46ac4e9ea44269c5379aaa394e2837ef3e1b05148483fe3c3f928afbed4",
+    "20261230100000_ediel_resend_requires_proof_of_loss.sql": "165f0643d7bb0f11cd9f5cc44f42ac55b7d0c5f41588de05ee78db6ac61eaf16",
+    "20261227700000_metering_value_retention_period.sql": "fec7e7cf5655480e55cfe9c76e520adc58e5de379f3f27a5e7bae28ce9c516c6",
+    "20261231400000_billing_underlay_items_expand_once.sql": "b2c2e8f9adb85eab8d0e36f08de957ef54f9b1c9fe1ffd177f4c255d36874aca"
   }
 }

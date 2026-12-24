@@ -124,6 +124,7 @@ export const ADMIN_PATH_ACCESS: Readonly<Record<string, AdminPathAccess>> = {
   '/admin/ediel/message-content-retention': database,
   '/admin/ediel/messages': platform,
   '/admin/ediel/messages/[id]': platform,
+  '/admin/ediel/metering-retention': allOf('metering.read'),
   '/admin/ediel/network-registry-sources': allOf('communication.read', 'customers.read', 'contracts.read'),
   '/admin/ediel/ny-elhandlare': platform,
   '/admin/ediel/ombud': platform,

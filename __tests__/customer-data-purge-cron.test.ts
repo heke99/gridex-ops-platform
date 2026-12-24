@@ -109,13 +109,16 @@ describe('customer data purge cron route', () => {
     expect(capped.every(([, a]) => a.p_max_attempts === 4)).toBe(true)
     const purge = rpcMock.mock.calls[0][1]
     expect(purge.p_actor_user_id).toBe(ACTOR)
-    expect(purge.p_categories).toEqual(['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments'])
+    // SV.09, R5.14: raderingen av mätvärden är inte påslagen, så de ingår aldrig i ett skarpt anrop.
+    expect(rpcMock.mock.calls.filter(([fn]) => fn === 'gridex_purge_customer_derived_data_v1').map(([, a]) => a.p_categories))
+      .toEqual([A, B].map(() => ['customer_monthly_metrics', 'customer_case_attachments']))
     expect(lockKeys).toEqual(['gdpr:customer-data-purge:daily'])
   })
 
   it('honours dry-run via query flag and via env', async () => {
     await GET(req('?dry_run=1'))
     expect(rpcMock.mock.calls.filter(([fn]) => fn === 'gridex_purge_customer_derived_data_v1').every(([, a]) => a.p_dry_run === true)).toBe(true)
+    expect(rpcMock.mock.calls[0][1].p_categories).toEqual(['customer_monthly_metrics', 'normalized_metering_values', 'customer_case_attachments'])
     rpcMock.mockClear()
     vi.stubEnv('CUSTOMER_DATA_PURGE_DRY_RUN', '1')
     const body = await (await GET(req())).json()
