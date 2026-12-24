@@ -459,6 +459,30 @@ Prov för mars, april, oktober och november med timvärden och kvartsvärden. Mi
 - Prov: 250 klara och en ny öppen, 250 öppna, två bolag och plattformsvyn över alla bolag.
 Allt annat i 13.9 är läst utan fynd.
 
+## Ordning från 2026-12-24 23.25 UTC (gäller före äldre köer)
+
+Dela upp er på flera agenter och kör delar som inte rör samma filer samtidigt. En skrivare per fil. Vänta inte på svar: står en del still på en FRÅGA, ta nästa.
+
+**Först, ska med i samling 12:**
+- Codex 1: 14.4 (hela resan för ett nytt bolag), 14.2b, 14.5.
+- Codex 2: 13.9 (rättningen), 13.7b, 13.7c.
+
+**Samtidigt eller därefter:**
+- Codex 1: 16.2, 16.3, 16.4, 16.5, sedan 17.1–17.3.
+- Codex 2: 15.1–15.7, sedan 17.4–17.6.
+
+Samling 12 stängs för nya delar när de sex första är godkända. Det som blir klart senare samlas i en liten samling 13. Är ett fel allvarligt (fel bolag, fel faktura, stoppad eller dubbel sändning, personuppgifter): skriv `ALLVARLIGT` först i commitraden, så tar jag in det direkt.
+
+**Nya delar till Codex 1** (migreringar 20270120545000–559999):
+- **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
+- **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
+- **17.3** R5.23: läs regeln, visa vad som finns och vad som saknas med prov. Bygg det som är entydigt och skriv FRÅGA om resten. Inga nya avslag slås på.
+
+**Nya delar till Codex 2** (migreringar 20270120580000–599999):
+- **17.4** Webbläsarprov av "Skapa utkast", uppgiftslistan, meddelandesidan och slutgodkännandet: rätt utkast, inget dubbelt vid dubbelklick eller tillbakaknapp, rätt text vid fel. Inget skickas.
+- **17.5** Handbok för handläggare: de vanligaste uppgiftstyperna, vad de betyder, vad man gör och vilken frist som gäller. Bara styrkta frister. Lägg den i `docs/`.
+- **17.6** En hel månad för tre bolag i en databas: nya kunder, mätvärden varje dag, byten, flytt, ånger, månadsfaktura. Räkna att varje kWh och krona hamnar hos rätt kund och bolag exakt en gång.
+
 **Fler delar till Codex 2, efter 13.9** (migreringar 20270120560000–579999, samma regler som förut, aldrig riktiga sändningar):
 - **15.1** Avräkning och faktura för en hel månad med 100 kunder i tre bolag, både timvärden och kvartsvärden: mät tid per steg mot databasens gräns på 8 sekunder. Rätta det steg som ligger närmast gränsen och visa före och efter med exakt samma belopp.
 - **15.2** Rättade mätvärden efter att fakturan är klar: kredit och ny faktura, både samma månad och efter årsskiftet, i tre bolag. Visa att kunden aldrig debiteras två gånger och att momsen blir rätt per period.
