@@ -2,6 +2,8 @@
 -- besvaras i tid. När vi vet vilket tillstånd beskedet gäller och bara läget, datumet eller
 -- kombinationen avviker sparas ett eget kvitto per anläggning. Kvittot bär bara svaret. Det öppnar,
 -- stänger och ändrar inget och ger ingen åtkomst. Besked som redan är mottagna rörs inte.
+-- Kan beskedet inte besvaras säkert avvisas det inte automatiskt. Handläggaren får då ett larm med
+-- det som inte stämmer och den tid då svaret senast ska vara skickat (KQ7).
 SET lock_timeout = '5s';
 
 CREATE TABLE gridex_received_sources.permission_held_answer_receipts (
@@ -13,7 +15,7 @@ CREATE TABLE gridex_received_sources.permission_held_answer_receipts (
   canonical_assessment_id uuid NOT NULL REFERENCES gridex_received_sources.validation_assessments(id),
   first_line_index integer NOT NULL,
   object_scope jsonb NOT NULL CHECK (jsonb_typeof(object_scope) = 'object'),
-  permission_id uuid REFERENCES public.metering_permissions(id),
+  permission_id uuid NOT NULL REFERENCES public.metering_permissions(id),
   held_reason text NOT NULL,
   actor_user_id uuid NOT NULL REFERENCES auth.users(id),
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -54,16 +56,6 @@ BEGIN
   IF p_message.message_code IS DISTINCT FROM 'Z15' OR gridex_received_sources.permission_time_v1(p_own ->> 'permissionEnd') IS NULL
     OR (p_own ->> 'status' IN ('A74', 'A75')) IS NOT TRUE THEN RETURN false; END IF;
 
-  -- Ett återtagande (Z15C) som är helt okänt: varken ärendereferensen, tillståndet eller anläggningen
-  -- finns i något tillstånd hos bolaget. Är någon av dem känd kan uppgifterna vara fel, och då inget svar.
-  IF p_reason = 'permission_independent_source_unavailable' THEN
-    RETURN p_own ->> 'reason' = 'Z24'
-      AND NOT EXISTS (SELECT FROM public.metering_permissions p WHERE p.company_id = p_message.company_id
-        AND (p.rff_li_reference = p_own ->> 'li' OR p.permission_id = p_own ->> 'permissionId' OR p.permission_reference = p_own ->> 'permissionId'))
-      AND NOT EXISTS (SELECT FROM public.metering_permission_sites s WHERE s.company_id = p_message.company_id
-        AND (s.facility_id = p_own ->> 'point' OR s.metadata ->> 'permissionId' = p_own ->> 'permissionId'));
-  END IF;
-
   -- NY.44, R5.15: tillståndet, anläggningen och koderna är kända, men de passar inte ihop med läget.
   RETURN p_permission_id IS NOT NULL
     AND p_reason IN ('permission_current_approved_source_required', 'z15c_status_unqualified', 'z15_mode_or_reason_unqualified',
@@ -75,9 +67,68 @@ END
 $function$;
 REVOKE ALL ON FUNCTION gridex_received_sources.permission_held_answerable_v1(public.ediel_messages, uuid, text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
+-- Vad som inte stämmer i ett besked som inte besvaras. Bara bolagets egna uppgifter i samma miljö
+-- jämförs. En tom lista betyder att uppgifterna stämmer var för sig.
+CREATE FUNCTION gridex_received_sources.permission_held_deviations_v1(p_message public.ediel_messages, p_own jsonb) RETURNS text[]
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog'
+SET "TimeZone" TO 'UTC'
+AS $function$
+DECLARE
+  v_request jsonb;
+  v_case boolean; v_permission boolean; v_point boolean; v_bound boolean;
+  v_start timestamptz := gridex_received_sources.permission_time_v1(p_own ->> 'reportStart');
+  v_end timestamptz := gridex_received_sources.permission_time_v1(p_own ->> 'reportEnd');
+  v_found text[] := '{}';
+BEGIN
+  WITH known AS (
+    SELECT p.id, p.rff_li_reference, p.permission_id, p.permission_reference FROM public.metering_permissions p
+      LEFT JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = coalesce(p.outbound_z13_message_id, p.source_z13_message_id)
+      WHERE p.company_id = p_message.company_id AND coalesce(z.environment, p_message.environment) = p_message.environment
+  ), site AS (
+    SELECT k.rff_li_reference, s.facility_id, s.metadata ->> 'permissionId' AS permission_id FROM known k
+      JOIN public.metering_permission_sites s ON s.company_id = p_message.company_id AND s.metering_permission_id = k.id
+  )
+  SELECT EXISTS (SELECT FROM known k WHERE k.rff_li_reference = p_own ->> 'li'),
+    EXISTS (SELECT FROM known k WHERE p_own ->> 'permissionId' IN (k.permission_id, k.permission_reference))
+      OR EXISTS (SELECT FROM site s WHERE s.permission_id = p_own ->> 'permissionId'),
+    EXISTS (SELECT FROM site s WHERE s.facility_id = p_own ->> 'point'),
+    EXISTS (SELECT FROM site s WHERE s.rff_li_reference = p_own ->> 'li' AND s.facility_id = p_own ->> 'point'
+      AND s.permission_id = p_own ->> 'permissionId')
+    INTO v_case, v_permission, v_point, v_bound;
+  -- Det vi själva begärde för anläggningen i samma ärende.
+  SELECT o INTO v_request FROM public.metering_permissions p
+    JOIN public.ediel_messages z ON z.company_id = p.company_id AND z.id = coalesce(p.outbound_z13_message_id, p.source_z13_message_id)
+    CROSS JOIN LATERAL jsonb_array_elements(gridex_received_sources.permission_wire_v1(z.raw_payload) -> 'objects') o
+    WHERE p.company_id = p_message.company_id AND z.environment = p_message.environment
+      AND p.rff_li_reference = p_own ->> 'li' AND o ->> 'point' = p_own ->> 'point' LIMIT 1;
+  v_point := v_point OR v_request IS NOT NULL;
+
+  IF NOT v_case THEN v_found := v_found || 'caseReference'::text; END IF;
+  -- Tillståndets id kommer från nätföretaget i Z14 och kan därför vara nytt där.
+  IF nullif(p_own ->> 'permissionId', '') IS NULL OR p_message.message_code = 'Z15' AND NOT v_permission THEN v_found := v_found || 'permissionId'::text; END IF;
+  IF NOT v_point THEN v_found := v_found || 'meteringPoint'::text; END IF;
+  IF cardinality(v_found) = 0 AND (CASE WHEN p_message.message_code = 'Z15' THEN NOT v_bound ELSE v_request IS NULL END) THEN
+    v_found := v_found || 'combination'::text;
+  END IF;
+  IF v_request ->> 'customerIdentity' IS DISTINCT FROM p_own ->> 'customerIdentity' AND v_request IS NOT NULL THEN v_found := v_found || 'customer'::text; END IF;
+  IF p_own ->> 'reason' IS DISTINCT FROM 'Z24' AND v_request IS NOT NULL AND v_request ->> 'reason' IS DISTINCT FROM p_own ->> 'reason' THEN
+    v_found := v_found || 'permissionType'::text;
+  END IF;
+  IF p_message.message_code = 'Z15' THEN
+    IF (p_own ->> 'status' IN ('A74', 'A75')) IS NOT TRUE THEN v_found := v_found || 'status'::text; END IF;
+    IF p_own ->> 'reason' IS DISTINCT FROM 'Z24' AND (p_own ->> 'endReason' IN ('B77', 'B78', 'B79', 'B80', 'E37')) IS NOT TRUE THEN v_found := v_found || 'endReason'::text; END IF;
+    IF gridex_received_sources.permission_time_v1(p_own ->> 'permissionEnd') IS NULL THEN v_found := v_found || 'endDate'::text; END IF;
+  ELSIF v_start IS NULL OR v_end < v_start THEN v_found := v_found || 'period'::text;
+  END IF;
+  RETURN v_found;
+END
+$function$;
+REVOKE ALL ON FUNCTION gridex_received_sources.permission_held_deviations_v1(public.ediel_messages, jsonb) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Sparar svarskvittot och larmar. Ett fel här får aldrig stoppa mottagningen: då uteblir svaret och
--- handläggaren får larmet. Z15C larmar redan i z15c_handler_review_v1, och ett avvikande startdatum i
--- Z14 har redan en egen uppgift.
+-- handläggaren får larmet med svarstiden. Är beskedet besvarat larmar Z15C redan i
+-- z15c_handler_review_v1, och ett avvikande startdatum i Z14 har redan en egen uppgift.
 CREATE FUNCTION gridex_received_sources.permission_held_answer_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path TO 'pg_catalog'
@@ -89,13 +140,21 @@ DECLARE
   v_own jsonb;
   v_answered boolean;
   v_point uuid;
+  v_review jsonb;
+  v_due timestamptz;
 BEGIN
   SELECT * INTO STRICT v_message FROM public.ediel_messages WHERE id = NEW.source_message_id AND company_id = NEW.company_id;
+  BEGIN
+    IF gridex_ediel_rules.param('ACK-FRIST-30MIN', 'enhet', v_message.message_received_at) #>> '{}' = 'minuter' THEN
+      v_due := v_message.message_received_at + make_interval(mins => (gridex_ediel_rules.param('ACK-FRIST-30MIN', 'langd', v_message.message_received_at) #>> '{}')::integer);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN v_due := NULL; -- Svarstiden är okänd. Larmet skrivs ändå.
+  END;
   FOR v_entry, v_own IN
     SELECT x, o FROM jsonb_array_elements(NEW.manifest) x
       JOIN jsonb_array_elements(gridex_received_sources.permission_partition_wire_v1(v_message.raw_payload) -> 'objects') o
         ON o ->> 'firstLineIndex' = x #>> '{object,registers,0,segmentIndex}'
-      WHERE x ->> 'status' = 'held' AND x ->> 'reason' IS DISTINCT FROM 'own_application_not_accepted'
+      WHERE x ->> 'status' = 'held'
   LOOP
     BEGIN
       v_answered := gridex_received_sources.permission_held_answerable_v1(v_message, (v_entry ->> 'permissionId')::uuid, v_entry ->> 'reason', v_own);
@@ -109,19 +168,25 @@ BEGIN
       v_answered := false;
       RAISE WARNING 'permission_held_answer_not_recorded: % (%)', v_message.id, SQLSTATE;
     END;
-    CONTINUE WHEN v_own ->> 'reason' = 'Z24' OR v_message.message_code = 'Z14' AND v_entry ->> 'reason' = 'permission_report_start_review_required';
+    CONTINUE WHEN v_answered AND (v_own ->> 'reason' = 'Z24' OR v_message.message_code = 'Z14');
     BEGIN
       SELECT (array_agg(mp.id))[1] INTO v_point FROM public.metering_points mp
         WHERE mp.company_id = NEW.company_id AND mp.metering_point_id = v_own ->> 'point' HAVING count(*) = 1;
-      PERFORM public.gridex_ediel_rule_review_record_v1(NEW.company_id, NEW.actor_user_id, jsonb_build_object(
-        'environment', NEW.environment, 'ruleId', 'NY.44',
-        'subjectType', CASE v_message.message_code WHEN 'Z14' THEN 'permission_decision' ELSE 'permission_ending' END,
-        'subjectKey', v_message.id::text || ':' || (v_own ->> 'firstLineIndex'), 'meteringPointId', v_point,
-        'status', 'action_required', 'ruleEdition', 'R44.5.6',
-        'inputRefs', jsonb_build_object('edielMessageId', v_message.id, 'permissionId', v_entry -> 'permissionId', 'segmentIndex', v_own -> 'firstLineIndex',
-          'caseReference', v_own -> 'li', 'heldReason', v_entry -> 'reason'),
-        'outcome', jsonb_build_object('result', CASE WHEN v_message.message_code = 'Z14' THEN 'held_z14_unanswered'
-          WHEN v_answered THEN 'held_z15_answered' ELSE 'held_z15_unanswered' END)));
+      v_review := jsonb_build_object('environment', NEW.environment, 'subjectKey', v_message.id::text || ':' || (v_own ->> 'firstLineIndex'),
+        'meteringPointId', v_point, 'status', 'action_required', 'ruleEdition', 'R44.5.6');
+      IF v_answered THEN
+        v_review := v_review || jsonb_build_object('ruleId', 'NY.44', 'subjectType', 'permission_ending', 'outcome', jsonb_build_object('result', 'held_z15_answered'));
+      ELSE
+        v_review := v_review || jsonb_build_object('ruleId', 'KQ7', 'subjectType', 'held_reply', 'dueAt', v_due,
+          'outcome', jsonb_build_object('result', 'held_reply_unanswered'));
+      END IF;
+      PERFORM public.gridex_ediel_rule_review_record_v1(NEW.company_id, NEW.actor_user_id, v_review || jsonb_build_object('inputRefs',
+        jsonb_build_object('edielMessageId', v_message.id, 'permissionId', v_entry -> 'permissionId', 'segmentIndex', v_own -> 'firstLineIndex',
+          'caseReference', v_own -> 'li', 'heldReason', v_entry -> 'reason')
+        || CASE WHEN v_answered THEN '{}'::jsonb ELSE jsonb_build_object('messageCode', v_message.message_code,
+          'deviations', to_jsonb(gridex_received_sources.permission_held_deviations_v1(v_message, v_own)),
+          -- Ett svar som avvisar en annan anläggning i samma meddelande väntar också.
+          'rejectionWaits', EXISTS (SELECT FROM jsonb_array_elements(NEW.manifest) r WHERE r ->> 'status' = 'rejected')) END));
     EXCEPTION WHEN OTHERS THEN
       RAISE WARNING 'permission_held_review_not_recorded: % (%)', v_message.id, SQLSTATE;
     END;

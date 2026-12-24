@@ -26,6 +26,7 @@ import {createReceivedErrApplicationAcks} from '@/lib/ediel/flows/receivedErrApp
 import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lifeEventSource';
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
+import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
@@ -1471,6 +1472,13 @@ export async function processInboundEdielMessage(params: {
           }
         }
         await canonicalRuntime.sourceOwnerSession?.finish();
+        // An unanswered Z05 reaches the handler with its reply deadline. A
+        // failed alarm never stops the reception or the other objects' replies.
+        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative}).catch(async(error:unknown)=>{
+          await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
+            message:'Beskedet är inte besvarat och larmet till handläggaren kunde inte sparas. Kontrollera beskedet och svara nätföretaget i tid.',
+            payload:{heldReplyReview:'failed',reason:formatErrorMessage(error,'Larmet kunde inte sparas.')}});
+        });
         const applied=supply?.applied??permission?.applied??false;
         const fullyApplied=supply?.fullyApplied??permission?.fullyApplied??false;
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;

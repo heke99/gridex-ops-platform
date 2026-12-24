@@ -9,7 +9,7 @@ export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', permission_decision: 'Besked om tillstånd (Z14)' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
@@ -45,8 +45,21 @@ export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
   z15_own_termination_later: 'Nätföretaget har avslutat med orsaken att tillståndet är uppsagt (B80), men vår uppsägning för anläggningen skickades först efter att avslutet kom in. Avslutet är registrerat. Fråga nätföretaget varför tillståndet avslutades.',
   z15_not_checked: 'Nätföretaget har avslutat, men det gick inte att kontrollera avslutet mot det vi har skickat. Avslutet är registrerat för anläggningen. Kontrollera uppgifterna mot våra egna meddelanden och fråga nätföretaget om något inte stämmer.',
   held_z15_answered: 'Nätföretaget har avslutat, men avslutet stämmer inte med tillståndet hos oss. Beskedet är godtaget, men tillståndet är oförändrat för anläggningen. Kontrollera uppgifterna med nätföretaget.',
-  held_z15_unanswered: 'Nätföretaget har avslutat, men avslutet kan inte kopplas säkert till något tillstånd hos oss. Inget är ändrat för anläggningen och beskedet är inte besvarat. Kontrollera uppgifterna och svara nätföretaget inom 30 minuter från att meddelandet kom in.',
-  held_z14_unanswered: 'Nätföretaget har lämnat besked om ett tillstånd, men det kan inte kopplas säkert till vår begäran. Inget är ändrat för anläggningen och beskedet är inte besvarat. Kontrollera uppgifterna och svara nätföretaget inom 30 minuter från att meddelandet kom in.',
+  held_reply_unanswered: 'Nätföretagets besked är inte besvarat, eftersom det inte kan kopplas säkert till det vi har registrerat. Inget är ändrat för anläggningen. Kontrollera uppgifterna och svara nätföretaget inom tiden ovan.',
+}
+
+const HELD_REPLY_DEVIATIONS: Readonly<Record<string, string>> = {
+  caseReference: 'ärendereferensen finns inte hos oss', permissionId: 'tillståndets id saknas eller finns inte hos oss', meteringPoint: 'anläggningen finns inte hos oss',
+  combination: 'uppgifterna finns hos oss men hör inte ihop', customer: 'kunden är en annan än i vår begäran', permissionType: 'typen av tillstånd är en annan än i vår begäran',
+  status: 'statusen är okänd', endReason: 'orsaken till avslutet är okänd', endDate: 'slutdatumet saknas eller är fel', period: 'perioden saknas eller är fel',
+  supply: 'ingen bekräftad leverans finns att avsluta för anläggningen',
+}
+/** Vad som inte stämmer i ett obesvarat besked. Okända koder visas aldrig. */
+export function heldReplyFacts(refs: Record<string, unknown> | null): string | null {
+  const facts = (Array.isArray(refs?.deviations) ? refs.deviations : []).map(code => HELD_REPLY_DEVIATIONS[String(code)]).filter(Boolean)
+  const message = typeof refs?.messageCode === 'string' && /^Z(05|14|15)$/.test(refs.messageCode) ? `${refs.messageCode}: ` : ''
+  const found = facts.length ? facts.join(', ') : 'uppgifterna stämmer var för sig men beskedet kunde inte genomföras'
+  return `${message}${found}.${refs?.rejectionWaits === true ? ' Meddelandet gäller också en anläggning som ska avvisas. Det svaret är inte heller skickat.' : ''}`
 }
 
 export const RULE_REVIEW_STATUS_LABELS: Readonly<Record<string, string>> = {

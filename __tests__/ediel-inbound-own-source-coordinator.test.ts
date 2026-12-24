@@ -7,7 +7,7 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  calls:[] as {name:string;args:Record<string,unknown>}[],trace:[] as string[],events:[] as Record<string,unknown>[],
  drafts:[] as Record<string,unknown>[],updates:0,readFailure:false,effectFailure:false,copyDecision:false,
  domainResult:null as Record<string,unknown>|null,domainAckFailure:false,followupFailure:false,
- heldAnswer:'none' as 'none'|'stored'|'unreadable',
+ heldAnswer:'none' as 'none'|'stored'|'unreadable',heldSupply:[] as Record<string,unknown>[],heldSupplyFailure:false,
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
@@ -56,6 +56,9 @@ vi.mock('@/lib/ediel/core/receivedProdatFinalResponsePlan',async importOriginal=
   if(io.heldAnswer==='unreadable')throw Error('Declared held answer read failure')
   return io.heldAnswer==='stored'?{sourceMessage:io.message,plans:[],totalObjectCount:1}:null
  }}))
+vi.mock('@/lib/ediel/flows/heldSupplyReplyReview',()=>({recordHeldSupplyReplies:async(input:Record<string,unknown>)=>{
+  io.trace.push('held-supply-alarm');io.heldSupply.push(input);if(io.heldSupplyFailure)throw Error('Declared alarm failure')
+}}))
 vi.mock('@/lib/ediel/actorTestingEngine',()=>({syncActorTestingForMessage:async()=>null}))
 vi.mock('@/lib/ediel/inboundCases',()=>({createOrUpdateInboundProdatCase:async()=>{io.trace.push('source-bound-case');return {id:'declared-case'}}}))
 vi.mock('@/lib/ediel/orchestrator/edielProcessingPipeline',()=>({analyzeEdielProcessingPipeline:async()=>null}))
@@ -220,7 +223,7 @@ const native=(name:string)=>io.calls.filter(call=>call.name===name)
 const aperak=()=>io.drafts.filter(draft=>draft.messageFamily==='APERAK')
 const finalPositive=()=>aperak().filter(draft=>String(draft.rawPayload).includes('ERC+100'))
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
- io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.heldAnswer='none';io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
+ io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.heldAnswer='none';io.heldSupply=[];io.heldSupplyFailure=false;io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
  io.tables={user_profiles:[{id:actor,user_status:'active'}],company_memberships:[{company_id:company,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01T00:00:00Z'}]};setMessage(eventMessage())})
 afterEach(()=>vi.useRealTimers())
 
@@ -382,4 +385,14 @@ it('a mixed message with a stored held answer is answered completely through the
  setMessage(permissionMessage());const all=heldPermission();io.heldAnswer='stored'
  io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
  expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1);expect(aperak()).toEqual([])
+})
+it.each([false,true])('every native supply partition reaches the held reply alarm, and a failed alarm (%s) stops nothing',async failure=>{
+ setMessage(supplyMessage());const result=supplyResult();io.domainResult=result;io.heldSupplyFailure=failure;await run()
+ expect(io.heldSupply).toEqual([expect.objectContaining({actorUserId:actor,partition:result.partition,rejectionWaits:true,message:expect.objectContaining({id:io.message.id,company_id:company})})])
+ expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1)
+ expect(io.events.filter(event=>(event.payload as Record<string,unknown>)?.heldReplyReview==='failed')).toHaveLength(failure?1:0)
+})
+it('a permission notice never uses the supply alarm',async()=>{
+ setMessage(permissionMessage(false));io.domainResult=heldPermission();await run()
+ expect(io.heldSupply).toEqual([])
 })

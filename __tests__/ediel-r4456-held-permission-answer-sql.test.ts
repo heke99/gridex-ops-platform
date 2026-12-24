@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RULE_REVIEW_RESULTS, RULE_REVIEW_SUBJECT_LABELS } from '@/lib/ediel/reviews/ruleReviewText'
+import { heldReplyFacts, RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_SUBJECT_LABELS } from '@/lib/ediel/reviews/ruleReviewText'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATIONS = ['20261226200000_ediel_z15c_keep_closed_permission', '20261227900000_ediel_z15_ending_review', '20261230800000_ediel_held_permission_answer']
@@ -98,6 +98,11 @@ const withdrawal = (point: string, own: Partial<Own> = {}): Own => ending(point,
 
 const answers = async (message: string, company = A) => (await query<{ r: Answer[] }>('select gridex_received_sources.committed_permission_effects_v1($1,$2,null) r', [company, message]))[0].r
 const alarms = async (message: string) => (await query<{ result: string }>(`select outcome->>'result' result from ediel_rule_reviews where rule_id='NY.44' and input_refs->>'edielMessageId'=$1 order by (input_refs->>'segmentIndex')::int`, [message])).map(row => row.result)
+/** Larmen om att ett svar saknas: vad som inte stämmer och minuter från mottagningen till sista svarstid. */
+const waiting = async (message: string) => await query<{ deviations: string[], minutes: number, rejectionWaits: boolean }>(`select r.input_refs->'deviations' deviations, (extract(epoch from r.due_at-m.message_received_at)/60)::int minutes,
+  (r.input_refs->>'rejectionWaits')::boolean "rejectionWaits" from ediel_rule_reviews r join ediel_messages m on m.id::text=r.input_refs->>'edielMessageId' and m.company_id=r.company_id and m.environment=r.environment
+  where r.rule_id='KQ7' and r.subject_type='held_reply' and r.status='action_required' and m.id=$1 order by (r.input_refs->>'segmentIndex')::int`, [message])
+const late = (...deviations: string[]) => ({ deviations, minutes: 30, rejectionWaits: false })
 /** Allt som ett svar aldrig får röra: tillståndet, anläggningarna, åtkomsten, leveransen och skiftena. */
 const untouched = async () => (await query<{ s: string }>(`select jsonb_build_array((select jsonb_agg(to_jsonb(x) order by x.id) from metering_permissions x),(select jsonb_agg(to_jsonb(x) order by x.id) from metering_permission_sites x),
   (select count(*) from ediel_data_access_grants),(select count(*) from customer_supply_periods),(select count(*) from gridex_received_sources.permission_effect_receipts))::text s`))[0].s
@@ -106,7 +111,7 @@ async function held(code: string, permission: Pick<Permission, 'li' | 'company'>
   const before = await untouched(), { message, result } = await receive(code, permission, objects, environment)
   expect(result).toMatchObject({ applied: false, manifest: objects.map(() => ({ status: 'held' })) })
   expect(await untouched()).toBe(before)
-  return { message, reasons: result.manifest!.map(entry => entry.reason), answered: (await answers(message, permission.company)).map(answer => answer.objectScope.objectId), alarms: await alarms(message) }
+  return { message, reasons: result.manifest!.map(entry => entry.reason), answered: (await answers(message, permission.company)).map(answer => answer.objectScope.objectId), alarms: await alarms(message), waiting: await waiting(message) }
 }
 
 beforeAll(async () => {
@@ -130,6 +135,8 @@ beforeAll(async () => {
   await seed(`insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active) select m.u,m.c,p.id,p.key,'allow','active',true
     from (values($1::uuid,$2::uuid),($3,$4)) m(u,c) join permissions p on p.key='metering.write'`, [ACTOR_A, A, ACTOR_B, B])
   await seed(`insert into customers(id,company_id,customer_type,status,customer_number,full_name) values($1,$2,'private','active','K-1','Testkund A'),($3,$4,'private','active','K-2','Testkund B')`, [CUSTOMER_A, A, CUSTOMER_B, B])
+  // Svarstiden läses ur den gällande regelutgåvan.
+  await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   for (const name of MIGRATIONS) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
 }, 120_000)
 afterAll(async () => { await db?.close() })
@@ -143,44 +150,50 @@ describe('återtagande (Z15C) som hålls', () => {
   ])('%s: besvaras, larmar och öppnar inget', async (_name, own, alarm) => {
     const permission = await openPermission(), [point] = permission.points
     expect((await receive('Z15', permission, [ending(point)])).result.applied).toBe(true)
-    expect(await held('Z15', permission, [withdrawal(point, own)])).toMatchObject({ answered: [point], alarms: [alarm] })
+    expect(await held('Z15', permission, [withdrawal(point, own)])).toMatchObject({ answered: [point], alarms: [alarm], waiting: [] })
   })
   it('utan något tidigare avslut: besvaras och larmar', async () => {
     const permission = await openPermission(), [point] = permission.points
     expect(await held('Z15', permission, [withdrawal(point)])).toMatchObject({ reasons: ['z15c_original_ending_not_bound'], answered: [point], alarms: ['z15c_ending_not_matched'] })
   })
-  it('helt okänt: besvaras och larmar', async () => {
+  it('helt okänt: inget svar, och handläggaren får veta vad som är okänt och när svaret ska vara skickat', async () => {
     const point = '735999999900000001'
-    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [point], alarms: ['z15c_ending_not_matched'] })
+    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [],
+      alarms: ['z15c_ending_not_matched'], waiting: [late('caseReference', 'permissionId', 'meteringPoint')] })
   })
-  it.each(['ärendereferensen', 'tillståndet', 'anläggningen'])('bara %s är känd: inget svar, handläggaren får det', async known => {
+  it.each<[string, string[]]>([['ärendereferensen', ['permissionId', 'meteringPoint']], ['tillståndet', ['caseReference', 'meteringPoint']], ['anläggningen', ['caseReference', 'permissionId']]])('bara %s är känd: inget svar, larmet säger vad som är okänt', async (known, unknown) => {
     const permission = await openPermission(), [point] = permission.points
     const own = { point: known === 'anläggningen' ? point : '735999999900000002', permissionId: known === 'tillståndet' ? `PERM-${point.slice(-5)}` : 'PERM-OTHER' }
-    expect(await held('Z15', { li: known === 'ärendereferensen' ? permission.li : 'LI-UNKNOWN', company: A }, [withdrawal(own.point, own)])).toMatchObject({ answered: [], alarms: [known === 'ärendereferensen' ? 'z15c_not_applied' : 'z15c_ending_not_matched'] })
+    expect(await held('Z15', { li: known === 'ärendereferensen' ? permission.li : 'LI-UNKNOWN', company: A }, [withdrawal(own.point, own)])).toMatchObject({ answered: [],
+      alarms: [known === 'ärendereferensen' ? 'z15c_not_applied' : 'z15c_ending_not_matched'], waiting: [late(...unknown)] })
+  })
+  it('uppgifter från två olika tillstånd: inget svar, larmet säger att de inte hör ihop', async () => {
+    const one = await openPermission(), other = await openPermission(), [point] = other.points
+    expect(await held('Z15', one, [withdrawal(point)])).toMatchObject({ answered: [], waiting: [late('combination')] })
   })
 })
 
 describe('avslut (Z15V, Z15VH) som hålls', () => {
   it.each(['A74', 'A75'])('annan undertyp än tillståndet, status %s: besvaras och larmar', async status => {
     const permission = await openPermission(), [point] = permission.points
-    expect(await held('Z15', permission, [ending(point, { reason: 'S18', endReason: 'B77', status })])).toMatchObject({ reasons: ['z15_mode_or_reason_unqualified'], answered: [point], alarms: ['held_z15_answered'] })
+    expect(await held('Z15', permission, [ending(point, { reason: 'S18', endReason: 'B77', status })])).toMatchObject({ reasons: ['z15_mode_or_reason_unqualified'], answered: [point], alarms: ['held_z15_answered'], waiting: [] })
   })
-  it.each<[string, Partial<Own>]>([['status', { status: 'A13' }], ['orsak', { endReason: 'B99' }], ['undertyp', { reason: 'Z99' }]])('en okänd kod för %s: inget svar, men larm', async (_name, own) => {
+  it.each<[string, Partial<Own>, string]>([['status', { status: 'A13' }, 'status'], ['orsak', { endReason: 'B99' }, 'endReason'], ['undertyp', { reason: 'Z99' }, 'permissionType']])('en okänd kod för %s: inget svar, men larm', async (_name, own, wrong) => {
     const permission = await openPermission(), [point] = permission.points
-    expect(await held('Z15', permission, [ending(point, own)])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+    expect(await held('Z15', permission, [ending(point, own)])).toMatchObject({ answered: [], alarms: [], waiting: [late(wrong)] })
   })
   it('fel tillstånds-id eller okänd ärendereferens: inget svar, men larm', async () => {
     const permission = await openPermission(), [point] = permission.points
-    expect(await held('Z15', permission, [ending(point, { permissionId: 'PERM-OTHER' })])).toMatchObject({ reasons: ['z15_permission_object_mismatch'], answered: [], alarms: ['held_z15_unanswered'] })
-    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [ending('735999999900000003')])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+    expect(await held('Z15', permission, [ending(point, { permissionId: 'PERM-OTHER' })])).toMatchObject({ reasons: ['z15_permission_object_mismatch'], answered: [], alarms: [], waiting: [late('permissionId')] })
+    expect(await held('Z15', { li: 'LI-UNKNOWN', company: A }, [ending('735999999900000003')])).toMatchObject({ answered: [], alarms: [], waiting: [late('caseReference', 'permissionId', 'meteringPoint')] })
   })
   it('ett tillstånd som inte längre gäller hos oss: besvaras och larmar', async () => {
     const permission = await openPermission(), [point] = permission.points
     await seed(`update metering_permissions set status='cancelled' where id=$1`, [permission.id])
     expect(await held('Z15', permission, [ending(point)])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [point], alarms: ['held_z15_answered'] })
     // Där hinner databasen inte jämföra uppgifterna själv, så fel tillstånds-id eller anläggning får inget svar.
-    for (const own of [ending(point, { permissionId: 'PERM-OTHER' }), ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` })]) {
-      expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: ['held_z15_unanswered'] })
+    for (const [own, wrong] of [[ending(point, { permissionId: 'PERM-OTHER' }), 'permissionId'], [ending('735999999900000006', { permissionId: `PERM-${point.slice(-5)}` }), 'meteringPoint']] as const) {
+      expect(await held('Z15', permission, [own])).toMatchObject({ reasons: ['permission_current_approved_source_required'], answered: [], alarms: [], waiting: [late(wrong)] })
     }
   })
 })
@@ -188,16 +201,17 @@ describe('avslut (Z15V, Z15VH) som hålls', () => {
 describe('besked om tillstånd (Z14) som hålls', () => {
   it('avvikande startdatum: besvaras. Uppgiften finns redan, så inget andra larm', async () => {
     const permission = await requested(), [point] = permission.points
-    expect(await held('Z14', permission, [{ point, status: 'A74', start: '202602010000' }])).toMatchObject({ reasons: ['permission_report_start_review_required'], answered: [point], alarms: [] })
+    expect(await held('Z14', permission, [{ point, status: 'A74', start: '202602010000' }])).toMatchObject({ reasons: ['permission_report_start_review_required'], answered: [point], alarms: [], waiting: [] })
   })
-  it('avvikande startdatum och slut före start: inget svar', async () => {
+  it('avvikande startdatum och slut före start: inget svar, men larm', async () => {
     const permission = await requested(), [point] = permission.points
-    expect((await held('Z14', permission, [{ point, status: 'A74', start: '202602010000', end: '202601010000' }])).answered).toEqual([])
+    expect(await held('Z14', permission, [{ point, status: 'A74', start: '202602010000', end: '202601010000' }])).toMatchObject({ answered: [], waiting: [late('period')] })
   })
   it('annan kund, annan undertyp, okänd referens eller redan avgjort: inget svar, men larm', async () => {
     const permission = await requested(), [point] = permission.points, open = await openPermission()
-    for (const [target, own] of [[permission, { point, customer: 'PERSON-B' }], [permission, { point, reason: 'S18' }], [{ li: 'LI-UNKNOWN', company: A }, { point }], [open, { point: open.points[0] }]] as const) {
-      expect(await held('Z14', target, [{ ...own, status: 'A74' }])).toMatchObject({ answered: [], alarms: ['held_z14_unanswered'] })
+    for (const [target, own, wrong] of [[permission, { point, customer: 'PERSON-B' }, ['customer']], [permission, { point, reason: 'S18' }, ['permissionType']], [{ li: 'LI-UNKNOWN', company: A }, { point: '735999999900000007' }, ['caseReference', 'meteringPoint']],
+      [permission, { point: '735999999900000008' }, ['meteringPoint']], [open, { point: open.points[0] }, []]] as const) {
+      expect(await held('Z14', target, [{ ...own, status: 'A74' }])).toMatchObject({ answered: [], alarms: [], waiting: [late(...wrong)] })
     }
   })
 })
@@ -212,6 +226,8 @@ describe('flera anläggningar, omkörning, bolag och miljö', () => {
     expect(given[0].receiptId).toBe(effects[0].id)
     expect(given[1].receiptId).not.toBe(effects[0].id)
     expect(await query('select status from metering_permission_sites where metering_permission_id=$1 order by facility_id', [permission.id])).toEqual([{ status: 'ended' }, { status: 'approved' }, { status: 'approved' }])
+    // Den tredje hålls utan svar. Då väntar även avvisningen av den fjärde, och larmet säger det.
+    expect(await waiting(message)).toEqual([{ ...late('permissionId'), rejectionWaits: true }])
     // Ett urval som innehåller en anläggning utan kvitto stoppas helt.
     const line = given[1].objectScope.registers[0].segmentIndex
     expect((await query<{ r: Answer[] }>('select gridex_received_sources.committed_permission_effects_v1($1,$2,$3) r', [A, message, [line]]))[0].r).toEqual([given[1]])
@@ -223,6 +239,10 @@ describe('flera anläggningar, omkörning, bolag och miljö', () => {
     expect(await answers(message)).toEqual(before)
     expect(before).toHaveLength(1)
     expect(await alarms(message)).toHaveLength(1)
+    const unknown = await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000009')])
+    expect(await apply(unknown.message)).toMatchObject({ applied: false, idempotent: true })
+    expect(await waiting(unknown.message)).toEqual(unknown.waiting)
+    expect(await answers(unknown.message)).toEqual([])
   })
   it('svaret finns först när mottagningen är sparad', async () => {
     const permission = await openPermission(), message = await inbound('Z15', permission, [withdrawal(permission.points[0])])
@@ -236,12 +256,24 @@ describe('flera anläggningar, omkörning, bolag och miljö', () => {
     expect(during).toEqual([])
     expect(await answers(message)).toHaveLength(1)
   })
+  it('saknas regelutgåvan får larmet ingen påhittad tid, men det sparas', async () => {
+    const message = await inbound('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000010')])
+    await db.exec('begin; set local role service_role')
+    try {
+      await db.exec('reset role')
+      await db.exec(`create or replace function gridex_ediel_rules.param(p_rule_id text, p_key text, p_at timestamptz) returns jsonb language plpgsql as $$ begin raise exception 'ediel_rule_edition_missing'; end $$`)
+      await db.query('set local role service_role')
+      await db.query('select public.ediel_apply_permission_source_v1($1,$2,$3)', [A, message, ACTOR_A])
+      await db.exec('reset role')
+      expect(await waiting(message)).toEqual([{ ...late('caseReference', 'permissionId', 'meteringPoint'), minutes: null }])
+    } finally { await db.exec('rollback') }
+  })
   it('ett annat bolag ser varken tillståndet eller svaret', async () => {
     const permission = await openPermission(), [point] = permission.points
     const own = await held('Z15', permission, [withdrawal(point)])
     expect(await answers(own.message, B)).toEqual([])
     // Samma avslut till B: A:s tillstånd används aldrig, så B kan inte koppla det.
-    expect(await held('Z15', { li: permission.li, company: B }, [ending(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [] })
+    expect(await held('Z15', { li: permission.li, company: B }, [ending(point)])).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [], waiting: [late('caseReference', 'permissionId', 'meteringPoint')] })
     // B:s behörighet kan inte verkställa A:s meddelande.
     const message = await inbound('Z15', permission, [withdrawal(point)])
     expect(await apply(message, B)).toMatchObject({ applied: false })
@@ -249,7 +281,7 @@ describe('flera anläggningar, omkörning, bolag och miljö', () => {
   })
   it('en annan miljö: tillståndet finns i test men beskedet kom i drift, så inget svar', async () => {
     const permission = await openPermission()
-    expect(await held('Z15', permission, [withdrawal(permission.points[0])], 'production')).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [] })
+    expect(await held('Z15', permission, [withdrawal(permission.points[0])], 'production')).toMatchObject({ reasons: ['permission_independent_source_unavailable'], answered: [], waiting: [late('caseReference', 'permissionId', 'meteringPoint')] })
   })
 })
 
@@ -257,10 +289,11 @@ describe('kvittot', () => {
   it('kan inte läsas eller skrivas av någon roll och inte ändras', async () => {
     const [{ open }] = await query<{ open: boolean }>(`select bool_or(has_table_privilege(r,'gridex_received_sources.permission_held_answer_receipts','select,insert,update,delete')) open from unnest(array['anon','authenticated','service_role']) r`)
     expect(open).toBe(false)
-    for (const name of ['permission_held_answerable_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
+    for (const name of ['permission_held_answerable_v1', 'permission_held_deviations_v1', 'permission_held_answer_v1', 'committed_permission_effects_v1']) {
       expect(await query(`select bool_or(has_function_privilege(r,p.oid,'execute')) open from pg_proc p, unnest(array['anon','authenticated','service_role']) r where p.proname=$1`, [name])).toEqual([{ open: false }])
     }
-    await held('Z15', { li: 'LI-UNKNOWN', company: A }, [withdrawal('735999999900000005')])
+    const permission = await openPermission()
+    expect((await held('Z15', permission, [withdrawal(permission.points[0])])).answered).toHaveLength(1)
     await expect(query('delete from gridex_received_sources.permission_held_answer_receipts')).rejects.toThrow()
     await expect(query('truncate gridex_received_sources.permission_held_answer_receipts')).rejects.toThrow()
   })
@@ -268,7 +301,7 @@ describe('kvittot', () => {
     const permission = await openPermission()
     await db.exec(`alter table gridex_received_sources.permission_held_answer_receipts add constraint fixture_stop check (first_line_index < 0) not valid`)
     try {
-      expect(await held('Z15', permission, [ending(permission.points[0], { reason: 'S18', endReason: 'B77' })])).toMatchObject({ answered: [], alarms: ['held_z15_unanswered'] })
+      expect(await held('Z15', permission, [ending(permission.points[0], { reason: 'S18', endReason: 'B77' })])).toMatchObject({ answered: [], alarms: [], waiting: [late('permissionType')] })
     } finally { await db.exec('alter table gridex_received_sources.permission_held_answer_receipts drop constraint fixture_stop') }
   })
 })
@@ -303,11 +336,17 @@ describe('spärren vid sändning', () => {
 
 describe('larmtexterna', () => {
   it('finns för varje nytt larm och säger om beskedet är besvarat och vad som ska göras', () => {
-    expect(RULE_REVIEW_SUBJECT_LABELS.permission_decision).toBeTruthy()
-    for (const code of ['held_z15_answered', 'held_z15_unanswered', 'held_z14_unanswered']) {
+    expect(RULE_REVIEW_SUBJECT_LABELS.held_reply).toBeTruthy()
+    expect(RULE_REVIEW_LABELS.KQ7).toBeTruthy()
+    for (const code of ['held_z15_answered', 'held_reply_unanswered']) {
       expect(RULE_REVIEW_RESULTS[code], code).toMatch(/för anläggningen/)
       expect(RULE_REVIEW_RESULTS[code], code).toMatch(/Kontrollera/)
       expect(RULE_REVIEW_RESULTS[code].includes('inte besvarat'), code).toBe(code.endsWith('unanswered'))
     }
+  })
+  it('säger vad som inte stämmer och visar aldrig okända koder', () => {
+    expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['caseReference', 'NY-KOD'] })).toBe('Z15: ärendereferensen finns inte hos oss.')
+    expect(heldReplyFacts({ messageCode: 'Z99', deviations: 'fel' })).not.toMatch(/Z99|fel/)
+    expect(heldReplyFacts({ messageCode: 'Z15', deviations: ['meteringPoint'], rejectionWaits: true })).toContain('avvisas')
   })
 })
