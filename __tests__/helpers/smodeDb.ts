@@ -15,6 +15,12 @@ export const RULE_EDITION_MIGRATIONS = [
   '20261216000710_ediel_aggregate_sign.sql', '20261221200001_ediel_rule_edition_t26_anchor.sql',
   '20261223700300_ediel_rule_edition_z13s_repeat.sql', '20261226410000_ediel_rule_edition_agt_retest_window.sql',
 ].map(name => `supabase/migrations/${name}`)
+/** Bara regelutgåvan ur en migrering som också innehåller annat. */
+export function ruleEditionBlock(sql: string) {
+  const block = /^-- BEGIN EDIEL RULE EDITION [\s\S]*?^-- END EDIEL RULE EDITION$/m.exec(sql)
+  if (!block) throw Error('rule edition block')
+  return block[0]
+}
 export const SMODE_MIGRATIONS = [
   'supabase/migrations/20261222100000_ediel_smode_request_ledger.sql',
   'supabase/migrations/20261222100100_ediel_smode_responses.sql',

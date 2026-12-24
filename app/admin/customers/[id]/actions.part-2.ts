@@ -12,6 +12,7 @@ import { supabaseService } from "@/lib/supabase/service"
 
 import { createSupplierSwitchRequest, findCustomerSiteById, findOpenSupplierSwitchRequestForSite, listMeteringPointsForSite, listPowersOfAttorneyByCustomerId, saveCustomerAuthorizationDocument, savePowerOfAttorney, syncCustomerOperationsForCustomer, syncCustomerOperationsForSite, syncOperationTasksFromReadiness } from "@/lib/operations/db"
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness"
+import { terminationNoticeStatusRefusal } from "@/lib/operations/terminationNoticeStatus"
 
 
 
@@ -863,7 +864,7 @@ export async function updateOperationTaskStatusAction(
     .select("*")
     .single();
 
-  if (error) throw error;
+  if (error) throw terminationNoticeStatusRefusal(error) ?? error;
 
   await insertAuditLog({
     actorUserId: actor.id,

@@ -8,6 +8,7 @@ import {resolveProdatEndUserGroupRequirement} from '@/lib/ediel/prodat/prodatPar
 import {createCustomerMasterdataAddressFacts} from '@/lib/ediel/prodat/customerMasterdataAuthority'
 import {readContractRequestedMethodSource,assertContractRequestedMethodSelection,type ContractRequestedMethodBasis} from '@/lib/ediel/production/contractRequestedMethodSource'
 import {prepareQualifiedBrpSource,type BrpFieldBasis} from '@/lib/ediel/production/brpFieldSource'
+import {heldBasisMessage} from '@/lib/ediel/production/registeredBasisText'
 import { prodatDateToIsoDate,prodatDate203,prodatMarketMinuteToUtc } from '@/lib/ediel/prodat/render/dates'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 import { parseProdatMessage as parseSourceProdat } from '@/lib/ediel/prodat/parser'
@@ -661,7 +662,7 @@ function buildProdatSwitchOutboundDraft(
       const contractId=input.contractId??storedContractId
       if(!contractId||(input.switchRequest.contract_id&&input.switchRequest.contract_id!==contractId)||(input.switchRequest.customer_contract_id&&input.switchRequest.customer_contract_id!==contractId))throw new Error('prodat_new_signed_contract_selector_required')
       const basis=await readContractRequestedMethodSource({companyId:sourceCompanyId,contractId,actorUserId:input.actorUserId,environment})
-      if(basis.status==='held')throw new Error(`prodat_new_agreement_requested_method_held:${basis.missing.join(',')}`)
+      if(basis.status==='held')throw new Error(heldBasisMessage('prodat_new_agreement_requested_method_held',basis.missing))
       assertContractRequestedMethodSelection(basis,{companyId:sourceCompanyId,contractId,customerId:input.switchRequest.customer_id,siteId:sourceContext.site.id,meteringPointId:sourceContext.meteringPoint.id,environment})
       switchGridArea(basis.gridArea, input.meteringPoint.grid_area_code)
       requestedMethodSource=basis
@@ -669,7 +670,7 @@ function buildProdatSwitchOutboundDraft(
       const at=sourceStartAt
       if(!sourceStartDate||!at)throw new Error('prodat_new_agreement_source_start_required')
       const brp=await prepareQualifiedBrpSource({companyId:sourceCompanyId,contractId,actorUserId:input.actorUserId,environment,customerId:input.switchRequest.customer_id,siteId:sourceContext.site.id,meteringPointId:sourceContext.meteringPoint.id,at,supplyPeriodId:null})
-      if(brp.status==='held')throw new Error(`prodat_new_agreement_brp_held:${brp.missing.join(',')}`)
+      if(brp.status==='held')throw new Error(heldBasisMessage('prodat_new_agreement_brp_held',brp.missing))
       if(brp.pointId!==basis.pointId||brp.identityAgency!==basis.identityAgency||brp.legalActorId!==basis.legalActorId||brp.legalSenderId!==basis.legalSenderId||brp.legalReceiverId!==basis.legalReceiverId||brp.gridArea!==basis.gridArea)throw new Error('prodat_new_agreement_brp_source_scope_mismatch')
       brpSource=brp
     }

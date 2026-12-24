@@ -27,6 +27,12 @@ function WithdrawalSource({ refs, guard }: { refs: Review['input_refs'], guard: 
   return reference || link ? <p className="text-sm">{reference ? `Ärendereferens ${reference}` : ''}{reference && link ? ' · ' : ''}{link}</p> : null
 }
 
+/** Bytet som prövningen gäller. Bytessidan prövar själv bolaget; länken visas bara för den som får öppna den. */
+function SwitchLink({ refs, guard }: { refs: Review['input_refs'], guard: { permissions: string[], isPlatformAdmin: boolean } }) {
+  const href = isUuid(refs?.switchRequestId) ? `/admin/operations/switches/${String(refs?.switchRequestId)}` : null
+  return href && canOpenAdminHref(guard, href) ? <p className="text-sm"><Link href={href} className="underline">Öppna bytet</Link></p> : null
+}
+
 /** Vad nätföretaget angav i ett avslut som avviker: koder med klartext och datum. */
 function EndingFacts({ refs }: { refs: Review['input_refs'] }) {
   const text = (key: string) => typeof refs?.[key] === 'string' ? String(refs[key]) : null
@@ -84,6 +90,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
               {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
               {row.rule_id === 'NY.44' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
+              {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
               {row.status !== 'resolved' ? (

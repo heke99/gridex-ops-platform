@@ -61,6 +61,12 @@ function declareNationalRescissionSocialServicesNotice(f:{companyId:string;custo
  sql(`INSERT INTO public.customer_legal_records(company_id,customer_id,contract_id,metering_point_id,kind,occurred_on,details,legal_basis) VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.contractId)},${literal(f.pointId)},'social_services_notice',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,jsonb_build_object('municipalityCode','0180','paymentDemandReference','SYNTHETIC PAYMENT DEMAND','paymentDemandSentOn',(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date,'protectedCustomer',false,'chosenMeasure','avbrott'),'SFS 2026:1281 16 kap. 3 § (synthetic native prerequisite)')`)
 }
 
+// SV.07, NY.47: from 2027-01-01 Z08H is sent on the day the company rescinded the contract, so the contract
+// needs its registered termination: a rescission of consumption with the disconnection question answered.
+export function registerNationalRescissionTermination(f:{companyId:string;customerId:string;contractId:string;pointId:string;actorUserId:string},plan:NationalRescissionFixturePlan){
+ sql(`INSERT INTO public.customer_contract_events(company_id,customer_contract_id,customer_id,event_type,happened_at,actor_user_id,metadata) VALUES(${literal(f.companyId)},${literal(f.contractId)},${literal(f.customerId)},'supplier_termination_withdrawal',${literal(plan.observedAt)},${literal(f.actorUserId)},jsonb_build_object('termination_kind','rescission','disconnectionRequested',false,'supplyEndOn',${literal(plan.endDate)},'ground','SYNTHETIC NATIONAL RESCISSION GROUND','energyDirection','consumption','meteringPointId',${literal(f.pointId)}))`)
+}
+
 // C01/C05 (Ellag 9 kap. 23 c §, Elmarknadslag 12 kap. 25 §) apply to every electricity user, business
 // customers included: Z08H needs the documented same-day review of complaints and out-of-court dispute
 // resolution for the action day, with an explicit 'proceed'. Recorded through the production writer
@@ -329,6 +335,7 @@ async function nationalRescissionArtifact(customerType:'private'|'business'='bus
  sql(`INSERT INTO gridex_supply_rescission.issuer_keys VALUES(${literal(keyId)},${literal(f.companyId)},'test','SYNTHETIC','DECLARED MECHANISM BOUNDARY NOT REAL LEGAL CLAIM',${literal('a'.repeat(64))},decode(${literal(key.toString('hex'))},'hex'),'2000-01-01','2100-01-01');INSERT INTO gridex_supply_rescission.issuer_representations VALUES(${literal(representationId)},${literal(f.companyId)},'test',${literal(keyId)},${literal(f.actorUserId)},${literal(dso)},${literal(f.gridAreaCode)},'SYNTHETIC REPRESENTATION',${literal('b'.repeat(64))},'2000-01-01','2100-01-01');INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.reviewer)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key='ediel.supply_rescission.review';`)
  const issued=nationalEndPlan.issuedAt,payload=Buffer.from(JSON.stringify({format:'ediel_national_supply_rescission_receipt_v1',purpose:'national_prodat_z08h_legal_rescission',issuerCode:'SYNTHETIC',receiptId:randomUUID(),companyId:f.companyId,environment:'test',scope:scope.scope,sourceHash:createHash('sha256').update(bytes).digest('hex'),sourceReference:source.reference,sourceVersion:'1',legalCaseReference:'SYNTHETIC CASE',legalDecisionReference:'SYNTHETIC DECISION',legalPrerequisitesReference:'SYNTHETIC PREREQUISITES',legalPrerequisitesCompletedAt:nationalEndPlan.completedAt,issuedAt:issued,expiresAt:'2099-01-01T00:00:00Z'})),submission={...selector,source,issuerReceipt:{keyId,representationId,payloadBase64:payload.toString('base64'),signatureHex:createHmac('sha256',key).update(payload).digest('hex')}},artifact=await archiveSupplyRescission({companyId:f.companyId,actorUserId:f.actorUserId,...submission}),review={sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve' as const,reason:'Independent review of actual synthetic original and completed legal prerequisites; no real legal approval',sourceClauseLocator:'Original sentence 1',sourceClauseQuote:'actual prerequisites completed; requested own contract rescission.'}
  expect(artifact.status,JSON.stringify(artifact)).toBe('archived')
+ registerNationalRescissionTermination(f,nationalEndPlan)
  if(customerType==='private')declareNationalRescissionSocialServicesNotice(f)
  const reviewed=customerType==='business'&&options.disconnectionReview!==false
  const disconnectionReviewer=reviewed?nationalNativeOperator(f.companyId,['contracts.write','customers.read']):null
@@ -351,7 +358,7 @@ async function nationalRescissionOperation(separatePrincipals=false){
  if(separatePrincipals)sql(`UPDATE public.company_memberships SET is_active=false WHERE company_id=${literal(f.companyId)} AND user_id=${literal(creator)};UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(creator)};`)
  return{...f,creator,currentExecutor,mandateId,original:result.message,li:own.li}
 }
- return {stage,authorized,originate,receivedHStart,actualNationalSourceSession,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}
+ return {stage,authorized,originate,receivedHStart,supplyStart,actualNationalSourceSession,nationalRescissionArtifact,nationalNativeOperator,nationalRescissionOperation}
 }
 
 // Keep caller-selected data ahead of bilateral review in both H variants.

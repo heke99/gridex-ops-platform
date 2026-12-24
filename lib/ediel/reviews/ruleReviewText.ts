@@ -1,6 +1,8 @@
 // Visningstexter för regelprövningarna. Bara text; ingen regel avgörs här.
+import { SWITCH_T24_LABEL, SWITCH_T24_REVIEW_RESULTS } from '@/lib/ediel/operations/switchT24Text'
+
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
-  T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
+  T24: SWITCH_T24_LABEL, T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
   'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', J12: 'Mätföreskriften EIFS 2025:1 efter årsskiftet', 'Sak.S07': 'Energidelning med start före anmälan',
   M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
@@ -13,11 +15,12 @@ export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { pe
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  ...SWITCH_T24_REVIEW_RESULTS,
   regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',
   regulation_not_proven: 'Det är inte styrkt att föreskriften gäller oförändrad. Mätperioder från och med den 1 januari 2027 bedöms inte förrän en ny kontroll är registrerad.', regulation_rechecked: 'Föreskriften är kontrollerad hos Ei och gäller oförändrad.',
   regulation_source_held: 'Fristen bedöms inte eftersom det inte är styrkt att EIFS 2025:1 gäller oförändrad. Se prövningen av föreskriften.',
   missing: 'Uppgiften har inte kommit.', certificate_issue_not_proven: 'Utfärdandet är inte registrerat. Certifikatets egna giltighetsdatum gäller.',
-  certificate_issue_not_consistent: 'Utfärdandet stämmer inte med certifikatets giltighet. Kontrollera uppgiften med utfärdaren.', certificate_lifetime_reviewed: 'Löptiden är prövad mot utfärdandet. Certifikatets egna giltighetsdatum gäller.', earlier_start_question: 'Den begärda starten ligger före anmälan. Invänta ett uttryckligt besked. Datumet ändras inte och begäran skickas inte.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
+  certificate_issue_not_consistent: 'Utfärdandet stämmer inte med certifikatets giltighet. Kontrollera uppgiften med utfärdaren.', certificate_lifetime_reviewed: 'Löptiden är prövad mot utfärdandet. Certifikatets egna giltighetsdatum gäller.', earlier_start_question: 'Den begärda starten är för tidig för energidelning. Den får ligga högst tre år bakåt och varken före nätavtalets start eller före den 1 januari 2027. Datumet ändras inte och begäran skickas inte.', start_within_window: 'Den begärda starten är tillåten. Frågan är avslutad.', late: 'Uppgiften kom efter fristen.', settlement_method_not_proven: 'Avräknings- och mätmetoden är inte styrkt i nätföretagets underlag. Kontrollera anläggningens uppgifter.',
   scope_not_proven: 'Parter eller anläggning är inte styrkta.', visit_and_fuse_missing: 'Fråga nätföretaget om ett felavhjälpande besök krävdes och vilken huvudsäkring som gällde.',
   availability_not_proven: 'Det framgår inte när värdet blev tillgängligt.', calendar_incomplete: 'Seriens rapportkalender är inte fullständig.',
   reading_off_cycle: 'Avläsningen gjordes utanför månadsskiftet.', reading_disconnected: 'Anläggningen var frånkopplad.', start_kind_not_proven: 'Det framgår inte om leveransen övertogs eller påbörjades.',

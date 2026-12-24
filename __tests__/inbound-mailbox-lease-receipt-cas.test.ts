@@ -57,6 +57,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   },
 } }))
 vi.mock('@/lib/inbound-mail/edielInboundProcessor', () => ({ processInboundEmailMessage: io.process }))
+// Ärendet om ett uppgivet jobb provas mot databasen i ediel-r4456-unreadable-mail-case.
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async original => ({ ...await original<typeof import('@/lib/inbound-mail/unreadableMailCase')>(), recordGaveUpInboundMail: async () => true }))
 vi.mock('imapflow', () => ({ ImapFlow: class {
   async connect() { if (io.imap.connectError) throw io.imap.connectError; io.imap.onConnect?.() }
   mailbox = { uidValidity: BigInt(1), path: "INBOX" }

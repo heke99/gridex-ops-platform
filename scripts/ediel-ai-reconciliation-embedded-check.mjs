@@ -88,8 +88,11 @@ for(const [migration,names] of [
 ])for(const name of names)await installCurrentFunction(migrationSource(migration),name)
 await installCurrentFunction(migrationSource('20260930165219_ediel_ai_processing_decision_consumer.sql'),'guard_import_v1',undefined,false)
 const finalSource=migrationSource('20261001023514_ediel_network_registry_original_source_owner.sql')
-const finalBodies={header_company_basis_v1:'820748b4460a6a7b673eaf847791426c418e1718d687f97cf4cc73e5a0a64340',reconcile_source_v1:'bef7a445874b7a7d8870b45a54e435ae954e26528c488c8e61ca2f72ef33f0d1'}
-for(const [name,expected] of Object.entries(finalBodies))await installCurrentFunction(finalSource,name,expected)
+// 20261226700000 split the header basis: the tenant half is its own function and the company half calls it.
+const headerSource=migrationSource('20261226700000_registered_supply_basis.sql')
+const headerBodies={header_tenant_basis_v1:'46624aba71e54d08c8bcf4c56a0b40be3e993e6d42550ebf8d7f845025a8f516',header_company_basis_v1:'6aeeb2174ffc3f25145317eab861cf512bf9781a7cb622ff83032980df75be38'}
+for(const [name,expected] of Object.entries(headerBodies))await installCurrentFunction(headerSource,name,expected)
+await installCurrentFunction(finalSource,'reconcile_source_v1','bef7a445874b7a7d8870b45a54e435ae954e26528c488c8e61ca2f72ef33f0d1')
 const company='00000000-0000-4000-8000-000000000001',actor='00000000-0000-4000-8000-000000000002',decision='00000000-0000-4000-8000-000000000003',source='00000000-0000-4000-8000-000000000004',point='00000000-0000-4000-8000-000000000005',foreign='00000000-0000-4000-8000-000000000006'
 const csv='AI;54321;Network;12345;Supplier;202610011200;;20261001;20261101;Ver20140401\nNET;735123456789012345;9;;;;;Street;12345;Town;12345;;;;;;;199001011234;Person;;;\nOTHER;735123456789012346;9;;;;;Other;12345;Town;12345;;;;;;;199001011234;Person;;;\n'
 const hash=createHash('sha256').update(csv,'utf8').digest('hex')

@@ -342,7 +342,15 @@ describe('SC014 actual native protected technical source birth', () => {
       'guide',(SELECT count(*) FROM gridex_ediel_ack_guide.source_bindings WHERE source_message_id=${literal(source.id)}))`))
       .toEqual({ creation: 1, namespace: 1, guide: 1 })
     assertTechnicalQueue(source.id, ack.id, f)
-    assertNoBusinessOriginal(source.id, f); expect(businessSnapshot(f)).toEqual(before)
+    assertNoBusinessOriginal(source.id, f)
+    // SV.11: an unknown legal receiver leaves one technical witness for the negative reply. It names no owner and allows no business effect.
+    const { 'gridex_ediel_common_header.sources': witnesses, ...rest } = businessSnapshot(f) as Record<string, Json>
+    const { 'gridex_ediel_common_header.sources': earlier, ...unchanged } = before as Record<string, Json>
+    expect(earlier).toEqual([])
+    expect(witnesses).toHaveLength(1)
+    expect(witnesses).toMatchObject([{ company_id: f.companyId, environment: 'production', source_company_id: null, source_message_id: source.id, payload_sha256: digest(f.wire), status: 'ready', reason: null,
+      evidence: { basis: 'legal_receiver_unknown', authorizesBusinessEffect: false, companyId: f.companyId, sourceMessageId: source.id, sourceHash: digest(f.wire) } }])
+    expect(rest).toEqual(unchanged)
   })
 
   it('requires actual service transport role and current WRITE actor rather than claimed JWT, READ or SEND', async () => {

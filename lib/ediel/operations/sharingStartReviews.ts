@@ -1,13 +1,15 @@
-// Sak.S07 (R44.3 rad 247 R14 och 280 R03): energidelning med begärd start före händelsedagen.
+// Sak.S07 (R44.3 rad 247 R14 och 280 R03; r4456 SV.10, R5.04): energidelning med en begärd start
+// utanför fönstret i lib/ediel/energySharing/startWindow.ts. En start före anmälan räcker inte.
 //
 // Frågan registreras när anmälan registreras, när en Z13S hålls för Sak.S07 och av det
 // schemalagda jobbet. reviewApplication avgör. Begärt datum, undertyp, verifikation och
 // mottagningstid låses i ärendet, som har en ansvarig och ligger kvar tills en person har
-// avgjort det med hänvisning till ett uttryckligt besked. Varken VH:s treårsgräns eller en
-// nolldagarsgräns används. Ingenting skickas och inget datum ändras.
+// avgjort det med hänvisning till ett uttryckligt besked. En öppen fråga vars start ligger i
+// fönstret avslutas av jobbet. Ingenting skickas och inget datum ändras.
 import { z } from 'zod'
 import { wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { actOnRuleReview, recordRuleReview, reviewRpc, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
+import { energySharingStartWindow } from '@/lib/ediel/energySharing/startWindow'
 import { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
 import { resolveCanonicalTenantEdielIdentity, tenantHasMarketRole } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { instantMicros } from '@/lib/time/instantMicros'
@@ -26,7 +28,7 @@ const basisSchema = z.object({
   companyId: uuid, caseId: uuid, customerId: uuid.nullable(), caseStatus: z.string(), purpose: z.string(), notifiedAt: z.string(),
   sharingStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), confirmedAt: z.string().nullable(), createdBy: uuid,
   pointReference: z.string(), meteringPointId: uuid.nullable(), meteringMethod: z.string().nullable(), gridOwnerEdielId: z.string().nullable(),
-  environment, requests: z.array(requestSchema),
+  networkStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), environment, requests: z.array(requestSchema),
   reviews: z.record(z.string(), z.object({ documentation: z.record(z.string(), z.unknown()), lockedFacts: z.record(z.string(), z.unknown()) })),
 })
 type Basis = z.infer<typeof basisSchema>
@@ -68,8 +70,10 @@ function questions(basis: Basis): Question[] {
 }
 
 async function review(basis: Basis, question: Question, actorUserId: string | null, known: Known | null): Promise<RuleReviewReceipt | null> {
-  // Bara en start före händelsedagen är frågan i Sak.S07. En öppen fråga prövas alltid om.
-  if (!known && question.f302.slice(0, 8) >= question.day.replaceAll('-', '')) return null
+  const start = `${question.f302.slice(0, 4)}-${question.f302.slice(4, 6)}-${question.f302.slice(6, 8)}`
+  // Bara en start utanför fönstret är en fråga. En öppen fråga prövas alltid om.
+  const window = energySharingStartWindow({ start, day: question.day, networkStart: basis.networkStart })
+  if (!known && window.result !== 'outside') return null
   const identity = await resolveCanonicalTenantEdielIdentity({ companyId: basis.companyId, environment: question.environment }).catch(() => null)
   const receipt = receiptFactSchema.safeParse(known?.documentation)
   const k02 = receipt.success ? receipt.data.k02 : typeof known?.lockedFacts.k02 === 'string' ? known.lockedFacts.k02 : null
@@ -81,14 +85,16 @@ async function review(basis: Basis, question: Question, actorUserId: string | nu
     // DGI-rollen kommer ur aktörsregistret. En förberedd Z13S kräver redan styrkt roll.
     role: question.requestId || (identity && tenantHasMarketRole(identity, 'energy_service_company')) ? 'DGI' : 'unproven',
     quarter: question.quarter, purpose: basis.purpose.startsWith('energidelning') ? 'energy_sharing' : basis.purpose, verification: question.verification,
+    networkStart: basis.networkStart,
   })
-  const closed = ['avvisad', 'avslutad'].includes(basis.caseStatus)
+  const caseClosed = ['avvisad', 'avslutad'].includes(basis.caseStatus)
+  const closed = caseClosed || window.result !== 'outside'
   return recordRuleReview(basis.companyId, actorUserId, {
     environment: question.environment, ruleId: RULE, subjectType: SHARING_START_SUBJECT, subjectKey: question.subjectKey, meteringPointId: basis.meteringPointId,
     status: closed ? 'observed' : 'action_required', dueAt: decision.deadline?.due ?? null,
     inputRefs: { energySharingCaseId: basis.caseId, requestId: question.requestId, notifiedAt: basis.notifiedAt, confirmedAt: basis.confirmedAt,
       legalActorId: identity?.legalActorId ?? null, receiptReference: receipt.success ? receipt.data.reference : null },
-    outcome: { ...decision, result: closed ? 'case_closed' : 'earlier_start_question', final: closed, deadlineReason: k02 ? null : 'k02_not_proven',
+    outcome: { ...decision, result: caseClosed ? 'case_closed' : closed ? 'start_within_window' : 'earlier_start_question', final: closed, earliestStart: window.earliest, deadlineReason: k02 ? null : 'k02_not_proven',
       sendBlocked: !closed, automaticChangeBlocked: true, canSend: false, grantAccess: false },
     // Ändras aldrig: begärt datum, undertyp, verifikation, händelsedag och styrkt K02.
     lockedFacts: { requestedStart: question.f302, subtype: question.subtype, verification: question.verification, eventDay: question.day, ...(k02 ? { k02 } : {}) },
