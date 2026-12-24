@@ -81,8 +81,8 @@ export const CORRECTION_MIGRATION = '20261230000000_correct_customer_sources.sql
 export const FUTURE_START_MIGRATION = '20261230500000_future_customer_declaration_start.sql'
 
 /** Fyra användare: en som registrerar och en som granskar i vardera bolaget. */
-export async function createRegisteredSupplyDatabase(withMigration = true): Promise<PGlite> {
-  const db = await createFullCanonicalDatabase()
+export async function createRegisteredSupplyDatabase(withMigration = true, captureRef?: string): Promise<PGlite> {
+  const db = await createFullCanonicalDatabase(captureRef)
   if (withMigration) {
     await applyForwardMigration(db, MIGRATION)
     await applyForwardMigration(db, SWITCH_ALARM_MIGRATION)
