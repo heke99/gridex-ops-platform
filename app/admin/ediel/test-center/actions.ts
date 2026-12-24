@@ -1,5 +1,6 @@
 'use server'
 
+import { requiresTestSetup } from '@/lib/ediel/testing/testStart'
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -151,6 +152,9 @@ export async function prepareEdielTestCenterRunAction(formData: FormData) {
     if (!roleCode || !['supplier', 'esco'].includes(roleCode)) throw new Error('Välj en giltig aktörsroll explicit.')
     if (!testCaseCode) throw new Error('Välj testfall.')
 
+    if (requiresTestSetup(testCaseCode.trim().toUpperCase())) {
+      throw new Error('Starta detta prov under Systemtester för att kontrollera utgångsläget.')
+    }
     await prepareEdielTestRunTransportMetadata({
       actorUserId: context.userId,
       companyId,

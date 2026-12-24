@@ -1,3 +1,4 @@
+import { requiresTestSetup } from '@/lib/ediel/testing/testStart'
 import { unstable_rethrow } from 'next/navigation'
 // Extracted from actions.ts; keep public imports on the facade module.
 
@@ -98,6 +99,11 @@ export async function pollAndSyncTgtSystemTestMailboxAction(
           normalizeCode(definition.testCaseCode) &&
         (run.status === "running" || run.status === "draft"),
     );
+
+    if (requiresTestSetup(definition.testCaseCode) && activeRun?.status !== "running") {
+      const query = new URLSearchParams({ companyId, startStatus: "setup_required" })
+      redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(definition.testCaseCode)}?${query}`)
+    }
 
     if (activeRun) {
       targetRunId = activeRun.id;
