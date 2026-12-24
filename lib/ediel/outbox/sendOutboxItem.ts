@@ -11,6 +11,7 @@ import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
+import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
@@ -407,7 +408,9 @@ export async function sendOutboxItem(params: {
           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: newBusinessRefusal }
     }
-    const errorMessage = describeOutboxError(error)
+    // J10, J11: originalet skrivs inte om. Handläggaren får ett ärende och gör ett nytt underlag.
+    const editionExpired = providerAccepted ? null : prodatEditionExpired(error)
+    const errorMessage = editionExpired ?? describeOutboxError(error)
     // The directory failed in the transport's own check, before anything was sent: wait and try again as above.
     const directoryWait = !providerAccepted && !isSmtpDeliveryUncertain(error) && errorMessage === DIRECTORY_UNAVAILABLE && attemptedMessage
       ? await waitForCertificateDirectory(attemptedMessage, params.outboxItemId) : false
@@ -517,6 +520,15 @@ export async function sendOutboxItem(params: {
       // The existing lease and any prior send evidence remain untouched.
       if (missingCanonicalMessage && rowConstraint) throw new EdielOutboxPreTransportProjectionError()
       throw projectionError
+    }
+    if (editionExpired) {
+      await createInboundMailTask({
+        companyId, customerId: reconciliationCustomerId, taskType: 'ediel_prodat_edition_expired', priority: 'urgent',
+        title: 'Meddelandet sändes inte: PRODAT-utgåvan gäller inte längre',
+        description: editionExpired,
+        metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+        actorUserId: params.actorUserId,
+      }).catch((taskError) => console.error('[ediel] Ärendet om utgången PRODAT-utgåva kunde inte skapas.', { outboxItemId: params.outboxItemId, message: describeOutboxError(taskError) }))
     }
     return { status: directoryWait ? 'blocked' : 'failed', messageId: null, error: errorMessage }
   }

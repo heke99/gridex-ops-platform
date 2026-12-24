@@ -1,16 +1,17 @@
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {createSupabaseServerClient} from '@/lib/supabase/server'
 import {listWaitingSupplyRescissions} from '@/lib/ediel/production/supplyRescissionOperation'
+import {prodatRulePackEdition} from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import SupplyRescissionWorkspace,{type RescissionChoice} from './workspace'
 import DisconnectionAssessmentForms,{type DisconnectionChoice} from './disconnection-form'
 export const dynamic='force-dynamic'
 export default async function SupplyRescissionSourcesPage({searchParams}:{searchParams:Promise<{artifactId?:string}>}){
  const readPermissions=['communication.read','contracts.read','metering.read'],access=await requireAdminPageAccess({allOf:readPermissions})
  if(!access.companyId||!readPermissions.every(p=>access.permissions.includes(p)))return <main className="p-6"><h1 className="text-xl font-semibold">Hävningsunderlag</h1><p>Välj ett bolag där du får läsa kommunikation, avtal och anläggningar.</p></main>
- const db=await createSupabaseServerClient(),companyId=access.companyId
+ const db=await createSupabaseServerClient(),companyId=access.companyId,edition=prodatRulePackEdition()
  const [periods,packs]=await Promise.all([
   db.from('customer_supply_periods').select('id,customer_id,contract_id,customer_contract_id,metering_point_id,source_message_id,start_date').eq('company_id',companyId).in('status',['active','confirmed_by_grid_owner']).is('market_end_at',null).is('source_end_message_id',null).order('start_date',{ascending:false}).limit(100),
-  db.from('ediel_rule_packs').select('id').eq('family','PRODAT').eq('market','electricity').eq('status','active').eq('guide_version','26.A').eq('guide_revision','3'),
+  db.from('ediel_rule_packs').select('id').eq('family','PRODAT').eq('market','electricity').eq('status','active').eq('guide_version',edition.guideVersion).eq('guide_revision',edition.guideRevision),
  ])
  const pointIds=[...new Set((periods.data??[]).map(p=>p.metering_point_id).filter((id):id is string=>Boolean(id)))],sourceIds=[...new Set((periods.data??[]).map(p=>p.source_message_id).filter((id):id is string=>Boolean(id)))]
  const [points,sources]=await Promise.all([
