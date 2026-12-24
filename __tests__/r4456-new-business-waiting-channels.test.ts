@@ -57,13 +57,13 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270101100000_new_business_waits_for_actor_test')
   // Produktionens egna nycklar och villkor saknas i schemafilen. Här gäller de för allt som skrivs.
   await io.db.exec(addProductionConstraints(false))
-  await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true)`)
+  await seed(io.db, `insert into companies(id,name,status,is_active) values ('${TEST_COMPANY}','Testmiljö','active',true); insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment) values('${TEST_COMPANY}','Testmiljö','99001','99001','test')`)
   await prepareSigning(io.db)
   io.user = PLATFORM_ADMIN
   await io.db.exec(`alter database ${await value('select current_database() as value')} set request.jwt.claims='{"role":"service_role"}'; select set_config('request.jwt.claims','{"role":"service_role"}',false)`)
   let n = 1000
   for (const [name, company, status] of [['link', CLIENT_A], ['web', CLIENT_B], ['cancel', CLIENT_A, 'signed'], ['close', CLIENT_A, 'signed'], ['archive', CLIENT_A, 'signed'], ['reject', CLIENT_A, 'signed'], ['end', CLIENT_A, 'signed'],
-    ['test', TEST_COMPANY, 'signed'], ['open', CLIENT_A]] as const) contracts[name] = await seedSignable(io.db, n += 1000, company, { status })
+    ['test', TEST_COMPANY, 'signed'], ['open', CLIENT_A], ['late', CLIENT_A]] as const) contracts[name] = await seedSignable(io.db, n += 1000, company, { status })
   await setGate(io.db, true, [GRIDEX, CLIENT_A, CLIENT_B])
 }, 240_000)
 afterAll(() => io.db.close())
@@ -78,7 +78,13 @@ describe('utan godkänt aktörstest', () => {
     expect(html).toContain('Avtalet är inte tecknat ännu.')
     expect(html).not.toContain('Avtalet är signerat')
     expect(html).not.toContain('<form')
+    expect(html).toContain('Du behöver inte göra något mer.')
     expect(await statusOf(t)).toBe('pending_signature')
+    // Ett annat avtal vars startdag passerar medan det väntar.
+    const late = contracts.late
+    await seed(io.db, `update customer_contracts set requested_start_date=current_date-3 where id='${late.contract}'`)
+    await redirectOf(() => signContractAction(form({ token: late.token, power_of_attorney_accepted: 'yes', power_of_attorney_terms_version: 'ops_online_poa_v1' })))
+    expect(await waitingStatus(late)).toBe('waiting')
   })
 
   it('webbansökan sparas och svaret säger att avtalet inte är tecknat', async () => {
@@ -164,9 +170,13 @@ describe('när testet är godkänt', () => {
   it('länken tecknas, webbansökan fortsätter en gång och uppsägningen blir en uppgift', async () => {
     await approveFully(io.db, [CLIENT_A, CLIENT_B])
     const first = await releaseWaitingNewBusiness()
-    expect(first.results.map(row => row.status).sort()).toEqual(['done', 'done', 'ready'])
+    expect(first.results.map(row => row.status).sort()).toEqual(['done', 'done', 'needs_handler', 'ready'])
     expect([await statusOf(contracts.link), await statusOf(contracts.web), await statusOf(contracts.end)]).toEqual(['signed', 'signed', 'signed'])
     expect(await page(contracts.link)).toContain('Avtalet är signerat')
+    // Hos handläggaren: kunden får veta att bolaget hör av sig.
+    const late = await page(contracts.late)
+    expect(late).toContain('behöver gå igenom avtalet innan det kan tecknas, och hör av sig till dig.')
+    expect(late).not.toContain('Du behöver inte göra något mer')
     const application = (await io.db.query<{ status: string; next_step: string; response_payload: Record<string, unknown> }>('select status,next_step,response_payload from website_customer_applications where id=$1', [contracts.web.application])).rows[0]
     expect(application).toMatchObject({ status: 'processing', next_step: 'automatic_processing', response_payload: { status: 'accepted', contract_status: 'signed', can_send_agreement_confirmation: true } })
     expect(Date.parse(String(application.response_payload.signed_at))).toBeGreaterThan(Date.parse('2026-12-02'))

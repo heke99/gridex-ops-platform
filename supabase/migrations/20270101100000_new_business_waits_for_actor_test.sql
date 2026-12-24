@@ -12,9 +12,8 @@
 --
 -- 5. Avslutar någon kundrelationen utan att ange kunden eller ett byte som orsak, stoppas det också i databasen.
 --
--- Bedömningen 1.1 stoppar varje bolag utan godkänt test. Undantaget här är bara bolag som aldrig har varit i produktion:
--- ingen produktionsroll, ingen påslagen produktionsprofil, testmiljö i registret och aldrig aktiverat. En utgången roll eller
--- profil gör inte ett bolag till testmiljö. Fakturatestets egna testkunder är inga riktiga affärer.
+-- Bedömningen 1.1 stoppar varje bolag utan godkänt test. Undantaget här gäller bara bolag som säkert är testbolag, se
+-- company_is_test_v1. Allt annat stoppas, även ett bolag utan några Ediel-uppgifter. Fakturatestets egna testkunder är inga riktiga affärer.
 SET lock_timeout = '10s';
 
 CREATE TABLE gridex_ediel_readiness.waiting_new_business (
@@ -54,14 +53,22 @@ ALTER TABLE gridex_ediel_readiness.waiting_new_business FORCE ROW LEVEL SECURITY
 REVOKE ALL ON TABLE gridex_ediel_readiness.waiting_new_business FROM PUBLIC, anon, authenticated, service_role;
 COMMENT ON TABLE gridex_ediel_readiness.waiting_new_business IS 'NY.68: agreements and company terminations that wait for an approved actor test. Written only by functions. A row is never deleted when it is finished; its request data is.';
 
--- Har bolaget, eller har det haft, något i produktion? Minsta spår räcker. Meddelanden får produktion av companies.operating_environment,
--- så ett bolag vars meddelanden prövas som skarpa av 1.1 räknas aldrig som testmiljö här.
-CREATE FUNCTION gridex_ediel_readiness.company_has_production_v1(p_company_id uuid) RETURNS boolean
+-- Är bolaget säkert ett testbolag? Det har ett Ediel-id i testmiljön och inget spår av produktion. Gammalt och avstängt räknas också som spår.
+-- Rader som finns utan att någon har börjat med produktion räknas inte:
+--   ediel_production_state med läget disabled och utan godkännande. Den raden fick alla bolag när tabellen skapades.
+--   ediel_agt_readiness utan portalstatus. Den raden skapar testverktygen.
+--   En produktionsprofil som aldrig har slagits på.
+CREATE FUNCTION gridex_ediel_readiness.company_is_test_v1(p_company_id uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
- SELECT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production')
-  OR EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled)
-  OR EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND c.operating_environment='production')
-  OR EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND (s.state IN ('live','paused') OR s.approved_at IS NOT NULL))
+ WITH ids AS (SELECT a.environment FROM public.ediel_actor_settings a WHERE a.company_id=p_company_id AND nullif(btrim(coalesce(nullif(btrim(a.ediel_id),''),a.actor_ediel_id)),'') IS NOT NULL
+  UNION SELECT i.environment FROM public.tenant_actor_identifiers i WHERE i.company_id=p_company_id AND i.identifier_type='EdielId' AND nullif(btrim(i.identifier_value),'') IS NOT NULL)
+ SELECT EXISTS(SELECT FROM ids WHERE ids.environment='test')
+  AND NOT EXISTS(SELECT FROM ids WHERE ids.environment='production')
+  AND NOT EXISTS(SELECT FROM public.tenant_actor_roles t WHERE t.company_id=p_company_id AND t.environment='production')
+  AND NOT EXISTS(SELECT FROM public.tenant_ediel_profiles p WHERE p.company_id=p_company_id AND p.environment='production' AND p.is_enabled)
+  AND NOT EXISTS(SELECT FROM public.companies c WHERE c.id=p_company_id AND (c.operating_environment='production' OR nullif(btrim(c.production_ediel_id),'') IS NOT NULL))
+  AND NOT EXISTS(SELECT FROM public.ediel_production_state s WHERE s.company_id=p_company_id AND (s.state<>'disabled' OR s.approved_at IS NOT NULL))
+  AND NOT EXISTS(SELECT FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id AND (r.portal_status IS NOT NULL OR r.previously_approved_at IS NOT NULL))
 $$;
 
 -- Skälet att vänta, eller null när åtgärden får göras. Null också för testmiljön och för fakturatestets kunder.
@@ -70,7 +77,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE d jsonb;
 BEGIN
  IF NOT gridex_ediel_readiness.new_business_gate_enabled_v1() THEN RETURN NULL; END IF;
- IF NOT gridex_ediel_readiness.company_has_production_v1(p_company_id) THEN RETURN NULL; END IF;
+ IF gridex_ediel_readiness.company_is_test_v1(p_company_id) THEN RETURN NULL; END IF;
  IF EXISTS(SELECT FROM public.customers c WHERE c.id=p_customer_id AND c.company_id=p_company_id AND c.is_test_data AND btrim(c.source)='invoice_test_center') THEN RETURN NULL; END IF;
  -- En pågående ändring av samma bolag blir klar före prövningen. Ett ja gäller tills avtalet är sparat.
  PERFORM FROM public.ediel_agt_readiness r WHERE r.company_id=p_company_id FOR SHARE;
@@ -99,6 +106,7 @@ DECLARE c public.customer_contracts%rowtype; v_title text; v_text text; v_name t
  -- Tecknat, men webbansökan har inte kunnat gå vidare.
  v_stuck boolean:=NEW.status='done' AND NEW.continuation IS NOT NULL AND NEW.last_error IS NOT NULL;
  v_error text:=CASE WHEN NEW.last_error='waiting_start_date_passed' THEN 'Kundens önskade startdag har passerat. Kunden måste bekräfta ett nytt datum. Ändra startdagen och skicka avtalet till kunden igen.'
+  WHEN NEW.last_error='waiting_customer_merged' THEN 'Kundkortet har slagits ihop med ett annat sedan kunden godkände avtalet. Skicka avtalet till kunden igen.'
   WHEN NEW.last_error='waiting_contract_changed' THEN 'Avtalet har ändrats sedan kunden godkände det.' WHEN NEW.last_error='signature_link_revoked' THEN 'Signeringslänken har ersatts eller dragits in.'
   WHEN NEW.last_error='waiting_application_incomplete' THEN 'Webbansökan sparades inte färdigt.' WHEN NEW.last_error IN ('signature_exact_locked_chain_invalid','exact_locked_contract_chain_invalid','contract_offer_not_available','contract_not_bound_to_exact_publication_chain') THEN 'Erbjudandet eller villkoren gäller inte längre.'
   ELSE 'Felkod: '||coalesce(NEW.last_error,'okänd') END;
@@ -112,7 +120,7 @@ BEGIN
   v_title:=CASE NEW.status WHEN 'needs_handler' THEN 'Avtal som har väntat kunde inte tecknas' WHEN 'done' THEN 'Webbansökan fortsatte inte efter tecknat avtal' ELSE 'Avtal väntar på godkänt aktörstest' END;
   v_text:=CASE NEW.channel WHEN 'import' THEN format('Ett undertecknat avtal, %s, lades in %s.',v_name,v_day) ELSE format('Kunden godkände avtalet %s den %s.',v_name,v_day) END
    ||CASE NEW.status WHEN 'needs_handler' THEN ' Aktörstestet hindrar inte längre, men avtalet kunde inte tecknas. Kontrollera avtalet och kontakta kunden. '
-      ||CASE WHEN NEW.last_error IN ('waiting_start_date_passed','waiting_contract_changed') THEN '' ELSE 'Systemet försöker igen varje timme. ' END||v_error
+      ||CASE WHEN NEW.last_error IN ('waiting_start_date_passed','waiting_contract_changed','waiting_customer_merged') THEN '' ELSE 'Systemet försöker igen varje timme. ' END||v_error
      WHEN 'done' THEN ' Avtalet är tecknat, men ansökan kunde inte gå vidare till leverantörsbytet. Systemet försöker igen. '||v_error
      ELSE ' Avtalet är inte tecknat. Skäl: '||NEW.reason_text||' Avtalet tecknas av sig självt när testet är godkänt. Kundens ånger tas emot som vanligt.' END;
  ELSE
@@ -222,6 +230,21 @@ END $$;
 CREATE TRIGGER zzz_new_business_waiting_closed AFTER INSERT ON public.customer_contract_events FOR EACH ROW
  WHEN (NEW.event_type='supplier_termination_withdrawal') EXECUTE FUNCTION gridex_ediel_readiness.close_waiting_for_termination_v1();
 
+-- Slås två kundkort ihop byter avtalet kund. Den väntande raden och dess uppgift följer med, så att det nya kortet visar att avtalet väntar.
+-- Avtalet tecknas inte av sig självt efteråt, se customerMerged nedan. En handläggare får uppgiften när testet är godkänt.
+CREATE FUNCTION gridex_ediel_readiness.move_waiting_with_contract_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ UPDATE gridex_ediel_readiness.waiting_new_business x SET customer_id=NEW.customer_id,updated_at=clock_timestamp(),
+   request=CASE WHEN x.action='contract_sign' AND x.finished_at IS NULL THEN x.request||'{"customerMerged":true}' ELSE x.request END
+  WHERE x.company_id=NEW.company_id AND x.customer_contract_id=NEW.id;
+ UPDATE public.customer_operation_tasks t SET customer_id=NEW.customer_id,metadata=t.metadata||jsonb_build_object('customerId',NEW.customer_id)
+  FROM gridex_ediel_readiness.waiting_new_business x WHERE x.company_id=NEW.company_id AND x.customer_contract_id=NEW.id AND t.id=x.task_id AND t.company_id=NEW.company_id;
+ RETURN NULL;
+END $$;
+CREATE TRIGGER zzz_new_business_waiting_moved AFTER UPDATE OF customer_id ON public.customer_contracts FOR EACH ROW
+ WHEN (NEW.customer_id IS DISTINCT FROM OLD.customer_id AND NEW.company_id=OLD.company_id) EXECUTE FUNCTION gridex_ediel_readiness.move_waiting_with_contract_v1();
+
 -- 2. De kända vägarna. Den gamla funktionen gör alla sina prövningar först. Säger spärren nej rullas allt tillbaka och begäran sparas.
 ALTER FUNCTION public.gridex_finalize_customer_contract_signature_v2(text,text,text,text,boolean,text[],text) RENAME TO gridex_finalize_signature_before_new_business_v1;
 REVOKE ALL ON FUNCTION public.gridex_finalize_signature_before_new_business_v1(text,text,text,text,boolean,text[],text) FROM PUBLIC, anon, authenticated, service_role;
@@ -235,6 +258,8 @@ BEGIN
  EXCEPTION WHEN SQLSTATE 'GX168' THEN GET STACKED DIAGNOSTICS v_hold=PG_EXCEPTION_DETAIL;
  END;
  SELECT * INTO STRICT r FROM public.customer_contract_signature_requests x WHERE x.token_hash=p_token_hash;
+ -- Samma låsordning som signeringen: avtalet före länken. Annars kan två klick samtidigt låsa varandra.
+ PERFORM FROM public.customer_contracts x WHERE x.id=r.customer_contract_id AND x.company_id=r.company_id FOR UPDATE;
  -- Kunden godkände i tid. Länken hålls öppen så att kunden kan läsa sidan medan avtalet väntar.
  UPDATE public.customer_contract_signature_requests x SET expires_at=greatest(x.expires_at,clock_timestamp()+interval '1 year') WHERE x.id=r.id AND x.company_id=r.company_id;
  RETURN gridex_ediel_readiness.save_waiting_new_business_v1(r.company_id,r.customer_contract_id,'contract_sign','online_link',v_hold::jsonb,r.id::text,
@@ -429,6 +454,8 @@ BEGIN
    -- Kunden valde en startdag som inte längre går att hålla. Kunden får välja en ny. Avtal utan vald dag startar så snart det går.
    IF coalesce(c.requested_start_date,c.starts_at)<(clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date THEN RAISE EXCEPTION 'waiting_start_date_passed' USING ERRCODE='23514'; END IF;
    IF gridex_ediel_readiness.contract_fingerprint_v1(c)<>w.contract_fingerprint THEN RAISE EXCEPTION 'waiting_contract_changed' USING ERRCODE='23514'; END IF;
+   -- Kundens underlag (länken, ansökan och priset) hör till kortet där kunden godkände och skrivs inte om.
+   IF q ? 'customerMerged' THEN RAISE EXCEPTION 'waiting_customer_merged' USING ERRCODE='23514'; END IF;
    CASE w.channel
    WHEN 'online_link' THEN
     UPDATE public.customer_contract_signature_requests x SET expires_at=greatest(x.expires_at,clock_timestamp()+interval '1 hour') WHERE x.id=(q->>'signatureRequestId')::uuid AND x.company_id=p_company_id;
@@ -448,6 +475,10 @@ BEGIN
   END;
   IF v_error IS NOT NULL THEN
    UPDATE gridex_ediel_readiness.waiting_new_business x SET status='needs_handler',attempts=x.attempts+1,last_error=left(v_error,500),claimed_until=clock_timestamp()+interval '1 hour',updated_at=clock_timestamp() WHERE x.id=w.id;
+   -- Den som beställde ska inte få svaret att avtalet tecknas av sig självt.
+   UPDATE public.website_customer_applications a SET updated_at=now(),response_payload=coalesce(a.response_payload,'{}'::jsonb)||jsonb_build_object('next_action',jsonb_build_object('code',a.next_step,
+     'message','Beställningen är mottagen och sparad. Avtalet är inte tecknat ännu. Elhandelsbolaget behöver gå igenom det och hör av sig till kunden.'))
+    WHERE w.channel='website' AND a.company_id=p_company_id AND a.contract_id=c.id AND a.next_step='waiting_company_approval';
    RETURN jsonb_build_object('status','needs_handler','error',v_error);
   END IF;
   UPDATE gridex_ediel_readiness.waiting_new_business x SET continuation=x.continuation||jsonb_build_object('signature',v_result) WHERE x.id=w.id AND x.continuation IS NOT NULL;
@@ -461,7 +492,7 @@ DECLARE f regprocedure;
 BEGIN
  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='gridex_ediel_readiness' AND p.proname IN ('new_business_hold_v1','raise_new_business_hold_v1','contract_fingerprint_v1',
    'show_waiting_new_business_v1','save_waiting_new_business_v1','guard_contract_signing_v1','guard_company_termination_v1','close_waiting_for_contract_v1','close_waiting_for_termination_v1','import_waits_v1',
-   'company_has_production_v1','contract_waits_v1','guard_customer_ending_v1') LOOP
+   'company_is_test_v1','move_waiting_with_contract_v1','contract_waits_v1','guard_customer_ending_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role',f);
  END LOOP;
  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND (p.proname IN ('gridex_new_business_wait_v1','gridex_save_waiting_continuation_v1','gridex_finish_waiting_continuation_v1',

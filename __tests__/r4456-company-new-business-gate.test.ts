@@ -222,6 +222,7 @@ describe('adminvyn', () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id<>'${GRIDEX}'`)
     const html = await render()
     expect(html).toContain('Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.')
+    expect(html).toContain('Raden för elhandlare gäller elavtal')
     expect(html).toContain('Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen.')
     expect(html.match(/name="acknowledgedCompanyIds"/g)).toHaveLength(2)
     expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en superadmin.')

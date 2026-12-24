@@ -74,14 +74,14 @@ export const signOnline = (db: PGlite, t: Signable, ip = '192.0.2.8') => value<R
   'select public.gridex_finalize_customer_contract_signature_v2($1,$2,$3,$4,true,$5,$6) as value', [tokenHash(t.token), 'ip-summa', 'Provläsare', ip, ['supplier_switch', 'facility_information_lookup'], 'ops_online_poa_v1'])
 
 export async function signWebsite(db: PGlite, t: Signable, acceptedAt = '2026-12-01T10:00:00.000Z') {
-  const sha = await value<string>(db, 'select content_sha256 as value from legal_bundle_version_documents where id=$1', [t.document])
-  const legal = [{ id: t.document, legal_bundle_version_document_id: t.document, module_key: 'power_of_attorney', type: 'power_of_attorney', document_sha256: sha }]
+  const documents = (await db.query<{ id: string; module_key: string; sha: string }>('select id,module_key,content_sha256 as sha from legal_bundle_version_documents where legal_bundle_version_id=$1 order by id', [t.legal])).rows
+  const legal = documents.map(d => ({ id: d.id, legal_bundle_version_document_id: d.id, module_key: d.module_key, type: d.module_key, document_sha256: d.sha }))
   const snapshot = {
     schema: 'gridex_website_contract_signature_v2', company_id: t.company, customer_id: t.customer, contract_id: t.contract, application_id: t.application, public_contract_offer_id: t.offer, legal_versions: legal,
     contract_publication_version_id: t.version, contract_product_version_id: t.product, price_plan_version_id: t.plan, legal_bundle_version_id: t.legal, contract_price_snapshot_id: t.snapshot, offer_reference: t.offerReference,
     accepted_at: acceptedAt,
   }
-  const evidence = [{ legal_bundle_version_document_id: t.document, legal_module_key: 'power_of_attorney', legal_document_sha256: sha, legal_document_version: 'v1', accepted_ip: '192.0.2.9', snapshot: {}, metadata: {} }]
+  const evidence = documents.map(d => ({ legal_bundle_version_document_id: d.id, legal_module_key: d.module_key, legal_document_sha256: d.sha, legal_document_version: 'v1', accepted_ip: '192.0.2.9', snapshot: {}, metadata: {} }))
   return value<Reply>(db, 'select public.gridex_finalize_website_contract_signature($1,$2,$3,$4,$5,$6::timestamptz,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12) as value',
     [t.company, t.contract, t.application, t.offer, t.offerReference, acceptedAt, JSON.stringify(legal), JSON.stringify(snapshot), JSON.stringify(evidence), 'c'.repeat(64), 'ip-summa', 'Provläsare'])
 }
