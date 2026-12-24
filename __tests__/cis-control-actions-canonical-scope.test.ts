@@ -339,6 +339,6 @@ it('leaves submitted and queued switches to the source-qualified outbound gatewa
 it('hämtar bara läsbara mätvärden till fakturaexporten för det valda bolaget', async () => {
   await bulkQueueReadyBillingExportsAction(form())
   expect(io.reads.filter(r => r.table.startsWith('metering_values'))).toEqual([
-    { table: 'metering_values_readable_v1', filters: [['company_id','guard-A']] },
+    { table: 'metering_values_list_readable_v1', filters: [['company_id','guard-A']] },
   ])
 })

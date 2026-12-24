@@ -15,6 +15,9 @@ const raw = 'metering_values_readable_v1', normal = 'normalized_metering_values_
 async function visible(n=1) {
   await db.exec('set local role service_role')
   try {
+    const page = async (view:string) => (await db.query(`select id from public.${view}
+      where company_id=$1 order by read_at desc,id asc`,[id(n)])).rows
+    expect(await page('metering_values_list_readable_v1')).toEqual(await page(raw))
     return await scalar(`jsonb_build_array(${[raw,normal,original].map(view=>`(select count(*) from public.${view} where company_id=$1)`).join(',')})`,[id(n)])
   } finally { await db.exec('reset role') }
 }
@@ -60,6 +63,8 @@ beforeAll(async()=>{
      select metering_point_id,company_id,customer_id,'${point}',customer_id,customer_id from metering_values; set session_replication_role=origin`)
   await db.exec(readFileSync('supabase/migrations/20270120170000_metering_permission_locks.sql','utf8'))
   await db.exec(readFileSync('supabase/migrations/20270120170001_metering_locked_reads.sql','utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270120170003_metering_list_indexes.sql','utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270120180003_metering_list_permissions.sql','utf8'))
 },180_000)
 afterAll(async()=>{ await db?.close() })
 // Run the actual lock triggers on synthetic graph changes, without invoking transport.
@@ -230,4 +235,10 @@ it.each([false,true])('NY.46 keeps Sunday sealed from arrival after Wednesday cl
   [id(1),late.source,late.value])).toEqual([id(21),id(31),id(61),late.series,late.normalized,7])
   await scalar("public.gridex_rebuild_metering_monthly_consumption($1,'2024-12-01','2024-12-01')",[id(1)])
   await check()
+it('keeps the ordered projection behind the barrier and grants only the service reader access',async()=>{
+  for (const role of ['anon','authenticated','service_role']) {
+    expect(await scalar("has_table_privilege($1,'public.metering_values_list_readable_v1','select')",[role])).toBe(role==='service_role')
+  }
+  expect(await scalar(`(select reloptions @> array['security_barrier=true','security_invoker=true']
+    from pg_class where oid='public.metering_values_list_readable_v1'::regclass)`)).toBe(true)
 })

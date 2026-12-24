@@ -3,7 +3,7 @@
 // supabase/schema.sql, so a new table must be added here before it can be read unmasked.
 export const CUSTOMER_OWNED_TABLES: ReadonlySet<string> = new Set([
   // After the schema export.
-  'metering_values_readable_v1', 'normalized_metering_values_readable_v1', 'meter_reading_values_readable_v1',
+  'metering_values_list_readable_v1', 'metering_values_readable_v1', 'normalized_metering_values_readable_v1', 'meter_reading_values_readable_v1',
   'customer_disconnection_reviews', 'customer_payment_demands', 'ediel_energy_sharing_s_requests', 'manual_inbound_attachment_decisions',
   'authorization_scopes', 'billing_export_run_items', 'billing_underlay_items', 'billing_underlays', 'canonical_energy_flow_events',
   'communication_logs', 'company_customer_intake_queue_v', 'company_customer_list_summary_v', 'company_switch_queue_v', 'contract_price_snapshots', 'customer_addresses',
