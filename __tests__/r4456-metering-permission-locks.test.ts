@@ -64,6 +64,7 @@ beforeAll(async()=>{
   await db.exec(readFileSync('supabase/migrations/20270120170000_metering_permission_locks.sql','utf8'))
   await db.exec(readFileSync('supabase/migrations/20270120170001_metering_locked_reads.sql','utf8'))
   await db.exec(readFileSync('supabase/migrations/20270120170003_metering_list_indexes.sql','utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270120180003_metering_list_permissions.sql','utf8'))
 },180_000)
 afterAll(async()=>{ await db?.close() })
 // Run the actual lock triggers on synthetic graph changes, without invoking transport.
