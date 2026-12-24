@@ -45,7 +45,7 @@ it('shows each company with its routes, reasons and receivers without a certific
     { companyId: 'b', name: 'Bolag B', replies: { open: 0, missing: 0, closed: 0, unclear: [], problems: [], reasons: [] }, closed: 0, quarantined: 0, reasons: [], withoutCertificate: [{ receiverEdielId: '91102', receiverName: null, families: ['PRODAT'], reason: 'Saknas.' }] },
   ] }))
   const [first, second] = [html.slice(0, html.indexOf('Bolag B')), html.slice(html.indexOf('Bolag B'))]
-  for (const text of ['3 öppna · 5 stängda · 4 saknas', 'Kvittensrutter kan inte skapas: Hinder.', '5 kvittensrutter: Skäl', 'oklar adress för 91109', 'Bolag A', '2 stängda rutter', '1 avstängda UTILTS-rutter', '1 UTILTS-rutter: Orsak', 'Nät (91101) · PRODAT och UTILTS · Certifikatet är spärrat.', `value="${COMPANY}"`]) expect(first).toContain(text)
+  for (const text of ['3 öppna · 5 stängda · 4 saknas', 'Kvittensrutter kan inte skapas: Hinder.', '5 kvittensrutter: Skäl', 'oklar adress eller tillåter inte automatisk sändning för 91109', 'Bolag A', '2 stängda rutter', '1 avstängda UTILTS-rutter', '1 UTILTS-rutter: Orsak', 'Nät (91101) · PRODAT och UTILTS · Certifikatet är spärrat.', `value="${COMPANY}"`]) expect(first).toContain(text)
   expect(second).toContain('91102 · PRODAT · Saknas.'); expect(second).not.toContain('<form'); expect(second).not.toContain('91101')
   expect(renderToStaticMarkup(createElement(ProductionRoutes, { companies: [] }))).toBe('')
   expect(renderToStaticMarkup(createElement(ProductionRoutes, { companies: null }))).toContain('kunde inte läsas')
