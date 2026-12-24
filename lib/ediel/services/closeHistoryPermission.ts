@@ -32,7 +32,7 @@ export async function closeHistoryPermissionLocally(input: { companyId: string; 
 const historyPermissionState = z.object({
   permissionId: z.string().uuid(),
   closure: z.object({ reason: z.string(), closedAt: z.string(), awaitingAnswer: z.boolean() }).nullable(),
-  approved: z.boolean(), ended: z.boolean(), partlyEnded: z.boolean(),
+  approved: z.boolean(), rejected: z.boolean(), ended: z.boolean(), partlyEnded: z.boolean(),
   unhandledEnds: z.array(z.object({ messageId: z.string().uuid(), receivedAt: z.string(), readable: z.boolean() })),
 })
 export type HistoryPermissionState = z.infer<typeof historyPermissionState>
@@ -47,6 +47,9 @@ export async function readHistoryPermissionStates(companyId: string, permissionI
 /** Vad nätföretaget har gjort med ett tillstånd som är stängt hos oss. */
 export function gridOwnerStateText(state: HistoryPermissionState): string {
   if (state.ended) return 'Nätföretaget har avslutat tillståndet.'
+  // Ett nekat tillstånd går inte att stänga hos oss, så nekandet har alltid kommit efter stängningen.
+  if (state.rejected) return 'Nätföretaget har nekat begäran efter stängningen.'
+  if (state.closure?.awaitingAnswer && !state.approved && !state.partlyEnded) return 'Nätföretaget har inte svarat på begäran.'
   const approval = state.closure?.awaitingAnswer && state.approved ? 'Nätföretaget har godkänt begäran efter stängningen. ' : ''
   return approval + (state.partlyEnded ? 'Nätföretaget har avslutat tillståndet för några av anläggningarna.' : 'Nätföretagets tillstånd är inte avslutat.')
 }

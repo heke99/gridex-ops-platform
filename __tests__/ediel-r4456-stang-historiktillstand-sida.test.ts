@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   io.permissions = ['customers.read', 'customers.write', 'metering.write']
   io.row = { id: PERMISSION, customer_id: 'customer', status: 'active', permission_scope: 'VH', rff_li_reference: 'ARENDE-1' }
-  io.state = { permissionId: PERMISSION, closure: null, approved: true, ended: false, partlyEnded: false, unhandledEnds: [] }
+  io.state = { permissionId: PERMISSION, closure: null, approved: true, rejected: false, ended: false, partlyEnded: false, unhandledEnds: [] }
   io.readFails = false
   io.platform = false
   io.access.mockResolvedValue({ userId: ACTOR, companyId: COMPANY })
@@ -101,7 +101,8 @@ describe('sidan', () => {
   const OPEN = 'Nätföretagets tillstånd är inte avslutat.'
   it.each<[string, Record<string, unknown>, string, boolean]>([
     ['inget mer har hänt', {}, OPEN, true],
-    ['begäran var obesvarad och är det fortfarande', { awaitingAnswer: true, approved: false }, OPEN, true],
+    ['begäran var obesvarad och är det fortfarande', { awaitingAnswer: true, approved: false }, 'Nätföretaget har inte svarat på begäran.', false],
+    ['nätföretaget har nekat efter stängningen', { awaitingAnswer: true, approved: false, rejected: true }, 'Nätföretaget har nekat begäran efter stängningen.', false],
     ['nätföretaget har godkänt efter stängningen', { awaitingAnswer: true }, `Nätföretaget har godkänt begäran efter stängningen. ${OPEN}`, true],
     ['slutbeskedet har kommit efteråt', { ended: true, approved: false }, 'Nätföretaget har avslutat tillståndet.', false],
     ['slutbeskedet gäller några av anläggningarna', { partlyEnded: true }, 'Nätföretaget har avslutat tillståndet för några av anläggningarna.', false],

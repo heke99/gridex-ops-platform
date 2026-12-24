@@ -792,7 +792,7 @@ describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
     expect(await close(first.permission)).toMatchObject({ status: 'closed_locally' })
     const state = async () => (await readHistoryPermissionStates(A.company, [first.permission])).get(first.permission)!
     expect(await state()).toMatchObject({ closure: { awaitingAnswer: true }, approved: false })
-    expect(gridOwnerStateText(await state())).toBe('Nätföretagets tillstånd är inte avslutat.')
+    expect(gridOwnerStateText(await state())).toBe('Nätföretaget har inte svarat på begäran.')
     expect(await requestZ13(again)).toEqual({ ...held('z13_repeat_within_21_days'), earliestRepeatDate: '2027-01-13' })
     at('2027-01-13T09:00:00Z')
     await queued(requestZ13(again))

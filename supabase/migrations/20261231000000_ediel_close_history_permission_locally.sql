@@ -218,7 +218,8 @@ BEGIN
   IF p_company_id IS NULL OR p_permission_ids IS NULL OR cardinality(p_permission_ids) > 100 THEN RAISE EXCEPTION 'ediel_history_permission_states_invalid' USING ERRCODE = '22023'; END IF;
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('permissionId', p.id,
       'closure', CASE WHEN x.permission_id IS NOT NULL THEN jsonb_build_object('reason', x.reason, 'closedAt', x.closed_at, 'awaitingAnswer', x.awaiting_answer) END,
-      'approved', p.status IN ('approved', 'partially_approved', 'active'),
+      'approved', p.status IN ('approved', 'partially_approved', 'active', 'z14_received'),
+      'rejected', p.status IN ('rejected_active', 'rejected_passive_timeout'),
       'ended', p.status = 'ended', 'partlyEnded', p.status <> 'ended' AND s.ended,
       'unhandledEnds', (SELECT coalesce(jsonb_agg(jsonb_build_object('messageId', u.message_id, 'receivedAt', u.received_at, 'readable', u.readable) ORDER BY u.received_at, u.message_id), '[]')
         FROM gridex_service_permission.unhandled_history_ends_v1(p.company_id, p.id) u)) ORDER BY p.id), '[]')
