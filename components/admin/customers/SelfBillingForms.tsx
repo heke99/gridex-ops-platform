@@ -51,15 +51,20 @@ export function ResponseForm({documentId,...scope}:Scope & {documentId:string}) 
     <Submit state={state} pending={pending} title="Registrera besked"/>
   </form>
 }
-export function IssueForm({statementId,electronic,...scope}:Scope & {statementId:string;electronic:boolean}) {
+export function IssueForm({statementId,electronic,correctionOf,...scope}:Scope & {statementId:string;electronic:boolean;correctionOf?:string}) {
   const [state,action,pending] = useActionState(issueSelfBillingAction,idle)
   return <form className={box} action={action}>
     <Fields {...scope}/><input type="hidden" name="statement_id" value={statementId}/>
+    {correctionOf && <>
+      <input type="hidden" name="manual_correction" value="yes"/>
+      <p>Rättelsen gäller självfaktura {correctionOf}. Kunden har inget gällande medgivande för nya självfakturor.</p>
+      <label>Skäl till rättelsen<textarea name="correction_reason" required rows={2}/></label>
+    </>}
     <label>Fakturaform<select name="medium" required defaultValue="">
       <option value="" disabled>Välj</option><option value="paper">Papper</option>
       {electronic && <option value="electronic">Elektronisk</option>}
     </select></label>
     <p>Dokumentet får ett nummer i kundens serie. Ingen faktura skickas och inga pengar betalas ut.</p>
-    <Submit state={state} pending={pending} title="Skapa självfaktura eller rättelse"/>
+    <Submit state={state} pending={pending} title={correctionOf ? 'Rätta '+correctionOf : 'Skapa självfaktura eller rättelse'}/>
   </form>
 }

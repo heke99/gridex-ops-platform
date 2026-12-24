@@ -694,6 +694,9 @@
     "20270120400004_self_billing_card.sql": "17e961991c3109418aff16780ee5e161e3ab32e7ca9e8aa4d1cfd4a5df7c8a75",
     "20270120390003_production_daily_mandate.sql": "06b5e2877c429280de33ec910ec5050e22ca9c77df1b0491ea11c4b18d2bee84",
     "20270120390004_production_vat_delivery_order.sql": "bc1cb203468f7f4f98fb164be560516971e4fb0748b59c8307b20f8c16b49bef",
-    "20270120390005_production_daily_registration.sql": "9d0f0a2d959aa4994c95cccb027eea96c3afdc35a9e9ea62bd6289deff243138"
+    "20270120390005_production_daily_registration.sql": "9d0f0a2d959aa4994c95cccb027eea96c3afdc35a9e9ea62bd6289deff243138",
+    "20270120400005_self_billing_vat_limit.sql": "62a6f592c95ce5dfddc47ba4cdcbae420138df19198a9b3c64553c0564a16dea",
+    "20270120400006_self_billing_corrections.sql": "e8e65b156790c97fcc40301305cd7b4ea7e3296f112581bef8decc9b91d6c7b5",
+    "20270120400007_self_billing_correction_target.sql": "0b7ef82327ffc847075912214a533d48a65871cf6f99b41d20c0474a79b224c3"
   }
 }

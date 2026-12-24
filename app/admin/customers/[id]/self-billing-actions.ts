@@ -41,11 +41,14 @@ export async function issueSelfBillingAction(_previous: CustomerActionState, for
   return runCustomerCardAction(async () => {
     const scope = await customerScope(form)
     const statementId = text(form,'statement_id'), medium = text(form,'medium')
+    const manual = text(form,'manual_correction') === 'yes'
+    const reason = text(form,'correction_reason')
+    if (manual && !reason) throw new CustomerActionError('self_billing_correction_reason_required','Ange skälet till rättelsen.')
     if (!statementId || !['electronic','paper'].includes(medium))
       throw new CustomerActionError('self_billing_choice','Välj underlag och fakturaform.')
     try {
-      const result = await selfBillingRpc<{documents:Document[];replayed:boolean}>('ediel_issue_production_self_billing_v1',{
-        ...scope,p_statement_id:statementId,p_electronic:medium==='electronic',
+      const result = await selfBillingRpc<{documents:Document[];replayed:boolean}>(manual ? 'ediel_correct_production_self_billing_v1' : 'ediel_issue_production_self_billing_v1',{
+        ...scope,p_statement_id:statementId,p_electronic:medium==='electronic',...(manual ? {p_reason:reason} : {}),
       })
       if (!result.documents.length || result.documents.some(d => !d.number || d.statementId !== statementId ||
           d.companyId !== scope.p_company_id || d.customerId !== scope.p_customer_id)) throw new Error('self_billing_scope_invalid')

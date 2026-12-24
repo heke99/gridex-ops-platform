@@ -129,3 +129,27 @@ it('visar inget påstått kundval när avtal saknas', async () => {
     .mockResolvedValueOnce({data:{settings:null,agreement:null}})
   expect(renderToStaticMarkup(await Section({...scope,canWrite:true}))).not.toContain('Kunden fakturerar själv')
 })
+
+it.each(['own_invoice','revoked'])('visar bara rättelse för den redan fakturerade perioden efter %s',async choice=>{
+  const {default: Section} = await import('@/components/admin/customers/SelfBillingSection')
+  const s={...scope,id:'s',periodMonth:'2026-01',totalOre:'10',invoiceable:true,holds:[]}
+  io.rpc.mockResolvedValueOnce({data:{statements:[{...s,correctionOf:'K12'},{...s,id:'fresh'}],documents:[],responses:[]}})
+    .mockResolvedValueOnce({data:{settings:null,agreement:{choice}}})
+  const html=renderToStaticMarkup(await Section({...scope,canWrite:true}))
+  expect(html).toContain('Rätta K12')
+  expect(html).toContain('name="correction_reason"')
+  expect(html).not.toContain('value="fresh"')
+  expect(html).not.toContain('value="electronic"')
+})
+
+it('kräver ett skäl och binder rättelsen till inloggad handläggare, kund och bolag',async()=>{
+  const f=form({statement_id:'s',medium:'paper',manual_correction:'yes',correction_reason:' ',actorUserId:'wrong'})
+  io.rpc.mockResolvedValue({data:{replayed:false,documents:[{companyId:company,customerId:'customer',statementId:'s',number:'K13'}]}})
+  expect((await issueSelfBillingAction(idle,f)).status).toBe('error')
+  expect(io.rpc).not.toHaveBeenCalled()
+  f.set('correction_reason','  Moms saknades  ')
+  expect((await issueSelfBillingAction(idle,f)).status).toBe('success')
+  expect(io.rpc).toHaveBeenCalledWith('ediel_correct_production_self_billing_v1',{
+    p_company_id:company,p_actor_user_id:'actor',p_customer_id:'customer',p_statement_id:'s',p_electronic:false,p_reason:'Moms saknades',
+  })
+})

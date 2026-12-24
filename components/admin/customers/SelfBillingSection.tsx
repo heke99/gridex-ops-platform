@@ -36,6 +36,9 @@ export default async function SelfBillingSection({actorUserId,companyId,customer
       <p className="font-semibold">{s.periodMonth} · {s.facilityId} {s.totalOre!==null && '· '+kronor(s.totalOre)+' inklusive moms'}</p>
       {s.holds.map((h,i)=><p key={i}>{holdText[h.code]??'Underlaget behöver granskas.'}</p>)}
       {accepted && (s.invoiceable || s.cancellation) && <IssueForm {...scope} statementId={s.id} electronic={agreement?.electronicConsent===true}/>}
+      {canWrite && (agreement?.choice==='revoked' || agreement?.choice==='own_invoice') &&
+        s.correctionOf && (s.invoiceable || s.cancellation) &&
+        <IssueForm {...scope} statementId={s.id} electronic={false} correctionOf={s.correctionOf}/>}
     </div>)}
     {card.documents.map(d=><details key={d.id} className="space-y-3 border-t pt-3">
       <summary className="cursor-pointer">{d.issuedOn} · {d.number} · {kronor(d.totalOre)}</summary>
