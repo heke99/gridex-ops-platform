@@ -206,7 +206,7 @@ async function runOperationalMessageEngine(
       edielMessageId,
     }));
     needsReview = sourceMessage.message_family === "UTILTS" &&
-      (sourceMessage.message_code === "S02" || sourceMessage.message_code === "E66") &&
+      ["S02", "S05", "E31", "E66"].includes(sourceMessage.message_code ?? "") &&
       processed.processed === false;
     // Steg 8 (PR-F): read this invocation's final decision instead of evaluating again.
     if (heldClaim && sourceMessage.company_id) await noteHeldDgiE66StillPendingFromFinalDecision({ companyId: sourceMessage.company_id, actorUserId: context.userId, edielMessageId, result: processed,

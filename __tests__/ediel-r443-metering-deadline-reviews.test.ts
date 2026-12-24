@@ -6,6 +6,7 @@
 // aktörsregistret och det daterade strukturunderlaget. Alla data är syntetiska.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { topLevelStatements } from './helpers/forwardMigration'
 import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSchema, migration, operatorA, operatorB, tableFromSchema, tableReader, uid, type Row } from './helpers/ruleReviewDb'
 
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
@@ -30,6 +31,9 @@ import { documentRegulationRecheck } from '@/lib/ediel/operations/regulationSour
 import { EIFS_2025_1_SOURCE } from '@/lib/ediel/rulebook/eifs20251'
 import { documentMeteringReview, runMeteringDeadlineReviews } from '@/lib/metering/meteringDeadlineReviews'
 
+// The keys that the database saves for the shares, with synthetic parties.
+const SHARES = { L915: '8716867000030:Z04+U82+Z06+Z58+Z01|DDK:77777|DDQ:21660', L916: '8716867000030:Z04+Z83+Z05+Z58+Z01|DDQ:21660',
+  L917: '8716867000030:Z04+U85+Z06+Z58+Z04|DDK:77777|DDQ:21660', L918: '8716867000030:Z04+Z86+Z05+Z58+Z04|DDQ:21660' }
 const customer = uid(21), foreignCustomer = uid(22), site = uid(25)
 const quarterPoint = uid(31), monthlyPoint = uid(32), productionPoint = uid(33), foreignPoint = uid(34), unprovenPoint = uid(35)
 const period = (n: number) => uid(100 + n)
@@ -51,6 +55,11 @@ beforeAll(async () => {
   await db.exec(functionFromSchema('gridex_metering_supply_period_match_v1'))
   await db.exec(migration('20261223200000_metering_watch_reception_and_final_value.sql'))
   await db.exec(migration('20261223200400_metering_deadline_reviews.sql'))
+  // The part of the area series migration that decides which stored series have a share deadline.
+  const area = topLevelStatements(migration('20261230300000_ediel_settlement_area_series.sql')).filter(sql => /^CREATE FUNCTION (?:gridex_utilts_binding\.area_(?:product|series_may_be_share)_v1|pg_temp\.r4456_patch)\(/.test(sql)
+    || sql.startsWith("SELECT pg_temp.r4456_patch('public.gridex_metering_series_candidates_v1("))
+  expect(area).toHaveLength(4)
+  await db.exec(['CREATE SCHEMA gridex_utilts_binding;', ...area].join('\n'))
   await db.query('INSERT INTO grid_owners VALUES ($1, $2)', [uid(60), '91100'])
   const points: [string, string, string, string][] = [[quarterPoint, companyA, customer, 'consumption'], [monthlyPoint, companyA, customer, 'consumption'],
     [productionPoint, companyA, customer, 'production'], [foreignPoint, companyB, foreignCustomer, 'consumption'], [unprovenPoint, companyA, customer, 'consumption']]
@@ -311,10 +320,10 @@ describe('M11–M13 när andelstal tas emot', () => {
   }
   const january = '2026-12-31T23:00:00Z', december = '2027-11-30T23:00:00Z'
   test('förbrukning och förlust prövas var för sig', async () => {
-    await shares('S03', 'L915', january, '2026-12-24T22:59:59Z')
-    await shares('S03', 'L916', january, '2026-12-24T23:00:00Z')
-    await shares('E31', 'L917', december, '2028-02-29T22:00:00Z')
-    await shares('E31', 'L918', december, '2028-03-01T00:00:00Z')
+    await shares('S03', SHARES.L915, january, '2026-12-24T22:59:59Z')
+    await shares('S03', SHARES.L916, january, '2026-12-24T23:00:00Z')
+    await shares('E31', SHARES.L917, december, '2028-02-29T22:00:00Z')
+    await shares('E31', SHARES.L918, december, '2028-03-01T00:00:00Z')
     await sweep('2028-03-02T04:00:00Z')
     expect((await reviews('M11')).map(row => [(row.outcome as Row).category, row.due_on, (row.outcome as Row).result]).sort()).toEqual([
       ['consumption', '2026-12-24', 'on_time'], ['loss', '2026-12-24', 'late']])
@@ -327,8 +336,8 @@ describe('M11–M13 när andelstal tas emot', () => {
     expect(await reviews('M11')).toMatchObject([{ status: 'action_required', outcome: { result: 'share_category_not_proven' } }])
   })
   test('M13: rättad E31 behöver nätföretagets tid för den preliminära beräkningen', async () => {
-    const first = await shares('E31', 'L917', december, '2028-02-20T10:00:00Z')
-    const corrected = await shares('E31', 'L917', december, '2028-11-02T08:00:00Z', { version: 2, previous: first })
+    const first = await shares('E31', SHARES.L917, december, '2028-02-20T10:00:00Z')
+    const corrected = await shares('E31', SHARES.L917, december, '2028-11-02T08:00:00Z', { version: 2, previous: first })
     await sweep('2028-11-02T09:00:00Z')
     const row = async () => (await reviews('M13'))[0]
     expect(await row()).toMatchObject({ subject_key: corrected, status: 'action_required', outcome: { result: 'preliminary_calculation_time_missing', target: '2028-12' }, input_refs: { previousSeriesId: first } })
@@ -477,7 +486,7 @@ describe('J12: EIFS 2025:1 när Ei:s föreskriftsrätt övergår den 1 januari 2
     await control('2027-01-04', '2027-01-05T03:25:00Z', '2027-01-18')
     await sweep('2027-01-05T09:00:00Z')
     await recheck({ applicable: false })
-    const february = await insert('S03', '2027-01-31T23:00:00Z', { product: 'L915' })
+    const february = await insert('S03', '2027-01-31T23:00:00Z', { product: SHARES.L915 })
     const old = await insert('E66', '2027-01-01T23:00:00Z', { values: 1 })
     const corrected = await insert('E66', '2027-01-01T23:00:00Z', { values: 2, previous: old })
     await sweep('2027-01-05T10:00:00Z')

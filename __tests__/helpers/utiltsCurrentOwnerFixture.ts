@@ -182,6 +182,11 @@ export function createUtiltsFinalValidationIo(){
     return {...row,original_snapshot:{...snapshot,rulePack:{...snapshot.rulePack as Record<string,unknown>,family:row.family}}}
    })}))
   }
+  if(name==='gridex_read_utilts_area_series_v1'){
+   const source=ownSource(args,'p_source_id')
+   return import('./areaSeriesModel').then(({areaSeriesStates})=>({error:null,
+    data:areaSeriesStates(source.raw_payload??'',source.message_code as 'S05'|'E31'|'S03',{sender:'known'})}))
+  }
   if(name==='gridex_read_utilts_issuer_identity_authority_v1'){
    const source=ownSource(args,'p_message_id')
    return Promise.resolve({error:null,data:{version:1,companyId:source.company_id,environment:source.environment,
