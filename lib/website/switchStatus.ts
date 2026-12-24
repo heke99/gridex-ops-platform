@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { Z03_INVOICEE_EVENT } from '@/lib/ediel/production/z03InvoiceeChoice'
 
 export class WebsiteSwitchStatusError extends Error {
   readonly code: string
@@ -102,6 +103,8 @@ export async function loadWebsiteSwitchStatus(input: { companyId: string; applic
       .eq('company_id', input.companyId)
       .eq('switch_request_id', switchId)
       .eq('include_all_business_history', true)
+      // Vem som betalar är handläggarens interna val och når aldrig kundens webbplats.
+      .neq('event_type', Z03_INVOICEE_EVENT)
       .order('created_at', { ascending: false })
       .order('id', { ascending: false })
       .limit(100)

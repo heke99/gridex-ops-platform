@@ -1,3 +1,4 @@
+import { assertSwitchBasisAvailable, checkUnsentZ03, discardZ03Draft } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
 import { randomInt } from 'node:crypto'
 import { assertSwitchRouteOwner } from '../prodat/legalReceiver'
@@ -16,11 +17,12 @@ import { getGridOwnerById, getMeteringPointById, getCustomerSiteById } from '@/l
 import { createSupplierSwitchEvent, getSupplierSwitchRequestById } from '@/lib/operations/db'
 import { allocateProdatSwitchWireReferences } from '@/lib/ediel/prodat'
 import { prepareAndQueueSwitchCancellation } from '@/lib/ediel/flows/prodatSwitchCancellation'
-import { renderAndQueueNormalSwitch } from '@/lib/ediel/intent/switchRenderGateway'
+import { renderAndQueueNormalSwitch, assertSwitchRenders } from '@/lib/ediel/intent/switchRenderGateway'
 import { linkEdielMessage } from '@/lib/ediel/db'
 import { resolveAuthorizationDocumentIdForPowerOfAttorney } from '@/lib/legal/authorizationChain'
 import { isEdielPortalParty } from '@/lib/ediel/core/productionGuards'
 import { resolveDecisionBackedOutboundContext } from '@/lib/ediel/flows/routeDecisionContext'
+import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { resolveCanonicalRulePack } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import type { EdielEnvironment, EdielMessageRow } from '@/lib/ediel/types'
@@ -37,6 +39,7 @@ type PrepareProdatSwitchParams = {
   actorUserId: string
   switchRequestId: string
   communicationRouteId?: string | null
+  /** Sätts bara av servern när ett påbörjat ärende återupptas. Annars avgör bolagets läge. */
   environment?: EdielEnvironment
   forceRegenerate?: boolean
 }
@@ -73,6 +76,11 @@ function reasonForSubtype(subtype: 'L' | 'LK' | 'C' | 'H'): 'Z22' | 'Z23' | 'Z24
 
 function defaultExternalReference(switchRequestId: string): string {
   return `SWITCH-${switchRequestId}`
+}
+
+/** Ett nytt försök får en egen referens. Annars hittas det avbrutna försökets avsikt och meddelande igen. */
+function makeRetryReference(switchRequestId: string): string {
+  return `${defaultExternalReference(switchRequestId)}-${new Date().toISOString().replace(/[-:TZ.]/g, '')}`
 }
 
 function makeTgtRetryReference(switchRequestId: string): string {
@@ -138,14 +146,17 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
     throw new Error('prodat_selected_customer_site_point_scope_mismatch')
   }
+  const environment = await resolveSwitchRuntimeEnvironment({
+    companyId, preferredRouteId: params.communicationRouteId, heldEnvironment: params.environment,
+  })
   assertSwitchRouteOwner({
-    companyId, environment: params.environment ?? 'test', owner: gridOwner,
+    companyId, environment, owner: gridOwner,
     switchOwner: switchRequest.grid_owner_id, siteOwner: site.grid_owner_id, pointOwner: meteringPoint.grid_owner_id,
   })
   const contractId =
     switchRequest.customer_contract_id
     ?? switchRequest.contract_id
-  if (!contractId) throw new Error('PRODAT Z03 stoppades: switchärendet saknar exakt customer_contract_id.')
+  if (!contractId) throw new Error('Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.')
 
   const switchGate = await supabaseService.rpc('gridex_assert_supplier_switch_ready', {
     p_company_id: companyId,
@@ -157,7 +168,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
 
   if (subtype === 'L' || subtype === 'LK') {
     if (switchRequest.contract_id != null && switchRequest.contract_id !== contractId) {
-      throw new Error('Z03 har motstridiga avtalsreferenser.')
+      throw new Error('Ärendet pekar på två olika avtal. Inget Z03 har skapats.')
     }
     await assertZ03ContractStart({
       companyId, contractId, customerId: switchRequest.customer_id, siteId: site.id,
@@ -185,7 +196,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     siteId: switchRequest.site_id,
     meteringPointId: switchRequest.metering_point_id,
     supplierSwitchRequestId: switchRequest.id,
-    environment: params.environment ?? 'test',
+    environment,
     messageFamily: 'PRODAT',
     messageCode: 'Z03',
     messageStandard: 'edifact',
@@ -221,9 +232,41 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     throw new Error('AV05 är inte aktiverad för Z03 med Z25.')
   }
 
-  const forceCreateNewAttempt = Boolean(params.forceRegenerate) && isEdielPortalParty(routeContext.receiverEdielId)
+  const source = {
+    actorUserId,
+    contractId,
+    senderEdielId: routeContext.senderEdielId,
+    senderName: routeContext.senderName,
+    receiverEdielId: routeContext.receiverEdielId,
+    receiverName: routeContext.receiverName,
+    receiverEmail: routeContext.receiverEmail,
+    senderSubAddress: routeContext.senderSubAddress ?? null,
+    receiverSubAddress: routeContext.receiverSubAddress ?? null,
+    communicationRouteId: routeContext.route.id,
+    mailbox: routeContext.mailbox,
+    routeDefaultMessageVersion: routeContext.defaultMessageVersion,
+    applicationReference: routeContext.applicationReference,
+    environment: routeContext.environment,
+    switchRequest,
+    site,
+    meteringPoint,
+    gridOwner,
+  }
+  // Underlaget och själva meddelandet prövas först. Stoppas de har inget skapats, och ett köat försök ligger kvar orört.
+  const assertBasis = async () => {
+    await assertSwitchBasisAvailable({
+      companyId, contractId, customerId: switchRequest.customer_id, siteId: switchRequest.site_id, meteringPointId: switchRequest.metering_point_id,
+      actorUserId, environment: routeContext.environment, requestedStartDate: switchRequest.requested_start_date,
+    })
+    await assertSwitchRenders({ routeContext, source })
+  }
+  const attempt = { companyId, switchRequestId: switchRequest.id, environment: routeContext.environment, actorUserId }
+  if (params.forceRegenerate) await assertBasis()
+  const replacement = params.forceRegenerate ? await checkUnsentZ03(attempt) : null
+  const portal = isEdielPortalParty(routeContext.receiverEdielId)
+  const forceCreateNewAttempt = Boolean(replacement) || (Boolean(params.forceRegenerate) && portal)
   const externalReference = forceCreateNewAttempt
-    ? makeTgtRetryReference(switchRequest.id)
+    ? (portal ? makeTgtRetryReference : makeRetryReference)(switchRequest.id)
     : switchRequest.external_reference ?? defaultExternalReference(switchRequest.id)
 
   const authorizationDocumentId =
@@ -236,6 +279,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       : null)
 
   const outbound = await findOrCreateSwitchOutbound({
+    companyId,
     actorUserId,
     switchRequestId: switchRequest.id,
     customerId: switchRequest.customer_id,
@@ -245,7 +289,9 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     communicationRouteId: routeContext.route.id,
     externalReference,
     forceCreateNewAttempt,
+    replacesQueued: Boolean(replacement),
     environment:routeContext.environment,failOnMissingEnvironment:true,
+    beforeCreate: params.forceRegenerate ? undefined : assertBasis,
     payload: {
       edielCode: 'Z03',
       transactionSubtype: subtype,
@@ -321,27 +367,10 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     )
   }
 
-  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{
-    actorUserId,
-    contractId,
-    senderEdielId: routeContext.senderEdielId,
-    senderName: routeContext.senderName,
-    receiverEdielId: routeContext.receiverEdielId,
-    receiverName: routeContext.receiverName,
-    receiverEmail: routeContext.receiverEmail,
-    senderSubAddress: routeContext.senderSubAddress ?? null,
-    receiverSubAddress: routeContext.receiverSubAddress ?? null,
-    communicationRouteId: routeContext.route.id,
-    mailbox: routeContext.mailbox,
-    routeDefaultMessageVersion: routeContext.defaultMessageVersion,
-    applicationReference: routeContext.applicationReference,
-    environment: routeContext.environment,
-    switchRequest,
-    site,
-    meteringPoint,
-    gridOwner,
-    externalReference,
-  }})
+  const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(async (error: unknown) => {
+    if (replacement) await discardZ03Draft({ ...attempt, intentId: intent.id })
+    throw error
+  })
 
   if(!queuedFromDraft)return message
 

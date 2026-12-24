@@ -3,7 +3,7 @@
 // migreringen 20261222050000 och fungerar efter den.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ALIGNMENT, bootConstraintDatabase, pgliteSupabase } from './helpers/r443ProductionForm'
+import { ALIGNMENT, bootConstraintDatabase, pgliteSupabase, seedCustomerSite } from './helpers/r443ProductionForm'
 
 const holder = vi.hoisted(() => ({ client: null as unknown }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
@@ -40,7 +40,7 @@ const customerPayload = { customer: { id: customer, full_name: 'Test Kund', emai
   site: { id: site, facility_id: '735999000000000001' }, metering_point: { id: point } }
 
 async function seed() {
-  await db.exec('truncate public.ediel_messages, public.ediel_message_events, public.outbound_requests, public.outbound_dispatch_events, public.supplier_switch_requests, public.customer_operation_tasks')
+  await db.exec('truncate public.ediel_messages, public.ediel_message_events, public.outbound_requests, public.outbound_dispatch_events, public.supplier_switch_requests, public.customer_operation_tasks cascade')
   const client = pgliteSupabase(() => db)
   const write = async (table: string, row: Record<string, unknown>) => {
     const result = await (client.from(table).insert as (row: unknown) => PromiseLike<{ error: unknown }>)(row)
@@ -69,6 +69,7 @@ describe('skrivvägar mot produktionens spärrar', () => {
     production = await bootConstraintDatabase('production')
     aligned = await bootConstraintDatabase('production')
     await aligned.exec(ALIGNMENT)
+    for (const target of [production, aligned]) await target.exec(seedCustomerSite({ company, customer, places: [[site, point], [id(15), id(16)]] }))
   }, LIMIT * 2)
   afterAll(async () => { await production?.close(); await aligned?.close() })
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined) })
@@ -181,7 +182,7 @@ describe('skrivvägar mot produktionens spärrar', () => {
     const create = (scope: string, key: string | null) => pgliteSupabase(() => db).rpc('gridex_create_grid_owner_data_request_v1', { p_company_id: company,
       p_request: { customer_id: customer, request_scope: scope, request_payload: {}, response_payload: {}, ...(key ? { automation_key: key, automation_origin: 'document_upload' } : {}) } })
     for (const target of [production, aligned]) {
-      use(target); await db.exec('truncate public.grid_owner_data_requests')
+      use(target); await db.exec('truncate public.grid_owner_data_requests cascade')
       await db.query(`insert into public.customers(id, company_id) values ($1, $2) on conflict do nothing`, [customer, company])
       const failing = target === production
       expect((await create('meter_values', null)).error).toBeNull()
@@ -193,7 +194,7 @@ describe('skrivvägar mot produktionens spärrar', () => {
   }, LIMIT)
 
   it('ediel_inbound_cases: kodens statusar går att skriva, standardvärdet är tillåtet och dubbletten försvinner', async () => {
-    use(aligned); await db.exec('truncate public.ediel_inbound_cases')
+    use(aligned); await db.exec('truncate public.ediel_inbound_cases cascade')
     for (const [n, status] of ['pending_review', 'approved', 'rejected', 'applied', 'failed'].entries()) {
       await db.query(`insert into public.ediel_inbound_cases(company_id, ediel_message_id, case_type, message_family, message_code, status) values ($1, $2, 'unresolved', 'PRODAT', 'Z04', $3)`, [company, id(200 + n), status])
     }

@@ -2,7 +2,7 @@
 // Triggrar, unika index och läsare: produktionens egna objekt mot mains skrivvägar.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { ALIGNMENT, bootConstraintDatabase, RECAPTURED } from './helpers/r443ProductionForm'
+import { ALIGNMENT, bootConstraintDatabase, RECAPTURED, seedCustomerSite } from './helpers/r443ProductionForm'
 
 const LIMIT = 30_000
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -12,7 +12,7 @@ let production: PGlite, aligned: PGlite
 /** Skrivningen som bryter spärren: exakt felkod före, godtagen efter. */
 async function blockedOnlyBefore(code: string, prepare: string, write: string) {
   for (const db of [production, aligned]) {
-    await db.exec('truncate public.ediel_messages, public.outbound_requests, public.partner_exports, public.billing_underlays, public.customer_contracts, public.ediel_ack_sla_events, public.ediel_message_events')
+    await db.exec('truncate public.ediel_messages, public.outbound_requests, public.partner_exports, public.billing_underlays, public.customer_contracts, public.ediel_ack_sla_events, public.ediel_message_events cascade')
     if (prepare) await db.exec(prepare)
     if (db === production) await expect(db.exec(write)).rejects.toMatchObject({ code })
     else await db.exec(write)
@@ -23,11 +23,17 @@ const message = (columns: Record<string, string | null>) => {
   return `insert into public.ediel_messages(${Object.keys(row).join(',')}) values (${Object.values(row).map((value) => (value === null ? 'null' : `'${value}'`)).join(',')});`
 }
 
+/** Utskicket och de mottagna meddelanden som en kvittens pekar på. */
+const answered = `insert into public.outbound_requests(id, company_id, customer_id, site_id, metering_point_id, request_type, source_type, source_id, status, channel_type, payload)
+  values ('${request}', '${company}', '${customer}', '${site}', '${point}', 'customer_masterdata', 'manual', '${source}', 'prepared', 'ediel_partner', '${JSON.stringify({ customer: { id: customer, full_name: 'Test Kund', email: 'kund@example.invalid', personal_number: '190001010000' }, site: { id: site, facility_id: '735999000000000001' }, metering_point: { id: point } })}');
+  ${[source, id(120), id(121)].map((related, n) => message({ id: related, direction: 'inbound', message_family: 'PRODAT', message_code: 'Z04', interchange_reference: `K${n}`, transaction_reference: `K${n}`, external_reference: `K${n}` })).join('\n')}`
+
 describe('produktionens egna triggrar, index och läsare', () => {
   beforeAll(async () => {
     production = await bootConstraintDatabase('production')
     aligned = await bootConstraintDatabase('production')
     await aligned.exec(ALIGNMENT)
+    for (const target of [production, aligned]) await target.exec(seedCustomerSite({ company, customer, places: [[site, point]] }))
   }, LIMIT * 2)
   afterAll(async () => { await production?.close(); await aligned?.close() })
 
@@ -35,7 +41,7 @@ describe('produktionens egna triggrar, index och läsare', () => {
     const insert = (payload: string, status = 'prepared') => `insert into public.outbound_requests(id, company_id, customer_id, site_id, metering_point_id, request_type, source_type, source_id, status, channel_type, payload)
       values ('${request}', '${company}', '${customer}', '${site}', '${point}', 'customer_masterdata', 'manual', '${source}', '${status}', 'ediel_partner', '${payload}');`
     await blockedOnlyBefore('P0001', '', insert(`{"requestedChangeEventId":"${source}","intentId":"${source}"}`))
-    await aligned.exec('truncate public.outbound_requests')
+    await aligned.exec('truncate public.outbound_requests cascade')
     await expect(aligned.exec(insert('{"customer":{"id":"x"}}'))).rejects.toThrow(/missing customer\.full_name/)
     await expect(aligned.exec(insert(`{"intentId":"${source}"}`, 'acknowledged'))).rejects.toThrow(/before sent_at is set/)
     await expect(aligned.exec(insert('{}').replace(`'${customer}'`, 'null'))).rejects.toThrow(/missing customer_id/)
@@ -67,17 +73,17 @@ describe('produktionens egna triggrar, index och läsare', () => {
   it('varje mottaget svar på samma begäran får sin egen kvittens, och en kvittens kan köas om', async () => {
     const ack = (columns: Record<string, string | null>) => message({ direction: 'outbound', status: 'sent', outbound_request_id: request, message_version: 'v', ...columns })
     const own = (n: number, extra: Record<string, string | null> = {}) => ack({ id: id(n), message_family: 'CONTRL', message_code: 'CONTRL', related_message_id: id(n + 100), transaction_reference: `C${n}`, ack_outcome: 'positive', ...extra })
-    await blockedOnlyBefore('23505', own(20), own(21))
-    await blockedOnlyBefore('23505', own(20).replace(`'${request}'`, 'null'), own(22, { related_message_id: id(120), requeue_of_message_id: id(20), outbound_request_id: null }))
+    await blockedOnlyBefore('23505', `${answered} ${own(20)}`, own(21))
+    await blockedOnlyBefore('23505', `${answered} ${own(20).replace(`'${request}'`, 'null')}`, own(22, { related_message_id: id(120), requeue_of_message_id: id(20), outbound_request_id: null }))
     // Fortfarande en kvittens per källa och utfall.
     await expect(aligned.exec(own(23, { related_message_id: id(120) }))).rejects.toMatchObject({ code: '23505' })
     const object = (n: number) => ack({ id: id(n), outbound_request_id: null, message_family: 'APERAK', message_code: 'APERAK', related_message_id: source, transaction_reference: `A${n}`, ack_outcome: 'negative', parsed_payload: '{"ackScope":"object"}' })
-    await blockedOnlyBefore('23505', object(30), object(31))
+    await blockedOnlyBefore('23505', `${answered} ${object(30)}`, object(31))
   }, LIMIT)
 
   it('ett nytt original för samma begäran stoppas fortfarande', async () => {
     const original = (n: number) => message({ id: id(n), direction: 'outbound', status: 'sent', message_family: 'PRODAT', message_code: 'Z03', outbound_request_id: request })
-    await aligned.exec('truncate public.ediel_messages')
+    await aligned.exec(`truncate public.ediel_messages, public.outbound_requests cascade; ${answered}`)
     await aligned.exec(original(40))
     await expect(aligned.exec(original(41))).rejects.toMatchObject({ code: '23505' })
   }, LIMIT)
@@ -104,7 +110,7 @@ describe('produktionens egna triggrar, index och läsare', () => {
     await expect(aligned.exec(attempt({}))).rejects.toMatchObject({ code: '23505' })
     // 'failed' satt på ett utskick som skickats, köats, förberetts eller saknar angivet hinder.
     for (const uncertain of [{ sent_at: '2026-12-01' }, { attempts_count: '1' }, { prepared_at: '2026-12-01' }, { response_payload: '{"edielMessageId":"m"}' }, { blocking_reasons: '[]' }] as Record<string, string>[]) {
-      await aligned.exec(`truncate public.outbound_requests; ${attempt({ ...stopped, ...uncertain })}`)
+      await aligned.exec(`truncate public.outbound_requests cascade; ${attempt({ ...stopped, ...uncertain })}`)
       await expect(aligned.exec(attempt({})), JSON.stringify(uncertain)).rejects.toMatchObject({ code: '23505' })
     }
     // Ett uttryckligt avbrott släpper alltid platsen.
@@ -132,7 +138,7 @@ describe('produktionens egna triggrar, index och läsare', () => {
     // Mottagna svar, även avvisningar, stänger bevakningen; bara den uteblivna kvittensen är kvar.
     await overdue(main)
     expect(await open()).toEqual([id(54)])
-    await main.exec('truncate public.ediel_ack_sla_events, public.ediel_message_events')
+    await main.exec('truncate public.ediel_ack_sla_events, public.ediel_message_events cascade')
     expect(await overdue(main)).toEqual([id(54)])
     await main.close()
   }, LIMIT)

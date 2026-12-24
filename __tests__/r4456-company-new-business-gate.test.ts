@@ -208,7 +208,7 @@ describe('sparade formulär häver inte Under test', () => {
 describe('adminvyn', () => {
   const render = async (user = PLATFORM_ADMIN, feedback: string | null = null) => {
     const overview = await readNewBusinessOverview(user)
-    return renderToStaticMarkup(React.createElement(NewBusinessSection, { overview, currentUserId: user, feedback }))
+    return renderToStaticMarkup(React.createElement(NewBusinessSection, { overview, feedback }))
   }
   const proof = (company: string, change: Record<string, unknown> = {}) => {
     const values = evidence(company, { edielAddress: 'ny@plattform.test', evidenceReference: 'nytt', ...change })
@@ -224,26 +224,26 @@ describe('adminvyn', () => {
     expect(html).toContain('Spärren är av. Nya affärer stoppas inte, även om bolaget inte är godkänt.')
     expect(html).toContain('Jämför först adressen som mejlen verkligen sänds från med Ediel-adressen i Edielportalen.')
     expect(html.match(/name="acknowledgedCompanyIds"/g)).toHaveLength(2)
-    expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en andra person.')
-    expect(renderToStaticMarkup(React.createElement(NewBusinessSection, { overview: null, currentUserId: '', feedback: null }))).toContain('Uppgifterna kunde inte läsas.')
+    expect(html).toContain('Saknas: portalens status Godkänd med bevis, godkännande av en superadmin.')
+    expect(renderToStaticMarkup(React.createElement(NewBusinessSection, { overview: null, feedback: null }))).toContain('Uppgifterna kunde inte läsas.')
   })
 
-  it('person 1 registrerar, person 2 godkänner, och sidan visar vem', async () => {
+  it('en superadmin godkänner det registrerade beviset, och sidan visar vem', async () => {
     await changeAddress()
     await age()
     const values = { ...proof(CLIENT_A), portalStatusAt: await swedishNow() }
     expect(await outcome(registerPortalStatusAction, proof(CLIENT_A), REGISTRAR)).toBe('ediel_portal_status_date_in_future')
     expect(await outcome(registerPortalStatusAction, { ...values, edielAddress: SHARED_ADDRESS }, REGISTRAR)).toBe('ediel_portal_evidence_identity_mismatch')
     expect(await outcome(registerPortalStatusAction, values, REGISTRAR)).toBe('registered')
-    expect(await render(REGISTRAR)).toContain('Du registrerade beviset. En annan person måste godkänna det.')
+    expect(await render(PLATFORM_ADMIN)).toContain('En superadmin måste godkänna beviset.')
+    expect(await render(PLATFORM_ADMIN)).not.toContain('Godkänn beviset')
     const shown = await render(APPROVER)
     expect(shown.match(/Godkänn beviset/g)).toHaveLength(1)
-    // Datumet är person 1:s uppgift. Person 2 ska veta det och jämföra med beviset.
+    // Datumet är angivet av den som registrerade. Den som godkänner ska jämföra det med beviset.
     expect(shown).toMatch(/är angivet av Person ett\. Kontrollera det mot beviset/)
-    expect(await render(REGISTRAR)).not.toContain('är angivet av')
     const evidenceRegisteredAt = /name="evidenceRegisteredAt" value="([^"]+)"/.exec(shown)![1]
     const approval = { companyId: CLIENT_A, actorRole: 'supplier', messageFamily: 'PRODAT', evidenceRegisteredAt }
-    expect(await outcome(approvePortalStatusAction, approval, REGISTRAR)).toBe('ediel_portal_approval_requires_second_person')
+    expect(await outcome(approvePortalStatusAction, approval, PLATFORM_ADMIN)).toBe('ediel_portal_approval_requires_super_admin')
     expect(await outcome(approvePortalStatusAction, { ...approval, companyId: CLIENT_B }, APPROVER)).toBe('ediel_portal_status_nothing_to_approve')
     expect(await outcome(approvePortalStatusAction, approval, APPROVER)).toBe('approved')
     const html = await render(APPROVER, 'approved')
@@ -268,10 +268,9 @@ describe('adminvyn', () => {
     expect(await render()).not.toContain('href="javascript')
   })
 
-  it('säger vilken behörighet godkännandet kräver och vad ett systembyte kräver', async () => {
+  it('säger vad ett systembyte kräver', async () => {
     await seed(io.db, `delete from ediel_agt_readiness where company_id='${CLIENT_A}'`)
     await register(io.db, CLIENT_A, { change: { evidenceReference: 'bevis/väntar' } })
-    expect(await render(APPROVER)).toContain('Godkännandet kräver behörigheten Attestera Ediel-test i bolaget.')
     expect(await render()).toContain('Byter du system krävs både ett nytt systemtest (TGT) och ett nytt aktörstest (AGT).')
   })
 

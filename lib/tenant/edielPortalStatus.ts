@@ -19,6 +19,8 @@ export type NewBusinessCompany = {
   companyId: string; companyName: string | null; actorRole: 'supplier' | 'esco'; current: PortalIdentity; families: NewBusinessFamily[]
 }
 export type NewBusinessOverview = {
+  /** Sant bara för en superadmin, som får godkänna beviset. */
+  mayApprove: boolean
   settings: {
     enforcementEnabled: boolean; changedAt: string | null; reason: string | null
     systems: Record<MessageFamily, { name: string | null; version: string | null }>
@@ -52,7 +54,7 @@ export const PORTAL_FEEDBACK: Readonly<Record<string, string>> = {
   ediel_portal_evidence_already_used: 'Bevislänken är redan använd. Ta en ny skärmbild i portalen och registrera länken till den.',
   ediel_portal_status_older_than_registered: 'En nyare status är redan registrerad.',
   ediel_portal_status_already_approved: 'Bolaget är redan godkänt.',
-  ediel_portal_approval_requires_second_person: 'Den som registrerade beviset får inte godkänna det.',
+  ediel_portal_approval_requires_super_admin: 'Bara en superadmin får godkänna beviset.',
   ediel_portal_status_nothing_to_approve: 'Beviset har ändrats eller är redan godkänt. Läs sidan på nytt.',
   ediel_portal_system_invalid: 'Fyll i både system och version.',
   ediel_new_business_gate_reason_required: 'Skriv varför, med minst fem tecken.',

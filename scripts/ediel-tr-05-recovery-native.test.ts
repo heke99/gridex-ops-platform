@@ -260,6 +260,34 @@ it('a prepared correction cannot queue after its actual current network source i
   expect(sql(`SELECT to_jsonb(r) FROM public.supplier_switch_requests r WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)}`)).toEqual(switchBefore)
   expect(originals(f)).toEqual(archive); expect(smtp).toHaveBeenCalledTimes(1)
 },120000)
+// r4456: PB.03, NY.53, NY.63
+const stopCustomerDetails=(f:Fixture)=>sql(`INSERT INTO gridex_customer_masterdata.revocations(declaration_id,source_reference,source_sha256,actor_user_id)
+  SELECT id,'Synthetic revocation',${literal('a'.repeat(64))},${literal(f.actorUserId)} FROM gridex_customer_masterdata.signed_declarations WHERE company_id=${literal(f.companyId)}`)
+it('a queued correction is never sent after its customer details have stopped applying',async () => {
+  const f=await seed(),ack=await receiveAck(f,externalAck(f,'contrl'))
+  const prepared=await prepareProdatRecoveryDraft({companyId:f.companyId,actorUserId:f.actorUserId,originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId:randomUUID(),correctedRawPayload:correction(f)})
+  if(!('messageId' in prepared))throw Error('actual_correction_not_prepared')
+  stopCustomerDetails(f)
+  expect(await queuePersistedProdatRecovery({companyId:f.companyId,actorUserId:f.actorUserId,messageId:prepared.messageId})).toMatchObject({status:'queued'})
+  await expect(sendEdielMessageViaSmtp((await getEdielMessageById(prepared.messageId))!,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})).rejects.toThrow(/customer_masterdata/)
+  expect(smtp).toHaveBeenCalledTimes(1)
+})
+it('the operator gets the actual reason when customer details have stopped applying, and nothing is created',async () => {
+  const f=await seed(),ack=await receiveAck(f,externalAck(f,'contrl')),operationId=randomUUID(),correctedRawPayload=correction(f)
+  stopCustomerDetails(f)
+  const rows=()=>sql(`SELECT jsonb_build_object('messages',(SELECT jsonb_agg(to_jsonb(m) ORDER BY id) FROM public.ediel_messages m WHERE company_id=${literal(f.companyId)}),'outbox',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM public.ediel_outbox o WHERE company_id=${literal(f.companyId)}))`)
+  const before=rows()
+  vi.resetModules()
+  vi.doMock('next/cache',()=>({revalidatePath:()=>undefined}))
+  vi.doMock('@/lib/admin/guards',()=>({requireAdminActionAccess:async()=>({companyId:f.companyId,userId:f.actorUserId,permissions:['communication.read','communication.write','communication.send']})}))
+  try {
+    const {prodatRecoveryAction}=await import('@/app/admin/ediel/prodat-recovery/actions')
+    const form=new FormData()
+    for (const [key,value] of Object.entries({action:'prepare',originalMessageId:f.originalZ03.id,sourceAckMessageId:ack.id,operationId,correctedRawPayload})) form.set(key,value)
+    expect(await prodatRecoveryAction({status:'idle',message:''},form)).toEqual({status:'held',message:'Kundens uppgifter har ändrats eller slutat gälla sedan originalet skickades. Omsändningen är därför stoppad, och inget nytt har skickats.'})
+  } finally {vi.doUnmock('next/cache');vi.doUnmock('@/lib/admin/guards');vi.resetModules()}
+  expect(rows()).toEqual(before);expect(smtp).toHaveBeenCalledTimes(1)
+})
 it('fresh correction finalization denies a retired actual guide activation after a qualified negative ACK',async () => {
   const f=await seed(),ack=await receiveAck(f,externalAck(f,'contrl'))
   const packId=f.originalZ03.canonical_rule_pack_id

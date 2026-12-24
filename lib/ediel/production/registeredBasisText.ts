@@ -16,7 +16,8 @@ const TEXT: Record<string, string> = {
   registered_rescission_termination_missing: 'Avtalet saknar registrerad uppsägning med angiven omständighet. Lägg till händelsen "Leverantören sade upp uttagsavtalet" på kundens avtal och fyll i omständigheten.',
   registered_rescission_termination_other_supply: 'Den registrerade hävningen gäller en annan kund, anläggning eller riktning.',
   registered_rescission_end_day_missing: 'Den registrerade uppsägningen saknar sista leveransdag. Rätta den registrerade uppsägningen på avtalet och fyll i den.',
-  registered_rescission_clause_attestation_required: 'Utdraget går inte att läsa maskinellt i PDF-filen. Öppna originalet, kontrollera utdraget och intyga på vilken sida det står.',
+  registered_rescission_clause_attestation_required: 'Originalet är en PDF. Öppna det, kontrollera att utdraget står där och intyga på vilken sida.',
+  registered_rescission_clause_page_outside_original: 'Sidnumret är högre än antalet sidor i originalet. Öppna originalet och ange rätt sida.',
   actual_original_legal_source_clause_required: 'Utdraget finns inte ordagrant i originalet. Ange var det rättsliga stödet finns och kopiera texten exakt som den står.',
   registered_rescission_termination_other_end: 'Hävningstiden stämmer inte med den registrerade hävningen. Den ska vara klockan 00.00 dygnet efter sista leveransdagen.',
   registered_rescission_separate_reviewer: 'Den som registrerade hävningen får inte godkänna underlaget. En annan behörig person måste granska.',
@@ -35,6 +36,24 @@ const TEXT: Record<string, string> = {
   current_signed_new_customer_agreement: 'Kundens avtal är inte signerat eller gäller inte längre.',
   unique_authentic_new_agreement_requested_method_declaration: 'Begärd mätmetod enligt kundens avtal är inte registrerad och godkänd.',
   current_unpurged_signed_method_declaration: 'Den godkända mätmetoden gäller inte längre. Kontrollera avtalet, nätägaren och balansansvarig och registrera uppgiften på nytt.',
+  contract_billing_address_incomplete: 'Avtalet saknar en fullständig faktureringsadress. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida och förbered Z03 på nytt.',
+  contract_billing_address_too_long: 'Avtalets faktureringsadress är för lång för Z03. Gata och ort får ha högst 35 tecken var. Välj fakturaadress under "Fakturamottagare i Z03" på ärendets sida.',
+  contract_invoicee_identity_missing: 'Avtalet har en annan fakturamottagare än kunden, och mottagarens eget id saknas. Fyll i mottagarens namn, id och adress under "Fakturamottagare i Z03" på ärendets sida.',
+  invoicee_id_is_customers: 'Fakturamottagaren är en annan än kunden, men id:t är kundens eget. Fyll i mottagarens eget id under "Fakturamottagare i Z03" på ärendets sida.',
+  invoicee_name_too_long: 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.',
+  invoicee_not_sendable: 'Fakturamottagarens namn eller adress har tecken som inte går att skicka i Z03. Fyll i uppgifterna under "Fakturamottagare i Z03" på ärendets sida.',
+  contract_number_not_sendable: 'Avtalsnumret saknas eller går inte att skicka i Z03. Det får ha högst 35 tecken: bokstäver, siffror, mellanslag, punkt, bindestreck, understreck och snedstreck. Bokstäver som Ł går inte att skicka.',
+  switch_z03_replaced: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.',
+  switch_z03_other_environment: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.',
+  switch_z03_in_transport: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.',
+  switch_z03_open_request: 'Ärendet har redan ett annat öppet utskick. Det är orört, och inget nytt har skapats.',
+  switch_z03_route_blocked: 'Sändningsvägen till nätägaren går inte att använda. Rätta vägen och förbered Z03 på nytt.',
+  switch_z03_busy: 'Ärendets Z03 behandlas just nu. Vänta en stund och försök igen.',
+  registered_masterdata_revoked: 'Kunduppgifterna ur avtalet är återkallade. Registrera rätt uppgifter på nytt och låt en annan person godkänna.',
+  same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det avtal som gäller och låt en annan person godkänna.',
+  current_unpurged_signed_masterdata_originals: 'De godkända kunduppgifterna gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet, eller registrera uppgifterna på nytt.',
+  unique_owned_registered_customer_address: 'Kunden har flera registrerade adresser som gäller samtidigt. Avsluta den som är fel.',
+  source_qualified_customer_identity_registered_address_at_requested_time: 'Kundens namn, person- eller organisationsnummer eller adress är inte styrkt för datumet. Registrera kundens uppgifter ur avtalet och låt en annan person godkänna.',
 }
 
 /** Svensk text för kända koder, en gång var. Tom när ingen kod är känd. */
@@ -46,4 +65,9 @@ export function registeredBasisText(missing: readonly string[]): string {
 export function heldBasisMessage(prefix: string, missing: readonly string[]): string {
   const text = registeredBasisText(missing)
   return `${prefix}:${missing.join(',')}${text ? ` ${text}` : ''}`
+}
+
+/** Bara det handläggaren behöver göra, ur ett meddelande som heldBasisMessage har skrivit. Tom för andra fel. */
+export function heldBasisText(message: string): string {
+  return registeredBasisText(/(?:^|\s)[a-z0-9_]+_held:([a-z0-9_,]+)/.exec(message)?.[1].split(',') ?? [])
 }

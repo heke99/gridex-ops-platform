@@ -660,6 +660,13 @@
     "20261231500000_ediel_wrong_recipient_log_redaction.sql": "2437b882897ad296a23f00bebc117a12d8f566bf1a6f896aa54c315ddf208f8f",
     "20261231700000_ops_alarm_mail_wrong_recipient.sql": "5af71a5c59234118517263170d91a9c28cc40c775d1651980c10caba0373c53b",
     "20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql": "2dd315c681235fe917b8867a06177c404ec6cd4547b3ef26e8eee40df5d69efb",
-    "20261231850000_termination_notice_task_client_origin.sql": "1fd39b740100e257e0cedc019b96a6aaaf7bb23b3413c7dd25302ccd78cb7cde"
+    "20261231850000_termination_notice_task_client_origin.sql": "1fd39b740100e257e0cedc019b96a6aaaf7bb23b3413c7dd25302ccd78cb7cde",
+    "20261230800000_ediel_held_permission_answer.sql": "83383ef48eb9bd159ab4b2446d37b6770d3b5ed491f6bef2c2dd6c77e719e292",
+    "20261231600000_ediel_z15_same_customer.sql": "dbeb9b0f18b29aca46f3e114fba4173462fb136e2f300b27e9cad12c5077a571",
+    "20261231000000_ediel_close_history_permission_locally.sql": "99c0b40793c5b394aff269c56b16d90fcb3c2ff6d83447f809678efa671ec79f",
+    "20261227600000_complaint_block_same_instant.sql": "984c5c5641582b2fd2263bc6ba08a46cd87c897f506b00b8970cd49b0ba9cc73",
+    "20261230000000_correct_customer_sources.sql": "41289425a00ae0f02c8cf375aaa9ad052547fe94699f6397bb7ab43930ac7a6c",
+    "20261230500000_future_customer_declaration_start.sql": "411cfb583e1f9e4a4f0eee2781c55ab86c3edf941e1fb2b8de0ae5adab7112d7",
+    "20261231870000_ediel_portal_proof_super_admin_approval.sql": "513af0192d3a598968f5533ee26c2a8831de24c25ea83061f22c2645d33d2cc7"
   }
 }

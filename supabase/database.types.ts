@@ -44228,6 +44228,160 @@ export type Database = {
         }
         Relationships: []
       }
+      ediel_history_permission_local_closures: {
+        Row: {
+          awaiting_answer: boolean
+          closed_at: string
+          closed_by: string
+          company_id: string
+          permission_id: string
+          reason: string
+        }
+        Insert: {
+          awaiting_answer: boolean
+          closed_at?: string
+          closed_by: string
+          company_id: string
+          permission_id: string
+          reason: string
+        }
+        Update: {
+          awaiting_answer?: boolean
+          closed_at?: string
+          closed_by?: string
+          company_id?: string
+          permission_id?: string
+          reason?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ediel_history_permission_local_cl_company_id_permission_id_fkey"
+            columns: ["company_id", "permission_id"]
+            isOneToOne: false
+            referencedRelation: "metering_permissions"
+            referencedColumns: ["company_id", "id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "canonical_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_actor_testing_status_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "company_dashboard_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_automation_control_center_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2b_live_control_tower_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_batch_2c_control_tower_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_company_operations_statistics_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_contract_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_effective_legal_sources_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "gridex_tenant_email_dispatch_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "platform_go_live_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_contract_offer_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_customer_intake_tracking_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_event_mail_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_integrity_company_summary_v"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "ediel_history_permission_local_closures_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "tenant_website_readiness_v"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       ediel_inbound_business_decisions: {
         Row: {
           actor_id: string | null
@@ -109495,6 +109649,15 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_close_history_permission_locally_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_permission_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       ediel_commit_duplicate_103_response_v1: {
         Args: {
           p_actor_user_id: string
@@ -109881,6 +110044,10 @@ export type Database = {
       ediel_gc_completed_parent_v1: {
         Args: { p_actor_user_id: string; p_company_id: string }
         Returns: number
+      }
+      ediel_history_permission_states_v1: {
+        Args: { p_company_id: string; p_permission_ids: string[] }
+        Returns: Json
       }
       ediel_inbound_graph_snapshot_basis_v1: {
         Args: {
@@ -111131,6 +111298,19 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_replace_unsent_switch_z03_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_environment: string
+          p_expected_payload_hash?: string
+          p_message_id?: string
+          p_outbound_request?: Json
+          p_replaces_message_id?: string
+          p_switch_id: string
+        }
+        Returns: Json
+      }
       ediel_report_fresh_business_incident_v1: {
         Args: { p_actor_user_id: string; p_company_id: string; p_input: Json }
         Returns: Json
@@ -111734,6 +111914,15 @@ export type Database = {
           p_source_reference: string
         }
         Returns: undefined
+      }
+      ediel_revoke_customer_masterdata_source_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_artifact_id: string
+          p_company_id: string
+          p_reason: string
+        }
+        Returns: Json
       }
       ediel_revoke_customer_record_retention_v1: {
         Args: {
@@ -115196,6 +115385,10 @@ export type Database = {
           p_company_id: string
           p_environment: string
         }
+        Returns: Json
+      }
+      gridex_ediel_held_supply_deviations_v1: {
+        Args: { p_company_id: string; p_message_id: string; p_object: Json }
         Returns: Json
       }
       gridex_ediel_message_restriction_customer_v1: {

@@ -1,6 +1,8 @@
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { canPresentAdminAction, canPresentAdminLink } from '@/lib/admin/actionPresentation'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
+import PrepareZ03Form from '@/components/admin/customers/PrepareZ03Form'
+import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import CustomerName from '@/components/admin/CustomerName'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -29,7 +31,6 @@ import {
 import { ManualOutboundDeliveryForm } from '@/components/admin/outbound/ManualOutboundDeliveryForm'
 import { listOutboundDispatchEventsByRequestIds } from '@/lib/cis/db'
 import {
- queueSupplierSwitchOutboundAction,
  updateOutboundRequestStatusAction,
 } from '@/app/admin/cis/actions'
 import {
@@ -39,20 +40,20 @@ import {
  validateSupplierSwitchBeforeProcessingAction,
 } from '@/app/admin/operations/actions'
 import {
- prepareSwitchZ03Action,
  prepareSwitchZ05Action,
  prepareSwitchZ09Action,
  sendEdielMessageAction,
 } from '@/app/admin/ediel/actions'
 import type { OutboundDispatchEventRow, OutboundRequestRow } from '@/lib/cis/types'
 import type {
- SupplierSwitchEventRow,
+ SupplierSwitchEventListRow,
  SupplierSwitchRequestRow,
 } from '@/lib/operations/types'
 import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/masterdata/types'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { formatStatusLabel } from '@/lib/ui/format'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
+import Z03InvoiceePanel, { readZ03InvoiceeForSwitch } from '@/components/admin/operations/Z03InvoiceePanel'
 import { readSwitchT24Timeline } from '@/lib/ediel/operations/switchT24Watch'
 
 export const dynamic = 'force-dynamic'
@@ -172,7 +173,7 @@ function edielOccurredAt(message: EdielMessageRow): string {
 
 function buildTimeline(params: {
  request: SupplierSwitchRequestRow
- switchEvents: SupplierSwitchEventRow[]
+ switchEvents: SupplierSwitchEventListRow[]
  outboundRequest: OutboundRequestRow | null
  outboundDispatchEvents: OutboundDispatchEventRow[]
  edielMessages: EdielMessageRow[]
@@ -396,6 +397,8 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    canRecord={access.permissions.includes('switching.write')} observed={await readSwitchT24Observation(requestCompanyId, request.id, hasOwnZ03)}
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
 
+ const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
+
  if (!tenantScope.isPlatformAdmin) {
    return <><SupplierSwitchBusinessView
      request={{
@@ -424,7 +427,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
      canActivate={canActivate}
      canManage={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE)}
      canQueue={access.permissions.includes('switching.write')}
-   /><div className="px-8 pb-8">{t24Panel}</div></>
+   /><div className="px-8 pb-8">{invoiceePanel}{t24Panel}</div></>
  }
 
  const outboundDispatchEvents = outboundRequest ? await listOutboundDispatchEventsByRequestIds([outboundRequest.id]) : []
@@ -459,6 +462,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <div className="space-y-6 p-8">
+ {invoiceePanel}
  {t24Panel}
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <div className="flex flex-wrap items-start justify-between gap-4">
@@ -805,12 +809,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
- <form action={queueSupplierSwitchOutboundAction}>
- <input type="hidden" name="request_id" value={request.id} />
- <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Förbered utskick nu
- </button>
- </form>
+ <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
  </div>
  </div>
  ) : (
@@ -895,7 +894,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </p>
 
  <div className="mt-5 grid gap-4 md:grid-cols-3">
- <form action={prepareSwitchZ03Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
+ <PrepareZ03Form className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="switchRequestId" value={request.id} />
  <input type="hidden" name="forceRegenerate" value="true" />
  <div className="text-sm font-semibold text-slate-900 ">Förbered Z03</div>
@@ -908,7 +907,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <button className="mt-4 w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
  Förbered Z03
  </button>
- </form>
+ </PrepareZ03Form>
 
  <form action={prepareSwitchZ05Action} className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <input type="hidden" name="switchRequestId" value={request.id} />

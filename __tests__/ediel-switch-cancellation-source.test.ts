@@ -63,6 +63,7 @@ it.each([['L','Z03'],['LK','Z04']] as const)('preserves the qualified original21
 // No live SQL/native permission or whole cancellation acceptance is asserted.
 let originals:Row[]
 let billing:Row[]
+let chosenInvoicee:Record<string,unknown>[]=[]
 let switches:Row[]
 let reads:ReturnType<typeof createFakeSupabase>[]
 function originalWire(f:ReturnType<typeof fixture>,agreement='ORIGINAL:AGREEMENT+EXACT',alphabet:readonly string[]=alphabets[0]){
@@ -80,7 +81,7 @@ function declareOriginal(f:ReturnType<typeof fixture>,wire=originalWire(f)){
  const originalMasterdata={nameParts:[...sourceUser.nameLines],streetParts:sourceUser.addressLines[0]==='.'?['',...sourceUser.addressLines.slice(1)]:[...sourceUser.addressLines],
   postalCode:sourceUser.postalCode,city:sourceUser.city,country:sourceUser.country}
 
- reads=[]
+ reads=[];chosenInvoicee=[]
  originals=[{id:f.basis.originalMessageId,company_id:f.basis.companyId,environment:f.basis.environment,
   direction:'outbound',message_standard:'edifact',message_family:'PRODAT',message_code:'Z03',customer_id:f.basis.customerId,intent_id:id(80),communication_route_id:id(81),created_by:f.actorUserId,
   immutable_rendered_at:'2026-10-06T12:00:00Z',immutable_payload_hash:f.basis.originalHash,raw_payload:wire}]
@@ -92,8 +93,8 @@ function declareOriginal(f:ReturnType<typeof fixture>,wire=originalWire(f)){
   throw Error('undeclared_rpc:'+name)
  })
  io.from.mockImplementation((table:string)=>{
-  if(!['ediel_messages','supplier_switch_requests','customer_contracts'].includes(table))throw Error('undeclared_table:'+table)
-  const db=createFakeSupabase({tables:{ediel_messages:originals,supplier_switch_requests:switches,customer_contracts:billing}})
+  if(!['ediel_messages','supplier_switch_requests','customer_contracts','supplier_switch_events'].includes(table))throw Error('undeclared_table:'+table)
+  const db=createFakeSupabase({tables:{ediel_messages:originals,supplier_switch_requests:switches,customer_contracts:billing,supplier_switch_events:chosenInvoicee}})
   reads.push(db)
   const q=db.client.from(table)
   return Object.assign(q,{returns:()=>q})
@@ -190,12 +191,17 @@ it.each([{company_id:id(99)},{customer_id:id(99)},{id:id(99)}])('rejects foreign
  const f=fixture();declareOriginal(f);Object.assign(billing[0],patch)
  await expect(readSwitchCancellationSource(scope(f))).rejects.toThrow('contract_invoicee_scope_mismatch')
 })
+const chosen=(f:ReturnType<typeof fixture>)=>{chosenInvoicee=[{id:id(90),company_id:f.basis.companyId,switch_request_id:f.basis.switchRequestId,event_type:'z03_invoicee_selected',archived_at:null,created_at:'2026-10-06T11:00:00Z',
+ payload:{kind:'other',contractId:id(70),name:'Actual invoicee',idType:'SE1',id:'5560362138',street:'Billing Street',postalCode:'99999',city:'Billing City',country:'SE',basis:'Synthetic'}}]}
 it('renders independently actual different contract billing and validates the entire canonical policy',async()=>{
  const f=fixture();declareOriginal(f)
  Object.assign(billing[0],{billing_address_same_as_site:false,billing_street:'Billing Street',billing_city:'Billing City',billing_postal_code:'99999',billing_country:'SE',invoice_recipient:'Actual invoicee'})
+ // R44.5.6: another payer is never sent with the customer's id. Staff save the payer's own id first.
+ await expect(readSwitchCancellationSource(scope(f))).rejects.toThrow('contract_invoicee_identity_missing')
+ chosen(f)
  const basis=await readSwitchCancellationSource(scope(f));if(basis.status!=='authorized')throw Error('fixture_held');f.basis=basis
  const {draft}=await buildSwitchCancellationDraft(f)
- expect(draft.rawPayload).toContain('NAD+IV+5566778899:SE1:260++Actual invoicee+Billing Street+Billing City++99999+SE')
+ expect(draft.rawPayload).toContain('NAD+IV+5560362138:SE1:260++Actual invoicee+Billing Street+Billing City++99999+SE')
  expect(fullIssues(draft)).toEqual([])
 })
 it('propagates protected source and billing read errors without success or generic fallback',async()=>{
@@ -216,11 +222,12 @@ it('refuses basis integrity mutation during the independent billing read',async(
 it('reads only the selected tenant original, switch and actual customer contract',async()=>{
  const f=fixture();await qualify(f)
  const calls=reads.flatMap(db=>db.calls)
- expect(calls.map(c=>c.table)).toEqual(['ediel_messages','supplier_switch_requests','customer_contracts'])
+ expect(calls.map(c=>c.table)).toEqual(['ediel_messages','supplier_switch_requests','supplier_switch_events','customer_contracts'])
  for(const call of calls){
   expect(call.operation).toBe('select')
   expect(call.filters).toContainEqual({method:'eq',column:'company_id',value:f.basis.companyId})
-  expect(call.filters).toContainEqual({method:'eq',column:'id',value:call.table==='ediel_messages'?f.basis.originalMessageId:call.table==='supplier_switch_requests'?f.basis.switchRequestId:id(70)})
+  if(call.table==='supplier_switch_events')expect(call.filters).toContainEqual({method:'eq',column:'switch_request_id',value:f.basis.switchRequestId})
+  else expect(call.filters).toContainEqual({method:'eq',column:'id',value:call.table==='ediel_messages'?f.basis.originalMessageId:call.table==='supplier_switch_requests'?f.basis.switchRequestId:id(70)})
  }
 })
 it.each([{companyId:id(99)},{switchRequestId:id(99)},{actorUserId:''}])('refuses detached source selector %j before the original read',async patch=>{
@@ -268,7 +275,7 @@ it('holds purged rows and a missing actual switch without adopting cached source
 it.each([false,true])('copies an original allowed-empty first UD street (wire dot) byte-identically, separate billing=%s',async separate=>{
  const f=fixture(),wire=originalWire(f).replace('+Original Street+','+.:Box 12+')
  declareOriginal(f,wire)
- if(separate)Object.assign(billing[0],{billing_address_same_as_site:false,billing_street:'Billing Street',billing_city:'Billing City',billing_postal_code:'99999',billing_country:'SE',invoice_recipient:'Actual invoicee'})
+ if(separate)chosen(f)
  const basis=await readSwitchCancellationSource(scope(f));if(basis.status!=='authorized')throw Error('fixture_held');f.basis=basis
  const {draft}=await buildSwitchCancellationDraft(f)
  expect(draft.rawPayload).toContain('+.:Box 12+Original City++12345+SE')
