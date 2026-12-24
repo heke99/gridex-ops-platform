@@ -1,6 +1,7 @@
 // G05. In-memory evidence only. Real export route, adapter, RPC, grant,
 // assignment review loop and market permission filter. Synthetic membership,
 // locks, native evidence review, inbound context and signature record.
+import { installBeneficiaryExports, installBeneficiaryPermissions, installSiteHistory } from './helpers/beneficiaryPermissions'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
@@ -102,8 +103,8 @@ async function setup(db: PGlite) {
     ${routine('gridex_ediel_ack_replay.beneficiary_series_page_filtered_v2')}
     ${routine('public.ediel_beneficiary_series_page_v1')}
   `)
-  await db.exec(readFileSync('supabase/migrations/20261005101500_ediel_beneficiary_export_jobs.sql', 'utf8'))
-  await db.exec(routine('public.ediel_read_beneficiary_export_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+  await installBeneficiaryExports(db)
+  await installBeneficiaryPermissions(db)
 }
 
 it('G05 a signed POA permits no export while the customer decision is pending, even with an active grant', async () => {
@@ -174,6 +175,7 @@ it('G05 a signed POA permits no export while the customer decision is pending, e
       CREATE TEMP TABLE held_contract AS SELECT * FROM ediel_service_evidence WHERE kind='end_user_contract';
       DELETE FROM ediel_service_evidence WHERE kind='end_user_contract';
     `)
+    await installSiteHistory(db)
     await denied(beneficiary, 'ediel_assignment_not_authorized')
     await db.exec('INSERT INTO ediel_service_evidence SELECT * FROM held_contract')
     async function admitted(key: string) {

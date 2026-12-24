@@ -3,6 +3,7 @@
 // forward migration 20261221100000_ediel_e33_settlement_recipient_guard.sql.
 // Finite external authority ports (actor, ESCO, inbound context) are stubbed below;
 // they do not prove native RLS, provider transport or legal eSett certification.
+import { installResponseActor, responseActor } from './helpers/r443ResponseActor'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -75,7 +76,7 @@ async function denied(operation: () => Promise<unknown>, message: string) {
 }
 async function publicPersist(raw = wire(), transactions: unknown[] = [item()], sid = source, code = 'S01') {
   await db.exec('set local role service_role')
-  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,null) result`,[company,sid,code,raw,JSON.stringify(transactions),environment])).rows[0].result
+  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,$7) result`,[company,sid,code,raw,JSON.stringify(transactions),environment,responseActor])).rows[0].result
   await db.exec('reset role')
   return answer
 }
@@ -105,12 +106,11 @@ async function boot() {
   await db.exec(`create role service_role;create role anon;create role authenticated;
     create schema gridex_received_sources;create schema gridex_ediel_inbound_context;create schema gridex_received_reading_expectations;
     create function gridex_utilts_binding.lock_storage_graph_v1() returns void language sql as $$select$$;
-    create function gridex_utilts_binding.require_execution_actor_v1(uuid,uuid) returns void language plpgsql as $$begin
-      if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select jsonb_build_object('actorRole',coalesce(nullif(current_setting('fixture.role',true),''),'balance_responsible'))$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
+  await installResponseActor(db, company)
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
   await db.exec(`revoke all on function gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)
@@ -206,6 +206,19 @@ describe('E33/E16 guard through the ordinary RPC with service_role', () => {
   beforeAll(boot, 60_000)
   afterAll(async () => { await db?.close() })
   afterEach(async () => { await db.exec('rollback') })
+
+  it('refuses the test operator without metering.write before storing any values', async () => {
+    environment = 'test'
+    await db.exec('begin')
+    const raw = settlementWire('DDK', 'S01', 'S')
+    await seed(raw)
+    await db.query(`insert into public.user_permission_overrides(company_id,user_id,permission_key,effect)
+      values ($1,$2,'metering.write','deny')`, [company,responseActor])
+    await db.exec('savepoint denied_operator')
+    await expect(publicPersist(raw)).rejects.toMatchObject({code:'42501',message:'utilts_execution_actor_forbidden'})
+    await db.exec('rollback to savepoint denied_operator')
+    expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
+  })
 
   it('S01 production to own DDK writes nothing and stays held on replay', async () => {
     environment = 'production'

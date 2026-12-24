@@ -4,6 +4,8 @@
 // framåtmigreringen 20261221300000 körs i PGlite bakom de riktiga API-routerna och
 // beneficiaryExport-adaptern. Syntetiska: medlemskap, lås, nativ bevisgranskning,
 // inkommande kontext, källroll och Z14-källans aktualitet. Endast syntetiska data.
+import { installBeneficiaryExports, installBeneficiaryPermissions, installSiteHistory, installSiteLockTrigger } from './helpers/beneficiaryPermissions'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
@@ -72,7 +74,6 @@ const alfaUser = uid(34), reviewer = uid(35)
 const assignment = uid(5), grant = uid(6), seriesP = uid(7), permission = uid(8), link = uid(9), seriesQ = uid(19)
 const z14 = uid(17), mail = uid(40)
 const schema = readFileSync('supabase/schema.sql', 'utf8')
-const fix = readFileSync('supabase/migrations/20261221300000_ediel_g03_permission_end_read_fence.sql', 'utf8')
 function routine(name: string, delimiter = '$$;') {
   const start = schema.indexOf('CREATE FUNCTION ' + name + '(')
   const end = schema.indexOf(delimiter, start)
@@ -175,10 +176,10 @@ async function setup() {
     ${routine('gridex_ediel_ack_replay.beneficiary_series_page_filtered_v2')}
     ${routine('public.ediel_beneficiary_series_page_v1')}
   `)
-  await db.exec(readFileSync('supabase/migrations/20261005101500_ediel_beneficiary_export_jobs.sql', 'utf8'))
-  for (const name of ['queue_beneficiary_export_v1', 'claim_beneficiary_exports_v1', 'execute_beneficiary_export_v1', 'read_beneficiary_export_v1'])
-    await db.exec(routine('public.ediel_' + name))
-  await db.exec(fix)
+  await installBeneficiaryExports(db)
+  await installBeneficiaryPermissions(db)
+  await installSiteHistory(db)
+  await applyForwardMigration(db, '20261221300000_ediel_g03_permission_end_read_fence')
   return db
 }
 afterEach(async () => { await ports.db?.close(); ports.db = null; ports.guard = null })
@@ -267,15 +268,26 @@ describe('G03 egen DGI-läsning kräver faktisk extern rätt, ingen självgrant'
     await db.exec(`UPDATE ediel_data_access_grants SET valid_to=now()`)
     await expect(db.query(call)).rejects.toThrow('ediel_grant_not_current')
     await db.exec('ROLLBACK; BEGIN')
-    await db.exec(`UPDATE ediel_data_access_grants SET valid_to=now()+interval '1 microsecond'`)
-    expect((await db.query(call)).rows).toHaveLength(1)
+    // 20270120170001 kontrollerar även satsens start. Sätt tiden och läs i samma sats.
+    await db.exec(`CREATE FUNCTION pg_temp.just_valid() RETURNS jsonb LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE ediel_data_access_grants SET valid_to=statement_timestamp()+interval '1 microsecond';
+        RETURN (${call});
+      END $$`)
+    expect((await db.query('SELECT pg_temp.just_valid() AS page')).rows).toMatchObject([{page:{rows:[{quantity:'17.250'}]}}])
     await db.exec('ROLLBACK')
   })
 
-  it('Z15-upphörande stänger läsningen vid dygnsskiftet efter 327 utan att vänta på dagligt stängningsjobb', async () => {
-    await setup()
+  it('Z15-upphörande låser även ett framtida slut direkt utan dagligt stängningsjobb', async () => {
+    const db = await setup()
+    await installSiteLockTrigger(db)
     as(beneficiary)
+    expect((await read()).status).toBe(200)
     await terminate(new Date(Date.now() + 2 * 86400000).toISOString())
+    expect((await read()).status).toBe(403)
+    expect(ports.errors.splice(0)).toEqual(['ediel_permission_object_not_approved'])
+    expect(await count("gridex_ediel_ack_replay.metering_permission_data_locks WHERE reason='z15v' AND unlocked_at IS NULL")).toBe(1)
+    await db.exec('UPDATE metering_permission_sites SET permission_end_at=NULL,end_at=NULL')
     expect((await read()).status).toBe(200)
     // Platsen står kvar som approved tills gridex_close_permissions_at_day_boundary_v1 har körts.
     await terminate(new Date(Date.now() - 2 * 86400000).toISOString())
@@ -305,6 +317,7 @@ describe('G03 egen DGI-läsning kräver faktisk extern rätt, ingen självgrant'
     const delivered = await fetchJob(jobId)
     expect(delivered.status).toBe(200)
     expect(await delivered.json()).toMatchObject({ status: 'completed', page: { rows: [{ quantity: '1.000' }, { quantity: '17.250' }] } })
+    await installSiteLockTrigger(db)
     const revocations: [string, string, string][] = [
       [`UPDATE metering_permissions SET status='revoked'`, `UPDATE metering_permissions SET status='approved'`, 'ediel_market_permission_not_approved'],
       [`UPDATE metering_permission_sites SET status='ended'`, `UPDATE metering_permission_sites SET status='approved'`, 'ediel_permission_object_not_approved'],
