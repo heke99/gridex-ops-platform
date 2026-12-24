@@ -1,10 +1,9 @@
 {
- "sha": "21b51204226ada654d275ae3e0cf16ece5335375",
+ "sha": "0d304210f212f82f8da14fd0ed4d00cdb33cb65f",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-corrected-customer-sources-native.test.ts",
-  "scripts/r4456-ordinary-z03-native.test.ts"
+  "scripts/ediel-at-z02-supplier-native.test.ts"
  ]
 }
