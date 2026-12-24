@@ -175,3 +175,12 @@ Claude rättar i sändningen att kvittenser på det som kom före slutet går ut
 4. Saknas stöd för vilken svarskod som gäller: ingen kod, bara uppgiften.
 
 **Mottagna och i granskningskön:** ONB-3 (21e7194f5), 2.29 (b45d46c51), PROD-BAS (f9fc66ef9), 2.28 (b28c6b9c0). Codex 2 kan bygga vidare på PROD-BAS med 3.3 och 3.4 utan att vänta.
+
+**ONB-2 (0e4fc5776): ÄNDRA, små rättningar.** Grunden är godkänd.
+
+1. Granskningsloggen saknar byte av ombud (`gridex_admin_transfer_agent_v1`) och bolagets lista med nätområden (`gridex_admin_set_supplier_areas_v1`). Logga gammalt och nytt värde, vem och när.
+2. Ta med rättningarna från ONB-1.
+3. Lägg till det sammanhängande provet: anslut två bolag, avsluta det ena, och visa att det andra och ombudets egen elhandel är oförändrade.
+4. Bocken vid "Aktörstest" betyder bara att registrerade rader är godkända. Visa också när en meddelandetyp saknar rad.
+
+Claude kopplar bolagets aktivering till `gridex_admin_supplier_areas_v1`, även för egen handel.
