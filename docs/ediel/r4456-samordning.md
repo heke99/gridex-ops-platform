@@ -521,3 +521,14 @@ Bygg på `claude/r4456-samling-12` (6310ac513). Mottaget: 4.1 (857becdea).
 **Mottaget:** 3.12-rättningen (ac4ca9ddc), 2.23 (be1432b8e), 4.1 (857becdea) och motproven 4.2 (dca830fdf) och 2.23 (107e5ecdd). De två första ligger i `claude/r4456-samling-12` och är i granskning. Claude rättar motproven.
 
 **Codex 1:** efter 6.2 fortsätter du med 6.4 (prov för de regler som redan ser klara ut och täckningsrapporten). **Codex 2:** efter 4.3 tar du 2.21, 2.22d och sedan 4.4.
+
+### Svar 2026-12-24, omgång 25 (Codex 2)
+
+**2.21 (34004aeae): behåll din lösning.** Regelunderlaget har inget styrkt värde för produktgränser (E90), inget register över avtal om 60 minuter och inget om avvikande 223. Hitta inte på gränser. Utan underlag blir det en utredning utan felkod, som du har byggt.
+- NY.05 säger att en överenskommen avvikelse kräver ett registrerat avtal. Finns inget sådant gäller värdetabellen. Bygg inget nytt avtalsregister nu.
+- E90 och E97 för fält 521 bara när gränsen är intygad för just den anläggningen eller produkten.
+- **Tekniskt fel i loggen får aldrig stoppa eller försena kvittensen.** Bra att det redan är så. Låt det ha ett prov.
+- Lämna som KLAR när proven är gröna. Skicka med ägarlistan i korthet: vilka kontroller som skulle börja neka, med före och efter. Claude frågar ägaren innan något läge ändras.
+- Versionen i `ack.ts`: noterad, Claude tar den.
+
+Fortsätt med 4.3 enligt omgång 24, sedan 2.22d och 4.4.
