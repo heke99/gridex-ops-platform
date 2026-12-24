@@ -124,3 +124,7 @@ END
 $z02_country$;
 
 DROP TABLE z02_country_functions;
+
+-- The function above reads or changes the wire tokens that decide the message keys, so the ledger of keys from
+-- before the reservation is compared again and rebuilt when its fingerprint has changed.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
