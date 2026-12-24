@@ -42,6 +42,7 @@ beforeAll(async () => {
     await db.exec('set check_function_bodies = on')
     await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
     await applyForwardMigration(db, '20270120335000_ediel_saved_production_reference')
+    await applyForwardMigration(db, '20270120433001_ediel_first_production_reference')
   })
   await io.db.exec(addProductionConstraints(false))
   await consumptionCustomer(io.db, clientA, first)
@@ -195,12 +196,12 @@ it('records 42/319 for an unknown point without a supply receipt', async () => {
 }, 60000)
 
 it('stops the assessment and raises an error when the reference source is unavailable', async () => {
-  io.replies[name] = {data:null,error:{message:'unavailable'}}
+  io.replies.ediel_first_production_reference_v1 = {data:null,error:{message:'unavailable'}}
   const id = await receive(io.db, clientB, original(clientB))
   try {
     await expect(processInboundEdielMessage({ actorUserId: clientB.actor, edielMessageId:id })).rejects.toThrow('production_reference_unavailable')
     expect((await answers(id)).filter(a=>a.family==='APERAK')).toEqual([])
-  } finally { delete io.replies[name] }
+  } finally { delete io.replies.ediel_first_production_reference_v1 }
 },60000)
 
 it('keeps accepted objects moving beside a rejected 319 and creates one task for the unknown line', async () => {

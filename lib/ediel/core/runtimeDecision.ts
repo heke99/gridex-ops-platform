@@ -902,7 +902,9 @@ function sameReceivedZ02HeldHistoryScope(scope:readonly unknown[],message:EdielM
  * The deferred decision is never persisted for reuse in another invocation. */
 export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean;
   /** For an original that was decided earlier: field 319 comes from the saved decision or the original is held. */
-  savedZ04DReferenceOnly?:boolean}
+  savedZ04DReferenceOnly?:boolean;
+  /** Only the inbound assessment may commit a first field 319 lookup. */
+  commitZ04DReference?:boolean}
 
 export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={},decisionOptions:CanonicalRuntimeDecisionOptions={}):Promise<CanonicalRuntimeDecision> {
   let receivedZ04DReferenceIssues: readonly EdielRulebookIssue[]|undefined
@@ -923,7 +925,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     if(message.direction==='inbound'&&message.message_family==='PRODAT'&&message.message_code==='Z04'){
       const canonical=parseCanonicalMessageRow(message)
       if(canonical.family==='PRODAT'&&canonical.messageCode==='Z04'&&['D','Z70'].includes(canonical.subtype??''))
-        receivedZ04DReferenceIssues=(await decideZ04DReferences(message,decisionOptions.savedZ04DReferenceOnly)).issues
+        receivedZ04DReferenceIssues=(await decideZ04DReferences(message,decisionOptions.savedZ04DReferenceOnly,decisionOptions.commitZ04DReference)).issues
     }
     receivedReportingActorUserId=facts.actorUserId
     if(receivedReportingActorUserId)receivedReportingContext=await loadReceivedZ14ReportingContext(message,receivedReportingActorUserId)
