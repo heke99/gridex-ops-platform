@@ -24,7 +24,8 @@ import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixtu
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1', 'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => tableReader(() => db, ['ediel_rule_reviews'])(table), rpc: async (name: string, args: Record<string, unknown>) => {
-  const result = await callRpc(db, name, args, SETS)
+  await db.exec('BEGIN')
+  const result = await callRpc(db, name, args, SETS).finally(() => db.exec('COMMIT'))
   return SETS.includes(name) && Array.isArray(result.data) ? { ...result, data: result.data.map(row => (row as Record<string, unknown>)[name]) } : result
 } } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
@@ -153,6 +154,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
       older.push({ name, source, items, own, first, series: (await saved(source))[0] })
     }
     await applyForwardMigration(db, MIGRATION)
+    await applyForwardMigration(db, '20270120422001_received_share_sources.sql')
     await db.exec(`set session_replication_role = replica;
       insert into public.platform_grid_owners(id,name,ediel_id,is_active) values('${GRID}','Syntetisk nätägare','91100',true);
       insert into public.platform_grid_areas(grid_area_code,grid_area_name,grid_owner_id,is_active) values('TES','Syntetiskt område','${GRID}',true);
@@ -499,7 +501,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
 
   // The daily review reads every stored S03 and E31. The keys are the ones the database saves.
   it('ger bara månadens andelstal en frist i bevakningen, och ingen mottagen serie ett falskt ärende', async () => {
-    const september = (transaction: string[]) => transaction.map(line => line.replace('202610010000202611010000', '202609010000202610010000').replace(/2026100100(00|30|15)|202610010200/g, value => value.replace('20261001', '20260901')))
+    const september = (transaction: string[]) => transaction.map(line => line.includes('202610010000202611010000') ? line.replace('202610010000202611010000', '202609010000202610010000') : line.replace(/2026100100(00|30|15)|202610010200/g, value => value.replace('20261001', '20260901')))
     const RULES: Record<string, [string, string]> = { L915: ['M11', 'consumption'], U915: ['M11', 'consumption'], L916: ['M11', 'loss'], U916: ['M11', 'loss'],
       L917: ['M12', 'consumption'], U917: ['M12', 'consumption'], L918: ['M12', 'loss'], U918: ['M12', 'loss'] }
     const stored: { name: string; id: string; company: string; expected: [string, string] | undefined }[] = []
@@ -525,7 +527,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     expect(stored.filter(item => queue.includes(item.id)).map(item => item.name)).toEqual([])
     // A corrected monthly share needs the time of the preliminary calculation, as before. A corrected daily series does not.
     for (const [app, expected] of [['23-DDQ-E31-S', [['M13', 'preliminary_calculation_time_missing']]], ['23-DDQ-E31-T', []]] as const) {
-      const source = await receive('E31', [september(listedArea('E31', 'ONE', 'L917', { quantity: '9', latest: '202611050000' }))], { app }), [answer] = await save(source, await rows(source))
+      const source = await receive('E31', [september(listedArea('E31', 'CORR', 'L917', { quantity: '9', latest: '202611050000' }))], { app }), [answer] = await save(source, await rows(source))
       expect((await saved(source))[0], app).toMatchObject({ version_no: 2, supersedes_series_id: stored.find(item => item.name === `L917 ${app} 1`)!.id })
       await runMeteringDeadlineReviews({ actorUserId: null, limit: 500, now: new Date('2026-11-08T05:00:00Z') })
       expect((await db.query<{ rule_id: string; r: string }>(`select rule_id, outcome->>'result' r from public.ediel_rule_reviews where subject_key=$1`, [answer.seriesId])).rows.map(row => [row.rule_id, row.r]), app).toEqual(expected)

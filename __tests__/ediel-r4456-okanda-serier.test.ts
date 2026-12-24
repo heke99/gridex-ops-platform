@@ -19,6 +19,7 @@ const io = vi.hoisted(() => ({
   known: { balance: [] as string[], owners: {} as Record<string, string[]>, allowed: [] as string[] },
   get: vi.fn(), update: vi.fn(), ack: vi.fn(), rpc: vi.fn(), from: vi.fn(), meter: vi.fn(), bill: vi.fn(),
 }))
+vi.mock('@/lib/ediel/flows/inboundAckProcessing', () => ({ processInboundAckMessage: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({
@@ -212,14 +213,27 @@ describe('Kör engine säger när en serie väntar på handläggare', () => {
     form.set('edielMessageId', message.id)
     return runEdielOperationalMessageAction(form)
   }
+  it('CONTRL går bara till kvittenshanteringen och kräver ingen mätpunkt', async () => {
+    const message = { ...receipt('S03', '23-DDQ-S03-S', [listedArea('S03', 'ONE', 'L915')]), message_family: 'CONTRL', message_code: 'CONTRL' }
+    io.get.mockResolvedValue(message)
+    const { processEdielOperationalMessage } = await import('@/lib/ediel/operationalBridge')
+    const { processInboundAckMessage } = await import('@/lib/ediel/flows/inboundAckProcessing')
+    expect(await processEdielOperationalMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id }))
+      .toMatchObject({ kind: 'inbound_ack', processed: true })
+    expect(processInboundAckMessage).toHaveBeenCalledWith({ actorUserId: UTILTS_FIXTURE_ACTOR, message })
+    expect(io.from.mock.calls.some(([name]) => name === 'ediel_inbound_business_decisions')).toBe(false)
+    expect(warnings()).toEqual([])
+  })
   const cases = [['S01', '23-DDK-S01-S', 'L354'], ['S03', '23-DDQ-S03-S', 'L915'], ['S04', '23-DDK-S04-S', 'L131'], ['S05', S05, 'M346Q'], ['S08', '23-DDK-S08-S', 'S419'], ['E31', E31, 'L917']] as const
   it.each(cases)('%s', async (code, app, product) => {
     io.known = { balance: [], owners: {}, allowed: [] }
     expect(await press(receipt(code, app, [listedArea(code, 'ONE', product)]))).toEqual({ status: 'manual_review_required' })
+    expect(io.from.mock.calls.some(([name]) => name === 'ediel_inbound_business_decisions')).toBe(false)
     expect(warnings()).toHaveLength(1)
   })
   it.each(cases.filter(([code]) => ['S03', 'S05', 'E31'].includes(code)))('men %s som är sparad är behandlad', async (code, app, product) => {
     expect(await press(receipt(code, app, [listedArea(code, 'ONE', product)]))).toEqual({ status: 'processed' })
+    expect(io.from.mock.calls.some(([name]) => name === 'ediel_inbound_business_decisions')).toBe(false)
   })
 })
 

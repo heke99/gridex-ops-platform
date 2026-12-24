@@ -60,6 +60,7 @@ beforeAll(async () => {
     || sql.startsWith("SELECT pg_temp.r4456_patch('public.gridex_metering_series_candidates_v1("))
   expect(area).toHaveLength(4)
   await db.exec(['CREATE SCHEMA gridex_utilts_binding;', ...area].join('\n'))
+  await db.exec(migration('20270120422001_received_share_sources.sql'))
   await db.query('INSERT INTO grid_owners VALUES ($1, $2)', [uid(60), '91100'])
   const points: [string, string, string, string][] = [[quarterPoint, companyA, customer, 'consumption'], [monthlyPoint, companyA, customer, 'consumption'],
     [productionPoint, companyA, customer, 'production'], [foreignPoint, companyB, foreignCustomer, 'consumption'], [unprovenPoint, companyA, customer, 'consumption']]
@@ -329,6 +330,25 @@ describe('M11–M13 när andelstal tas emot', () => {
       ['consumption', '2026-12-24', 'on_time'], ['loss', '2026-12-24', 'late']])
     expect((await reviews('M12')).map(row => [(row.outcome as Row).category, row.due_on, (row.outcome as Row).result]).sort()).toEqual([
       ['consumption', '2028-02-29', 'on_time'], ['loss', '2028-02-29', 'late']])
+  })
+  // r4456: SV.05, SV.06
+  test('S08, CONTRL och utgående original är inte mottagna andelstal', async () => {
+    for (const [family, code, direction] of [['UTILTS', 'S08', 'inbound'], ['CONTRL', 'CONTRL', 'inbound'], ['UTILTS', 'S03', 'outbound']]) {
+      const id = await shares('S03', SHARES.L915, january, '2026-12-20T10:00:00Z')
+      await db.query(`UPDATE ediel_messages SET message_family=$1, message_code=$2, direction=$3
+        WHERE id=(SELECT source_ediel_message_id FROM meter_reading_series WHERE id=$4)`, [family, code, direction, id])
+    }
+    await sweep('2026-12-21T04:00:00Z')
+    expect(await reviews('M11')).toEqual([])
+  })
+  test('äldre urval som lämnar områdessummor och E31-T ger inga falska ärenden', async () => {
+    await db.exec(`CREATE OR REPLACE FUNCTION gridex_utilts_binding.area_series_may_be_share_v1(p_product_id text, p_message text)
+      RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true'`)
+    await shares('S03', '8716867000030:Z04+Z84+Z02+Z58+Z01', january, '2026-12-20T10:00:00Z')
+    await shares('E31', SHARES.L917 + '|T', december, '2028-02-20T10:00:00Z')
+    expect(await sweep('2028-03-02T04:00:00Z')).toMatchObject({ failed: 0 })
+    expect(await reviews('M11')).toEqual([])
+    expect(await reviews('M12')).toEqual([])
   })
   test('okänd produkt gissas inte', async () => {
     await shares('S03', null, january, '2026-12-20T10:00:00Z')

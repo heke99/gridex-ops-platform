@@ -129,7 +129,7 @@ export async function processEdielOperationalMessage(params: {
   if (!message) throw new Error('Ediel-meddelandet hittades inte')
 
   const settlement = message.message_family === 'UTILTS' &&
-    (['E31', 'S03', 'S04', 'S05'].includes(message.message_code ?? '') || (message.message_code === 'S01' && message.environment === 'production'))
+    ['E31', 'S01', 'S03', 'S04', 'S05', 'S08'].includes(message.message_code ?? '')
   // Wait for the dated S02 review before a point match can mark the request ready.
   const forecast = message.message_family === 'UTILTS' && message.message_code === 'S02'
   const energy = message.message_family === 'UTILTS' && message.message_code === 'E66'
@@ -148,7 +148,8 @@ export async function processEdielOperationalMessage(params: {
     })
   }
 
-  if (message.direction === 'inbound' && !settlement && !forecast && !energy) await recordDecision()
+  // An area series and a technical receipt have no individual point to match.
+  if (message.direction === 'inbound' && message.message_family !== 'CONTRL' && !settlement && !forecast && !energy) await recordDecision()
 
   if (message.direction !== 'inbound') {
     await createEdielMessageEvent({
@@ -226,7 +227,7 @@ export async function processEdielOperationalMessage(params: {
           : 'Kontrollera tilläggsavtalet för separat maxeffekt innan uppgiften används.',
       })
     }
-    if (settlement || forecast || (energy && !utilts.internalReviewRequired)) await recordDecision()
+    if (forecast || (energy && !utilts.internalReviewRequired)) await recordDecision()
     // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
     return passUtiltsFinalDecision(utilts, {
       messageId: message.id,
