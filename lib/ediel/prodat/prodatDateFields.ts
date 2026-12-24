@@ -1,3 +1,4 @@
+import { ProdatCorrectionRequired, standardMidnightFields } from './render/outboundCorrection'
 import {prodatComponentEvidence,type ProdatFailureEvidence} from './prodatFailureEvidence'
 import { canonicalProdatSubtypeAlias } from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import { segmentComposite, segmentElementCount, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
@@ -133,6 +134,12 @@ export function renderProdatDateField(field: string, input: string | null | unde
   const descriptor = prodatDateField(field)
   const value = descriptor?.dateKind === 'minute' ? prodatDate203(input) : descriptor?.dateKind === 'date' ? prodatDate102(input) : input
   const format = descriptor?.dateKind === 'minute' ? '203' : descriptor?.dateKind === 'date' ? '102' : descriptor?.dateKind === 'offset' ? '805' : periodFormat ?? ''
+  if (descriptor && standardMidnightFields.some(id => id === descriptor.fieldNumber)) {
+    const seconds = /T\d{2}:\d{2}:([0-9.]+)/.exec(input)?.[1]
+    if (!value?.endsWith('0000') || (seconds && /[1-9]/.test(seconds))) {
+      throw new ProdatCorrectionRequired(descriptor.fieldNumber)
+    }
+  }
   if (!descriptor || value == null || !validProdatDateValue(field, value, format)) throw new Error(`prodat_date_invalid:${field}`)
   return `DTM+${descriptor.dateQualifier}:${value}:${format}`
 }

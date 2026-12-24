@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseEdifactEnvelope } from '@/lib/ediel/transport/index.part-1'
@@ -163,12 +164,13 @@ describe('actual builders carry explicit parties without inventing substitutes',
   })
   it('the main renderer keeps explicit invoicee components and drops them when source usage is forbidden', () => {
     const context: ProdatEngineProductionContext = { code: 'Z04', bgmReference: 'DOCUMENT', transactionReference: 'CASE', senderEdielId: '12345', receiverEdielId: '54321',
-      legalSenderId: '00999', legalSenderCountry: 'DK', customerName: 'User', customerId: '001', customerIdAgency: '89', customerNameLines: ['User', 'Other'],
+      legalSenderId: '00999', legalSenderCountry: 'SE', customerName: 'User', customerId: '001', customerIdAgency: '89', customerNameLines: ['User', 'Other'],
       meterPointId: point, siteAddressLines: ['Site', '', 'Door'], reasonForTransaction: 'Z22',
       invoicee: { id: 'Bill+1', idAgency: '89', name: 'Bill', addressLines: ['Invoice', '', 'Box'], city: 'Town', postalCode: '001 23', country: 'NO' } }
     const result = buildProfiledProdatSegments({ context, generatedAt: new Date('2026-09-17T12:00:00Z') })
     expect(parseProdatMessage(result.segments.join("'") + "'").lineItems[0]).toMatchObject({ endUserName: 'User\nOther', invoiceeId: 'Bill+1', invoiceeAddress: 'Invoice\n\nBox' })
-    expect(result.segments).toContain('NAD+FR+00999:160:SVK+++++++DK')
+    expect(result.segments).toContain('NAD+FR+00999:160:SVK+++++++SE')
+    expect(()=>buildProfiledProdatSegments({context:{...context,legalSenderCountry:'DK'}})).toThrow('207')
     const noInvoicee = buildProfiledProdatSegments({ context: { ...context, code: 'Z13', reasonForTransaction: 'S17' }, generatedAt: new Date('2026-09-17T12:00:00Z') })
     expect(noInvoicee.segments.some(s => s.startsWith('NAD+IV+'))).toBe(false)
     expect(() => buildProfiledProdatSegments({ context: { ...context, customerIdCodeListQualifier: 'Z01' }, generatedAt: new Date('2026-09-17T12:00:00Z') }))

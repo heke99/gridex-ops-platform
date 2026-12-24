@@ -1,4 +1,4 @@
-// r4456: NY.23, NY.24, SV.01, R5.24
+// r4456: NY.20, NY.25, NY.23, NY.24, SV.01, R5.24
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const io = vi.hoisted(() => ({
@@ -118,4 +118,15 @@ it('rejects history for a message outside the page and keeps pagination bounded'
   expect(query.range).toHaveBeenCalledWith(50, 100)
   expect(io.history.mock.calls[0][1].p_message_ids).toHaveLength(50)
   expect(result).toMatchObject({ historyUnavailable: true, checked: 50, hasNext: true, tasks: [] })
+})
+
+it('NY.20 och NY.25 blir uppgifter för sparat utkast och rättelse utan kundvärden', async () => {
+  const { reviewProdatValues } = await vi.importActual<typeof import('@/lib/ediel/prodat/outboundValueReview')>('@/lib/ediel/prodat/outboundValueReview')
+  io.review.mockImplementation(reviewProdatValues)
+  const raw_payload = "UNH+1+PRODAT:D:97A:UN:E2SE6A'NAD+FR+11111:160:SVK+++++++DK'NAD+DO+22222:160:SVK+++++++SE'LIN+1'DTM+92:202707102300:203'UNT+6+1'"
+  data([{ ...row, raw_payload }, { ...row, id:another, original_message_id:message, raw_payload }])
+  const result=await readProdatValueTasks(request)
+  expect(result.tasks.map(t=>[t.messageId,t.retry,t.field,t.severity])).toEqual([
+    [message,false,'207','error'],[message,false,'210','error'],[another,true,'207','error'],[another,true,'210','error']])
+  expect(JSON.stringify(result.tasks)).not.toMatch(/11111|20270710|22222/)
 })

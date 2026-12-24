@@ -1,3 +1,6 @@
+import { outgoingCorrection, standardMidnightFields } from './render/outboundCorrection'
+import { prodatDateField } from './prodatDateFields'
+import { isProdatCalendarMinute } from './render/dates'
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
 import { prodatRegisterReadingMarket } from './prodatRegisterReadings'
@@ -90,6 +93,22 @@ export function reviewProdatValues(raw:string, direction:'inbound'|'outbound', t
       market=envelope?prodatRegisterReadingMarket([envelope,token],una):null
     } else if (token.tag==='UNT' || token.tag==='UNZ') family=''
     else if (token.tag==='BGM') code=parts(token,1)[0]
+    if (family==='PRODAT' && direction==='outbound') {
+      if (token.tag==='NAD') {
+        const party=parts(token,1)[0]
+        const country=parts(token,9)
+        if ((party==='FR'||party==='DO') && (country.length!==1 || country[0]!=='SE')) {
+          const field=party==='FR'?'207':'208'
+          flag(field,outgoingCorrection(field).description)
+        }
+      } else if (token.tag==='DTM') {
+        const [qualifier,value,format]=parts(token,1)
+        const field=standardMidnightFields.find(id=>prodatDateField(id)?.dateQualifier===qualifier)
+        if (field && (format!=='203' || !value || !isProdatCalendarMinute(value) || !value.endsWith('0000'))) {
+          flag(field,outgoingCorrection(field).description)
+        }
+      }
+    }
     if (family==='PRODAT' && token.tag==='LIN') line++
     if (family==='PRODAT' && (object.length || token.tag==='LIN')) object.push(token)
   }

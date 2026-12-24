@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 // masterplan: SC-026
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseInboundProdatBusinessData } from '@/lib/ediel/inboundCases'
@@ -84,14 +85,15 @@ describe('DTM source dates reach consumers without stale metadata or semantic al
 
 describe('DTM production renderer and narrow source-backed exceptions', () => {
   const base: ProdatEngineProductionContext = {code:'Z03',bgmReference:'DOCUMENT',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:point,customerId:'USR',customerName:'Synthetic User',customerIdAgency:'89',customerCountry:'SE',siteAddress:'Test street',siteCountry:'SE',reasonForTransaction:'Z22'}
-  it('preserves contract clock instead of flattening to midnight', () => {
-    const result = buildProfiledProdatSegments({context:{...base,startDate:'2026-10-01T12:30'},generatedAt:new Date('2026-07-01T12:30Z')})
-    expect(result.segments).toContain('DTM+92:202610011230:203')
+  it('requires midnight for contract dates but keeps creation time', () => {
+    expect(()=>buildProfiledProdatSegments({context:{...base,startDate:'2026-10-01T12:30'}})).toThrow('210')
+    const result = buildProfiledProdatSegments({context:{...base,startDate:'2026-10-01T00:00'},generatedAt:new Date('2026-07-01T12:30Z')})
+    expect(result.segments).toContain('DTM+92:202610010000:203')
     expect(result.segments).toContain('DTM+137:202607011330:203')
   })
   it('preserves explicitly different contract and validity dates in Z06', () => {
-    const result = buildProfiledProdatSegments({context:{...base,code:'Z06',reasonForTransaction:'E64',contractStartDate:'2026-10-01T12:30',validityStartDate:'2026-09-30T12:45'},variant:'F'})
-    expect(result.segments).toEqual(expect.arrayContaining(['DTM+92:202610011230:203','DTM+157:202609301245:203']))
+    const result = buildProfiledProdatSegments({context:{...base,code:'Z06',reasonForTransaction:'E64',contractStartDate:'2026-10-01T00:00',validityStartDate:'2026-09-30T00:00'},variant:'F'})
+    expect(result.segments).toEqual(expect.arrayContaining(['DTM+92:202610010000:203','DTM+157:202609300000:203']))
   })
   it('does not turn a report/permission end into contract closure', () => {
     const result = buildProfiledProdatSegments({context:{...base,code:'Z08',reasonForTransaction:'E58',permissionEndDate:'2026-10-01'},variant:'H'})

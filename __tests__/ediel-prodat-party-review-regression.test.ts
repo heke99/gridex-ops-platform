@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 import { selectedAddressFact, selectedInvoiceeFact } from './fixtures/prodat-ud'
 import { describe, expect, it } from 'vitest'
 import { preflightEdielPayload } from '@/lib/ediel/core/messageBuilder/payloadPreflight'
@@ -99,10 +100,10 @@ describe('PR326 review: legacy builder separates legal and transport identities'
   const base = { dependentConditionFacts:{endUserAddressObjects:[selectedAddressFact(point,'tenant-A','9','User-1')],invoiceeObjects:[selectedInvoiceeFact(point,'tenant-A','9','User-1')]}, companyId: 'tenant-A', role: 'supplier', businessCode: 'Z03', sender: { edielId: 'TECH-S' }, receiver: { edielId: 'TECH-R' },
     meteringPoint: { id: point }, customer: { identity: 'User-1', idAgency: '89' as const, name: 'Test User' }, references: { LI: 'CASE', Z05: 'TES', ANJ: 'AUTH' }, codedAttributes: { Z13: 'Z22' }, dates: { startDate: '2026-10-01' }, environment: 'test' }
   it('uses explicit legal parties and countries only in NAD', () => {
-    const input = { ...base, legalSenderId: '00Legal:+?', legalReceiverId: 'Receiver:1', legalSenderCountry: 'DK', legalReceiverCountry: 'NO' }
+    const input = { ...base, legalSenderId: '00Legal:+?', legalReceiverId: 'Receiver:1', legalSenderCountry: 'SE', legalReceiverCountry: 'SE' }
     const raw = buildProdatMessage(input).rawEdifact
-    expect(raw).toContain('NAD+FR+00Legal?:?+??:160:SVK+++++++DK')
-    expect(raw).toContain('NAD+DO+Receiver?:1:160:SVK+++++++NO')
+    expect(raw).toContain('NAD+FR+00Legal?:?+??:160:SVK+++++++SE')
+    expect(raw).toContain('NAD+DO+Receiver?:1:160:SVK+++++++SE')
     expect(parseCanonicalEdielPayload({ rawPayload: raw })).toMatchObject({ sender: 'TECH-S', receiver: 'TECH-R' })
   })
   // ediel-defect: C2-NAD-FR-RESERV
@@ -115,7 +116,7 @@ describe('PR326 review: legacy builder separates legal and transport identities'
   it('rejects an explicit empty legal sender', () => {
     expect(() => buildProdatMessage({ ...base, legalSenderId: '' })).toThrow('prodat_legal_sender_required:Z03')
   })
-  for (const bad of [{ legalReceiverId: 'A'.repeat(36) }, { legalSenderCountry: 'SWE' }, { legalReceiverCountry: '' }]) {
+  for (const bad of [{legalSenderCountry:'DK'}, {legalReceiverCountry:'NO'}, { legalReceiverId: 'A'.repeat(36) }, { legalSenderCountry: 'SWE' }, { legalReceiverCountry: '' }]) {
     it(`rejects explicit invalid legal metadata ${JSON.stringify(bad)}`, () => {
       expect(() => buildProdatMessage({ legalSenderId: 'LEGAL-S', ...base, ...bad })).toThrow(/prodat_(legal_party|party_field)_invalid/)
     })

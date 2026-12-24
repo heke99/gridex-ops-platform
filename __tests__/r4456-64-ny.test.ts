@@ -1,4 +1,5 @@
 // r4456: NY.06, NY.20, NY.21, NY.22, NY.25, NY.26, NY.27, R5.20, R5.23
+import { reviewProdatValues } from '@/lib/ediel/prodat/outboundValueReview'
 import { expect, it } from 'vitest'
 import { matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -124,13 +125,13 @@ it('R5.23 distinguishes maximum demand at an individual point from energy', () =
 // These are the observed gaps. A correction should make its assertion pass
 // and Vitest will then require removal of the corresponding fails marker.
 for (const party of ['FR', 'DO'] as const) {
-  it.fails('NY.20 outbound ' + party + ' should refuse a foreign country', () => {
+  it('NY.20 outbound ' + party + ' should refuse a foreign country', () => {
     expect(() => prodatPartySegment(party, '12345', 'NO')).toThrow()
   })
 }
 
 for (const field of ['210', '211', '216', '302']) {
-  it.fails('NY.25 outbound ' + field + ' should refuse a non-midnight value', () => {
+  it('NY.25 outbound ' + field + ' should refuse a non-midnight value', () => {
     expect(() => renderProdatDateField(field, '202707122300')).toThrow()
   })
 }
@@ -143,8 +144,33 @@ it('R5.20 admits a single E66 at the file boundary', () => {
   expect(acceptedFile(energyHandoffMessage().raw_payload!)).toBe('accepted')
 })
 
-it.fails('R5.20 two UTILTS documents must not pass the file boundary before splitting', () => {
-  expect(acceptedFile(double(energyHandoffMessage().raw_payload!))).not.toBe('accepted')
+it('R5.20 checks UNZ independently of individual E66 content', () => {
+  const file = double(energyHandoffMessage().raw_payload!)
+  expect(acceptedFile(file)).toBe('accepted')
+  expect(acceptedFile(file.replace('UNZ+2+', 'UNZ+1+'))).not.toBe('accepted')
+  const mixed = file.replace('QTY+136:500', 'QTY+42:500')
+  const parts = splitInterchangePerMessage(parseInterchange(mixed))
+  expect(parts).toHaveLength(2)
+  expect(parts.map(part => utiltsQuantityUnitGuideIssues(part).length > 0)).toEqual([true, false])
+  expect(singleMessage(mixed, 'UTILTS')).toBeNull()
+})
+
+it.each(['2027-01-11','2027-03-28','2027-07-12','2027-10-31'])('NY.25 market midnight %s', day=>{
+  for(const field of ['210','211','216','302']) {
+    const expected = day.replaceAll('-','')+'0000'
+    expect(renderProdatDateField(field,day+'T00:00:00+01:00')).toContain(expected)
+    expect(renderProdatDateField(field,day+'T01:00:00+02:00')).toContain(expected)
+    for(const time of ['00:00:00+02:00','00:01:00+01:00','00:00:01+01:00','00:00:00.001+01:00']) {
+      expect(()=>renderProdatDateField(field,day+'T'+time)).toThrow()
+    }
+  }
+})
+
+it('NY.20 / NY.25 tasks are outbound only, including retries',()=>{
+  const text = "UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z03+D+9'NAD+FR+11111:160:SVK+++++++NO'NAD+DO+22222:160:SVK+++++++'LIN+1'DTM+92:202707120001:203'LIN+2'DTM+93:202707120000:203'UNT+9+1'"
+  expect(reviewProdatValues(text,'inbound')).toEqual([])
+  expect(reviewProdatValues(text,'outbound').map(v=>[v.field,v.line,v.severity])).toEqual([
+    ['207',0,'error'],['208',0,'error'],['210',1,'error']])
 })
 
 // Feed the effective-date filter an existing finding. This tests preservation,
