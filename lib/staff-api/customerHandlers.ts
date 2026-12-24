@@ -72,7 +72,7 @@ export async function getStaffCustomers(request: NextRequest): Promise<Response>
 export async function getStaffCustomer(request: NextRequest, input: Params): Promise<Response> {
   return withStaffApi(request, { scopes: ['staff_customers.read'], permission: 'customers.read' }, async ctx => {
     const { ref } = await input.params
-    const customer = await findStaffCustomer(ctx.companyId, ref)
+    const customer = await findStaffCustomer(ctx.companyId, ref, ctx.actorUserId)
     // findStaffCustomer already read this row with the same company scope.
     const detail = await getCustomerForCompany(ctx.companyId, customer.id, customer)
     return staffApiJson({ data: { customer: staffCustomerDetail(ctx.companyId, detail) } })
@@ -86,7 +86,7 @@ export async function patchStaffCustomerContact(request: NextRequest, input: Par
     const body = await readJsonObject(request)
     const patch = parseStaffContactPatch(body)
     const idempotencyKey = requireIdempotencyKey(request)
-    const customer = await findStaffCustomer(ctx.companyId, ref)
+    const customer = await findStaffCustomer(ctx.companyId, ref, ctx.actorUserId)
     try {
       const result = await executeIdempotentPortalWrite({
         request, companyId: ctx.companyId, clientId: ctx.apiClientId, customerId: customer.id,
@@ -125,7 +125,7 @@ export async function postStaffCustomerIdentityChange(request: NextRequest, inpu
     if (typeof body.new_value !== 'string' || body.new_value.length > 32) throw new ApiInputError('Numret måste vara text.', 'invalid_field', 422, 'new_value')
     if (typeof body.reason !== 'string') throw new ApiInputError('Orsak måste vara text.', 'invalid_field', 422, 'reason')
     requireIdempotencyKey(request)
-    const customer = await findStaffCustomer(ctx.companyId, ref)
+    const customer = await findStaffCustomer(ctx.companyId, ref, ctx.actorUserId)
     const field = body.field
     const newValue = body.new_value
     const reason = body.reason

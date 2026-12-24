@@ -25,7 +25,7 @@ export default async function CustomerDuplicatesPage({ searchParams }: {
 } = {}) {
   const admin = await requireAdminPageKeyAccess('customers.list')
   const scope = await resolveAdminTenantReadScope(admin)
-  const loadedGroups = await listDuplicateCustomerGroups(scope.companyId)
+  const loadedGroups = await listDuplicateCustomerGroups(scope.companyId, admin.userId)
   const groups = scope.isPlatformAdmin ? loadedGroups : loadedGroups.filter(group => group.candidates.every(candidate => candidate.company_id === scope.companyId))
   // Same company-scoped check as the merge action.
   const canMerge = scope.isPlatformAdmin || (scope.companyId ? await canPresentCompanyOperationalAction(CUSTOMER_MERGE_ACCESS, scope.companyId) : false)

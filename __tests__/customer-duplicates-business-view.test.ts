@@ -29,7 +29,7 @@ beforeEach(() => {
 const render = async () => renderToStaticMarkup(await Page())
 it('keeps read-only duplicate review scoped and free of merge controls or technical wording', async () => {
   const html = await render()
-  expect(io.list).toHaveBeenCalledWith('company-a')
+  expect(io.list).toHaveBeenCalledWith('company-a', 'staff')
   expect(html).toContain('Syntetisk kund one')
   expect(html).toContain('href="/admin/customers/two"')
   expect(html).not.toContain('200001011234')

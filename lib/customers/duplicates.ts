@@ -1,4 +1,5 @@
-import { RESTRICTED_CUSTOMER_LABEL } from '@/lib/customers/protectedCustomerMask'
+import { RESTRICTED_CUSTOMER_LABEL, withProtectedCustomerMask } from '@/lib/customers/protectedCustomerMask'
+import { protectedCustomerAccess, protectedCustomerIds } from '@/lib/customers/protectedIdentity'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   normalizeIdentityDigits,
@@ -53,12 +54,30 @@ function pushGroup(
   groups.push({ groupKey: key, reason, candidates: unique })
 }
 
-export async function listDuplicateCustomerGroups(companyId: string | null): Promise<DuplicateCustomerGroup[]> {
+const CANDIDATE_LIMIT = 1200
+
+// Keep any permission to read protected cards local to this list.
+const readCandidates = withProtectedCustomerMask(async (companyId: string | null, actorUserId: string) => {
+  const protectedIds = await protectedCustomerIds(companyId)
+  const opened = new Map<string, string>()
+  if (actorUserId && protectedIds.size) {
+    // Limit checks to the cards in the list. A platform list can span several companies.
+    let scope = supabaseService.from('customers').select('id, company_id')
+      .order('created_at', { ascending: false }).order('id').limit(CANDIDATE_LIMIT)
+    if (companyId) scope = scope.eq('company_id', companyId)
+    const { data, error } = await scope
+    if (error) throw error
+    for (const row of data ?? []) {
+      if (!row.company_id || (companyId && row.company_id !== companyId) || !protectedIds.has(row.id)) continue
+      const access = await protectedCustomerAccess({ companyId: row.company_id, actorUserId, customerId: row.id })
+      if (access === 'allowed') opened.set(row.id, row.company_id)
+    }
+  }
+
   let query = supabaseService
     .from('customers')
     .select('id, company_id, customer_number, full_name, first_name, last_name, company_name, email, personal_number, org_number, created_at')
-    .order('created_at', { ascending: false })
-    .limit(1200)
+    .order('created_at', { ascending: false }).order('id').limit(CANDIDATE_LIMIT)
 
   if (companyId) query = query.eq('company_id', companyId)
 
@@ -66,7 +85,13 @@ export async function listDuplicateCustomerGroups(companyId: string | null): Pro
   if (error) throw error
 
   // Masked rows all carry the same neutral text; they are not duplicates of each other.
-  const rows = ((data ?? []) as DuplicateCustomerCandidate[]).filter(row => row.full_name !== RESTRICTED_CUSTOMER_LABEL)
+  return ((data ?? []) as DuplicateCustomerCandidate[]).filter(row =>
+    (!companyId || row.company_id === companyId) && row.full_name !== RESTRICTED_CUSTOMER_LABEL &&
+    (!protectedIds.has(row.id) || opened.get(row.id) === row.company_id))
+})
+
+export async function listDuplicateCustomerGroups(companyId: string | null, actorUserId: string): Promise<DuplicateCustomerGroup[]> {
+  const rows = await readCandidates(companyId, actorUserId)
   const byEmail = new Map<string, DuplicateCustomerCandidate[]>()
   const byPersonal = new Map<string, DuplicateCustomerCandidate[]>()
   const byOrg = new Map<string, DuplicateCustomerCandidate[]>()
