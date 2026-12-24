@@ -26,6 +26,8 @@ import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import { ACTOR_TEST_CASE_MESSAGES, ACTOR_TEST_CASE_SAVED, ACTOR_TEST_TASK_TYPE } from '@/lib/ediel/sla/actorTestWatch'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import ActorTestCase from './ActorTestCase'
+import ProductionReceiptButton from './ProductionReceiptButton'
+import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
 import type {
  CustomerSiteRow,
  MeteringPointRow,
@@ -119,15 +121,18 @@ function LastResortCaseLink({ id }: { id: string | null }) {
 }
 
 /** Ett mottaget Z04A eller Z04D. Ärendet om sistahandsleverans öppnas när startdatumet kräver det eller när datumen inte avgör. */
-function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
+function SupplyNoticeLinks({ task, canWrite }: { task: CustomerOperationTaskRow; canWrite: boolean }) {
  const received = task.task_type === 'ediel_supply_reception'
  const id = (received || task.task_type === 'last_resort_notice') && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
  if (typeof id !== 'string') return null
  const periods = Array.isArray(task.metadata?.receptionPeriods) ? task.metadata.receptionPeriods : []
  const lastResort = !received || ['last_resort', 'crosses_2027_07_01', 'undetermined'].some((period) => periods.includes(period))
  const className = 'inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 '
+ const waiting = received ? waitingProduction(task.metadata) : []
  return <>
+  {waiting.length ? <ul className="w-full list-disc pl-5 text-xs text-slate-700">{waiting.map(line => <li key={line}>{line}</li>)}</ul> : null}
   {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {canWrite && received && task.status !== 'cancelled' && periods.includes('mandatory_purchase') ? <ProductionReceiptButton taskId={task.id} /> : null}
   {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
  </>
 }
@@ -255,7 +260,7 @@ export default async function AdminOperationsTasksPage({
  const decisionSaved = UNDERLAY_DECISION_SAVED.includes(decisionCode)
  const actorTestCode = resolvedSearchParams.actorTest ?? ''
  const actorTestMessage = Object.hasOwn(ACTOR_TEST_CASE_MESSAGES, actorTestCode) ? ACTOR_TEST_CASE_MESSAGES[actorTestCode] : null
- const canCloseActorTest = await canPresentAdminAction(['communication.write'])
+ const canWriteCommunication = await canPresentAdminAction(['communication.write'])
  const decisionSettled = decisionCode === UNDERLAY_RELEASE_SETTLED
  const canDecideCorrection = await canPresentAdminAction(['billing_underlay.write'])
  const correctionTasks = tasks.filter(task => task.task_type === UNDERLAY_CORRECTION_TASK_TYPE && !['done', 'cancelled', 'completed'].includes(task.status))
@@ -507,7 +512,7 @@ export default async function AdminOperationsTasksPage({
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />
- <ActorTestCase task={task} userId={context.userId} canClose={canCloseActorTest} />
+ <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
 
  <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
  <div>Kund: <CustomerName id={task.customer_id} /></div>
@@ -533,7 +538,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <SupplyNoticeLinks task={task} />
+ <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
@@ -695,7 +700,7 @@ export default async function AdminOperationsTasksPage({
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
  <ResponseRiskNote task={task} userId={context.userId} />
- <ActorTestCase task={task} userId={context.userId} canClose={canCloseActorTest} />
+ <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}
  </td>
 
@@ -763,7 +768,7 @@ export default async function AdminOperationsTasksPage({
  label="Blockerad"
  />
  ) : null}
- <SupplyNoticeLinks task={task} />
+ <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
