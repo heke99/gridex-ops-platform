@@ -1,3 +1,4 @@
+import ProductionProposal from '@/components/admin/production/ProductionProposal'
 import { ReviewGuide } from './ReviewGuide'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -7,6 +8,7 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getAdminPageRequirement, hasPermissionRequirement } from '@/lib/admin/accessModel'
 import { getCustomerCaseById, listCustomerCaseEvents, listCustomerCases } from '@/lib/customer-cases/db'
 import { EDIEL_OPERATIONAL_CASE_SOURCES, isEdielOperationalCaseSource } from '@/lib/ediel/operations/operationalCaseSources'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { isCompanyWritableInTenantWorkspace } from '@/lib/tenant/lifecycle'
@@ -146,6 +148,18 @@ export default async function EdielOperationalCasesPage({ searchParams }: { sear
   const operational = selectedCase && !scope.isPlatformAdmin && context.permissions.includes('cases.write') ? await getOperationalCompanyScope(context.userId) : null
   const membership = operational?.memberships.find((row) => row.companyId === scope.companyId)
   const canTriage = Boolean(selectedCase && operational && context.companyId === scope.companyId && operational.companyId === scope.companyId && membership?.status === 'active' && isCompanyWritableInTenantWorkspace(membership.companyStatus))
+  let productionPoint: string | null = null
+  if (canTriage && selectedCase?.customer_id && (selectedCase.metering_point_id || selectedCase.site_id)
+    && context.permissions.includes('communication.write') && context.permissions.includes('customers.read')) {
+    const points = tenantSelect(selectedCase.company_id,'metering_points','id,company_id,customer_id,site_id,product_direction')
+      .eq('customer_id',selectedCase.customer_id).eq('product_direction','production')
+    const { data, error } = await (selectedCase.metering_point_id
+      ? points.eq('id',selectedCase.metering_point_id) : points.eq('site_id',selectedCase.site_id!)).limit(2) as unknown as { data: { id:string;company_id:string;customer_id:string;product_direction:string;site_id:string }[]|null;error:unknown }
+    if (!error && data?.length === 1 && data[0].company_id === selectedCase.company_id
+      && data[0].customer_id === selectedCase.customer_id && data[0].product_direction === 'production'
+      && (!selectedCase.site_id || data[0].site_id === selectedCase.site_id)
+      && (!selectedCase.metering_point_id || data[0].id === selectedCase.metering_point_id)) productionPoint = data[0].id
+  }
   const supplyEndReview = selectedCase?.reason_category === 'final_metering_and_billing'
     ? sourceId && sourceValid ? await readSupplyEndCaseReview(selectedCase, sourceId) : 'unavailable'
     : null
@@ -188,6 +202,7 @@ export default async function EdielOperationalCasesPage({ searchParams }: { sear
             {sourceId && sourceValid ? scope.isPlatformAdmin ? <Link href={`/admin/ediel/messages/${sourceId}`} className="underline focus-visible:outline">Källmeddelande {sourceId}</Link> : <p>Ärendet är kopplat till ett inkommet besked.</p> : <p>Källmeddelande kan inte verifieras för detta bolag.</p>}
             {selectedCase.customer_id && customerValid ? <p><Link href={`/admin/customers/${selectedCase.customer_id}`} className="underline focus-visible:outline">Visa kund</Link></p> : <p>Kundlänk är inte tillgänglig för detta bolag eller denna behörighet.</p>}
           </div>
+          {productionPoint && selectedCase.customer_id ? <ProductionProposal key={selectedCase.company_id+selectedCase.id+productionPoint} target={{companyId:selectedCase.company_id,customerId:selectedCase.customer_id,pointId:productionPoint,caseId:selectedCase.id}}/> : null}
           {canTriage ? <form action={updateEdielOperationalCaseStatusAction} className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 p-4"><input type="hidden" name="case_id" value={selectedCase.id} /><div><label htmlFor="ediel-case-status" className="block text-sm font-semibold">Ärendestatus</label><p className="text-sm text-slate-600">Aktuell status: {formatStatusLabel(selectedCase.status, 'Okänd status', 'Okänd status')}</p><select id="ediel-case-status" name="status" required defaultValue="" className="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="" disabled>Välj ny status</option><option value="open">Öppen</option><option value="action_required">Kräver åtgärd</option><option value="awaiting_external_response">Väntar externt svar</option><option value="manual_follow_up">Manuell uppföljning</option><option value="resolved">Löst</option><option value="closed">Stängd</option></select></div><button type="submit" className="rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950">Spara status</button></form> : null}
           <div><h3 className="font-semibold">Ärendehändelser</h3><ol className="mt-2 space-y-2">{events.map((event) => <li key={event.id} className="rounded-xl border border-slate-200 p-3 text-sm"><p>{scope.isPlatformAdmin ? event.message : tenantEventLabel(event)}</p><p className="text-xs text-slate-600">{formatAdminDateTime(event.created_at)}</p></li>)}</ol></div>
         </article>}

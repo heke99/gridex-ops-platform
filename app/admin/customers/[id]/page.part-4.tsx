@@ -1256,6 +1256,7 @@ export async function CustomerAdminDetailPage({
           description="Kundens anläggning, mätpunkt, nätägare och vad som eventuellt saknas."
         >
           {!isPlatformAdmin ? <CustomerSitesBusinessView
+            canPlanProduction={access.companyId === customerCompanyId && ["cases.write","communication.write","customers.read"].every(key => access.permissions.includes(key))}
             companyId={customerCompanyId}
             customerId={id}
             primarySiteId={customerCardSnapshot.primarySite?.id ?? null}
