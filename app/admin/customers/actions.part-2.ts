@@ -1,3 +1,4 @@
+import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
@@ -929,7 +930,7 @@ export async function createCustomerGraph(
       ? {
           type: "registered",
           street_1: normalizedStreet,
-          street_2: normalizedCareOf,
+          street_2: registeredCareOf(normalizedCareOf),
           postal_code: normalizedPostalCode,
           city: normalizedCity,
           country: normalizedCountry,

@@ -37,8 +37,12 @@ export default function RegisteredContractForms({ contractId }: { contractId: st
           <Common kind="masterdata_declaration" contractId={contractId} />
           <label className={label}>Kundtyp<select name="identityType" required defaultValue="" className={control}><option value="">Välj kundtyp</option><option value="person">Privatperson</option><option value="organization">Företag</option></select></label>
           <label className={label}>Personnummer (12 siffror) eller organisationsnummer<input name="identity" required maxLength={20} className={control} /></label>
-          <label className={label}>Namn<input name="name" required maxLength={70} className={control} /></label>
-          <label className={label}>Gatuadress<input name="street" required maxLength={35} className={control} /></label>
+          <label className={label}>Efternamn eller företagsnamn<input name="name" required maxLength={70} className={control} /></label>
+          <label className={label}>Förnamn för privatperson<input name="firstName" maxLength={35} className={control} /></label>
+          <p className="sm:col-span-2">Fyll i minst en adressrad. Skriv varje del som i avtalet, inklusive Box eller c/o.</p>
+          <label className={label}>Gatuadress<input name="street" maxLength={35} className={control} /></label>
+          <label className={label}>Box<input name="box" maxLength={35} className={control} /></label>
+          <label className={label}>C/o<input name="careOf" maxLength={35} className={control} /></label>
           <label className={label}>Postnummer<input name="postalCode" required maxLength={9} className={control} /></label>
           <label className={label}>Ort<input name="city" required maxLength={35} className={control} /></label>
           <label className={label}>Landskod<input name="country" required defaultValue="SE" pattern="[A-Z]{2}" className={control} /></label>

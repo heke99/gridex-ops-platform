@@ -1,3 +1,6 @@
+import { invoiceeNameLines } from '../prodat/partyNameLines'
+export { invoiceeNameLines } from '../prodat/partyNameLines'
+import { singleAddress } from '../prodat/addressSlots'
 import {supabaseService} from '@/lib/supabase/service'
 import {tenantDb} from '@/lib/supabase/tenantDb'
 type ScopedSelect=ReturnType<ReturnType<typeof supabaseService.from>['select']>
@@ -29,27 +32,11 @@ function wireAddress({street,postalCode,city,country:given}:{street:string;posta
  if(!street||!postalCode||!city)throw Error(heldBasisMessage('prodat_invoicee_held',['contract_billing_address_incomplete']))
  if(street.length>35||city.length>35)throw Error(heldBasisMessage('prodat_invoicee_held',['contract_billing_address_too_long']))
  // NAD+IV bär postnumret utan mellanslag.
- return{lines:[street,'',''],postalCode:postalCode.replace(/\s/g,''),city,country}
+ return{lines:lines(singleAddress(street)),postalCode:postalCode.replace(/\s/g,''),city,country}
 }
 
 /** Går texten att skicka? Meddelandets teckenuppsättning saknar till exempel Ł. */
 function sendable(value:string):boolean{try{assertEdifactUnocText(value);return true}catch{return false}}
-
-/** P26.A Bilaga 3: ett företagsnamn över 35 tecken fortsätter i det andra fältet, och mottagaren fogar ihop dem.
- * Är det första fältet 34 tecken lägger mottagaren till ett blanksteg. Namnet delas så att det blir helt igen.
- * För en privatperson får hela namnet bara stå i det första fältet. Null när namnet inte får plats. Inget klipps. */
-export function invoiceeNameLines(name:string,company:boolean):string[]|null{
- if(name.length<=35)return[name]
- if(!company)return null
- for(let at=35;at>0;at--){
-  const space=name[at]===' '
-  if(at===34?!space:space||name[at-1]===' ')continue
-  const rest=name.slice(space?at+1:at)
-  if(rest.length>35)return null
-  if(!rest.startsWith(' ')&&name[at-1]!==' ')return[name.slice(0,at),rest]
- }
- return null
-}
 
 const nameParts=(value:string)=>value.toLocaleLowerCase('sv').split(/[\s,]+/).filter(Boolean).sort().join(' ')
 type Payer={identity:InvoiceeIdentity;nameLines:string[]}
@@ -89,19 +76,20 @@ export async function readContractInvoicee(input:{companyId:string;customerId:st
  const separate=contract.billing_address_same_as_site===false&&clean(contract.billing_street)!==''
  const invoiceeAddress:InvoiceeAddress=input.choice?input.choice.kind==='customer'?endUserAddress:{...wireAddress(input.choice,input.endUser),representation}
   :input.site!==undefined?{...billedAddress(contract,input.site,input.endUser),representation}:separate
-  ?{lines:[clean(contract.billing_street),'',''],postalCode:clean(contract.billing_postal_code).replace(/\s/g,''),city:clean(contract.billing_city),country:clean(contract.billing_country)||input.endUser.country,representation}
+  ?{lines:lines(singleAddress(clean(contract.billing_street))),postalCode:clean(contract.billing_postal_code).replace(/\s/g,''),city:clean(contract.billing_city),country:clean(contract.billing_country)||input.endUser.country,representation}
   :endUserAddress
  const differs=invoiceeAddressesDiffer(endUserAddress,invoiceeAddress)===true
  // Utan egen adress skickas ingen fakturamottagare. Då beskriver faktat bara kunden.
  const{identity,nameLines}=differs?payer(contract,input.endUser,input.choice):{identity:{...input.endUser.identity},nameLines:[...input.endUser.nameParts].slice(0,2)}
- const street=invoiceeAddress.lines.filter((line):line is string=>typeof line==='string'&&line!=='')
+ const street=invoiceeAddress.lines.map(line=>typeof line==='string'?line:'')
+ while(street.length && !street.at(-1))street.pop()
  if(differs&&![...nameLines,...street,String(invoiceeAddress.city??'')].every(sendable))throw Error(heldBasisMessage('prodat_invoicee_held',['invoicee_not_sendable']))
  const fact:ProdatInvoiceeObject={meteringPointId:input.meteringPointId,identityAgency:input.identityAgency,
   endUser:{identity:{...input.endUser.identity},address:endUserAddress},
   invoicee:{identity,nameLines,address:invoiceeAddress,availability:'available'},
   event:{state:'none',reference},source:{kind:'caller_selection',companyId:input.companyId,reference}}
  return{fact,invoicee:differs?{id:identity.id,idCodeListQualifier:identity.qualifier,idAgency:'260',name:nameLines[0]??'',nameLines,
-  address:street[0]??'',addressLines:street,city:String(invoiceeAddress.city??''),postalCode:String(invoiceeAddress.postalCode??''),country:String(invoiceeAddress.country??'')}:null}
+  address:street.find(Boolean)??'',addressLines:street,city:String(invoiceeAddress.city??''),postalCode:String(invoiceeAddress.postalCode??''),country:String(invoiceeAddress.country??'')}:null}
 }
 
 /** Field 261 (RFF+ANJ) refers to the agreement or mandate behind the message. The contract number is printed on

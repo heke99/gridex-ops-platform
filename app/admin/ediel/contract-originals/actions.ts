@@ -8,7 +8,7 @@ const optional=(f:FormData,k:string)=>{const v=text(f,k);return v===''?null:v}
 const file=async(form:FormData,k:string)=>{const all=form.getAll(k);if(all.length!==1||!(all[0] instanceof File)||all[0].size<1||all[0].size>CONTRACT_ORIGINAL_MAX_BYTES)throw Error('contract_original_file_required');return Buffer.from(await all[0].arrayBuffer()).toString('base64')}
 /** Uppgiften gäller först när en annan person har godkänt den på samma sida. */
 export async function registerContractSourceAction(form:FormData){
- const kind=text(form,'kind'),fields=kind==='contract_requested_method'?['requestedMethod']:['identityType','identity','name','street','postalCode','city','country','validFrom']
+ const kind=text(form,'kind'),fields=kind==='contract_requested_method'?['requestedMethod']:['identityType','identity','name','street',...['firstName','box','careOf'].filter(k=>form.has(k)),'postalCode','city','country','validFrom']
  let target:string
  try{const result=await registerContractSource({kind,contractId:text(form,'contractId').trim(),environment:text(form,'environment'),agreementBase64:await file(form,'agreement'),sourceReference:text(form,'sourceReference'),sourceVersion:text(form,'sourceVersion'),...Object.fromEntries(fields.map(k=>[k,text(form,k)]))} as RegisteredContractSourceInput);target='artifactId='+encodeURIComponent(result.artifactId)}
  catch(error){if(!(error instanceof RegisteredContractError))throw error;target='error='+encodeURIComponent(error.code)+'&contractId='+encodeURIComponent(text(form,'contractId').trim())}
