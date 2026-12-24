@@ -52,6 +52,8 @@ import type {
 import type { CustomerSiteRow, MeteringPointRow, GridOwnerRow } from '@/lib/masterdata/types'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { formatStatusLabel } from '@/lib/ui/format'
+import SwitchFollowUp from '@/components/admin/operations/SwitchFollowUp'
+import { readMoveInWatch } from '@/lib/ediel/operations/moveInWatch'
 import SwitchT24Panel, { readSwitchT24Observation } from '@/components/admin/operations/SwitchT24Panel'
 import Z03InvoiceePanel, { readZ03InvoiceeForSwitch } from '@/components/admin/operations/Z03InvoiceePanel'
 import { readSwitchT24Timeline } from '@/lib/ediel/operations/switchT24Watch'
@@ -393,9 +395,21 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  // J01: T24-stegen för bolagets eget byte, med registrering för switching.write.
  const hasOwnZ03 = Boolean(request.outbound_z03_message_id)
- const t24Panel = <SwitchT24Panel companyId={requestCompanyId} switchRequestId={request.id} originalMessageId={request.outbound_z03_message_id ?? null}
+ const watch = await readMoveInWatch(request)
+ const t24Panel = <>
+   {watch && <section className="space-y-2 rounded-lg border border-sky-300 bg-sky-50 p-4 text-sm text-slate-950">
+     <h2 className="font-semibold">Inflyttning bevakas · Z03LK</h2>
+     <p>Positiv APERAK har kommit. Invänta Z04LK och kontrollera mejl från nätföretaget om bevakning eller avslag.</p>
+     {watch.from && watch.until && <p>Ordinarie startintervall är {watch.from} till och med {watch.until}. Vid nyanslutning kan bevakningen pågå i upp till 14 månader från begärd start.</p>}
+     <p>{watch.status === 'cancel' ? 'Avtalet gäller inte längre. Hantera återkallelse med Z03C.'
+       : watch.status === 'review' ? 'Kontrollera avtalet manuellt. Om det inte längre gäller ska du hantera återkallelse med Z03C.'
+       : 'Avtalet är signerat eller aktivt. Följ upp att det fortsätter gälla under bevakningen.'}</p>
+   </section>}
+   <SwitchFollowUp originalId={request.outbound_z03_message_id ?? null} companyId={requestCompanyId} requestId={request.id} canRecord={access.permissions.includes('switching.write')} />
+   <SwitchT24Panel companyId={requestCompanyId} switchRequestId={request.id} originalMessageId={request.outbound_z03_message_id ?? null}
    canRecord={access.permissions.includes('switching.write')} observed={await readSwitchT24Observation(requestCompanyId, request.id, hasOwnZ03)}
    timeline={hasOwnZ03 ? await readSwitchT24Timeline(requestCompanyId, request.id) : null} />
+ </>
 
  const invoiceePanel = <Z03InvoiceePanel request={request} saved={await readZ03InvoiceeForSwitch(requestCompanyId, request)} canSave={access.permissions.includes('switching.write')} />
 

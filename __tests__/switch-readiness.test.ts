@@ -580,3 +580,25 @@ describe('checkSupplierSwitchReadiness warns about an identity with a wrong chec
     expect(result.blockers).toContainEqual(expect.objectContaining({ code: 'gridex_customer_review_required' }))
   })
 })
+
+// r4456: NY.12
+it('compares the contract with the selected switch date even when the caller suggests a later start', async () => {
+  contractRow.current = {
+    id: 'contract-1', is_distance_agreement: true, signed_at: '2026-05-01T10:00:00Z',
+    withdrawal_information_sent_at: '2026-05-29T10:00:00Z',
+  }
+  const input = { ...BASE_INPUT, switchRequestId: 'switch-1', requestedStartDate: '2026-07-01' }
+  const held = await checkSupplierSwitchReadiness(input)
+  expect(held.ready).toBe(false)
+  expect(held.blockers.map(b => b.code)).toContain('switch_withdrawal_review_required')
+  expect(held.readinessSnapshot.switch_withdrawal).toMatchObject({
+    lastWithdrawalDay: '2026-06-12', lastRecallDay: '2026-06-11', blocked: true,
+  })
+  contractRow.current.withdrawal_information_sent_at = '2026-05-28T10:00:00Z'
+  const released = await checkSupplierSwitchReadiness(input)
+  expect(released.blockers.map(b => b.code)).not.toContain('switch_withdrawal_review_required')
+  expect(released.readinessSnapshot.switch_withdrawal).toMatchObject({ blocked: false })
+  const other = await checkSupplierSwitchReadiness({ ...input, companyId: 'company-2' })
+  expect(other.ready).toBe(false)
+  expect(other.readinessSnapshot.switch_withdrawal).toBeUndefined()
+})
