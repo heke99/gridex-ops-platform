@@ -381,6 +381,7 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     const page = renderToStaticMarkup(createElement(WrongRecipientErasureSettings, { setting: await readWrongRecipientErasureSetting(), feedback: null }))
     expect(page).toContain('Borttagning: <strong>Av</strong>')
     expect(page).toContain('Innehållet tas då bort även ur ändringsloggen. Loggen behåller tid, avsändare, kontrollsumma och vårt svar.')
+    expect(page).toContain('Bär mejlet även annat, till exempel text eller en bilaga, tas inget bort.')
   })
 
   it('rör ingenting när inställningen är av, och bara en plattformsadministratör slår på den', async () => {

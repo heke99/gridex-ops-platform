@@ -17,6 +17,7 @@ export default function WrongRecipientErasureSettings({ setting, feedback }: { s
           När den är på tas innehållet i ett PRODAT till fel mottagare bort så snart svaret är sänt, och brevet tas bort ur brevlådan. Det går inte att ångra. Tider, hash, svar och händelser behålls.
         </p>
         <p className="mt-1 max-w-3xl text-sm font-semibold text-slate-900">Innehållet tas då bort även ur ändringsloggen. Loggen behåller tid, avsändare, kontrollsumma och vårt svar.</p>
+        <p className="mt-1 max-w-3xl text-sm text-slate-700">Bär mejlet även annat, till exempel text eller en bilaga, tas inget bort. Det blir ett ärende och brevet ligger kvar.</p>
       </div>
       {feedback && Object.hasOwn(FEEDBACK, feedback) ? <p role={feedback === 'saved' ? 'status' : 'alert'} className="text-sm font-semibold text-slate-900">{FEEDBACK[feedback]}</p> : null}
       {setting === null ? <p role="alert" className="text-sm font-semibold text-red-800">Inställningen kunde inte läsas.</p> : (
