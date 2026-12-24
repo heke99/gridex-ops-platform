@@ -25,8 +25,8 @@ import {
  resolveOutboundMessageVersionRuntime,
  type ResolvedVersionWindow,
 } from '@/lib/ediel/config'
+import { CancelMessageForm } from './CancelMessageForm'
 import {
- cancelEdielMessageAction,
  createAckDraftAction,
  createNegativeUtiltsResponseAction,
  processEdielOperationalMessageAction,
@@ -572,16 +572,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  ) : null}
 
  {message.status !== 'cancelled' && String(message.message_standard) !== 'email' ? (
- <form action={cancelEdielMessageAction}>
- <input type="hidden" name="edielMessageId" value={message.id} />
- <input type="hidden" name="reason" value="Dold från meddelandedetalj för renare Ediel-testvy." />
- <button
- type="submit"
- className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700"
- >
- Dölj från arbetsvy
- </button>
- </form>
+ <CancelMessageForm messageId={message.id} />
  ) : null}
 
 
