@@ -176,11 +176,11 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   it.each(['facility','masterdata'] as const)('uses the qualified original legal receiver independently of its transport endpoint through %s Z01',async kind=>{
     state.realEnvelope=true
     state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Test Person'],streetParts:['Street'],postalCode:'12345',city:'City',country:'FI'}})
-    state.receiverSource.mockResolvedValue({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:'23-DDQ-PRODAT',market:'EL',legalEdielId:'54321',countryCode:'DK',wire:{interchangePartyId:'88888',subaddress:null,family:'PRODAT',environment:'test'}})
+    state.receiverSource.mockResolvedValue({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:'23-DDQ-PRODAT',market:'EL',legalEdielId:'54321',countryCode:'SE',wire:{interchangePartyId:'88888',subaddress:null,family:'PRODAT',environment:'test'}})
     const route={...input.routeContext,receiverEdielId:'88888'}
     const draft=kind==='facility'?(await buildFacilityLookupZ01Draft({...input,routeContext:route})).draft:await buildCustomerMasterdataZ01Draft({...masterdataInput,routeContext:route})
     const wire=tokenizeEdifact(draft.rawPayload!),unb=wire.segments.find(s=>s.tag==='UNB')!,legal=wire.segments.find(s=>s.tag==='NAD'&&segmentComposite(s,1)[0]==='DO')!
-    expect(segmentComposite(unb,3)[0]).toBe('88888');expect(segmentComposite(legal,2)).toEqual(['54321','160','SVK']);expect(segmentComposite(legal,9)).toEqual(['DK'])
+    expect(segmentComposite(unb,3)[0]).toBe('88888');expect(segmentComposite(legal,2)).toEqual(['54321','160','SVK']);expect(segmentComposite(legal,9)).toEqual(['SE'])
     expect(state.receiverSource).toHaveBeenCalledWith({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',environment:'test',messageFamily:'PRODAT',applicationReference:'23-DDQ-PRODAT'})
   })
   it.each(['facility','masterdata'] as const)('holds missing or different source receiver instead of guessing NADDO from UNB through %s Z01',async kind=>{

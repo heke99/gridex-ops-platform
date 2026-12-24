@@ -1,9 +1,9 @@
 // r4456: NY.32, R5.25
 import type { PGlite } from '@electric-sql/pglite'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { approve } from './helpers/biPointFixture'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 let db: PGlite
@@ -105,7 +105,7 @@ beforeAll(async () => {
   expect(original).toMatchObject({ status: 'authorized' })
   hashes = await sharedHashes()
   for (const migration of ['20270110174000_bi_roles', '20270110174500_bi_points', '20270110175500_bi_network', '20270110176000_bi_supplier_point_identity']) {
-    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
+    await applyForwardMigration(db, migration)
   }
 }, 300000)
 afterAll(async () => { await db?.close() })

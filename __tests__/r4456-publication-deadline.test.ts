@@ -21,7 +21,7 @@ afterAll(async () => { await db?.close() })
 const save = (company: string, elapsed: number, actor = REGISTRAR) => db.query(
   "SELECT gridex_admin_set_agent_publication_v1($1,(now() AT TIME ZONE 'Europe/Stockholm')::date - $2::integer,$3)",
   [company,elapsed,actor])
-const read = async (company: string) => (await db.query(
+const read = async (company: string) => (await db.query<{ overview: Record<string, unknown> }>(
   'SELECT gridex_agent_publication_v1($1) AS overview',[company])).rows[0].overview
 
 it('öppnar en enda uppgift vid 14 dagar och lånar inget godkännande från ett annat bolag', async () => {

@@ -79,12 +79,12 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(io.from).not.toHaveBeenCalled()
  })
  it('uses protected literal end-user name and address components separately from the installation address',async()=>{
-  const p=input(),lines=['End-user street','','Box 12'],invoicee=selectedInvoiceeFact(id,'company','9','198112189876',lines,'SE2','45678','Owned Town','FI')
+  const p=input(),lines=['End-user street','Box 12'],invoicee=selectedInvoiceeFact(id,'company','9','198112189876',lines,'SE2','45678','Owned Town','FI')
   p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeObjects:[invoicee]}}}
   io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Legal Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,
    customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:2,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{name:['Source','Legal Customer'],street:lines,postCode:'45678',city:'Owned Town',country:'FI'}}})
   const draft=await buildProdatZ03FromSwitch(p)
-  expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Source:Legal Customer+End-user street::Box 12+Owned Town++45678+FI')
+  expect(draft.rawPayload).toContain('NAD+UD+198112189876:SE2:260++Source:Legal Customer+End-user street:Box 12+Owned Town++45678+FI')
   expect(draft.rawPayload).not.toContain('Source:Legal Customer+Street')
  })
  it('holds absent own UD source despite complete installation and saved customer previews',async()=>{

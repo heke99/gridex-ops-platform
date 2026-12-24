@@ -1,7 +1,7 @@
 // r4456: NY.32, R5.25
 import type { PGlite } from '@electric-sql/pglite'
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 let db: PGlite
@@ -18,11 +18,11 @@ async function shared() {
 }
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await db.exec(readFileSync('supabase/migrations/20270110174000_bi_roles.sql','utf8'))
+  await applyForwardMigration(db, '20270110174000_bi_roles')
   const before = await shared()
   expect(before).toHaveLength(4)
   for(const name of ['20270110174500_bi_points','20270110175500_bi_network', '20270110176000_bi_supplier_point_identity']) {
-    await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'))
+    await applyForwardMigration(db, name)
   }
   expect(await shared()).toEqual(before)
   console.info('BI före och efter',before)

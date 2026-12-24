@@ -185,7 +185,7 @@ export async function processCustomerDataRequest(job: JobRow): Promise<JobOutcom
     site_id: job.customer_site_id, metering_point_id: job.metering_point_id,
   })
   if (!scopeAuthorization.gridOwnerDocumentId) {
-    const blockedRequest = await requestForSite(siteRequest, (key) => createRequest(key))
+    const blockedRequest = await requestForSite({ ...siteRequest, exactPoint: true }, (key) => createRequest(key))
     const blockedByOther = stopAtOther(blockedRequest)
     if (blockedByOther) return blockedByOther
     const checked = await checkCustomerInfoRequestAuthorization({

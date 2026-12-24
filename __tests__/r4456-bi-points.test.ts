@@ -2,9 +2,9 @@
 // Verklig Z14-läsare, tillståndsliggare och källkontroll. Underlaget för ett
 // tidigare godkännande sätts upp direkt i den isolerade testdatabasen.
 import type { PGlite } from '@electric-sql/pglite'
-import { readFileSync } from 'node:fs'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
 import { approve } from './helpers/biPointFixture'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const id = (n: number) => '17450000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -21,7 +21,7 @@ let db: PGlite
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await db.exec(readFileSync('supabase/migrations/20270110174500_bi_points.sql','utf8'))
+  await applyForwardMigration(db, '20270110174500_bi_points')
   await db.exec('begin; set local session_replication_role=replica; set local timezone to \'UTC\'')
   for (const t of tenants) {
     await db.query(`insert into public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from)
