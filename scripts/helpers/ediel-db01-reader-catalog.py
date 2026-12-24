@@ -253,6 +253,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51534254639: the readable received Z02 (20261226300000). Same reader scope.
     'efefef384713cd554fe9aa16d77847f8a5d5d36dba5fdc04398eb9702d645278':
         'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
+    # Capture 51547749540: collection 5 (20261227000000, 20261227800000). Same reader scope.
+    '1dffd96ad3c83355c028d96a278b4d29868f1048358a6ef7888ac5d1e7df296c':
+        'bd7684dc153598dc47de84f75e1eea00e7e27e77d72a28870e88611031f59076',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
