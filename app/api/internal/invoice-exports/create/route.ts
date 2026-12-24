@@ -1,3 +1,4 @@
+import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { billingMonthAliasConflictMessage, hasConflictingBillingMonthAliases } from '@/lib/billing/billingMonthInput'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { NextResponse } from 'next/server'
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
       blocked_customers_are_not_reserved_or_sent: true,
     })
   } catch (error) {
+    if (error instanceof MonthIncompleteError) return NextResponse.json({ error: error.message }, { status: 409 })
     return internalApiError({
       context: 'invoice_review_prepare_failed',
       error,

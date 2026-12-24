@@ -1,3 +1,6 @@
+import { withBillingLease } from "./monthLease"
+import { withAutomationLock } from '@/lib/automation/locks'
+import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode, type InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
@@ -686,7 +689,7 @@ async function createGroupedDraft(input: {
   return receipt.existing
 }
 
-export async function prepareInvoiceDraftsForReview(input: {
+type PreparationInput = {
   companyId: string
   billingMonth: string
   environment?: 'test' | 'production'
@@ -697,9 +700,36 @@ export async function prepareInvoiceDraftsForReview(input: {
   billingUnderlayId?: string | null
   priceTimelineReviewContractIds?: readonly string[]
   freshPriceableUnderlayIds?: readonly string[]
-}) {
+}
+
+export async function prepareInvoiceDraftsForReview(input: PreparationInput, run?: { id: string; lockToken: string }) {
   await requireCompanyOperationalForWrites(input.companyId)
-  monthParts(input.billingMonth)
+  const { billingMonth } = monthParts(input.billingMonth)
+  const companyId = input.companyId
+  const prepare = async ({ lockToken }: { lockToken: string }) => {
+    const { data, error } = await supabaseService.rpc('gridex_billing_month_ready_v1' as never, {
+      p_company_id: companyId, p_period_month: billingMonth, p_lock_token: lockToken, p_run_id: run?.id ?? null,
+    } as never)
+    if (error) throw error
+    if (data !== true) throw new MonthIncompleteError()
+    return prepareLockedMonth({ ...input, billingMonth })
+  }
+  // The monthly owner already holds this lease. Every other caller takes
+  // the same lease before reading the last run and keeps it through writes.
+  if (run) return withBillingLease({ companyId, periodMonth: billingMonth, runId: run.id, lockToken: run.lockToken },
+    () => prepare(run))
+  try {
+    return await withAutomationLock({
+      companyId, lockKey: `billing-monthly-prepare:${companyId}:${billingMonth}`,
+      ttlSeconds: 21_600, metadata: { domain: 'invoice_review_prepare', billingMonth }, run: prepare,
+    })
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'automation_already_running') throw new MonthIncompleteError()
+    throw error
+  }
+}
+
+async function prepareLockedMonth(input: PreparationInput) {
 
   const customerScope = input.customerId === undefined || input.customerId === null ? null : text(input.customerId)
   const underlayScope = input.billingUnderlayId === undefined || input.billingUnderlayId === null

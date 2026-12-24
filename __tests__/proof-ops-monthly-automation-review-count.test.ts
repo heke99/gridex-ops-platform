@@ -6,13 +6,12 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const io = vi.hoisted(() => ({ underlayResults: [] as Array<Record<string, unknown>>, finish: vi.fn() }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: vi.fn(async () => undefined) }))
 vi.mock('@/lib/billing/providers/registry', () => ({ requireTenantInvoiceProvider: () => ({ environment: 'test', provider: 'file_export' }) }))
-vi.mock('@/lib/automation/locks', () => ({ withAutomationLock: async ({ run }: { run: (l: unknown) => unknown }) => run({ lockKey: 'k', lockToken: 't' }) }))
+vi.mock('@/lib/automation/locks', () => ({ releaseAutomationLock: vi.fn() }))
 vi.mock('@/lib/billing/invoiceReadiness', () => ({ getBillingPeriodLock: vi.fn(async () => null) }))
 vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopilot: vi.fn(async () => ({ review: 0, stopped: 0, requested: 0 })) }))
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: vi.fn(async () => ({ results: io.underlayResults, priceTimelineReviewContractIds: [] })) }))
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: vi.fn(async () => ({ underlays: 1, created: 1, blocked: 0, failed: 0 })) }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
-  from: () => { const q: Record<string, unknown> = {}; Object.assign(q, { insert: () => q, select: () => q, single: async () => ({ data: { id: 'run-1' }, error: null }) }); return q },
+vi.mock('@/lib/supabase/service', () => ({ renewMonthlyBillingLease: vi.fn(async () => true), supabaseService: {
   rpc: async (_name: string, args: Record<string, unknown>) => { io.finish(args); return { data: 'run-1', error: null } },
 } }))
 

@@ -1,3 +1,5 @@
+import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
+import { monthIncompleteMessage } from '@/lib/billing/monthIncomplete'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
 import { canPresentCompanyOperationalAction, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
@@ -15,7 +17,7 @@ import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { invoiceReviewActivePath, listInvoiceReviewRows, type InvoiceReviewStatus } from '@/lib/billing/invoiceReviewData'
 import { readInvoiceEdielReviewSources } from '@/lib/billing/readInvoiceEdielReview'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
-import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction } from './actions'
+import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction, restartMonthlyBillingAction } from './actions'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
 import { listInvoiceFiles, loadInvoiceFilePeriodReconciliation, loadInvoiceFileReceipt, previewInvoiceFileGroups, previewInvoiceFileSelection } from '@/lib/billing/invoiceFileExport'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
@@ -44,6 +46,7 @@ type PageProps = {
     approval_scope_changed?: string | string[]
     approval_month_invalid?: string | string[]
     approval_selection_changed?: string | string[]
+    month_incomplete?: string | string[]
     prepared?: string | string[]
     mode?: string
     file?: string | string[]
@@ -238,6 +241,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const customerFilter = params.customer?.trim() || null
   // Customer view: only that customer's rows are read. The month counters, batch approval and
   // file creation that need the whole company month are shown only without a customer filter.
+  const interrupted = companyId && canExport && !customerFilter && activePath &&
+    await canPresentCompanyOperationalAction(restartBillingPermissions, companyId)
+    ? await interruptedBillingRun(companyId, selectedMonth).catch(() => undefined) : null
   const allRows = companyId ? await listInvoiceReviewRows({ companyId, billingMonth: selectedMonth, activePath, customerId: customerFilter }) : []
   const rows = customerFilter ? allRows.filter((row) => row.customerId === customerFilter) : allRows
   // A competing draft or export failure can mask a missing-value status.
@@ -376,6 +382,24 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
+        {interrupted === undefined ? (
+          <p role="alert">Det gick inte att kontrollera månadskörningen. Läs in sidan igen.</p>
+        ) : interrupted && companyId ? (
+          <form action={restartMonthlyBillingAction} className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            <p role="alert">{interrupted.status === 'interrupted' ? 'Månadskörningen avbröts när låset löpte ut.' : 'Månadskörningen misslyckades.'}
+              {' '}Starta om för {selectedMonth} för att kontrollera mätvärden och förbereda fakturautkast. Inga fakturor skickas.</p>
+            <input type="hidden" name="billing_month" value={selectedMonth} />
+            <input type="hidden" name="expected_company_id" value={companyId} />
+            <input type="hidden" name="expected_actor_user_id" value={admin.userId} />
+            <input type="hidden" name="expected_provider" value={providerSelection?.invoice_export_target_system ?? ''} />
+            <input type="hidden" name="expected_environment" value={providerSelection?.billing_provider_environment ?? ''} />
+            <input type="hidden" name="retry_run_id" value={interrupted.id} />
+            <button className="h-11 rounded-xl border border-amber-400 bg-white px-5 font-semibold hover:bg-amber-100">Starta om månadskörningen</button>
+          </form>
+        ) : null}
+        {params.month_incomplete === '1' && !interrupted ? (
+          <p role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">{monthIncompleteMessage}</p>
+        ) : null}
         {params.prepared === '1' ? (
           <p role="status" className="rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm text-slate-800">
             Fakturaunderlagen har uppdaterats. Nya utkast godkänns först när de har visats i listan.

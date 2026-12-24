@@ -68,6 +68,16 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (init?.method === 'POST' && target.startsWith('rpc/')) {
     const name = target.slice(4)
     const args: Row = JSON.parse(String(init.body))
+    if (name === 'gridex_release_automation_lock') return Promise.resolve(json(true))
+    if (name === 'gridex_acquire_automation_lock' || name === 'gridex_billing_month_ready_v1') {
+      expect(args.p_company_id).toBe(companyId)
+      if (name === 'gridex_acquire_automation_lock') {
+        expect(args.p_lock_key).toBe(`billing-monthly-prepare:${companyId}:${billingMonth}`)
+        return Promise.resolve(json(true))
+      }
+      expect(args.p_period_month).toBe(billingMonth)
+      return Promise.resolve(json(true))
+    }
     fixture.calls.push({ name, args })
     expect(args.p_company_id).toBe(companyId)
     switch (name) {

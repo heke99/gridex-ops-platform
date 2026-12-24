@@ -30,17 +30,6 @@ let invalidAutomationProjection: 'missing' | 'different' | null = null
 const effectiveTimelineRpc = 'gridex_read_effective_contract_price_timeline_v1'
 
 function builder(table: string) {
-  if (table === 'billing_automation_runs') {
-    const insert = {
-      insert: (row: Row) => {
-        expect(row).toMatchObject({ company_id: C, status: 'running', export_requested: false, export_confirmed: false })
-        return insert
-      },
-      select: () => insert,
-      single: async () => ({ data: { id: uuid(73) }, error: null }),
-    }
-    return insert
-  }
   // The shared source port honours equality predicates and ID cursor pages.
   const eqs: Array<[string, unknown]> = []
   let afterId: string | undefined
@@ -75,10 +64,22 @@ function builder(table: string) {
   return chain
 }
 
+let activeLockToken: unknown
 vi.mock('@/lib/supabase/service', () => ({
+  renewMonthlyBillingLease: vi.fn(async () => true),
   supabaseService: {
     from: (table: string) => builder(table),
     rpc: (fn: string, args: Row) => {
+      if (fn === 'gridex_begin_monthly_billing_run_v1') {
+        expect(args).toMatchObject({ p_company_id: C, p_period_month: '2026-09', p_actor_user_id: uuid(76), p_retry_id: null })
+        expect(args.p_lock_token).toMatch(/^[a-f0-9-]{36}$/)
+        activeLockToken = args.p_lock_token
+        return Promise.resolve({ data: uuid(73), error: null })
+      }
+      if (fn === 'gridex_billing_month_ready_v1') {
+        expect(args).toMatchObject({ p_company_id: C, p_period_month: '2026-09', p_run_id: uuid(73), p_lock_token: activeLockToken })
+        return Promise.resolve({ data: true, error: null })
+      }
       rpcCalls.push({ fn, args })
       if (fn === effectiveTimelineRpc) {
         return Promise.resolve(effectivePriceTimelines.get(String(args.p_contract_id)) ?? { data: { kind: 'legacy' }, error: null })
@@ -107,6 +108,7 @@ vi.mock('@/lib/supabase/service', () => ({
   },
 }))
 vi.mock('@/lib/automation/locks', () => ({
+  releaseAutomationLock: vi.fn(),
   withAutomationLock: async (options: { lockKey: string; run: (lock: { lockKey: string; lockToken: string }) => Promise<unknown> }) =>
     options.run({ lockKey: options.lockKey, lockToken: uuid(75) }),
 }))

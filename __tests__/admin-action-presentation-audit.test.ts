@@ -121,6 +121,8 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/components/admin/ui/AdminActionsMenu') return { default: ({ label = 'Mer', children }: { label?: string; children: React.ReactNode }) => React.createElement('div', null, React.createElement('span', null, label), children) }
     if (name === '@/components/admin/ui/AdminDisclosurePanel') return { default: ({ id, title, children }: { id: string; title: string; children: React.ReactNode }) => React.createElement('details', { id }, React.createElement('summary', null, title), children) }
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
+    if (name === '@/lib/billing/monthRecovery') return load('lib/billing/monthRecovery.ts')
+    if (name === '@/lib/billing/monthIncomplete') return load('lib/billing/monthIncomplete.ts')
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')

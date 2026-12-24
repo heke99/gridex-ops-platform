@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 vi.mock('@/lib/gdpr/invoiceExportRestriction', async () => (await import('./helpers/invoiceExportRestrictionStub')).noInvoiceExportRestrictions())
 
 const fixture = vi.hoisted(() => ({
-  access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
+  restart: vi.fn(), operational: vi.fn(), access: vi.fn(), pageAccess: vi.fn(), membershipScope: vi.fn(), lifecycle: vi.fn(),
   companyRead: vi.fn(), prepare: vi.fn(), approve: vi.fn(), path: vi.fn(), unexpectedRead: vi.fn(),
   readIntent: vi.fn(), readFrozen: vi.fn(), createFile: vi.fn(), recover: vi.fn(), revalidate: vi.fn(),
   readSelection: vi.fn(), reviewRows: vi.fn(), rpc: vi.fn(), corrected: [] as Record<string, unknown>[],
@@ -17,6 +17,7 @@ vi.mock('next/navigation', () => ({
   unstable_rethrow: () => {},
 }))
 vi.mock('@/lib/admin/guards', () => ({
+  requireCompanyOperationalActionAccess: fixture.operational,
   requireAdminActionAccess: fixture.access,
   requireAdminPageKeyAccess: fixture.pageAccess,
   isPlatformAdminContext: (access: { isPlatformAdmin?: boolean }) => access.isPlatformAdmin === true,
@@ -58,6 +59,7 @@ const defaultRows = [{
   underlayId: 'underlay-a', customerId: 'customer-a', customerName: 'Syntetisk kund',
   status: 'ready_for_review', amountIncVat: 33, totalKwh: 10, statusLabel: 'Klar för granskning',
 }]
+vi.mock('@/lib/billing/monthlyAutomation', () => ({ runMonthlyBillingAutomationForCompany: fixture.restart }))
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: fixture.prepare }))
 vi.mock('@/lib/billing/invoiceApprovedDispatch', () => ({ approveAndSendReadyInvoicesForMonth: fixture.approve }))
 vi.mock('@/lib/billing/consolidatedInvoiceAdmin', () => ({}))
@@ -77,7 +79,7 @@ vi.mock('@/lib/billing/invoiceFileReplayRecovery', () => ({
   recoverInvoiceFileReceipt: fixture.recover,
 }))
 
-import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction } from '@/app/admin/billing/actions'
+import { approveAndSendReadyInvoicesAction, prepareInvoiceDraftsAction, restartMonthlyBillingAction } from '@/app/admin/billing/actions'
 import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceApprovalSelection'
 import BillingPage from '@/app/admin/billing/page'
 import { submitInvoiceFile } from '@/app/admin/billing/invoice-files/submit'
@@ -372,4 +374,31 @@ it.each([true, false])('keeps E66 review visible behind invoice blockers, platfo
   expect(fixture.prepare).not.toHaveBeenCalled()
   expect(fixture.approve).not.toHaveBeenCalled()
   expect(fixture.createFile).not.toHaveBeenCalled()
+})
+
+// r4456: F1b
+it('shows the interrupted month and restarts only that run in that company, never approval or dispatch', async()=>{
+  const id = '29000000-0000-4000-8000-000000000022'
+  setContext(context('company-a', false, [exportPermission,'billing_underlay.write','metering.write','communication.write']))
+  fixture.operational.mockResolvedValue(context('company-a'))
+  fixture.rpc.mockResolvedValue({data:{status:'interrupted',id},error:null})
+  const html = renderToStaticMarkup(await BillingPage({searchParams:Promise.resolve({month})}))
+  expect(html).toContain('Månadskörningen avbröts')
+  expect(html).toContain('Starta om månadskörningen')
+  expect(html).toContain(`name="retry_run_id" value="${id}"`)
+  const form = approvalRequest()
+  form.set('retry_run_id',id)
+  fixture.restart.mockResolvedValue({status:'completed'})
+  await expect(restartMonthlyBillingAction(form)).rejects.toThrow('prepared=1')
+  expect(fixture.operational).toHaveBeenCalledWith('company-a',expect.objectContaining({allOf:expect.arrayContaining(['billing_underlay.write','metering.write','communication.write'])}))
+  expect(fixture.restart).toHaveBeenCalledExactlyOnceWith({companyId:'company-a',billingMonth:month,actorUserId:'actor',retryRunId:id})
+  fixture.operational.mockRejectedValue(new Error('Forbidden'))
+  await expect(restartMonthlyBillingAction(form)).rejects.toThrow('Forbidden')
+  form.set('expected_company_id','company-b')
+  await expect(restartMonthlyBillingAction(form)).rejects.toThrow('approval_scope_changed')
+  expect(fixture.restart).toHaveBeenCalledTimes(1)
+  expect(fixture.approve).not.toHaveBeenCalled()
+  fixture.rpc.mockResolvedValue({data:{status:'running',id},error:null})
+  const running=renderToStaticMarkup(await BillingPage({searchParams:Promise.resolve({month})}))
+  expect(running).not.toContain('Starta om månadskörningen')
 })
