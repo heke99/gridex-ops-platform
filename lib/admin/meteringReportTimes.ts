@@ -129,7 +129,7 @@ export async function listCompanyMeteringValuesForExport(companyId: string, page
   if (!companyId) throw new Error('company_required_for_metering_export')
   const rows: MeteringValueRow[] = []
   for (let from = 0; ; from += pageSize) {
-    const { data, error } = await tenantSelect(companyId, 'metering_values_readable_v1', '*')
+    const { data, error } = await tenantSelect(companyId, 'metering_values_list_readable_v1', '*')
       .order('read_at', { ascending: false }).order('id', { ascending: true }).range(from, from + pageSize - 1)
     if (error) throw error
     const page = (data ?? []) as unknown as MeteringValueRow[]

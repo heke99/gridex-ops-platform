@@ -133,7 +133,7 @@ export async function listMeteringValuesByCustomerId(
 ): Promise<MeteringValueRow[]> {
   if (!options.companyId) return []
   const query = supabaseService
-    .from('metering_values_readable_v1')
+    .from('metering_values_list_readable_v1')
     .select('*')
     .eq('company_id', options.companyId)
     .eq('customer_id', customerId)
@@ -153,7 +153,7 @@ export async function listAllMeteringValues(options: {
 } = {}): Promise<MeteringValueRow[]> {
   if (!options.companyId) return []
   const { data, error } = await supabaseService
-    .from('metering_values_readable_v1')
+    .from('metering_values_list_readable_v1')
     .select('*')
     .eq('company_id', options.companyId)
     .order('read_at', { ascending: false })

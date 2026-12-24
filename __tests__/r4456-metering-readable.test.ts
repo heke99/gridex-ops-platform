@@ -16,7 +16,7 @@ import { listAllMeteringValues, listMeteringValuesByCustomerId } from '@/lib/cis
 it('avgränsar kundkort och mätvärdeslista till läsbara rader i valt bolag', async () => {
   source.from.mockReset().mockImplementation(createFakeSupabase({ tables: {
     metering_values: [{ id:'locked', company_id:'A', customer_id:'1', source_request_id:null }],
-    metering_values_readable_v1: [
+    metering_values_list_readable_v1: [
       { id:'supplier', company_id:'A', customer_id:'1', source_request_id:null, read_at:'2026-03-02' },
       { id:'another', company_id:'A', customer_id:'2', source_request_id:null, read_at:'2026-03-01' },
       { id:'outside', company_id:'B', customer_id:'1', source_request_id:null, read_at:'2026-03-01' },
@@ -29,7 +29,7 @@ it('avgränsar kundkort och mätvärdeslista till läsbara rader i valt bolag', 
   expect(source.from).toHaveBeenCalledTimes(2)
 })
 
-it.each(['metering_values_readable_v1','normalized_metering_values_readable_v1','meter_reading_values_readable_v1'])(
+it.each(['metering_values_list_readable_v1','metering_values_readable_v1','normalized_metering_values_readable_v1','meter_reading_values_readable_v1'])(
   'tillämpar kundskydd på %s', table => expect(CUSTOMER_OWNED_TABLES.has(table)).toBe(true),
 )
 

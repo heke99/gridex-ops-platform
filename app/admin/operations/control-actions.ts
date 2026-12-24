@@ -233,7 +233,7 @@ export async function bulkQueueReadyBillingExportsAction(
   }
 
   const { data: meteringData, error: meteringError } = await supabaseService
-    .from('metering_values_readable_v1')
+    .from('metering_values_list_readable_v1')
     .select('*')
     .eq('company_id', companyId)
     .order('read_at', { ascending: false })
