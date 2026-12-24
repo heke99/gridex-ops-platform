@@ -34,3 +34,12 @@ export function checkedAddress(lines: readonly string[] | undefined, value?: str
   }
   return lines
 }
+
+export function registeredCareOf(value?: string | null): string | null {
+  if (!value?.trim()) return null
+  const name = value.trim().replace(/^c\/o\s*/i, '')
+  if (!name || /^(?:lgh\b|lägenhet\b|box\s|c\/o)|[\x00-\x1f\x7f]/i.test(name) || name.length > 31) {
+    throw Error('registered_address_parts_invalid')
+  }
+  return 'c/o ' + name
+}
