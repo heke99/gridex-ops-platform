@@ -913,19 +913,19 @@ export async function getCompanyProductionReadiness(
 
   try {
     const evidence = await getEdielCertificationEvidenceReadiness(companyId)
-    if (evidence.ready) {
+    if (evidence.missing.length === 0) {
       pass(
         "tests",
         "external_certification_and_pilot_approved",
-        "Extern verifiering och pilot är godkända",
-        "TGT, AGT, shadow production, begränsad pilot, live tenant-integritet och restore/replay är godkända för aktuell canonical engine-version.",
+        "Bevisen är godkända",
+        "Plattformens bevis (TGT och RESTORE_REPLAY), aktörstestet och mätningen av bolagens åtskillnad är godkända.",
       )
     } else {
       block(
         "tests",
         "external_certification_and_pilot_missing",
-        "Extern verifiering eller pilot saknas",
-        `Saknar godkänd evidens för aktuell engine-version: ${evidence.missing.join(", ")}.`,
+        "Bevis saknas",
+        `Bevis som saknas, har gått ut eller är underkända: ${evidence.missing.join(", ")}.`,
       )
     }
   } catch (error) {

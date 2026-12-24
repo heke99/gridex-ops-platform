@@ -22,8 +22,8 @@ import {
   type TenantWebsiteGoLiveSummary,
 } from "@/lib/integrations/tenantWebsiteGoLive";
 import {
-  getEdielCertificationEvidenceSnapshot,
-  type EdielCertificationEvidenceSnapshot,
+  getEdielCertificationEvidenceReadiness,
+  type ProductionEvidence,
 } from "@/lib/ediel/certificationEvidence";
 import { TenantWebsiteGoLivePanel } from "@/components/admin/go-live/TenantWebsiteGoLivePanel";
 import { CertificationEvidencePanel } from "@/components/admin/go-live/CertificationEvidencePanel";
@@ -107,8 +107,8 @@ export default async function PlatformGoLiveCompanyPage({
     safeLoad<TenantWebsiteGoLiveSummary | null>("website readiness", () =>
       getTenantWebsiteGoLiveSummary(companyId),
     ),
-    safeLoad<EdielCertificationEvidenceSnapshot>("certification evidence", () =>
-      getEdielCertificationEvidenceSnapshot(companyId),
+    safeLoad<ProductionEvidence>("certification evidence", () =>
+      getEdielCertificationEvidenceReadiness(companyId),
     ),
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
   ]);
@@ -204,9 +204,8 @@ export default async function PlatformGoLiveCompanyPage({
         {certificationEvidence ? (
           <CertificationEvidencePanel
             companyId={companyId}
-            records={certificationEvidence.records}
-            verifiedAt={certificationEvidence.verifiedAt}
-            pilotRequired={certificationEvidence.pilotRequired}
+            evidence={certificationEvidence}
+            mayApprove={options?.mayActivate === true}
           />
         ) : null}
         {!evidenceLoad.ok ? (

@@ -153,7 +153,7 @@ describe('nekas', () => {
     ['ett annat bolags rutt', async () => undefined, { route_profile_id: OTHER_ROUTE }, /inte en aktiv produktionsrutt/],
     ['rutten hör till en annan meddelandetyp', async () => undefined, { route_profile_id: UTILTS_ROUTE }, /inte en aktiv produktionsrutt/],
     ['driftsättningen är inte verifierad', () => quiet(`update platform_release_receipts set capability_fingerprint='${'9'.repeat(64)}'`), {}, /verifierad driftsättning/],
-    ['ett obligatoriskt bevis saknas', () => quiet(`delete from ediel_certification_evidence where evidence_type='RESTORE_REPLAY'`), {}, /RESTORE_REPLAY/],
+    ['ett obligatoriskt bevis saknas', () => quiet(`delete from gridex_ediel_readiness.platform_evidence where evidence_type='RESTORE_REPLAY'`), {}, /RESTORE_REPLAY/],
     ['inget val', async () => undefined, { capability: '' }, /Välj roll/],
   ]
   it.each(refused)('%s', async (_, arrange, change, reason) => {
@@ -370,7 +370,7 @@ describe('paus och återuppta', () => {
 
   it.each([
     ['utan bekräftelsetexten', async () => undefined, { confirmation: '' }, /Skriv RESUME PRODUCTION/],
-    ['ett hinder', () => quiet(`delete from ediel_certification_evidence where evidence_type='TGT'`), {}, /TGT/],
+    ['ett hinder', () => quiet(`delete from gridex_ediel_readiness.platform_evidence where evidence_type='TGT'`), {}, /TGT/],
     ['rollen har inte längre ett godkänt test', () => quiet(`update ediel_agt_readiness set evidence_approved_at=null,evidence_approved_by=null where message_family='PRODAT'`), {}, /inte godkänt av en superadmin/],
     ['bolaget är inte pausat', () => quiet(`update ediel_production_state set state='blocked'`), {}, /inte pausat/],
   ] as Array<[string, () => Promise<unknown>, Record<string, string>, RegExp]>)('förblir stoppat: %s', async (_, arrange, change, reason) => {
