@@ -104,7 +104,7 @@ beforeAll(async () => {
   original = await ordinary(supplier)
   expect(original).toMatchObject({ status: 'authorized' })
   hashes = await sharedHashes()
-  for (const migration of ['20270110174000_bi_roles', '20270110174500_bi_points', '20270110175000_bi_network']) {
+  for (const migration of ['20270110174000_bi_roles', '20270110174500_bi_points', '20270110175500_bi_network']) {
     await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
   }
 }, 300000)

@@ -21,7 +21,7 @@ beforeAll(async () => {
   await db.exec(readFileSync('supabase/migrations/20270110174000_bi_roles.sql','utf8'))
   const before = await shared()
   expect(before).toHaveLength(4)
-  for(const name of ['20270110174500_bi_points','20270110175000_bi_network']) {
+  for(const name of ['20270110174500_bi_points','20270110175500_bi_network']) {
     await db.exec(readFileSync('supabase/migrations/'+name+'.sql','utf8'))
   }
   expect(await shared()).toEqual(before)
