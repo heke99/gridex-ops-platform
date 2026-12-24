@@ -2,9 +2,9 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { AGENT_ACTIVATION_STOP, EDIEL_TRANSPORT_AGENT_RELATION, agentMandateGaps } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
-import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { addCalendarDays, currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isUuid } from '@/lib/validation/uuid'
-import { createTransportAgentAction, saveAgentMandateAction, saveTransportAgentAgreementAction, setTransportAgentStatusAction } from './actions'
+import { closeAgentMandateAction, createTransportAgentAction, saveAgentMandateAction, saveTransportAgentAgreementAction, setTransportAgentStatusAction } from './actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,6 +15,8 @@ type Relation = {
   is_enabled: boolean
   valid_from: string
   valid_to: string | null
+  agent_notice_on: string | null
+  agent_handover: string | null
   processing_reference: string | null
   mandate_functions: string | null
   edi_agreement_reference: string | null
@@ -37,12 +39,13 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
   const [relations, roles, actors] = companyId
     ? await Promise.all([
         supabaseService.from('tenant_counterparty_relations')
-          .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
+          .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,agent_notice_on,agent_handover,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
           .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false }),
         supabaseService.from('tenant_actor_roles').select('environment,role_code').eq('company_id', companyId),
         supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
       ])
     : [null, null, null]
+  const today = currentStockholmCalendarDate()
   const rows = (relations?.data ?? []) as Relation[]
   const rolesByEnv = new Map<string, string[]>()
   for (const row of (roles?.data ?? []) as Array<{ environment: string; role_code: string }>) {
@@ -74,10 +77,11 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
       {companyId && rows.map((relation) => {
         const gaps = agentMandateGaps(relation)
         const validTo = relation.valid_to ? stockholmDateForInstant(relation.valid_to) : ''
+        const ended = !!validTo && validTo <= today
         const envRoles = rolesByEnv.get(relation.environment) ?? []
         return (
           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
-            <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
+            <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
             <p className="text-sm">Start {stockholmDateForInstant(relation.valid_from)} · {validTo ? `Första dagen utan uppdrag ${validTo}` : 'Inget slut angivet'}</p>
             <p className="text-sm">{gaps.length ? `Saknas för aktivering: ${gaps.join(', ')}.` : 'Avtal, mandat och Svk-godkännande är registrerade.'}</p>
             <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
@@ -101,14 +105,35 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
               <label className="text-sm">Biträdesavtal (referens)
                 <input name="processing_reference" defaultValue={relation.processing_reference ?? ''} className={input} />
               </label>
-              <label className="text-sm">Första dagen utan uppdrag (svensk tid)
-                <input type="date" name="valid_to" defaultValue={validTo} className={input} />
-              </label>
+              <input type="hidden" name="valid_to" value={validTo} />
               <label className="text-sm sm:col-span-2">Funktioner som ingår i uppdraget
                 <textarea name="mandate_functions" defaultValue={relation.mandate_functions ?? ''} className={input} />
               </label>
               <div><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Spara uppdrag</button></div>
             </form>
+            {relation.agent_notice_on ? (
+              <section className="rounded bg-slate-50 p-3 text-sm">
+                <h3 className="font-semibold">Registrerat avslut</h3>
+                <p>Varsel lämnat {relation.agent_notice_on} · Sista uppdragsdag {addCalendarDays(validTo, -1)}</p>
+                <p>Överlämning av öppna ärenden – {relation.agent_handover}</p>
+              </section>
+            ) : !ended && (
+              <details className="rounded border border-slate-300 p-3">
+                <summary className="cursor-pointer font-semibold">Avsluta uppdrag</summary>
+                <form action={closeAgentMandateAction} className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                  <input type="hidden" name="company_id" value={companyId} />
+                  <input type="hidden" name="relation_id" value={relation.id} />
+                  <label>Varsel lämnat<input required type="date" name="agent_notice_on" className={input} /></label>
+                  <label>Sista uppdragsdag (svensk tid)<input required type="date" name="last_day" className={input} /></label>
+                  <label className="sm:col-span-2">Överlämning av öppna ärenden
+                    <span className="block">Ange referens till överlämningen eller att öppna ärenden saknas. Undvik kunduppgifter.</span>
+                    <textarea required name="agent_handover" className={input} />
+                  </label>
+                  <p className="sm:col-span-2">Kontrollera uppgifterna innan du sparar. Avslutet kan inte ändras här. Inget varsel skickas.</p>
+                  <div><button type="submit" className="rounded bg-red-800 px-4 py-2 text-white">Registrera avslut</button></div>
+                </form>
+              </details>
+            )}
             {!relation.is_enabled ? <p role="status" className="rounded bg-amber-50 p-3">{AGENT_ACTIVATION_STOP}</p> : (
               <form action={setTransportAgentStatusAction} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="company_id" value={companyId} />

@@ -20,6 +20,8 @@ import { isUuid } from '@/lib/validation/uuid'
 const PAGE = '/admin/ediel/ombud'
 const messages = new Map([
   ['ediel_transport_agent_not_distinct', 'Bolaget kan inte vara sitt eget ombud.'],
+  ['agent_invalid_notice', 'Ange när varslet lämnades. Datumet får inte ligga i framtiden eller efter sista uppdragsdagen.'],
+  ['agent_handover_required', 'Dokumentera överlämningen av öppna ärenden.'],
   ['agent_mandate_invalid_end', 'Ange ett slut efter uppdragets start.'],
   ['agent_mandate_not_found', 'Uppdraget hittades inte för det valda bolaget.'],
   ['agent_mandate_ended', 'Uppdraget har redan avslutats.'],
@@ -141,5 +143,24 @@ export async function setTransportAgentStatusAction(formData: FormData): Promise
       metadata: { enabled, reason, changed: result.changed, agtRequired: result.agtRequired } })
     if (!result.changed) return 'Statusen var redan satt.'
     return 'Ombudet är avaktiverat. Ny AGT krävs innan bolaget går i drift.'
+  })
+}
+
+export async function closeAgentMandateAction(formData: FormData): Promise<void> {
+  await run(formData, async (companyId, userId) => {
+    const relationId = text(formData, 'relation_id')
+    if (!relationId || !isUuid(relationId)) throw new Error('Relationen saknas.')
+    const notice = date(formData, 'agent_notice_on')
+    const lastDay = date(formData, 'last_day')
+    const handover = text(formData, 'agent_handover')
+    if (!notice || !lastDay || !handover) throw new Error('Fyll i varseldatum, slutdag och överlämning.')
+    const { error } = await supabaseService.rpc('gridex_admin_close_agent_mandate_v1', {
+      p_company_id: companyId, p_relation_id: relationId, p_actor_user_id: userId,
+      p_notice_on: notice, p_last_day: lastDay, p_handover: handover,
+    })
+    if (error) throw new Error(messages.get(error.message) ?? 'Avslutet kunde inte sparas.')
+    await audit({ actorUserId: userId, companyId, entityId: relationId, action: 'ediel_transport_agent_mandate_closed',
+      metadata: { notice, lastDay } })
+    return 'Avslutet är registrerat. Inga meddelanden har skickats.'
   })
 }

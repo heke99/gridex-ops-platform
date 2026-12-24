@@ -1,0 +1,52 @@
+// r4456: NY.53, NY.58
+import { readFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import type { PGlite } from '@electric-sql/pglite'
+import {
+  CLIENT_A as A, CLIENT_B as B, GRIDEX, REGISTRAR, approveFully, createNewBusinessDatabase,
+  decide, refusal, setGate, uid,
+} from './helpers/newBusinessGateDatabase'
+
+let db: PGlite
+beforeAll(async () => {
+  db = await createNewBusinessDatabase()
+  await db.exec('set check_function_bodies = on')
+  for (const migration of ['20270110000000_agent_mandate', '20270110010000_agent_handover']) {
+    await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
+  }
+}, 180000)
+beforeEach(async () => { await db.exec('begin') })
+afterEach(async () => { await db.exec('rollback') })
+afterAll(async () => { await db?.close() })
+
+const close = (company = A, notice = '2026-03-15', end = '2026-03-29', handover = 'Överlämnat enligt protokoll A') =>
+  db.query('select gridex_admin_close_agent_mandate_v1($1,$2,$3,$4,$5,$6)', [company, uid(61), notice, end, handover, REGISTRAR])
+
+it('sparar varsel och överlämning per bolag och stoppar nya affärer efter svensk slutdag', async () => {
+  await approveFully(db,[A,B,GRIDEX])
+  await setGate(db,true)
+  expect((await decide(db,A)).proceed).toBe(true)
+  for (const other of [B, GRIDEX]) expect((await refusal(db, () => close(other)))?.message).toMatch(/not_found/)
+  await close()
+  expect((await db.query(`select company_id, agent_notice_on::text as notice, valid_to, agent_handover, agent_closed_by
+    from tenant_counterparty_relations where relation_type='ediel_transport_agent' order by company_id`)).rows).toEqual([
+    {company_id:A,notice:'2026-03-15',valid_to:new Date('2026-03-29T22:00:00Z'),agent_handover:'Överlämnat enligt protokoll A',agent_closed_by:REGISTRAR},
+    {company_id:B,notice:null,valid_to:null,agent_handover:null,agent_closed_by:null},
+  ])
+  expect((await decide(db,A)).proceed).toBe(false)
+  for (const other of [B,GRIDEX]) expect((await decide(db,other)).proceed).toBe(true)
+})
+
+it('nekar omvända datum, tom överlämning och ändring av dokumenterat avslut', async () => {
+  expect((await refusal(db, () => close(A,'2026-05-01')))?.message).toMatch(/invalid_notice/)
+  expect((await refusal(db, () => close(A,undefined,undefined,'  ')))?.message).toMatch(/handover_required/)
+  await close(A,'2026-05-01','2030-01-01','Inga öppna ärenden')
+  expect((await refusal(db, () => close()))?.message).toMatch(/ended/)
+  await expect(db.query('select gridex_admin_set_agent_mandate_v1($1,$2,$3,$4,null,$5)',
+    [A,uid(61),'A','Mätvärden',REGISTRAR])).rejects.toThrow(/ended/)
+})
+
+it('kräver dokumenterat avslut också vid ändring från den äldre funktionen', async () => {
+  await expect(db.query("select gridex_admin_set_agent_mandate_v1($1,$2,$3,$4,'2030-01-01',$5)",
+    [A,uid(61),'A','Mätvärden',REGISTRAR])).rejects.toThrow(/handover_required/)
+})

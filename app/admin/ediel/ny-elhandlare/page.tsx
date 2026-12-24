@@ -1,158 +1,120 @@
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
-import { agtRowApproved, onboardingChecklist, onboardingNextStep, type AgtApprovalRow, type OnboardingState } from '@/lib/ediel/tenant/supplierOnboarding'
-import { supabaseService } from '@/lib/supabase/service'
-import { tenantDb } from '@/lib/supabase/tenantDb'
+import { agtRowApproved } from '@/lib/ediel/tenant/supplierOnboarding'
+import { listCompanyBrp } from '@/lib/ediel/production/brpRegister'
+import { supabaseService as db } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
 import { onboardSupplierAction } from './actions'
 
 export const dynamic = 'force-dynamic'
+const page = '/admin/ediel/ny-elhandlare'
+const input = 'rounded border border-slate-400 px-3 py-2'
+const button = 'rounded bg-slate-900 px-4 py-2 text-white'
+const missing = 'Saknas'
+type Params = Record<string,string|undefined>
 
-const input = 'mt-1 block w-full rounded border border-slate-400 p-2'
-const ROLES = ['electricity_supplier', 'energy_service_company']
-
-type Env = 'test' | 'production'
-
-async function loadState(companyId: string, environment: Env): Promise<{ state: OnboardingState; readError: boolean }> {
-  const db = tenantDb(companyId)
-  // tenantDb applies company_id = companyId to every read below.
-  const scoped = (table: string, columns: string) =>
-    db.from(table).select(columns) as ReturnType<ReturnType<typeof supabaseService.from>['select']>
-  const [profile, identifiers, roles, relation, brp, agt] = await Promise.all([
-    scoped('tenant_ediel_profiles', 'is_enabled').eq('environment', environment).is('valid_to', null).maybeSingle(),
-    scoped('tenant_actor_identifiers', 'identifier_type,identifier_value').eq('environment', environment).is('valid_to', null),
-    scoped('tenant_actor_roles', 'role_code').eq('environment', environment).is('valid_to', null),
-    scoped('tenant_counterparty_relations', 'counterparty_actor_id,is_enabled,edi_agreement_reference,mandate_roles,svk_approved_on,svk_approval_reference')
-      .eq('environment', environment).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null)
-      .order('valid_from', { ascending: false }).limit(1).maybeSingle(),
-    scoped('ediel_brp_settings', 'brp_ediel_id').eq('environment', environment).eq('is_active', true).limit(1).maybeSingle(),
-    scoped('ediel_agt_readiness', 'portal_status,evidence_approved_at,needs_retest'),
-  ])
-  const agentId = (relation.data as { counterparty_actor_id?: string } | null)?.counterparty_actor_id ?? null
-  const [routes, certificates, peers] = agentId
-    ? await Promise.all([
-        supabaseService.from('platform_actor_routes').select('id').eq('actor_id', agentId).eq('environment', environment).eq('is_verified', true),
-        supabaseService.from('platform_actor_certificates').select('status').eq('actor_id', agentId).in('status', ['valid', 'expires_soon']).limit(1),
-        supabaseService.from('tenant_counterparty_relations').select('company_id').eq('counterparty_actor_id', agentId).eq('environment', environment)
-          .eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).is('valid_to', null).limit(500),
-      ])
-    : [null, null, null]
-  const peerIds = [...new Set(((peers?.data ?? []) as Array<{ company_id: string }>).map((row) => row.company_id))]
-  const peerAgt = peerIds.length
-    ? await supabaseService.from('ediel_agt_readiness').select('company_id,portal_status,evidence_approved_at,needs_retest').in('company_id', peerIds)
-    : null
-  const passedPeers = new Set<string>()
-  const failedPeers = new Set<string>()
-  for (const row of (peerAgt?.data ?? []) as unknown as Array<AgtApprovalRow & { company_id: string }>) {
-    if (agtRowApproved(row)) passedPeers.add(row.company_id)
-    else failedPeers.add(row.company_id)
-  }
-  const readError = Boolean(profile.error || identifiers.error || roles.error || relation.error || brp.error || agt.error
-    || routes?.error || certificates?.error || peers?.error || peerAgt?.error)
-  return {
-    readError,
-    state: {
-      profile: (profile.data as { is_enabled: boolean } | null) ?? null,
-      identifiers: (identifiers.data ?? []) as OnboardingState['identifiers'],
-      roles: ((roles.data ?? []) as Array<{ role_code: string }>).map((row) => row.role_code),
-      relation: (relation.data as OnboardingState['relation']) ?? null,
-      brp: (brp.data as { brp_ediel_id: string } | null) ?? null,
-      agentVerifiedRoutes: (routes?.data ?? []).length,
-      agentTrusted: (certificates?.data ?? []).length > 0,
-      agt: (agt.data ?? []) as OnboardingState['agt'],
-      trialRunCompanies: [...passedPeers].filter((id) => !failedPeers.has(id)).length,
-    },
-  }
+export default async function NyElhandlarePage({searchParams}:{searchParams:Promise<Params>}) {
+  const {userId} = await requirePlatformAdminAccess()
+  const params = await searchParams
+  const company = params.company && isUuid(params.company) ? params.company : null
+  const env = params.environment==='production' ? 'production' : 'test'
+  const companies = await db.from('companies').select('id,name').order('name').limit(1000)
+  return <main className="mx-auto max-w-4xl space-y-6 p-5">
+    <AdminHeader title="Anslut elhandlare" subtitle="Spara arbetet och fortsätt senare. Endast en superadministratör kan godkänna drift."/>
+    <Link className="underline" href="/admin/ediel/anslutningsstatus">Visa uppdrag och teststatus</Link>
+    <form method="get" className="flex flex-wrap items-end gap-3">
+      <label>Bolag <select required name="company" defaultValue={company??''} className={input}>
+        <option value="">Välj bolag</option>
+        {companies.data?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+      </select></label>
+      <label>Miljö <select name="environment" defaultValue={env} className={input}><option value="test">Test</option><option value="production">Produktion</option></select></label>
+      <button className={button}>Visa</button>
+    </form>
+    {companies.error && <p role="alert">Bolagslistan kunde inte läsas.</p>}
+    {company && companies.data?.some(c=>c.id===company) && <Guide key={company+env} company={company} env={env} userId={userId} params={params}/>}
+  </main>
 }
 
-export default async function NyElhandlarePage({ searchParams }: { searchParams: Promise<{ company?: string; environment?: string; status?: string; message?: string }> }) {
-  await requirePlatformAdminAccess()
-  const params = await searchParams
-  const companyId = typeof params.company === 'string' && isUuid(params.company) ? params.company : null
-  const environment: Env = params.environment === 'production' ? 'production' : 'test'
-
-  const [companies, actors] = await Promise.all([
-    supabaseService.from('companies').select('id,name').order('name', { ascending: true }).limit(500),
-    supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
+async function Guide({company,env,userId,params}:{company:string;env:string;userId:string;params:Params}) {
+  const local = <T extends string,>(table:string, fields:T) => db.from(table).select(fields).eq('company_id',company)
+  const scoped = <T extends string,>(table:string,fields:T) => local(table,fields).eq('environment',env)
+  const [companyRow,profile,roles,relation,agt,domains,prices,billing,drafts,brps] = await Promise.all([
+    db.from('companies').select('production_ediel_id,test_ediel_id,primary_contact_email,billing_terms_summary').eq('id',company).single(),
+    scoped('tenant_ediel_profiles','is_enabled').is('valid_to',null).maybeSingle(),
+    scoped('tenant_actor_roles','role_code').is('valid_to',null),
+    scoped('tenant_counterparty_relations','processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on,svk_approval_reference,valid_to')
+      .eq('relation_type','ediel_transport_agent').order('valid_from',{ascending:false}).limit(1).maybeSingle(),
+    db.from('ediel_agt_readiness').select('portal_status,evidence_approved_at,needs_retest').eq('company_id',company),
+    local('tenant_email_domains','domain,status'),
+    local('price_plans','name,status'),
+    scoped('billing_provider_connections','provider,status'),
+    scoped('ediel_supplier_drafts','draft').eq('actor_user_id',userId).maybeSingle(),
+    listCompanyBrp({companyId:company,actorUserId:userId}).catch(()=>null),
   ])
-  const actorOptions = (actors.data ?? []) as Array<{ actor_id: string; identifier_value: string }>
-  const loaded = companyId ? await loadState(companyId, environment) : null
-  const items = loaded ? onboardingChecklist(loaded.state) : []
-  const next = onboardingNextStep(items)
-  const onboarded = Boolean(loaded?.state.profile)
-
-  return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Ny elhandlare bakom ombud" subtitle="Registrera identitet, roller, ombudsrelation, BRP och förmågor i ett steg. Allt skapas avstängt; go-live sker per bolag via grindarna." />
-      {params.message && (
-        <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>{params.message}</p>
-      )}
-      <form method="get" action="/admin/ediel/ny-elhandlare" className="flex flex-wrap items-end gap-3">
-        <label className="min-w-0 grow text-sm">Bolag
-          <select name="company" defaultValue={companyId ?? ''} className={input}>
-            <option value="">Välj bolag</option>
-            {((companies.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => <option key={c.id} value={c.id}>{c.name ?? c.id}</option>)}
-          </select>
-        </label>
-        <label className="text-sm">Miljö
-          <select name="environment" defaultValue={environment} className={input}><option value="test">Test</option><option value="production">Produktion</option></select>
-        </label>
-        <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Visa</button>
-      </form>
-      {!companyId && <p>Välj ett bolag.</p>}
-      {loaded?.readError && <p role="alert">Bolagets Ediel-uppgifter kunde inte läsas helt; checklistan kan visa punkter som ej klara.</p>}
-
-      {companyId && (
-        <section aria-labelledby="checklista" className="space-y-2 rounded border border-slate-300 p-4">
-          <h2 id="checklista" className="font-semibold">Checklista</h2>
-          <ol className="list-decimal space-y-1 pl-6 text-sm">
-            {items.map((item) => (
-              <li key={item.key}>
-                <span className={item.done ? 'text-emerald-800' : 'text-slate-900'}>{item.done ? 'Klar' : 'Ej klar'}: {item.label}</span>
-                {item.detail ? <span className="text-slate-600"> ({item.detail})</span> : null}
-              </li>
-            ))}
-          </ol>
-          {next && <p className="text-sm">Nästa steg: {next.label}. AGT och ombudets aktivering görs på sidorna AGT och Ediel-ombud.</p>}
-        </section>
-      )}
-
-      {companyId && !onboarded && (
-        <section aria-labelledby="registrera" className="space-y-3 rounded border border-dashed border-slate-400 p-4">
-          <h2 id="registrera" className="font-semibold">Registrera elhandlaren</h2>
-          <form action={onboardSupplierAction} className="grid gap-3 sm:grid-cols-2">
-            <input type="hidden" name="company_id" value={companyId} />
-            <input type="hidden" name="environment" value={environment} />
-            <label className="text-sm">Giltig från<input required type="date" name="valid_from" className={input} /></label>
-            <label className="text-sm">Elhandlarens aktör (Ediel-id)
-              <select required name="actor_id" defaultValue="" className={input}>
-                <option value="">Välj aktör</option>
-                {actorOptions.map((a) => <option key={a.actor_id} value={a.actor_id}>{a.identifier_value}</option>)}
-              </select>
-            </label>
-            <fieldset className="text-sm sm:col-span-2"><legend>Roller (blir också ombudets mandat)</legend>
-              {ROLES.map((role) => <label key={role} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="roles" value={role} defaultChecked={role === 'electricity_supplier'} />{role}</label>)}
-            </fieldset>
-            <label className="text-sm">Ombud (Ediel-id)
-              <select required name="agent_actor_id" defaultValue="" className={input}>
-                <option value="">Välj ombud</option>
-                {actorOptions.map((a) => <option key={a.actor_id} value={a.actor_id}>{a.identifier_value}</option>)}
-              </select>
-            </label>
-            <label className="text-sm">EDI-avtal (referens)<input required name="edi_agreement_reference" maxLength={200} className={input} /></label>
-            <label className="text-sm">EDI-avtal undertecknat<input required type="date" name="edi_agreement_signed_on" className={input} /></label>
-            <label className="text-sm">Mandatets omfattning<input name="mandate_scope" maxLength={1000} className={input} /></label>
-            <label className="text-sm">Svk-anmälan godkänd<input required type="date" name="svk_approved_on" className={input} /></label>
-            <label className="text-sm">Svk-kvitto (referens)<input required name="svk_approval_reference" maxLength={200} className={input} /></label>
-            <label className="text-sm">BRP Ediel-id<input required name="brp_ediel_id" pattern="[0-9]{5}" className={input} /></label>
-            <label className="text-sm">BRP namn<input required name="brp_name" className={input} /></label>
-            <label className="text-sm">BRP e-post<input type="email" name="brp_email" className={input} /></label>
-            <label className="text-sm">Bolagsadministratör att bjuda in (e-post, valfritt)<input type="email" name="member_email" className={input} /></label>
-            <div className="sm:col-span-2"><button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Registrera (avstängt)</button></div>
-          </form>
-        </section>
-      )}
-    </main>
-  )
+  if (!companyRow.data || [profile,roles,relation,agt,domains,prices,billing,drafts].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
+  const c = companyRow.data
+  const id = env==='production' ? c.production_ediel_id : c.test_ediel_id
+  const own = id==='21660'
+  const actor = (value:string) => db.from('platform_actor_identifiers').select('actor_id').eq('identifier_type','EdielId').eq('identifier_value',value).eq('is_verified',true).maybeSingle()
+  const [supplier,agent] = await Promise.all([id ? actor(id) : null,actor('21660')])
+  const transport = agent.data?.actor_id
+  const [routes,certs] = transport ? await Promise.all([
+    db.from('platform_actor_routes').select('communication_address').eq('actor_id',transport).eq('environment',env).eq('is_verified',true),
+    db.from('platform_actor_certificates').select('status').eq('actor_id',transport).in('status',['valid','expires_soon']),
+  ]) : [null,null]
+  const address = [...new Set(routes?.data?.map(r=>r.communication_address).filter(Boolean))].join(', ')
+  const draft = drafts.data?.draft ?? {}
+  const r = relation.data
+  const today = stockholmDateForInstant(new Date())
+  const approved = brps?.filter(b=>b.environment===env && b.status==='approved' && b.validFrom<=today && (!b.validThrough || b.validThrough>=today))
+  const url = page+'?company='+company+'&environment='+env
+  const steps = [
+    {title:'Identitet och roller',owner:'Gridex handläggare',done:!!profile.data && !!roles.data?.length,body:<>
+      <p>Bolagets Ediel-id · {id || missing}</p>
+      {own && <p>Eget Ediel-id, inget ombud</p>}
+      {profile.data ? <p>Registrerade roller · {roles.data?.map(x=>x.role_code).join(', ') || missing}</p> :
+      <form className="grid gap-4" action={onboardSupplierAction}>
+        <input type="hidden" name="company_id" value={company}/><input type="hidden" name="environment" value={env}/>
+        <input type="hidden" name="actor_id" value={supplier?.data?.actor_id??''}/>
+        {!supplier?.data && <p>Registrera bolagets eget Ediel-id och verifiera aktören innan du fortsätter.</p>}
+        {!own && <label>Anslutning <select className={input} name="path" defaultValue={draft.path??'new'}>
+          <option value="new">Nytt bolag</option><option value="transfer">Byte från annat ombud</option>
+        </select></label>}
+        {own && <input type="hidden" name="path" value="new"/>}
+        {draft.path==='transfer' && <p>Kontrollera tidigare slutdag och överlämning. Undvik överlappande uppdrag.</p>}
+        <label>Startdag <input className={input} type="date" name="valid_from" defaultValue={draft.validFrom}/></label>
+        <fieldset><legend>Välj bolagets roller</legend>
+          {Object.entries({electricity_supplier:'Elhandlare',energy_service_company:'Energitjänsteföretag'}).map(([v,label])=><label key={v} className="mr-4"><input type="checkbox" name="roles" value={v} defaultChecked={draft.roles?.includes(v)}/> {label}</label>)}
+        </fieldset>
+        <div className="flex gap-3"><button className={input} name="intent" value="save">Spara utkast</button>
+        <button disabled={!supplier?.data} className={button} name="intent" value="prepare">Registrera avstängt</button></div>
+      </form>}
+    </>},
+    ...own ? [] : [{title:'Uppdrag och bevis',owner:'Gridex handläggare',done:!!(r?.processing_reference && r.mandate_functions && r.edi_agreement_reference && r.edi_agreement_signed_on && r.mandate_roles?.length && r.svk_approved_on && r.svk_approval_reference && (!r.valid_to || Date.parse(r.valid_to)>new Date().getTime())),
+      body:<Link className="underline" href={'/admin/ediel/ombud?company='+company}>Kontrollera avtal, funktioner och godkännande eller avsluta uppdrag</Link>}],
+    {title:'Gemensamma uppgifter',owner:'Gridex',done:!!address && !!certs?.data?.length,body:<p>UNB-id · 21660<br/>Ediel-adress · {address || missing}<br/>Certifikat · {certs?.data?.length?'Finns':missing}</p>},
+    {title:'Balansansvar',owner:'Bolaget och en oberoende granskare',done:!!approved?.length && approved.every(b=>approved.some(other=>other.gridAreaCode===b.gridAreaCode && other.direction!==b.direction)),body:<>
+      <p>Kontrollera varje nätområde separat för förbrukning och produktion.</p>
+      {approved?.map(b=><p key={b.registrationId}>{b.gridAreaCode} · {b.direction==='production'?'Produktion':'Förbrukning'} · {b.brpEdielId} · {b.validFrom} – {b.validThrough??'tills vidare'}</p>)}
+      {!approved?.length && <p>{brps?'Godkänt underlag saknas.':'Registret kunde inte läsas med din behörighet.'}</p>}
+      <Link className="underline" href={'/admin/ediel/signed-brp-declarations?companyId='+company+'#balansansvariga'}>Öppna registret</Link>
+    </>},
+    {title:'Bolagets inställningar',owner:'Bolagsadministratören',done:!!(c.primary_contact_email && c.billing_terms_summary && domains.data?.length && prices.data?.length && billing.data?.length),body:<>
+      <p>Kontakt · {c.primary_contact_email || missing}</p><p>Avsändardomän · {domains.data?.map(x=>x.domain+' ('+x.status+')').join(', ')||missing}</p>
+      <p>Prisplan · {prices.data?.map(x=>x.name+' ('+x.status+')').join(', ')||missing}</p>
+      <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p><p>Faktureringspartner · {billing.data?.map(x=>x.provider+' ('+x.status+')').join(', ')||missing}</p>
+    </>},
+    {title:'Aktörstest',owner:'Bolaget och superadministratören',done:!!agt.data?.length && agt.data.every(agtRowApproved),body:<Link className="underline" href="/admin/ediel/anslutningsstatus">Kontrollera bolagets teststatus</Link>},
+    {title:'Godkännande för drift',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<Link className="underline" href={'/admin/platform/go-live/'+company}>Öppna driftprövningen</Link>},
+  ]
+  const selected = steps.find(s=>s.title===params.step) ?? steps.find(s=>!s.done) ?? steps[steps.length-1]
+  return <>
+    {params.error && <p role="alert">Kunde inte spara alla uppgifter. Kontrollera bolagets verifierade aktör, roller och startdag.</p>}
+    {params.saved && <p role="status">Utkastet är sparat.</p>}
+    {params.prepared && <p role="status">Bolaget är registrerat och avstängt.</p>}
+    <nav aria-label="Steg" className="flex flex-wrap gap-3">{steps.map((s,i)=><Link key={s.title} className={selected===s?button:input} aria-current={selected===s?'step':undefined} href={url+'&step='+encodeURIComponent(s.title)}>{i+1}. {s.title}{s.done?' ✓':''}</Link>)}</nav>
+    <section className="space-y-4 rounded border p-5"><h2 className="text-xl font-semibold">{selected.title}</h2><p>{selected.owner} · {selected.done?'Uppgifter finns':'Återstår'}</p>{selected.body}</section>
+  </>
 }
