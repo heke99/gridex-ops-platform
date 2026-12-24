@@ -37,8 +37,8 @@ const read = async (id: string) => (await answers(id)).map(answer => [answer.fam
   ? [answer.raw.match(/'BGM\+[^']*\+(\d+)'/)?.[1], ...answer.raw.split(/(?=ERC\+)/).slice(1).map(group =>
     `${group.match(/ERC\+(\d+)/)![1]}/${group.match(/FTX\+AAO\+\+(\d+)/)?.[1]}@${group.match(/RFF\+LI:([^']+)/)?.[1]?.split('-')[1]}`)] : []].join(' '))
 
-async function receive(input: MailWire) {
-  const own = company(input.code), before = await effects(), id = await mailIn(io.db, own, mailWire(own, input))
+async function receive(input: MailWire, edit: (wire: string) => string = wire => wire) {
+  const own = company(input.code), before = await effects(), id = await mailIn(io.db, own, edit(mailWire(own, input)))
   if (!id) throw Error('originalet_sparades_inte')
   const process = () => processInboundEdielMessage({ actorUserId: own.actor, edielMessageId: id })
   await process()
@@ -92,6 +92,23 @@ describe('anläggning saknas (209)', () => {
         expect(await read(id)).toEqual(expected)
       }
     }, 120_000)
+
+  // Regelregistret läser formen som saknad i Z02 (41). Fältmatrisen läser den som felaktig i de andra (42).
+  it.each([['Z02', 'Z22', 41], ['Z02', 'Z23', 41], ['Z04', 'Z22', 42], ['Z04', 'Z24', 42], ['Z05', 'Z22', 42], ['Z05', 'Z24', 42], ['Z15', 'S17', 42], ['Z15', 'S18', 42]] as const)(
+    '%s med %s där bara kodlistan är ifylld (:::9) avvisas med %i/209, en gång', async (code, reason, error) => {
+      const { id, process } = await receive({ code, objects: [missing(reason), missing(reason)] }, wire => wire.replaceAll(/LIN\+(\d)'/g, "LIN+$1++:::9'"))
+      const expected = ['CONTRL positive', `APERAK negative 34 ${error}/209@1 ${error}/209@2`]
+      expect(await read(id)).toEqual(expected)
+      await process()
+      expect(await read(id)).toEqual(expected)
+    }, 120_000)
+
+  it('Z14N med bara kodlistan ifylld får inget svar, och en person får en uppgift', async () => {
+    const id = (await mailIn(io.db, clientB, mailWire(clientB, { code: 'Z14', objects: [missing('Z96')] }).replace("LIN+1'", "LIN+1++:::9'")))!
+    await expect(processInboundEdielMessage({ actorUserId: clientB.actor, edielMessageId: id })).rejects.toThrow()
+    expect(await read(id)).toEqual(['CONTRL positive'])
+    expect(await rows(`select company_id from customer_operation_tasks where task_type='ediel_answer_review' and status='open' and metadata->>'edielMessageId'=$1`, [id])).toEqual([{ company_id: clientB.id }])
+  }, 120_000)
 
   it('en rätt anläggning i samma meddelande avvisas aldrig', async () => {
     const { id } = await receive({ code: 'Z05', objects: [{ reason: 'Z22' }, missing('Z22')] })

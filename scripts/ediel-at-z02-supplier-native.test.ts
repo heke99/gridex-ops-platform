@@ -23,8 +23,6 @@ import { validateCanonicalPolicyFields } from '@/lib/ediel/rulebook/canonicalPol
 import { tokenizeEdifact, segmentComposite, segmentElementCount, segmentSourceSpan, segmentOriginalRaw } from '@/lib/ediel/core/edifactTokenizer'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
-import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
-import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatNowDate203 } from '@/lib/ediel/prodat/render/dates'
 import { originalAckPartyIdentities } from '@/lib/ediel/core/originalAckPartyIdentities'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'

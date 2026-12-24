@@ -86,6 +86,10 @@ function isPlainMessage(code: string, tokens: ReturnType<typeof prodatRegisterGr
   })
 }
 
+/** The evidence with its keys in one order: a diagnostic that has been stored comes back with them in another. */
+const evidenceText = (evidence: unknown) => JSON.stringify(evidence, (_, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : 1)) : value)
+
 /** The projection/negative-response edge additionally needs the real typed209
  * finding, its exact physical occurrence and submitted failure evidence.
  */
@@ -93,8 +97,10 @@ export function hasProdatRejectedIdentityDiagnostic(input: Input, diagnostic: Pr
   if (!validProdatWireDiagnostic(diagnostic) || diagnostic.kind !== 'field' || diagnostic.fieldNumber !== '209'
     || diagnostic.occurrence.scope === 'header' || diagnostic.occurrence.lineIndex !== input.group.lineIndex || !isProdatRejectedIdentityScope(input)) return false
   const state = prodatRegisterFieldState('209', input.group.segments, input.una)!
-  if (diagnostic.errorKind !== (state.malformed ? 'invalid' : 'missing')
-    || diagnostic.errorKind === 'invalid' && JSON.stringify(diagnostic.failureEvidence) !== JSON.stringify(state.failureEvidence)) return false
+  // An agency without an identity is a missing installation in the code registry of Z02, and an invalid one in the field matrix.
+  const missing = !state.malformed || !segmentComposite(input.group.segments[0], 3, input.una)[0]
+  if (diagnostic.errorKind !== 'invalid' && !(diagnostic.errorKind === 'missing' && missing) || diagnostic.errorKind === 'invalid' && !state.malformed
+    || diagnostic.errorKind === 'invalid' && evidenceText(diagnostic.failureEvidence) !== evidenceText(state.failureEvidence)) return false
   const actual = prodatErrorOccurrence({code: input.code, rawSegments: input.rawSegments, una: input.una},
     [], diagnostic.occurrence.scope, input.group.lineIndex)
   return !!actual && (['scope', 'messageReference', 'lineIndex', 'lineNumber', 'registerPosition', 'objectId', 'identityAgency', 'lineItemReference'] as const)
