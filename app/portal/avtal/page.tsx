@@ -190,12 +190,12 @@ export default async function PortalContractsPage({
               <ContractStatusBadge status={contract.status} />
             </div>
 
-            {contract.withdrawal_deadline_at && !(context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+            {contract.withdrawal_deadline_at && !(context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <p className="mt-4 text-sm text-slate-600">
                 Ångerrätt till och med {withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}. Bara kontots ägare kan ångra avtalet.
               </p>
             ) : null}
-            {contract.withdrawal_deadline_at && (context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+            {contract.withdrawal_deadline_at && (context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                 <input type="hidden" name="contract_id" value={contract.id} />
                 <span className="text-slate-600">

@@ -34,6 +34,7 @@ import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
+import { MergedCardContracts } from "@/components/admin/customers/contracts/MergedCardContracts"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
 import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
 import CustomerProfileEditLink from "@/components/admin/customers/CustomerProfileEditLink"
@@ -1216,6 +1217,7 @@ export async function CustomerAdminDetailPage({
           title="Avtal"
           description={canWriteContracts ? "Visa, hantera och uppdatera kundens avtal." : "Visa kundens tecknade avtal och signeringsunderlag."}
         >
+          <MergedCardContracts companyId={customerCompanyId} customerId={id} actorUserId={access.userId} />
           <CustomerContractsCard
             customerId={id}
             companyId={customerCompanyId}

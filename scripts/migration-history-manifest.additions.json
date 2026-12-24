@@ -678,6 +678,7 @@
     "20270101100000_new_business_waits_for_actor_test.sql": "0f8057d29938cbe7c44a484fd3c12fec5fc3876214d05d43b23885729e56250f",
     "20270101110000_new_business_gate_lists_every_stopped_company.sql": "4c84394f0edb1afcc9aa1d1fd0af2c25c20c0b92dd9e0595b3f3d030d8c26628",
     "20270102100000_ediel_actor_test_watch.sql": "25f045d9be7d97f22e8714bb2f9a178c37c0f8fbf8923d054a1530582c3e5032",
-    "20270110110000_merge_signed.sql": "b5111ff50525efb03cb3161dfdcca30129f46f10910973a142d256acdf7fbba0"
+    "20270110110000_merge_signed.sql": "b5111ff50525efb03cb3161dfdcca30129f46f10910973a142d256acdf7fbba0",
+    "20270110165000_merged_read_ids.sql": "172f3dfbcc4d9d0f77ff50b03d7f5037bdc504fe9494914857a8db5809a67af7"
   }
 }

@@ -1,3 +1,4 @@
+import { mergedReadIds } from '@/lib/customers/mergedReadIds'
 import { createHash } from 'node:crypto'
 import { redirect } from 'next/navigation'
 import { cache } from 'react'
@@ -199,7 +200,17 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
   const rows = activeCompanyId
     ? allRows.filter((row) => String(row.company_id ?? '') === activeCompanyId)
     : allRows
-  const customerIds = rows.map((row) => row.id)
+  const roots = rows.map(row => row.id)
+  const owners = Array.from(new Set(accounts.filter(account =>
+    activeCompanyId !== null && (account.company_id ?? companyByCustomerId.get(account.customer_id)) === activeCompanyId
+    && account.status === 'active' && account.role === 'owner' && roots.includes(account.customer_id),
+  ).map(account => account.customer_id)))
+  const customerIds = activeCompanyId ? await mergedReadIds(activeCompanyId, roots) : roots
+  // Only the withdrawal follows the original contract. Other actions stay on the account.
+  const withdrawalCustomerIds = activeCompanyId && owners.length
+    ? owners.length === roots.length ? customerIds
+      : (await mergedReadIds(activeCompanyId, owners)).filter(id => customerIds.includes(id))
+    : []
 
   const branding = await resolveCustomerPortalBranding(activeCompanyId ? [activeCompanyId] : [])
 
@@ -207,10 +218,8 @@ export const getCustomerPortalContext = cache(async function getCustomerPortalCo
     userEmail: user.email ?? null,
     companyId: activeCompanyId,
     customerIds,
-    requestResponseCustomerIds: Array.from(new Set(accounts.filter(account =>
-      activeCompanyId !== null && (account.company_id ?? companyByCustomerId.get(account.customer_id)) === activeCompanyId
-      && account.status === 'active' && account.role === 'owner' && customerIds.includes(account.customer_id),
-    ).map(account => account.customer_id))),
+    requestResponseCustomerIds: owners,
+    withdrawalCustomerIds,
     customers: rows,
     branding,
   }
