@@ -235,6 +235,8 @@ it.each([false,true])('NY.46 keeps Sunday sealed from arrival after Wednesday cl
   [id(1),late.source,late.value])).toEqual([id(21),id(31),id(61),late.series,late.normalized,7])
   await scalar("public.gridex_rebuild_metering_monthly_consumption($1,'2024-12-01','2024-12-01')",[id(1)])
   await check()
+})
+
 it('keeps the ordered projection behind the barrier and grants only the service reader access',async()=>{
   for (const role of ['anon','authenticated','service_role']) {
     expect(await scalar("has_table_privilege($1,'public.metering_values_list_readable_v1','select')",[role])).toBe(role==='service_role')
