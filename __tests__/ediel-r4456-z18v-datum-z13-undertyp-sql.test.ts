@@ -1,4 +1,4 @@
-// r4456: NY.43, NY.44, NY.45
+// r4456: NY.42, NY.43, NY.44, NY.45
 // Eget Z18V bär dagens datum när det sänds, och en andra Z13 prövas mot samma undertyp. Det verkliga
 // flödet körs mot databasens egna funktioner i PGlite med hela exportschemat: underlaget,
 // reservationen, bindningen av meddelandet, renderaren och kontrollen före sändning är verkliga.
@@ -26,11 +26,13 @@ vi.mock('@/lib/customers/dataTasks', () => ({ createCustomerDataTask: ports.task
 import { prepareAndQueueServicePermissionZ13, prepareAndQueueServicePermissionZ18 } from '@/lib/ediel/flows/prodatServicePermission'
 import { loadRecoveryReportingValidationContext } from '@/lib/ediel/recovery/reportingContext'
 import { executeEdielServiceAdministration } from '@/lib/ediel/services/administration'
+import { gridOwnerStateText, readHistoryPermissionStates } from '@/lib/ediel/services/closeHistoryPermission'
 import { prepareManualServicePermission } from '@/lib/ediel/services/manualPermission'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATION = 'supabase/migrations/20261227800000_ediel_z18v_send_date_z13_subtype.sql'
+const CLOSING = 'supabase/migrations/20261231000000_ediel_close_history_permission_locally.sql'
 const uid = (n: number) => `d2200000-0000-4000-8000-${String(n).padStart(12, '0')}`
 type Tenant = { company: string, actor: string, provider: string, profile: string, customer: string, ediel: string }
 const tenant = (n: number, ediel: string): Tenant => ({ company: uid(n), actor: uid(n + 1), provider: uid(n + 2), profile: uid(n + 3), customer: uid(n + 4), ediel })
@@ -130,6 +132,14 @@ type Stored = { status: string, processing_status: string | null, failure_reason
 const stored = async (message: string) => (await query<Stored>('select status,processing_status,failure_reason,raw_payload from ediel_messages where id=$1', [message]))[0]
 const wireDate = async (message: string) => /DTM\+164:(\d{12}):203/.exec((await stored(message)).raw_payload)?.[1]
 const messages = async (m: Mission, code: string) => (await query<{ id: string }>('select o.message_id id from gridex_service_permission.origins o where o.permission_id=$1 and o.message_code=$2 and o.message_id is not null order by o.created_at', [m.permission, code])).map(row => row.id)
+async function correct(m: Mission & { message: string }) {
+  const operation = randomUUID(), message = randomUUID(), raw = `rättelse ${operation}`
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at) values($1,$2,'test','outbound','PRODAT','Z13',$3,'sent',now())`, [message, m.tenant.company, raw])
+  await seed(`insert into gridex_received_sources.prodat_recovery_operations(id,company_id,environment,original_message_id,original_payload_hash,kind,source_ack_message_id,source_ack_hash,corrected_payload_hash,corrected_raw_payload,actor_user_id)
+    values($1,$2,'test',$3,$4,'aperak_correction',gen_random_uuid(),$4,$5,$6,$7)`, [operation, m.tenant.company, m.message, hash('original'), hash(raw), raw, m.tenant.actor])
+  await seed('insert into gridex_received_sources.prodat_recovery_messages(operation_id,message_id) values($1,$2)', [operation, message])
+  return message
+}
 /** Den verkliga kontrollen när arbetaren ska sända: både när försöket förbereds och när det börjar. */
 const mayLeave = (m: Mission, message: string) => query('select public.ediel_require_service_permission_origin_current_v1($1,$2)', [m.tenant.company, message])
 /** Den första kontrollen i sändvägen, innan försöket förbereds: samma anrop som transporten gör. */
@@ -531,14 +541,6 @@ describe('NY.45: en andra Z13 prövas mot samma undertyp', () => {
   describe('nätföretaget nekade begäran med ett negativt kvitto', () => {
     const refuse = (m: Mission & { message: string }, message = m.message) => seed(`insert into gridex_ack_authority.source_correlations(ack_message_id,source_message_id,company_id,environment,ack_payload_hash,source_payload_hash,canonical_assessment_id,ack_family,ack_outcome,ack_scope,acknowledged_references,scope_outcomes,actor_user_id)
       values(gen_random_uuid(),$1,$2,'test',$3,$3,gen_random_uuid(),'APERAK','negative','object','[]','[]',$4)`, [message, m.tenant.company, hash('svar'), m.tenant.actor])
-    async function correct(m: Mission & { message: string }) {
-      const operation = randomUUID(), message = randomUUID(), raw = `rättelse ${operation}`
-      await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at) values($1,$2,'test','outbound','PRODAT','Z13',$3,'sent',now())`, [message, m.tenant.company, raw])
-      await seed(`insert into gridex_received_sources.prodat_recovery_operations(id,company_id,environment,original_message_id,original_payload_hash,kind,source_ack_message_id,source_ack_hash,corrected_payload_hash,corrected_raw_payload,actor_user_id)
-        values($1,$2,'test',$3,$4,'aperak_correction',gen_random_uuid(),$4,$5,$6,$7)`, [operation, m.tenant.company, m.message, hash('original'), hash(raw), raw, m.tenant.actor])
-      await seed('insert into gridex_received_sources.prodat_recovery_messages(operation_id,message_id) values($1,$2)', [operation, message])
-      return message
-    }
     const refused = async (own: Parameters<typeof mission>[0]) => {
       const m = await waiting(own)
       await seed(`update metering_permissions set status='z13_ready' where id=$1`, [m.permission])
@@ -734,5 +736,208 @@ describe('rättigheter', () => {
     const first = await bodies()
     await db.exec(readFileSync(MIGRATION, 'utf8'))
     expect(await bodies()).toEqual(first)
+  })
+})
+
+/** NY.45, NY.42: Z15VH uteblir. En handläggare stänger Z13VH hos oss, och ett nytt får sändas. */
+describe('ett Z13VH stängs för hand när Z15VH uteblir', () => {
+  const HISTORY = { mode: 'VH' as const, start: '2026-06-30T22:00:00Z', end: '2026-09-30T22:00:00Z' }
+  const REASON = 'Nätföretaget svarar inte på frågan om Z15VH.'
+  const SAME = 'z13_same_sites_open_or_approved', CLOSED = 'history_permission_closed_locally'
+  beforeAll(async () => { await db.exec(readFileSync(CLOSING, 'utf8')) }, 120_000)
+  const customer = async () => { const id = randomUUID(); await addCustomer(id, A.company); return id }
+  const place = () => [`7359990000${String(++serial + 50_000_000).padStart(8, '0')}`]
+  async function history(own: Parameters<typeof mission>[0] = {}, state: 'queued' | 'waiting' | 'approved' = 'approved') {
+    const m = await mission({ ...HISTORY, ...own }), message = await queued(requestZ13(m))
+    if (state === 'queued') return { ...m, message }
+    await leaves(message)
+    await seed(`update metering_permissions set status='waiting_for_customer_approval' where id=$1`, [m.permission])
+    if (state === 'approved') await approve(m, { start: HISTORY.start, end: HISTORY.end })
+    return { ...m, message }
+  }
+  const close = (permissionId: string, own: { tenant?: Tenant, actor?: string, reason?: unknown } = {}) => {
+    const t = own.tenant ?? A
+    return executeEdielServiceAdministration({ companyId: t.company, actorUserId: own.actor ?? t.actor, command: { action: 'close_history_permission', permissionId, reason: 'reason' in own ? own.reason : REASON } })
+  }
+  const closures = (permission: string) => query('select company_id,closed_by,closed_at,reason from ediel_history_permission_local_closures where permission_id=$1', [permission])
+  const logged = (permission: string) => query<Record<string, unknown>>(`select company_id,actor_user_id,actor_type,new_values,metadata from audit_logs where action='ediel_history_permission_closed_locally' and entity_id=$1`, [permission])
+  const permissionRow = (permission: string) => query('select to_jsonb(p) p,(select jsonb_agg(to_jsonb(s) order by s.id) from metering_permission_sites s where s.metering_permission_id=p.id) sites from metering_permissions p where p.id=$1', [permission])
+  const outgoing = () => query('select (select count(*)::int from ediel_messages) messages,(select count(*)::int from ediel_outbox) outbox,(select count(*)::int from ediel_message_intents) intents')
+
+  it('godkänt: stängs med orsak, loggas, sänder inget och ändrar inte tillståndet', async () => {
+    const m = await history({ customer: await customer(), points: place() }), before = await permissionRow(m.permission), sent = await outgoing()
+    const result = await close(m.permission, { reason: `  ${REASON}  ` })
+    expect(result).toMatchObject({ status: 'closed_locally', permissionId: m.permission, alreadyClosed: false, message: expect.stringContaining('bara hos er') })
+    expect((result as { message: string }).message).toBe('Tillståndet är stängt, men bara hos er. Inget meddelande har skickats. Nätföretagets tillstånd är inte avslutat. Sparad historik finns kvar.')
+    expect(await closures(m.permission)).toEqual([{ company_id: A.company, closed_by: A.actor, closed_at: new Date('2026-12-22T09:00:00Z'), reason: REASON }])
+    const [log, ...more] = await logged(m.permission)
+    expect(more).toEqual([])
+    expect(log).toMatchObject({ company_id: A.company, actor_user_id: A.actor, actor_type: 'user', new_values: { closedLocally: true }, metadata: { reason: REASON, messageSent: false, marketPermissionEnded: false } })
+    expect(JSON.stringify(log)).not.toContain(m.points[0])
+    expect(await permissionRow(m.permission)).toEqual(before)
+    expect(await outgoing()).toEqual(sent)
+  })
+  it('efter stängning sänds ett nytt Z13VH, inte före', async () => {
+    const own = { customer: await customer(), points: place() }, first = await history(own), again = await mission({ ...own, ...HISTORY })
+    expect(await requestZ13(again)).toEqual(held(SAME))
+    await close(first.permission)
+    const message = await queued(requestZ13(again))
+    expect((await stored(message)).raw_payload).toContain('CAV+S18')
+    await expect(mayLeave(again, message)).resolves.toHaveLength(1)
+    // Det nya spärrar i sin tur nästa.
+    expect(await requestZ13(await mission({ ...own, ...HISTORY }))).toEqual(held(SAME))
+  })
+  it('väntar på svar: stängs, men en ny begäran väntar fortfarande till dag 22', async () => {
+    const own = { customer: await customer(), points: place() }, first = await history(own, 'waiting'), again = await mission({ ...own, ...HISTORY })
+    expect(await close(first.permission)).toMatchObject({ status: 'closed_locally', message: 'Begäran är stängd, men bara hos er. Inget meddelande har skickats. Nätföretaget har inte svarat på begäran.' })
+    const state = async () => (await readHistoryPermissionStates(A.company, [first.permission])).get(first.permission)!
+    expect(await state()).toMatchObject({ closure: { awaitingAnswer: true }, approved: false })
+    expect(gridOwnerStateText(await state())).toBe('Nätföretaget har inte svarat på begäran.')
+    expect(await requestZ13(again)).toEqual({ ...held('z13_repeat_within_21_days'), earliestRepeatDate: '2027-01-13' })
+    at('2027-01-13T09:00:00Z')
+    await queued(requestZ13(again))
+    // Godkänner nätföretaget efter stängningen ska det synas.
+    await approve(first, { start: HISTORY.start, end: HISTORY.end })
+    expect(gridOwnerStateText(await state())).toBe('Nätföretaget har godkänt begäran efter stängningen. Nätföretagets tillstånd är inte avslutat.')
+  })
+  it('nätföretaget avvisar begäran efter stängningen: det visas, tills en rättelse har gått ut', async () => {
+    const m = await history({ customer: await customer(), points: place() }, 'waiting')
+    await close(m.permission)
+    const text = async () => gridOwnerStateText((await readHistoryPermissionStates(A.company, [m.permission])).get(m.permission)!)
+    expect(await text()).toBe('Nätföretaget har inte svarat på begäran.')
+    await refused(m, m.message)
+    expect(await text()).toBe('Nätföretaget har avvisat begäran.')
+    expect(await close(m.permission)).toMatchObject({ alreadyClosed: true, message: expect.stringMatching(/^Begäran är stängd.*Nätföretaget har avvisat begäran\.$/) })
+    const corrected = await correct(m)
+    expect(await text()).toBe('Nätföretaget har inte svarat på begäran.')
+    // En rättelse som inte har gått ut ändrar inget.
+    await seed(`update ediel_messages set status='queued',message_sent_at=null where id=$1`, [corrected])
+    expect(await text()).toBe('Nätföretaget har avvisat begäran.')
+  })
+  it('omkörning: samma svar, en rad och en logg, första orsaken står kvar', async () => {
+    const m = await history({ customer: await customer(), points: place() })
+    await close(m.permission)
+    at('2026-12-23T09:00:00Z')
+    expect(await close(m.permission, { reason: 'En annan orsak.' })).toMatchObject({ status: 'closed_locally', alreadyClosed: true, closedAt: expect.stringContaining('2026-12-22'), reason: REASON })
+    expect(await closures(m.permission)).toMatchObject([{ reason: REASON }])
+    expect(await logged(m.permission)).toHaveLength(1)
+  })
+  it.each([['saknas', undefined], ['är tom', ''], ['är bara blanksteg', '    '], ['är för kort', 'a']])('orsaken %s: stängs inte', async (_name, reason) => {
+    const m = await history({ customer: await customer(), points: place() })
+    await expect(close(m.permission, { reason })).rejects.toThrow()
+    const direct = await rpc('ediel_close_history_permission_locally_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_permission_id: m.permission, p_reason: reason ?? null })
+    expect((direct.error as Error).message).toContain('ediel_history_closure_reason_required')
+    expect(await closures(m.permission)).toEqual([])
+  })
+  it('ett annat bolag kan inte stänga, och dess stängning syns inte hos oss', async () => {
+    const m = await history({ customer: await customer(), points: place() })
+    await expect(close(m.permission, { tenant: B })).rejects.toThrow('ediel_service_manual_permission_not_owned')
+    // En handläggare i ett annat bolag har ingen behörighet i vårt.
+    await expect(close(m.permission, { actor: B.actor })).rejects.toThrow('ediel_service_manual_actor_forbidden')
+    expect(await closures(m.permission)).toEqual([])
+    const theirs = await history({ tenant: B, customer: B.customer, points: m.points })
+    await close(theirs.permission, { tenant: B })
+    expect(await requestZ13(await mission({ customer: (await query<{ c: string }>('select customer_id c from metering_permissions where id=$1', [m.permission]))[0].c, points: m.points, ...HISTORY }))).toEqual(held(SAME))
+  })
+  it('utan behörigheten metering.write: stängs inte', async () => {
+    const m = await history({ customer: await customer(), points: place() })
+    const right = (active: boolean) => seed(`update user_permissions set is_active=$3,status=case when $3 then 'active' else 'revoked' end where user_id=$1 and company_id=$2 and permission_key='metering.write'`, [A.actor, A.company, active])
+    await right(false)
+    try { await expect(close(m.permission)).rejects.toThrow('ediel_service_manual_actor_forbidden') } finally { await right(true) }
+    expect(await closures(m.permission)).toEqual([])
+  })
+  it.each<[string, string, () => Promise<Mission>]>([
+    ['Z13V', 'history_permission_required', async () => { const m = await mission({ customer: await customer(), points: place() }); await leaves(await queued(requestZ13(m))); await approve(m); return m }],
+    ['ett utkast', 'history_permission_not_open', async () => mission({ ...HISTORY, customer: await customer(), points: place() })],
+    ['ett Z13VH som ligger i utkorgen', 'history_request_not_sent', async () => history({ customer: await customer(), points: place() }, 'queued')],
+    ['ett avslutat tillstånd', 'history_permission_not_open', async () => { const m = await history({ customer: await customer(), points: place() }); await seed(`update metering_permissions set status='ended' where id=$1`, [m.permission]); return m }],
+    ['en nekad begäran', 'history_permission_not_open', async () => { const m = await history({ customer: await customer(), points: place() }, 'waiting'); await refused(m, m.message); return m }],
+    ['ett tillstånd där Z15VH har kommit med ett senare slut', 'history_delivery_end_received', async () => {
+      const m = await history({ customer: await customer(), points: place() })
+      await seed(`update metering_permission_sites set permission_end_at='2027-01-31T23:00:00Z' where metering_permission_id=$1`, [m.permission])
+      await seed(`update metering_permissions set inbound_z15_message_id=gen_random_uuid(),metadata=metadata||'{"z15":{"reason":"S18"}}' where id=$1`, [m.permission])
+      return m
+    }],
+  ])('%s stängs inte', async (_name, code, make) => {
+    const m = await make()
+    expect(await close(m.permission)).toEqual({ status: 'held', missing: [code], message: expect.stringMatching(/\S/) })
+    expect(await closures(m.permission)).toEqual([])
+    expect(await logged(m.permission)).toEqual([])
+  })
+  it('ett stängt tillstånd återanvänds inte: samma uppdrag får veta det, ett nytt får ett eget', async () => {
+    const own = { customer: await customer(), points: place() }, first = await history(own), again = await mission({ ...own, ...HISTORY })
+    await seed('delete from ediel_assignment_permission_links where assignment_id=$1', [again.assignment])
+    const coordinate = async (m: Mission) => (await query<{ r: { status: string, permissionId: string } }>(`select gridex_service_administration.coordinate_before_manual_resolution_v1($1,$2,$3,1,'request_access') r`, [A.company, m.assignment, A.actor]))[0].r
+    expect(await coordinate(first)).toEqual({ status: 'reuse_permission', permissionId: first.permission })
+    await close(first.permission)
+    const fresh = await coordinate(again)
+    expect(fresh.status).toBe('permission_required')
+    expect(fresh.permissionId).not.toBe(first.permission)
+    // Den verkliga vägen för hand: uppdraget är bundet till det stängda tillståndet. Porten släpper fram det till lösaren.
+    await seed(`update metering_permissions set status='z13_ready',outbound_z13_message_id=null,source_z13_message_id=null where id=$1`, [first.permission])
+    const { data } = await rpc('ediel_service_permission_manual_context_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_customer_id: own.customer, p_selection: { assignmentId: first.assignment, permissionId: first.permission, expectedVersion: 1, code: 'Z13' } })
+    expect(data).toMatchObject(held(CLOSED))
+    expect(await query(`select title,description from customer_operation_tasks where metadata->>'serviceCommandRequestId'=$1`, [(data as { requestId: string }).requestId]))
+      .toEqual([{ title: 'Tillståndet är stängt hos er', description: expect.stringMatching(/Registrera ett nytt uppdrag.*avslutar inte nätföretagets tillstånd/) }])
+  })
+  it('en rättelse av en stängd och nekad begäran lämnar oss inte', async () => {
+    const m = await history({ customer: await customer(), points: place() }, 'waiting')
+    await close(m.permission)
+    await expect(mayLeave(m, m.message)).resolves.toHaveLength(1)
+    await refused(m, m.message)
+    await expect(mayLeave(m, m.message)).rejects.toThrow('ediel_permission_origin_basis_stale')
+  })
+  describe('ett annat ändamål', () => {
+    const task = async (m: Mission, customerId: string) => {
+      await db.exec(`alter function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid) rename to resolve_command_original;
+        create function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid) returns jsonb language sql as $$ select jsonb_build_object('status','permission_required','permissionId',$5) $$`)
+      try {
+        const { data } = await rpc('ediel_service_permission_manual_context_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_customer_id: customerId, p_selection: { assignmentId: m.assignment, permissionId: m.permission, expectedVersion: 1, code: 'Z13' } })
+        return (await query<{ description: string }>(`select description from customer_operation_tasks where metadata->>'serviceCommandRequestId'=$1`, [(data as { requestId: string }).requestId]))[0].description
+      } finally {
+        await db.exec(`drop function public.ediel_resolve_service_permission_command_v1(uuid,uuid,uuid,bigint,uuid);
+          alter function public.resolve_command_original(uuid,uuid,uuid,bigint,uuid) rename to ediel_resolve_service_permission_command_v1`)
+      }
+    }
+    it.each(['V', 'VH'] as const)('Z13%s: tillståndet återanvänds inte, och texten säger varför', async mode => {
+      const own = { customer: await customer(), points: place(), ...(mode === 'VH' ? HISTORY : { mode }) }, first = await mission(own)
+      await leaves(await queued(requestZ13(first)))
+      await approve(first)
+      const other = await mission({ ...own, purpose: 'styrning' }), same = await mission(own)
+      await seed('delete from ediel_assignment_permission_links where assignment_id=any($1)', [[other.assignment, same.assignment]])
+      const coordinate = async (m: Mission) => (await query<{ r: { status: string, permissionId: string } }>(`select gridex_service_administration.coordinate_before_manual_resolution_v1($1,$2,$3,1,'request_access') r`, [A.company, m.assignment, A.actor]))[0].r
+      expect(await coordinate(same)).toEqual({ status: 'reuse_permission', permissionId: first.permission })
+      const own2 = await coordinate(other)
+      expect(own2.status).toBe('permission_required')
+      expect(own2.permissionId).not.toBe(first.permission)
+      const text = await task({ ...other, permission: own2.permissionId }, own.customer)
+      expect(text).toContain('kan inte användas för det här uppdraget, eftersom ändamålet är ett annat')
+      if (mode === 'VH') expect(text).toMatch(/Kommer inget Z15VH kan ni stänga tillståndet.*har den förra begäran inte besvarats tidigast dag 22/)
+      else expect(text).not.toContain('Z15VH')
+    })
+    it('samma ändamål: texten säger inget om ändamålet', async () => {
+      const own = { customer: await customer(), points: place() }
+      await history(own)
+      expect(await task(await mission({ ...own, ...HISTORY, end: '2026-10-31T23:00:00Z' }), own.customer)).not.toContain('ändamålet')
+    })
+  })
+  it('bara servern kan stänga och läsa, och raden kan inte ändras eller tas bort', async () => {
+    expect(await query(`select r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'public.ediel_close_history_permission_locally_v1(uuid,uuid,uuid,text)','execute')`)).toEqual([{ r: 'service_role' }])
+    expect(await query(`select r,k from unnest(array['anon','authenticated','service_role']) r, unnest(array['select','insert','update','delete','truncate']) k where has_table_privilege(r,'public.ediel_history_permission_local_closures',k)`)).toEqual([{ r: 'service_role', k: 'select' }])
+    expect(await query(`select relrowsecurity a,relforcerowsecurity b from pg_class where oid='public.ediel_history_permission_local_closures'::regclass`)).toEqual([{ a: true, b: true }])
+    expect(await query(`select r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'gridex_service_permission.history_closed_locally_v1(uuid,uuid)','execute')`)).toEqual([])
+  })
+  it('migreringen kan köras igen och vägrar en okänd föregångare', async () => {
+    const signature = 'gridex_service_permission.z13_covering_v1(public.ediel_service_assignments,public.metering_permissions)'
+    const bodies = () => query(`select p.oid::regprocedure::text name, md5(p.prosrc) body, to_jsonb(p)-'prosrc' rest from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('gridex_service_permission','gridex_service_administration') or p.proname like 'ediel_%service_permission%' order by 1`)
+    const first = await bodies()
+    await db.exec(readFileSync(CLOSING, 'utf8'))
+    expect(await bodies()).toEqual(first)
+    const [{ definition, body }] = await query<{ definition: string, body: string }>('select pg_get_functiondef(oid) definition,prosrc body from pg_proc where oid=$1::regprocedure', [signature])
+    await db.exec('begin')
+    try {
+      await db.exec(definition.replace(body, () => `${body}\n-- annan version\n`))
+      await expect(db.exec(readFileSync(CLOSING, 'utf8'))).rejects.toThrow('history_closure_predecessor_required')
+    } finally { await db.exec('rollback') }
   })
 })

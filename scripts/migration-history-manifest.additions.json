@@ -662,6 +662,7 @@
     "20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql": "2dd315c681235fe917b8867a06177c404ec6cd4547b3ef26e8eee40df5d69efb",
     "20261231850000_termination_notice_task_client_origin.sql": "1fd39b740100e257e0cedc019b96a6aaaf7bb23b3413c7dd25302ccd78cb7cde",
     "20261230800000_ediel_held_permission_answer.sql": "83383ef48eb9bd159ab4b2446d37b6770d3b5ed491f6bef2c2dd6c77e719e292",
-    "20261231600000_ediel_z15_same_customer.sql": "dbeb9b0f18b29aca46f3e114fba4173462fb136e2f300b27e9cad12c5077a571"
+    "20261231600000_ediel_z15_same_customer.sql": "dbeb9b0f18b29aca46f3e114fba4173462fb136e2f300b27e9cad12c5077a571",
+    "20261231000000_ediel_close_history_permission_locally.sql": "ffc3fb304c6d580714e3bdc63822686a4bc19caa2ded2b9e8a68b71260a5f49a"
   }
 }
