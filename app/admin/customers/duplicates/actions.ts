@@ -1,5 +1,6 @@
 'use server'
 
+import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
 import { CUSTOMER_MERGE_ACCESS } from '@/lib/customers/mergeAccess'
@@ -72,6 +73,9 @@ export async function mergeCustomersAction(formData: FormData) {
     p_reason: reason,
   })
   if (error) {
+    if (error.message === 'customer_merge_contract_pending') {
+      redirect('/admin/customers/duplicates?notice=contract_pending')
+    }
     if (error.message === 'customer_merge_source_not_found_for_tenant') {
       throw new Error('Merge mellan olika bolag/tenants är blockerad.')
     }

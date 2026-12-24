@@ -20,7 +20,9 @@ function maskIdentity(value: string | null): string | null {
   return `••••••••-${digits.slice(-4)}`
 }
 
-export default async function CustomerDuplicatesPage() {
+export default async function CustomerDuplicatesPage({ searchParams }: {
+  searchParams?: Promise<{ notice?: string }>
+} = {}) {
   const admin = await requireAdminPageKeyAccess('customers.list')
   const scope = await resolveAdminTenantReadScope(admin)
   const loadedGroups = await listDuplicateCustomerGroups(scope.companyId)
@@ -47,6 +49,15 @@ export default async function CustomerDuplicatesPage() {
             <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-900">{groups.length === 1 ? '1 visad grupp' : `${groups.length} visade grupper`}</span>
           </div>
         </section>
+
+        {canMerge && (await searchParams)?.notice === 'contract_pending' && (
+          <section role="alert" className="space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+            <h2 className="font-semibold">Inga kundkort slogs ihop</h2>
+            <p>Ett kort du ville slå ihop har ett avtal som gäller, väntar på start eller behöver följas upp. Kontrollera öppna ärenden, slutvärden, slutfaktura och ångerfrist.</p>
+            <p>Välj ”Behåll som huvudkund” på kortet med avtalet. Markera ”Slå ihop med huvudkunden” på det andra kortet och ange orsaken igen.</p>
+            <p>Om båda korten har sådana avtal måste du vänta tills minst ett av dem är helt avslutat och färdigbehandlat.</p>
+          </section>
+        )}
 
         {groups.length === 0 ? (
           <section className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-600">Inga tydliga dubbletter hittades i valt bolag.</section>
@@ -75,7 +86,7 @@ export default async function CustomerDuplicatesPage() {
                   <details className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                     <summary className="cursor-pointer font-semibold">Slå ihop kunder</summary>
                     <form action={mergeCustomersAction} className="mt-3">
-                      <p className="text-xs leading-5">Välj kunden som ska behållas och vilka kunder som ska slås ihop med den. Tecknade avtal ligger kvar på det ursprungliga kundkortet tillsammans med tillhörande anläggningar och mätpunkter. Kontrollera vilket kort som har avtalen innan du väljer huvudkund.</p>
+                      <p className="text-xs leading-5">Välj kunden som ska behållas och vilka kunder som ska slås ihop med den. Tecknade avtal ligger kvar på det ursprungliga kundkortet tillsammans med tillhörande anläggningar och mätpunkter. Behåll kortet med pågående avtal eller arbete kvar som huvudkund.</p>
                       <div className="mt-3 max-h-80 space-y-2 overflow-y-auto rounded-xl" role="region" aria-label={`Kunder att slå ihop i grupp ${groupIndex + 1}`} tabIndex={0}>
                         {group.candidates.map((candidate, index) => (
                           <div key={`${group.groupKey}:merge:${candidate.id}`} className="min-w-0 rounded-xl border border-amber-200 bg-white p-3 text-xs text-slate-800">
