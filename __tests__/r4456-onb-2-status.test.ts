@@ -3,15 +3,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import Status from '@/app/admin/ediel/anslutningsstatus/page'
 
-const io = vi.hoisted(() => ({ guard: vi.fn(), scope: vi.fn(), from: vi.fn(), ids: [] as string[][] }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), guard: vi.fn(), scope: vi.fn(), from: vi.fn(), ids: [] as string[][] }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminPageAccess: io.guard }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: io.scope }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.rpc } }))
 
 const companies = ['Alfa', 'Beta', 'Gridex'].map(name => ({ name, id: name.toLowerCase() }))
 const render = async () => renderToStaticMarkup(await Status({ searchParams: Promise.resolve({}) }))
 beforeEach(() => {
   io.ids = []
+  io.rpc.mockReset().mockImplementation((_name,{p_company_id})=>({data:p_company_id==="alfa"?{daysLeft:14,publishedOn:"2026-03-01",deadline:"2026-05-30",taskOpen:true}:null}))
   io.guard.mockReset().mockResolvedValue({ companyId: 'alfa', userId: 'u', isPlatformAdmin: false })
   io.scope.mockReset().mockResolvedValue({ companyId: 'alfa', memberships: [{ companyId: 'alfa', status: 'active' }] })
   io.from.mockReset().mockImplementation((table: string) => {
@@ -69,4 +70,12 @@ it('låter inte Gridex elhandel se uppdragsbolagen', async () => {
   expect(page).toContain('Gridex')
   expect(page).not.toMatch(/Alfa|Beta|Avslutat|Nytt test krävs/)
   expect(io.ids).toEqual([['gridex'], ['gridex']])
+})
+
+it('visar publiceringsfristen för rätt bolag utan att läsa andra bolags uppgifter',async()=>{
+  expect(await render()).toContain('14 dagar kvar')
+  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_agent_publication_v1',{p_company_id:'alfa'})
+  io.guard.mockResolvedValue({isPlatformAdmin:true})
+  const page=await render()
+  expect(page.match(/Följ upp bolagets aktörstest/g)).toHaveLength(1)
 })

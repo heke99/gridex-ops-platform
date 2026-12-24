@@ -11,7 +11,7 @@ let db: PGlite
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const migration of ['20270110000000_agent_mandate', '20270110001000_agent_notice', '20270110002000_agent_evidence', '20270110003000_agent_handover_task', '20270110010000_agent_handover', '20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas']) {
+  for (const migration of ['20270110000000_agent_mandate', '20270110001000_agent_notice', '20270110002000_agent_evidence', '20270110003000_agent_handover_task','20270110004000_current_handover','20270110005000_lock_active_evidence','20270110006000_publication_deadline', '20270110010000_agent_handover', '20270110020000_supplier_guide','20270110031000_supplier_agent_setting','20270110032000_agent_transfer','20270110040000_expected_areas']) {
     await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
   }
 }, 180000)

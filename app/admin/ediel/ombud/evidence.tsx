@@ -13,14 +13,16 @@ const input = 'mt-1 block w-full rounded border p-2'
 export async function Evidence({company,relation,start,enabled}:{company:string;relation:string;start:string;enabled:boolean}) {
   const {data,error} = await supabaseService.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:relation})
   if (error || !Array.isArray(data?.gaps)) return <p role="alert">Det gick inte att läsa bevisen för uppdraget.</p>
-  const task = await supabaseService.from("ediel_agent_handover_tasks").select("open_case_ids").eq("company_id",company).eq("relation_id",relation).eq("status","open").maybeSingle()
+  const task = await supabaseService.rpc('gridex_current_agent_handover_v1',{p_company_id:company,p_relation_id:relation})
   const keys = <><input type="hidden" name="company_id" value={company}/><input type="hidden" name="relation_id" value={relation}/></>
   return <>
     {task.error && <p role="alert">Överlämningsuppgiften kunde inte läsas.</p>}
     {task.data && <form action={completeHandoverAction} className="space-y-2 rounded border p-3">
-      {keys}<h3>Överlämning · öppna ärenden vid anmälan</h3>
-      <ul>{task.data.open_case_ids.map((id:string)=><li key={id}>{id}</li>)}</ul>
-      <button className="rounded border p-2">Bekräfta genomförd överlämning</button>
+      {keys}<h3>Överlämning · öppna ärenden</h3>
+      <ul>{task.data.open_case_ids.map((id:string)=><li key={id}><input type="hidden" name="case_id" value={id}/>{id}</li>)}</ul>
+      {!task.data.open_case_ids.length && <p>Inga öppna ärenden.</p>}
+      {task.data.can_complete ? <button className="rounded border p-2">Bekräfta genomförd överlämning</button>
+        : <p>Kontrollera listan på nytt när uppdraget har upphört. Då kan du kvittera överlämningen.</p>}
     </form>}
     <p>{data.gaps.length ? 'Saknas för uppdraget · '+data.gaps.join(', ') : 'Bevisen är registrerade.'}</p>
     <p>Kontrollera även bolagets eget aktörstest för varje meddelandetyp.</p>
