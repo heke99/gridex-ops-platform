@@ -179,6 +179,17 @@ describe('knappen Förbered Z03 när ett Z03 redan är köat', () => {
     expect(io.create).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['inget avtal', { customer_contract_id: null }, 'Ärendet saknar ett bestämt avtal. Inget Z03 har skapats.'],
+    ['två olika avtal', { contract_id: id(7) }, 'Ärendet pekar på två olika avtal. Inget Z03 har skapats.'],
+  ])('ett ärende med %s stoppas med skäl', async (_, change, error) => {
+    io.switchRow = { ...io.switchRow, ...change }
+    const before = await snapshot()
+    expect(await press()).toEqual({ error })
+    expect(await snapshot()).toEqual(before)
+    expect(io.create).not.toHaveBeenCalled()
+  })
+
   it('ett oväntat svar från databasen skapar inget nytt', async () => {
     io.rpc.mockResolvedValue({ data: null, error: null })
     expect((await press())?.error).toContain('kunde inte förberedas')
