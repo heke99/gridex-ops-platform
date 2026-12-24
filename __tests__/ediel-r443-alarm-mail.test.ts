@@ -6,7 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
@@ -57,6 +57,7 @@ beforeAll(async () => {
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223330000_ediel_certificate_renewal_cases', '20261223600000_ops_alarm_mail']) {
     await applyForwardMigration(io.db, file)
   }
+  await applyForwardMigration(io.db, '20270120545000_actor_test_alarm_recipients')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
@@ -245,5 +246,42 @@ describe('larm via e-post', () => {
     expect(await rows(`select bool_or(has_function_privilege(r, f, 'execute')) ok from unnest(array['anon','authenticated']) r, unnest(array['gridex_ops_alarm_mail_queue_v1()',
       'gridex_queue_ops_alarm_mail_v1(uuid,text,text[],text,text,text,text)','gridex_ops_alarm_mail_status_v1()','gridex_save_ops_alarm_mail_settings_v1(text,uuid,uuid)','gridex_ops_alarm_staff_email_v1(uuid,uuid)']) f`)).toEqual([{ ok: false }])
     expect(await rows(`select has_table_privilege('authenticated','ops_alarm_mail_settings','select') a, has_table_privilege('service_role','ops_alarm_mails','insert') b`)).toEqual([{ a: false, b: false }])
+  })
+})
+
+// r4456: 16.4, R-ALLM-X-063. Prova köbildning och utkorg var för sig. Bara
+// mottagaren i det simulerade leverantörsanropet är det kända felet.
+describe('16.4 när driftkontakten har bytt bolag efter köbildning', () => {
+  beforeEach(async () => {
+    io.send.mockRejectedValue(new Error('Lokalt prov avbryter före sändning'))
+    await task(164)
+    const eventKey = 'task:' + id(164)
+    expect(await rows('select event_key,recipient_email from gridex_ops_alarm_mail_queue_v1()'))
+      .toEqual([{ event_key: eventKey, recipient_email: 'drift@bolag.test' }])
+    const queued = await io.db.query(
+      "select public.gridex_queue_ops_alarm_mail_v1($1,$2,$3,'prov@plattform.test','Prov','<p>Prov</p>','Prov') as result",
+      [COMPANY, 'drift@bolag.test', [eventKey]],
+    )
+    expect(queued.rows).toEqual([{ result: 'queued' }])
+    expect(mails()).toEqual([])
+    await seed(`update company_memberships set is_active=false where user_id='${CONTACT}' and company_id='${COMPANY}';
+      insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key)
+        values ('${OTHER}','${CONTACT}','active',true,now(),'operations');
+      update companies set operations_contact='{"email":"cert@bolag.test"}' where id='${COMPANY}'`)
+    expect(await rows(`select gridex_ops_alarm_staff_email_v1('${CONTACT}','${COMPANY}') old,
+      gridex_company_operations_contact_user_v1('${COMPANY}','production') current`)).toEqual([{ old: null, current: HANDLER }])
+    expect(await rows('select event_key from gridex_ops_alarm_mail_queue_v1()')).toEqual([])
+    await outboxCron(request('/api/internal/email/outbox/process'))
+  }, 60_000)
+
+  afterEach(async () => {
+    await seed(`delete from company_memberships where user_id='${CONTACT}' and company_id='${OTHER}';
+      update company_memberships set is_active=true where user_id='${CONTACT}' and company_id='${COMPANY}';
+      update companies set operations_contact='{"email":"Drift@bolag.test"}' where id='${COMPANY}'`)
+  })
+
+  // ALLVARLIGT 16.4. Ta bort .fails när utkorgen omprövar adressen före leverans.
+  it.fails('lämnar inte det tidigare bolagets larm till den som har slutat där', () => {
+    expect(mails().map(mail => mail.to)).not.toContain('drift@bolag.test')
   })
 })
