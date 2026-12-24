@@ -379,6 +379,11 @@ Mottaget och ihopslaget i `claude/r4456-samling-12` (`e1acec418`): 6.2-rättning
 - `__tests__/r4456-self-billing-agreement.test.ts`
 - `__tests__/r4456-transport-cases.test.ts`
 
+**Codex 1, rättning av 6.4 (`74828826e`, tas parallellt med 9.1, gren `codex/r4456-6.4b`).** Regeln NY.25 är rätt tolkad, men:
+1. `lib/ediel/rulebook/brpMonthStart.ts` räknar månadsstart i svensk lokal tid. Därför kan en vanlig `Z09B` inte sändas när bytet sker 1 april till 1 oktober. Räkna månadsstarten i normaltid (UTC+1). Exempel: 2027-04-30T23:00Z är månadsstart, 2027-04-30T22:00Z är det inte. Kontrollera även `provisionalBrpNotice` och alla andra som använder funktionen.
+2. `app/admin/ediel/requested-changes/workspace.tsx` räknar "Gäller från" från datorns lokala tid. Gör som `supply-rescission-sources/workspace.tsx`.
+3. Äldre prov är röda på grund av de nya datum- och landskontrollerna: `ediel-at-z08lk-supplier-acceptance`, `ediel-at-z09b-z09d-supplier-profile`, `ediel-at-z09f-z09g-supplier-profile`, `ediel-r443-z09-object`, `ediel-requested-change-wire` och `ediel-prodat-register-compat-outbound`. Rätta provens datum till 00.00 normaltid. Kontrollen får inte försvagas. Kör alla prov som bygger PRODAT innan du skriver KLAR.
+
 **Codex 1, ny del 9.4 (efter 9.1, före 9.2): "snarast möjligt" och ångerrätt vid leverantörsbyte.** Beslut av ägaren 2026-12-24.
 1. **Snarast ska vara snarast.** I dag räknar `calculatedEarliestStartDate` i `lib/website/customerApplicationShared.ts` 14 arbetsdagar från ansökan, alltså cirka 20 dagar. Sändfönstret för `Z03L` är 14 kalenderdagar från sändningsdagen. Läs dagarna ur regeln (`canonicalSupplierSwitchSendPolicy`), skriv dem inte i koden.
 2. **Datumet räknas om när bytet skapas.** Gäller `earliest_possible`: har det sparade datumet hunnit bli för nära flyttas starten fram till första tillåtna dag, med en rad i händelseloggen. Ett meddelande som redan är skapat ändras aldrig.
