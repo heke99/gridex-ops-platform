@@ -3,7 +3,7 @@ name: R44.5.6 selected tests
 # No secrets, no hosted project.
 on:
   push:
-    branches: ['claude/r4456-prov']
+    branches: ['claude/r4456-prov-1-13']
 permissions:
   contents: read
 jobs:
