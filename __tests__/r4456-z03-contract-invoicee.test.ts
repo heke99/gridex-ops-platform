@@ -45,7 +45,7 @@ describe('fakturamottagaren ur kundens avtal', () => {
   it.each([
     ['avtalets egen adress', own, site, ['Fakturagatan 9', '54321', 'Fakturastad']],
     ['avtalets egen adress även när den är markerad som anläggningens', { ...own, billing_address_same_as_site: true }, site, ['Fakturagatan 9', '54321', 'Fakturastad']],
-    ['anläggningens adress', { billing_address_same_as_site: true }, { ...site, street: 'Annan gata 3' }, ['Annan gata 3', '123 45', 'Teststad']],
+    ['anläggningens adress', { billing_address_same_as_site: true }, { ...site, street: 'Annan gata 3' }, ['Annan gata 3', '12345', 'Teststad']],
   ])('%s avviker från kundens: NAD+IV med den', async (_, billing, address, [street, postalCode, city]) => {
     io.contracts = [contract(billing)]
     const { fact, invoicee } = await read({ site: address })

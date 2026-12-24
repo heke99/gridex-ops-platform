@@ -22,9 +22,9 @@ function billedAddress(contract:ContractBilling,site:SiteAddress|null,endUser:En
  const country=clean(useSite?site?.country:contract.billing_country)||endUser.country
  if(!street||!postalCode||!city)throw Error(heldBasisMessage('prodat_invoicee_held',['contract_billing_address_incomplete']))
  if(street.length>35||city.length>35)throw Error(heldBasisMessage('prodat_invoicee_held',['contract_billing_address_too_long']))
- // Mellanslag i postnumret är bara skrivsätt. NAD+IV bär det utan.
- const compact=postalCode.replace(/\s/g,'')
- return{lines:[street,'',''],postalCode:compact===endUser.postalCode.replace(/\s/g,'')?endUser.postalCode:compact,city,country}
+ // Mellanslag i postnumret är bara skrivsätt. NAD+IV bär det utan. Är adressen kundens egen får den kundens skrivsätt.
+ const compact=postalCode.replace(/\s/g,''),same=[street,'','',compact,city,country],user=[...lines(endUser.streetParts),endUser.postalCode.replace(/\s/g,''),endUser.city,endUser.country]
+ return{lines:[street,'',''],postalCode:same.every((part,index)=>part===user[index])?endUser.postalCode:compact,city,country}
 }
 
 /** P26.A pp23/82/109: IV is sent when the invoicee's address differs from the

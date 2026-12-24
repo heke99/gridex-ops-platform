@@ -28,7 +28,14 @@ const input=():Input=>({actorUserId:'actor',senderEdielId:'12345',receiverEdielI
  meteringPoint:{id:'meter',company_id:'company',site_id:'site',customer_id:'customer',meter_point_id:id,grid_owner_id:'owner'},gridOwner:{id:'owner',ediel_id:'54321',owner_code:'TES'},
 // Synthetic partial database rows: fields unused by this adapter are omitted.
 } as unknown as Input)
-beforeEach(()=>{vi.clearAllMocks();io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
+beforeEach(()=>{vi.clearAllMocks();io.from.mockImplementation(()=>{throw new Error('unexpected database access')});io.assertEdielTenantActor.mockResolvedValue(undefined);io.readContractRequestedMethodSource.mockResolvedValue({status:'authorized',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',requestedMethod:'Z04'});io.prepareQualifiedBrpSource.mockResolvedValue({status:'authorized',sourceKind:'signed_contract_brp_declaration',companyId:'company',environment:'test',contractId:'contract',customerId:'customer',siteId:'site',meteringPointId:'meter',pointId:id,gridArea:'TES',identityAgency:'9',legalSenderId:'12345',legalReceiverId:'54321',legalActorId:'legal',brpEdielId:'11111'});const p=input();io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:{status:'authorized',companyId:'company',customerId:'customer',sourceMessageId:'source',customerVersion:1,effectiveVersionCount:1,customerFields:{},endUserMasterdata:{street:['Street'],postCode:'12345',city:'Town',country:'SE'}}})})
+
+/** Avtalet, den enda rad som ett Z03 utan sparat val läser direkt. */
+function contractRow(changes:Record<string,unknown>={}){
+  const row={id:'contract',company_id:'company',customer_id:'customer',contract_number:'AVT-1',invoice_recipient:null,billing_street:'Street',billing_postal_code:'12345',billing_city:'Town',billing_country:'SE',billing_address_same_as_site:false,...changes}
+  const query={select:()=>query,eq:()=>query,returns:()=>query,maybeSingle:async()=>({data:row,error:null})}
+  io.from.mockImplementation(((table:string)=>{if(table!=='customer_contracts')throw new Error('unexpected database access');return query}) as never)
+}
 
 function validSwitchInput(){
   const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),gridAreaId:'ERR',registers:[],dependentConditionFacts:{market:'electricity',endUserAddressObjects:[selectedAddressFact(id,'company','9','USER',['Street'])],invoiceeObjects:[{...selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town'),endUser:{identity:{id:'198112189876',qualifier:'SE2',agency:'260'},address:selectedInvoiceeFact(id,'company','9','198112189876',['Street'],'','12345','Town').endUser.address}}]}}}
@@ -77,7 +84,7 @@ describe('saved switch compatibility respects operational direction',()=>{
   expect(draft.rawPayload).not.toContain('Source:Legal Customer+Street')
  })
  it('holds absent own UD source despite complete installation and saved customer previews',async()=>{
-  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity'}}}
+  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),invoicee:null,registers:[],dependentConditionFacts:{market:'electricity'}}}
   io.getCustomerExportContext.mockResolvedValue({companyId:'company',tenantIssues:[],customer:{id:'customer',company_id:'company',personal_number:'198112189876',full_name:'Source Customer'},site:{...p.site,country:'SE'},meteringPoint:{...p.meteringPoint,grid_area_code:'TES'},contacts:[],contract:null,customerLifeEvent:null})
   await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow('prodat_render_blocked:Z03')
   expect(io.from).not.toHaveBeenCalled()
@@ -141,12 +148,22 @@ describe('saved switch compatibility respects operational direction',()=>{
   await expect(buildProdatZ03FromSwitch(input())).rejects.toThrow('contract_requested_method_selected_scope_mismatch')
  })
  it('does not permit a multi-register snapshot on the supplier Z03 path',async()=>{
-  await expect(buildProdatZ03FromSwitch(input())).rejects.toThrow(/register/)
+  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),invoicee:null}}
+  await expect(buildProdatZ03FromSwitch(p)).rejects.toThrow(/register/)
   expect(io.getCustomerExportContext).toHaveBeenCalledTimes(1)
   expect(io.from).not.toHaveBeenCalled()
  })
- it('defers own-wire phase but holds missing invoicee source facts before draft persistence',async()=>{
-  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),registers:[],dependentConditionFacts:{market:'electricity',invoiceeAddressDiffersFromEndUser:false}}}
+ it.each([['kundens egen adress','Street',0],['en annan adress','Fakturagatan 9',1]] as const)('utan sparat val bär Z03 avtalets nummer och fakturamottagare: %s',async(_,street,count)=>{
+  contractRow({billing_street:street})
+  const context=await io.getCustomerExportContext(),life=context.customerLifeEvent
+  io.getCustomerExportContext.mockResolvedValue({...context,customerLifeEvent:{...life,endUserMasterdata:{...life.endUserMasterdata,postCode:'123 45'}}})
+  const p=input();p.switchRequest.validation_snapshot={portalData:{reasonForTransaction:'Z22'}}
+  const raw=(await buildProdatZ03FromSwitch(p)).rawPayload!.split("'")
+  expect(raw.filter(segment=>segment.startsWith('RFF+ANJ'))).toEqual(['RFF+ANJ:AVT-1'])
+  expect(raw.filter(segment=>segment.startsWith('NAD+IV'))).toEqual(count?['NAD+IV+198112189876:SE2:260++Source Customer+Fakturagatan 9+Town++12345+SE']:[])
+ })
+ it('holds a saved empty invoicee choice without source facts before draft persistence',async()=>{
+  const p=input();p.switchRequest.validation_snapshot={portalData:{...source(),invoicee:null,registers:[],dependentConditionFacts:{market:'electricity',invoiceeAddressDiffersFromEndUser:false}}}
   await expect(buildProdatZ03FromSwitch(p)).rejects.toMatchObject({issues:expect.arrayContaining([expect.objectContaining({code:'PRODAT_DEPENDENT_CONDITION_UNDETERMINED',description:expect.stringContaining('oberoende valt underlag saknas')})])})
   expect(io.from).not.toHaveBeenCalled()
  })
