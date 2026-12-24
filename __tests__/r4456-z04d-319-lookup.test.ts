@@ -41,6 +41,7 @@ beforeAll(async () => {
     await applyForwardMigration(db, '20261229000000_ediel_production_direction_and_consumption_link')
     await db.exec('set check_function_bodies = on')
     await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
+    await applyForwardMigration(db, '20270120335000_ediel_saved_production_reference')
   })
   await io.db.exec(addProductionConstraints(false))
   await consumptionCustomer(io.db, clientA, first)
@@ -216,5 +217,6 @@ it('leaves 41 and the ordinary field text unchanged for a missing reference', as
   const id = await processNotice(clientA,wire)
   const replies = await answers(id)
   expect(replies[0].wire).toMatch(/ERC\+41.*FTX\+AAO\+\+319.*Referens till anläggning saknas/)
-  expect(await ensureZ04DReferenceTask({company_id:clientA.id,id,environment:'test'})).toBeNull()
+  // The missing field reaches a person in the same way as an unknown one.
+  expect(await ensureZ04DReferenceTask({company_id:clientA.id,id,environment:'test'})).toBeTruthy()
 },60000)

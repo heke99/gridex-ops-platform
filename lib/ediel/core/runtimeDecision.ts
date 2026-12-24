@@ -1,4 +1,4 @@
-import {checkZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
+import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
@@ -896,7 +896,9 @@ function sameReceivedZ02HeldHistoryScope(scope:readonly unknown[],message:EdielM
  * the caller evaluates once, where the projected (and matched) facts exist,
  * and finalizes this decision with that evaluation in the same invocation.
  * The deferred decision is never persisted for reuse in another invocation. */
-export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean}
+export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean;
+  /** For an original that was decided earlier: field 319 comes from the saved decision or the original is held. */
+  savedZ04DReferenceOnly?:boolean}
 
 export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={},decisionOptions:CanonicalRuntimeDecisionOptions={}):Promise<CanonicalRuntimeDecision> {
   let receivedZ04DReferenceIssues: readonly EdielRulebookIssue[]|undefined
@@ -912,10 +914,11 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     &&validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok){
     // Resolve PM.13 only for the original inbound D notice. A failed read
     // must stop the assessment before an application response can be chosen.
+    // A repeated assessment keeps the saved decision and never looks again.
     if(message.direction==='inbound'&&message.message_family==='PRODAT'&&message.message_code==='Z04'){
       const canonical=parseCanonicalMessageRow(message)
       if(canonical.family==='PRODAT'&&canonical.messageCode==='Z04'&&['D','Z70'].includes(canonical.subtype??''))
-        receivedZ04DReferenceIssues=(await checkZ04DReferences(message)).issues
+        receivedZ04DReferenceIssues=(await decideZ04DReferences(message,decisionOptions.savedZ04DReferenceOnly)).issues
     }
     receivedReportingActorUserId=facts.actorUserId
     if(receivedReportingActorUserId)receivedReportingContext=await loadReceivedZ14ReportingContext(message,receivedReportingActorUserId)

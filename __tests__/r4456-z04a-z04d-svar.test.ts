@@ -67,6 +67,7 @@ beforeAll(async () => {
   io.db = await startSupplyReceptionStack(async db => {
     await applyForwardMigration(db, MIGRATION)
     await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
+    await applyForwardMigration(db, '20270120335000_ediel_saved_production_reference')
   })
   for (const c of companies) await pendingConsumption(io.db, c, '735123456789012352')
 }, 300_000)

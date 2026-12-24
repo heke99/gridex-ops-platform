@@ -76,7 +76,8 @@ export async function readRetainedProdatDocumentHold(input:{
   // protected replay reads. Even a borrowed prior branded error is refused.
   if(error!==freshGuard||!isProtectedProdatDocumentReferenceHold(error))throw error
  }
- const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source,{actorUserId:input.actorUserId})
+ // PM.13: the first outcome exists, so field 319 is read from it and not looked up again.
+ const decision=await resolveCanonicalRuntimeDecisionWithRegistry(source,{actorUserId:input.actorUserId},{savedZ04DReferenceOnly:true})
  if(decision.syntaxDecision!=='accepted'||decision.applicationDecision!=='rejected'
   ||!decision.issues.some(issue=>issue.prodatDiagnostic?.kind==='field'
    &&issue.prodatDiagnostic.fieldNumber==='203'&&issue.prodatDiagnostic.errorKind==='missing'))return false
