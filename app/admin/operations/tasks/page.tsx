@@ -56,6 +56,7 @@ function taskTypeLabel(value: string): string {
    last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
    last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
    ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
+   ediel_subtype_review: 'Meddelande med oklar undertyp',
  }
  return labels[value] ?? 'Uppgift att följa upp'
 }
@@ -114,6 +115,9 @@ function LastResortCaseLink({ id }: { id: string | null }) {
 
 /** Ett mottaget Z04A eller Z04D. Ärendet om sistahandsleverans öppnas när startdatumet kräver det eller när datumen inte avgör. */
 function SupplyNoticeLinks({ task }: { task: CustomerOperationTaskRow }) {
+ if (task.task_type === 'ediel_subtype_review' && typeof task.metadata?.edielMessageId === 'string') {
+  return <Link href={`/admin/messages/${encodeURIComponent(task.metadata.edielMessageId)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna meddelandet</Link>
+ }
  const received = task.task_type === 'ediel_supply_reception'
  const id = (received || task.task_type === 'last_resort_notice') && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
  if (typeof id !== 'string') return null

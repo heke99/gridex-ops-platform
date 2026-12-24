@@ -4,10 +4,11 @@ import type {CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition'
 import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
-import {readProdatCommonHeaderRejectionEvidence,commonHeaderRejectionField,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
+import {readProdatCommonHeaderRejectionEvidence,commonHeaderRejectionFields,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatFieldDiagnostic} from './prodatFieldDiagnostic'
 import {projectProdatDiagnostics,isQualifiedProdatApplicationError} from './prodatDiagnosticProjection'
+import {hasProdatSubtypeProblem} from './prodatSubtypeProblem'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
@@ -35,12 +36,17 @@ function identity(source:unknown):string|null{
  return evidenceHash(JSON.stringify([source.id,source.company_id,source.environment,source.direction,source.message_standard,source.message_family,
   source.message_code,source.message_version,source.application_reference,source.raw_payload,parseSourceReceiptInstant(source.message_received_at)!.toString(),context]))
 }
+/** A received original that the protected birth stored without a rule profile because its subtypes (223) are missing,
+ * unknown or differ. The first installation's subtype must then never stand for the whole message. */
+export function isStoredWithSubtypeProblem(source:unknown):boolean{
+ return identity(source)!==null&&hasProdatSubtypeProblem((source as {raw_payload:string}).raw_payload)
+}
 /** The same real physical typed diagnostics drive runtime and rendering. 223
  * remains its own SG14 object with genuine LIN/LI/Z07, rather than a header. */
 export function observeReceivedProdatHeaderRejection(raw:string):EdielAperakApplicationError[]{
  const field=observeAssignedProdatHeaderNegativeField(raw)
  if(!field)return []
- const wire=tokenizeEdifact(raw),input={rawSegments:wire.segments.map(row=>row.raw),una:wire.una,code:field==='202'?'PRODAT_UNKNOWN':'Z04'}
+ const wire=tokenizeEdifact(raw),input={rawSegments:wire.segments.map(row=>row.raw),una:wire.una,code:field==='202'?'PRODAT_UNKNOWN':field==='311'?'Z04':null}
  if(field==='223')return evaluateProdatTransactionReason(input).applicationErrors
  const sourceRule=`PRODAT26A:§2.2:ALL:${field}`
  const diagnostic=prodatFieldDiagnostic(field,'missing',input,input.rawSegments,sourceRule,undefined,'header')
@@ -49,7 +55,7 @@ export function observeReceivedProdatHeaderRejection(raw:string):EdielAperakAppl
 }
 export function qualifiedReceivedProdatHeaderRejectionErrors(raw:string,errors:readonly EdielAperakApplicationError[]|null|undefined):boolean{
  const expected=observeReceivedProdatHeaderRejection(raw)
- return expected.length===1&&Boolean(errors?.length===1&&errors.every(isQualifiedProdatApplicationError)&&isDeepStrictEqual(errors,expected))
+ return expected.length>0&&Boolean(errors?.length===expected.length&&errors.every(isQualifiedProdatApplicationError)&&isDeepStrictEqual(errors,expected))
 }
 export async function loadReceivedProdatHeaderRejection(source:EdielMessageRow,actor:string):Promise<ReceivedProdatHeaderRejection|null>{
  const started=Date.now(),companyId=source.company_id
@@ -59,13 +65,15 @@ export async function loadReceivedProdatHeaderRejection(source:EdielMessageRow,a
  await assertEdielTenantActor({companyId,actorUserId:actor,permissionAnyOf:principal?.environment==='test'?['communication.write','ediel_testing.write']:['communication.write']})
  if(!principal)return null
  const errors=observeReceivedProdatHeaderRejection(principal.raw)
- if(errors.length!==1)return null
+ if(!errors.length)return null
  try{
   const result=await readProdatCommonHeaderRejectionEvidence({companyId,environment:principal.environment,sourceMessageId:principal.sourceId,
    expectedRawPayload:principal.raw,actorUserId:actor})
-  const field=commonHeaderRejectionField(result.evidence),error=errors[0]
+  const fields=commonHeaderRejectionFields(result.evidence)
   if(!principal.identity||identity(result.sourceMessage)!==principal.identity||Date.now()<started||Date.now()-started>2000
-   ||!field||field.fieldCode!==error.fieldCode||field.ercCode!==error.ercCode||field.text!==error.text)return null
+   ||fields.length!==errors.length||errors.some((error,index)=>{const field=fields[index]
+    return field.fieldCode!==error.fieldCode||field.ercCode!==error.ercCode||field.text!==error.text
+     ||field.ownOccurrence&&(field.ownOccurrence.lineItemReference!==error.lineItemReference||field.ownOccurrence.objectId!==error.prodatOccurrence?.objectId)}))return null
   const token=Object.freeze({}) as ReceivedProdatHeaderRejection
   reads.set(token,{identity:principal.identity,actor,readAt:started,evidence:result.evidence,errors});return token
  }catch(error){if(error instanceof EdielExecutionFailure&&error.disposition.kind==='security_quarantine')throw error;return null}

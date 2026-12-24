@@ -203,8 +203,8 @@ function coordinator() {
     updateEdielMessageStatus: async () => undefined, createOrUpdateInboundProdatCase: async () => null,
     applyInboundBusinessStateMachine: async () => ({ outcome: 'declared_unrelated_projection' }),
     createAutomaticPositiveAcks: async () => [], readCanonicalAckSnapshot: async () => ({ canonicalAckState: 'declared', ackMessages: [] }),
-    // Z04A and Z04D notices do not concern a Z02.
-    settleSupplyNotice: async () => undefined,
+    // Z04A and Z04D notices do not concern a Z02, and this Z02 has its own rule profile.
+    settleSupplyNotice: async () => undefined, isStoredWithSubtypeProblem: () => false,
     createEdielMessageEvent: async () => undefined, ACTIVE_EDIEL_MESSAGE_FAMILIES: ['PRODAT'], isActiveEdielMessageFamily: () => true,
   })
   const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText

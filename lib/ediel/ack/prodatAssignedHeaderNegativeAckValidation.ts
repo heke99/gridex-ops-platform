@@ -1,4 +1,4 @@
-import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,
+import {commonHeaderOriginalSource,commonHeaderRejectionField,commonHeaderRejectionFields,commonHeaderReplyApplicationReference,prodatCommonHeaderRejectionQualification,
  type ProdatCommonHeaderRejectionEvidence} from './prodatCommonHeaderRejectionAuthority'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
@@ -20,7 +20,7 @@ export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationI
   description:'Negativ311/223 kräver sitt privata faktiska original, frysta P-anvisning och exakta fysiska fel.'}]})
  const evidence=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:input.companyId??'',environment:supplied.environment}):null
  if(!evidence||input.environment!==evidence.environment||input.direction!=='outbound'||input.mode!=='send'||result.family!=='APERAK'
-  ||!input.rawPayload||!result.parsed||field.ercCode!=='41')return unavailable()
+  ||!input.rawPayload||!result.parsed||field.fieldCode!=='223'&&field.ercCode!=='41')return unavailable()
  const source=commonHeaderOriginalSource(evidence)
  if(!source?.raw_payload||source.company_id!==evidence.companyId)return unavailable()
  const referenceDate=stockholmBusinessDate(new Date(evidence.sourceReceivedAt))
@@ -31,16 +31,22 @@ export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationI
  const policy=Object.freeze({...template,guide:evidence.guide}),wire=tokenizeEdifact(input.rawPayload)
  const all=(tag:string)=>wire.segments.filter(row=>row.tag===tag),errors=all('ERC'),texts=all('FTX'),bgms=all('BGM')
  const same=(a:readonly string[],b:readonly string[])=>JSON.stringify(a)===JSON.stringify(b)
- let exact=errors.length===1&&texts.length===1&&bgms.length===1&&segmentComposite(bgms[0],3,wire.una)[0]===(field.fieldCode==='223'?'34':'27')
-  &&same(segmentComposite(errors[0],1,wire.una),['41','','260'])&&same(segmentComposite(texts[0],3,wire.una),[field.fieldCode,'','260'])
-  &&same(segmentComposite(texts[0],4,wire.una),[field.text])
+ const fields=commonHeaderRejectionFields(evidence)
+ let exact=fields.length>0&&errors.length===fields.length&&texts.length===fields.length&&bgms.length===1&&segmentComposite(bgms[0],3,wire.una)[0]===(field.fieldCode==='223'?'34':'27')
+  &&fields.every((own,index)=>same(segmentComposite(errors[index],1,wire.una),[own.ercCode,'','260'])&&same(segmentComposite(texts[index],3,wire.una),[own.fieldCode,'','260'])
+   &&same(segmentComposite(texts[index],4,wire.una),[own.text]))
  if(field.fieldCode==='223'){
-  const original=tokenizeEdifact(source.raw_payload),groups=prodatRegisterGroups(original.segments,original.una,'Z04').groups
-  const own=groups.length===1?groups[0]:null,refs=(tokens:typeof original.segments,una:typeof original.una,qualifier:string)=>
+  const original=tokenizeEdifact(source.raw_payload),groups=prodatRegisterGroups(original.segments,original.una).groups.filter(group=>group.registerPosition===1)
+  const refs=(tokens:typeof original.segments,una:typeof original.una,qualifier:string)=>
    tokens.filter(row=>row.tag==='RFF'&&segmentComposite(row,1,una)[0]===qualifier).map(row=>segmentComposite(row,1,una))
-  const actualLi=own?refs(own.segments,original.una,'LI'):[],li=refs(wire.segments,wire.una,'LI'),z07=refs(wire.segments,wire.una,'Z07')
-  exact=Boolean(exact&&own?.validRegisterChain&&own.registerPosition===1&&own.itemId&&actualLi.length===1&&actualLi[0].length===2
-   &&actualLi[0][1]&&li.length===1&&z07.length===1&&same(li[0],actualLi[0])&&same(z07[0],['Z07',own.itemId]))
+  // Each error group ends where the next one starts and names one installation of the original.
+  exact=exact&&fields.every((field,index)=>{
+   const group=wire.segments.slice(wire.segments.indexOf(errors[index]),index+1<errors.length?wire.segments.indexOf(errors[index+1]):undefined)
+   const li=refs(group,wire.una,'LI'),z07=refs(group,wire.una,'Z07'),own=groups.filter(row=>row.itemId&&same(z07[0]??[],['Z07',row.itemId]))
+   const actualLi=own.length===1&&own[0].validRegisterChain?refs(own[0].segments,original.una,'LI'):[]
+   return group.includes(texts[index])&&li.length===1&&z07.length===1&&actualLi.length===1&&actualLi[0].length===2&&Boolean(actualLi[0][1])&&same(li[0],actualLi[0])
+    &&(!field.ownOccurrence||field.ownOccurrence.lineItemReference===li[0][1]&&field.ownOccurrence.objectId===z07[0][1])
+  })
  }
  if(!exact)return unavailable()
  const syntax=validateEdifactEnvelope(input.rawPayload).issues.map(entry=>({severity:entry.severity,blocking:entry.severity==='error',

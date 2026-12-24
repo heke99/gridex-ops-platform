@@ -5,7 +5,7 @@ import {resolveReceivedZ05RejectedIdentityRuntime} from '@/lib/ediel/prodat/rece
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {loadReceivedZ04HAddressContext,type ReceivedZ04HAddressContext} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
 import {observeReceivedZ04HStructuralFields,loadReceivedZ04HStructuralFieldRejection,readReceivedZ04HStructuralFieldWitness,ownReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
-import {observeReceivedProdatHeaderRejection,loadReceivedProdatHeaderRejection,readReceivedProdatHeaderRejectionErrors,ownReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
+import {isStoredWithSubtypeProblem,observeReceivedProdatHeaderRejection,loadReceivedProdatHeaderRejection,readReceivedProdatHeaderRejectionErrors,ownReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
 import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection,readReceivedZ04HRequiredFieldWitness,ownReceivedZ04HRequiredFieldRejection} from '@/lib/ediel/prodat/receivedZ04HRequiredFieldRejection'
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
@@ -929,6 +929,11 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
+  // The policy above follows the first readable subtype. Without one subtype for the message there is no policy.
+  if(base.policy&&base.syntaxDecision==='accepted'&&isStoredWithSubtypeProblem(message))
+    base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
+      functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:base.issues,sourceRules:base.sourceRules,
+      decisionTrace:[...base.decisionTrace,'Anläggningarna har inte en gemensam giltig undertyp (223); ingen policy eller affärsverkan.'],syntax:base.validationReport.syntax})
   // Requalify the present executor's READ authority for each actual received
   // Z02 assessment. A prior opaque token is not a cached permission grant.
   if(message.direction==='inbound'&&base.canonical.family==='PRODAT'&&base.canonical.messageCode==='Z02'
@@ -992,7 +997,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   // an operational H profile. The committed actual syntax and frozen family
   // guide READ authorize only this typed national rejection, never business.
   if(base.syntaxDecision==='accepted'&&!base.policy&&message.direction==='inbound'&&base.canonical.family==='PRODAT'
-    &&message.raw_payload&&observeReceivedProdatHeaderRejection(message.raw_payload).length===1){
+    &&message.raw_payload&&observeReceivedProdatHeaderRejection(message.raw_payload).length>0){
     const actor=facts.actorUserId
     if(actor){
       const token=await loadReceivedProdatHeaderRejection(message,actor)

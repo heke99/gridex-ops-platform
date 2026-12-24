@@ -45,12 +45,20 @@ it.each(['202','311','223'])('uses the SQL-owned assigned negative birth for%s w
   p_company_id:company,p_environment:'test',p_actor_user_id:actor,p_inbound_email_message_id:mail,p_parse_result_id:parse,
   p_expected_raw_payload:raw,p_expected_payload_hash:evidenceHash(raw)})
 })
+// r4456: FK-PF-Z04H-223, FK-PF-Z14V-223: no own subtype. The protected birth stores the original; the database decides
+// whether it can be answered or needs a person (a second fault such as the application reference).
+it.each([
+ ['wrong application for missing223',()=>payload('223').replace('23-DDQ-PRODAT','23-DGI-PRODAT')],
+ ['different missingAPP process',()=>payload('311').replace('BGM+Z04','BGM+Z14')],
+] as const)('leaves %s to the same protected birth as field 223',async(_name,make)=>{
+ const raw=make();io.rpc.mockResolvedValue({data:receipt(raw,'223'),error:null})
+ expect(await createAssignedProdatHeaderNegativeSource(input(raw))).toBe(source)
+ expect(io.rpc).toHaveBeenCalledExactlyOnceWith('ediel_create_assigned_prodat_header_negative_v1',expect.objectContaining({p_expected_raw_payload:raw}))
+})
 it.each([
  ['healthy',()=>payload()],['two omissions',()=>payload('202').replace('23-DDQ-PRODAT','')],
  ['two messages',()=>payload('202')+payload('202')],['missing document reference',()=>payload('202').replace(/BGM\+\+[^+']+/,'BGM++')],
  ['different association',()=>payload('202').replace('E2SE6A','OTHER')],['wrong application for missing202',()=>payload('202').replace('23-DDQ-PRODAT','23-DGI-PRODAT')],
- ['wrong application for missing223',()=>payload('223').replace('23-DDQ-PRODAT','23-DGI-PRODAT')],
- ['different missingAPP process',()=>payload('311').replace('BGM+Z04','BGM+Z14')],
  ['different reason',()=>payload('311').replace('CAV+Z25','CAV+Z26')],
  ['empty reason supplied',()=>payload('202').replace('CAV+Z25','CAV+')],
  ['invalid syntax',()=>payload('202').replace(/UNT\+\d+/,'UNT+999')],

@@ -1,4 +1,5 @@
 import {readProdatCommonHeaderRejectionEvidence,type ProdatCommonHeaderRejectionEvidence} from './prodatCommonHeaderRejectionAuthority'
+import {isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
 import {observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {buildAckDraftForSource,getUtiltsAckTransactionTargets} from '@/lib/ediel/ack'
 import {readExistingAckBeforeDraft} from '@/lib/ediel/core/ackDraftSource'
@@ -81,7 +82,7 @@ export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraf
  const ackSourceQualification=needsOriginal?await readSourceBoundOutboundAckRulePackEvidence({companyId:companyId!,environment:input.sourceMessage.environment,sourceMessageId:input.sourceMessage.id}):input.ackSourceQualification
  let commonEvidence:ProdatCommonHeaderRejectionEvidence|undefined
  if(input.ackFamily==='APERAK'&&input.outcome==='negative'&&input.sourceMessage.raw_payload
-   &&observeAssignedProdatHeaderNegativeField(input.sourceMessage.raw_payload)==='311'){
+   &&(observeAssignedProdatHeaderNegativeField(input.sourceMessage.raw_payload)==='311'||isStoredWithSubtypeProblem(input.sourceMessage))){
    if(!companyId)throw new Error('canonical_ack_source_scope_mismatch')
    commonEvidence=(await readProdatCommonHeaderRejectionEvidence({companyId,environment:input.sourceMessage.environment,
      sourceMessageId:input.sourceMessage.id,expectedRawPayload:input.sourceMessage.raw_payload,actorUserId:input.actorUserId})).evidence

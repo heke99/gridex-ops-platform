@@ -34,7 +34,7 @@ import {applyPermissionMarketSource} from '@/lib/ediel/permissions/permissionMar
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
 import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receivedProdatStructuralAcks';
 // lib/ediel/flows/inboundProcessing.ts
-import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
+import {hasReceivedProdatHeaderRejection,isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
 import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
@@ -1282,8 +1282,11 @@ export async function processInboundEdielMessage(params: {
     message: runtimeMessage,
   });
 
+  const storedWithSubtypeProblem=isStoredWithSubtypeProblem(tenantResolvedMessage);
   if (canonicalRuntime.decision.syntaxDecision === "rejected") {
     await canonicalRuntime.sourceOwnerSession?.finish();
+    // The negative CONTRL above is the whole answer; there is no rule profile to read another one from.
+    if(storedWithSubtypeProblem)return runtimeMessage;
     await createAutomaticPositiveAcks({
       actorUserId,
       sourceMessage: runtimeMessage,
@@ -1304,6 +1307,16 @@ export async function processInboundEdielMessage(params: {
     && canonicalRuntime.decision.issues.some(issue=>issue.code==='PRODAT_TRANSACTION_REASON_INVALID'
       && issue.prodatDiagnostic?.kind==='field' && issue.prodatDiagnostic.fieldNumber==='223'
       && issue.prodatDiagnostic.errorKind==='missing');
+  // Stored without a rule profile because the subtypes (223) are missing, unknown or differ, and not answered above.
+  // The database has given it to a person; nothing here may write to a customer.
+  if(storedWithSubtypeProblem){
+    try{
+      await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',
+        reason:'prodat_subtype_unresolved; undertyperna saknas, är okända eller skiljer sig och svaret avgörs av en person.'});
+    }finally{await canonicalRuntime.sourceOwnerSession?.finish();}
+    await settleSupplyNotice(runtimeMessage);
+    return runtimeMessage;
+  }
   if(missing223){
     const wire=tokenizeEdifact(runtimeMessage.raw_payload!);
     if(prodatCharacteristicValues('223',wire.segments,wire.una).length===0){
