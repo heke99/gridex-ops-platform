@@ -28,7 +28,10 @@ vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminSelectedCompanyReadScope: async () => ({ companyId: 'synthetic-company', isPlatformAdmin: false }),
 }))
 vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: 'synthetic-company', companyName: 'Testbolag' }), isMissingRelationError: () => false }))
-vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: 'synthetic-operator' } } }) } }) }))
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({
+  // Use the fixture's scoped query builder for the authenticated task list.
+  from: (await import('@/lib/supabase/service')).supabaseService.from,
+  auth: { getUser: async () => ({ data: { user: { id: 'synthetic-operator' } } }) } }) }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
     from: (table: string) => {
