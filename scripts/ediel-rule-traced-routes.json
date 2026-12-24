@@ -185,9 +185,11 @@
     "/api/v1/staff/cases/[reference]/status",
     "/api/v1/website/customer-applications",
     "/api/v1/website/customer-events",
+    "/api/v1/website/legal-bundle",
     "/api/v1/website/quote",
     "/api/webhooks/manual-inbound",
     "/confirm/identity/[token]",
+    "/portal/avtal",
     "/sign/contract/[token]"
   ]
 }
