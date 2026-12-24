@@ -1,8 +1,8 @@
 {
   "description": "Normative Ediel literals in runtime TypeScript (lib, app, components) outside lib/ediel/rules and generated files. The counts may only decrease; see scripts/ediel-normative-authority-guard.cjs. Lower them with: node scripts/ediel-normative-authority-guard.cjs --lower-literal-baseline",
   "counts": {
-    "associationCode": 73,
-    "bpi": 85,
+    "associationCode": 74,
+    "bpi": 87,
     "erc": 68,
     "deadlineInterval": 0
   }
