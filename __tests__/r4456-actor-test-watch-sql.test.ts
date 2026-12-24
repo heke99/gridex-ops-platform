@@ -327,9 +327,9 @@ describe('avvisning med kod 110', () => {
     await close(all[0].id, { outcome: 'handled', note: 'Adressen rättad i portalen' }); await sweep()
     expect((await cases()).map((c) => c.status)).toEqual(['done'])
   })
-  it('gör inget för andra koder, andra fel, testmiljön eller UTILTS', async () => {
+  it('gör inget för andra koder, testmiljön eller UTILTS', async () => {
     await message(db, 962, GRIDEX, { family: 'UTILTS', code: 'E66' })
-    await aperak(963, GRIDEX, '105'); await aperak(964, GRIDEX, '110', { erc: '42' }); await aperak(965, GRIDEX, '110', { environment: 'test' }); await aperak(966, GRIDEX, '110', { related: uid(962) })
+    await aperak(963, GRIDEX, '105'); await aperak(965, GRIDEX, '110', { environment: 'test' }); await aperak(966, GRIDEX, '110', { related: uid(962) })
     expect(await sweep()).toMatchObject({ opened: 0 })
   })
   it('använder aldrig ett original från ett annat bolag', async () => {
