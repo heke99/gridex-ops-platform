@@ -102,6 +102,7 @@ async function Guide({company,env,userId,params}:{company:string;env:string;user
       <Link className="underline" href={'/admin/ediel/signed-brp-declarations?companyId='+company+'#balansansvariga'}>Öppna registret</Link>
     </>},
     {title:'Bolagets inställningar',owner:'Bolagsadministratören',done:!!(c.primary_contact_email && c.billing_terms_summary && domains.data?.length && prices.data?.length && billing.data?.length),body:<>
+      <Link className="underline" href={'/admin/ediel/kontaktprofil?company='+company}>Kontaktprofiler och utkast till nätföretag</Link>
       <p>Kontakt · {c.primary_contact_email || missing}</p><p>Avsändardomän · {domains.data?.map(x=>x.domain+' ('+x.status+')').join(', ')||missing}</p>
       <p>Prisplan · {prices.data?.map(x=>x.name+' ('+x.status+')').join(', ')||missing}</p>
       <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p><p>Faktureringspartner · {billing.data?.map(x=>x.provider+' ('+x.status+')').join(', ')||missing}</p>
