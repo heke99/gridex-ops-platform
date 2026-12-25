@@ -505,10 +505,9 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
   expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
 }, 120000)
 
-// FRÅGA 496049a33. Den fasta rutten blir operativ men profilen är fortfarande låst.
-it('visar att den operativa PRODAT-rutten är låst trots bolagets godkännande', async () => {
+it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () => {
   stack.signIn(APPROVER, company)
-  const { openCompanyProductionRoutesAction, materializeCompanyGridOwnerRouteAction, approveFirstProductionSendAction } = await import('@/app/admin/ediel/route-readiness/actions')
+  const { openCompanyProductionRoutesAction, materializeCompanyGridOwnerRouteAction } = await import('@/app/admin/ediel/route-readiness/actions')
   const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
   const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
   const before = await routePage()
@@ -518,29 +517,23 @@ it('visar att den operativa PRODAT-rutten är låst trots bolagets godkännande'
   for (const button of routeButtons) {
     const fields = Object.fromEntries(Array.from(button.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]]))
     expect(fields.companyId).toBe(company)
-    if (fields.messageFamily !== 'PRODAT') continue
-    expect(fields.messageCode).toBe('Z03')
+    expect(['PRODAT', 'UTILTS']).toContain(fields.messageFamily)
+    if (fields.messageFamily === 'PRODAT') expect(fields.messageCode).toBe('Z03')
     const result = await submit(materializeCompanyGridOwnerRouteAction, fields)
     expect(result.status, result.code).toBe('ok')
   }
   const approval = (await routePage()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes(company) && r.includes('Godkänn första production-send'))
-  expect(approval).toBeTruthy()
-  const result = await submit(approveFirstProductionSendAction, {
-    companyId: field(approval!, 'companyId'), actorSettingId: field(approval!, 'actorSettingId'), reason: field(approval!, 'reason'),
-  })
-  expect(result).toMatchObject({ status: 'error', code: 'company_first_send_already_approved' })
-  const refusal = await page(routes({ searchParams: Promise.resolve(result) }))
-  expect(refusal.includes('Bolaget har redan godkänts för första utskicket.')).toBe(true)
-  expect(approvalErrors).toEqual([{ code: 'P0001', message: 'first_live_send_already_approved' }])
+  expect(approval).toBeUndefined()
+  expect(approvalErrors).toEqual([])
   const opened = await submit(openCompanyProductionRoutesAction, { companyId: company })
   const checked = await routePage()
   expect(opened.code).toBe('production_routes_some_closed')
   expect(checked.match(/Det här är en mall från ruttguiden/g)).toHaveLength(2)
   const summary = checked.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
   const report = summary.slice(summary.indexOf('Provnät · PRODAT/Z03'), summary.indexOf('Provnät · PRODAT/Z03') + 340)
-  expect(summary.includes('mottagare ' + GRID.ediel + ' Production send lock är inte godkänt.')).toBe(true)
+  expect(summary.includes('mottagare ' + GRID.ediel + ' Production send lock är inte godkänt.')).toBe(false)
   expect(report).toContain('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)
-  expect(report).toContain('blocker production_send_locked · operativ route Ja · production lock locked')
+  expect(report).toContain('operativ route Ja · production lock approved')
   expect(boundary.sent).not.toHaveBeenCalled()
 }, 120000)
 
@@ -618,13 +611,14 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
   } finally { storage.mockRestore() }
 }, 120000)
 
-it('visar att arkivkopia saknas och låter handläggaren hämta originalet via Fullmakt och komplett avtal', async () => {
+it('hämtar en verifierad arkivkopia och oförändrat original från skilda flikar', async () => {
   stack.signIn(REGISTRAR, company)
   const view = (await import('@/app/admin/customers/[id]/page')).default
   const tab = (tab: string) => page(view({ params: Promise.resolve({ id: customerId }), searchParams: Promise.resolve({ tab }) }))
   const html = await tab('contracts')
-  expect(html.includes('Arkiverad avtals-PDF saknas')).toBe(true)
-  expect(html.includes('/api/admin/customer-contract-documents/')).toBe(false)
+  expect(html.includes('Arkiverad avtals-PDF saknas')).toBe(false)
+  const archive = html.match(/href="(\/api\/admin\/customer-contract-documents\/([a-f0-9-]+))"/)
+  expect(archive, 'Verifierad kopia saknas på avtalet').toBeTruthy()
   const originals = await tab('authorization-documents')
   expect(originals.includes('Fullmakt och komplett avtal')).toBe(true)
   const agreement = originals.match(/<article\b[^>]*>[^]*?<\/article>/g)?.find(r => r.includes('Komplett avtal · Signerat avtal från kundintag'))
@@ -639,7 +633,13 @@ it('visar att arkivkopia saknas och låter handläggaren hämta originalet via F
     const location = result.headers.get('location')!
     expect(location).toContain(base + '/lagring/customer-documents/' + customerId + '/site-' + siteId + '/complete_agreement/')
     const file = customerFiles.get(location.slice((base + '/lagring/').length))
-    expect(Buffer.from(await file!.arrayBuffer())).toEqual(minimalPdf('Avtal'))
+    const original = Buffer.from(await file!.arrayBuffer())
+    expect(original).toEqual(minimalPdf('Avtal'))
+    const { GET: readArchive } = await import('@/app/api/admin/customer-contract-documents/[documentId]/route')
+    const copy = await readArchive(new Request(base + archive![1]), { params: Promise.resolve({ documentId: archive![2] }) })
+    expect(copy.status).toBe(200)
+    expect(copy.headers.get('content-disposition')).toContain('avtal-' + contractId + '.pdf')
+    expect(Buffer.from(await copy.arrayBuffer())).toEqual(original)
   } finally { storage.mockRestore() }
 }, 120000)
 
@@ -684,20 +684,23 @@ async function switchFromCard(target = { customerId, siteId }) {
   }))
 }
 
-async function readSwitch(empty = false) {
+async function readSwitch(targetPointId: string | null, count: number) {
   const view = (await import('@/app/admin/operations/switches/page')).default
   const list = await page(view({ searchParams: Promise.resolve({}) }))
-  expect(list.includes('Inga leveransärenden på den här sidan matchade filtret.')).toBe(empty)
+  expect(list.includes('Inga leveransärenden på den här sidan matchade filtret.')).toBe(count === 0)
   const rows = list.match(/<article\b[^>]*>[^]*?<\/article>/g)?.filter(row => row.includes('Öppna ärende')) ?? []
-  expect(rows).toHaveLength(empty ? 0 : 1)
-  return rows[0]
+  expect(rows).toHaveLength(count)
+  if (!targetPointId) return undefined
+  const matching = rows.filter(row => row.includes(targetPointId))
+  expect(matching).toHaveLength(1)
+  return matching[0]
 }
 
 it('kräver att det signerade uppdraget faktiskt gäller leverantörsbyte', async () => {
   stack.signIn(REGISTRAR, company)
   expect(await switchFromCard()).toMatchObject({ code: 'readiness', message: expect.stringMatching(/fullmakt/i) })
   expect(switchErrors).toEqual([])
-  expect(await readSwitch(true)).toBeUndefined()
+  expect(await readSwitch(null, 0)).toBeUndefined()
   const view = (await import('@/app/admin/operations/tasks/page')).default
   const list = await page(view({ searchParams: Promise.resolve({}) }))
   expect(list.includes('Fullmakt saknas')).toBe(true)
@@ -761,14 +764,21 @@ it('bifogar en separat signerad fullmakt för leverantörsbyte till exakt kundav
   } finally { storage.mockRestore() }
 })
 
-it('stoppar byte utan verifierad arkivkopia även för signerad fullmakt kopplad till rätt avtal', async () => {
+let firstSwitchId = ''
+it('öppnar ett byte för den första kunden med inskannat avtal och separat fullmakt', async () => {
   stack.signIn(REGISTRAR, company)
   const before = stack.calls.length
-  expect(await switchFromCard()).toMatchObject({
-    code: 'signed_pdf_not_archived_or_hash_mismatch', message: expect.stringMatching(/arkiv/i),
-  })
-  expect(switchErrors).toEqual([{ code: '23514', message: 'supplier_switch_not_ready', details: 'signed_pdf_not_archived_or_hash_mismatch' }])
-  expect(await readSwitch(true)).toBeUndefined()
+  const { storage } = await customerStorage()
+  try {
+    expect(await switchFromCard()).toBeUndefined()
+  } finally { storage.mockRestore() }
+  expect(switchErrors).toEqual([])
+  const row = await readSwitch(pointId, 1)
+  expect(row).toContain('Syntetisk Kund')
+  expect(row).toContain(name)
+  expect(row).not.toContain('Aktivera leverans')
+  firstSwitchId = row?.match(/href="\/admin\/operations\/switches\/([a-f0-9-]+)"/)?.[1] ?? ''
+  expect(firstSwitchId).toBeTruthy()
   const writes = stack.calls.slice(before).filter(c => c.method === 'POST')
   expect(writes).toContainEqual(expect.objectContaining({ role: 'authenticated', path: 'rpc/gridex_create_supplier_switch_v1' }))
   expect(writes.some(call => call.path === 'supplier_switch_requests')).toBe(false)
@@ -898,7 +908,7 @@ it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan a
     expect(outcome).toBeUndefined()
     expect(stack.calls.slice(before).filter(c => c.method === 'POST' && c.path === 'rpc/gridex_create_supplier_switch_v1'))
       .toEqual([expect.objectContaining({ role: 'authenticated' })])
-    const row = await readSwitch()
+    const row = await readSwitch(digitalPointId, 2)
     expect(row).toContain(digitalPoint)
     expect(row).toContain('Digital Provkund')
     expect(row).toContain(name)
@@ -906,33 +916,31 @@ it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan a
     expect(row).not.toContain('Aktivera leverans')
     switchId = row?.match(/href="\/admin\/operations\/switches\/([a-f0-9-]+)"/)?.[1] ?? ''
     expect(switchId).toBeTruthy()
+    expect(switchId).not.toBe(firstSwitchId)
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }
 }, 120000)
 
-it('visar båda orsakerna till att Z03 stannar och lämnar ärendet utan meddelande', async () => {
+it('förbereder Z03 för den första kundens byte utan att skicka', async () => {
   stack.signIn(REGISTRAR, company)
   const { storage } = await customerStorage()
   try {
-    const before = stack.calls.length
-    const id = switchId
+    const id = firstSwitchId
     expect(id).toBeTruthy()
     const detail = (await import('@/app/admin/operations/switches/[id]/page')).default
     const summary = () => page(detail({ params: Promise.resolve({ id }) }))
     const details = await summary()
-    expect(details.includes(digitalCustomerId)).toBe(true)
-    expect(details.includes(digitalPointId)).toBe(true)
+    expect(details.includes(customerId)).toBe(true)
+    expect(details.includes(pointId)).toBe(true)
     const prepare = details.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Förbered Z03'))
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
     const prepared = await prepareZ03WithReasonAction(null, form({ switchRequestId: id, forceRegenerate: field(prepare!, 'forceRegenerate') }))
-    expect(prepared?.error).toContain('Utskicket är låst för avsändarprofilen.')
-    expect(prepared?.error).toContain('Nätägarens rutt är inte klar för produktion.')
-    const stopped = await summary()
-    expect(stopped.includes('Befintliga Z03: 0')).toBe(true)
-    expect(stopped.includes('Inga kopplade Ediel-meddelanden ännu.')).toBe(true)
-    expect(stack.calls.slice(before).some(call => call.method === 'POST' && call.path === 'ediel_messages')).toBe(false)
+    expect(prepared, prepared?.error).toBeNull()
+    const ready = await summary()
+    expect(ready.includes('Befintliga Z03: 1')).toBe(true)
+    expect(ready.includes('Inga kopplade Ediel-meddelanden ännu.')).toBe(false)
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }
 }, 120000)
