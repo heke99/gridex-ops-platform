@@ -1,16 +1,9 @@
 {
- "sha": "8aea6fbe0da2cf2f4f4f2eef762cd644a8b6b3d6",
- "shards": 2,
+ "sha": "319a0119bea3fefff5c70a08ed6531021f7a1f0d",
+ "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/customer-sync-metering-point-owner-conflict.test.ts",
-  "__tests__/ediel-e2e-04-05-period-attribution.test.ts",
-  "__tests__/metering-point-transfer.test.ts",
-  "__tests__/r4456-energy-sharing-end-and-external.test.ts",
-  "__tests__/r4456-energy-sharing-pair.test.ts",
-  "__tests__/r4456-shared-production-store.test.ts",
-  "__tests__/r4456-sharing-end-external.test.ts",
-  "__tests__/r4456-sharing-session.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-at-z01-supplier-native.test.ts"
+ ]
 }
