@@ -1,9 +1,33 @@
 {
- "sha": "0fed27a90ce3d10422d226b8dd8215064834be80",
+ "sha": "0060ea05718477bc20c3e56d2b466b1aeac0af61",
  "shards": 1,
- "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z03h-z04h-supplier-native.test.ts"
- ]
+ "typecheck": true,
+ "files": [
+  "__tests__/admin-navigation-match.test.ts",
+  "__tests__/admin-navigation-tenant-visibility.test.ts",
+  "__tests__/admin-operational-pages-canonical-scope.test.ts",
+  "__tests__/admin-work-queue-action-visibility.test.ts",
+  "__tests__/company-detail-disabled-email-readiness.test.ts",
+  "__tests__/company-user-role-labels.test.ts",
+  "__tests__/customer-portfolio.test.ts",
+  "__tests__/ediel-company-actor-mailbox.test.ts",
+  "__tests__/ediel-r443-g03-own-dgi.test.ts",
+  "__tests__/ediel-r443-mail-part-custody.test.ts",
+  "__tests__/ediel-r443-scenarios-166.test.ts",
+  "__tests__/external-staff-enrollment-admin.test.ts",
+  "__tests__/facility-completion-rpc-contract.test.ts",
+  "__tests__/k27-handler-case-to-customer-card.test.ts",
+  "__tests__/manual-mail-review-attachment-access.test.ts",
+  "__tests__/manual-mail-review-page.test.ts",
+  "__tests__/ops-1711-66-67-work-queue-representative.test.ts",
+  "__tests__/ops-1711-80-company-users-read-failures.test.ts",
+  "__tests__/platform-company-legal-profile-review.test.ts",
+  "__tests__/r443-bilagor-beslut-per-handling.test.ts",
+  "__tests__/r443-nekad-atkomst-och-okand-agare.test.ts",
+  "__tests__/r4456-admin-queue-feedback.test.ts",
+  "__tests__/r4456-admin-source-feedback.test.ts",
+  "__tests__/r4456-momsstatus.test.ts",
+  "__tests__/r4456-production-term-notice.test.ts"
+ ],
+ "native": []
 }
