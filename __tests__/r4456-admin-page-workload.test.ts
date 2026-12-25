@@ -1,7 +1,6 @@
 // r4456: 19.3. Verkliga serverkomponenter, lokala roller, syntetisk läslast.
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { canonicalSchema, functionDdl, readMigration } from './helpers/canonicalPgliteSchema'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import type { Transaction } from '@electric-sql/pglite'
@@ -21,11 +20,6 @@ let company: string, customer: string
 
 beforeAll(async () => {
   await stack.start(async db => {
-    // FullCanonicalSchema utelämnar dessa läsobjekt eftersom private saknas i dumpen.
-    const delivery = readMigration('20261123220300_protect_webhook_delivery_diagnostics.sql')
-    await db.exec(delivery.slice(delivery.indexOf('CREATE FUNCTION private.gridex_webhook_delivery_summary_rows_v1'), delivery.indexOf('PERFORM set_config')))
-    await db.exec(canonicalSchema.match(/^CREATE VIEW public[.]company_dashboard_summary_v [\s\S]*?;$/m)![0])
-    await db.exec(functionDdl('public.gridex_admin_dashboard_summary'))
     await applyForwardMigration(db, '20270120593001_admin_page_reads')
     await db.exec(addProductionConstraints())
     await db.exec(`

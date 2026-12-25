@@ -4,11 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import OmbudPage from '@/app/admin/ediel/ombud/page'
 
 const from = vi.hoisted(()=>vi.fn())
+const rpc = vi.hoisted(()=>vi.fn(async()=>({data:true,error:null})))
 const company = '00000000-0000-4000-8000-000000000102'
 const other = '00000000-0000-4000-8000-000000000101'
 const end = '2027-01-24T23:00:00Z'
 
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{from,rpc}}))
 vi.mock('@/lib/admin/guards',()=>({requirePlatformAdminAccess:async()=>({companyId:other,userId:'admin'})}))
 vi.mock('@/components/admin/AdminHeader',()=>({default:()=>null}))
 vi.mock('@/app/admin/ediel/ombud/actions',()=>({
