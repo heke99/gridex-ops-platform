@@ -412,6 +412,16 @@ $new$ || old_text;
  IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_approval_source_changed'; END IF;
  EXECUTE replace(body, old_text, new_text);
 
+ -- The test center has its own approval. A test invoice is frozen but never booked.
+ target := 'public.gridex_approve_invoice_test_item_v1(uuid,uuid,jsonb)'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$  v_audit_id := gen_random_uuid();$old$;
+ new_text := $new$  PERFORM gridex_production_settings.settle_invoice_offset_v1(p_company_id,v_invoice.id,v_actor,
+    p_approval->>'production_offset_sha256',v_item.environment);
+$new$ || old_text;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_test_approval_source_changed'; END IF;
+ EXECUTE replace(body, old_text, new_text);
+
  -- Grouped invoice. The review hash already covers the offset, see below.
  target := 'public.gridex_approve_consolidated_invoice_draft_v1(uuid,uuid,uuid,text)'::regprocedure;
  body := pg_get_functiondef(target);
@@ -660,12 +670,18 @@ BEGIN
  RETURN to_jsonb(done) || '{"existing":false}';
 END $$;
 
+-- One invoice, or the oldest that still wait. The scheduler reads every company.
 CREATE FUNCTION public.ediel_settled_invoice_deliveries_v1(p_company_id uuid, p_invoice_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501'; END IF;
- RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.settled_at, s.invoice_id), '[]') FROM gridex_production_settings.settled_invoices s
-  WHERE s.company_id = p_company_id AND CASE WHEN p_invoice_id IS NULL THEN s.delivery_status = 'waiting' ELSE s.invoice_id = p_invoice_id END);
+ IF p_invoice_id IS NOT NULL AND p_company_id IS NULL THEN RAISE EXCEPTION 'production_offset_input_invalid' USING ERRCODE = '22023'; END IF;
+ RETURN (SELECT coalesce(jsonb_agg(row_value ORDER BY settled_at, invoice_id), '[]') FROM (
+  SELECT s.settled_at, s.invoice_id, to_jsonb(s) || jsonb_build_object('invoice_export_item_id', i.invoice_export_item_id) row_value
+  FROM gridex_production_settings.settled_invoices s JOIN public.customer_invoices i ON i.company_id = s.company_id AND i.id = s.invoice_id
+  WHERE (p_company_id IS NULL OR s.company_id = p_company_id)
+   AND CASE WHEN p_invoice_id IS NULL THEN s.delivery_status = 'waiting' ELSE s.invoice_id = p_invoice_id END
+  ORDER BY s.settled_at, s.invoice_id LIMIT 200) found);
 END $$;
 
 -- Saved after the message is in the company's own queue, or together with a case when a person must deliver the invoice.
@@ -686,6 +702,27 @@ BEGIN
     jsonb_build_object('invoiceId', p_invoice_id, 'invoiceNumber', done.invoice_number, 'reason', nullif(btrim(p_reference), ''), 'method', p_method), done.settled_by);
  END IF;
 END $$;
+
+DO $migration$
+DECLARE body text; old_text text; new_text text; target regprocedure;
+BEGIN
+ -- A settled invoice never gets a partner receipt, and must not keep the month open.
+ target := 'gridex_invoice_dispatch_period.has_verified_attempt(uuid,uuid,text)'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$  SELECT EXISTS (
+    SELECT FROM public.invoice_export_items i$old$;
+ new_text := $new$  SELECT EXISTS (
+    SELECT FROM gridex_production_settings.settled_invoices done
+    JOIN public.customer_invoices c ON c.company_id = done.company_id AND c.id = done.invoice_id AND c.status = 'paid' AND c.amount_to_pay = 0
+    JOIN public.invoice_export_items i ON i.company_id = c.company_id AND i.id = c.invoice_export_item_id AND i.status = 'sent'
+    JOIN public.invoice_export_runs r ON r.company_id = i.company_id AND r.id = i.export_run_id
+    WHERE done.company_id = p_company AND i.billing_underlay_id = p_underlay AND r.billing_month = p_month
+      AND r.environment = 'production' AND i.environment = r.environment AND done.environment = r.environment
+  ) OR EXISTS (
+    SELECT FROM public.invoice_export_items i$new$;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_dispatch_period_source_changed'; END IF;
+ EXECUTE replace(body, old_text, new_text);
+END $migration$;
 
 -- Months without an electricity invoice: the company sees the list and approves; the amount is kept for the next invoice.
 CREATE FUNCTION public.ediel_production_without_invoice_v1(p_company_id uuid, p_actor_user_id uuid, p_billing_month text, p_customer_id uuid DEFAULT NULL, p_approve_sha256 text DEFAULT NULL) RETURNS jsonb

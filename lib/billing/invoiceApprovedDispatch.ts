@@ -4,6 +4,7 @@ import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
+import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -164,6 +165,13 @@ export async function assertItemStillReady(context: Awaited<ReturnType<typeof lo
   if (pairs.some(([a, b]) => a === null || b === null || Math.abs(a - b) > 0.01)) throw new Error('Fakturabeloppet matchar inte den låsta prisberäkningen.')
 }
 
+/** Det sparade avdraget för produktion. Läses bara när fakturan har ett. */
+export async function readInvoiceOffset(companyId: string, invoice: Row) {
+  const id = text(invoice.id)
+  return id && hasProductionOffset(invoice) ? (await readProductionOffsets(companyId, [id])).get(id) : undefined
+}
+const nothingToPay = (invoice: Row) => hasProductionOffset(invoice) && num(invoice.amount_to_pay) === 0
+
 /** Rows whose fields the file or provider export reads; frozen into the approval. */
 async function loadApprovalSnapshotSources(companyId: string, context: Awaited<ReturnType<typeof loadItemContext>>) {
   const siteId = text(context.underlay.customer_site_id) ?? text(context.underlay.site_id)
@@ -205,6 +213,8 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (isCorrectedUnderlay(context.underlay)) return 'metering-correction-review' as const
   await assertItemStillReady(context)
   const calculationHash = text(context.invoice.calculation_snapshot_sha256)
+  const offset = await readInvoiceOffset(companyId, context.invoice)
+  if (offset && num(entry.amountToPay) !== num(context.invoice.amount_to_pay)) throw new InvoiceApprovalSelectionChangedError()
   const reviewHash = sha256({
     invoice_export_item_id: itemId,
     billing_underlay_id: text(context.underlay.id),
@@ -213,6 +223,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
     total_kwh: num(context.underlay.total_kwh),
     total_inc_vat: num(context.invoice.amount_inc_vat),
     price_area: text(context.invoice.price_area_code) ?? text(context.underlay.price_area),
+    ...(offset ? { production_offset_sha256: offset.sha256 } : {}),
   })
   const sources = await loadApprovalSnapshotSources(companyId, context)
   const invoiceSnapshot = buildInvoiceApprovalSnapshot({ ...sources, customer: context.customer, paymentTerms: paymentTermsFor(context.item.provider, context.invoice) })
@@ -233,6 +244,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
       // the reviewed entry with the locked invoice before it stores either.
       invoice_snapshot: invoiceSnapshot,
       invoice_snapshot_sha256: invoiceSnapshotSha256,
+      ...(offset ? { production_offset_sha256: offset.sha256 } : {}),
       reviewed: {
         selection_sha256: selectionSha256,
         invoice_export_item_id: itemId,
@@ -245,6 +257,8 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (result.error?.code === '40001' && result.error.message === 'invoice_approval_selection_changed') {
     throw new InvoiceApprovalSelectionChangedError()
   }
+  if (result.error?.message === 'production_offset_changed') throw new Error('Produktionen har räknats om. Förbered fakturan igen.')
+  if (result.error?.message === 'production_offset_plan_failed') throw new Error('Kundens produktion kunde inte räknas in. Se uppgiften om produktion och förbered fakturan igen.')
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {
     return 'provider-review' as const
   }
@@ -397,6 +411,18 @@ async function projectDirectCapwayAcknowledgement(input: {
   return directDispatchSent({ ...input, invoiceGuid, attemptSaved: true })
 }
 
+/**
+ * En faktura utan något att betala går aldrig till partnern. Den regleras här och bolaget levererar den själv.
+ * En leverans som inte går fram väntar och tas om av schemaläggaren.
+ */
+async function settleApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
+  const restriction = await holdRestrictedInvoiceExports({ companyId: input.companyId, actorUserId: input.actorUserId, stage: 'transfer', itemIds: [input.itemId] })
+  if (restriction.heldItemIds.includes(input.itemId) || restriction.restrictedTransferredItemIds.includes(input.itemId)) return INVOICE_RESTRICTED_REVIEW
+  const { settleInvoiceWithNothingToPay } = await import('@/lib/billing/settledInvoiceDelivery')
+  await settleInvoiceWithNothingToPay(input)
+  return 'sent' as const
+}
+
 async function sendApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
   await requireCompanyOperationalForWrites(input.companyId)
   return withAutomationLock({
@@ -423,6 +449,9 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
       await assertOutboundAllowed({ companyId: input.companyId, channel: 'invoice_export' })
       if (!['pending', 'failed', 'failed_retryable'].includes(String(context.item.status))) throw new Error('Fakturan är inte i ett skick som får skickas.')
       await assertItemStillReady(context)
+      if (nothingToPay(context.invoice)) {
+        return { itemId: input.itemId, runId: existingRunId, status: await settleApprovedItem(input) }
+      }
       // Send only through the provider and environment the tenant has selected and enabled; a run
       // prepared for another provider or environment is never re-routed.
       const selected = requireTenantInvoiceProvider(context.company ?? {})
@@ -492,6 +521,7 @@ async function sendApprovedItem(input: { companyId: string; itemId: string; acto
         pricingRun: context.pricingRun,
         pricingLines: context.lines,
         underlay: context.underlay,
+        productionOffset: await readInvoiceOffset(input.companyId, context.invoice),
         financingMode,
         invoiceDate,
         dueDate,
@@ -827,7 +857,15 @@ export async function approveAndSendReadyInvoicesForMonth(input: {
         }
         if (outcome === 'approved') approved += 1
       }
-      if (approveOnly) continue
+      if (approveOnly) {
+        // Bolagets egen fil innehåller även fakturor utan något att betala. En partners fil gör det aldrig.
+        if (provider !== 'file_export' && num(entry.amountToPay) === 0) {
+          const outcome = await settleApprovedItem({ companyId: input.companyId, itemId, actorUserId: input.actorUserId })
+          if (outcome === 'sent') sent += 1
+          else restrictedReview += 1
+        }
+        continue
+      }
       const result = await sendApprovedItem({ companyId: input.companyId, itemId, actorUserId: input.actorUserId })
       if (result.status === 'sent') sent += 1
       else if (result.status === INVOICE_RESTRICTED_REVIEW) restrictedReview += 1
@@ -930,6 +968,13 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
         console.warn('[invoice-approved-retries] frozen retry deferral unavailable')
       }
     }
+  }
+
+  try {
+    const { deliverWaitingSettledInvoices } = await import('@/lib/billing/settledInvoiceDelivery')
+    await deliverWaitingSettledInvoices(input.companyId ?? null)
+  } catch {
+    console.warn('[invoice-approved-retries] settled invoice delivery unavailable')
   }
 
   // A timed-out diagnostic count must not discard dispatch results or delay the next cron step indefinitely.
