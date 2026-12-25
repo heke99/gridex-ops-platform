@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { isCaptured } from './helpers/forwardMigration'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import {
@@ -48,13 +49,15 @@ const clear = {
 const hit = (transactionId: string) => [{ transactionIndex: 0, transactionId }]
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  const migration = '20270120638001_utilts_received_sender_history.sql'
+  // Provet börjar i databasen före migreringen, även när bilden redan innehåller den.
+  db = await createFullCanonicalDatabase(isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined)
   const rules = file('supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql')
   await db.exec(rules.match(/DO \$register_swedish_utilts25a5\$[\s\S]*?END \$register_swedish_utilts25a5\$;/)![0])
   await db.exec(file('supabase/migrations/20261022100000_ediel_swedish_utilts25a5_inbound_state_capability.sql'))
   await db.exec(file('__tests__/helpers/utiltsReceivedIssuer.sql'))
   expect(await receive(99, 1, 'OLD', 'PREVIOUS')).toMatchObject({ status: 'held' })
-  await db.exec(file('supabase/migrations/20270120638001_utilts_received_sender_history.sql'))
+  await db.exec(file('supabase/migrations/' + migration))
 }, 300000)
 afterAll(async () => {
   await db?.close()

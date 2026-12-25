@@ -84,7 +84,7 @@ beforeAll(async () => {
   beforeMigration = await profiles()
   priorAccess = await retiredAccess()
   await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'))
-})
+}, 300000)
 beforeEach(async () => { io.user = APPROVER; await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })

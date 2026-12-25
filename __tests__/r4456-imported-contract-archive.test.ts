@@ -1,4 +1,5 @@
 // 24.2b, befintliga inskannade original i två provbolag. Endast Storage är simulerat.
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { createHmac, randomBytes } from 'node:crypto'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -6,7 +7,7 @@ import { seedTwoTenants } from './helpers/twoTenantNativeSql'
 import { seed, uid } from './helpers/newBusinessGateDatabase'
 import { loadRetentionCatalogs, sha256 } from './helpers/registeredSupplyBasisFixture'
 import { minimalPdf } from './helpers/minimalPdf'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, isCaptured, topLevelStatements } from './helpers/forwardMigration'
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore, headers: async () => new Headers() }))
@@ -106,7 +107,15 @@ beforeAll(async () => {
         using (bucket_id='customer-contract-documents' and storage.operation()='storage.object.delete_many'
          and exists (select from public.ediel_contract_retention_storage_target_v1(objects.name)));
     `)
-    await applyForwardMigration(db, '20270120633001_imported_contract_pdf_archive')
+    const archive = '20270120633001_imported_contract_pdf_archive.sql'
+    await applyForwardMigration(db, archive)
+    if (isCaptured(archive)) {
+      // schema.sql saknar regler och triggrar på storage.objects. De tas oförändrade ur migreringen.
+      const guards = topLevelStatements(readFileSync('supabase/migrations/' + archive, 'utf8'))
+        .filter(statement => /^create (policy|trigger) [\s\S]*? on storage\.objects\b/.test(statement))
+      expect(guards).toHaveLength(4)
+      await db.exec(guards.join('\n'))
+    }
     await db.exec('analyze')
   })
   const { supabaseService } = await import('@/lib/supabase/service')
