@@ -43,6 +43,7 @@ const TEXT: Record<string, string> = {
   invoicee_name_too_long: 'Fakturamottagarens namn är för långt för Z03. En person får ha högst 35 tecken och ett företag högst 70.',
   invoicee_not_sendable: 'Fakturamottagarens namn eller adress har tecken som inte går att skicka i Z03. Fyll i uppgifterna under "Fakturamottagare i Z03" på ärendets sida.',
   contract_number_not_sendable: 'Avtalsnumret saknas eller går inte att skicka i Z03. Det får ha högst 35 tecken: bokstäver, siffror, mellanslag, punkt, bindestreck, understreck och snedstreck. Bokstäver som Ł går inte att skicka.',
+  switch_z03_h_original: 'Z03H kunde inte ersättas. Kontrollera att originalet är osänt och gäller samma bolag, mätpunkt och avtal. Kontrollera också att överenskommelsen med nätföretaget fortfarande gäller.',
   switch_z03_replaced: 'Ärendets Z03 har just ersatts av ett annat försök. Inget mer har skapats. Läs in sidan på nytt.',
   switch_z03_other_environment: 'Ärendet har redan ett Z03 i den andra miljön. Det är orört, och inget nytt har skapats.',
   switch_z03_in_transport: 'Ärendets Z03 är redan skickat eller håller på att skickas. Inget nytt har skapats.',
