@@ -143,7 +143,11 @@ it('a failing migration in the replay is reported by name and never retried',()=
  expect(f.calls()).toEqual(['supabase:start','psql','psql','supabase:stop'])
  expect(start.reason()).toMatch(/^\[GRIDEX-REPLAY-FAILURE\] step=migrations exit_code=3 input=[0-9A-Za-z_.-]+\.sql\n$/)
 })
-it.each([['sql_failed',sqlFailure],['container_start','failed to start docker container "supabase_db_x": Error response from daemon: no space left on device\n'],['wrapper_refused','local_storage_wrapper_unqualified_clean_source\n'],['unknown','']])('a start that fails with %s is never retried',(cause,output)=>{
+it.each([['sql_failed',sqlFailure],['container_start','failed to start docker container "supabase_db_x": Error response from daemon: no space left on device\n'],['wrapper_refused','local_storage_wrapper_unqualified_clean_source\n'],['unknown',''],
+ // En hämtning som lyckades på nytt försök får aldrig förklara ett senare fel.
+ ['sql_failed',pullFailure+'Status: Downloaded newer image\npsql:/work/roles.sql:4: ERROR:  permission denied for schema auth\nLINE 1: grant usage\n        ^\nHINT:  Ask the owner\n'],
+ ['unknown',pullFailure+'Status: Downloaded newer image\nfailed to create docker network: Error response from daemon: pool overlaps\nTry rerunning the command with --debug to troubleshoot the error.\n'],
+ ['unknown',portFailure+'something new went wrong\n']])('a start that fails with %s is never retried',(cause,output)=>{
  const f=fixture(true),before=snapshot(f),start=startFailures(f,[output,output])
  expect(start.run().status).toBe(1);expect(snapshot(f)).toEqual(before);expect(f.calls()).toEqual(['supabase:start','supabase:stop'])
  expect(start.reason()).toBe(`[GRIDEX-REPLAY-FAILURE] step=start exit_code=1 cause=${cause} attempts=1\n`)
@@ -155,7 +159,7 @@ it('a stack that cannot be stopped is not started again',()=>{
 })
 it('the reason carries no output and the log tail carries no credential',()=>{
  const secret='sb_'+'secret_'+'SYNTHETICNOTREAL0001',word='SYNTHETIC-'+'NOT-A-PASSWORD'
- const f=fixture(true),start=startFailures(f,[`│ Secret Key │ ${secret} │\nservice_role_key: ${word}\npostgresql://postgres:${word}@127.0.0.1:54322/postgres\nboom\n`])
+ const f=fixture(true),start=startFailures(f,[`│ Secret Key │ ${secret} │\nservice_role_key: ${word}\npostgresql://postgres:${word}@127.0.0.1:54322/postgres\nAuthorization: Bearer ${word}\nboom\n`])
  expect(start.run().status).toBe(1);expect(start.log()).toContain(secret)
  for(const text of [start.reason(),start.summary(),start.tail()]){expect(text).not.toContain(secret);expect(text).not.toContain(word)}
  expect(start.tail()).toContain('boom')
