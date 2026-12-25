@@ -10,12 +10,14 @@ import { applyProdatEditionLocks } from './helpers/prodatEditionLocks'
 const db = new PGlite()
 beforeAll(async () => {
   const routines = [
+    'gridex_utilts_binding.wire_tokens_by_split_v1',
     'gridex_utilts_binding.wire_tokens_v1',
     'gridex_received_sources.wire_tokens_bounded_v1',
     'gridex_received_sources.closure_wire_tokens_v1',
     'gridex_received_sources.closure_wire_tokens_v2',
     'gridex_received_sources.z05_wire_structure_v1',
     'gridex_received_sources.rejected_z04h_raw_segment_v1',
+    'gridex_ediel_technical_ack.envelope_segments_v1',
     'gridex_ediel_technical_ack.envelope',
     'gridex_received_sources.correction_wire_exact_v1',
     'gridex_received_sources.rejected_z04h_identity_scope_v1',

@@ -1,6 +1,6 @@
 -- r4456: V03, J10, J11. Keep existing original projections immutable.
 BEGIN;
-SET LOCAL lock_timeout = '2s';
+SET LOCAL lock_timeout = '5s';
 
 -- The guide checks run after source_match_v1. Bind only the last component
 -- of the comparison profile to the registered edition for the physical UNB
@@ -17,7 +17,7 @@ DECLARE
  anchor constant text := $sql$IF cfg IS NULL OR a->'type' IS DISTINCT FROM cfg->'technicalProfile' THEN RETURN false;END IF;$sql$;
  extension constant text := format($sql$IF NOT is_utilts THEN
   DECLARE
-   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT');
+   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(gridex_received_sources.received_prodat_spacing_v1(p_source_raw),'PRODAT');
    stamp text;
   BEGIN
    IF original_edition IS NULL THEN RETURN false; END IF;

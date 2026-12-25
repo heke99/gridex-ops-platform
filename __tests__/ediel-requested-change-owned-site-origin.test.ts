@@ -151,6 +151,7 @@ async function installActualProjector(db:PGlite){
  INSERT INTO public.ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash,customer_id,site_id,metering_point_id,outbound_request_id,requires_contrl)
  SELECT '${id(7)}',i.company_id,i.environment,'outbound','edifact',i.message_family,i.message_code,'queued','DECLARED wire port',repeat('d',64),i.customer_id,i.customer_site_id,'${id(11)}',o.outbound_request_id,false FROM public.ediel_message_intents i JOIN gridex_requested_changes.origins o ON o.intent_id=i.id;
  INSERT INTO gridex_ediel_transport.attempts SELECT '${id(40)}',company_id,environment,id,jsonb_build_object('originalHash',immutable_payload_hash) FROM public.ediel_messages;`)
+ await db.exec(fn(schema,'gridex_utilts_binding.wire_tokens_by_split_v1'))
  await db.exec(fn(schema,'gridex_utilts_binding.wire_tokens_v1'))
  await db.exec(fn(schema,'gridex_ack_authority.wire_v1'))
  await db.exec(fn(schema,'public.ediel_project_accepted_source_state_v1'))

@@ -124,6 +124,8 @@ async function setup(){
  CREATE FUNCTION gridex_ediel_ack_guide.projection_for_original_v1(v text) RETURNS jsonb LANGUAGE plpgsql AS $$BEGIN
  IF v IS DISTINCT FROM 'DECLARED-NATIONAL' THEN RAISE EXCEPTION 'declared_guide_scope_refused';END IF;
  RETURN(SELECT guide FROM public.declared_response_ports);END$$;
+ CREATE SCHEMA IF NOT EXISTS gridex_utilts_binding;
+ ${fn('gridex_utilts_binding.wire_tokens_by_split_v1')}
  ${fn('gridex_received_sources.wire_tokens_bounded_v1')}
  ${fn('gridex_received_sources.closure_wire_tokens_v2')}
  ${fn('gridex_customer_life_events.wire_partition_v1')}

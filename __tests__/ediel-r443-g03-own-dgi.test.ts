@@ -157,6 +157,7 @@ async function setup() {
     CREATE TABLE audit_logs(id uuid DEFAULT gen_random_uuid(),company_id uuid,actor_user_id uuid,entity_type text,entity_id text,action text,metadata jsonb);
     CREATE FUNCTION gridex_utilts_binding.stored_contract_v1(uuid,uuid,text) RETURNS jsonb LANGUAGE sql AS $$
       SELECT contract FROM gridex_utilts_binding.contracts WHERE company_id=$1 AND source_message_id=$2 AND transaction_id=$3 $$;
+    ${routine('gridex_utilts_binding.wire_tokens_by_split_v1')}
     ${routine('gridex_utilts_binding.wire_tokens_v1', '$_$;')}
     ${routine('public.gridex_stockholm_next_day_boundary_v1')}
     CREATE FUNCTION gridex_service_administration.permission_matches_assignment_v1(ediel_service_assignments,metering_permissions)

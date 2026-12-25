@@ -2588,7 +2588,7 @@
     "app/api/cron/pricing/spot-prices/route.ts:17#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/pricing/spot-settlement/route.ts:10#function isAuthorized(request: NextRequest): boolean {",
     "app/api/cron/reconciliation/daily/route.ts:69#if (!authorizeScheduledRequest({",
-    "app/api/cron/reconciliation/end-to-end/route.ts:17#if (!authorizeScheduledRequest({",
+    "app/api/cron/reconciliation/end-to-end/route.ts:76#if (!authorizeScheduledRequest({",
     "app/api/internal/customer-operations/cron/route.ts:31#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
     "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",

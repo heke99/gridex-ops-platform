@@ -1,7 +1,7 @@
 -- r4456: V03, J10, J11. Publish the registered scope for new PRODAT messages.
 -- Previously bound originals keep their immutable edition.
 BEGIN;
-SET LOCAL lock_timeout = '2s';
+SET LOCAL lock_timeout = '5s';
 
 -- BEGIN CANONICAL RESPONSE GUIDE PROJECTION
 INSERT INTO gridex_ediel_ack_guide.editions(source_version,input_manifest,projection)

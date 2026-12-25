@@ -81,6 +81,7 @@ paths = [
   '''^scripts/migration\-history\-manifest\.json$''',
   '''^scripts/migration\-history\-manifest\.runtime\.additions\.json$''',
   '''^scripts/supabase\-types\-manifest\.json$''',
+  '''^supabase/migrations/20270103215000_ediel_reference_editions_backfill\.sql$''',
   '''^supabase/schema\.sql$''',
 ]
 

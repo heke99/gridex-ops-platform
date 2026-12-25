@@ -8,6 +8,7 @@ import { mintPublicResourceReference } from '@/lib/supabase/publicResourceRefere
 
 
 
+import { quotedIlikeText } from '@/lib/operations/ilikePattern'
 import { OPEN_SUPPLIER_SWITCH_STATUSES } from "@/lib/operations/switchLifecycleBlocks"
 import { derivePowerOfAttorneyLifecycleStatus, poaStatusIsAccepted } from "@/lib/customers/poaReadiness"
 import type { CustomerAuthorizationDocumentRow, CustomerBlockerRow, CustomerOperationTaskRow, PowerOfAttorneyRow, PowerOfAttorneyScope, SupplierSwitchRequestRow } from "@/lib/operations/types"
@@ -1264,7 +1265,7 @@ export async function listAllOperationTasks(
     else if (statuses.length) q = q.in('status', statuses)
     if (search) {
       // Citattecken och jokertecken i fritext får inte ändra filtret i PostgREST.
-      const pattern = search.replace(/[\\%_]/g, '\\$&').replace(/["\\]/g, '\\$&')
+      const pattern = quotedIlikeText(search)
       const matches = ['title', 'description', 'task_type', 'status', 'priority']
         .map(column => column + '.ilike."%' + pattern + '%"')
       if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(search)) {

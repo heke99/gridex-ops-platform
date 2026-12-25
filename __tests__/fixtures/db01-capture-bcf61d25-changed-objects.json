@@ -1,0 +1,1772 @@
+{
+ "changed": [
+  [
+   "-",
+   "ACL",
+   "SCHEMA gridex_utilts_binding"
+  ],
+  [
+   "gridex_ack_authority",
+   "FUNCTION",
+   "wire_v1(text)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "ACL",
+   "FUNCTION start_h_replacement_v1(s public.supplier_switch_requests, env text, actor uuid, li text, intent_id uuid)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "ACL",
+   "FUNCTION unsent_start_h_v1(s public.supplier_switch_requests, env text)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "apply_supply_before_h_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "outbound_capability_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "start_h_replacement_v1(public.supplier_switch_requests, text, uuid, text, uuid)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "unsent_start_h_v1(public.supplier_switch_requests, text)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "bases_v1(uuid, uuid[], boolean, boolean)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION record_point_review_v1(w gridex_e66_intake.work, point text, unknown_point boolean)"
+  ],
+  [
+   "gridex_e66_intake",
+   "ACL",
+   "FUNCTION require_e10_original_v1(p_company uuid, p_source uuid, p_raw text, p_transaction text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_e66_meter_scoped_v1(uuid, uuid, text, integer, uuid, jsonb, uuid[])"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_utilts_billing_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_utilts_billing_v2(uuid, uuid, uuid, jsonb, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "record_point_review_v1(gridex_e66_intake.work, text, boolean)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "request_upgrade_state_v1(uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "require_e10_original_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "ACL",
+   "FUNCTION answer_groups_v1(tokens jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "ACL",
+   "FUNCTION object_names_v1(objects jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "ACL",
+   "FUNCTION objects_by_v1(objects jsonb, field text)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "answer_groups_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "bound_prodat_response_before_domain_effects_v1(public.ediel_messages, public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "object_names_v1(jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "objects_by_v1(jsonb, text)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_outcomes_v1(text, text)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_outcomes_v2(text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_wire_responses_v1(text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "require_prodat_scope_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "validate_before_registered_responses_v1(text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "validate_prodat_planned_v1(text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "positive_service_scope_projection_v2(uuid, text, uuid, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "read_scope_v2(uuid, text, uuid, text, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "read_v1(uuid, text, uuid, uuid, text, text, text)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "require_readonly_prodat_ledger_v2(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "capture_source()"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "ACL",
+   "FUNCTION classify_subtypes_v1(raw text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "ACL",
+   "FUNCTION first_subtype_group_v1(t jsonb, objects jsonb)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "ACL",
+   "FUNCTION subtype_evidence_v1(e jsonb, classification jsonb)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "assert_ack_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "classify_subtypes_v1(text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "classify_utilts_missing_bgm_v1(text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "first_subtype_group_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "subtype_evidence_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_inbound_context",
+   "FUNCTION",
+   "derive_before_received_err_response_v1(public.ediel_messages, timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION envelope_segments_v1(p_body text, release_char text, terminator text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "envelope(text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "envelope_segments_v1(text, text, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "require_contrl_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "retained_source_v1(public.ediel_messages, boolean)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "INDEX",
+   "contrl_reply_uci_idx"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_before_service_origin_v1(jsonb)"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_consumption_supply_windows_v1(uuid, uuid[])"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_monthly_consumption_v2(uuid, uuid[], date, date)"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_site_monthly_consumption_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "completed_v1(uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "require_wire_projection_v1(text, jsonb, jsonb, text, uuid)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "source_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION identity_omission_from_segments_v1(tokens jsonb, object_scope jsonb, lines_before integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION identity_omission_scopes_v1(raw text, objects jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION normal_switch_scope_effect_read_v1(p_company_id uuid, p_source_message_id uuid, p_actor_user_id uuid, p_scope jsonb, p_source_cohort uuid[], p_canonical_id uuid, p_wire jsonb, p_objects integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION other_supply_scope_effect_read_v1(p_company_id uuid, p_source_message_id uuid, p_actor_user_id uuid, p_scope jsonb, p_source_cohort uuid[], p_canonical_id uuid, p_wire jsonb, p_objects integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION prodat_answer_obstacle_v1(code text, tokens jsonb, open_lines jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION prodat_installations_v1(tokens jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION prodat_open_installations_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION prodat_reason_allowed_v1(p_code text, p_reason text)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION record_prodat_answer_review_v1(p_company_id uuid, p_message_id uuid, p_create boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION rejected_identity_scopes_v1(raw text, objects jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION settle_prodat_answer_review_v1()"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION supply_wire_from_segments_v1(tokens jsonb, scope jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "ACL",
+   "FUNCTION supply_wires_for_scopes_v1(raw text, objects jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_object_assessment(uuid, text, uuid, text, uuid, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v2(uuid, text, uuid, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_validation_before_reference_profile_v1(uuid, text, uuid, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "committed_supply_effects_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "committed_supply_receptions_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "identity_omission_from_segments_v1(jsonb, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "identity_omission_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "identity_omission_scopes_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "open_object_selection_snapshot(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "open_snapshot(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_read_v1(uuid, uuid, uuid, jsonb, uuid[], uuid, jsonb, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_answer_obstacle_v1(text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_installations_v1(jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_open_installations_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_reason_allowed_v1(text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_structural_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "record_prodat_answer_review_v1(uuid, uuid, boolean)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_identity_scopes_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_z04h_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_z04h_raw_segment_v1(text, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "release_unsent_switch_z03_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "require_supply_scope_admission_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v2(uuid, text, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v3(uuid, text, timestamp with time zone, timestamp with time zone, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v4(uuid, text, timestamp with time zone, timestamp with time zone, text[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v5(uuid, text, timestamp with time zone, timestamp with time zone, text[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "settle_prodat_answer_review_v1()"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_period_source_basis_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_wire_from_segments_v1(jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_wires_for_scopes_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "validate_prodat_application_v1(text, jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "validate_prodat_responses_v1(text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "wire_tokens_bounded_v1(text, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "z02_readable_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "INDEX",
+   "supply_source_transitions_period_ids_idx"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "object_assessments"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_application_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_ignored_field_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_response_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_source_function_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "validation_assessments"
+  ],
+  [
+   "gridex_underlay_generation",
+   "ACL",
+   "FUNCTION require_history_needs_v2(p_company_id uuid, p_scope jsonb, p_results jsonb, p_actor_user_id uuid, p_intent_key text)"
+  ],
+  [
+   "gridex_underlay_generation",
+   "CONSTRAINT",
+   "checked_history_needs checked_history_needs_pkey"
+  ],
+  [
+   "gridex_underlay_generation",
+   "CONSTRAINT",
+   "manual_runs manual_runs_pkey"
+  ],
+  [
+   "gridex_underlay_generation",
+   "FK CONSTRAINT",
+   "checked_history_needs checked_history_needs_company_id_fkey"
+  ],
+  [
+   "gridex_underlay_generation",
+   "FK CONSTRAINT",
+   "manual_runs manual_runs_company_id_fkey"
+  ],
+  [
+   "gridex_underlay_generation",
+   "FUNCTION",
+   "require_history_needs_v1(uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_underlay_generation",
+   "FUNCTION",
+   "require_history_needs_v2(uuid, jsonb, jsonb, uuid, text)"
+  ],
+  [
+   "gridex_underlay_generation",
+   "INDEX",
+   "checked_history_needs_age_idx"
+  ],
+  [
+   "gridex_underlay_generation",
+   "ROW SECURITY",
+   "checked_history_needs"
+  ],
+  [
+   "gridex_underlay_generation",
+   "ROW SECURITY",
+   "manual_runs"
+  ],
+  [
+   "gridex_underlay_generation",
+   "TABLE",
+   "checked_history_needs"
+  ],
+  [
+   "gridex_underlay_generation",
+   "TABLE",
+   "manual_runs"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION drop_prepared_reading_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION e66_assignment_v1(co uuid, point uuid, a timestamp with time zone, b timestamp with time zone)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION e66_observation_owner_v1(co uuid, series uuid, original jsonb, o jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION prepare_message_v1(p_message_id uuid, p_supply boolean, p_answer text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION prepare_readings_v1(p_content text, p_supply boolean)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION prepared_reading_v1(p_reader text, p_content text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION readings_key_v1(VARIADIC p_parts text[])"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION record_e66_owners_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION record_period_review_v1(co uuid, source uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION remember_reading_v1(p_reader text, p_key text, p_reading jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION resolve_period_review_v1(co uuid, p_source uuid, point uuid, actor uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ACL",
+   "FUNCTION wire_tokens_by_split_v1(p_body text, component_sep text, data_sep text, release_char text, terminator text, max_segments integer, max_lines integer)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "CONSTRAINT",
+   "e66_period_owners e66_period_owners_pkey"
+  ],
+  [
+   "gridex_utilts_binding",
+   "CONSTRAINT",
+   "prepared_readings prepared_readings_pkey"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FK CONSTRAINT",
+   "e66_period_owners e66_period_owners_series_id_fkey"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "drop_prepared_reading_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "e66_assignment_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "e66_observation_owner_v1(uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "lock_attribution_v1(uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "prepare_message_v1(uuid, boolean, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "prepare_readings_v1(text, boolean)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "prepared_reading_v1(text, text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "readings_key_v1(text[])"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "record_e66_owners_v1()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "record_period_review_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "remember_reading_v1(text, text, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "resolve_period_review_v1(uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "wire_tokens_by_split_v1(text, text, text, text, text, integer, integer)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "wire_tokens_v1(text)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ROW SECURITY",
+   "e66_period_owners"
+  ],
+  [
+   "gridex_utilts_binding",
+   "ROW SECURITY",
+   "prepared_readings"
+  ],
+  [
+   "gridex_utilts_binding",
+   "TABLE",
+   "e66_period_owners"
+  ],
+  [
+   "gridex_utilts_binding",
+   "TABLE",
+   "prepared_readings"
+  ],
+  [
+   "gridex_utilts_binding",
+   "TRIGGER",
+   "contracts e66_period_owners_v1"
+  ],
+  [
+   "gridex_utilts_binding",
+   "TRIGGER",
+   "prepared_readings prepared_reading_ends"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_record_prodat_answer_review_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_check_underlay_history_needs_v1(p_company_id uuid, p_actor_user_id uuid, p_intent_key text, p_scope jsonb, p_results jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_commit_e66_e10_rejection_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_transactions jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_finish_e66_e10_rejection_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_manual_underlay_run_v1(p_company_id uuid, p_actor_user_id uuid, p_intent_key text, p_scope jsonb, p_finish boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_message_list_status_v1(p_source_ids uuid[], p_actor_user_id uuid, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_review_e66_points_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid, p_missing text[], p_read_errors text[], p_hold_mixed boolean)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_transfer_metering_point_customer_v1(p_company_id uuid, p_metering_point_id uuid, p_new_customer_id uuid, p_new_customer_site_id uuid, p_effective_date date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "claim_ediel_outbox_item(uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_supply_source_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_assigned_prodat_header_negative_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_bilateral_prodat_original_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_outbound_ack_atomic_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_outbound_ack_scope_atomic_v2(uuid, text, uuid, text, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_outbound_ack_replay_v1(uuid, text, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_application_objects_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_bilateral_source_capability_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_structural_final_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_record_prodat_answer_review_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamp with time zone, boolean, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_prodat_bilateral_positive_source_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_dashboard_summary(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_save_ediel_contact_v2(uuid, text, text, text, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_check_underlay_history_needs_v1(uuid, uuid, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_commit_e66_e10_rejection_v1(uuid, text, uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_consume_utilts_metering_v1(uuid, uuid, text, integer, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_held_supply_deviations_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_add_external_v1(uuid, uuid, text, numeric, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_add_point_v1(uuid, uuid, text, text, numeric, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_end_v1(uuid, uuid, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_link_service_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_pair_overview_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_register_v1(uuid, uuid, text, timestamp with time zone, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_set_start_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_transition_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_enforce_customer_contract_chain_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_e10_rejection_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ingest_metering_value_atomic(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_portal_contract_delivery_ends_v1(uuid, uuid[], uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_manual_underlay_run_v1(uuid, uuid, text, jsonb, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_message_list_status_v1(uuid[], uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_normalize_e66_with_customer_outcome_v1(uuid, text, uuid, uuid, uuid, uuid, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_consumption_authority_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_consumption_page_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_monthly_consumption_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_monthly_consumption_v2(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_verified_supply_ends_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_outbound_acks_for_source_v2(uuid, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_energy_sharing_pair_v1(uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_prodat_object_validation_v1(uuid, text, uuid, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_prodat_source_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_release_consumption_day_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_consumption_days_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_e66_points_v1(uuid, text, uuid, uuid, uuid, uuid, text[], text[], boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_step_mixed_e66_worker_v1(uuid, text, uuid, uuid, text, uuid, text, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_underlay_generation_receipt_v1(uuid, uuid, text, jsonb, integer, jsonb, jsonb, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "resolve_canonical_ediel_rule_pack(text, text, text, text, text, date)"
+  ],
+  [
+   "public",
+   "INDEX",
+   "customer_operation_tasks_ediel_answer_review_uidx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "ediel_messages_grid_owner_data_request_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "grid_owner_data_requests_automation_key_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "gridex_ediel_messages_company_latest_idx"
+  ],
+  [
+   "public",
+   "INDEX",
+   "gridex_tasks_company_latest_idx"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_underlays billing_underlays_customer_chain_v1"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_outbox ediel_outbox_settle_prodat_answer_review"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_ack_authority",
+   "FUNCTION",
+   "wire_v1(text)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "apply_supply_before_h_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "outbound_capability_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "bases_v1(uuid, uuid[], boolean, boolean)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_e66_meter_scoped_v1(uuid, uuid, text, integer, uuid, jsonb, uuid[])"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_utilts_billing_v1(uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "consume_owned_utilts_billing_v2(uuid, uuid, uuid, jsonb, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "request_upgrade_state_v1(uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "bound_prodat_response_before_domain_effects_v1(public.ediel_messages, public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_outcomes_v1(text, text)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_outcomes_v2(text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "prodat_wire_responses_v1(text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "require_prodat_scope_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "validate_before_registered_responses_v1(text, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_guide",
+   "FUNCTION",
+   "validate_prodat_planned_v1(text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "positive_service_scope_projection_v2(uuid, text, uuid, text, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "read_scope_v2(uuid, text, uuid, text, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "read_v1(uuid, text, uuid, uuid, text, text, text)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "require_readonly_prodat_ledger_v2(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_common_header",
+   "FUNCTION",
+   "capture_source()"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "assert_ack_v1(public.ediel_messages, jsonb)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "classify_utilts_missing_bgm_v1(text)"
+  ],
+  [
+   "gridex_ediel_header_negative_birth",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_inbound_context",
+   "FUNCTION",
+   "derive_before_received_err_response_v1(public.ediel_messages, timestamp with time zone)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "envelope(text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "require_contrl_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "retained_source_v1(public.ediel_messages, boolean)"
+  ],
+  [
+   "gridex_ediel_transport",
+   "FUNCTION",
+   "mutate_before_service_origin_v1(jsonb)"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_consumption_supply_windows_v1(uuid, uuid[])"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_monthly_consumption_v2(uuid, uuid[], date, date)"
+  ],
+  [
+   "gridex_private",
+   "FUNCTION",
+   "portal_site_monthly_consumption_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "completed_v1(uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "require_wire_projection_v1(text, jsonb, jsonb, text, uuid)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "source_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_object_assessment(uuid, text, uuid, text, uuid, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v2(uuid, text, uuid, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_prodat_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "append_validation_before_reference_profile_v1(uuid, text, uuid, text, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "committed_supply_effects_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "committed_supply_receptions_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "identity_omission_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "normal_switch_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "open_object_selection_snapshot(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "open_snapshot(uuid, text, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "other_supply_scope_effect_v1(uuid, uuid, uuid, jsonb, uuid[], uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "prodat_structural_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_z04h_identity_scope_v1(text, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "rejected_z04h_raw_segment_v1(text, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "release_unsent_switch_z03_v1(uuid, uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "require_supply_scope_admission_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v2(uuid, text, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v3(uuid, text, timestamp with time zone, timestamp with time zone, text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v4(uuid, text, timestamp with time zone, timestamp with time zone, text[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "selection_body_v5(uuid, text, timestamp with time zone, timestamp with time zone, text[])"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_period_source_basis_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "supply_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "validate_prodat_application_v1(text, jsonb, jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "validate_prodat_responses_v1(text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "wire_tokens_bounded_v1(text, integer)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "z02_readable_wire_v1(text)"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "object_assessments"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_application_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_ignored_field_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_response_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "prodat_source_function_facets"
+  ],
+  [
+   "gridex_received_sources",
+   "TABLE",
+   "validation_assessments"
+  ],
+  [
+   "gridex_underlay_generation",
+   "FUNCTION",
+   "require_history_needs_v1(uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "lock_attribution_v1(uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "wire_tokens_v1(text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_transfer_metering_point_customer_v1(p_company_id uuid, p_metering_point_id uuid, p_new_customer_id uuid, p_new_customer_site_id uuid, p_effective_date date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "claim_ediel_outbox_item(uuid, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_apply_supply_source_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_assigned_prodat_header_negative_v1(uuid, text, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_bilateral_prodat_original_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_outbound_ack_atomic_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_create_outbound_ack_scope_atomic_v2(uuid, text, uuid, text, uuid, text, text, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_outbound_ack_replay_v1(uuid, text, uuid, uuid, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_application_objects_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_bilateral_source_capability_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_read_prodat_structural_final_response_v1(uuid, uuid, integer[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_record_supply_reception_v1(uuid, uuid, text, text, timestamp with time zone, boolean, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_require_prodat_bilateral_positive_source_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_dashboard_summary(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_admin_save_ediel_contact_v2(uuid, text, text, text, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_consume_utilts_metering_v1(uuid, uuid, text, integer, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_held_supply_deviations_v1(uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_add_external_v1(uuid, uuid, text, numeric, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_add_point_v1(uuid, uuid, text, text, numeric, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_end_v1(uuid, uuid, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_link_service_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_pair_overview_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_register_v1(uuid, uuid, text, timestamp with time zone, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_set_start_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_transition_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_enforce_customer_contract_chain_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ingest_metering_value_atomic(jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_portal_contract_delivery_ends_v1(uuid, uuid[], uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_normalize_e66_with_customer_outcome_v1(uuid, text, uuid, uuid, uuid, uuid, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_consumption_authority_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_consumption_page_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_monthly_consumption_v1(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_monthly_consumption_v2(uuid, uuid[], date, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_portal_verified_supply_ends_v1(uuid, uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_outbound_acks_for_source_v2(uuid, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_energy_sharing_pair_v1(uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_prodat_object_validation_v1(uuid, text, uuid, text, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_record_prodat_source_validation_v6(uuid, text, uuid, text, text, text, text, text, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_release_consumption_day_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_consumption_days_v1(uuid, uuid, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_step_mixed_e66_worker_v1(uuid, text, uuid, uuid, text, uuid, text, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_underlay_generation_receipt_v1(uuid, uuid, text, jsonb, integer, jsonb, jsonb, jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "resolve_canonical_ediel_rule_pack(text, text, text, text, text, date)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "billing_underlays billing_underlays_customer_chain_v1"
+  ]
+ ],
+ "removed": []
+}

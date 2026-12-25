@@ -723,6 +723,28 @@ function evaluateBaseline(chains, baseline, ceiling = MAX_EXCEPTIONS_CEILING, re
   return { failures, notices, actual, commented, attRatta }
 }
 
+/** The file's text, or null when it does not exist. */
+function readOptional(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+/** Replaces the whole file in one step, so a reader never sees half of it. */
+function replaceFile(file, text) {
+  const next = `${file}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(next, text, { flag: 'wx' })
+    fs.renameSync(next, file)
+  } catch (error) {
+    fs.rmSync(next, { force: true })
+    throw error
+  }
+}
+
 function main() {
   const root = process.cwd()
   const baselinePath = path.join(root, BASELINE)
@@ -736,16 +758,18 @@ function main() {
     return
   }
 
-  if (!fs.existsSync(baselinePath)) {
+  const baselineText = readOptional(baselinePath)
+  if (baselineText === null) {
     console.error(`Missing ${BASELINE}.`)
     process.exit(1)
   }
-  const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
-  const ceilingSource = fs.existsSync(scriptPath) ? CEILING_PATTERN.exec(fs.readFileSync(scriptPath, 'utf8'))?.[0] : null
+  const baseline = JSON.parse(baselineText)
+  const scriptText = readOptional(scriptPath)
+  const ceilingSource = scriptText === null ? null : CEILING_PATTERN.exec(scriptText)?.[0]
   const ceiling = ceilingSource ? Number(ceilingSource.split('=')[1]) : MAX_EXCEPTIONS_CEILING
-  const schemaPath = path.join(root, 'supabase', 'schema.sql')
-  const relations = fs.existsSync(schemaPath) ? relationsWithCompany(fs.readFileSync(schemaPath, 'utf8')) : new Map()
-  const attSource = fs.existsSync(scriptPath) ? ATT_RATTA_CEILING_PATTERN.exec(fs.readFileSync(scriptPath, 'utf8'))?.[0] : null
+  const schemaText = readOptional(path.join(root, 'supabase', 'schema.sql'))
+  const relations = schemaText === null ? new Map() : relationsWithCompany(schemaText)
+  const attSource = scriptText === null ? null : ATT_RATTA_CEILING_PATTERN.exec(scriptText)?.[0]
   const attCeiling = attSource ? Number(attSource.split('=')[1]) : MAX_ATT_RATTA_CEILING
   const { failures, notices, actual, commented, attRatta } = evaluateBaseline(chains, baseline, ceiling, relations, attCeiling)
 
@@ -762,13 +786,13 @@ function main() {
       .filter((entry) => countOf(entry) + commentedOf(entry) > 0)
     const total = baseline.exceptions.reduce((sum, entry) => sum + countOf(entry), 0)
     baseline.maxExceptions = Math.min(baseline.maxExceptions, total)
-    fs.writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`)
+    replaceFile(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`)
     const attAfter = baseline.exceptions.filter((entry) => entry.reason === 'ATT_RATTA').reduce((sum, entry) => sum + countOf(entry), 0)
     if (ceilingSource && (baseline.maxExceptions < ceiling || attAfter < attCeiling)) {
-      let source = fs.readFileSync(scriptPath, 'utf8')
+      let source = scriptText
       if (baseline.maxExceptions < ceiling) source = source.replace(CEILING_PATTERN, `const MAX_EXCEPTIONS_CEILING = ${baseline.maxExceptions}`)
       if (attSource && attAfter < attCeiling) source = source.replace(ATT_RATTA_CEILING_PATTERN, `const MAX_ATT_RATTA_CEILING = ${attAfter}`)
-      fs.writeFileSync(scriptPath, source)
+      replaceFile(scriptPath, source)
     }
     console.log(`Service-role company filter: baseline pruned to ${baseline.maxExceptions} unfiltered queries in ${baseline.exceptions.length} file/table pairs.`)
     return

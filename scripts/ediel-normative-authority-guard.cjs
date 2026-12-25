@@ -546,6 +546,9 @@ const MIGRATIONS_DIR = 'supabase/migrations'
 const APPLIED_MIGRATION_SHA256 = Object.freeze({
   // Applied 2026-12-21; superseded by 20261223110000_last_resort_due_day_end.sql, which has no literal.
   '20261223100000_last_resort_supply_cases.sql': '9e1fed76e31bc1eda4f0d16d795817ae5b2d546ca73a7583909aa332822be461',
+  // Verbatim copies of rows inserted by migrations before the cut-off (20260930161907 to 20261001034855), for
+  // databases that never received them. __tests__/r4456-reference-editions-backfill-sql.test.ts compares them.
+  '20270103215000_ediel_reference_editions_backfill.sql': 'c2ee7f537bfdf225687d7f9372600b797655a92038fb6fca668b602fc91ff857',
 })
 const RULE_REGISTRY_PREFIX = 'lib/ediel/rules/'
 const { BLOCK: RULE_EDITION_BLOCK, dataHashOfPublished } = require('./generate-ediel-rule-edition-sql.cjs')

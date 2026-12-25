@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { DB } from './helpers/utiltsConsumptionNativeSql'
 import { nativeLockProcess, nativeLockProcessEnv } from './helpers/native-lock-process'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
@@ -70,7 +70,7 @@ type LogRow = { id: string; entity_type: string; entity_id: string; old_values: 
 const log = (where = "l.entity_type IN ('ediel_messages','prov')") => new Map(list<{ l: LogRow }>(`SELECT to_jsonb(l) l FROM public.audit_logs l WHERE ${where}`).map(({ l }) => [l.id, l]))
 
 async function answered(extra = '') {
-  const ref = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase(), object = `735999${String(Date.now()).slice(-6)}${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`
+  const ref = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase(), object = `735999${String(Date.now()).slice(-6)}${String(randomInt(1e6)).padStart(6, '0')}`
   const wire = ["UNA:+.? '", `UNB+UNOC:3+${SENDER}:14+${receiver}:ZZ:SUB1+261210:1000+${ref}++23-DDQ-PRODAT'`, "UNH+M1+PRODAT:D:97A:UN:E2SE6A'", `BGM+Z04+DOC${ref}+9'`, "DTM+137:202612101000:203'",
     `NAD+FR+${SENDER}:160:SVK+++++++SE'`, `NAD+DO+${WRONG}:160:SVK+++++++SE'`, `LIN+1++${object}:::9'`, "RFF+LI:OBJ1'", "UNT+8+M1'", `UNZ+1+${ref}'`].join('')
   const mailbox = sql<EdielMailboxRow>(`SELECT to_jsonb(m) FROM public.ediel_mailboxes m WHERE id=${literal(mailboxId)}`)

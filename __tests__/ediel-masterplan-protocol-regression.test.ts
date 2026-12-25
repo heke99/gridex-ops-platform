@@ -407,6 +407,7 @@ it('CONTRL UNB 0020 collision across companies rolls back even with a different 
       create function extensions.digest(bytea,text) returns bytea language sql immutable as 'select sha256($1)';`)
     await db.exec(snapshot.match(/CREATE TABLE public\.ediel_messages \([\s\S]*?\n\);/)![0])
     await db.exec('alter table public.ediel_messages add primary key(id)')
+    await loadFunction('gridex_utilts_binding.wire_tokens_by_split_v1')
     await loadFunction('gridex_utilts_binding.wire_tokens_v1')
     await loadFunction('gridex_ediel_ack_guide.utilts_reference_constraints_v1')
     await db.exec(migration('20260930171116_ediel_wire_reference_namespace'))

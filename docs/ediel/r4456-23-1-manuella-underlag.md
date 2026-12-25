@@ -5,14 +5,14 @@ Välj samma fakturamånad i samma webbläsare efter ett avbrott. Den sparade nyc
 ## Vad som sparas
 
 - Vid första anropet sparas en arbetslista med en nyckel per mätpunkt. Både förbrukning och produktion, liksom byten av kund på samma mätpunkt, hör till samma del. En ny mätpunkt som tillkommer efter starten ingår först vid nästa nya körning.
-- Den befintliga motorn prövar värden, leveransperiod, avtal och pris för varje del. Underlag och delkvitto sparas tillsammans. Ett ogiltigt låst avtalspris ger en rad för granskning. Vid exempelvis en förlorad databasanslutning avbryts anropet och kvarvarande delar kan återupptas.
+- Den befintliga motorn prövar värden, leveransperiod, avtal och pris för varje del. Underlag och delkvitto sparas tillsammans. Ett ogiltigt låst avtalspris ger en granskningsrad för den berörda leveransperioden. Vid kundbyte på samma mätpunkt sparas den andra kundens giltiga underlag tillsammans med granskningsraden. Vid exempelvis en förlorad databasanslutning avbryts anropet och kvarvarande delar kan återupptas.
 - Formuläret fortsätter med samma nyckel efter högst 25 punkter eller när 180 sekunder gått och en punkt är färdig. Svaret 202 innehåller bara antalet återstående punkter. Klienten fortsätter bara om antalet sjunker. Behörighet och vald aktör, bolag och månad kontrolleras på nytt.
 - Slutkvittot bildas först när alla delar har ett kvitto med rätt avgränsning. Då tas arbetslistan bort. Delkvittona finns kvar så att överlappande försök kan återläsa redan sparade resultat. Körningen skapar inga fakturor.
-- Äldre anrop utan nyckel får fortfarande ett synkront svar. Vid flera mätpunkter används då en intern nyckel. En sådan klient behöver skicka en egen beständig nyckel för att få samma kvitto över flera anrop. Månadsautomatiken använder sin tidigare väg.
+- Äldre anrop utan nyckel får fortfarande ett synkront svar. Vid flera mätpunkter eller ett kundbyte på samma mätpunkt används då en intern nyckel. En sådan klient behöver skicka en egen beständig nyckel för att få samma kvitto över flera anrop. Månadsautomatiken använder sin tidigare väg.
 
 ## Lokalt prov
 
-Kör `node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-manual-underlay-{generation,receipts}.test.ts` i Bash. Provet av webbflödet ersätter motor och databas med testdubblar för 500 punkter. Databasprovet använder PGlite och kontrollerar bland annat bolagsgräns, aktör, avbruten körning och upprepad kvittering.
+Kör `node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-manual-underlay-{generation,receipts,transfer}.test.ts` i Bash. Provet av webbflödet ersätter motor och databas med testdubblar för 500 punkter. Databasprovet använder PGlite och kontrollerar bland annat bolagsgräns, aktör, avbruten körning och upprepad kvittering.
 
 Volymprovet kräver en tom lokal PostgreSQL-kopia `c231bench` med migreringarna för 13.7f och 23.1, rollen `service_role` med BYPASSRLS och paketet `pg` tillgängligt för Node. Sätt `PGHOST` till katalogen för den lokala Unix-sockeln och kör `node_modules/.bin/vitest run --config scripts/r4456-manual-underlay-volume.config.ts`. Det syntetiska underlaget från 15.1 representerar redan kvalificerade värden. Alla skrivningar återställs. Två överlappande omstarter delar anslutning och databasförfrågningarna köas.
 

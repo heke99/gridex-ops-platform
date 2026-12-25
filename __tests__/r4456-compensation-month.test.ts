@@ -206,3 +206,18 @@ it.each(['read','calculate','save'])('håller bara den felande perioden vid %s o
   expect(result.receipts[1]).toMatchObject({invoiceable:false,failureStep:step,id:null})
   expect(JSON.stringify(result)).not.toContain('confidential')
 })
+
+it.each(['read', 'save'])('avbryter före nästa period om anslutningen bryts vid %s', async step => {
+  const offline = new TypeError('fetch failed')
+  io.rpc.mockReset().mockImplementation(async (name, args) => {
+    if (!args.p_supply_period_id) return { data: ['first', 'next'] }
+    if (name === 'ediel_production_compensation_inputs_v1' && step === 'save') {
+      return { data: [{ ...basis(), supplyPeriodId: 'first' }] }
+    }
+    throw offline
+  })
+  await expect(prepareProductionMonth({ companyId: 'own', billingMonth: '2026-11', actorUserId: 'actor' }))
+    .rejects.toBe(offline)
+  expect(io.rpc.mock.calls.map(([, p]) => p.p_supply_period_id)).toEqual(
+    step === 'save' ? [undefined, 'first', 'first'] : [undefined, 'first'])
+})

@@ -6,6 +6,6 @@ export function portalDisplayBranding({ companyId, customerIds, branding }: Cust
   return {
     brandName: own?.brandName || 'din elhandlare',
     portalName: own?.portalName || 'Kundportal',
-    supportHref: own?.supportEmail ? `mailto:${encodeURIComponent(own.supportEmail).replace('%40', '@')}` : null,
+    supportHref: own?.supportEmail ? `mailto:${encodeURIComponent(own.supportEmail).replace(/%40/g, '@')}` : null,
   }
 }

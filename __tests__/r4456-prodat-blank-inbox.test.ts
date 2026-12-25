@@ -98,9 +98,19 @@ it.each(['Z04 FR', 'Z04 DO', 'Z14 FR', 'Z14 DO', 'Z04 FR omitted', 'Z14 DO omitt
     const source=received.find(m=>m.company_id===company)!
     expect(source.raw_payload).toBe(z14?wire:file([children[i]]))
     await processInboundEdielMessage({ actorUserId: ACTOR, edielMessageId: source.id })
-    const tasks=await s.rows(`select t.company_id,t.description,t.status,t.due_at=m.message_received_at+interval '30 min' timely
+    const tasks=await s.rows(`select t.company_id,t.task_type,t.description,t.status,t.due_at=m.message_received_at+interval '30 min' timely
       from customer_operation_tasks t join ediel_messages m on t.metadata->>'edielMessageId'=m.id::text where m.id=$1`,[source.id])
-    expect(tasks).toEqual([{company_id:company,status:'open',timely:true,description:expect.stringMatching(role==='FR'?/avsändarens land/i:/mottagarens land/i)}])
+    expect(tasks).toEqual([{company_id:company,task_type:'ediel_response_risk',status:'open',timely:true,description:expect.stringMatching(role==='FR'?/avsändarens land/i:/mottagarens land/i)}])
+    if (z14 && omitted) {
+      // En för sen uppgift får inte ersätta bevakningen av den obesvarade raden.
+      await s.rows(`update customer_operation_tasks set due_at=due_at+interval '1 second'
+        where company_id=$1 and task_type='ediel_response_risk' and metadata->>'edielMessageId'=$2`, [company,source.id])
+      await s.rows('select public.ediel_record_prodat_answer_review_v1($1,$2)', [company,source.id])
+      expect(await s.rows(`select t.status,t.metadata->'openLines' as lines,t.due_at=m.message_received_at+interval '30 min' timely
+        from customer_operation_tasks t join ediel_messages m on m.id::text=t.metadata->>'edielMessageId'
+        where t.company_id=$1 and t.task_type='ediel_answer_review' and m.id=$2`,[company,source.id]))
+        .toEqual([{status:'open',lines:[1],timely:true}])
+    }
   }
 },120000)
 
@@ -114,6 +124,19 @@ it('holds only the Z04 whose parties lack a country and leaves the other company
   expect((await s.outbound()).filter(m => m.message_family === 'APERAK')).toMatchObject([{ company_id: B, ack_outcome: 'negative' }])
   const source = (await s.inbound()).find(m => m.company_id === A)!
   expect(source.raw_payload).toBe(file([first]))
+  // Filens gemensamma syntaxkvittens gäller båda delarna.
+  const parts = (await s.inbound()).filter(m => m.company_id === A || m.company_id === B)
+  expect(parts.map(m => m.company_id).sort()).toEqual([A, B].sort())
+  for (const part of parts) {
+    expect(await s.rows('select public.ediel_read_file_acknowledgement_v1($1,$2) as ack', [part.company_id, part.id]))
+      .toMatchObject([{ ack: { outcome: 'positive' } }])
+  }
+  expect(await s.rows(`select t.company_id,t.status,t.metadata->'openLines' as lines
+    from customer_operation_tasks t join ediel_messages m
+      on m.company_id=t.company_id and t.metadata->>'edielMessageId'=m.id::text
+    where t.task_type='ediel_answer_review' and t.status='open'
+      and t.metadata->'contrlMissing'='true'::jsonb
+      and public.ediel_read_file_acknowledgement_v1(m.company_id,m.id)->>'outcome'='positive'`)).toEqual([])
   const own = await s.visibleTo(MEMBER_A, 'customer_operation_tasks')
   expect(own).toContain(source.id)
   expect(own).toContain('avsändarens land (FR) och mottagarens land (DO)')
