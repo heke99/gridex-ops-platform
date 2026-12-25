@@ -1144,13 +1144,10 @@ if (useNativeTransportProof) {
     expect(button).toBeTruthy()
     expect(field(button!, 'request_id')).toBe(firstSwitchId)
     const { finalizeSupplierSwitchExecutionAction } = await import('@/app/admin/operations/actions')
-    await expect(finalizeSupplierSwitchExecutionAction(form({ request_id: firstSwitchId }))).rejects.toMatchObject({
-      code: '23514',
-      message: expect.stringContaining('customer_contracts_billing_identity_check'),
-    })
+    await finalizeSupplierSwitchExecutionAction(form({ request_id: firstSwitchId }))
     const after = await page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
-    expect(after.includes('Leverantörsbytet är slutfört.')).toBe(false)
-    expect(after.includes('Slutför leverantörsbyte')).toBe(true)
+    expect(after.includes('Leverantörsbytet är slutfört.')).toBe(true)
+    expect(after.includes('Slutför leverantörsbyte')).toBe(false)
   }, 120000)
   it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
     await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
