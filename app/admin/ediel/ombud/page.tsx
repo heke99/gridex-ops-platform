@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { Publication } from './publication'
 import { Evidence } from './evidence'
 import { HandoverFollowup } from './HandoverFollowup'
@@ -62,7 +63,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
-      <AdminHeader title="Ediel-ombud och avtal" subtitle="Ombud får bara agera med EDI-avtal, mandat per roll och Svk-godkännande. Varje ändring av ombudsstatus kräver ny AGT." />
+      <AdminHeader workspaceMode="platform" title="Ediel-ombud och avtal" subtitle="Ombud får bara agera med EDI-avtal, mandat per roll och Svk-godkännande. Varje ändring av ombudsstatus kräver ny AGT." />
       {params.message && (
         <p role={params.status === 'error' ? 'alert' : 'status'} className={params.status === 'error' ? 'rounded bg-red-50 p-3 text-red-800' : 'rounded bg-emerald-50 p-3 text-emerald-800'}>{params.message}</p>
       )}
@@ -87,6 +88,9 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
             <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
             <p className="text-sm">Start {stockholmDateForInstant(relation.valid_from)} · {validTo ? `Första dagen utan uppdrag ${validTo}` : 'Inget slut angivet'}</p>
+            <Link className="block underline" href={'/admin/ediel/ny-elhandlare?'+new URLSearchParams({
+              company:companyId, environment:relation.environment, step:'Uppdrag och bevis',
+            })}>Tillbaka till anslutningsguiden</Link>
             <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}
               mandate={relation} allowed={activation?.error ? null : activation?.data === true} />
             <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">

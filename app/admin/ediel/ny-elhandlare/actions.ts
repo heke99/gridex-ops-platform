@@ -55,5 +55,9 @@ export async function saveAgentSetting(form: FormData) {
     p_environment:env,p_ediel_id:id,p_actor_user_id:userId,
   })
   revalidatePath(PAGE)
-  redirect(PAGE+'?environment='+env+(error?'&agentError=1':'&agentSaved=1'))
+  const query = new URLSearchParams({environment:env})
+  const company = String(form.get('company_id') ?? '')
+  if (isUuid(company)) query.set('company',company)
+  query.set(error?'agentError':'agentSaved','1')
+  redirect(PAGE+'?'+query)
 }
