@@ -200,15 +200,17 @@ export async function seedNormalSwitchNativeFixture(input:NormalSwitchFixtureInp
  expect(publicationVersionId).toMatch(/^[0-9a-f-]{36}$/)
  expect(sql(`SELECT to_jsonb(contract_product_version_id IS NOT NULL AND price_plan_version_id IS NOT NULL
   AND legal_bundle_version_id IS NOT NULL) FROM public.contract_offers WHERE id=${literal(offerId)}`)).toBe(true)
+ // Nästa kundnummer räknas från siffrorna i slutet. En slumpad UUID kan sluta på så många att avtalsnumret blir för långt.
+ const customerNumber=`SYN-${customerId.slice(0,8)}-X`
  sql(`INSERT INTO public.customers(id,company_id,first_name,last_name,name,customer_number,personal_number,email,source,is_test_data,metadata)
-  VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Archive',${literal(customerName)},${literal(customerId)},${literal(customerIdentity)},${literal(`synthetic-${customerId}@example.invalid`)},'invoice_test_center',true,${literal(marker)}::jsonb);`)
- const company:NormalSwitchCompanyContext={companyId,actorUserId,customerId,customerName,customerIdentity,marker,offerId:offerId!,publicationVersionId:publicationVersionId!,organizationNumber,
+  VALUES(${literal(customerId)},${literal(companyId)},'Synthetic','Archive',${literal(customerName)},${literal(customerNumber)},${literal(customerIdentity)},${literal(`synthetic-${customerId}@example.invalid`)},'invoice_test_center',true,${literal(marker)}::jsonb);`)
+ const company:NormalSwitchCompanyContext={companyId,actorUserId,customerId,customerNumber,customerName,customerIdentity,marker,offerId:offerId!,publicationVersionId:publicationVersionId!,organizationNumber,
   sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}
  companyContexts.set(companyId,company)
  return seedNormalSwitchSite(company,{...input,siteId,pointId,contractId,switchId,external,requestedStartDate,resolvedContractType:contractType},true)
 }
 /** Company-level facts of a seeded normal-switch tenant that an additional site of the same customer reuses. */
-type NormalSwitchCompanyContext={companyId:string;actorUserId:string;customerId:string;customerName:string;customerIdentity:string;marker:Record<string,unknown>;
+type NormalSwitchCompanyContext={companyId:string;actorUserId:string;customerId:string;customerNumber:string;customerName:string;customerIdentity:string;marker:Record<string,unknown>;
  offerId:string;publicationVersionId:string;organizationNumber:string;sender:string;receiver:string;gridId:string;routeId:string;routeProfileId:string;marketActor:string;brpEdielId:string;
  componentAmount:(code:string,fallback:number)=>number;
  brp?:{actor:string;registryGroundId:string;key:string;representation:string;secret:Buffer;legal:string;representationLegal:string;
@@ -227,7 +229,7 @@ export async function seedAdditionalSiteNormalSwitchNativeFixture(base:{companyI
   requestedStartDate:input.requestedStartDate??'2026-10-01',resolvedContractType:input.contractType??'variable_monthly'},false) as Promise<NormalSwitchStageNativeFixture&{caseReference:string;originalZ03:EdielMessageRow}>
 }
 async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:NormalSwitchSiteInput,first:boolean){
- const {companyId,actorUserId,customerId,customerName,customerIdentity,marker,offerId,publicationVersionId,organizationNumber,sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}=company
+ const {companyId,actorUserId,customerId,customerNumber,customerName,customerIdentity,marker,offerId,publicationVersionId,organizationNumber,sender,receiver,gridId,routeId,routeProfileId,marketActor,brpEdielId,componentAmount}=company
  const {siteId,pointId,contractId,switchId,external,requestedStartDate,resolvedContractType:contractType}=input
  // An additional site runs under the same temporary setup authority as the first site (removed again below).
  if(!first)sql(`INSERT INTO public.admin_users(user_id,role,is_active) VALUES(${literal(actorUserId)},'platform_admin',true);`)
@@ -278,7 +280,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  // owner; a ready flag never substitutes for storage/readback evidence.
  const signed=sql<Record<string,unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(contractId)}`)
  const legalVersions=sql<{type:string;title:string;version:string;id:string;body:string}[]>(`SELECT jsonb_agg(jsonb_build_object('type',module_key,'title',title,'version',coalesce(template_version,left(content_sha256,12)),'id',id,'body',rendered_body)) FROM public.legal_bundle_version_documents WHERE legal_bundle_version_id=${literal(signed.legal_bundle_version_id)}`)
- const attachment=buildAgreementPdfAttachment({companyName:'Synthetic Archive AB',organizationNumber,customerName,customerEmail:`synthetic-${customerId}@example.invalid`,customerNumber:customerId,contractNumber:String(signed.contract_number??contractId),contractName:'Synthetic native hourly',contractType:input.contractType??'variable_hourly',signedAt:String(signed.signed_at),startsAt:requestedStartDate,offerReference:String(signed.offer_reference),contractPublicationVersionId:String(signed.contract_publication_version_id),pricePlanVersionId:String(signed.price_plan_version_id),legalBundleVersionId:String(signed.legal_bundle_version_id),signatureSnapshotSha256:String(signed.signature_snapshot_sha256),legalVersions,monthlyFeeSek:componentAmount('monthly_fee',49),spotMarkupOrePerKwh:componentAmount('spot_markup',4)})
+ const attachment=buildAgreementPdfAttachment({companyName:'Synthetic Archive AB',organizationNumber,customerName,customerEmail:`synthetic-${customerId}@example.invalid`,customerNumber,contractNumber:String(signed.contract_number??contractId),contractName:'Synthetic native hourly',contractType:input.contractType??'variable_hourly',signedAt:String(signed.signed_at),startsAt:requestedStartDate,offerReference:String(signed.offer_reference),contractPublicationVersionId:String(signed.contract_publication_version_id),pricePlanVersionId:String(signed.price_plan_version_id),legalBundleVersionId:String(signed.legal_bundle_version_id),signatureSnapshotSha256:String(signed.signature_snapshot_sha256),legalVersions,monthlyFeeSek:componentAmount('monthly_fee',49),spotMarkupOrePerKwh:componentAmount('spot_markup',4)})
  const pdfBuffer=Buffer.from(attachment.content,'base64'),documentSha256=createHash('sha256').update(pdfBuffer).digest('hex')
  await archiveSignedCustomerContractPdf({companyId,customerContractId:contractId,pdfBuffer,documentSha256,generationSnapshot:{schema:'gridex_signed_contract_document_v1',contract_id:contractId,signature_snapshot_sha256:signed.signature_snapshot_sha256,synthetic:true}})
  const bound=await supabaseService.from('customer_contracts').update({document_sha256:documentSha256}).eq('id',contractId).eq('company_id',companyId).is('document_sha256',null);expect(bound.error).toBeNull()

@@ -33,6 +33,7 @@ beforeAll(async () => {
   await db.exec(table('gridex_ediel_inbound_context.receipts'))
   await db.exec(table('gridex_ediel_readiness.source_editions'))
   await db.exec(edition)
+  await db.exec(fn('gridex_utilts_binding.wire_tokens_by_split_v1'))
   await db.exec(fn('gridex_utilts_binding.wire_tokens_v1'))
   await db.exec(z02ReadingSql(schema))
   await db.exec(fn('gridex_ediel_inbound_context.derive_before_received_err_response_v1'))

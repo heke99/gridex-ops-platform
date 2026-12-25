@@ -373,7 +373,8 @@ beforeEach(async () => {
   await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
   // 2.6: the test system has its own reply route, read by the same selector.
   for (const name of ['reply_family_v1', 'test_system_reply_route_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
-  for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
+  for (const name of ['gridex_utilts_binding.wire_tokens_by_split_v1(', 'gridex_utilts_binding.prepare_message_v1(', 'gridex_ediel_technical_ack.envelope_segments_v1(',
+    'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',
     'gridex_ediel_technical_ack.capture_reply_before_native_ack_guide_v1(', 'gridex_ediel_technical_ack.capture_reply_v1(', 'gridex_ediel_technical_ack.require_source_v1(',

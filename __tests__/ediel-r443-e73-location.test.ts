@@ -830,7 +830,10 @@ describe('AV07 live source selection with synthetic database ports', () => {
       const sql=new PGlite()
       try {
         const schema=readFileSync('supabase/schema.sql','utf8')
-        await sql.exec('CREATE SCHEMA gridex_received_sources')
+        await sql.exec('CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_utilts_binding')
+        const split=schema.indexOf('CREATE FUNCTION gridex_utilts_binding.wire_tokens_by_split_v1(')
+        expect(split).toBeGreaterThan(0)
+        await sql.exec(schema.slice(split,schema.indexOf('$$;',split)+3))
         for(const name of ['wire_tokens_bounded_v1','closure_wire_tokens_v2','received_prodat_spacing_v1','permission_partition_wire_v1']){
           const offset=schema.indexOf('CREATE FUNCTION gridex_received_sources.'+name+'(')
           expect(offset).toBeGreaterThan(0)

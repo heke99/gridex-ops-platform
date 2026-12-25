@@ -159,6 +159,7 @@ beforeEach(async () => {
   // creates later. Keep the exact captured body; its real receipt reader and table follow directly after that migration.
   await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
   for (const name of [
+    'gridex_utilts_binding.wire_tokens_by_split_v1(', 'gridex_ediel_technical_ack.envelope_segments_v1(',
     'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(',
     'public.ediel_read_technical_source_endpoint_v2(', 'public.gridex_validate_ediel_message_contract(',

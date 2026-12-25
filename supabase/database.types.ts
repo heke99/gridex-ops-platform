@@ -113965,6 +113965,10 @@ export type Database = {
         }
         Returns: string
       }
+      ediel_record_prodat_answer_review_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: Json
+      }
       ediel_record_scoped_capability_evidence_v1: {
         Args: {
           p_actor_role: string
@@ -116497,6 +116501,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      gridex_check_underlay_history_needs_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_intent_key: string
+          p_results: Json
+          p_scope: Json
+        }
+        Returns: number
+      }
       gridex_check_withdrawal_email_transport_v1: {
         Args: {
           p_company_id: string
@@ -116871,6 +116885,18 @@ export type Database = {
           p_street: string
         }
         Returns: undefined
+      }
+      gridex_commit_e66_e10_rejection_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_source: string
+          p_transactions: Json
+        }
+        Returns: Json
       }
       gridex_commit_e66_e50_rejection_v1: {
         Args: {
@@ -119791,6 +119817,17 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_finish_e66_e10_rejection_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_lease: string
+          p_mailbox: string
+          p_source: string
+        }
+        Returns: string
+      }
       gridex_finish_e66_e50_rejection_v1: {
         Args: {
           p_actor: string
@@ -121001,6 +121038,16 @@ export type Database = {
         }
         Returns: boolean
       }
+      gridex_manual_underlay_run_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_finish: boolean
+          p_intent_key: string
+          p_scope: Json
+        }
+        Returns: Json
+      }
       gridex_mark_customer_contract_signature_request_sent_v1: {
         Args: { p_company_id: string; p_request_id: string }
         Returns: undefined
@@ -121098,6 +121145,14 @@ export type Database = {
       gridex_merged_read_ids_v1: {
         Args: { p_company_id: string; p_root_ids: string[] }
         Returns: string[]
+      }
+      gridex_message_list_status_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_source_ids: string[]
+        }
+        Returns: Json
       }
       gridex_metering_archive_access_v1: {
         Args: { p_company_id: string }
@@ -124482,6 +124537,20 @@ export type Database = {
           p_until: string
         }
         Returns: Json
+      }
+      gridex_review_e66_points_v1: {
+        Args: {
+          p_actor: string
+          p_company: string
+          p_environment: string
+          p_hold_mixed: boolean
+          p_lease: string
+          p_mailbox: string
+          p_missing: string[]
+          p_read_errors: string[]
+          p_source: string
+        }
+        Returns: boolean
       }
       gridex_review_test_contract_price_addendum_v1: {
         Args: {
