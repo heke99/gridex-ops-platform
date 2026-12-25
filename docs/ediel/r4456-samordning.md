@@ -549,7 +549,10 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 18.1, 18.3, 18.3b, 18.9, 18.10 och 16.4c är mottagna och går in i samling 12. Mycket bra arbete.
 
+**Svar 18.12, sena värden efter att bolaget stängts:** En superadmin slutför dem, i den befintliga plattformsvägen. Ordinarie handläggare och arkivläsare får inga nya rättigheter. Finns ingen väg för superadmin i dag: gör ett ärende i plattformens kö och beskriv vad som saknas, bygg inget nytt nu. 18.11 och 19.1 är mottagna och går in i samling 13.
+
 **Codex 1, ny kö efter 18.12** (migreringar 20270120600000–609999, utgå från `claude/r4456-samling-12b`):
+- **19.0 Först av allt. Den förra kundens slutfaktura när mätpunkten har bytt kund.** Ett nytt underlag stoppas av `customer_chain_metering_point_mismatch`, och med 15.4 tidigare av "Förbrukningen kunde inte kontrolleras. Försök igen", utan ärende (`INTO STRICT` kräver att punkten fortfarande har samma kund). Pröva kunden mot leveransperioden och inte mot punktens nuvarande kund, i båda ställena samtidigt, med bolagsgränsen kvar. Prov: utflytt och inflytt samma dag, sena värden efter bytet, tre bolag, och att den nya kunden aldrig får den förras förbrukning. Rör inte `require_history_needs_v1`, den rättas i 13.7d. Lämna som `ALLVARLIGT KLAR`.
 - **19.5 Från ny kund till första faktura, i webbläsaren.** Prova hela vägen i lokal miljö för ett eget bolag och ett kundbolag: ny kund, fullmakt, byte snarast och på valt datum, svar från nätägaren, mätvärden, faktura. Räkna klicken och notera varje ställe där handläggaren inte förstår nästa steg. Rätta texter och små fel. Större förslag skriver du bara ned.
 - **19.6 Fel som ska synas.** Slå av en sak i taget lokalt (postlådan, signeringen, databasen i 30 sekunder, filarkivet) och se att rätt person får larm, att inget tappas och att köerna tar vid igen utan dubbletter.
 - **19.7 Osänd Z03H ska kunna ersättas.** Ett eget, ännu osänt Z03H går i dag inte att ersätta (`bilateral_prodat_outbound_current_profile_required`). Tillåt ersättning bara av eget osänt original för samma bolag, punkt och avtal. Annars en klar svensk text. Z03H förblir avstängt för alla bolag.
