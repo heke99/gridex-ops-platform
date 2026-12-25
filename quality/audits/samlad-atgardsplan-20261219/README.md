@@ -205,6 +205,7 @@ S = samordnaren har läst kodvägen själv. G = granskarens fynd, ska bekräftas
 
 **PAUSAT 2026-12-23 av ägaren: "avvakta med ditt byggande till att ediel är klar".** Inget byggs, slås in eller pushas, och DEL B startas inte, förrän ägaren säger att Ediel är klart.
 
+- **Ny granskning 2026-12-25 mot dagens main: [granskning-20261225/README.md](granskning-20261225/README.md).** Den ersätter ordningen nedan.
 - Slutversion: `e6577b4934` på `claude/lag-synk`, ovanpå main `8f26edb089`. Våra 208 migreringar heter `20261231*`. Inget är kört i ops-dev.
 - När arbetet återupptas: slå in main, kör `numrera.py --torr` och välj ett `--dag` efter main:s högsta nummer, spela om hela kedjan, kör hela testsviten och låt två oberoende granskare gå igenom slutversionen.
 - Omgranskning av faktureringen på `e6577b4934`: inga P0 eller P1. Kvar att rätta när arbetet återupptas:
