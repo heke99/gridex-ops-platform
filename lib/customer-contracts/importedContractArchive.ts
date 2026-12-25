@@ -25,7 +25,9 @@ async function observe(scope: Scope, verified?: Observation) {
   if (error) throw error
   const row = observation.parse(data)
   if (row.companyId !== scope.companyId || row.customerId !== scope.customerId || row.contractId !== scope.contractId
-    || normalizedStorageObjectName(row.sourcePath) !== row.sourcePath || !row.sourcePath.startsWith(row.customerId + '/')
+    || normalizedStorageObjectName(row.sourcePath) !== row.sourcePath
+    || !(row.sourcePath.startsWith(row.customerId + '/') ||
+      row.sourcePath.startsWith('companies/' + row.companyId + '/customers/' + row.customerId + '/complete_agreement/'))
     || row.archivePath !== signedContractPath({ companyId: row.companyId, customerContractId: row.contractId, documentSha256: row.sha256 })) {
     throw Error('imported_pdf_identity_mismatch')
   }
