@@ -27,7 +27,7 @@ import {
 } from '@/lib/operations/db'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import type { OutboundRequestRow } from '@/lib/cis/types'
-import { SWITCH_AWAITING_CONFIRMATION, type SupplierSwitchRequestRow } from '@/lib/operations/types'
+import { switchAwaitsConfirmation, type SupplierSwitchRequestRow } from '@/lib/operations/types'
 import { prepareAndQueueEdielZ03 } from '@/lib/ediel/orchestrator'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
 import { bulkQueueReadyBillingExportsAction } from '@/app/admin/operations/control-actions'
@@ -245,7 +245,7 @@ async function syncSwitchRequestFromOutbound(params: {
     outboundRequest.status === 'cancelled'
   ) {
     // Bara ett byte som ännu väntar på svar kan misslyckas av utskicket. Ett bekräftat eller återtaget byte har sitt eget läge.
-    if (SWITCH_AWAITING_CONFIRMATION.has(switchRequest.status)) {
+    if (switchAwaitsConfirmation(switchRequest)) {
       return updateSupplierSwitchRequestStatus(supabase, {
         requestId: switchRequest.id,
         status: 'failed',

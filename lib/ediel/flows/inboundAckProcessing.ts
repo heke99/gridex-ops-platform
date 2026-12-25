@@ -30,7 +30,7 @@ import {
   createSupplierSwitchEvent,
   updateSupplierSwitchRequestStatus,
 } from "@/lib/operations/db";
-import { SWITCH_AWAITING_CONFIRMATION, type SupplierSwitchRequestRow } from "@/lib/operations/types";
+import { switchAwaitsConfirmation, type SupplierSwitchRequestRow } from "@/lib/operations/types";
 import { syncCustomerCaseCancellationAck } from "@/lib/customer-cases/db";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
@@ -319,7 +319,7 @@ async function syncSwitchFromInboundAck(params: {
   const supabase = supabaseService;
 
   if (params.outcome === "negative") {
-    if (!SWITCH_AWAITING_CONFIRMATION.has(current.status)) {
+    if (!switchAwaitsConfirmation(current)) {
       // Bytet är redan bekräftat, återtaget eller avslutat. Kvittensen sparas i historiken och ändrar inte läget.
       await createSupplierSwitchEvent(supabase, {
         switchRequestId: current.id,

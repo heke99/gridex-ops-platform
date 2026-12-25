@@ -159,6 +159,9 @@ export type SupplierSwitchRequestType =
 
 /** Lägen där nätägaren ännu inte har bekräftat bytet. Bara de får bli misslyckade av ett fel på utskicket. */
 export const SWITCH_AWAITING_CONFIRMATION: ReadonlySet<string> = new Set(['draft', 'prepared', 'queued', 'submitted', 'manual_followup_required'])
+/** Startdatumet bekräftas bara av nätägaren (Z04). Därefter är bytet bekräftat, även om det väntar på en handläggare. */
+export const switchAwaitsConfirmation = (request: { status: string; confirmed_start_date?: string | null }) =>
+  SWITCH_AWAITING_CONFIRMATION.has(request.status) && !request.confirmed_start_date
 
 export type SupplierSwitchRequestStatus =
   | "draft"
