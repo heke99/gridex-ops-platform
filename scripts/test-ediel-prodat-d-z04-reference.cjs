@@ -5,12 +5,18 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { stripTypeScriptTypes } = require('node:module')
 const { loadEdielSourceTestData } = require('./lib/ediel-source-test-data.cjs')
-const { SourceTextModule } = require('node:vm')
+const { SourceTextModule, SyntheticModule } = require('node:vm')
 const { test } = require('node:test')
 const {sourceRuntimeBoundary,assertNoSourceBoundaryAttempts}=require('./helpers/ediel-source-manifest-vm.cjs')
 const root = path.resolve(__dirname, '..')
+// The parsers reuse this exact intake observer. It is loaded as real source; its database port stays denied.
+const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
 async function runtime() {
   const modules = new Map()
+  const service = new SyntheticModule(['supabaseService'], function () {
+    this.setExport('supabaseService', new Proxy({}, { get() { throw new Error('Unexpected database access in source-only test') } }))
+  })
   const entry = new SourceTextModule(`
     export { resolveProdatDependentCondition } from '@/lib/ediel/prodat/prodatDependentConditionEngine';
     export { PRODAT_SOURCE_SUBTYPE_REQUIREMENTS } from '@/lib/ediel/prodat/prodatSubtypeRequirement';
@@ -25,11 +31,12 @@ async function runtime() {
     if(sourceBoundary)return sourceBoundary
     const sourceData = loadEdielSourceTestData(specifier, root, modules)
     if (sourceData) return sourceData
+    if (specifier === '@/lib/supabase/service') return service
     // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
-    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency ${specifier}`)
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.') || specifier === headerNegativeIntake, `Unexpected dependency ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts')), 'Only actual Ediel modules')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts') || file === headerNegativeIntakeFile), 'Only actual Ediel modules')
     if (!modules.has(file)) modules.set(file, new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }), { identifier: file }))
     return modules.get(file)
   })

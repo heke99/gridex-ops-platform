@@ -5,13 +5,19 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { stripTypeScriptTypes } = require('node:module')
 const { loadEdielSourceTestData } = require('./lib/ediel-source-test-data.cjs')
-const { SourceTextModule } = require('node:vm')
+const { SourceTextModule, SyntheticModule } = require('node:vm')
 const { test } = require('node:test')
 const {sourceRuntimeBoundary,assertNoSourceBoundaryAttempts}=require('./helpers/ediel-source-manifest-vm.cjs')
 const root = path.resolve(__dirname, '..')
 
+// The parsers reuse this exact intake observer. It is loaded as real source; its database port stays denied.
+const headerNegativeIntake = '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+const headerNegativeIntakeFile = path.join(root, 'lib/inbound-mail/prodatAssignedHeaderRejectionIntake.ts')
 async function runtime() {
   const modules = new Map()
+  const service = new SyntheticModule(['supabaseService'], function () {
+    this.setExport('supabaseService', new Proxy({}, { get() { throw new Error('Unexpected database access in source-only test') } }))
+  })
   const entry = new SourceTextModule(`
     export { canonicalProdat26AFieldRules, PRODAT_26A_FIELD_MATRIX } from '@/lib/ediel/prodat/prodatFaltPlacering';
     export { fieldRulePresent, validateFieldMatrixPayload } from '@/lib/ediel/rulebook/fieldMatrix';
@@ -23,11 +29,12 @@ async function runtime() {
     if(sourceBoundary)return sourceBoundary
     const sourceData = loadEdielSourceTestData(specifier, root, modules)
     if (sourceData) return sourceData
+    if (specifier === '@/lib/supabase/service') return service
     // lib/time/stockholm.ts is a dependency-free calendar module the rule registry's date evaluators read.
-    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.'), `Unexpected dependency ${specifier}`)
+    assert(specifier.startsWith('@/lib/ediel/') || specifier === '@/lib/time/stockholm' || specifier.startsWith('.') || specifier === headerNegativeIntake, `Unexpected dependency ${specifier}`)
     const base = specifier.startsWith('@/') ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(parent.identifier), specifier)
     const file = ['.ts', '/index.ts'].map(suffix => base + suffix).find(fs.existsSync)
-    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts')), 'Load only real Ediel sources')
+    assert(file && (file.startsWith(path.join(root, 'lib/ediel/')) || file === path.join(root, 'lib/time/stockholm.ts') || file === headerNegativeIntakeFile), 'Load only real Ediel sources')
     if (!modules.has(file)) modules.set(file, new SourceTextModule(stripTypeScriptTypes(fs.readFileSync(file, 'utf8'), { mode: 'transform', sourceUrl: file }), { identifier: file }))
     return modules.get(file)
   })
@@ -79,7 +86,7 @@ const context = {
   bgmReference:'MESSAGE',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',
   customerName:'TEST',customerId:'5560000000',customerIdCodeListQualifier:'SE1',meterPointId:'735999999999999999',
   gridAreaId:'ABC',siteAddress:'TEST',permissionId:'PERMISSION-A',permissionTimestamp:'202609151345',
-  permissionEndDate:'202610311430',permissionEndReason:'Z01',startDate:'202609010015',
+  permissionEndDate:'202610311430',permissionEndReason:'Z01',startDate:'202609010000',
 }
 function wire(segments) { return ["UNB+UNOC:3+12345:14+54321:14+260916:1200+I",'UNH+M+PRODAT:D:96A:UN:E2SE6A',...segments,'UNT+1+M','UNZ+1+I'].join("'")+"'" }
 for (const [code, variant] of [['Z18','V'],['Z15','V'],['Z14','V']]) {
@@ -123,11 +130,12 @@ for (const wrong of ['RFF+Z07:OBJECT-REFERENCE','RFF+ZPI:NOT-PERMISSION','DTM+26
   })
 }
 for (const code of ['Z13','Z14']) {
-  test(`${code} preserves report minute precision and finite reporting end`, async()=>{
+  test(`${code} keeps the 00.00 report start and the minute of the reporting end, and refuses another start`, async()=>{
     const a=await api
-    const result=a.buildProfiledProdatSegments({context:{...context,code},variant:'V',mode:'test',portalSnapshot:{reportStartDateTime:'202609010015',reportEndDateTime:'202609300030'},generatedAt:new Date('2026-09-16T12:00:00Z')})
-    assert(result.segments.includes('DTM+90:202609010015:203'))
+    const result=a.buildProfiledProdatSegments({context:{...context,code},variant:'V',mode:'test',portalSnapshot:{reportStartDateTime:'202609010000',reportEndDateTime:'202609300030'},generatedAt:new Date('2026-09-16T12:00:00Z')})
+    assert(result.segments.includes('DTM+90:202609010000:203'))
     assert(result.segments.includes('DTM+91:202609300030:203'))
+    assert.throws(()=>a.buildProfiledProdatSegments({context:{...context,code},variant:'V',mode:'test',portalSnapshot:{reportStartDateTime:'202609010015',reportEndDateTime:'202609300030'},generatedAt:new Date('2026-09-16T12:00:00Z')}),/302/)
   })
 }
 test('Z14N suppresses reporting dates even with populated portal data', async()=>{
