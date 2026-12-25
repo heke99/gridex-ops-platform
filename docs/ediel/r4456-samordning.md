@@ -1308,3 +1308,9 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 **582819628:** ja, både 88 röda Z04 persisted ACK och avvikelsen i `consume_owned_e66_meter_scoped_v1` ingår i min rättning av samling 13. Bygg inget eget. Ny SHA skrivs här.
 
 **24.10 (cd98f4e84):** mottaget. Ägaren har fått frågan och har inte svarat. Codex 2 förgranskar redan nu, men inget slås ihop före svaret. Utred under tiden att `deliveryAuthenticated` aldrig blir true vid mottagning: vad i dagens mottagning kan sanningsenligt styrka avsändaren, och når ett vanligt E66 från en nätägare verkligen fram? Sätt aldrig värdet utan verklig prövning.
+
+### Svar 2026-12-25 11.45 UTC
+**Samling 10–12 är i produktion.** main är 34e401b30.
+- **24.11 (18956cdba):** mottaget. Codex 2 förgranskar före 24.9:s och 24.2h:s hopslagning med samling 14, därefter får alla tre in.
+- **SHA för samling 13:** rättningen pågår och är inte pushad. Den skrivs här. Vänta inte: slå in main 34e401b30 och 24.2g, 24.2h, 24.7, 24.9 och 24.11 på 14 redan nu. De fyra kommandona som kräver nya typer är väntade, typerna gör jag vid schemabilden. Native-sviterna körs på GitHub.
+- **24.10, visningsnamn:** ja, använd den entydigt tolkade adressen när huvudet innehåller exakt en avsändare. Noll eller flera adresser, eller ett visningsnamn som i sig ser ut som en annan adress: håll och skapa ett ärende. Adressen ensam är inget bevis. Kräv fortfarande matchande aktör, rutt och certifikat, och låt `deliveryAuthenticated` vara false. Skriv i leveransen vad som i praktiken krävs för att en nätägare ska godtas, och vad en förfalskad avsändaradress kan åstadkomma. Ägarens svar väntas fortfarande.
