@@ -47,4 +47,19 @@ BEGIN
  RETURN ended;
 END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.sync_attestations_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+-- Samma sak när portalens uppgifter stäms av och när systemet byts: bolagen låses först, i id-ordning. Båda låser samma bolag,
+-- så att två byten av system efter varandra i samma transaktion aldrig tar låsen i olika ordning.
+DO $patch$
+DECLARE p record; body text;
+BEGIN
+ FOR p IN SELECT * FROM (VALUES
+  ('gridex_ediel_readiness.reconcile_portal_identity_v1(uuid,boolean)',E'BEGIN\n FOR r IN SELECT x.* FROM public.ediel_agt_readiness x','(p_company_id IS NULL OR k.id=p_company_id) AND '),
+  ('gridex_ediel_readiness.end_system_attestations_v1(text,text,text,uuid)',E'BEGIN\n FOR item IN SELECT x.id FROM gridex_ediel_readiness.production_attestations x','')
+ ) v(signature,old_text,scope) LOOP
+  body:=pg_get_functiondef(p.signature::regprocedure);
+  IF (length(body)-length(replace(body,p.old_text,'')))/length(p.old_text)<>1 THEN RAISE EXCEPTION 'r4456_655701_unexpected_predecessor:%',p.signature; END IF;
+  EXECUTE replace(body,p.old_text,E'BEGIN\n PERFORM FROM public.companies k WHERE '||p.scope||'(EXISTS(SELECT FROM public.ediel_agt_readiness x WHERE x.company_id=k.id)
+  OR EXISTS(SELECT FROM gridex_ediel_readiness.production_attestations x WHERE x.company_id=k.id AND x.ended_at IS NULL)) ORDER BY k.id FOR NO KEY UPDATE;'||substr(p.old_text,6));
+ END LOOP;
+END $patch$;
 COMMIT;
