@@ -126,38 +126,46 @@ export default async function PlatformGoLiveCompanyPage({
     <div className="min-h-screen">
       <AdminHeader
         title={`Produktionssättning · ${summary.company.name}`}
-        subtitle="Normalvägen är en enda superadmin-åtgärd: systemet kör aktuell readiness, production dry run och live-aktivering automatiskt. Detaljstegen finns kvar för felsökning och revision."
+        subtitle="En superadmin godkänner bolaget för de roller som är klara. Systemet kontrollerar uppgifterna och provkör igen före aktiveringen."
         userEmail={admin.email}
         workspaceMode="platform"
       />
       <div className="space-y-6 p-4 sm:p-6 xl:p-8">
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">
-            Enkel production approval
+            Vägen till produktion
           </p>
           <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
               <div className="text-sm font-black text-slate-950">1. Kontrollera bolaget</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
-                Aktiv tenant, rätt production-actor, BRP, routes, mailbox och giltig certifiering/evidens kontrolleras från aktuella masterdata.
+                Kontrollera att bolaget är aktivt och att aktör, balansansvar, sändvägar och brevlåda stämmer. Granska{" "}
+                <Link prefetch={false} href="/admin/ediel/readiness#nya-affarer" className="underline">
+                  aktörstesten
+                </Link>{" "}
+                och plattformens gemensamma prov.
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
               <div className="text-sm font-black text-slate-950">2. Kör dry run</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
-                Systemet skapar en aktuell production dry run utan att skicka något Ediel-meddelande.
+                Provkör under Guidade åtgärder. Inget skickas. Kontrollera sedan{" "}
+                <Link prefetch={false} href="/admin/ediel/route-readiness#produktionsrutter" className="underline">
+                  produktionsrutterna
+                </Link>{" "}
+                för rätt bolag.
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
               <div className="text-sm font-black text-slate-950">3. Godkänn production</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
-                Om allt passerar sätts canonical production live och send-lock låses upp i samma auditerade flöde.
+                Kontrollera vilka roller som omfattas. Vid godkännande hävs spärren. Tidigare stoppade meddelanden kräver en egen bekräftelse innan de köas igen.
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-white p-4">
               <div className="text-sm font-black text-slate-950">4. Kundintag är separat</div>
               <p className="mt-1 text-sm font-semibold leading-6 text-slate-700">
-                Hemsidan kan ta emot giltiga avtal när webb/avtalsreadiness är klar. Ett tillfälligt Ediel send-lock stoppar bara själva marknadsutskicket, inte tenantens försäljning.
+                Kundintaget på webbplatsen har egna krav på avtal och inställningar. Ett tillfälligt sändstopp i Ediel gäller marknadsmeddelanden.
               </p>
             </div>
           </div>
