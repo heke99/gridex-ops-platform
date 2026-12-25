@@ -132,6 +132,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
     // Manual/admin dispatch: normal-priority data gaps (current supplier,
     // move-in date) warn instead of block; critical gaps still block.
     treatNormalIssuesAsBlockers: false,
+    dispatchQueuedSwitch: true,
   })
   await persistSwitchReadinessSnapshot({
     switchRequestId: input.switchRequestId,

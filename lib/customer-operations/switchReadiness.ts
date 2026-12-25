@@ -6,6 +6,7 @@ import {
   listPowersOfAttorneyByCustomerId,
   findOpenSupplierSwitchRequestForSite,
 } from '@/lib/operations/db'
+import { evaluateSwitchRequestReadiness, isNormalSwitchRequest } from '@/lib/operations/switchRequestReadiness'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import { findActiveSwitchLifecycleBlock } from '@/lib/operations/switchLifecycleBlocks'
@@ -66,6 +67,8 @@ export type SupplierSwitchReadinessInput = {
   /** Existing switch request when re-validating before dispatch. */
   switchRequestId?: string | null
   requestedStartDate?: string | null
+  /** Initial preparation of a queued request, as opposed to a preliminary site review. */
+  dispatchQueuedSwitch?: boolean
   /** Explicit dispatch environment; ordinary customer readiness defaults to production. */
   environment?: EdielEnvironment | null
   /**
@@ -162,14 +165,11 @@ export async function checkSupplierSwitchReadiness(
 
   // A latest-open duplicate probe is not the selected request's authority.
   // Qualify this exact durable scope before any authorization healing.
-  let selectedSwitch: Pick<SupplierSwitchRequestRow,
-    'id' | 'company_id' | 'customer_id' | 'site_id' | 'metering_point_id' |
-    'requested_start_date' | 'status' | 'request_type' | 'prodat_variant' | 'prodat_reason' |
-    'contract_id' | 'customer_contract_id'> | null = null
+  let selectedSwitch: SupplierSwitchRequestRow | null = null
   if (input.switchRequestId) {
     const selected = await supabaseService
       .from('supplier_switch_requests')
-      .select('id,company_id,customer_id,site_id,metering_point_id,requested_start_date,status,request_type,prodat_variant,prodat_reason,contract_id,customer_contract_id')
+      .select('*')
       .eq('id', input.switchRequestId)
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
@@ -193,9 +193,11 @@ export async function checkSupplierSwitchReadiness(
         siteReadiness: null, site, candidateMeteringPoint: null, openSwitchRequestId: null,
       }
     }
-    selectedSwitch = selected.data
+    selectedSwitch = selected.data as SupplierSwitchRequestRow
   }
 
+  const queued = input.dispatchQueuedSwitch && selectedSwitch?.status === 'queued' && isNormalSwitchRequest(selectedSwitch)
+    ? selectedSwitch : null
   const requestContracts = [selectedSwitch?.contract_id, selectedSwitch?.customer_contract_id]
     .filter((id): id is string => id != null)
   const exactRequestContractId = requestContracts.length > 0 && requestContracts.every(isUuid)
@@ -224,7 +226,7 @@ export async function checkSupplierSwitchReadiness(
   // or the latest signed contract for the site. Resolved before the POA gate,
   // which (like gridex_supplier_switch_power_of_attorney_v1) binds to it.
   let effectiveContractId = contractScopeUnverified ? null : exactRequestContractId ?? input.contractId ?? null
-  if (!effectiveContractId && !contractScopeUnverified) {
+  if (!queued && !effectiveContractId && !contractScopeUnverified) {
     let contractQuery = supabaseService
       .from('customer_contracts')
       .select('id')
@@ -271,15 +273,14 @@ export async function checkSupplierSwitchReadiness(
   }
 
   // The POA must cover the contract and its metering point at evaluation time.
-  const siteReadiness = evaluateSiteSwitchReadiness({
-    site,
-    meteringPoints,
-    powersOfAttorney,
-    meteringPointId: targetMeteringPointId,
-    contractId: effectiveContractId ?? undefined,
-    poaMeteringPoints,
-    now: input.now,
-  })
+  const siteReadiness = queued
+    ? (await evaluateSwitchRequestReadiness(supabaseService, {
+        request: queued, site, meteringPoints, powersOfAttorney, now: input.now,
+      })).readiness
+    : evaluateSiteSwitchReadiness({
+        site, meteringPoints, powersOfAttorney, meteringPointId: targetMeteringPointId,
+        contractId: effectiveContractId ?? undefined, poaMeteringPoints, now: input.now,
+      })
 
   for (const issue of siteReadiness.issues) {
     const entry: SupplierSwitchReadinessBlocker = {
@@ -293,8 +294,7 @@ export async function checkSupplierSwitchReadiness(
 
   const candidateMeteringPoint =
     meteringPoints.find((point) => point.id === siteReadiness.candidateMeteringPointId) ??
-    meteringPoints[0] ??
-    null
+    (queued ? null : meteringPoints[0] ?? null)
 
   // 1b. Canonical authorization-scope coverage. A signed POA alone is not
   // enough: the operational chain (POA -> customer_authorization_documents ->
