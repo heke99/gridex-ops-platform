@@ -76,7 +76,16 @@ includes('app/api/v1/website/energy-area/resolve/route.ts', [
 ], 'Tenantautentiserad OPS resolver ska vara aktiv')
 includes('lib/energy/websiteResolutionCache.ts', [
   'export async function resolveWebsiteEnergyContext(',
-  'await resolveEnergyContext({',
+  "import { resolveEnergyContext, normaliseGridAreaCode, normalizePostalCode } from '@/lib/energy/resolver'",
+  'const resolverInput = {',
+  'street: null,',
+  'streetNumber: null,',
+  'exact_address_provider_allowed: false,',
+  'if (!cacheEligibleInput(input)) return resolveEnergyContext(resolverInput)',
+  'if (!cacheKey) return resolveEnergyContext(resolverInput)',
+  'const pending = readOrResolve(cacheKey, input.companyId, resolverInput)',
+  'const resolved = await resolveEnergyContext(resolverInput)',
+  'await writeCachedResolution(cacheKey, companyId, resolved)',
 ], 'Website-resolvern ska använda den gemensamma områdesupplösningen')
 const apiAuth = read('lib/integrations/apiAuth.ts')
 const credentialRejection = apiAuth.match(/const credential = integrationCredential\(request\)\s+if \(!credential\.ok\) return publicError\(\{\s+status: 401,\s+code: credential\.malformedAuthorization \? 'malformed_authorization' : 'missing_api_token'/)
