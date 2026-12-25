@@ -45,7 +45,8 @@ import { evaluateEdielRouteContract } from '@/lib/ediel/outbox/routeContract'
 import type { EdielCertificateTrustAuthority } from '@/lib/ediel/security/certificateTrust'
 import { assertCrlAllowsEncryptedSend } from '@/lib/ediel/security/crl/crlSendGate'
 import { resolveOutboundRecipientCertificate } from '@/lib/ediel/security/outboundRecipientCertificate'
-import { assertRouteTransportSecurity } from '@/lib/ediel/transport/index.part-1'
+import { inspectCmsRecipientCertificateSet } from '@/lib/ediel/transport/cmsRecipientSet'
+import { assertRouteTransportSecurity, buildInnerEdifactMimeForSmime, encryptSmimeEnvelopedData } from '@/lib/ediel/transport/index.part-1'
 import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, started = Math.floor(Date.now() / 1000) * 1000
@@ -53,7 +54,7 @@ const companyA = '51000000-0000-4000-8000-000000000001', companyB = '51000000-00
 const RECEIVER = '99999', EMAIL = 'receiver@example.invalid', HELD = 'EDIEL_RECIPIENT_CERTIFICATE_SET_HELD'
 const fingerprint = (pem: string) => new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase()
 let dir: string, anchor: string, crl: string
-const pems = {} as Record<'first' | 'second' | 'expired' | 'future' | 'revoked', string>
+const pems = {} as Record<'first' | 'second' | 'expired' | 'future' | 'revoked' | 'b1' | 'b2' | 'c1' | 'c2', string>
 
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'ediel-recipient-set-'))
@@ -62,7 +63,8 @@ beforeAll(() => {
   openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p('ca.key'), '-out', p('ca.pem'), '-days', '30', '-subj', '/CN=Synthetic set CA', '-addext', 'keyUsage=critical,keyCertSign,cRLSign'])
   writeFileSync(p('index.txt'), ''); writeFileSync(p('serial'), '1000'); writeFileSync(p('number'), '1000')
   writeFileSync(p('ca.cnf'), `[ca]\ndefault_ca=main\n[main]\ndatabase=${p('index.txt')}\nnew_certs_dir=${dir}\ncertificate=${p('ca.pem')}\nprivate_key=${p('ca.key')}\nserial=${p('serial')}\ncrlnumber=${p('number')}\ndefault_days=20\ndefault_crl_days=1\ndefault_md=sha256\npolicy=policy\nunique_subject=no\nx509_extensions=recipient\n[policy]\ncommonName=supplied\n[recipient]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,keyEncipherment\nextendedKeyUsage=emailProtection\nsubjectAltName=email:${EMAIL}\n`)
-  for (const [name, from, to] of [['first', -5, 200], ['second', -4, 300], ['expired', -9, -1], ['future', 1, 200], ['revoked', -5, 200]] as const) {
+  for (const [name, from, to] of [['first', -5, 200], ['second', -4, 300], ['expired', -9, -1], ['future', 1, 200], ['revoked', -5, 200],
+    ['b1', -3, 60], ['b2', -2, 70], ['c1', -2, 80], ['c2', -1, 90]] as const) {
     openssl(['req', '-new', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${name}.key`), '-out', p(`${name}.csr`), '-subj', `/CN=${name}`])
     openssl(['ca', '-config', p('ca.cnf'), '-batch', '-startdate', stamp(started + from * DAY), '-enddate', stamp(started + to * DAY), '-in', p(`${name}.csr`), '-out', p(`${name}.pem`)])
     pems[name] = readFileSync(p(`${name}.pem`), 'utf8')
@@ -75,7 +77,8 @@ beforeEach(() => { io.tables = {}; io.authorities = {}; io.events = []; io.event
 
 type Name = keyof typeof pems
 const uuid = (n: number) => `51000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const ids: Record<Name, string> = { first: uuid(11), second: uuid(12), expired: uuid(13), future: uuid(14), revoked: uuid(15) }
+const ids: Record<Name, string> = { first: uuid(11), second: uuid(12), expired: uuid(13), future: uuid(14), revoked: uuid(15),
+  b1: uuid(16), b2: uuid(17), c1: uuid(18), c2: uuid(19) }
 const row = (name: Name, change: Row = {}): Row => ({ id: ids[name], company_id: companyA, scope: 'tenant_owned', public_certificate_pem: pems[name], usage: 'outbound_recipient', purpose: 'encryption',
   owner_ediel_id: RECEIVER, environment: 'test', status: 'active', valid_from: new Date(new X509Certificate(pems[name]).validFrom).toISOString(), valid_to: new Date(new X509Certificate(pems[name]).validTo).toISOString(), ...change })
 const edition = (names: Name[], company = companyA): EdielCertificateTrustAuthority => ({ registrationId: `synthetic-${company}`, companyId: company, environment: 'test', receiverEdielId: RECEIVER,
@@ -154,6 +157,45 @@ describe.each([['the route certificate', true], ['a search', false]] as const)('
     await expect(resolve(explicit ? ids.expired : null)).rejects.toThrow()
   })
 })
+
+// r4456: TR.14. The same address serves three companies with separate registrations.
+// Check the actual envelope against the fixture, independently of the resolved set.
+const registrations = [
+  { companyId: companyA, valid: ['first', 'second'] },
+  { companyId: companyB, valid: ['b1', 'b2'] },
+  { companyId: uuid(3), valid: ['c1', 'c2'] },
+] as const
+it.each(registrations)('TR.14 encrypts for both current certificates and only those in $companyId', async ({ companyId, valid }) => {
+  for (const [i, registration] of registrations.entries()) {
+    const names: Name[] = ['expired', registration.valid[0], 'future', registration.valid[1]]
+    given(names.map(name => row(name, {
+      company_id: registration.companyId,
+      id: name === 'expired' ? uuid(100 + i) : name === 'future' ? uuid(110 + i) : ids[name],
+    })), names, registration.companyId)
+  }
+  const innerMime = buildInnerEdifactMimeForSmime({
+    filename: 'synthetic.edi', decodedPayload: 'Synthetic ' + companyId, encoding: 'latin1',
+  })
+  for (const certificateId of [ids[valid[1]], null]) {
+    const selected = await resolve(certificateId, { companyId })
+    expect(selected.skippedCertificates.map(item => item.reason).sort()).toEqual(['expired', 'not_yet_valid'])
+    expect(selected.recipientCertificates.map(leaf => leaf.id).sort()).toEqual(valid.map(name => ids[name]).sort())
+    const encryptedDer = await encryptSmimeEnvelopedData({
+      innerMime, recipientCertificatePems: selected.recipientCertificates.map(leaf => leaf.publicCertificatePem),
+    })
+    expect(inspectCmsRecipientCertificateSet({
+      encryptedDer, recipientCertificatePems: valid.map(name => pems[name]),
+    })).toMatchObject({ expectedReceiverPresent: true, recipientCount: 2 })
+    const envelope = join(dir, companyId + '.der')
+    writeFileSync(envelope, encryptedDer)
+    for (const name of valid) {
+      const recovered = join(dir, name + '-' + (certificateId ?? 'auto') + '.mime')
+      execFileSync('openssl', ['cms', '-decrypt', '-binary', '-inform', 'DER', '-in', envelope,
+        '-recip', join(dir, name + '.pem'), '-inkey', join(dir, name + '.key'), '-out', recovered], { stdio: 'ignore' })
+      expect(readFileSync(recovered).equals(innerMime)).toBe(true)
+    }
+  }
+}, 60_000)
 
 describe('TR.14 the certificate chosen on the route has ended', () => {
   it.each(['expired', 'revoked', 'future'] as const)('%s but in the edition: the other certificates are used', async name => {
