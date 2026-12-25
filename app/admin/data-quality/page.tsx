@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { canOpenCustomerDetail } from '@/lib/admin/accessModel'
@@ -263,7 +264,7 @@ export default async function DataQualityPage({ searchParams }: { searchParams?:
               {webhookIssues.map((issue) => (
                 <div key={issue.id} className="rounded-2xl border border-red-100 bg-red-50 p-4">
                   <p className="font-black text-red-900">{isPlatformAdmin ? issue.event_type : 'Meddelande till ansluten tjänst'} · {formatStatusLabel(issue.status, 'Status saknas', 'Behöver granskas')}</p>
-                  {isPlatformAdmin ? <p className="mt-1 text-sm font-semibold text-red-800">Försök: {issue.attempts}. {issue.failure_reason ?? 'Okänt fel.'}</p> : <p className="mt-1 text-sm text-red-800">Överföringen behöver följas upp av den som ansvarar för anslutningen. Inget nytt utskick görs här.</p>}
+                  {isPlatformAdmin ? <div className="mt-1 text-sm font-semibold text-red-800">Försök: {issue.attempts}. {issue.failure_reason ? <OperationFailure reason={issue.failure_reason} kind="transfer" /> : 'Kontrollera om uppgifterna kom fram.'}</div> : <p className="mt-1 text-sm text-red-800">Överföringen behöver följas upp av den som ansvarar för anslutningen. Inget nytt utskick görs här.</p>}
                 </div>
               ))}
             </div>
@@ -278,7 +279,7 @@ export default async function DataQualityPage({ searchParams }: { searchParams?:
                 <div key={domain.id} className="rounded-2xl border border-amber-100 bg-amber-50 p-4">
                   <p className="font-black text-amber-950">{domain.domain} · {formatStatusLabel(domain.status)}</p>
                   {isPlatformAdmin ? <p className="mt-1 text-sm font-semibold text-amber-900">SPF {domain.spf_status}, DKIM {domain.dkim_status}, DMARC {domain.dmarc_status}</p> : <p className="mt-1 text-sm text-amber-900">Avsändardomänen behöver verifieras. Kontakta den som ansvarar för era e-postinställningar.</p>}
-                  {isPlatformAdmin && domain.failure_reason ? <p className="mt-1 text-sm text-amber-900">{domain.failure_reason}</p> : null}
+                  {isPlatformAdmin && domain.failure_reason ? <div className="mt-1 text-sm text-amber-900"><OperationFailure reason={domain.failure_reason} kind="domain" /></div> : null}
                 </div>
               ))}
             </div>

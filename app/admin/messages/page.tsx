@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -417,10 +418,10 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                     </span>
                     {row.grid_owner_id ? <span><span className="font-medium">Nätägare:</span> {gridOwnerLabel(row.grid_owner_id)}</span> : null}
                     {row.status ? <span><span className="font-medium">Status:</span> {statusLabel(row.status)}</span> : null}
-                    {isPlatformAdmin ? <span><span className="font-medium">Route profile:</span> {row.ediel_route_profile_id ? 'kopplad' : 'saknas'}</span> : null}
+                    {isPlatformAdmin ? <span><span className="font-medium">Kommunikationsprofil:</span> {row.ediel_route_profile_id ? 'kopplad' : 'saknas'}</span> : null}
                   </div>
                   {isPlatformAdmin && row.failure_reason ? (
-                    <p className="mt-2 text-sm text-red-700">{row.failure_reason}</p>
+                    <div className="mt-2 text-sm text-red-700"><OperationFailure reason={row.failure_reason} kind="message" /></div>
                   ) : null}
                   {customerLink ? (
                     <Link href={customerLink} className="mt-2 inline-block text-xs font-medium text-emerald-700 hover:underline">
@@ -429,7 +430,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                   ) : null}
                   {isPlatformAdmin ? (
                     <details className="mt-2 break-words text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska referenser</summary><div className="mt-2 space-y-1 font-mono">
-                      <div>outbound: {row.id}</div>
+                      <div>Utskick: {row.id}</div>
                       {row.ediel_route_profile_id ? <div>route_profile: {row.ediel_route_profile_id}</div> : null}
                       {row.source_type ? <div>source: {row.source_type} / {row.source_id?.slice(0, 8)}</div> : null}
                     </div></details>
@@ -539,9 +540,9 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                       </span>
                     ) : null}
                     {isPlatformAdmin && message.failure_reason && message.status === 'failed' ? (
-                      <span className="rounded-lg bg-red-50 px-2 py-0.5 text-xs text-red-700">
-                        {message.failure_reason}
-                      </span>
+                      <div className="rounded-lg bg-red-50 px-2 py-0.5 text-xs text-red-700">
+                        <OperationFailure reason={message.failure_reason} kind="message" />
+                      </div>
                     ) : null}
                   </div>
 
