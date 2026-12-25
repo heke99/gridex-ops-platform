@@ -389,9 +389,13 @@ function reviewedPoaConfig(bytes: Buffer) {
 // Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
 const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
   'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
-    current: '3244b30ad3a14af0f90812e5de24a137f95034db8d4cb00d7b8f12e7321b9d35',
+    current: '2d07f9a19fc5a5de4f0e032b4d065875dc01646c2213e7ed6cbd910529772afd',
     previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
     steps: [
+      // Avtalets startval: provet av ett för sent byte skiljer ett valt datum från snarast möjligt.
+      ["requestedStartMode?:'earliest_possible'|'specific_date';", ''],
+      ['contract_version,requested_start_mode,requested_start_date', 'contract_version,requested_start_date'],
+      ["${literal(input.requestedStartMode??'earliest_possible')},", ''],
       // Provkundens nummer är kort och slutar på en bokstav, så att längdspärren för avtalsnummer aldrig slår till av slump.
       [" // Nästa kundnummer räknas från siffrorna i slutet. En slumpad UUID kan sluta på så många att avtalsnumret blir för långt.\n const customerNumber=`SYN-${customerId.slice(0,8)}-X`\n", ''],
       ['},${literal(customerNumber)},${literal(input.customerType', '},${literal(customerId)},${literal(input.customerType'],
