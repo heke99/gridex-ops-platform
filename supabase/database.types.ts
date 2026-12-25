@@ -33659,31 +33659,31 @@ export type Database = {
           },
           {
             foreignKeyName: "customers_merged_into_customer_id_fkey"
-            columns: ["merged_into_customer_id"]
+            columns: ["company_id", "merged_into_customer_id"]
             isOneToOne: false
             referencedRelation: "company_customer_list_summary_v"
-            referencedColumns: ["customer_id"]
+            referencedColumns: ["company_id", "customer_id"]
           },
           {
             foreignKeyName: "customers_merged_into_customer_id_fkey"
-            columns: ["merged_into_customer_id"]
+            columns: ["company_id", "merged_into_customer_id"]
             isOneToOne: false
             referencedRelation: "customer_ops_master_readiness_v"
-            referencedColumns: ["customer_id"]
+            referencedColumns: ["company_id", "customer_id"]
           },
           {
             foreignKeyName: "customers_merged_into_customer_id_fkey"
-            columns: ["merged_into_customer_id"]
+            columns: ["company_id", "merged_into_customer_id"]
             isOneToOne: false
             referencedRelation: "customers"
-            referencedColumns: ["id"]
+            referencedColumns: ["company_id", "id"]
           },
           {
             foreignKeyName: "customers_merged_into_customer_id_fkey"
-            columns: ["merged_into_customer_id"]
+            columns: ["company_id", "merged_into_customer_id"]
             isOneToOne: false
             referencedRelation: "gridex_data_cleanup_customer_candidates_v"
-            referencedColumns: ["customer_id"]
+            referencedColumns: ["company_id", "customer_id"]
           },
         ]
       }
@@ -59585,6 +59585,7 @@ export type Database = {
           raw_receiver: string | null
           raw_sender: string | null
           reason: string | null
+          resolution_notes: string | null
           resolution_status: string | null
           resolved_at: string | null
           resolved_by: string | null
@@ -59619,6 +59620,7 @@ export type Database = {
           raw_receiver?: string | null
           raw_sender?: string | null
           reason?: string | null
+          resolution_notes?: string | null
           resolution_status?: string | null
           resolved_at?: string | null
           resolved_by?: string | null
@@ -59653,6 +59655,7 @@ export type Database = {
           raw_receiver?: string | null
           raw_sender?: string | null
           reason?: string | null
+          resolution_notes?: string | null
           resolution_status?: string | null
           resolved_at?: string | null
           resolved_by?: string | null
@@ -76374,6 +76377,7 @@ export type Database = {
           event_key: string
           kind: string
           outbox_id: string | null
+          provider_attempt_started_at: string | null
         }
         Insert: {
           company_id?: string | null
@@ -76381,6 +76385,7 @@ export type Database = {
           event_key: string
           kind: string
           outbox_id?: string | null
+          provider_attempt_started_at?: string | null
         }
         Update: {
           company_id?: string | null
@@ -76388,6 +76393,7 @@ export type Database = {
           event_key?: string
           kind?: string
           outbox_id?: string | null
+          provider_attempt_started_at?: string | null
         }
         Relationships: [
           {
@@ -115327,6 +115333,10 @@ export type Database = {
       }
       gridex_address_complete: { Args: { p_value: Json }; Returns: boolean }
       gridex_address_is_complete: { Args: { p_value: Json }; Returns: boolean }
+      gridex_admin_agent_activation_actor_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: boolean
+      }
       gridex_admin_agent_evidence_v1: {
         Args: { p_company_id: string; p_relation_id: string }
         Returns: Json
@@ -115388,8 +115398,16 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      gridex_admin_internal_job_status_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
       gridex_admin_onboard_ediel_supplier_v1: {
         Args: { p_actor_user_id: string; p_company_id: string; p_payload: Json }
+        Returns: Json
+      }
+      gridex_admin_operations_contacts_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
       }
       gridex_admin_prepare_supplier_v2: {
@@ -115503,6 +115521,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_admin_set_operations_contact_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_contact_user_id: string
+        }
+        Returns: Json
+      }
       gridex_admin_set_platform_agent_v1: {
         Args: {
           p_actor_user_id: string
@@ -115566,6 +115592,14 @@ export type Database = {
           p_facts: Json
           p_review_status: string
           p_step: string
+        }
+        Returns: Json
+      }
+      gridex_agent_handover_followup_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_relation_id: string
         }
         Returns: Json
       }
@@ -116491,6 +116525,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_claim_area_replies_v1: {
+        Args: { p_actor_user_id: string }
+        Returns: Json
+      }
       gridex_claim_billing_automation_jobs: {
         Args: { p_limit?: number; p_worker_id: string }
         Returns: {
@@ -116700,6 +116738,15 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      gridex_claim_ops_alarm_mail_v1: {
+        Args: {
+          p_company_id: string
+          p_expected_status: string
+          p_lock_token: string
+          p_outbox_id: string
+        }
+        Returns: Json
       }
       gridex_claim_spot_price_import_job: {
         Args: {
@@ -118613,6 +118660,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_ediel_header_edition_expired_v1: {
+        Args: { p_company_id: string; p_message_id: string }
+        Returns: boolean
+      }
       gridex_ediel_held_supply_deviations_v1: {
         Args: { p_company_id: string; p_message_id: string; p_object: Json }
         Returns: Json
@@ -118786,6 +118837,15 @@ export type Database = {
         Args: { p_company_id: string; p_outbox_id: string }
         Returns: string
       }
+      gridex_ediel_review_held_ending_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_note: string
+          p_review_id: string
+        }
+        Returns: Json
+      }
       gridex_ediel_rule_edition_status_v1: {
         Args: { p_data_hash: string }
         Returns: Json
@@ -118797,6 +118857,14 @@ export type Database = {
           p_company_id: string
           p_input: Json
           p_review_id: string
+        }
+        Returns: Json
+      }
+      gridex_ediel_rule_review_editions_v1: {
+        Args: {
+          p_company_id: string
+          p_subject_key: string
+          p_subject_type: string
         }
         Returns: Json
       }
@@ -118817,6 +118885,7 @@ export type Database = {
           metering_point_id: string
           outcome: Json
           responsible_user_id: string
+          rule_edition: string
           rule_id: string
           status: string
           subject_key: string
@@ -119673,6 +119742,16 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_finish_area_reply_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_message_id: string
+          p_review_id: string
+          p_token: string
+        }
+        Returns: boolean
+      }
       gridex_finish_consolidated_invoice_v1: {
         Args: {
           p_actor_user_id: string
@@ -120142,6 +120221,29 @@ export type Database = {
         Args: { p_payload: Json; p_table: unknown }
         Returns: Json
       }
+      gridex_internal_job_claim_v1: {
+        Args: {
+          p_actor_user_id?: string
+          p_at?: string
+          p_company_id: string
+          p_job: string
+          p_mode: string
+          p_period?: string
+          p_reason?: string
+        }
+        Returns: Json
+      }
+      gridex_internal_job_finish_v1: {
+        Args: {
+          p_company_id: string
+          p_job: string
+          p_period: string
+          p_success: boolean
+          p_token: string
+        }
+        Returns: boolean
+      }
+      gridex_internal_job_watch_v1: { Args: { p_at?: string }; Returns: Json }
       gridex_internal_write_tenant_row_v1: {
         Args: {
           p_allowed: string[]
@@ -120231,6 +120333,14 @@ export type Database = {
         Args: { p_company_id: string; p_group_invoice_id: string }
         Returns: string[]
       }
+      gridex_invoice_has_metering_credit_v1: {
+        Args: {
+          p_company_id: string
+          p_customer_id: string
+          p_invoice_id: string
+        }
+        Returns: boolean
+      }
       gridex_invoice_required_due_date_v1: {
         Args: {
           p_consumer: boolean
@@ -120297,6 +120407,16 @@ export type Database = {
       gridex_last_resort_agent_v1: {
         Args: { at_time: string; c: string; env: string }
         Returns: string
+      }
+      gridex_last_resort_area_hold_v1: {
+        Args: {
+          p_company_id: string
+          p_environment: string
+          p_from: string
+          p_message_id: string
+          p_to: string
+        }
+        Returns: Json
       }
       gridex_last_resort_assert_actor_v1: {
         Args: {
@@ -120455,6 +120575,16 @@ export type Database = {
           p_decision_id: string
         }
         Returns: undefined
+      }
+      gridex_link_received_supply_ground_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_artifact_id: string
+          p_company_id: string
+          p_reason: string
+          p_source_message_id: string
+        }
+        Returns: boolean
       }
       gridex_list_audit_business_v1: {
         Args: {
@@ -121813,6 +121943,14 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_prepare_onboarding_routes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_routes: string[]
+        }
+        Returns: boolean
+      }
       gridex_prepare_signature_before_record_retention_v1: {
         Args: {
           p_actor_user_id: string
@@ -122903,6 +123041,15 @@ export type Database = {
         Args: { p_company_id: string; p_cutoff: string; p_environment: string }
         Returns: Json
       }
+      gridex_reconcile_brp_days_v1: {
+        Args: {
+          p_company_id: string
+          p_lock_token: string
+          p_run_id: string
+          p_underlay_id: string
+        }
+        Returns: Json
+      }
       gridex_reconcile_company_onboarding_tasks_v1: {
         Args: { p_company_id: string }
         Returns: Json
@@ -123791,6 +123938,15 @@ export type Database = {
         Args: { p_lock_key: string; p_lock_token: string }
         Returns: boolean
       }
+      gridex_release_consumption_day_v1: {
+        Args: {
+          p_company: string
+          p_reason: string
+          p_task: string
+          p_version: string
+        }
+        Returns: boolean
+      }
       gridex_release_corrected_underlay_v1: {
         Args: {
           p_action: string
@@ -124157,6 +124313,18 @@ export type Database = {
         }
         Returns: number
       }
+      gridex_resolve_ediel_review_v1: {
+        Args: {
+          p_actor: string
+          p_cannot_reply: boolean
+          p_company: string
+          p_item: string
+          p_message: string
+          p_note: string
+          p_version: string
+        }
+        Returns: boolean
+      }
       gridex_resolve_ediel_route_for_process: {
         Args: {
           p_company_id: string
@@ -124166,6 +124334,15 @@ export type Database = {
           p_receiver_source?: string
         }
         Returns: Json
+      }
+      gridex_resolve_expired_prodat_task_v1: {
+        Args: {
+          p_company: string
+          p_note: string
+          p_task: string
+          p_version: string
+        }
+        Returns: boolean
       }
       gridex_resolve_legacy_outbound_route_v1: {
         Args: {
@@ -124295,6 +124472,15 @@ export type Database = {
       }
       gridex_review_company_legal_profile: {
         Args: { p_actor_user_id: string; p_company_id: string }
+        Returns: Json
+      }
+      gridex_review_consumption_days_v1: {
+        Args: {
+          p_company: string
+          p_from: string
+          p_period: string
+          p_until: string
+        }
         Returns: Json
       }
       gridex_review_test_contract_price_addendum_v1: {
@@ -124936,6 +125122,15 @@ export type Database = {
           permission_key: string
           status: string
         }[]
+      }
+      gridex_staff_protected_customer_denied_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_customer_id: string
+          p_subject: string
+        }
+        Returns: boolean
       }
       gridex_staff_role_profile_v1: {
         Args: { p_role_key: string }

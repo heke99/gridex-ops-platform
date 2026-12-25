@@ -1,6 +1,9 @@
 import { loadQualifiedBillingValues } from './sourceBasis'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { object, text, type JsonRecord } from './underlayIntervals'
+
+type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
 
 // The file may predate the customer's move-out. Only the existing writer
 // can bind an already eligible value to a completed move-out event. It
@@ -16,9 +19,9 @@ export async function refreshPlannedCloseEvidence(companyId: string, actor: stri
       || row.billing_status !== 'billable' || row.billing_gate_status !== 'eligible'
       || object(row.metadata).partial_source_interval) continue;
     if (!sources.has(source)) {
-      const { data, error } = await supabaseService.from('ediel_messages').select('environment')
-        .eq('company_id', companyId).eq('id', source).eq('direction', 'inbound')
-        .eq('message_family', 'UTILTS').eq('message_code', 'E66').maybeSingle();
+      const { data, error } = await (tenantDb(companyId).from('ediel_messages').select('environment') as TenantSelect)
+        .eq('id', source).eq('direction', 'inbound')
+        .eq('message_family', 'UTILTS').eq('message_code', 'E66').maybeSingle<{ environment: string }>();
       if (error || !data || !['test', 'production'].includes(data.environment)) break;
       sources.set(source, data.environment);
     }

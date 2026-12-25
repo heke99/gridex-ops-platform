@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
@@ -8,6 +9,9 @@ import {
   pauseOpenSupplierSwitchesForLifecycleBlock,
   switchLifecycleBlockFromCase,
 } from '@/lib/operations/switchLifecycleBlocks'
+
+type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+type TenantUpdate = ReturnType<ReturnType<typeof supabaseService.from>['update']>
 
 export type WithdrawalAssessmentInput = {
   caseType: string
@@ -373,20 +377,22 @@ async function boundCancellationDraft(row: CustomerCaseRow, actorUserId: string 
       basis.siteId !== row.site_id || basis.meteringPointId !== row.metering_point_id ||
       !basis.messageId || !basis.intentId || !basis.operationId || !basis.outboundRequestId) return null
 
-  const { data: original, error: originalError } = await supabaseService.from('ediel_messages')
-    .select('outbound_request_id').eq('company_id', row.company_id).eq('id', basis.originalMessageId)
-    .eq('switch_request_id', basis.switchRequestId).maybeSingle()
+  const db = tenantDb(row.company_id)
+  const { data: original, error: originalError } = await (db.from('ediel_messages')
+    .select('outbound_request_id') as TenantSelect).eq('id', basis.originalMessageId)
+    .eq('switch_request_id', basis.switchRequestId).maybeSingle<{ outbound_request_id: string | null }>()
   if (originalError) throw originalError
   if (!original || (row.outbound_request_id && original.outbound_request_id !== row.outbound_request_id)) return null
 
-  const { data: request, error: requestError } = await supabaseService.from('supplier_switch_requests')
-    .select('customer_contract_id,contract_id').eq('company_id', row.company_id)
-    .eq('id', basis.switchRequestId).eq('outbound_z03_message_id', basis.originalMessageId).maybeSingle()
+  const { data: request, error: requestError } = await (db.from('supplier_switch_requests')
+    .select('customer_contract_id,contract_id') as TenantSelect)
+    .eq('id', basis.switchRequestId).eq('outbound_z03_message_id', basis.originalMessageId)
+    .maybeSingle<{ customer_contract_id: string | null; contract_id: string | null }>()
   if (requestError) throw requestError
   if (!request || (row.customer_contract_id && (request.customer_contract_id ?? request.contract_id) !== row.customer_contract_id)) return null
 
-  const { data, error } = await supabaseService.from('ediel_messages').select('*')
-    .eq('id', basis.messageId).eq('company_id', row.company_id).eq('environment', basis.environment)
+  const { data, error } = await (db.from('ediel_messages').select('*') as TenantSelect)
+    .eq('id', basis.messageId).eq('environment', basis.environment)
     .eq('original_message_id', basis.originalMessageId).eq('site_id', basis.siteId).eq('metering_point_id', basis.meteringPointId)
     .eq('intent_id', basis.intentId).eq('source_operation_id', basis.operationId)
     .eq('outbound_request_id', basis.outboundRequestId).eq('switch_request_id', basis.switchRequestId)
@@ -400,7 +406,7 @@ async function boundCancellationDraft(row: CustomerCaseRow, actorUserId: string 
 export async function createCancellationDraftForCase(caseRow: CustomerCaseRow, actorUserId: string | null) {
   if (!caseRow.cancellation_required || caseRow.cancellation_ediel_message_id || caseRow.cancellation_status !== 'draft_required') return null
   const message = await boundCancellationDraft(caseRow, actorUserId)
-  const update = supabaseService.from('customer_cases')
+  const update = (tenantDb(caseRow.company_id).from('customer_cases')
     .update({
       cancellation_ediel_message_id: message?.id ?? null,
       cancellation_status: message ? 'draft_created' : 'manual_review',
@@ -409,8 +415,8 @@ export async function createCancellationDraftForCase(caseRow: CustomerCaseRow, a
         : 'Kontrollera omgående originalet och fristen i leverantörsbytet. Hantera återtaget där och invänta kvittenserna innan faktureringen släpps.',
       updated_by: actorUserId,
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', caseRow.id).eq('company_id', caseRow.company_id).eq('customer_id', caseRow.customer_id)
+    }) as TenantUpdate)
+    .eq('id', caseRow.id).eq('customer_id', caseRow.customer_id)
     .eq('cancellation_required', true).eq('cancellation_status', 'draft_required')
     .is('cancellation_ediel_message_id', null)
   const { error, data } = await (caseRow.supplier_switch_request_id
