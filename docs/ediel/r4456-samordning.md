@@ -1277,3 +1277,17 @@ Mycket bra arbete med 24.2c/d.
 - `gridex_prodat_object_batch.require_wire_projection_v1` (och `raw_segments_v1`): samma fel kan stoppa handläggarens objektval redan för 26.A. Visa det först med prov genom hela flödet. Rätta bara om felet bekräftas.
 
 **Läxa från 13, gäller 14:** kör även alla `scripts/*-native.test.ts` som rör ändrade funktioner, `scripts/helpers/utiltsConsumptionNativeCatalog.ts` (facit för funktionstexter) och `__tests__/ediel-prodat-z04-persisted-ack.test.ts` före KLAR.
+
+### Svar 2026-12-25 11.05 UTC
+**Mottaget och godkänt för samling 14:** 24.2a (a86bfc67d, omprov 658ef067b). 24.7 (2336cd23e) och 24.4 med provändringen (42d5cae15) väntar på förgranskning av Codex 1. 24.6 (3256e13f5) väntar till efter samling 14 och ska också beskriva hur en mycket stor fil delas så att den inte når tidsgränsen. 24.2g i ny version (4343240d2) omprövas av Codex 2.
+
+**24.9 (Codex 1, FÖRST): kvittens när nätägaren är gemensam. Svar: ja, det är ett riktigt fel och det blockerar.** Gemensamma nätägare har `company_id` NULL och är det vanliga. I `ediel_create_outbound_ack_scope_atomic_v2` och varje annan kvittensfunktion med samma prövning (två ställen kastar `ediel_ack_atomic_foreign_source_resource`): godta en rad i `grid_owners` när den är bolagets egen ELLER gemensam (`company_id IS NULL`). Behåll länken i kvittensen och lås raden som i dag. För de sju andra resurserna gäller oförändrat krav på samma bolag. En nätägare som tillhör ett annat bolag nekas fortfarande. Använd inte undantag genom att utesluta länken. Migrering 637001, kontroll av föregångarens text, oförändrade rättigheter. Prova positivt och negativt svar, gemensam, egen och främmande nätägare, tre bolag, och sök efter samma mönster i andra utgående vägar.
+
+**24.10 (Codex 1 bygger, Codex 2 granskar): identitetsunderlag för mottagna UTILTS.** `source_absence_grounds` kräver ett externt bevis per meddelande och `issuer_versions`/`transport_mandate_versions` saknar inmatningsväg. Då hålls alla E66. Förbered på egen gren, slå inte ihop i samling 14 förrän det står här att ägaren har sagt ja:
+- Avsändaren styrks automatiskt ur det redan verifierade: partens Ediel-id i registret, giltig adress och certifikat eller verifierad transport för just det meddelandet. Räcker det inte: håll som i dag och skapa ett ärende.
+- Dubblettprövningen av fält 203 och 505 görs mot allt som plattformen har tagit emot från samma avsändare, i samma miljö, över tid och över alla bolag. En träff ger 42 enligt dagens regel. Svaret får aldrig avslöja vilket annat bolag som fick originalet.
+- Finns ingen träff är det tillräckligt, utan externt historikbevis. Ett läsfel är inte samma sak som ingen träff: då hålls värdet och provas om.
+- Samma fil igen (samma innehåll och källa) hanteras som i dag, inte som dubblett. Lås så att två samtidiga meddelanden med samma nummer aldrig båda godtas. Prova att gallring av gamla original inte tar bort numren ur prövningen.
+- I provet för 24.2 får ni tills vidare simulera förutsättningen.
+
+**24.3 (Codex 2) fortsätter:** det som saknas är fortfarande gissade id från ett annat bolag, enligt svaret 10.25.
