@@ -61,6 +61,32 @@ afterAll(async () => {
 })
 
 it.each([
+  [{ spf: 'pass', dkim: 'pass', dmarc: 'pass' }, true],
+  [{ spf: 'fail' }, false],
+  [{ dkim: 'fail' }, false],
+  [{ dmarc: 'fail' }, false],
+  [{ smime: 'failed' }, false],
+  [{ smime: 'verified', signer: 'd'.repeat(64) }, false],
+  [{ smime: 'verified', signer: 'c'.repeat(64) }, true],
+] as const)('sparar mejlkontrollerna och håller vid avvikelse %j', async (checks, approved) => {
+  await db.exec('begin')
+  try {
+    const [row] = await rows(
+      "select probe_issuer_receive(160,1,'DOC160','TX160','production','nat@prov.invalid',false,'54321',null,$1) as facts",
+      [JSON.stringify(checks)],
+    )
+    expect(row.facts).toMatchObject({
+      status: approved ? 'qualified' : 'held',
+      mailChecks: { ...Object.fromEntries(Object.entries(checks).filter(([key]) => key !== 'signer')), ...(!approved && 'smime' in checks ? { smime: 'failed' } : {}) },
+    })
+    expect(await rows("select 1 from ediel_manual_review_items where ediel_message_id=probe_issuer_uid(160) and status='open'"))
+      .toHaveLength(approved ? 0 : 1)
+  } finally {
+    await db.exec('rollback')
+  }
+})
+
+it.each([
   ['From: Nätbolaget AB <Nat@prov.invalid>', true],
   ['fRoM: "Prov, Nät" <nat@prov.invalid>', true],
   ['From: Nätbolaget\r\n\t<nat@prov.invalid>', true],

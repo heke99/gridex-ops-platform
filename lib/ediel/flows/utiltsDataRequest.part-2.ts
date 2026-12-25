@@ -436,7 +436,10 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionDispositions.length === 1 &&
     transactionDispositions[0].disposition === 'guide_rejected' &&
     transactionDispositions[0].responseType === 'negative_aperak' &&
-    (transactionDispositions[0].issueCodes.includes(E66_INVALID_REGISTRATION_DATE_ISSUE) ||
+    ((transactionDispositions[0].issueCodes.length === 1 &&
+      ['UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE','UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE']
+        .includes(transactionDispositions[0].issueCodes[0])) ||
+      transactionDispositions[0].issueCodes.includes(E66_INVALID_REGISTRATION_DATE_ISSUE) ||
       (transactionDispositions[0].issueCodes.includes('UTILTS_TIMEZONE_INVALID') &&
         ackPlan.utiltsHeaderRejection?.applicationErrors.some(issue => issue.ercCode === '42' && issue.fieldCode === '206')))
 

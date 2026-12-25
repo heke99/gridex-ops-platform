@@ -24,7 +24,7 @@ INSERT INTO public.platform_actor_routes(actor_id,message_family,environment,com
  SELECT probe_issuer_uid(5),'UTILTS',e,'nat@prov.invalid',true,'active','54321','54321','smtp','EL'
  FROM unnest(ARRAY['production','test'])e;
 INSERT INTO public.platform_actor_certificates(actor_id,environment,status,purpose,ediel_id,valid_from,valid_to,fingerprint_sha256,raw_certificate_pem)
- SELECT probe_issuer_uid(5),e,'valid','encryption','54321',now()-interval '1 day',now()+interval '1 day',repeat('c',64),'synthetic'
+ SELECT probe_issuer_uid(5),e,'valid','encryption','54321',now()-interval '1 day',now()+interval '1 day',repeat('C',64),'synthetic'
  FROM unnest(ARRAY['production','test'])e;
 WITH rec AS (SELECT jsonb_build_object('edielId','54321','market','EL','countryCode','SE','name','Provnät') doc),
 src AS (SELECT encode(sha256('probe'::bytea),'hex') sha,encode(sha256(convert_to(doc::text,'UTF8')),'hex') rec_sha,
@@ -43,7 +43,7 @@ COMMIT;
 
 CREATE FUNCTION public.probe_issuer_receive(n integer,tenant integer,doc text,txn text,
   env text DEFAULT 'production',address text DEFAULT 'nat@prov.invalid',authenticated boolean DEFAULT false,
-  ms text DEFAULT '54321',headers text DEFAULT NULL) RETURNS jsonb
+  ms text DEFAULT '54321',headers text DEFAULT NULL,checks jsonb DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql AS $$
 DECLARE
   c uuid:=probe_issuer_uid(tenant); mid uuid:=probe_issuer_uid(n);
@@ -59,6 +59,9 @@ BEGIN
   INSERT INTO public.inbound_email_messages(id,company_id,mailbox_id,environment,received_at,from_address,raw_edifact_payload,raw_email)
     VALUES(mail,c,box,env,now(),address,raw,
       coalesce(headers,'From: '||address)||E'\r\n\r\n'||raw);
+  IF checks IS NOT NULL THEN
+    UPDATE public.inbound_email_messages SET sender_checks=checks||jsonb_build_object('signedPayload',h) WHERE id=mail;
+  END IF;
   INSERT INTO public.inbound_ediel_parse_results(id,inbound_email_message_id,company_id,raw_payload,sender_ediel_id,
     receiver_ediel_id,application_reference,interchange_reference,message_family,message_code)
     VALUES(parse_id,mail,c,raw,'54321','40003','23-DDQ-E66-T','I'||n,'UTILTS','E66');

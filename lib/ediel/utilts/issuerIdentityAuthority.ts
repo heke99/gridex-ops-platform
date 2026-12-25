@@ -39,7 +39,7 @@ export function utiltsIssuerIdentityFacts(input:{authority:UtiltsIssuerIdentityA
  * are separate unseeded versioned grounds. Missing absence evidence is a local
  * hold; it is never a national duplicate. A known authenticated observation
  * can prove a collision without claiming complete historical coverage. */
-export async function readUtiltsIssuerIdentityAuthority(input:{message:EdielMessageRow;policy:CanonicalEdielPolicy}):Promise<UtiltsIssuerIdentityAuthority>{
+export async function readUtiltsIssuerIdentityAuthority(input:{message:EdielMessageRow;policy:CanonicalEdielPolicy;reviewOnFailure?:boolean}):Promise<UtiltsIssuerIdentityAuthority>{
  const {message,policy}=input
  if(policy.family!=='UTILTS'||message.direction!=='inbound'||message.message_standard!=='edifact'||!message.raw_payload||!message.company_id)
   return held(message,policy,'ediel_utilts_foreign_issuer_basis_unavailable')
@@ -63,7 +63,18 @@ export async function readUtiltsIssuerIdentityAuthority(input:{message:EdielMess
  }
  let reply=await read()
  if(!reply||reply.error)reply=await read()
- if(!reply||reply.error)return held(message,policy,'ediel_utilts_issuer_identity_read_failed')
+ if(!reply||reply.error){
+  if(input.reviewOnFailure){
+   const {tenantDb}=await import('@/lib/supabase/tenantDb')
+   const saved=await tenantDb(message.company_id).from('ediel_manual_review_items').upsert({
+    ediel_message_id:message.id,issue_type:'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE',
+    title:'Avsändarens identitetsunderlag kunde inte läsas',
+    description:'Kontrollera mottagningen och försök läsa avsändarens uppgifter igen.',status:'open',
+   },{onConflict:'ediel_message_id,issue_type',ignoreDuplicates:true}) as {error:unknown}
+   if(saved.error)throw new Error('ediel_utilts_issuer_identity_read_failed')
+  }
+  return held(message,policy,'ediel_utilts_issuer_identity_read_failed')
+ }
  const {data}=reply
  if(!data)return held(message,policy,'ediel_utilts_foreign_issuer_basis_unavailable')
  const result=data as {version?:unknown;companyId?:unknown;environment?:unknown;sourceMessageId?:unknown;sourcePayloadHash?:unknown;

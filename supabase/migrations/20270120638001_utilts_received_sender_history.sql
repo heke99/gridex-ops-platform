@@ -17,6 +17,37 @@ BEGIN
 END $guard$;
 REVOKE ALL ON FUNCTION gridex_utilts_issuer.read_before_registry_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Capture only normalized checks with the original IMAP insert. A replay
+-- returns the saved row and cannot replace evidence on an earlier delivery.
+ALTER TABLE public.inbound_email_messages ADD COLUMN sender_checks jsonb;
+CREATE TRIGGER keep_imap_sender_checks BEFORE UPDATE OF sender_checks ON public.inbound_email_messages
+  FOR EACH ROW WHEN (OLD.sender_checks IS DISTINCT FROM NEW.sender_checks)
+  EXECUTE FUNCTION gridex_received_sources.reject_mutation();
+DO $intake$
+DECLARE
+  f regprocedure := 'public.gridex_store_verified_imap_intake_v1(jsonb,jsonb)'::regprocedure;
+  body text:=pg_get_functiondef(f);
+  grants aclitem[]:=(SELECT proacl FROM pg_proc WHERE oid=f);
+BEGIN
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=f)
+     IS DISTINCT FROM '98a6192e1565479b4769414d0b54ee8339730669393e44e70ab36b8bfb4bcc7f'
+  THEN RAISE EXCEPTION 'Unexpected IMAP intake predecessor'; END IF;
+  body:=replace(body,'external_reference,message_family,message_code)',
+    'external_reference,message_family,message_code,sender_checks)');
+  body:=replace(body,'proposed.external_reference,proposed.message_family,proposed.message_code)',
+    'proposed.external_reference,proposed.message_family,proposed.message_code,proposed.sender_checks)');
+  IF position('proposed.sender_checks)' in body)=0 THEN RAISE EXCEPTION 'Missing intake anchor'; END IF;
+  EXECUTE body;
+  IF grants IS DISTINCT FROM (SELECT proacl FROM pg_proc WHERE oid=f) THEN RAISE EXCEPTION 'IMAP rights changed'; END IF;
+END $intake$;
+
+CREATE TABLE gridex_utilts_issuer.mail_assessment (
+  source_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL,
+  payload_hash text NOT NULL,
+  checks jsonb NOT NULL,
+  rejected boolean NOT NULL
+);
 -- A private, append-only first observation. No message bodies or recipients
 -- are needed to remember a number after expiry of the original.
 CREATE TABLE gridex_utilts_issuer.first_number (
@@ -41,7 +72,7 @@ CREATE TABLE gridex_utilts_issuer.receipt_authority (
 DO $private$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['first_number','receipt_authority'] LOOP
+  FOREACH t IN ARRAY ARRAY['first_number','receipt_authority','mail_assessment'] LOOP
     EXECUTE format('ALTER TABLE gridex_utilts_issuer.%I ENABLE ROW LEVEL SECURITY',t);
     EXECUTE format('REVOKE ALL ON gridex_utilts_issuer.%I FROM PUBLIC,anon,authenticated,service_role',t);
     EXECUTE format('CREATE TRIGGER immutable_update_delete BEFORE UPDATE OR DELETE ON gridex_utilts_issuer.%I
@@ -88,6 +119,7 @@ DECLARE
   m public.ediel_messages%rowtype;
   mail public.inbound_email_messages%rowtype;
   actors uuid[]; routes uuid[]; cert uuid; proof jsonb; route public.platform_actor_routes%rowtype;
+  checks jsonb; blocked boolean; signed_mail boolean;
   header_block text; from_fields text[]; from_mailbox text;
   tokens jsonb; ids jsonb; issuer text; sender text; authenticated boolean;
 BEGIN
@@ -99,6 +131,16 @@ BEGIN
   SELECT * INTO STRICT m FROM public.ediel_messages WHERE id=a.source_message_id AND company_id=a.company_id;
   IF m.raw_payload IS NULL THEN RETURN; END IF;
   SELECT * INTO STRICT mail FROM public.inbound_email_messages WHERE id=r.inbound_email_message_id FOR SHARE;
+  checks:=jsonb_build_object(
+    'spf',coalesce(mail.sender_checks->>'spf','unknown'),
+    'dkim',coalesce(mail.sender_checks->>'dkim','unknown'),
+    'dmarc',coalesce(mail.sender_checks->>'dmarc','unknown'),
+    'smime',coalesce(mail.sender_checks->>'smime','absent'));
+  signed_mail:=checks->>'smime'='verified';
+  blocked:=EXISTS(SELECT FROM jsonb_each_text(checks)
+    WHERE key<>'smime' AND value NOT IN ('pass','unknown'))
+    OR checks->>'smime' NOT IN ('verified','absent')
+    OR (mail.sender_checks IS NULL AND coalesce(mail.raw_email,'') ~* '(multipart/signed|pkcs7-signature|pkcs7-mime)');
   -- A stored first address can hide another sender. Read the original
   -- header block, unfolding continuations before counting From fields.
   -- Unsupported address syntax goes to the existing manual review path.
@@ -171,10 +213,15 @@ BEGIN
             AND status IN ('valid','expires_soon') AND valid_from<=r.received_at AND valid_to>r.received_at
             AND created_at<=r.recorded_at AND updated_at<=r.recorded_at AND nullif(btrim(raw_certificate_pem),'') IS NOT NULL
             AND fingerprint_sha256~'^[a-fA-F0-9]{64}$'
+            AND (NOT signed_mail OR (lower(fingerprint_sha256)=mail.sender_checks->>'signer'
+              AND mail.sender_checks->>'signedPayload'=a.source_payload_hash))
           ORDER BY valid_to DESC,id LIMIT 1 FOR SHARE;
         -- Absence of an active manual admission must not bypass an explicit
         -- revocation for the same legal issuer and sender.
-        IF (cert IS NOT NULL OR authenticated) AND (a.issuer_version_id IS NOT NULL OR NOT EXISTS(
+        IF signed_mail AND cert IS NULL THEN
+          checks:=checks||jsonb_build_object('smime','failed');
+        END IF;
+        IF NOT blocked AND (cert IS NOT NULL OR (authenticated AND NOT signed_mail)) AND (a.issuer_version_id IS NOT NULL OR NOT EXISTS(
           SELECT FROM gridex_utilts_issuer.namespaces ns
           JOIN gridex_utilts_issuer.issuer_versions v ON v.namespace_id=ns.id
           JOIN gridex_utilts_issuer.revocations rv ON rv.namespace_id=ns.id
@@ -184,6 +231,8 @@ BEGIN
             AND rv.effective_at<=a.observed_at AND rv.approved_at<=clock_timestamp()
             AND (rv.issuer_version_id=v.id OR tm.transport_sender->>0=sender)
         )) THEN
+          INSERT INTO gridex_utilts_issuer.mail_assessment VALUES
+            (a.source_message_id,a.company_id,a.source_payload_hash,checks,false);
           PERFORM gridex_utilts_issuer.remember_numbers_v1(a,issuer);
           INSERT INTO gridex_utilts_issuer.receipt_authority
             VALUES(a.source_message_id,r.id,a.source_payload_hash,issuer,route.id,proof->>'sourceSha256',cert,authenticated);
@@ -192,7 +241,13 @@ BEGIN
       END IF;
     END IF;
   END IF;
-  IF NOT EXISTS(SELECT FROM gridex_utilts_issuer.source_absence_grounds g WHERE g.source_message_id=a.source_message_id) THEN
+  blocked:=blocked OR signed_mail OR from_mailbox IS NULL;
+  IF signed_mail AND cert IS NULL AND checks->>'smime'='verified' THEN
+    checks:=checks||jsonb_build_object('smime','unknown');
+  END IF;
+  INSERT INTO gridex_utilts_issuer.mail_assessment VALUES
+    (a.source_message_id,a.company_id,a.source_payload_hash,checks,blocked);
+  IF blocked OR NOT EXISTS(SELECT FROM gridex_utilts_issuer.source_absence_grounds g WHERE g.source_message_id=a.source_message_id) THEN
     INSERT INTO public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,description,status)
     VALUES(a.company_id,a.source_message_id,'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE',
       'Avsändarens identitetsunderlag saknas','Kontrollera avsändarens registrerade uppgifter och transporten för meddelandet.','open')
@@ -242,8 +297,17 @@ DECLARE
   prior jsonb:=gridex_utilts_issuer.read_before_registry_v1(p_company,p_source);
   a gridex_utilts_issuer.source_admissions%rowtype;
   authority gridex_utilts_issuer.receipt_authority%rowtype;
+  assessment gridex_utilts_issuer.mail_assessment%rowtype;
   issuer_id text; hit boolean; collisions jsonb;
 BEGIN
+  SELECT * INTO assessment FROM gridex_utilts_issuer.mail_assessment
+    WHERE source_id=p_source AND company_id=p_company AND payload_hash=prior->>'sourcePayloadHash';
+  IF FOUND THEN
+    prior:=prior||jsonb_build_object('mailChecks',assessment.checks);
+    IF assessment.rejected THEN
+      RETURN prior||jsonb_build_object('status','held','holdReason','ediel_utilts_foreign_issuer_basis_unavailable');
+    END IF;
+  END IF;
   -- A new hold introduced by a later authority must never become an approval.
   IF (prior->>'status'='qualified' OR
       (prior->>'status'='held' AND prior->>'holdReason' IN (
@@ -282,4 +346,44 @@ BEGIN
   RETURN prior||jsonb_build_object('messageReferenceCollision',coalesce(hit,false) OR prior->'messageReferenceCollision'='true'::jsonb,
     'transactionReferenceCollisions',collisions);
 END $$;
+-- A single confirmed issuer collision is an application rejection. Reuse
+-- the leased, no-metering path and require the protected first observation
+-- again inside the transaction, before recording a negative response.
+ALTER TABLE gridex_e66_intake.registration_rejections
+  DROP CONSTRAINT e66_rejection_reason_supported,
+  ADD CONSTRAINT e66_rejection_reason_supported CHECK (rejection_reason IN (
+    'UTILTS_E66_REGISTRATION_DATE_INVALID','UTILTS_TIMEZONE_INVALID',
+    'UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION','UTILTS_E66_UNKNOWN_METERING_POINT',
+    'UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE','UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE'));
+DO $duplicate$
+DECLARE f regprocedure; body text; before_hash text; grants aclitem[];
+BEGIN
+  FOR f,before_hash IN SELECT * FROM (VALUES
+    ('public.gridex_commit_e66_registration_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)'::regprocedure,'4c805e7ec980da8570986483a7db5294f896cb8a023ef9d979cd846cce4e1521'),
+    ('public.gridex_finish_e66_registration_rejection_v1(uuid,text,uuid,uuid,uuid,uuid)'::regprocedure,'328e79c57e40ca14de8aec63805ccc6090990ca304dd05a0e9fd659c37dbaf5e')
+  ) expected LOOP
+    SELECT pg_get_functiondef(oid),proacl INTO STRICT body,grants FROM pg_proc WHERE oid=f
+      AND encode(sha256(convert_to(prosrc,'UTF8')),'hex')=before_hash;
+    IF f='public.gridex_commit_e66_registration_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)'::regprocedure THEN
+      body:=replace(body,$old$reason:=CASE WHEN tx->'issueCodes' ? 'UTILTS_TIMEZONE_INVALID'$old$,
+        $new$reason:=CASE WHEN tx->'issueCodes' IN ('["UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE"]'::jsonb,
+          '["UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE"]'::jsonb) THEN tx#>>'{issueCodes,0}'
+        WHEN tx->'issueCodes' ? 'UTILTS_TIMEZONE_INVALID'$new$);
+      body:=replace(body,'  digest:=encode(', $proof$  IF reason IN ('UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE','UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE') THEN
+    IF gridex_utilts_issuer.read_v1(p_company,p_source)->>'status' IS DISTINCT FROM 'qualified' THEN
+      RAISE EXCEPTION 'utilts_issuer_duplicate_source_proof_required' USING ERRCODE='P0U01';
+    END IF;
+    PERFORM gridex_utilts_issuer.require_first_effect_v1(p_company,p_source,tx->>'transactionId','guide_rejected',tx->'issueCodes');
+  END IF;
+  digest:=encode($proof$);
+      IF position('require_first_effect_v1' in body)=0 THEN RAISE EXCEPTION 'Missing duplicate proof'; END IF;
+    ELSE
+      body:=replace(body,'CASE saved.rejection_reason', $event$CASE saved.rejection_reason
+    WHEN 'UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE' THEN 'Meddelandenumret i E66 har redan använts.'
+    WHEN 'UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE' THEN 'Transaktionsnumret i E66 har redan använts.'$event$);
+    END IF;
+    EXECUTE body;
+    IF grants IS DISTINCT FROM (SELECT proacl FROM pg_proc WHERE oid=f) THEN RAISE EXCEPTION 'E66 rights changed'; END IF;
+  END LOOP;
+END $duplicate$;
 COMMIT;

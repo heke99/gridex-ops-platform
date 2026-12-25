@@ -391,6 +391,8 @@ function buildAperakSegments(params: {
   const originalParties = originalAckPartyIdentities({ rawPayload: params.sourceMessage.raw_payload, expectedFamily: params.sourceMessage.message_family })
   const rendered = renderAperakEdiel({
     source: {
+      companyId: params.sourceMessage.company_id,
+      environment: params.sourceMessage.environment,
       id: params.sourceMessage.id,
       rawPayload: params.sourceMessage.raw_payload,
       messageFamily: params.sourceMessage.message_family,
