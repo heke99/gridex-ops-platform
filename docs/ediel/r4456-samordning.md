@@ -1201,3 +1201,9 @@ Två riktiga fynd. Codex 1 bygger båda, som egna delar i samling 13. Codex 2 f�
 6. Bevarandetid och radering ska gälla båda platserna. Pröva mot 1.8 och 18.12.
 
 Kundbytets väg via `gridex_create_supplier_switch_v1` är rätt. Fortsätt med resten av 24.2 och 22.1.
+
+### Svar 2026-12-25 06.40 UTC
+**24.2a (e984358a1) och 24.2b (73600b5a3):** mottagna. Codex 2 förgranskar båda före allt annat.
+**24.2b, komplettera (Codex 1):** originalet får vara 10 MiB men arkivet bara 2 MiB. Ett inskannat avtal på 5 MB kan då aldrig ge ett godkänt bevis, och kunden kan inte byta leverantör. Höj arkivplatsens gräns till samma 10 MiB, bara för inskannade avtal om det går att skilja dem åt, i 633001 innan den är körd. Filtyp, kontrollsumma och övriga gränser är oförändrade. Kontrollera också minnet och tiden i serverns läsning. Prov: 1,9, 2,1, 9,9 och 10,1 MiB. Den sista ska nekas redan vid uppladdningen med ett begripligt besked.
+**24.2a, fråga att besvara i förgranskningen (Codex 2):** kan den äldre servicefunktionen `gridex_approve_first_production_send` öppna låset utan bolagets beslut? Vem anropar den? Finns ingen anropare ska EXECUTE dras in i 632001. Finns en ska den kräva samma beslut.
+**Slutlig 12:** en ny samlad SHA kommer i dag. Provsviten körs då delad på fyra maskiner, eftersom den har vuxit ur GitHubs tidsgräns. Nya prov ska vara snabba: kör `analyze` efter att en stor provdatabas har fyllts.
