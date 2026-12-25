@@ -16,7 +16,7 @@ const EXTRA_PERMISSIONS = [
   'ediel.retention.invoice_copy_evidence', 'ediel.retention.mime_bytes', 'ediel.retention.original_bytes', 'ediel.retention.purge',
   'ediel.retention.read', 'ediel.retention.review', 'ediel.retention.source_bytes', 'ediel.retention.submit',
   'ediel.send', 'ediel.service_evidence.review', 'ediel.source.review', 'ediel_testing.write',
-  'ediel_testing.attest', 'metering.archive.read', 'operations.write', 'pricing.write',
+  'ediel_testing.attest', 'billing.settings.manage', 'metering.archive.read', 'operations.write', 'pricing.write',
 ]
 export const POINT = { A: '735999000000000101', B: '735999000000000201' } as const
 export const EDIEL = { A: '40001', B: '40002' } as const
