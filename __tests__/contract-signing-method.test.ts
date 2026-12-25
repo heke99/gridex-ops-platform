@@ -184,15 +184,15 @@ describe("admin intake signing choice", () => {
       contractSigningMethod: "uploaded_signed", signedAgreementFile: new File(["%PDF-1.4"], "avtal.pdf", { type: "application/pdf" }),
     });
     expect(validateContractSigningChoice(manual)).toEqual({ invoiceFeeSek: expect.stringMatching(/fakturaavgift.*0/i) });
-    // En avgift över 0 går för en konsument bara till och med 2026 (elmarknadslagen 12 kap. 28 §).
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T22:59:59Z") });
+    // Ingen elanvändare betalar för fakturan (elmarknadslagen 12 kap. 28 §). Ett avtal från en tidigare dag läses in som det är.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-06-15T10:00:00Z") });
     try {
-      for (const invoiceFeeSek of [0, 29]) {
-        expect(validateContractSigningChoice({ ...manual, invoiceFeeSek })).toEqual({});
+      for (const customerType of ["private", "business"] as const) {
+        const today = { ...manual, customerType, contractSignedDate: "2026-06-15" };
+        expect(validateContractSigningChoice({ ...today, invoiceFeeSek: 0 })).toEqual({});
+        expect(validateContractSigningChoice({ ...today, invoiceFeeSek: 29 })).toEqual({ invoiceFeeSek: expect.stringMatching(/ska vara 0 kr/) });
+        expect(validateContractSigningChoice({ ...today, contractSignedDate: "2026-06-14", invoiceFeeSek: 29 })).toEqual({});
       }
-      vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
-      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek: 0 })).toEqual({});
-      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek: 29 })).toEqual({ invoiceFeeSek: expect.stringMatching(/ska vara 0 kr/) });
     } finally { vi.useRealTimers(); }
     expect(validateContractSigningChoice({ ...manual, contractOfferId: "offer-1" })).toEqual({});
     expect(validateContractSigningChoice({ ...manual, contractSigningMethod: "draft", signedAgreementFile: null })).toEqual({});

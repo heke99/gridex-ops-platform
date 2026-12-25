@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/consumerInvoiceFee";
+import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 
 /** Belopp över 0, skrivet med komma eller punkt. */
 export function hasInvoiceFee(value: unknown): boolean {

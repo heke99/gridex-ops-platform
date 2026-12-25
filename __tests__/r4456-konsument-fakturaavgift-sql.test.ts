@@ -1,13 +1,14 @@
 // r4456: 25.18
 //
 // Tre saker i hela databasschemat, med de riktiga funktionerna och triggrarna:
-// 1. En konsument kan inte teckna ett avtal med fakturaavgift från den 1 januari 2027. Äldre avtal rörs inte.
+// 1. Ingen elanvändare kan teckna ett avtal med avgift för fakturan, inte heller på papper. Äldre avtal rörs inte.
 // 2. En kund med ett bekräftat byte som inte har börjat avslutas inte av misstag, och bytet blir aldrig misslyckat.
 // 3. Bolagets hänvisningar till fakturan sparas för rätt bolag och ändrar inga andra inställningar.
 // Alla namn, nummer och adresser är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EARLIER_AGREEMENTS_SQL } from '@/scripts/helpers/native-fixture-company-identity'
+import { isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { CLIENT_A, CLIENT_B, OUTSIDER, REGISTRAR, begin, createNewBusinessDatabase, refusal, rollback, seed } from './helpers/newBusinessGateDatabase'
 import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite, type Signable } from './helpers/signableContractFixture'
@@ -15,12 +16,21 @@ import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite,
 let db: PGlite
 let a: Signable, b: Signable
 const value = async <T>(sql: string, params: unknown[] = []) => (await db.query<{ value: T }>(sql, params)).rows[0]?.value
+/** Rader som är, och inte är, en avgift för fakturan. */
+const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
+  [{ component_code: 'invoice_fee' }, true], [{ component_type: 'invoice_administration_fee' }, true], [{ metadata: { component_key: 'invoice_fee' } }, true],
+  [{ component_code: 'extra_1', customer_name: 'Pappersfaktura' }, true], [{ label: 'Avgift för pappersfaktura' }, true], [{ label: 'Faktureringsavgift' }, true],
+  [{ label: 'Fakturaadministrationsavgift' }, true], [{ label: 'Aviavgift' }, true], [{ component_code: 'extra_2', customer_name: 'Utskick', conditions: { invoice_delivery_methods: ['paper'] } }, true],
+  [{ label: 'Påminnelseavgift faktura' }, false], [{ label: 'Avgift för kravbrev' }, false], [{ component_code: 'reminder_fee', name: 'Avgift' }, false],
+  [{ component_code: 'monthly_fee', name: 'Månadsavgift' }, false], [{ component_type: 'admin_fee', name: 'Administrationsavgift', unit: 'sek_invoice' }, false],
+  [{ customer_name: 'Tillval', conditions: { invoice_delivery_methods: ['email', 'paper'] } }, false], [{}, false],
+]
 const REFUSED = { code: '23514', message: 'consumer_contract_invoice_fee_not_allowed' }
 
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await prepareSigning(db)
-  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee']) await applyForwardMigration(db, name)
+  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer']) await applyForwardMigration(db, name)
   await seed(db, `insert into permissions(key,name,is_active) values('switching.write','x',true),('billing.settings.manage','x',true) on conflict do nothing`)
   a = await seedSignable(db, 1000, CLIENT_A)
   b = await seedSignable(db, 2000, CLIENT_B)
@@ -29,43 +39,50 @@ afterAll(() => db?.close())
 beforeEach(async () => { await begin(db); await db.query(`select set_config('request.jwt.claims','{"role":"service_role"}',true),set_config('request.jwt.claim.role','service_role',true)`) })
 afterEach(() => rollback(db))
 
-describe('fakturaavgift på konsumentavtal', () => {
+describe('fakturaavgift på elavtal', () => {
   const fee = (t: Signable, amount: number, customerType = 'private') => seed(db, `update customer_contracts set invoice_fee_sek=${amount} where id='${t.contract}';
     update customers set customer_type='${customerType}' where id='${t.customer}'`)
-  /** Samma spärr som i drift, men med en dag som redan har passerat. */
-  const ruleFrom = async (day: string) => {
-    const definition = await value<string>(`select pg_get_functiondef('public.gridex_consumer_invoice_fee_refused_v1(public.customer_contracts,timestamptz)'::regprocedure) as value`)
-    expect(definition).toMatch(/DATE '\d{4}-\d\d-\d\d'/)
-    await db.exec(definition.replace(/DATE '\d{4}-\d\d-\d\d'/, `DATE '${day}'`))
-  }
+  const refused = (t: Signable, at = 'now()') => value<boolean>(`select gridex_consumer_invoice_fee_refused_v1(c,${at}) as value from customer_contracts c where id=$1`, [t.contract])
+  const today = () => value<string>(`select (now() at time zone 'Europe/Stockholm')::date::text as value`)
   const status = (t: Signable) => value<string>('select status as value from customer_contracts where id=$1', [t.contract])
 
-  it.each([
-    ['2026-12-31T22:59:59Z', false], ['2026-12-31T23:00:00Z', true], ['2027-01-01T12:00:00Z', true], ['2027-06-01T00:00:00Z', true],
-  ])('tecknat %s: stoppas = %s (svensk midnatt)', async (at, stopped) => {
+  it('dagen räknas i svensk tid: ett avtal från i dag nekas, ett från i går är ett äldre avtal', async () => {
     await fee(a, 19)
-    expect(await value('select gridex_consumer_invoice_fee_refused_v1(c,$2) as value from customer_contracts c where id=$1', [a.contract, at])).toBe(stopped)
+    const midnight = `((now() at time zone 'Europe/Stockholm')::date::timestamp at time zone 'Europe/Stockholm')`
+    expect([await refused(a, `${midnight}-interval '1 microsecond'`), await refused(a, midnight), await refused(a), await refused(a, 'null')]).toEqual([false, true, true, true])
   })
-  it('avgiften räknas också när den bara finns i det sparade priset, men inte en egen avgift för pappersfaktura', async () => {
-    const read = () => value<boolean>(`select gridex_consumer_invoice_fee_refused_v1(c,'2027-02-01') as value from customer_contracts c where id=$1`, [a.contract])
-    const price = (body: unknown) => seed(db, `update customer_contracts set invoice_fee_sek=null,price_snapshot='${JSON.stringify(body)}' where id='${a.contract}'`)
-    await price({ invoiceFeeSek: 19 }); expect(await read()).toBe(true)
-    await price({ price_components: [{ component_code: 'invoice_fee', amount: 12.5, unit: 'sek_invoice' }] }); expect(await read()).toBe(true)
-    await price({ price_components: [{ component_code: 'paper_invoice', amount: 39, unit: 'sek_invoice' }, { component_code: 'invoice_fee', amount: 0 }] }); expect(await read()).toBe(false)
+  it.each(['private', 'business', 'association'])('gäller kundtyp %s', async type => {
+    await fee(a, 19, type); expect(await refused(a)).toBe(true)
+    await fee(a, 0, type); expect(await refused(a)).toBe(false)
   })
-  it.each(['business', 'association'])('kundtyp %s ändras inte', async type => {
-    await fee(a, 19, type)
-    expect(await value(`select gridex_consumer_invoice_fee_refused_v1(c,'2027-02-01') as value from customer_contracts c where id=$1`, [a.contract])).toBe(false)
+  it('produktionsavtal berörs inte', async () => {
+    await fee(a, 19)
+    expect(await value(`select gridex_consumer_invoice_fee_refused_v1(jsonb_populate_record(c,'{"energy_direction":"production"}'),now()) as value from customer_contracts c where id=$1`, [a.contract])).toBe(false)
   })
-  it('länken, webben och inlagda papper nekas och inget blir tecknat', async () => {
-    await fee(a, 19); await fee(b, 19); await ruleFrom('2020-01-01')
+  it('avgiften hittas också i det sparade priset och bland övriga avgifter, även för papper', async () => {
+    const price = (body: unknown, lines: unknown[] = []) => seed(db, `update customer_contracts set invoice_fee_sek=null,price_snapshot='${JSON.stringify(body)}',optional_fee_lines='${JSON.stringify(lines)}' where id='${a.contract}'`)
+    await price({ invoiceFeeSek: 19 }); expect(await refused(a)).toBe(true)
+    await price({ price_components: [{ component_code: 'invoice_fee', amount: 12.5, unit: 'sek_invoice' }] }); expect(await refused(a)).toBe(true)
+    await price({ price_components: [{ component_code: 'paper_invoice', amount: 39 }, { component_code: 'invoice_fee', amount: 0 }] }); expect(await refused(a)).toBe(true)
+    await price({}, [{ label: 'Pappersfaktura', amount: 39, unit: 'sek_invoice' }]); expect(await refused(a)).toBe(true)
+    await price({}, [{ label: 'Pappersfaktura', amount: 0 }, { label: 'Påminnelseavgift', amount: 60 }]); expect(await refused(a)).toBe(false)
+    await price({ price_components: [{ component_code: 'paper_invoice', amount: 39, selected: false }] }); expect(await refused(a)).toBe(false)
+  })
+  it.each(FEE_ROWS)('databasen och prismotorn läser raden lika: %j', async (row, isFee) => {
+    expect(await value('select gridex_is_invoice_fee_component_v1($1::jsonb) as value', [JSON.stringify(row)])).toBe(isFee)
+    expect(isInvoiceFeeComponent(row)).toBe(isFee)
+  })
+  it('länken, webben och inlagda papper från i dag nekas och inget blir tecknat', async () => {
+    await fee(a, 19); await fee(b, 19)
     expect(await refusal(db, () => signOnline(db, a))).toMatchObject(REFUSED)
-    expect(await refusal(db, () => signWebsite(db, b))).toMatchObject(REFUSED)
-    expect(await refusal(db, () => importAgreement(db, a, REGISTRAR))).toMatchObject(REFUSED)
+    const now = await value<string>(`select to_char(now() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as value`)
+    expect(await refusal(db, () => signWebsite(db, b, now))).toMatchObject(REFUSED)
+    const day = await today()
+    expect(await refusal(db, () => importAgreement(db, a, REGISTRAR, 'd'.repeat(64), day))).toMatchObject(REFUSED)
     expect([await status(a), await status(b)]).toEqual(['pending_signature', 'pending_signature'])
   })
   it('ingen ny signeringslänk skapas för ett avtal som inte kan tecknas', async () => {
-    await fee(a, 19); await ruleFrom('2020-01-01')
+    await fee(a, 19)
     // Bolagets e-post prövas i en egen trigger och ingår inte i provet.
     await db.exec('alter table customer_contract_signature_requests disable trigger customer_contract_signature_requests_email_readiness_tg')
     const link = () => db.query(`insert into customer_contract_signature_requests(company_id,customer_id,customer_contract_id,token_hash,expires_at,recipient_email)
@@ -73,34 +90,34 @@ describe('fakturaavgift på konsumentavtal', () => {
     expect(await refusal(db, link)).toMatchObject(REFUSED)
     expect(await value('select count(*)::int as value from customer_contract_signature_requests where customer_contract_id=$1', [a.contract])).toBe(1)
   })
-  it('noll kronor går att teckna, och ett avtal tecknat före dagen går att läsa in', async () => {
+  it('noll kronor går att teckna, och ett äldre avtal går att läsa in med sin avgiftsrad kvar', async () => {
     await fee(a, 0); await fee(b, 19)
-    await ruleFrom('2026-12-02')
     await signOnline(db, a)
     expect(await status(a)).toBe('signed')
-    // Dokumentet säger 2026-12-01, dagen före regeln.
+    // Dokumentet är från 2026-12-01.
     await importAgreement(db, b, REGISTRAR)
     expect(await status(b)).toBe('signed')
     expect(Number(await value('select invoice_fee_sek as value from customer_contracts where id=$1', [b.contract]))).toBe(19)
   })
   it('ett redan tecknat avtal med avgift ändras inte och kan aktiveras och avslutas', async () => {
-    await fee(a, 19); await ruleFrom('2099-01-01')
-    await signOnline(db, a)
-    const before = await value('select to_jsonb(c) as value from customer_contracts c where id=$1', [a.contract])
-    await ruleFrom('2020-01-01')
-    expect(await value('select to_jsonb(c) as value from customer_contracts c where id=$1', [a.contract])).toEqual(before)
+    await fee(b, 19)
+    await importAgreement(db, b, REGISTRAR)
     // Aktivering och avslut har egna krav som är prövade för sig. Här provas bara den här spärren.
     await db.exec('alter table customer_contracts disable trigger user; alter table customer_contracts enable trigger zzz_consumer_invoice_fee')
-    await db.query(`update customer_contracts set status='active' where id=$1`, [a.contract])
-    await db.query(`update customer_contracts set status='terminated' where id=$1`, [a.contract])
-    expect(await value(`select jsonb_build_array(status,invoice_fee_sek) as value from customer_contracts where id=$1`, [a.contract])).toEqual(['terminated', 19])
+    await db.query(`update customer_contracts set status='active' where id=$1`, [b.contract])
+    await db.query(`update customer_contracts set status='terminated' where id=$1`, [b.contract])
+    expect(await value(`select jsonb_build_array(status,invoice_fee_sek) as value from customer_contracts where id=$1`, [b.contract])).toEqual(['terminated', 19])
   })
   it('de lokala proven kan stå för äldre avtal utan att någon trigger stängs av', async () => {
-    await fee(a, 19); await ruleFrom('2020-01-01')
+    await fee(a, 19)
     await db.exec(EARLIER_AGREEMENTS_SQL); await db.exec(EARLIER_AGREEMENTS_SQL)
     await signOnline(db, a)
     expect(await status(a)).toBe('signed')
     expect(await value(`select count(*)::int as value from pg_trigger where tgname='zzz_consumer_invoice_fee' and tgenabled='O'`)).toBe(2)
+  })
+  it('de nya funktionerna kan inte köras utifrån', async () => {
+    expect(await value(`select bool_or(has_function_privilege(r,p.oid,'execute')) as value from pg_proc p,unnest(ARRAY['anon','authenticated','service_role']) r
+      where p.proname in ('gridex_is_invoice_fee_component_v1','gridex_contract_invoice_fee_v1','gridex_consumer_invoice_fee_refused_v1','gridex_guard_consumer_invoice_fee_v1')`)).toBe(false)
   })
 })
 

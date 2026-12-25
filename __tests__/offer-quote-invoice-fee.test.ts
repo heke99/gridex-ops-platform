@@ -139,9 +139,10 @@ afterEach(() => {
 
 describe("website quote invoice fee", () => {
   it.each([
-    ["2026-12-31T22:59:59Z", "private", 19, null],
-    ["2026-12-31T23:00:00Z", "private", 19, "invoice_fee_not_allowed_for_consumer"],
-    ["2027-02-01T10:00:00Z", "business", 19, null],
+    // Elmarknadslagen 12 kap. 28 § gäller alla elanvändare och har ingen startdag.
+    ["2026-12-31T22:59:59Z", "private", 19, "invoice_fee_not_allowed"],
+    ["2027-02-01T10:00:00Z", "business", 19, "invoice_fee_not_allowed"],
+    ["2027-02-01T10:00:00Z", "business", 0, null],
     ["2027-02-01T10:00:00Z", "private", 0, null],
   ] as const)("at %s a %s customer with fee %s gets %s", async (now, customerType, fee, code) => {
     vi.setSystemTime(new Date(now));
@@ -153,8 +154,28 @@ describe("website quote invoice fee", () => {
     } else await expect(quote).resolves.toMatchObject({ lines: expect.any(Array) });
   });
 
-  it("includes a hidden invoice fee in quote lines", async () => {
-    vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(19));
+  it("refuses a separate paper invoice fee but not a reminder fee", async () => {
+    const withFee = (name: string) => {
+      const published = offer(0);
+      published.pricing_snapshot = { ...published.pricing_snapshot, price_components: [
+        ...(published.pricing_snapshot?.price_components as unknown[]),
+        { component_code: "extra_1", component_type: "fee", name, amount: 39, unit: "sek_invoice", calculation_type: "per_invoice", status: "active" },
+      ] };
+      return published;
+    };
+    const quote = () => calculateOfferQuote({ client, offerReference: "offer_quote_v1", priceArea: "SE3", annualConsumptionKwh: 5000, startDate: "2026-09-01", customerType: "business" });
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(withFee("Pappersfaktura"));
+    await expect(quote()).rejects.toMatchObject({ code: "invoice_fee_not_allowed" });
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(withFee("Påminnelseavgift"));
+    await expect(quote()).resolves.toMatchObject({ lines: expect.any(Array) });
+  });
+
+  it("includes a fee that is hidden on the card in quote lines", async () => {
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(0));
+    vi.mocked(resolvePricingConfiguration).mockResolvedValue({ vatRate: 0.25, baseComponents: [], warnings: [], priceComponents: [{
+      componentType: "admin_fee", name: "Administrationsavgift", calculationType: "per_invoice", amount: 19, unit: "sek_invoice", vatApplicable: true,
+      metadata: { component_code: "admin_fee", calculation_type: "per_invoice", input_unit: "sek_invoice", visibility: { website_card: false, quote_breakdown: true } },
+    }] });
 
     const result = await calculateOfferQuote({
       client,
@@ -167,7 +188,7 @@ describe("website quote invoice fee", () => {
 
     expect(result.lines).toContainEqual(
       expect.objectContaining({
-        component_code: "invoice_fee",
+        component_code: "admin_fee",
         unit: "sek_invoice",
         calculation_type: "per_invoice",
         amount_ex_vat: 19,

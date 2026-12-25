@@ -103,11 +103,11 @@ describe.sequential('TERM pricing with an hourly contract on the owned native st
   it('TERM02.01: non-uniform consumption is priced by sum(q x p), not by a simple average (4,40 / 1,10 / 5,50)', async () => {
     // 2026-11-02 local 00 h (23:00Z, 0,40 SEK/kWh) 1 kWh and 01 h (00:00Z, 1,00 SEK/kWh) 4 kWh; every other hour 0 kWh.
     const { run, priced } = await pricedHourlyMonth('2026-11-02', '2026-11', 30, { '2:0': '1', '2:1': '4' })
-    // The energy line is the facit 4,40 / 1,10 / 5,50; the offer's invoice fee 19,00 / 4,75 is a separate line.
-    expect(run).toEqual([23.4, 5.85, 29.25])
+    // The energy line is the facit 4,40 / 1,10 / 5,50; the agreement's invoice fee of 19,00 is never billed (elmarknadslagen 12:28).
+    expect(run).toEqual([4.4, 1.1, 5.5])
     // Weighted (0,4 x 1 + 1 x 4) / 5 = 0,88 SEK/kWh; the simple average of the two prices would be 0,70 (3,50 SEK).
     const lines = sql<Array<{ type: string; q: number; unit: number; ex: number; vat: number; inc: number }>>(`SELECT coalesce(json_agg(json_build_object('type',line_type,'q',quantity,'unit',unit_price_ex_vat,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat) ORDER BY sort_order),'[]') FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(String(priced.pricingRunId))} AND amount_ex_vat<>0`)
-    expect(lines.map(line => [line.type, Number(line.q), Number(line.unit), Number(line.ex), Number(line.vat), Number(line.inc)])).toEqual([['base_price', 5, 0.88, 4.4, 1.1, 5.5], ['invoice_fee', 1, 19, 19, 4.75, 23.75]])
+    expect(lines.map(line => [line.type, Number(line.q), Number(line.unit), Number(line.ex), Number(line.vat), Number(line.inc)])).toEqual([['base_price', 5, 0.88, 4.4, 1.1, 5.5]])
     // OPS-1811C-03: each hourly evidence row keeps all four contributing quarter prices (not one explicit ID), and the
     // sealed source projection returns the same list.
     const evidence = sql<Array<{ start: string; ids: string[]; quarters: string[]; sealed: string[] }>>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -128,8 +128,8 @@ describe.sequential('TERM pricing with an hourly contract on the owned native st
     const { run, priced } = await pricedHourlyMonth('2026-11-03', '2026-11', 30, { '3:0': '2.6', '3:1': '1', '3:2': '0.25' })
     const energy = sql<{ q: number; ex: number; vat: number; inc: number }>(`SELECT json_build_object('q',quantity,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat) FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(String(priced.pricingRunId))} AND line_type='base_price'`)
     expect([Number(energy.q), Number(energy.ex), Number(energy.vat), Number(energy.inc)]).toEqual([3.85, -1, -0.25, -1.25])
-    // Invoice total = energy -1,00 + invoice fee 19,00; group VAT round(0,25 x 18,00) = 4,50.
-    expect(run).toEqual([18, 4.5, 22.5])
+    // The invoice total is the energy line alone; the invoice fee is never billed.
+    expect(run).toEqual([-1, -0.25, -1.25])
     // The three stored prices (negative, zero, positive) are all bound in the run's interval evidence.
     const bound = sql<number[]>(`SELECT coalesce(jsonb_agg(DISTINCT p.sek_per_kwh ORDER BY p.sek_per_kwh),'[]') FROM public.spot_price_intervals p WHERE p.price_area='SE3' AND p.time_start>='2026-11-02T23:00:00Z' AND p.time_start<'2026-11-03T02:00:00Z'`)
     expect(bound.map(Number)).toEqual([-0.5, 0, 1.2])
@@ -143,10 +143,10 @@ describe.sequential('TERM pricing with an hourly contract on the owned native st
     expect(day).toEqual({ hours: 23, distinct: 23, kwh: 23 })
     const quarters = sql<number>(`SELECT to_jsonb(count(*)) FROM public.spot_price_intervals WHERE price_area='SE3' AND time_start>='2026-03-28T23:00:00Z' AND time_start<'2026-03-29T22:00:00Z' AND time_end-time_start=interval '15 minutes'`)
     expect(quarters).toBe(92)
-    // 23 kWh at 0,50 SEK/kWh: energy 11,50 + 2,88 = 14,38 (the 24th local hour does not exist and is not billed);
-    // with the invoice fee 19,00 the group VAT is round(0,25 x 30,50) = 7,63.
+    // 23 kWh at 0,50 SEK/kWh: 11,50 + 2,88 = 14,38 (the 24th local hour does not exist and is not billed).
+    // The invoice fee is never billed, so the total is the energy line.
     const energy = sql<{ q: number; ex: number; vat: number; inc: number }>(`SELECT json_build_object('q',quantity,'ex',amount_ex_vat,'vat',vat_amount,'inc',amount_inc_vat) FROM public.pricing_preview_lines WHERE pricing_run_id=${literal(String(priced.pricingRunId))} AND line_type='base_price'`)
     expect([Number(energy.q), Number(energy.ex), Number(energy.vat), Number(energy.inc)]).toEqual([23, 11.5, 2.88, 14.38])
-    expect(run).toEqual([30.5, 7.63, 38.13])
+    expect(run).toEqual([11.5, 2.88, 14.38])
   }, 1_800_000)
 })
