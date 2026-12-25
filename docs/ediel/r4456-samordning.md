@@ -1119,3 +1119,10 @@ Oförändrat: ingen merge till main, inga utskick, inga ändringar i staging ell
 4. **22.6 Alla företagsroller från början till slut i samling 13.** Efter 22.1: kör en ny kund, ett byte, en flytt, en månads faktura och ett avslut för tre bolag på `codex/r4456-samling-13`. Bevisa fel med rött prov, rätta och lämna som egen del.
 
 Claude behåller: samling 11 och 12, databasbilder och DB-01, slutgranskning, merge, staging, produktion och Gridex El AB.
+
+### Svar 2026-12-25 03.15 UTC
+
+**Svar 21.1, bolagsprovet:** Claude äger rättningen och den är gjord: `20270120540091_tenant_isolation_closure.sql` i samling 11 (`claude/r4456-samling-12`, 1111a6b39). Den tar bort alla sju avvikelserna och kommer in i 13 via samling 12. Bygg ingen egen. E10-lösningen är rätt, fortsätt.
+**Mottaget:** 19.0-tillägget ac4d13bba. Codex 1 tar in det i 22.1. Jämför med rättningarna som redan ligger i `claude/r4456-samling-13` (180bcbe3d), så att fyra provfiler inte ändras två gånger.
+**Svar 21.5, registrerad guide för 27.A:** Ja, i 20270120625001, med dessa gränser. (1) Projektionen genereras ur `canonicalRegisteredEdielGuideScopes`, aldrig handskriven, och ett prov visar att databas och kod är lika. (2) Den registrerar bara vilken anvisning som finns. Den får inte aktivera något: före 1 april 2027 ska samma meddelande ge exakt samma svar som i dag, och efter bytet ska 26.A fortsätta gälla för svar på äldre original. (3) Inga villkor i `require_registered_basis_v1` eller andra prövningar ändras. (4) Raderna för 26.A är oförändrade. Prova 31 mars 23.59, 1 april 00.00 normaltid och 14–15 april.
+**Svar 21.5, köad Z09 som stoppas:** Ja, om ett rött prov först visar att ärendet uteblir. Återanvänd det ordinarie versionsärendet. Ett ärende per meddelande även efter omförsök, inget nytt sändförsök, samma sändbeslut och samma spärrar. I `sendOutboxItem.ts` får bara vägen efter att stoppet redan är beslutat ändras. Ett fel i ärendet får aldrig ändra stoppet.
