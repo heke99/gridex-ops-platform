@@ -1,4 +1,4 @@
-import { readyE66PointDelivery } from './readyE66PointDelivery'
+import { resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { processInboundUtiltsMessage, type DurableE66RequestBasis } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
@@ -55,7 +55,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
     (name: 'gridex_commit_e66_matched_qualification_v1', args: NativeCommit & {p_reply: DurableE66RequestBasis}): Outcome
     (name: 'gridex_commit_e66_point_delivery_v1', args: NativeCommit & { p_assessment: string }): Outcome
-    (name: 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
+    (name: 'gridex_read_e66_point_delivery_v1' | 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
@@ -82,6 +82,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   }
 
   const claimedSource = { ...nativeScope, p_source:sourceId,p_lease:leaseToken }
+  // The registry may have changed since the file was accepted. An open
+  // delivery therefore continues from its saved decision.
+  if (claim.data.openPointDelivery === true) {
+    return { state: await resumeE66PointDelivery(rpc, claimedSource) ? 'qualified' : 'request_review', sourceId }
+  }
   let technicalAckId: string | null = null
   let rejectedRegistration = false
   let rejectedDeliveryEnd = false
@@ -208,29 +213,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         })
         if (saved.error) throw new Error(`e66_point_delivery_failed:${saved.error.message}`)
         if (saved.data !== sourceId) throw new Error('e66_point_delivery_receipt_invalid')
-        // Each successful step advances by at least one observation or reports
-        // completion. The native cursor also covers a lost reply on redelivery.
-        let remaining = command.p_transactions.reduce((sum, tx) =>
-          sum + (tx.disposition === 'accepted' ? tx.consumptionContract.observations.length : 0), 0)
-        for (;;) {
-          if (remaining-- <= 0) throw new Error('e66_point_delivery_step_limit')
-          const step = await rpc('gridex_step_e66_point_delivery_v1', claimedSource)
-          if (step.error) throw new Error(`e66_point_delivery_step_failed:${step.error.message}`)
-          if (step.data === true) break
-          if (step.data !== false) throw new Error('e66_point_delivery_step_invalid')
+        const { checkpoint, finish, replies } = await storeE66PointDelivery(rpc, claimedSource)
+        return {
+          checkpoint, replies: new Set(replies.map(row => row.transactionId)),
+          finish: async () => { if (!await finish()) heldForRequestReview = true },
         }
-        const checkpoint = async () => {
-          const step = await rpc('gridex_step_e66_point_delivery_v1', claimedSource)
-          if (step.error) throw new Error(`e66_point_delivery_checkpoint_failed:${step.error.message}`)
-          if (step.data !== true) throw new Error('e66_point_delivery_checkpoint_invalid')
-        }
-        await readyE66PointDelivery(scope.companyId, sourceId, checkpoint)
-        const finish = async () => {
-          const finished = await rpc('gridex_finish_e66_point_delivery_v1', claimedSource)
-          if (finished.error) throw new Error(`e66_point_finish_failed:${finished.error.message}`)
-          if (finished.data !== sourceId) throw new Error('e66_point_finish_receipt_invalid')
-        }
-        return { finish, checkpoint }
       },
     } : {}),
     async reviewDurableE66Points(missing, readErrors, ordinaryPoints) {

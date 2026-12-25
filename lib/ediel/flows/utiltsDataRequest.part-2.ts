@@ -232,7 +232,7 @@ async function processInboundUtiltsMessageOnce(params: {
   reviewDurableE66Points?: (missing: string[], readErrors: string[], ordinaryPoints: boolean) => Promise<boolean>
   commitDurableE66PointDelivery?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
-  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void> }>
+  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string> }>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
@@ -350,6 +350,12 @@ async function processInboundUtiltsMessageOnce(params: {
     persistSourceLink: false,
   })
 
+  // Several known points and no unknown one use the same stepwise path. A file
+  // that answers a data request keeps its existing owner.
+  const knownPoints = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' &&
+    !message.grid_owner_data_request_id && !canonicalLinks.requestReview && !canonicalLinks.matchedDataRequest &&
+    transactionMatches.length > 1 && transactionMatches.every(t => t.matchStatus === 'matched')
+
   const permissionProbeMessage: EdielMessageRow = {
     ...message,
     customer_id: canonicalLinks.siteAndCustomer?.customerId ?? canonicalLinks.matchedDataRequest?.customer_id ?? message.customer_id,
@@ -386,7 +392,7 @@ async function processInboundUtiltsMessageOnce(params: {
 
   const finalRuntime = evaluate(runtimeSourceMessage)
   // The source link is stored only after the SG11 hold decision and before effects.
-  if (!classifyMixed && !ordinaryPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  if (!classifyMixed && !ordinaryPoints && !knownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
 
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
@@ -561,11 +567,14 @@ async function processInboundUtiltsMessageOnce(params: {
       }
     }
   }
-  if (ordinaryPoints && params.commitDurableE66PointDelivery) {
-    const members = prepareMixedDurableE66(runtime, structuralDecisionRequired)
+  const deliveryMembers = ordinaryPoints || knownPoints ? prepareMixedDurableE66(runtime, structuralDecisionRequired) : null
+  const deliverKnownPoints = knownPoints && Boolean(deliveryMembers?.every(row => row.disposition === 'accepted'))
+  if (knownPoints && !deliverKnownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  if ((ordinaryPoints || deliverKnownPoints) && params.commitDurableE66PointDelivery) {
+    const members = deliveryMembers
     if (!companyId || requestReview || canonicalLinks.matchedDataRequest || !members ||
         !members.some(row => row.disposition === 'accepted') ||
-        !members.some(row => row.disposition === 'processability_rejected') ||
+        (!deliverKnownPoints && !members.some(row => row.disposition === 'processability_rejected')) ||
         members.some(row => row.disposition !== 'accepted' && (
           row.disposition !== 'processability_rejected' || row.issues.length !== 1 ||
           row.issues[0].code !== 'UTILTS_E66_UNKNOWN_METERING_POINT' || row.issues[0].utiltsErrCode !== 'E10'
@@ -581,7 +590,7 @@ async function processInboundUtiltsMessageOnce(params: {
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
-    const { finish, checkpoint } = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
+    const { finish, checkpoint, replies } = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
       actorUserId, companyId, environment: message.environment, sourceMessageId: message.id, messageCode: 'E66',
       rawPayload: message.raw_payload ?? '', contracts,
       transactions: buildUtiltsTransactionPersistencePayload({
@@ -590,7 +599,10 @@ async function processInboundUtiltsMessageOnce(params: {
       }),
     }), canonicalAssessmentId)
     const ackIds = await createUtiltsRuntimeAcks({
-      actorUserId, sourceMessage: runtimeSourceMessage, ackPlan, transactionDispositions, testCaseCode: runtimeTestCaseCode,
+      actorUserId, sourceMessage: runtimeSourceMessage, testCaseCode: runtimeTestCaseCode,
+      // With every IDE set aside only CONTRL is due, never a reply for the whole message.
+      ackPlan: replies.size ? ackPlan : { ...ackPlan, shouldSendAperak: false, aperakOutcome: null, shouldSendUtiltsErr: false },
+      transactionDispositions: transactionDispositions.filter(row => replies.has(row.transactionId ?? '')),
       pointCheckpoint: checkpoint,
     })
     await finish()
