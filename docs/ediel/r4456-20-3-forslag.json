@@ -11,5 +11,19 @@
   "unverified_rules": [],
   "unpassed_contracts": [],
   "causes": { "bygg": 0, "prov": 0, "extern part": 0, "ägarbeslut": 0 },
+  "recheck": {
+    "revision": "8b4be72f82f0b03fb90c26235867e058c6b64084",
+    "rule": "GOV-03",
+    "acceptance_contract": "AT-GOV-03",
+    "evidence": "__tests__/ediel-gov-03-aperak-source-family.test.ts",
+    "failed_assertion_line": 60,
+    "passed": 6,
+    "failed": 1,
+    "original_family": "PRODAT",
+    "reply_profile_family": "UTILTS",
+    "reply_rejected": true,
+    "missing_diagnostic": "ACK_APERAK_PROFILE_INVALID",
+    "rule_ids": ["FK-AP-PRODAT-UNH0057", "FK-ENV-UNH-S009-0057", "P26", "U25"]
+  },
   "proposed_changes": []
 }
