@@ -52,6 +52,8 @@ export type UtiltsValidationIssue = {
   referenceNumber?: string | null
   lineItemReference?: string | null
   utiltsErrCode?: string | null
+  /** Physical occurrence of an existing peak finding. This is not an attestation. */
+  utiltsPeakPosition?: { messageIndex: number; transactionIndex: number; observationIndex: number; segmentIndex: number }
 }
 
 export type UtiltsAperakApplicationError = {

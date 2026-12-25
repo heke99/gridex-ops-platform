@@ -1,3 +1,4 @@
+import { pointPeakEvidence, type PointPeakLimitLookup } from '@/lib/ediel/utilts/peakEvidence'
 import { expectedUtiltsIntervals } from '@/lib/ediel/utilts/profiles'
 import {
   diagnoseE66ObservationTimestamp,
@@ -460,10 +461,12 @@ export function applyUtiltsEffectiveDatePolicyToRuntimeResult(input: {
   result: UtiltsRuntimeResult
   referenceDate: string
   processabilityPolicy?: UtiltsProcessabilityPolicy | null
+  pointPeakLimit?: PointPeakLimitLookup
 }): UtiltsRuntimeResult {
   const policy = input.processabilityPolicy ?? resolveUtiltsProcessabilityPolicy(input.referenceDate)
   if (policy.guideRevision === '25-A-3') return input.result
 
+  let attested: ReturnType<typeof pointPeakEvidence> | undefined
   const removedRejectionCodes = new Set(
     policy.removedRejectionReasonCodes.map((code) => code.toUpperCase()),
   )
@@ -479,7 +482,13 @@ export function applyUtiltsEffectiveDatePolicyToRuntimeResult(input: {
       const reference = issueReference(issue)
       const transaction = input.result.facts.transactions.find((entry, index) => transactionReference(entry, index) === reference)
         ?? (input.result.facts.transactions.length === 1 ? input.result.facts.transactions[0] : null)
-      if (transaction?.meterPointId && !transaction.regulatingObjectPresent) return false
+      if (transaction?.meterPointId && !transaction.regulatingObjectPresent) {
+        // R5.23. Only preserve an existing, point-attested 521 finding.
+        // Ordinary callers have no such source and follow the original filter.
+        if (utiltsErrCode !== 'E97' || !input.pointPeakLimit || !issue.utiltsPeakPosition) return false
+        attested ??= pointPeakEvidence(input.message, input.result.facts.transactions, input.referenceDate, input.pointPeakLimit)
+        return attested(issue, transaction)
+      }
     }
     if (
       !policy.compareMeterReadingsToEnergyVolumes &&
