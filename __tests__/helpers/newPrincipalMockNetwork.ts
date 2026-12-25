@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 export function simulatedZ04(original: string, point: string, startDate: string, supplierId: string) {
   const environment = 'production'
   const envelope = EdifactEnvelopeCodec.decode(original)
+  if (!envelope.receiver || !envelope.sender) throw Error('Avsändare och mottagare krävs för provsvaret')
   const li = original.match(/RFF\+LI:([^']+)/)![1]
   const selected = ownerSourceWithInstallationStatus('Z12')
     .raw_payload!.replaceAll(OWNER.external, point)
