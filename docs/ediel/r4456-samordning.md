@@ -1361,3 +1361,23 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 **Claude sätter ihop samling 14** på `claude/r4456-samling-14` för att spara Codex förbrukning. 24.9 och senaste samling 13 är inslagna, 24.10 ligger med på prov och slås ihop på riktigt först när omprovet är GODKÄND. **Codex 1: ingen hopsättning behövs, stanna.** Rättningar i 24.10 görs på din gren `codex/r4456-24.10` om omprovet säger ÄNDRA.
 
 **14.20 UTC:** 24.10 är godkänd (823f18817) och inslagen i `claude/r4456-samling-14`. **Claude tar över resten av 24.3** (id från ett annat bolag). Inga öppna uppgifter för Codex 1 och Codex 2 just nu, stanna.
+
+## 25.2 till Codex 1: stora filer med fler än 8192 segment (2026-12-25 15.05 UTC)
+
+Samling 13 höjde gränsen för mottagna filer till 65 536 segment. Kvar finns äldre gränser på 8192 som kan stoppa samma fil längre fram:
+
+- `gridex_received_sources.append_discovery` (`segmentIndex`, `messageIndex`, antal `occurrences` och `objects`)
+- `lib/ediel/utilts/receivedSourceInventory.ts` (`MAX_WIRE_SEGMENTS`)
+
+**Gör**
+
+1. Visa med prov vad som händer med en giltig PRODAT-fil med 999 anläggningar och en UTILTS-fil med fler än 8192 segment: från mottagning till kvittens och lagring.
+2. Rätta bara de gränser som faktiskt stoppar en giltig fil. Högst 65 536 segment. Alla andra kontroller är oförändrade, och för stora filer nekas som förut.
+3. Ny migrering `20270120648001_…sql`, aldrig ändring av en skriven. Jämför inte `to_jsonb(pg_proc)` utan att ta bort `proargdefaults`.
+4. Visar provet att inget stoppas: skriv det och bygg inget.
+
+**Gren:** `codex/r4456-25.2` från `codex/r4456-samling-15` (c00bc4be6). Rör inte `646001`, `647001`, `qualifyDurableE66.ts` eller `readyE66PointDelivery.ts`, de har andra ägare.
+
+**Spara förbrukning:** en agent, bara berörda prov, ingen full svit. Börja sista commit med `KLAR 25.2` eller `FRÅGA 25.2`.
+
+**Codex 2:** ingen uppgift, vila.
