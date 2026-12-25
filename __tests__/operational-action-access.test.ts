@@ -391,3 +391,33 @@ describe('Control Tower reports a write that changed no row', () => {
     })
   }
 })
+
+// r4456: 24.3. Stop at input validation before any file processing or writes.
+describe('24.3 Ediel sidhandlingar i det valda bolaget', () => {
+  for (const [label, role, membership] of [
+    ['personal', 'operations_agent', 'operations'],
+    ['bolagsadministratör', 'company_admin', 'company_admin'],
+    ['upphört medlemskap', 'company_admin', ''],
+  ] as const) {
+    const actor = { role, memberships: membership ? member(membership) : [] }
+    it(label + ' – BI-lista', async () => {
+      const { inspectBi } = await import('@/app/admin/ediel/bi-list/actions')
+      signIn(actor)
+      const result = inspectBi(COMPANY_A, null, new FormData())
+      if (membership) await expect(result).resolves.toEqual({ error: 'Välj en BI-fil på högst 10 MiB.' })
+      else await expect(result).rejects.toThrow('Bolaget är pausat eller inte operativt')
+      expect(io.reached).toEqual([])
+    })
+    it(label + ' – transportkontroll', async () => {
+      const { registerReview } = await import('@/app/admin/ediel/transportkontroller/actions')
+      signIn(actor)
+      expect(io.permissions).not.toContain('communication.write')
+      await expect(registerReview(COMPANY_A, null, new FormData())).rejects.toThrow(membership ? 'Forbidden' : 'Bolaget är pausat eller inte operativt')
+      io.permissions = [...io.permissions, 'communication.write']
+      await expect(registerReview(COMPANY_A, null, new FormData())).rejects.toThrow(
+        membership ? 'Ange miljö och referens' : 'Bolaget är pausat eller inte operativt',
+      )
+      expect(io.reached).toEqual([])
+    })
+  }
+})
