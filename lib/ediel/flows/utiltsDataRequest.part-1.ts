@@ -1066,6 +1066,19 @@ function readE66DeliveryPeriods(source: UtiltsMatchingFacts) {
   return periods.length===source.facts.transactions.length ? periods : null
 }
 
+function transactionFacts(source: UtiltsMatchingFacts, keep: (id: string) => boolean): UtiltsMatchingFacts {
+  return { ...source, facts: { ...source.facts,
+    transactions: source.facts.transactions.filter(row => row.transactionId && keep(row.transactionId)) } }
+}
+
+function transactionsWithin(source: UtiltsMatchingFacts, period: SentE73Period): string[] {
+  return source.facts.transactions.flatMap(({ transactionId }) => {
+    const delivered = transactionId ? readE66DeliveryPeriods(transactionFacts(source, id => id === transactionId)) : null
+    return transactionId && delivered?.some(row => Date.parse(row.end) > Date.parse(period.from) && Date.parse(row.start) < Date.parse(period.until))
+      ? [transactionId] : []
+  })
+}
+
 async function readE66RequestPeriodMatch(
   runtime: UtiltsMatchingFacts,
   request: GridOwnerDataRequestRow,
@@ -1144,6 +1157,8 @@ export type InboundUtiltsCanonicalLinks = {
   matchedDataRequest: GridOwnerDataRequestRow | null
   requestReview: E66RequestCorrelationReview | null
   sentRequestPeriod: SentE73Period | null
+  /** The IDEs of a file with several series that answer the matched request. */
+  requestedTransactions?: string[]
 }
 
 /** Read-only canonical business links for one received UTILTS source. Writes
@@ -1154,6 +1169,8 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   transactionMatches?: readonly UtiltsTransactionMatch[]
   /** Pure fact projection (projectUtiltsRuntimeFacts) or a runtime result. */
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
+  /** The caller stores each series on its own, so one of several points may be the requested one. */
+  severalSeries?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const {message} = params
   const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
@@ -1165,19 +1182,30 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const physicalPoints = new Set(physicalMatches.map(match => match.meteringPointId))
   const exactPoint = physicalMatches.length && physicalPoints.size===1 ? physicalMatches[0].meteringPointId : null
   const transactionMeteringPointId = params.transactionMatches?.find(match => match.meteringPointId)?.meteringPointId ?? null
-  const meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
+  let meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
   let siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
   const requestReferences = isE66 ? readOriginalE66RequestReferences(message) : []
   const reference = requestReferences.length===1 ? requestReferences[0] : null
+  const severalSeries = Boolean(params.severalSeries && isE66 && reference && physicalMatches.length>1)
   const e66 = isE66 && message.company_id ? await findE66GridOwnerDataRequest({
     companyId:message.company_id,environment:message.environment,actorUserId:params.actorUserId,
     reference,hasAmbiguousReferences:requestReferences.length>1,meteringPointId,
+    ...(severalSeries ? {meteringPointIds:[...physicalPoints].filter(point => point !== null)} : {}),
   }) : null
   const requestCandidate = e66 ? e66.request : await findMatchingGridOwnerDataRequest(
     meteringPointId && !message.metering_point_id ? {...message,metering_point_id:meteringPointId} : message,
   )
-  const periodMatch = requestCandidate && provisionalRuntime
-    ? await readE66RequestPeriodMatch(provisionalRuntime,requestCandidate,message,params.actorUserId)
+  if (severalSeries && requestCandidate && meteringPointId !== requestCandidate.metering_point_id) {
+    meteringPointId = requestCandidate.metering_point_id
+    siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
+  }
+  // Series for another point cannot say anything about the requested period.
+  const pointTransactions = new Set(physicalMatches.flatMap(match =>
+    match.meteringPointId === requestCandidate?.metering_point_id && match.transactionReference ? [match.transactionReference] : []))
+  const requestFacts = provisionalRuntime && severalSeries && requestCandidate
+    ? transactionFacts(provisionalRuntime, id => pointTransactions.has(id)) : provisionalRuntime
+  const periodMatch = requestCandidate && requestFacts
+    ? await readE66RequestPeriodMatch(requestFacts,requestCandidate,message,params.actorUserId)
     : null
   let issue: E66RequestReferenceIssue | null = e66?.issue ?? null
   if (isE66 && requestCandidate) {
@@ -1205,6 +1233,8 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     matchedDataRequest,
     requestReview,
     sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
+    ...(severalSeries && matchedDataRequest && periodMatch?.sentPeriod && requestFacts
+      ? {requestedTransactions: transactionsWithin(requestFacts, periodMatch.sentPeriod)} : {}),
   }
 }
 
@@ -1234,10 +1264,11 @@ export async function linkInboundUtiltsMessageCanonically(params: {
   transactionMatches?: readonly UtiltsTransactionMatch[]
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
   persistSourceLink?: boolean
+  severalSeries?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const links = await readInboundUtiltsCanonicalLinks({
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
-    projection: params.projection,
+    projection: params.projection, ...(params.severalSeries ? { severalSeries: true } : {}),
   })
   if (params.persistSourceLink !== false && !manualS07(params.message, params.projection?.facts.messageCode)) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
   return links

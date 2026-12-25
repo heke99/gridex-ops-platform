@@ -1,4 +1,4 @@
-// r4456: 25.5, 24.6
+// r4456: 25.5, 25.8, 24.6
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
@@ -78,6 +78,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
   await applyForwardMigration(stack.db(), '20270120601000_e66_unknown_point')
   await applyForwardMigration(stack.db(), '20270120646001_e66_point_delivery')
+  await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -189,6 +190,7 @@ beforeAll(async () => {
     begin raise exception 'interrupted_test_step'; end $$`)
 }, 300000)
 beforeEach(async () => {
+  await stack.db().exec('drop trigger if exists prov_avbrott on gridex_e66_metering_stage.mixed_effects')
   Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
   linked.request = null
   await parkAll()
@@ -616,4 +618,183 @@ it('4: en öppen begäran som filen inte nämner blir ett ärende, och värdena 
   expect(await rows(`select status,extracted_identifiers->>'meteringPointId' point from ediel_unresolved_items where company_id=$1
     and extracted_identifiers->>'dataRequestId'=$2`, [c.id, request.id])).toEqual([{ status: 'open', point: a.id }])
   expect(await rows('select status from grid_owner_data_requests where id=$1', [request.id])).toEqual([{ status: 'sent' }])
+}, 300000)
+
+// 25.8: ett svar på egen begäran (E73) med flera serier. Hela vägen är riktig. Bara
+// leverantörens mottagningsbevis för det skickade E73-meddelandet är ersatt i databasen.
+beforeAll(async () => {
+  await stack.db().exec(`create table public.prov_e73(id uuid primary key);
+    alter function gridex_ediel_outbound_owner.require_v1(uuid,uuid) rename to require_original_v1;
+    create function gridex_ediel_outbound_owner.require_v1(p_company_id uuid,p_message_id uuid) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message_id) then return '{}'::jsonb; end if;
+      return gridex_ediel_outbound_owner.require_original_v1(p_company_id,p_message_id); end $$;
+    alter function gridex_ediel_transport.accepted_source_basis_v1(public.ediel_messages) rename to accepted_original_v1;
+    create function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message.id) then return '{}'::jsonb; end if;
+      return gridex_ediel_transport.accepted_original_v1(p_message); end $$`)
+})
+type Point = { external: string; id: string }
+const ownRequest = async (point: Point, from: string, until: string, scope = 'meter_values', company = c, owner = { customer: account.customer, site: account.site }) => {
+  const message = randomUUID(), request = randomUUID(), reference = 'E73' + message.replaceAll('-', '').slice(0, 16)
+  const raw = ["UNA:+.? '", `UNB+UNOC:3+${gridex.ediel}:ZZ+${NETWORK}:ZZ+261210:0900+${message.slice(0, 8)}++23-DDQ-E66-T+++1+1'`,
+    "UNH+1+UTILTS:D:02B:UN:E5SE5A'", `BGM+E73::260+${reference}+9+AB'`, "DTM+137:202612100900:203'", "DTM+735:?+0100:406'",
+    "MKS+23+E02::260'", `NAD+MS+${company.ediel}:SVK:260'`, `NAD+MR+${NETWORK}:SVK:260'`, "NAD+DDQ'", `IDE+24+${reference}'`,
+    `LOC+172+${point.external}::9'`, "LOC+239+TES:SVK:260'", "LIN+++8716867000030:::9'", `DTM+324:${from}0000${until}0000:719'`,
+    "DTM+597:202612100900:203'", "STS+7++E73::260'", "FTX+AAO+++Request missing E66'", "FTX+ZZZ+++Consumption'", "RFF+E66'",
+    "UNT+19+1'", `UNZ+1+${message.slice(0, 8)}'`].join('')
+  await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status,external_reference)
+      values ($1,$2,$3,$4,$5,$6,$7,'sent',$8)`, [request, company.id, owner.customer, owner.site, point.id, company.grid, scope, reference])
+    await tx.query(`insert into ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,
+        direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash,immutable_rendered_at,message_sent_at,
+        application_reference,sender_ediel_id,receiver_ediel_id,transaction_reference,external_reference)
+      values ($1,$2,$3,$4,$5,$6,$7,'test','outbound','edifact','UTILTS','E73','sent',$8,encode(sha256(convert_to($8,'UTF8')),'hex'),now(),now(),
+        '23-DDQ-E66-T',$9,$10,$11,$11)`,
+      [message, company.id, owner.customer, owner.site, point.id, company.grid, request, raw, gridex.ediel, NETWORK, reference])
+    await tx.query('insert into prov_e73 values ($1)', [message])
+  })
+  return { id: request, reference }
+}
+const reply = (reference: string, ...wires: string[]) => recountEdifactUnt(file(...wires).replace('NAD+MS+', `RFF+ACW:${reference}'NAD+MS+`))
+const requestState = async (id: string) => (await rows<Record<string, unknown>>(`select status,received_at is not null received,
+  response_payload->>'e66CoverageState' coverage,(response_payload#>>'{verifiedCoverage,remainingSeconds}')::numeric::int/3600 missing,
+  (select count(*)::int from metering_values v where v.source_request_id=r.id and v.is_current) hours
+  from grid_owner_data_requests r where id=$1`, [id]))[0]
+const requestCases = (payload: string) => rows<Record<string, unknown>>(`select i.status,i.extracted_identifiers->>'reason' reason,
+  i.extracted_identifiers->>'externalMeteringPointId' point from ediel_unresolved_items i join ediel_messages m on m.id=i.source_message_id
+  where m.raw_payload=$1 and i.company_id=$2 and i.extracted_identifiers->>'reason' like 'e66%' order by i.created_at,point`, [payload, c.id])
+const full = { status: 'received', received: true, coverage: 'complete', missing: 0 }
+
+it('25.8: svaret i flera serier stänger begäran först när allt har kommit, utan dubbletter efter avbrott', async () => {
+  const a = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261116')
+  const payload = reply(request.reference, wire(a.external), wire(a.external, 4, 15))
+  const resume = await interruptAt('gridex_e66_metering_stage.mixed_effects', 'new.ordinal=8')
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false, coverage: null, hours: 8 })
+  await resume()
+  await expire(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await state(payload)).toMatchObject({ ...complete([APERAK, APERAK, CONTRL]), hours: 48 })
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 48 })
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 7 }])
+  expect(await requestCases(payload)).toEqual([])
+  // Samma fil en gång till ger varken nya timmar eller nya svar.
+  send(payload)
+  await run(2)
+  expect((await rows(`select count(*)::int n from metering_values where metering_point_id=$1`, [a.id]))).toEqual([{ n: 48 }])
+  expect((await rows(`select count(*)::int n from ediel_messages where company_id=$1 and direction='outbound' and message_family='APERAK'
+    and related_message_id in (select id from ediel_messages where raw_payload=$2)`, [c.id, payload]))).toEqual([{ n: 2 }])
+}, 300000)
+
+it('25.8: ett delvis svar lämnar begäran öppen och nästa fil fyller den', async () => {
+  const a = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261118')
+  const first = reply(request.reference, wire(a.external), wire(a.external, 4, 15))
+  send(first)
+  expect(await run(3)).toBe('[]')
+  expect(await state(first)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await requestState(request.id)).toEqual({ status: 'sent', received: false, coverage: 'partial', missing: 48, hours: 48 })
+  const last = reply(request.reference, wire(a.external, 5, 16), wire(a.external, 6, 17))
+  send(last)
+  expect(await run(3)).toBe('[]')
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 96 })
+}, 300000)
+
+it('25.8: en fil med en serie går den vanliga vägen och räknas ihop med nästa svar', async () => {
+  const a = { external: account.point, id: account.pointId }, b = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261116')
+  const single = reply(request.reference, wire(a.external))
+  send(single)
+  expect(await run(5)).toBe('[]')
+  expect(await state(single)).toMatchObject({ phase: 'complete', hours: 0 })
+  expect(await rows(`select count(*)::int n from gridex_e66_intake.point_deliveries d join ediel_messages m on m.id=d.source_id where m.raw_payload=$1`, [single])).toEqual([{ n: 0 }])
+  expect(await requestState(request.id)).toEqual({ status: 'sent', received: false, coverage: 'partial', missing: 24, hours: 24 })
+  const several = reply(request.reference, wire(a.external, 4, 15), wire(b.external))
+  send(several)
+  expect(await run(3)).toBe('[]')
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 48 })
+}, 300000)
+
+it('25.8: serier för fel punkt eller fel period ger ärende och räknas inte som svar', async () => {
+  const a = await register(newId()), b = await register(newId()), unknown = newId()
+  const request = await ownRequest(a, '20261114', '20261115')
+  const payload = reply(request.reference, wire(b.external, 5), wire(a.external), wire(a.external, 4, 15), wire(unknown))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, APERAK, CONTRL, ERR]))
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 24 })
+  // Punkten som inte begärdes har sin egen kund. Värdena är inte kopplade till begäran.
+  expect(await values(b.id)).toEqual(day(5))
+  expect(await rows('select distinct source_request_id from metering_values where metering_point_id=$1', [b.id])).toEqual([{ source_request_id: null }])
+  expect((await requestCases(payload)).filter(row => row.reason === 'e66_series_not_requested')).toEqual([
+    { status: 'open', reason: 'e66_series_not_requested', point: a.external },
+    { status: 'open', reason: 'e66_series_not_requested', point: b.external }])
+}, 300000)
+
+it.each([
+  ['en serie som inte begärdes', 1, full],
+  ['den begärda serien', 0, { status: 'sent', received: false, hours: 0 }],
+])('25.8: %s väntar på en person', async (_name, blocked, expected) => {
+  const points = [await register(newId()), await register(newId())]
+  const request = await ownRequest(points[0], '20261114', '20261115')
+  const move = (grid: string | null) => stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query('update metering_points set grid_owner_id=$2 where id=$1', [points[blocked].id, grid])
+  })
+  const payload = reply(request.reference, wire(points[1].external), wire(points[0].external))
+  const resume = await step(0)
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await resume()
+  await move(null)
+  await expire(payload)
+  expect(await run(2)).toBe('[]')
+  // Bara den begärda serien avgör om begäran är besvarad.
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [APERAK, CONTRL], unqueued: 0 })
+  expect(await requestState(request.id)).toMatchObject(expected)
+  await move(c.grid)
+  await expire(payload)
+  expect(await run(2)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 24 })
+}, 300000)
+
+it('25.8: underlag för faktura skapas inte på en del av svaret', async () => {
+  const a = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261116', 'billing_underlay')
+  const payload = reply(request.reference, wire(a.external), wire(a.external, 4, 15))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 48 })
+  expect(await rows('select count(*)::int n from billing_underlays where metering_point_id=$1', [a.id])).toEqual([{ n: 0 }])
+}, 300000)
+
+it('25.8: ett annat bolags begäran och punkt rörs aldrig', async () => {
+  const a = await register(newId()), b = await register(newId()), company = principals[1]
+  const customer = randomUUID(), site = randomUUID(), twin = { external: a.external, id: randomUUID() }
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into customers(id,company_id,customer_type,full_name) values ('${customer}','${company.id}','private','Syntetisk Kund');
+    insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ('${site}','${company.id}','${customer}','${a.external}','${company.grid}');
+    insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+      values ('${twin.id}','${company.id}','${customer}','${site}','${site}','${a.external}','${a.external}','${a.external}','${company.grid}','${NETWORK}','TES');
+    set session_replication_role=origin`)
+  const foreign = await ownRequest(twin, '20261114', '20261116', 'meter_values', company, { customer, site })
+  const own = await ownRequest(a, '20261114', '20261116')
+  // Filen till det egna bolaget nämner det andra bolagets begäran: den hålls hel.
+  const wrong = reply(foreign.reference, wire(a.external, 6), wire(b.external, 6))
+  send(wrong)
+  expect(await run(2)).toBe('[]')
+  expect(await state(wrong)).toMatchObject({ hours: 0 })
+  const right = reply(own.reference, wire(a.external), wire(a.external, 4, 15))
+  send(right)
+  expect(await run(3)).toBe('[]')
+  expect(await requestState(own.id)).toEqual({ ...full, hours: 48 })
+  expect(await requestState(foreign.id)).toEqual({ status: 'sent', received: false, coverage: null, missing: null, hours: 0 })
+  expect(await rows('select count(*)::int n from metering_values where company_id=$1 and metering_point_id=$2', [company.id, twin.id])).toEqual([{ n: 0 }])
+  expect(await rows(`select count(*)::int n from gridex_e66_intake.point_request_basis where company_id=$1`, [company.id])).toEqual([{ n: 0 }])
 }, 300000)

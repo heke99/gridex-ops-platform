@@ -162,6 +162,29 @@ export function committedPointDeliveryMixedBody(revision: string, baseBody: stri
   expect(baseBody.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
   return baseBody.replace(anchor, () => replacement)
 }
+// A stepwise source that answers one own request passes the private owners. The migration declares
+// the predecessor hash and every replacement. The hash binds the full text before the patch.
+export function committedPointRequestPatch(revision: string, signature: string) {
+  const migration = '20270120652001_e66_request_point_delivery.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, list] = blocks[1].match(/^'([0-9a-f]{32})',ARRAY\[([\s\S]*?\])\]\)/) ?? []
+  const pairs = [...(list ?? '').matchAll(/\['((?:[^']|'')+)',\s*'((?:[^']|'')+)'\]/g)]
+    .map(([, before, after]) => [before.replaceAll("''", "'"), after.replaceAll("''", "'")] as const)
+  if (!guardHash || !pairs.length) throw Error('native_e66_point_request_source_chain_conflict')
+  const swap = (body: string, from: 0 | 1) => pairs.reduce((text, pair) => {
+    expect(text.split(pair[from]), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return text.replace(pair[from], () => pair[from ? 0 : 1])
+  }, body)
+  const bound = (body: string) => {
+    expect(createHash('md5').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return body
+  }
+  return { apply: (body: string) => swap(bound(body), 0), predecessor: (body: string) => bound(swap(body, 1)) }
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

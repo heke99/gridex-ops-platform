@@ -110,6 +110,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const mixedMeteringMigration = '20261124152320_normalize_mixed_e66_per_ide.sql'
   const mixedReplyMigration = '20261124152330_verify_mixed_e66_e73_reply_basis.sql'
   const pointDeliveryMigration = '20270120646001_e66_point_delivery.sql'
+  const pointRequestMigration = '20270120652001_e66_request_point_delivery.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
@@ -127,22 +128,33 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_commit_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120601000_e66_unknown_point.sql', writer, 'migration-history-manifest.additions.json'],
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
-    ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', pointDeliveryMigration, mixedWriter, 'migration-history-manifest.additions.json'],
+    ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', pointRequestMigration, mixedWriter, 'migration-history-manifest.additions.json'],
   ] as const
   // The stepwise point delivery reaches the producers only through the reviewed callers above.
   // Text, owner, search_path and EXECUTE are still bound for every function of the chain.
   const pointDeliveryOwners = [
     ['public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
     ['public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
-    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
+    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointRequestMigration],
     ['public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)', pointDeliveryMigration],
     ['gridex_e66_intake.record_point_replaced_hour_v1(uuid,text,uuid,text,integer,jsonb,uuid)', pointDeliveryMigration],
     ['gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)', pointDeliveryMigration],
     ['gridex_e66_intake.release_point_delivery_hold_v1(gridex_e66_intake.work,text,uuid)', pointDeliveryMigration],
     ['gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)', pointDeliveryMigration],
-    ['gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)', pointDeliveryMigration],
+    ['gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)', pointRequestMigration],
     ['gridex_e66_intake.close_delivery_failure_v1()', pointDeliveryMigration],
+    ['gridex_e66_intake.point_request_v1(uuid)', pointRequestMigration],
+    ['gridex_e66_intake.bind_point_request_v1(gridex_e66_intake.work,ediel_messages,uuid,jsonb)', pointRequestMigration],
+    ['gridex_e66_intake.point_request_stored_v1(uuid,uuid)', pointRequestMigration],
+    ['gridex_e66_intake.sync_point_request_v1(gridex_e66_intake.work,uuid)', pointRequestMigration],
   ] as const
+  // Existing owners that the same migration patches in place, with exact replacements.
+  const pointRequestPatches = [
+    mixedQualification,
+    'gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)',
+    'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',
+    'public.gridex_sync_current_e66_request_v1(uuid,uuid,uuid,uuid,uuid[],jsonb)',
+  ]
   const serviceEntries = new Set<string>([publicEntry, ...[...laterCallers, ...pointDeliveryOwners]
     .map(([signature]) => signature).filter(signature => signature.startsWith('public.'))])
   const baselineOwners = new Set<string>(signatures)
@@ -167,7 +179,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   ])
   return {
     signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, pointDeliveryOwners, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
+    laterCallers, pointDeliveryOwners, pointRequestPatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
     durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }
 }
