@@ -63,7 +63,9 @@ function blocked(readiness: SwitchReadinessResult, error: InvalidSwitchStart): S
 }
 
 /** An existing switch is bound to one agreement. Never look up the newest one for the site. */
-export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: Evidence & { request: SwitchRequest },
+export async function evaluateSwitchRequestReadiness(
+  db: SupabaseClient,
+  input: Evidence & { request: SwitchRequest },
   agreements?: ReadonlyMap<string, SwitchAgreement>,
 ) {
   const { request, site, now } = input
@@ -101,8 +103,13 @@ export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: 
     })
     readiness.isReady = false
   }
-  const plan = planSwitchStart({ requestType: request.request_type, requestedStartDate: request.requested_start_date, today: now }, intent)
-  if (plan.review) {
+  // A past start is not a new problem once the original has been prepared.
+  const beforePreparation = ['queued', 'draft', 'manual_followup_required'].includes(request.status)
+    && !request.outbound_z03_message_id && !request.submitted_at && !request.completed_at && !request.confirmed_start_date
+  const plan = beforePreparation ? planSwitchStart({
+    requestType: request.request_type, requestedStartDate: request.requested_start_date, today: now,
+  }, intent) : null
+  if (plan?.review) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', plan.review.message))
   } else if (!request.requested_start_date || (intent.mode === 'specific_date' && request.requested_start_date !== intent.date)) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', 'Kontrollera att ärendets startdatum stämmer med det signerade avtalet.'))
