@@ -5,6 +5,7 @@
 // fabricated. All authority/custody/endpoint/route functions come from source.
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { z02ReadingSql } from './helpers/z02ReadingSql'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ownerSource } from './helpers/sourceOwnerFixtures'
@@ -170,6 +171,7 @@ beforeEach(async () => {
     'gridex_received_sources.capture_utilts_insert_v1(', 'public.gridex_ediel_message_inbound_email_tenant_guard(',
     'public.ediel_record_inbound_reception_v1(']) await db.exec(definition('FUNCTION', name,
       forwardFunctions.some(([forwardName]) => forwardName === name) ? preForward : schema))
+  await db.exec(z02ReadingSql(schema))
   // Lock-only finite graph: no authority/verdict/data returned. Actual endpoint
   // and actor functions still read and lock their real fixture tables. This
   // component does not qualify full graph concurrency or native isolation.
@@ -193,6 +195,7 @@ beforeEach(async () => {
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.address_owner_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.file_mail_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.require_response_actor_v1('))
+  for (const table of ['tenant_actor_roles', 'tenant_ediel_profiles']) await db.exec(definition('TABLE', `public.${table} (`))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.receipt_instant_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.agent_at_receipt_v1('))
   await db.query('insert into companies(id,name) values($1,$2)', [company, 'Synthetic technical owner'])
@@ -290,6 +293,9 @@ describe('IMP05 protected unattributed original mailbox return route component',
     await installForward()
     // Only the queue admission boundary is under test. The synthetic rule IDs
     // are not evidence of a published rule pack or a provider delivery.
+    await db.exec('create schema if not exists gridex_ack_authority; create schema if not exists gridex_ediel_source_rules')
+    for (const name of ['gridex_ack_authority.prodat_envelope_edition_v1', 'gridex_ack_authority.prodat_original_edition_v1',
+      'gridex_ediel_source_rules.prodat_send_edition_v1', 'public.gridex_ediel_header_edition_expired_v1']) await db.exec(definition('FUNCTION', `${name}(`))
     await db.exec(definition('FUNCTION', 'public.gridex_validate_ediel_outbox_tenant_and_snapshot('))
     const snapshot = schema.match(/^CREATE TRIGGER ediel_outbox_tenant_snapshot_trg .*;$/m)
     if (!snapshot) throw Error('Missing outbox snapshot trigger')

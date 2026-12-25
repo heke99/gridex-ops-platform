@@ -191,7 +191,7 @@
    "expected": "deny_404",
    "evidence": [
     "lib/staff-api/customerHandlers.ts:72#export async function getStaffCustomer(request: NextRequest,",
-    "lib/staff-api/customerHandlers.ts:75#const customer = await findStaffCustomer(ctx.companyId, ref)"
+    "lib/staff-api/customerHandlers.ts:75#const customer = await findStaffCustomer(ctx.companyId, ref, ctx.actorUserId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -231,7 +231,7 @@
    "expected": "deny_404",
    "evidence": [
     "lib/staff-api/customerHandlers.ts:82#export async function patchStaffCustomerContact(request: Nex",
-    "lib/staff-api/customerHandlers.ts:89#const customer = await findStaffCustomer(ctx.companyId, ref)"
+    "lib/staff-api/customerHandlers.ts:89#const customer = await findStaffCustomer(ctx.companyId, ref, ctx.actorUserId)"
    ],
    "coverage": "COVERED",
    "tests": [

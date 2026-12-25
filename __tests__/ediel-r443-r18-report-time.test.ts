@@ -104,7 +104,7 @@ const routines = [
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',
-  'validate_rejected_contract_v3','valid_rejected_item_v3','legacy_retry_item_v1','persist_series_v2','persist_series_v1','persist_consumption_before_precision_v1','stored_contract_v1','decimal_rules_v1','preserve_committed_projection_v1','persist_consumption_before_actor_v1',
+  'validate_rejected_contract_v3','valid_rejected_item_v3','legacy_retry_item_v1','persist_series_v2','persist_series_v1','persist_consumption_before_precision_v1','stored_contract_tokens_v1','stored_contract_v1','decimal_rules_v1','preserve_committed_projection_v1','persist_consumption_before_actor_v1',
 ]
 async function seed(raw: string, sid: string, receivedAt: string, code = 'E66') {
   await db.query(`insert into public.ediel_messages(id,company_id,environment,test_flag,message_received_at,direction,message_family,message_code,raw_payload,parsed_unb_sender_ediel_id) values($1,$2,$5,$6,$7,'inbound','UTILTS',$4,$3,'91100')`, [sid,company,raw,code,environment,1,receivedAt])

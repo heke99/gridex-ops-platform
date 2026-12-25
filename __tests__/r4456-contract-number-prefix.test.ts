@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { toSafeCompanyProfileError } from '@/lib/errors/safeActionErrors'
 vi.mock('@/lib/supabase/service', () => ({supabaseService:{}}))
@@ -19,7 +20,7 @@ const number = async (company:string) => (await db.query<{n:string}>(
 const long = /avtalsnumret.*35 tecken/i
 beforeAll(async()=>{
   db=await createFullCanonicalDatabase()
-  await db.exec(readFileSync('supabase/migrations/20270120570001_contract_number_prefix_length.sql','utf8'))
+  await applyForwardMigration(db,'20270120570001_contract_number_prefix_length')
   await db.exec(readFileSync('supabase/migrations/20261001012305_ediel_customer_record_class_retention.sql', 'utf8').match(/^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;$/m)![0])
 },120000)
 afterAll(async()=>{ await db?.close() })

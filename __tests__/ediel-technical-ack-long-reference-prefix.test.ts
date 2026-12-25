@@ -5,7 +5,7 @@
 // Public rows, captured-source basis and current-endpoint readers are declared
 // finite IO ports. No private accepted authority, native admission or SMTP is
 // seeded or claimed. Full-trigger/native qualification remains a separate gate.
-import {canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
+import {CAPTURE_BEFORE_COLLECTION_12,canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
 import {createHash} from 'node:crypto'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -60,7 +60,7 @@ function fileGuardEdits(){
   return edits
 }
 // 540500 replaced only the original lookup. Recover its exact previous span
-// from the same pinned capture as r4456-contrl-original-lookup.
+// from the pinned capture before collection 12.
 const originalLookupHash='98899790ac1f386ce749e33f194dc0d8ecc487820e0b71678e4efe9d28e0bf59'
 function lookupSpan(body:string, anchor:string){
  const start=body.indexOf(anchor)
@@ -72,7 +72,7 @@ let previousSpan:string|undefined
 function lookupEdit(body:string){
  if(digest(body)!==originalLookupHash)throw Error('closed_capture_epoch_unrecognized')
  if(!previousSpan){
-  const before=functionBody(definition('gridex_ediel_technical_ack.require_contrl_v1',canonicalSchemaForPglite('00a013831')))
+  const before=functionBody(definition('gridex_ediel_technical_ack.require_contrl_v1',canonicalSchemaForPglite(CAPTURE_BEFORE_COLLECTION_12)))
   expect(digest(before)).toBe(repeatedFileHash)
   previousSpan=lookupSpan(before,' -- Source-prescribed first14')
  }

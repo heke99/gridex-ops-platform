@@ -280,11 +280,11 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51672469814: Collection 9 with the tenant lifecycle guards for every role. Same reader scope.
     'bc97c88b4a2ccf9efc934547f65753b97732ca54242d8707cba5671ceea8ec9b':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
-    # Capture 51679945869: collections 10 and 11 (20261229000000 to 20270120540090). Same reader scope.
-    '11ef1fe69948c2a6db83ebdde5f120100909322fdcfa57df9e8ba76205231dfa':
+    # Capture 51711458254: collections 10 and 11 (20261229000000 to 20270120540091). Same reader scope.
+    'ec059ee59735f9a256e24f27def4a6ea1cfd552d05d8ba748559725e08ce185a':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
-    # Capture 51703129943: collection 12 (20270120500000 to 20270120596000). Same reader scope.
-    'c15823772b413f9a43ded35871e46a2c13b49e379ba702992f54c60d7a667dae':
+    # Capture 51717850457: collection 12 (20270120500000 to 20270120596000). Same reader scope.
+    '3ebb69f051b878fd3d45e3e7b20358fc9b4485bad04f5d01c52cee138816f4f1':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'

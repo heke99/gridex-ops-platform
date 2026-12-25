@@ -48,7 +48,7 @@ for (const token of profiles) {
       expect(mutated).not.toBe(original)
       const guide = (rawPayload: string) => validateEdifactHeaderGuide({ direction: 'outbound', rawPayload })
       expect(guide(original)).toEqual([])
-      expect(guide(mutated)).toContainEqual(expect.objectContaining({ blocking: true, fieldPath: token.endsWith(':E2SE6A') && index === 4 ? 'UNH/S010' : path }))
+      expect(guide(mutated)).toContainEqual(expect.objectContaining({ blocking: true, fieldPath: /:E2SE[67]A$/.test(token) && index === 4 ? 'UNH/S010' : path }))
       if (ack) {
         const sourceMessage = energyHandoffMessage()
         const check = (raw_payload: string) => validateAckPreflight({ sourceMessage, ackMessage: {

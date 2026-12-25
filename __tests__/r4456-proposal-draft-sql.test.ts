@@ -2,12 +2,15 @@
 // Bara servern får läsa ett sparat val vars händelse redan har ett påbörjat meddelande. Hela schemat, två bolag.
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+import { CAPTURE_BEFORE_COLLECTION_12, createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 const id = (n: number) => '20000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const patch = '20270120522000_production_draft_resume'
-it('läser det sparade valet efter reservation och nekar allt annat', async () => {
-  const db = await createFullCanonicalDatabase()
+// Den nuvarande bilden innehåller redan ändringen. Läget före den prövas på den tidigare bilden, med samma krav efteråt.
+const captured = isCaptured(patch + '.sql')
+it.each(captured ? ['tidigare bild', 'nuvarande bild'] : ['nuvarande bild'])('läser det sparade valet efter reservation och nekar allt annat: %s', async capture => {
+  const earlier = capture === 'tidigare bild'
+  const db = await createFullCanonicalDatabase(earlier ? CAPTURE_BEFORE_COLLECTION_12 : undefined)
   try {
     await applyForwardMigration(db, '20270120431301_production_notice_reviews')
     await db.exec(`create or replace function public.ediel_production_contract_source_v1(p_company_id uuid,p_event_id uuid,p_actor_user_id uuid)
@@ -45,8 +48,9 @@ it('läser det sparade valet efter reservation och nekar allt annat', async () =
         values('${s.event}','${id(90 + n)}','${s.company}','${s.actor}','${id(92 + n)}',${message ? `'${s.message}','${'a'.repeat(64)}'` : 'null,null'}); set session_replication_role=origin;`) }
     await reserve(1, false)
     // Före ändringen: ett avbrutet försök går varken att läsa eller slutföra.
-    await expect(read(1)).rejects.toThrow(/already_reserved/)
-    await applyForwardMigration(db, patch)
+    if (earlier || !captured) await expect(read(1)).rejects.toThrow(/already_reserved/)
+    if (earlier) await db.exec(readFileSync(`supabase/migrations/${patch}.sql`, 'utf8'))
+    else await applyForwardMigration(db, patch)
     expect(await read(1)).toMatchObject({ fingerprint: first.fingerprint, reserved: { messageId: null } })
     await reserve(1, true)
     expect((await read(1)).reserved).toEqual({ messageId: scope(1).message })

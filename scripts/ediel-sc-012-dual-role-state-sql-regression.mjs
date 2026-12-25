@@ -17,6 +17,9 @@ const functions = [
   'gridex_received_sources.permission_date_v1',
   'gridex_received_sources.permission_time_v1',
   'gridex_received_sources.permission_wire_v1',
+  // Blank last fields of a received Z04 and Z14 (20270120563001).
+  'gridex_utilts_binding.wire_tokens_v1',
+  'gridex_received_sources.received_prodat_spacing_v1',
   'gridex_received_sources.permission_partition_wire_v1',
   'gridex_received_sources.supply_wire_v1',
   'gridex_received_sources.normal_switch_wire_v1',

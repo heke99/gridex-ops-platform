@@ -170,6 +170,7 @@ beforeAll(async () => {
   // Rollen prövas med den riktiga 5.1-migreringen i ett separat integrationsprov.
   await applyForwardMigration(io.db, '20270110140000_last_resort_request')
   await applyForwardMigration(io.db, '20270110164000_preserve_offer_choice')
+  await applyForwardMigration(io.db, '20270120520000_last_resort_area_hold')
   // Ett rollbeslut per bolag, miljö och nätområde till den sista juni.
   await io.db.exec(`
     CREATE OR REPLACE FUNCTION public.gridex_last_resort_lookup_v1(p_company_id uuid,p_environment text,p_grid_area text,
@@ -671,10 +672,10 @@ describe('Bolag och behörighet', () => {
       has_function_privilege('anon',p.oid,'execute') as anon, has_function_privilege('authenticated',p.oid,'execute') as authenticated, has_function_privilege('service_role',p.oid,'execute') as service
       from pg_proc p where p.proname like 'gridex_last_resort_%' order by 1`)
     const combined = signatures.some(row => row.name === 'gridex_last_resort_roles_v1')
-    expect(signatures).toHaveLength(combined ? 17 : 14)
+    expect(signatures).toHaveLength(combined ? 18 : 15)
     if (combined) expect(signatures.some(row => row.name === 'gridex_last_resort_agent_v1')).toBe(true)
     for (const row of signatures) expect(row).toMatchObject({ definer: true, anon: false, authenticated: false, config: ['search_path=pg_catalog, pg_temp'] })
-    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_lookup_v1', 'gridex_last_resort_notice_task_v1', 'gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
+    expect(signatures.filter(row => row.service).map(row => row.name)).toEqual(['gridex_last_resort_area_hold_v1', 'gridex_last_resort_lookup_v1', 'gridex_last_resort_notice_task_v1', 'gridex_last_resort_open_case_v1', 'gridex_last_resort_read_v1',
       'gridex_last_resort_register_source_v1', 'gridex_last_resort_review_source_v1',
       ...(combined ? ['gridex_last_resort_roles_v1', 'gridex_last_resort_set_role_v1'] : []), 'gridex_last_resort_takeover_v1', 'gridex_last_resort_update_case_v1'])
     expect(await all(`select r.rolname, p.privilege from (values ('anon'),('authenticated'),('service_role')) r(rolname), (values ('INSERT'),('UPDATE'),('DELETE')) p(privilege)

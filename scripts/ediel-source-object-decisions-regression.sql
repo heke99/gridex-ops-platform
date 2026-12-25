@@ -173,13 +173,19 @@ BEGIN
   PERFORM pg_temp.object_reject('actual-exclusive-end-'||label||'-cannot-qualify',altered);
   EXECUTE format('UPDATE public.%I SET valid_to=NULL WHERE company_id=$1',CASE label WHEN 'profiles' THEN 'tenant_ediel_profiles' WHEN 'identifiers' THEN 'tenant_actor_identifiers' ELSE 'tenant_actor_roles' END) USING f.company_id;
  END LOOP;
+ -- Two enabled assignments from before the activation rules (areas, agent evidence), placed as in the native agent fixture.
+ SET LOCAL session_replication_role=replica;
  INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
  VALUES(f.company_id,'test','00000000-0000-4000-8000-00000000f811','ediel_transport_agent',true,'2020-01-01','SYNTHETIC EDI agreement',DATE '2020-01-01',(SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=f.company_id AND environment='test'),DATE '2020-01-01'),
        (f.company_id,'test','00000000-0000-4000-8000-00000000f812','ediel_transport_agent',true,'2020-01-01','SYNTHETIC EDI agreement',DATE '2020-01-01',(SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=f.company_id AND environment='test'),DATE '2020-01-01');
+ SET LOCAL session_replication_role=origin;
  altered:=jsonb_set(f.facts,'{objects,0,party,receiver,evidence,records,relations}',
   (SELECT jsonb_agg(to_jsonb(r)) FROM (SELECT id,company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,valid_to FROM public.tenant_counterparty_relations WHERE company_id=f.company_id)r));
  PERFORM pg_temp.object_reject('actual-ambiguous-delegation-cannot-qualify',altered);
+ -- An enabled assignment is protected evidence, so the fixture rows leave the same way they came.
+ SET LOCAL session_replication_role=replica;
  DELETE FROM public.tenant_counterparty_relations WHERE company_id=f.company_id;
+ SET LOCAL session_replication_role=origin;
  -- Revalidation uses real current owner rows, not just internally plausible proof.
  UPDATE public.tenant_actor_identifiers SET identifier_value='71003' WHERE company_id=f.company_id;
  PERFORM pg_temp.object_reject('identity-owner-changed-after-capture',f.facts);

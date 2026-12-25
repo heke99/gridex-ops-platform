@@ -14,9 +14,9 @@ const preimage='d2fd0bf5d193b6888d5a41c064a24e5b020446b3b5332493963fa1dedee3e5a9
 const laterPostimage='e2bba947e4ade9d3a1128cc826f6b43b336da0733ba35d90eb43b498f53e350e'
 // Captured owner (20261019170000) adds only the Z04/C executed-start compensation on top.
 const compensationPostimage='c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e'
-// Production receipt (20261229500000), Z23 per object (20270120250002)
-// and production cancellation (20270120340000) retain the Z05/C sender guard.
-const productionPostimage='0c4ee55abb7e4bc861568a4bd169d5cb18226a4a2ba9ab71664dce1b69d76b0b'
+// Production receipt (20261229500000), Z23 per object (20270120250002),
+// production cancellation (20270120340000) and late ground (20270120541600) retain the Z05/C sender guard.
+const productionPostimage='a6b3a641ba8a819c1e6ef6dca1c1dfda58b7c5861d2fcaae49508b8cba0c9ad1'
 const successors=[laterPostimage,compensationPostimage,productionPostimage]
 const schema=readFileSync(`${root}/supabase/schema.sql`,'utf8')
 const {PGlite}=await import(pathToFileURL(process.env.EDIEL_PGLITE_MODULE??`${root}/node_modules/@electric-sql/pglite/dist/index.js`).href)

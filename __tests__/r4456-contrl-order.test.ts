@@ -3,8 +3,8 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+import { CAPTURE_BEFORE_COLLECTION_12, createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
 import { previewContrlPriority } from '@/lib/ediel/sla/contrlPriorityPreview'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -53,19 +53,34 @@ const summer: Item[] = [
 const winter: Item[] = [
   { n: 10, received: '2027-12-05T10:00:00Z', unb: '271205:1059' }, { n: 11, received: '2027-12-05T10:00:30Z', mail: '2027-12-05T09:59:50Z', unb: '271205:1059' },
   { n: 12, received: '2027-12-05T10:01:00Z', unb: '271205:1031' }]
-beforeAll(async () => {
-  db = await createFullCanonicalDatabase(); await prepareServiceRole(db)
+const prepare = async () => {
+  await prepareServiceRole(db)
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
-}, 180_000)
+}
+beforeAll(async () => { db = await createFullCanonicalDatabase(); await prepare() }, 180_000)
 afterAll(async () => { await db?.close() })
-beforeEach(async () => { await seed(`delete from ediel_outbox; delete from ediel_messages; delete from inbound_email_messages; delete from companies;
-  insert into companies(id,name,status) values('${A}','Bolag A','active'),('${B}','Bolag B','active')`) })
+const empty = async () => { await seed(`delete from ediel_outbox; delete from ediel_messages; delete from inbound_email_messages; delete from companies;
+  insert into companies(id,name,status) values('${A}','Bolag A','active'),('${B}','Bolag B','active')`) }
+beforeEach(empty)
 
 it('före ändringen styr bara köns ordning', async () => {
-  await put(summer)
-  expect(await drain()).toEqual([10, 11, 12])
-  await applyForwardMigration(db, '20270120521000_ediel_outbox_contrl_order')
-}, 60_000)
+  const migration = '20270120521000_ediel_outbox_contrl_order', current = db
+  if (isCaptured(migration + '.sql')) {
+    // Den nuvarande bilden innehåller redan ändringen. Läget före den finns bara i den tidigare bilden.
+    db = await createFullCanonicalDatabase(CAPTURE_BEFORE_COLLECTION_12)
+    try {
+      await prepare(); await empty(); await put(summer)
+      expect(await drain()).toEqual([10, 11, 12])
+      await empty(); await put(summer)
+      await db.exec(readFileSync(`supabase/migrations/${migration}.sql`, 'utf8'))
+      expect(await drain()).toEqual([12, 11, 10])
+    } finally { await db.close(); db = current }
+  } else {
+    await put(summer)
+    expect(await drain()).toEqual([10, 11, 12])
+  }
+  await applyForwardMigration(db, migration)
+}, 180_000)
 it.each([['sommartid', summer], ['vintertid', winter]])('närmaste mål först, lika med den befintliga beräkningen, i %s', async (_name, items) => {
   await put(items)
   expect(preview(items)).toEqual([12, 11, 10])

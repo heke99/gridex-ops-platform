@@ -21,6 +21,9 @@ const replyRoute = [...fs.readFileSync('supabase/migrations/20270102213000_ediel
 // 20270120330000 extends the same check once more.
 const productionReference = /DO \$guard\$[\s\S]*?\$guard\$;/.exec(
   fs.readFileSync('supabase/migrations/20270120330000_ediel_match_production_reference.sql', 'utf8'))![0]
+// 20270120542202 wraps the check that applies: one open review per grid area may lack a customer.
+const areaReview = /DO \$guard\$[\s\S]*?\$guard\$;/.exec(
+  fs.readFileSync('supabase/migrations/20270120542202_brp_review_periods.sql', 'utf8'))![0]
 
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
@@ -67,11 +70,13 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     expect(replyRoute).toHaveLength(1)
     await db.exec(replyRoute[0])
     await db.exec(productionReference)
+    await db.exec(areaReview)
     const rebuilt = await taskCheck()
     expect(rebuilt).toContain('ediel_supply_reception')
     expect(rebuilt).toContain('ediel_actor_test_watch')
     expect(rebuilt).toContain('ediel_reply_route')
     expect(rebuilt).toContain('ediel_production_reference')
+    expect(rebuilt).toContain('gridex_reconcile_brp_days_v1')
     if (extended) expect(rebuilt).toBe(captured)
     await db.exec(extension)
     expect(await taskCheck()).toBe(rebuilt)
