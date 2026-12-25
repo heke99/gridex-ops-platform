@@ -40,6 +40,9 @@ async function run(request: NextRequest) {
     })
     return NextResponse.json({ ok: true, result })
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'automation_already_running') {
+      return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
+    }
     const traceId = randomUUID()
     console.error('[end-to-end-reconciliation] failed', { traceId, companyId, error })
     return NextResponse.json({

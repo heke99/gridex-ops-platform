@@ -125,6 +125,9 @@ async function run(request: NextRequest) {
       result,
     }, { status: ok ? 200 : 503 })
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'automation_already_running') {
+      return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
+    }
     const traceId = randomUUID()
     console.error('[daily-reconciliation] failed', { traceId, companyId, error })
     return NextResponse.json({
