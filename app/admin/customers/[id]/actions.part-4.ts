@@ -5,7 +5,7 @@ import { redirect } from "next/navigation"
 
 
 import { createSupabaseServerClient } from "@/lib/supabase/server"
-import { requireAdminActionAccess } from "@/lib/admin/guards"
+import { requireAdminActionAccess, requireCompanyOperationalActionAccess } from "@/lib/admin/guards"
 import { assertBillingUnderlayTenant, assertContractTenant, assertCustomerSiteTenant, assertMeteringPointTenant, assertPowerOfAttorneyTenant, loadCustomerTenantContext } from "@/lib/tenant/entityGuards"
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
@@ -841,7 +841,8 @@ export async function verifyCustomerSiteGridOwnerManually(formData: FormData) {
     throw new Error('Kund, bolag, anläggning, nätägare och nätområdeskod krävs för verifiering.')
   }
 
-  const access = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  // Bolaget kommer ur formuläret. Handläggaren ska höra dit innan något läses.
+  const access = await requireCompanyOperationalActionAccess(companyId, [MASTERDATA_PERMISSIONS.WRITE])
   await assertCustomerSiteTenant({ companyId, customerId, siteId: customerSiteId })
 
   const gridOwner = await supabaseService
