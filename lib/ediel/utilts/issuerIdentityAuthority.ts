@@ -50,17 +50,22 @@ export async function readUtiltsIssuerIdentityAuthority(input:{message:EdielMess
   physical={messageReference:segmentComposite({...bgms[0],raw:segmentUntrimmedRaw(bgms[0])},2,wire.una)[0]||null,
    transactions:wire.segments.filter(t=>t.tag==='IDE').map((t,transactionIndex)=>({transactionIndex,transactionId:segmentComposite({...t,raw:segmentUntrimmedRaw(t)},2,wire.una)[0]}))}
  }catch{return held(message,policy,'ediel_utilts_issuer_source_scope_unavailable')}
- let reply:Awaited<ReturnType<typeof supabaseService.rpc>>
- try{
-  reply=await supabaseService.rpc('gridex_read_utilts_issuer_identity_authority_v1',{p_company_id:message.company_id,p_message_id:message.id})
- }catch{
-  // This local transport incident proves no namespace/history fact. Preserve
-  // the one operational owner's independent national guide diagnostics while
-  // holding only otherwise accepted own transactions without an absence claim.
-  return held(message,policy,'ediel_utilts_issuer_identity_read_failed')
+ // This RPC only reads immutable source evidence. Retry a failed read once,
+ // preserving the same tenant and source. An explicit hold is a decision.
+ const read = async () => {
+  try {
+   return await supabaseService.rpc('gridex_read_utilts_issuer_identity_authority_v1',{
+    p_company_id:message.company_id,p_message_id:message.id,
+   })
+  } catch {
+   return null
+  }
  }
- const {data,error}=reply
- if(error||!data)return held(message,policy,'ediel_utilts_foreign_issuer_basis_unavailable')
+ let reply=await read()
+ if(!reply||reply.error)reply=await read()
+ if(!reply||reply.error)return held(message,policy,'ediel_utilts_issuer_identity_read_failed')
+ const {data}=reply
+ if(!data)return held(message,policy,'ediel_utilts_foreign_issuer_basis_unavailable')
  const result=data as {version?:unknown;companyId?:unknown;environment?:unknown;sourceMessageId?:unknown;sourcePayloadHash?:unknown;
   status?:unknown;authorityVersionId?:unknown;namespaceEpoch?:unknown;messageReferenceCollision?:unknown;transactionReferenceCollisions?:unknown;holdReason?:unknown}
  if(result.version!==1||result.companyId!==message.company_id||result.environment!==message.environment||result.sourceMessageId!==message.id

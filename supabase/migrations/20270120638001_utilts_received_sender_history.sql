@@ -1,0 +1,264 @@
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
+-- Preserve the existing admission, revocation, retention and first-effect
+-- checks. Only the issuer read gains a second, receipt-bound evidence path.
+DO $guard$
+DECLARE f regprocedure := 'gridex_utilts_issuer.read_v1(uuid,uuid)'::regprocedure;
+BEGIN
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc WHERE oid=f)
+      IS DISTINCT FROM '5e58ab6281cfb7ab6c714c7429de11dc7113ec3bf3b1f425d7d3f67487974d6b'
+    OR (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
+        WHERE oid='gridex_utilts_issuer.capture_insert_v1()'::regprocedure)
+      IS DISTINCT FROM '1c761197991a867c94a530a30dda414733ad0bfc87cc084cc03aa808683e001c'
+  THEN RAISE EXCEPTION 'Unexpected UTILTS issuer predecessor'; END IF;
+  EXECUTE replace(pg_get_functiondef(f),'FUNCTION gridex_utilts_issuer.read_v1(',
+    'FUNCTION gridex_utilts_issuer.read_before_registry_v1(');
+END $guard$;
+REVOKE ALL ON FUNCTION gridex_utilts_issuer.read_before_registry_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+-- A private, append-only first observation. No message bodies or recipients
+-- are needed to remember a number after expiry of the original.
+CREATE TABLE gridex_utilts_issuer.first_number (
+  environment text NOT NULL CHECK(environment IN ('test','production')),
+  issuer text NOT NULL,
+  field_number text NOT NULL CHECK(field_number IN ('203','505')),
+  number text NOT NULL CHECK(length(number) BETWEEN 1 AND 35),
+  source_id uuid NOT NULL,
+  PRIMARY KEY(environment,issuer,field_number,number)
+);
+CREATE TABLE gridex_utilts_issuer.receipt_authority (
+  source_id uuid PRIMARY KEY,
+  receipt_id uuid NOT NULL UNIQUE,
+  payload_hash text NOT NULL,
+  issuer text NOT NULL,
+  route_id uuid NOT NULL,
+  registry_hash text NOT NULL,
+  certificate_id uuid,
+  authenticated boolean NOT NULL,
+  CHECK (authenticated OR certificate_id IS NOT NULL)
+);
+DO $private$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['first_number','receipt_authority'] LOOP
+    EXECUTE format('ALTER TABLE gridex_utilts_issuer.%I ENABLE ROW LEVEL SECURITY',t);
+    EXECUTE format('REVOKE ALL ON gridex_utilts_issuer.%I FROM PUBLIC,anon,authenticated,service_role',t);
+    EXECUTE format('CREATE TRIGGER immutable_update_delete BEFORE UPDATE OR DELETE ON gridex_utilts_issuer.%I
+      FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.reject_mutation()',t);
+    EXECUTE format('CREATE TRIGGER immutable_truncate BEFORE TRUNCATE ON gridex_utilts_issuer.%I
+      FOR EACH STATEMENT EXECUTE FUNCTION gridex_received_sources.reject_mutation()',t);
+  END LOOP;
+END $private$;
+
+CREATE FUNCTION gridex_utilts_issuer.remember_numbers_v1(
+  a gridex_utilts_issuer.source_admissions, issuer_id text
+) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  -- Same sender lock across companies. The unique index also fences competing
+  -- snapshots. A lost race cannot observe an empty lookup as an approval.
+  PERFORM gridex_utilts_issuer.lock_legal_identity_v1(a.environment,jsonb_build_array(issuer_id,'SVK','260'));
+  -- Keep only physically eligible reference lengths here. The ordinary
+  -- guide validation still owns missing or malformed field diagnostics.
+  INSERT INTO gridex_utilts_issuer.first_number(environment,issuer,field_number,number,source_id)
+  SELECT DISTINCT a.environment,issuer_id,field_number,number,a.source_message_id FROM (
+    SELECT '203' AS field_number,a.message_reference AS number
+    UNION ALL SELECT '505',x->>'transactionId' FROM jsonb_array_elements(a.transactions) x
+  ) ids WHERE length(number) BETWEEN 1 AND 35
+  ORDER BY field_number,number
+  ON CONFLICT DO NOTHING;
+END $$;
+
+-- Existing privately approved issuers continue to participate, including
+-- observations predating this migration even if the original has expired.
+CREATE FUNCTION gridex_utilts_issuer.remember_registered_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE issuer text;
+BEGIN
+  SELECT legal_identity->>0 INTO STRICT issuer FROM gridex_utilts_issuer.issuer_versions WHERE id=NEW.issuer_version_id;
+  IF nullif(issuer,'') IS NOT NULL THEN PERFORM gridex_utilts_issuer.remember_numbers_v1(NEW,issuer); END IF;
+  RETURN NEW;
+END $$;
+
+CREATE FUNCTION gridex_utilts_issuer.observe_receipt_v1(
+  r gridex_ediel_inbound_receptions.receptions
+) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE
+  a gridex_utilts_issuer.source_admissions%rowtype;
+  m public.ediel_messages%rowtype;
+  mail public.inbound_email_messages%rowtype;
+  actors uuid[]; routes uuid[]; cert uuid; proof jsonb; route public.platform_actor_routes%rowtype;
+  tokens jsonb; ids jsonb; issuer text; sender text; authenticated boolean;
+BEGIN
+  IF r.classification<>'first_reception' OR r.scope->>'family' IS DISTINCT FROM 'UTILTS' THEN RETURN; END IF;
+  SELECT * INTO a FROM gridex_utilts_issuer.source_admissions
+    WHERE source_message_id=r.source_message_id AND company_id=r.company_id AND environment=r.environment
+      AND source_payload_hash=r.canonical_payload_hash AND source_payload_hash=r.received_payload_hash;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT * INTO STRICT m FROM public.ediel_messages WHERE id=a.source_message_id AND company_id=a.company_id;
+  IF m.raw_payload IS NULL THEN RETURN; END IF;
+  SELECT * INTO STRICT mail FROM public.inbound_email_messages WHERE id=r.inbound_email_message_id FOR SHARE;
+  -- Only the header MS identifies the legal issuer. The envelope sender is
+  -- a transport identifier, never an alternative to the legal party.
+  tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
+  SELECT jsonb_agg(x#>'{elements,2}') INTO ids FROM jsonb_array_elements(tokens) x
+    WHERE x->>'tag'='NAD' AND x#>>'{elements,1,0}'='MS'
+    AND (x->>'index')::integer < coalesce((SELECT min((t->>'index')::integer) FROM jsonb_array_elements(tokens)t
+      WHERE t->>'tag'='IDE'),2147483647);
+  issuer:=ids#>>'{0,0}';
+  sender:=gridex_ack_authority.wire_v1(m.raw_payload)#>>'{sender,0}';
+  authenticated:=coalesce(r.transport_source_snapshot->'deliveryAuthenticated'='true'::jsonb,false);
+  IF issuer~'^[0-9]{5}$' AND ids=jsonb_build_array(jsonb_build_array(issuer,'SVK','260'))
+    AND sender=r.scope->>'sender' AND sender=m.sender_ediel_id AND m.environment=a.environment
+    AND encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')=a.source_payload_hash
+    AND a.hold_reason IS DISTINCT FROM 'ediel_utilts_foreign_issuer_binding_ambiguous'
+    AND r.transport_source_snapshot->>'parsePayloadHash'=a.source_payload_hash
+    AND r.transport_source_snapshot->>'mailboxId'=mail.mailbox_id::text
+    AND mail.received_at=r.received_at AND (mail.company_id IS NULL OR mail.company_id=a.company_id)
+    AND (mail.environment IS NULL OR mail.environment=a.environment)
+  THEN
+    SELECT array_agg(p.id ORDER BY p.id) INTO routes FROM public.platform_actor_routes p
+      WHERE p.environment=a.environment AND p.registry_market='EL' AND p.message_family='UTILTS'
+        AND p.is_verified AND p.status='active' AND p.party_id=issuer AND p.interchange_party_id=sender
+        AND p.created_at<=r.recorded_at
+        AND (p.application_reference IS NULL OR p.application_reference=r.scope->>'applicationReference')
+        AND (p.valid_from IS NULL OR p.valid_from<=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
+        AND (p.valid_to IS NULL OR p.valid_to>=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
+        AND public.gridex_jsonb_valid_email(jsonb_build_object('email',btrim(p.communication_address)))
+        AND lower(btrim(p.communication_address))=lower(btrim(mail.from_address));
+    IF cardinality(routes)=1 THEN
+      proof:=gridex_registry_import.route_source_v1(routes[1]);
+      SELECT * INTO STRICT route FROM public.platform_actor_routes WHERE id=routes[1] FOR SHARE;
+      SELECT array_agg(DISTINCT i.actor_id) INTO actors FROM public.platform_actor_identifiers i
+        WHERE i.identifier_type='EdielId' AND i.is_verified AND i.identifier_value=issuer
+          AND i.created_at<=r.recorded_at AND i.updated_at<=r.recorded_at
+          AND (i.valid_from IS NULL OR i.valid_from<=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
+          AND (i.valid_to IS NULL OR i.valid_to>=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date);
+      IF actors=ARRAY[route.actor_id] AND proof->>'status'='source_qualified' AND proof->>'legalEdielId'=issuer AND proof->>'market'='EL'
+        AND proof->>'actorId'=route.actor_id::text AND route.is_verified AND route.status='active'
+        AND route.environment=a.environment AND route.party_id=issuer AND route.interchange_party_id=sender
+        AND route.message_family='UTILTS' AND route.updated_at<=r.recorded_at
+        AND (route.application_reference IS NULL OR route.application_reference=r.scope->>'applicationReference')
+        AND (route.valid_from IS NULL OR route.valid_from<=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
+        AND (route.valid_to IS NULL OR route.valid_to>=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
+        AND EXISTS(SELECT FROM gridex_registry_import.batches b WHERE b.source_sha256=proof->>'sourceSha256'
+          AND b.created_at<=r.recorded_at)
+        AND lower(btrim(route.communication_address))=lower(btrim(mail.from_address))
+      THEN
+        SELECT id INTO cert FROM public.platform_actor_certificates
+          WHERE actor_id=route.actor_id AND environment=a.environment AND ediel_id=sender
+            AND status IN ('valid','expires_soon') AND valid_from<=r.received_at AND valid_to>r.received_at
+            AND created_at<=r.recorded_at AND updated_at<=r.recorded_at AND nullif(btrim(raw_certificate_pem),'') IS NOT NULL
+            AND fingerprint_sha256~'^[a-fA-F0-9]{64}$'
+          ORDER BY valid_to DESC,id LIMIT 1 FOR SHARE;
+        -- Absence of an active manual admission must not bypass an explicit
+        -- revocation for the same legal issuer and sender.
+        IF (cert IS NOT NULL OR authenticated) AND (a.issuer_version_id IS NOT NULL OR NOT EXISTS(
+          SELECT FROM gridex_utilts_issuer.namespaces ns
+          JOIN gridex_utilts_issuer.issuer_versions v ON v.namespace_id=ns.id
+          JOIN gridex_utilts_issuer.revocations rv ON rv.namespace_id=ns.id
+          LEFT JOIN gridex_utilts_issuer.transport_mandate_versions tm
+            ON tm.id=rv.mandate_version_id AND tm.issuer_version_id=v.id
+          WHERE ns.environment=a.environment AND v.legal_identity=ids->0
+            AND rv.effective_at<=a.observed_at AND rv.approved_at<=clock_timestamp()
+            AND (rv.issuer_version_id=v.id OR tm.transport_sender->>0=sender)
+        )) THEN
+          PERFORM gridex_utilts_issuer.remember_numbers_v1(a,issuer);
+          INSERT INTO gridex_utilts_issuer.receipt_authority
+            VALUES(a.source_message_id,r.id,a.source_payload_hash,issuer,route.id,proof->>'sourceSha256',cert,authenticated);
+          RETURN;
+        END IF;
+      END IF;
+    END IF;
+  END IF;
+  IF NOT EXISTS(SELECT FROM gridex_utilts_issuer.source_absence_grounds g WHERE g.source_message_id=a.source_message_id) THEN
+    INSERT INTO public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,description,status)
+    VALUES(a.company_id,a.source_message_id,'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE',
+      'Avsändarens identitetsunderlag saknas','Kontrollera avsändarens registrerade uppgifter och transporten för meddelandet.','open')
+    ON CONFLICT (ediel_message_id,issue_type) DO NOTHING;
+  END IF;
+END $$;
+
+CREATE FUNCTION gridex_utilts_issuer.on_receipt_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  PERFORM gridex_utilts_issuer.observe_receipt_v1(NEW);
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION gridex_utilts_issuer.remember_numbers_v1(gridex_utilts_issuer.source_admissions,text),
+  gridex_utilts_issuer.remember_registered_v1(),gridex_utilts_issuer.on_receipt_v1(),
+  gridex_utilts_issuer.observe_receipt_v1(gridex_ediel_inbound_receptions.receptions)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE TRIGGER remember_registered AFTER INSERT ON gridex_utilts_issuer.source_admissions
+  FOR EACH ROW WHEN(NEW.issuer_version_id IS NOT NULL) EXECUTE FUNCTION gridex_utilts_issuer.remember_registered_v1();
+CREATE TRIGGER remember_utilts_receipt AFTER INSERT ON gridex_ediel_inbound_receptions.receptions
+  FOR EACH ROW WHEN(NEW.classification='first_reception' AND NEW.scope->>'family'='UTILTS')
+  EXECUTE FUNCTION gridex_utilts_issuer.on_receipt_v1();
+
+DO $history$
+DECLARE row record;
+BEGIN
+  FOR row IN
+    SELECT a AS admitted,v.legal_identity->>0 AS issuer,r AS receipt
+    FROM gridex_utilts_issuer.source_admissions a
+    LEFT JOIN gridex_utilts_issuer.issuer_versions v ON v.id=a.issuer_version_id
+    LEFT JOIN gridex_ediel_inbound_receptions.receptions r ON r.source_message_id=a.source_message_id
+      AND r.company_id=a.company_id AND r.classification='first_reception'
+    WHERE v.id IS NOT NULL OR r.id IS NOT NULL
+    ORDER BY a.observed_at,a.namespace_epoch,a.source_message_id
+  LOOP
+    IF nullif(row.issuer,'') IS NOT NULL THEN
+      PERFORM gridex_utilts_issuer.remember_numbers_v1(row.admitted,row.issuer);
+    END IF;
+    IF (row.receipt).id IS NOT NULL THEN PERFORM gridex_utilts_issuer.observe_receipt_v1(row.receipt); END IF;
+  END LOOP;
+END $history$;
+
+CREATE OR REPLACE FUNCTION gridex_utilts_issuer.read_v1(p_company uuid,p_source uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  prior jsonb:=gridex_utilts_issuer.read_before_registry_v1(p_company,p_source);
+  a gridex_utilts_issuer.source_admissions%rowtype;
+  authority gridex_utilts_issuer.receipt_authority%rowtype;
+  issuer_id text; hit boolean; collisions jsonb;
+BEGIN
+  -- A new hold introduced by a later authority must never become an approval.
+  IF (prior->>'status'='qualified' OR
+      (prior->>'status'='held' AND prior->>'holdReason' IN (
+        'ediel_utilts_foreign_issuer_basis_unavailable','ediel_utilts_identity_history_coverage_unavailable'
+      ))) IS NOT TRUE THEN RETURN prior; END IF;
+  SELECT * INTO a FROM gridex_utilts_issuer.source_admissions
+    WHERE source_message_id=p_source AND company_id=p_company AND environment=prior->>'environment'
+      AND source_payload_hash=prior->>'sourcePayloadHash';
+  IF NOT FOUND THEN RETURN prior; END IF;
+  SELECT * INTO authority FROM gridex_utilts_issuer.receipt_authority
+    WHERE source_id=p_source AND payload_hash=a.source_payload_hash;
+  IF FOUND THEN
+    issuer_id:=authority.issuer;
+    -- The evidence version belongs to this receipt alone. Do not expose a
+    -- global sequence or the identity of an earlier recipient in the result.
+    prior:=prior||jsonb_build_object('status','qualified','holdReason',NULL,
+      'authorityVersionId',authority.receipt_id,'namespaceEpoch','1');
+  ELSIF a.issuer_version_id IS NOT NULL THEN
+    SELECT legal_identity->>0 INTO STRICT issuer_id FROM gridex_utilts_issuer.issuer_versions
+      WHERE id=a.issuer_version_id;
+  ELSE RETURN prior;
+  END IF;
+  IF length(a.message_reference) BETWEEN 1 AND 35 THEN
+    SELECT source_id<>p_source INTO STRICT hit FROM gridex_utilts_issuer.first_number
+      WHERE environment=a.environment AND issuer=issuer_id AND field_number='203' AND number=a.message_reference;
+  END IF;
+  IF EXISTS(SELECT FROM jsonb_array_elements(a.transactions) x WHERE length(x->>'transactionId') BETWEEN 1 AND 35
+      AND NOT EXISTS(SELECT FROM gridex_utilts_issuer.first_number f
+        WHERE f.environment=a.environment AND f.issuer=issuer_id AND f.field_number='505' AND f.number=x->>'transactionId'))
+  THEN RAISE EXCEPTION 'Missing UTILTS receipt observation'; END IF;
+  SELECT coalesce(jsonb_agg(x ORDER BY (x->>'transactionIndex')::integer),'[]'::jsonb) INTO collisions
+    FROM jsonb_array_elements(a.transactions) x
+    WHERE prior->'transactionReferenceCollisions' @> jsonb_build_array(x)
+      OR EXISTS(SELECT FROM gridex_utilts_issuer.first_number f WHERE f.environment=a.environment
+        AND f.issuer=issuer_id AND f.field_number='505' AND f.number=x->>'transactionId' AND f.source_id<>p_source);
+  RETURN prior||jsonb_build_object('messageReferenceCollision',coalesce(hit,false) OR prior->'messageReferenceCollision'='true'::jsonb,
+    'transactionReferenceCollisions',collisions);
+END $$;
+COMMIT;
