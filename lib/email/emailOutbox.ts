@@ -85,6 +85,7 @@ type ContractSignatureEmailScope = {
 class CancelledSignatureEmail extends Error {}
 class UncertainSignatureEmail extends Error {}
 class CustomerResendStopped extends Error {}
+class AlarmDeliveryStopped extends Error {}
 class UncertainWithdrawalEmail extends Error {}
 class BlockedWithdrawalEmail extends Error {
   constructor(message: string, public readonly verificationUnavailable = false) {
@@ -94,6 +95,7 @@ class BlockedWithdrawalEmail extends Error {
 
 const SIGNATURE_EMAIL_TYPE = 'contract.signature_requested';
 const WITHDRAWAL_EMAIL_TYPE = 'withdrawal_received';
+const OPS_ALARM_EMAIL_TYPE = 'ops.alarm';
 
 async function requireCurrentWithdrawalEmail(row: TenantEmailOutboxRow) {
   const { data, error } = await supabaseService.rpc('gridex_reserve_withdrawal_email_provider_entry_v1', {
@@ -340,7 +342,7 @@ async function moveStaleProcessingToUncertain(input: ProcessTenantEmailOutboxInp
   if (error && !["42P01", "42703", "PGRST205"].includes(error.code ?? "")) throw error
 }
 
-async function loadDueRows(input: ProcessTenantEmailOutboxInput) {
+async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetries = false) {
   const now = new Date().toISOString();
   let query = supabaseService
     .from("tenant_email_outbox")
@@ -353,6 +355,9 @@ async function loadDueRows(input: ProcessTenantEmailOutboxInput) {
 
   if (input.companyId) query = query.eq("company_id", input.companyId);
   if (input.emailType) query = query.eq("email_type", input.emailType);
+  if (skipAlarmRetries) query = input.emailType
+    ? query.eq("attempts", 0)
+    : query.neq("email_type", OPS_ALARM_EMAIL_TYPE);
 
   const { data, error } = await query;
   if (error) throw error;
@@ -365,7 +370,7 @@ async function markOutboxBlockedByTenantState(
   companyStatus: string | null
 ) {
   const now = new Date().toISOString();
-  const { error } = await supabaseService
+  let query = supabaseService
     .from("tenant_email_outbox")
     .update({
       status: "blocked_tenant_state",
@@ -379,7 +384,32 @@ async function markOutboxBlockedByTenantState(
     })
     .eq("id", row.id)
     .eq("company_id", row.company_id);
+  if (row.email_type === OPS_ALARM_EMAIL_TYPE) {
+    // Ett gammalt jobb får inte skriva över ett nyare lås eller en påbörjad leverans.
+    query = query.eq("status", row.status);
+    if (row.status === "processing") {
+      if (!row.lock_token) return;
+      query = query.eq("lock_token", row.lock_token).eq("locked_by", "ops-alarm-claim");
+    } else {
+      query = query.is("lock_token", null).is("locked_at", null).eq("attempts", 0)
+        .is("provider_message_id", null).is("failed_at", null).is("delivery_uncertain_at", null).is("sent_at", null);
+    }
+  }
+  const { error } = await query;
   if (error) throw error;
+}
+
+async function checkAlarmClaim(
+  row: TenantEmailOutboxRow,
+  expectedStatus: 'queued' | 'failed' | 'blocked_tenant_state' | 'processing',
+  lockToken: string,
+): Promise<TenantEmailOutboxRow | null> {
+  const { data, error } = await supabaseService.rpc('gridex_claim_ops_alarm_mail_v1', {
+    p_company_id: row.company_id, p_outbox_id: row.id,
+    p_expected_status: expectedStatus, p_lock_token: lockToken,
+  });
+  if (error) throw error;
+  return data as TenantEmailOutboxRow | null;
 }
 
 async function claimRow(
@@ -393,6 +423,7 @@ async function claimRow(
   }
   const now = new Date().toISOString();
   const lockToken = randomUUID();
+  if (row.email_type === OPS_ALARM_EMAIL_TYPE) return checkAlarmClaim(row, expectedStatus, lockToken);
   const { data, error } = await supabaseService
     .from("tenant_email_outbox")
     .update({
@@ -604,6 +635,13 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     if (data !== 'current') throw new CustomerResendStopped('Omskicket är inte längre aktuellt.');
   }
   if (row.email_type === WITHDRAWAL_EMAIL_TYPE) await requireCurrentWithdrawalEmail(row);
+  if (row.email_type === OPS_ALARM_EMAIL_TYPE) {
+    // Kontakten kan ha bytts under de övriga kontrollerna. Använd bara den
+    // aktuella raden från samma låsta försök vid själva leveransen.
+    const current = row.lock_token && await checkAlarmClaim(row, 'processing', row.lock_token);
+    if (!current) throw new AlarmDeliveryStopped('Larmmejlet är inte längre aktuellt.');
+    row = current;
+  }
 
   // Resolving the provider happens before this kind of email can enter transport.
   const withdrawalProvider = row.email_type === WITHDRAWAL_EMAIL_TYPE ? getEmailProvider() : null;
@@ -651,6 +689,18 @@ export async function processTenantEmailOutbox(
 ) {
   await moveStaleProcessingToUncertain(input);
   const rows = await loadDueRows(input);
+  const result = await processDueRows(rows);
+  // Ett helt parti orörda omförsök får inte permanent skymma annan post.
+  // Behåll bolagsgränsen och antalet tillåtna leveranser per körning.
+  if (!result.claimed && rows.length === parseLimit(input.limit) &&
+      rows.every(row => row.email_type === OPS_ALARM_EMAIL_TYPE && Number(row.attempts) > 0)) {
+    const next = await processDueRows(await loadDueRows(input, true));
+    return { ...next, scanned: result.scanned + next.scanned, skipped: result.skipped + next.skipped, errors: [...result.errors, ...next.errors] };
+  }
+  return result;
+}
+
+async function processDueRows(rows: TenantEmailOutboxRow[]) {
   const result = {
     scanned: rows.length,
     claimed: 0,
@@ -662,7 +712,15 @@ export async function processTenantEmailOutbox(
   };
 
   for (const row of rows) {
-    const claimed = await claimRow(row);
+    let claimed: TenantEmailOutboxRow | null;
+    try {
+      claimed = await claimRow(row);
+    } catch (error) {
+      if (row.email_type !== OPS_ALARM_EMAIL_TYPE) throw error;
+      result.errors.push({ id: row.id, error: safeError(error) });
+      result.skipped += 1;
+      continue;
+    }
     if (!claimed) {
       result.skipped += 1;
       continue;
@@ -699,7 +757,7 @@ export async function processTenantEmailOutbox(
         result.errors.push({ id: claimed.id, error: error.message });
         continue;
       }
-      if (error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped) {
+      if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped) {
         result.skipped += 1;
         continue;
       }
@@ -846,7 +904,7 @@ export async function sendTenantEmailNow(outboxId: string) {
   if (row.status === "delivery_uncertain")
     return { ok: false, error: "Leveransen är osäker efter ett avbrott och får inte skickas om automatiskt. Granska transportlogg och markera omsändning manuellt." };
 
-  const needsClaim = row.status === "queued" || row.email_type === WITHDRAWAL_EMAIL_TYPE;
+  const needsClaim = row.status === "queued" || row.email_type === WITHDRAWAL_EMAIL_TYPE || row.email_type === OPS_ALARM_EMAIL_TYPE;
   const claimed = needsClaim ? await claimRow(row, row.status) : row;
   if (!claimed) return { ok: false, error: "Utskicket behandlas redan." };
 
@@ -866,7 +924,7 @@ export async function sendTenantEmailNow(outboxId: string) {
       if (error.verificationUnavailable) await releaseWithdrawalVerificationClaim(claimed);
       return { ok: false, error: error.message };
     }
-    if (error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail) {
+    if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail) {
       return { ok: false, error: error.message };
     }
     const message = safeError(error);
