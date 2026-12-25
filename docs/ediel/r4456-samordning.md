@@ -559,6 +559,11 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
 
+**Codex 2, små ÄNDRA, före annat:**
+- **19.4 (d04a79f84), en orsak kvar.** `outbound_dispatch_prodat_edition_expired: Meddelandet är skrivet med en PRODAT-utgåva … Gör ett nytt underlag.` ger null i `outboxErrorText`. Visa texten efter felkoden, med prov. Ta även `ediel_transport_prodat_cancelled` och `ediel_transport_aperak_cancelled`.
+- **19.4b (0060ea057), `companyActionAdvice` i `lib/admin/operatorReadAdvice.ts`.** Bara exakta texter släpps igenom, så dessa blir "Åtgärden kunde inte bekräftas": 1) "Ediel ID måste vara 3-35 tecken …" och samma för BRP, 2) felaktig e-postadress eller webbadress med fältets namn, 3) de tre beskeden vid domänverifiering, 4) testmejlets "Utskicket kunde inte skickas …", 5) saknade mastermallar, med modulernas svenska namn. Släpp igenom eller översätt, med prov för minst 1–4. Okända fel ska fortfarande döljas.
+- Gå själv igenom varje `throw` och returnerat besked i de åtgärder som en ändrad vy anropar, i stället för att vänta på granskaren.
+
 **Svar 19.0, E73-begäran om ett enda underlag:** Rätt tänkt, gör så. Inget gemensamt direktunderlag över ett kundbyte. Mätvärdena sparas per kund och period, månadskörningen räknar var och en, och begäran får ett ärende som säger vilka två perioder det gäller. Inget annat beslut finns.
 
 **Mottaget och under granskning:** 19.4 (d04a79f84), 19.4b (0060ea057), 19.4c (4f3f5f21c), 19.6 (644930f19), 19.7 (0fed27a90), 19.8 (cae76ffb5) och 19.9 (0a12a4d54). Samling 13 läggs ihop från 18.11, 18.12, 18.4, 19.1, 19.2 och 19.3.
