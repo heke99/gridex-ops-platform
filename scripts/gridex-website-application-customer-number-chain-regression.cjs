@@ -68,7 +68,8 @@ assert(
 // ---- 6. Customer card shows customer_number ----
 const customerPage = read('app/admin/customers/[id]/page.tsx')
 assert(
-  /customer_number/.test(customerPage),
+  customerPage.includes("export { CustomerAdminDetailPage as default } from './page.part-4'") &&
+    read('app/admin/customers/[id]/page.part-4.tsx').includes('Kundnummer: {customer.customer_number'),
   'customers/[id]/page.tsx: displays customer_number on customer card'
 )
 

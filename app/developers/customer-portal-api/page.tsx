@@ -349,6 +349,22 @@ export default function CustomerPortalApiDocumentationPage() {
             <p className="text-sm leading-6 text-slate-600">
               The legal references, hashes and versions in this example are placeholders. In production, copy the exact values returned by the legal-bundle endpoint. Do not generate or modify them locally.
             </p>
+            <h3 className="text-lg font-semibold text-slate-950">Retrying a checkout</h3>
+            <p className="leading-7 text-slate-700">
+              If you know the current supplier’s Ediel ID, include <code>current_supplier_ediel_id</code> in the original application.
+              A site-specific value takes precedence. For HTTP 409, check the error code before retrying.
+            </p>
+            <ul className="list-disc space-y-2 break-words pl-5 text-slate-700">
+              <li><code>idempotency_in_progress</code> means the request is still running. Wait and replay the same key and payload.</li>
+              <li><code>idempotency_key_payload_mismatch</code> means the application changed. Restore the original payload for a replay.</li>
+              <li><code>duplicate_application</code> means the same application was committed under another key. Reuse the original key.</li>
+              <li><code>application_business_in_progress</code> means a request for the same customer, site, offer and start date is running. Wait for it and replay the original request.</li>
+              <li><code>application_business_conflict</code> means a matching application already exists. Review or resume it.</li>
+            </ul>
+            <p className="leading-7 text-slate-700">
+              When <code>next_step</code> is <code>automatic_processing</code>, Gridex has queued the <code>customer_application_continuation</code> job.
+              Follow the application status instead of resubmitting.
+            </p>
             <h3 className="text-lg font-semibold text-slate-950">Successful checkout response</h3>
             <p className="leading-7 text-slate-700">
               The immediate customer-facing checkout result is returned in <code>data.checkout</code>. Use that object for the post-submit UI instead of deriving success from internal processing states.

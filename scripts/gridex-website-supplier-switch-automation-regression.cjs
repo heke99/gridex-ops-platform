@@ -38,14 +38,32 @@ function expect(condition, message) {
   }
 }
 
-const intake = read('lib/website/customerApplications.ts')
+const intake = [
+  'lib/website/customerApplications.ts',
+  'lib/website/customerApplicationCore.ts',
+  'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationOnboarding.ts',
+  'lib/website/customerApplicationLegal.ts',
+  'lib/website/customerApplicationSchemas.ts',
+  'lib/website/customerApplicationCommunication.ts',
+  'lib/website/customerApplicationPersistence.ts',
+  'lib/website/customerApplicationCommit.ts',
+  'lib/website/customerApplicationRepair.ts',
+].map(read).join('\n')
 const orchestration = read('lib/customer-operations/supplierSwitchOrchestration.ts')
-const automation = read('lib/customer-operations/automation.ts')
+const automation = [
+  'lib/customer-operations/automation.part-1.ts',
+  'lib/customer-operations/automation.part-2.ts',
+  'lib/customer-operations/automation.part-3.ts',
+].map(read).join('\n')
 const automationConfig = read('lib/customer-operations/automationConfig.ts')
 const blockers = read('lib/customer-operations/blockers.ts')
 const nextStepEngine = read('lib/customer-operations/customerProcessNextStepEngine.ts')
 const facilityOrchestrator = read('lib/customer-operations/facilityResponseOrchestrator.ts')
-const operationsDb = read('lib/operations/db.ts')
+const operationsDb = [
+  'lib/operations/db.part-1.ts',
+  'lib/operations/db.part-2.ts',
+].map(read).join('\n')
 const cronRoute = read('app/api/internal/customer-operations/cron/route.ts')
 const idempotencyMigration = read('supabase/migrations/20260709150000_supplier_switch_automation_key_idempotency.sql')
 
@@ -321,7 +339,14 @@ expect(
   'no ediel_messages queries select a payload column (raw_payload/parsed_payload are canonical)'
 )
 expect(
-  /from\('customer_info_requests'\)[\s\S]{0,300}\.eq\('site_id'/.test(automation),
+  ['findLatestFacilityBlockedCustomerInfo', 'clearFacilityBlocker'].every(name => {
+    const body = nextStepEngine.split('async function ' + name + '(')[1]?.split('\n}\n')[0] ?? ''
+    return body.includes(".from('customer_info_requests')") &&
+      body.includes(".eq('company_id', input.companyId)") &&
+      body.includes(".eq('customer_id', input.customerId)") &&
+      body.includes("if (input.siteId) query = query.eq('site_id', input.siteId)") &&
+      !body.includes('customer_site_id')
+  }) && !/from\('customer_info_requests'\)[^;]{0,300}\.eq\('customer_site_id'/.test(automation),
   'customer_info_requests queries use site_id (customer_site_id does not exist)'
 )
 
