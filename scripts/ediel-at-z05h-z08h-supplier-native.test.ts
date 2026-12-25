@@ -391,7 +391,8 @@ for(const declaration of ['absent','malformed'] as const)it('public H04 '+declar
  const f=await publicH04Reception({},declaration)
  assertNegativeGlobalEffects(f.globalEffectsBefore,f.received.source,f.actorUserId)
  expect(f.period,JSON.stringify({declaration,physicalReadings:f.physicalReadings,diagnostic:f.diagnostic})).toBeUndefined()
- expectOnlyAnswerReview(f.businessBefore,f.companyId,f.received.sourceId)
+ // A reading declaration that is absent leaves the line open. A malformed one (259) is rejected on its own line.
+ expectOnlyAnswerReview(f.businessBefore,f.companyId,f.received.sourceId,declaration==='malformed'?'rejected':'open')
  const after=effects(f.companyId) as Record<string,Row[]>,before=f.effectsBefore as Record<string,Row[]>
  for(const key of ['transitions','bilateral','national','watch','cases'])expect(after[key],key).toEqual(before[key])
  expect(after.acks.filter(row=>row.message_family==='APERAK'&&row.ack_outcome==='positive')).toEqual(before.acks.filter(row=>row.message_family==='APERAK'&&row.ack_outcome==='positive'))
@@ -659,9 +660,11 @@ const answered={
  contrlMissing:{answers:['APERAK negative'],task:{openLines:[],contrlMissing:true}},
 } as const
 // Expected outcome for each required field omitted from H05. 312 is never born as a message.
-const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','207country':'open','208country':'open',
+// H05 rests on the parties' own agreement, found through the end date (211), the own reference (226) and the grid
+// area (260). Without one of them no agreement applies, so the message is held for a person and gets no 41.
+const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','211':'open','226':'open','260':'open','207country':'open','208country':'open',
  '207':'syntax','208':'syntax','227':'syntax','233':'syntax','262':'syntax','250':'syntax',
- ...Object.fromEntries(['202','205','206','314','209','211','223','260','226','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
+ ...Object.fromEntries(['202','205','206','314','209','223','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
 function expectOnlyAnswerReview(before:ReturnType<typeof graph>,companyId:string,sourceId:string,outcome:keyof typeof answered='open'){
  const after=graph(),added=newRows(before.tasks,after.tasks),expected=answered[outcome]
  const answers=sql<string[]>(`SELECT coalesce(jsonb_agg(message_family||' '||ack_outcome ORDER BY message_family),'[]') FROM public.ediel_messages WHERE company_id=${literal(companyId)} AND related_message_id=${literal(sourceId)} AND direction='outbound'`)
