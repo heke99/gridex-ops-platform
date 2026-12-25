@@ -108,12 +108,16 @@ async function runHeldDgiE66Sweep(environments: Array<'test' | 'production'>) {
   const summaries = []
   try {
     const { sweepHeldDgiE66, raiseHeldDgiE66SweepAlarms } = await import('@/lib/ediel/services/heldDgiE66Sweep')
+    const { sweepHeldSharingE66 } = await import('@/lib/ediel/services/heldSharingE66Sweep')
     const deadlineMs = Date.now() + HELD_DGI_E66_SWEEP_BUDGET_MS
     for (const environment of environments) {
       const sweep = await sweepHeldDgiE66({ environment, deadlineMs })
-      const alarms = await raiseHeldDgiE66SweepAlarms(sweep)
+      // r4456 25.21: mätvärden som väntade på nätägarens svar om energidelning. Samma larm och samma tidsgräns.
+      const sharing = await sweepHeldSharingE66({ environment, deadlineMs })
+      const alarms = await raiseHeldDgiE66SweepAlarms(sharing.companyIssues.length || sharing.unavailable
+        ? { ...sweep, status: sweep.status === 'failed' ? 'failed' : 'partial', companyIssues: [...sweep.companyIssues, ...sharing.companyIssues] } : sweep)
       const { runs: sweepRuns, ...rest } = sweep
-      summaries.push({ ...rest, alarms, runs: sweepRuns.map((run) => ({
+      summaries.push({ ...rest, alarms, energySharing: { heldFound: sharing.heldFound, reprocessed: sharing.reprocessed.length, failed: sharing.companyIssues.length, ...(sharing.unavailable ? { error: 'held_sharing_e66_unavailable' } : {}) }, runs: sweepRuns.map((run) => ({
         companyId: run.companyId, assignmentId: run.assignmentId, decision: run.decision, status: run.result.status,
         reprocessed: run.result.reprocessed.length, failed: run.result.failed.length, claimedElsewhere: run.result.claimedElsewhere.length })) })
     }

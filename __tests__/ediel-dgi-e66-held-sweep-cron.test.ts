@@ -5,11 +5,12 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const io = vi.hoisted(() => ({ jobs: vi.fn(), drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn(), startDay: vi.fn() }))
+const io = vi.hoisted(() => ({ jobs: vi.fn(), drift: vi.fn(), purge: vi.fn(), sweep: vi.fn(), alarms: vi.fn(), startDay: vi.fn(), sharing: vi.fn() }))
 vi.mock('@/lib/analytics/internalJobs', () => ({ watchInternalJobs: io.jobs }))
 vi.mock('@/lib/ediel/ops/driftAlarms', () => ({ runEdielDriftAlarms: io.drift }))
 vi.mock('@/lib/ediel/retention/operationalLogRetention', () => ({ purgeEdielOperationalLogs: io.purge }))
 vi.mock('@/lib/ediel/services/heldDgiE66Sweep', () => ({ sweepHeldDgiE66: io.sweep, raiseHeldDgiE66SweepAlarms: io.alarms }))
+vi.mock('@/lib/ediel/services/heldSharingE66Sweep', () => ({ sweepHeldSharingE66: io.sharing }))
 vi.mock('@/lib/ediel/energySharing/serviceRequest', () => ({ runDefaultEnergySharingStartDay: io.startDay }))
 
 import { POST } from '@/app/api/cron/ediel/drift-alarms/route'
@@ -28,6 +29,7 @@ beforeEach(() => {
   io.sweep.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, status: 'done', heldFound: 1,
     runs: [{ companyId: 'c1', assignmentId: 'a1', decision: 'approved', result: run }], companyIssues: [] }))
   io.alarms.mockResolvedValue({ raised: 0, resolved: 0, failedWrites: 0 })
+  io.sharing.mockImplementation(async ({ environment }: { environment: string }) => ({ environment, heldFound: 0, reprocessed: [], companyIssues: [] }))
 })
 afterEach(() => vi.unstubAllEnvs())
 
@@ -102,4 +104,16 @@ it('kör interna jobb bara för produktionsschemat med analysbehörighet', async
   expect(io.jobs).not.toHaveBeenCalled()
   await POST(request())
   expect(io.jobs).toHaveBeenCalledOnce()
+})
+
+// r4456 25.21: energidelningens väntande mätvärden delar larm och tidsgräns med M-06.
+it('fel i energidelningens svep larmas och öppna larm stängs inte då', async () => {
+  const problem = { companyId: 'c2', reason: 'held_dgi_e66_reprocess_failed', messageIds: ['m2'] }
+  io.sharing.mockResolvedValue({ environment: 'production', heldFound: 2, reprocessed: ['m1'], companyIssues: [problem] })
+  expect(await (await POST(request())).json()).toMatchObject({ ok: true, heldDgiE66: [{ status: 'done', energySharing: { heldFound: 2, reprocessed: 1, failed: 1 } }] })
+  expect(io.sharing.mock.calls[0][0]).toEqual(io.sweep.mock.calls[0][0])
+  expect(io.alarms.mock.calls[0][0]).toMatchObject({ status: 'partial', companyIssues: [problem] })
+  io.sharing.mockResolvedValue({ environment: 'production', heldFound: 0, reprocessed: [], companyIssues: [], unavailable: true })
+  await POST(request())
+  expect(io.alarms.mock.calls[1][0]).toMatchObject({ status: 'partial', companyIssues: [] })
 })

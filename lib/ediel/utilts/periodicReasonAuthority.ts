@@ -3,7 +3,7 @@ import {supabaseService} from '@/lib/supabase/service'
 import {segmentComposite,segmentUntrimmedRaw,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import type {CanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import type {EdielMessageRow} from '@/lib/ediel/types'
-export type PeriodicReasonFacts=Readonly<{status:'qualified'|'held'|'not_applicable';holdReason:string|null;expectedReasons:readonly Readonly<{transactionIndex:number;transactionId:string;reasonCode:'E23'|'E88';receivedReasonCode:string;scopeHash:string;agreementReviewIds:readonly string[]}>[]}>
+export type PeriodicReasonFacts=Readonly<{status:'qualified'|'held'|'not_applicable';holdReason:string|null;expectedReasons:readonly Readonly<{transactionIndex:number;transactionId:string;reasonCode:'E23'|'E88';receivedReasonCode:string;scopeHash:string;agreementReviewIds:readonly string[];basis?:'energy_sharing_s19'}>[]}>
 declare const periodicReasonBrand:unique symbol
 export type PeriodicReasonAuthority=Readonly<{[periodicReasonBrand]:true}>
 const owners=new WeakMap<object,{source:string;policy:CanonicalEdielPolicy;facts:PeriodicReasonFacts}>()
@@ -17,6 +17,11 @@ export function periodicReasonFacts(input:{authority:PeriodicReasonAuthority;mes
  const owner=input.authority&&typeof input.authority==='object'?owners.get(input.authority):undefined
  if(!owner||owner.policy!==input.policy||owner.source!==sourceIdentity(input.message))throw Error('ediel_periodic_reason_authority_invalid')
  return owner.facts
+}
+/** Vanliga uppdrag kräver två granskade avtal. Energidelning (S19) vilar på nätägarens godkännande
+ * och har inga avtal här; skälet är då alltid E23. */
+function sharingBasisValid(x:PeriodicReasonFacts['expectedReasons'][number]){
+ return x.basis===undefined?x.agreementReviewIds.length>=2:x.basis==='energy_sharing_s19'&&x.reasonCode==='E23'&&x.agreementReviewIds.length===0
 }
 /** The physical profile selects whether a protected read is needed. It cannot
  * itself qualify a receiver, assignment, contract or reason exception. */
@@ -39,7 +44,7 @@ export async function readPeriodicReasonAuthority(input:{message:EdielMessageRow
  const r=reply.data as Record<string,unknown>
  if(r.version!==1||r.companyId!==message.company_id||r.environment!==message.environment||r.sourceMessageId!==message.id||r.sourcePayloadHash!==hash(message.raw_payload!)||!['qualified','held','not_applicable'].includes(String(r.status))||!Array.isArray(r.expectedReasons))throw Error('ediel_periodic_reason_read_scope_invalid')
  const expected=r.expectedReasons as PeriodicReasonFacts['expectedReasons']
- if(expected.some(x=>!x||!Number.isInteger(x.transactionIndex)||!transactions.some(t=>t.transactionIndex===x.transactionIndex&&t.transactionId===x.transactionId&&t.receivedReasonCode===x.receivedReasonCode)||!['E23','E88'].includes(x.reasonCode)||typeof x.receivedReasonCode!=='string'||!/^[a-f0-9]{64}$/.test(x.scopeHash)||!Array.isArray(x.agreementReviewIds)||x.agreementReviewIds.some(id=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))||x.agreementReviewIds.length<2||new Set(x.agreementReviewIds).size!==x.agreementReviewIds.length)||new Set(expected.map(x=>x.transactionIndex)).size!==expected.length||r.status==='qualified'&&(expected.length!==transactions.length||transactions.length===0)||r.status==='held'&&(expected.length!==0||typeof r.holdReason!=='string'||!r.holdReason))throw Error('ediel_periodic_reason_read_scope_invalid')
+ if(expected.some(x=>!x||!Number.isInteger(x.transactionIndex)||!transactions.some(t=>t.transactionIndex===x.transactionIndex&&t.transactionId===x.transactionId&&t.receivedReasonCode===x.receivedReasonCode)||!['E23','E88'].includes(x.reasonCode)||typeof x.receivedReasonCode!=='string'||!/^[a-f0-9]{64}$/.test(x.scopeHash)||!Array.isArray(x.agreementReviewIds)||x.agreementReviewIds.some(id=>typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))||!sharingBasisValid(x)||new Set(x.agreementReviewIds).size!==x.agreementReviewIds.length)||new Set(expected.map(x=>x.transactionIndex)).size!==expected.length||r.status==='qualified'&&(expected.length!==transactions.length||transactions.length===0)||r.status==='held'&&(expected.length!==0||typeof r.holdReason!=='string'||!r.holdReason))throw Error('ediel_periodic_reason_read_scope_invalid')
  if(r.status==='not_applicable'&&(expected.length!==0||r.holdReason!==null))throw Error('ediel_periodic_reason_read_scope_invalid')
  return mint(message,policy,{status:r.status as PeriodicReasonFacts['status'],holdReason:r.status==='held'?r.holdReason as string:null,expectedReasons:expected})
 }
