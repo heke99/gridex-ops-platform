@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
-import { APPROVER, GRIDEX, PLATFORM_ADMIN, refusal, register } from './helpers/newBusinessGateDatabase'
+import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, refusal, register } from './helpers/newBusinessGateDatabase'
+import { isCaptured } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '' }))
@@ -54,9 +55,11 @@ const decisions = async (c: Client) => (await db.query(`select id from canonical
 let beforeMigration: unknown[]
 
 beforeAll(async () => {
-  Object.assign(process.env, BUILD)
+  for (const [key, value] of Object.entries(BUILD)) vi.stubEnv(key, value)
   io.user = APPROVER
-  db = io.db = await createProductionActivationDatabase('563d4c824a649369d3e312bbdc03c7cb1f8bd9aa')
+  const migration = '20270120632001_sender_profile_approval.sql'
+  // Behåll föregående databasbild för provet av ett redan godkänt bolag även efter nästa schemaexport.
+  db = io.db = await createProductionActivationDatabase(isCaptured(migration) ? '1a85496961ed452d0c0a0f017aa02029b8a6d62a' : undefined)
   await prepareAgentClients(db)
   for (const company of [GRIDEX, A.company, B.company]) {
     const terms = { termsText: 'Syntetiska mottagningsvillkor', priceModel: { model: 'synthetic' }, validFrom: '2026-01-01', noticeScope: 'none' }
@@ -66,11 +69,11 @@ beforeAll(async () => {
   await live(A)
   await db.exec('commit')
   beforeMigration = await profiles()
-  await db.exec(readFileSync('supabase/migrations/20270120632001_sender_profile_approval.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'))
 })
 beforeEach(async () => { io.user = APPROVER; await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
-afterAll(async () => { await db?.close(); for (const key of Object.keys(BUILD)) delete process.env[key] })
+afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
 
 it('öppnar inget vid migrering och binder bara den aktiva produktionsprofilen till superadminbeslutet', async () => {
   expect(await profiles()).toEqual(beforeMigration)
@@ -146,6 +149,7 @@ it.each([
   ['profilens ena roll ändras', "update ediel_actor_settings set role='esco' where company_id=$1 and environment='production'"],
   ['profilens subadress ändras', "update ediel_actor_settings set sender_subaddress='NY' where company_id=$1 and environment='production'"],
   ['egna uppgifter ändras', "update companies set production_sender_sub_address='NY' where id=$1"],
+  ['bolagets driftsbeslut tas tillbaka', 'update ediel_production_state set approved_at=null where company_id=$1'],
   ['godkännandet dras tillbaka', 'update ediel_production_state set first_live_send_approved_at=null where company_id=$1'],
   ['profilbeslutet tas tillbaka', "update ediel_production_send_approvals set status='revoked' where company_id=$1"],
   ['bolaget spärras', "update ediel_production_state set state='blocked' where company_id=$1"],
@@ -155,7 +159,7 @@ it.each([
   await db.query(sql, [B.company])
   // Bolagskortet sparar sin konfigurationsbild efter att fälten har skrivits.
   if (sql.startsWith('update companies')) {
-    await db.query("select public.canonical_capture_ediel_configuration_snapshot($1,null,'bolagskort')", [B.company])
+    await db.query("select (public.canonical_capture_ediel_configuration_snapshot($1,null,'bolagskort')).id", [B.company])
   }
   expect(await opened()).toEqual([])
   await db.query(`select canonical_approve_first_live_send(company_id,(request_payload->>'readiness_check_id')::uuid,actor_user_id,idempotency_key)
@@ -202,4 +206,69 @@ it('en systemändring och testprofilen lämnar beslutet i fred', async () => {
   await db.exec("insert into ediel_rule_versions(message_family,message_code,version_code,status) values ('PRODAT','Z03','prov','active')")
   expect(await opened()).toEqual([{ id: B.setting }])
   expect(await decisions(B)).toHaveLength(1)
+})
+
+it('två samtidiga slutföranden lämnar bara ett nytt beslut för det gamla bolaget', async () => {
+  const results = await Promise.all([press(A, true), press(A, true)])
+  expect(results.map(r => r.status).sort()).toEqual(['blocked', 'live'])
+  expect(await decisions(A)).toHaveLength(2)
+  expect((await db.query('select actor_setting_id from ediel_production_send_approvals')).rows).toEqual([{ actor_setting_id: A.setting }])
+  expect(await opened()).toEqual([{ id: A.setting }])
+})
+
+it('kan godkännas på nytt efter ändrade egna uppgifter men återanvänder aldrig kvittot', async () => {
+  await live(B)
+  const [first] = await decisions(B)
+  await db.query("update companies set production_mailbox='annan@bolag.test' where id=$1", [B.company])
+  await db.query("select (public.canonical_capture_ediel_configuration_snapshot($1,null,'bolagskort')).id", [B.company])
+  expect((await db.query('select state,blocked_reason from ediel_production_state where company_id=$1', [B.company])).rows)
+    .toEqual([{ state: 'blocked', blocked_reason: 'configuration_changed' }])
+  expect(await opened()).toEqual([])
+  expect(await press(B)).toMatchObject({ status: 'blocked', message: expect.stringContaining('brevlåda') })
+  // Alla klick i PGlites provtransaktion får samma now(). Gör enbart de tidigare
+  // körningarna äldre så att den nya, giltiga körningen också blir den senaste.
+  await db.query("update ediel_go_live_events set created_at=created_at-interval '1 hour' where company_id=$1 and event_type='production_dry_run'", [B.company])
+  await db.query('update companies set production_mailbox=$2 where id=$1', [B.company, SHARED_ADDRESS])
+  await live(B)
+  expect(await opened()).toEqual([{ id: B.setting }])
+  expect(await decisions(B)).toHaveLength(2)
+  expect((await db.query(`select status,metadata->>'decisionId' as id from ediel_production_send_approvals where company_id=$1 order by status`, [B.company])).rows)
+    .toEqual([{ status: 'approved', id: expect.any(String) }, { status: 'revoked', id: first.id }])
+})
+
+it.each([
+  ['ett annat bolag', "new.metadata:=jsonb_set(new.metadata,'{previewMetadata,companyId}',to_jsonb('" + A.company + "'::text))"],
+  ['en borttagen roll', "new.metadata:=jsonb_set(new.metadata,'{previewMetadata,approvedCapabilities}','[]')"],
+  ['ett utbytt aktörsbevis', "new.metadata:=jsonb_set(new.metadata,'{previewMetadata,approvedCapabilities,0,evidenceReference}',to_jsonb('annat'::text))"],
+  ['fel fingeravtryck', "new.configuration_hash:=repeat('1',64)"],
+])('förkastar en provkörning med %s och lämnar båda bolagen orörda', async (_, change) => {
+  await db.exec(`create function pg_temp.change_run() returns trigger language plpgsql as $$begin ${change}; return new; end$$;
+    create trigger change_run before insert on ediel_go_live_events for each row
+    when (new.event_type='production_dry_run') execute function pg_temp.change_run()`)
+  expect(await press(B)).toMatchObject({ status: 'blocked' })
+  expect(await decisions(B)).toEqual([])
+  expect(await decisions(A)).toHaveLength(1)
+  expect(await opened()).toEqual([])
+})
+
+it('endast de ordinarie RPC-vägarna kan anropa den interna beslutsfunktionen', async () => {
+  const allowed = await db.query(`select rolname from pg_roles where rolname in ('anon','authenticated','service_role')
+    and has_function_privilege(rolname,'gridex_ediel_readiness.decide_first_send_v2(uuid,uuid,uuid,text,boolean)','execute')`)
+  expect(allowed.rows).toEqual([])
+})
+
+it('en profil där låset redan var avstängt ändrar inte bolagets vanliga prövning', async () => {
+  await db.query('update ediel_actor_settings set production_send_lock_enabled=false where id=$1', [B.setting])
+  const existing = await profiles()
+  await live(B)
+  expect(await profiles()).toEqual(existing)
+  expect(await decisions(B)).toHaveLength(1)
+})
+
+it('öppnar inget om beviset uteblir även utan kastat fel', async () => {
+  await db.exec(`create function pg_temp.skip_receipt() returns trigger language plpgsql as $$begin return null; end$$;
+    create trigger skip_receipt before insert on ediel_production_send_approvals for each row execute function pg_temp.skip_receipt()`)
+  expect(await press(B)).toMatchObject({ status: 'blocked' })
+  expect(await decisions(B)).toEqual([])
+  expect(await opened()).toEqual([])
 })
