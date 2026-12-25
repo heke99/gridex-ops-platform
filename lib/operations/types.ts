@@ -157,6 +157,9 @@ export type SupplierSwitchRequestType =
   | "move_in"
   | "move_out_takeover";
 
+/** Lägen där nätägaren ännu inte har bekräftat bytet. Bara de får bli misslyckade av ett fel på utskicket. */
+export const SWITCH_AWAITING_CONFIRMATION: ReadonlySet<string> = new Set(['draft', 'prepared', 'queued', 'submitted', 'manual_followup_required'])
+
 export type SupplierSwitchRequestStatus =
   | "draft"
   | "queued"

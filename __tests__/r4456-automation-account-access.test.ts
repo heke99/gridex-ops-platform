@@ -238,3 +238,17 @@ it('lämnar ärendet öppet när inget är ändrat, när behörigheten inte kan 
   await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientB.id })
   expect((await db.query("select status from dashboard_alerts where company_id=$1", [clientA.id])).rows).toEqual([{ status: 'open' }])
 }, 120_000)
+
+// r4456: 25.18
+it('börjar med bolaget som väntat längst och startar inget nytt bolag när tiden är slut', async () => {
+  await join(gridex.id); await join(clientA.id); await join(clientB.id)
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: gridex.id })
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientB.id })
+  const order = (await runMonthlyBillingAutomation({ billingMonth: '2026-08', startBefore: Date.now() + 600_000 }))
+  expect(order).toMatchObject({ processed: 3, postponed: 0, results: [{ companyId: clientA.id }, { companyId: gridex.id }, { companyId: clientB.id }] })
+  const clock = vi.spyOn(Date, 'now')
+  io.prepare.mockImplementationOnce(async () => { clock.mockReturnValue(2_000_000_000_000_000); return { underlays: 1, created: 1, blocked: 0, failed: 0 } })
+  expect(await runMonthlyBillingAutomation({ billingMonth: '2026-07', startBefore: 1_999_999_999_999_999 })).toMatchObject({ processed: 1, postponed: 2, results: [{ companyId: clientA.id }] })
+  clock.mockRestore()
+  expect((await runMonthlyBillingAutomation({ billingMonth: '2026-07' })).results[0]).toMatchObject({ companyId: gridex.id })
+}, 120_000)

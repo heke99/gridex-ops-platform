@@ -43,7 +43,8 @@ export function statedPointId(row: object | null | undefined): string {
   const facility = values(row, production ? POINT_ID_COLUMNS : [...POINT_ID_COLUMNS, 'site_facility_id']).find(value => FACILITY_ID.test(value))
   if (facility) return facility
   const reference = production ? '' : values(row, ['ediel_reference'])[0] ?? ''
-  return FACILITY_ID.test(reference) ? reference : values(row, ['ediel_metering_point_id', 'meter_point_id'])[0] ?? reference
+  // Fältet fylls också i för hand med en egen referens. Bara ett riktigt anläggnings-id får användas som ett.
+  return FACILITY_ID.test(reference) ? reference : values(row, ['ediel_metering_point_id', 'meter_point_id'])[0] ?? ''
 }
 
 /** Reason Z70 (duty to receive) without a code is fed-in energy. Z70 with a consumption code is a
