@@ -1,5 +1,6 @@
 // r4456: V03, V07, VD-02, J10, J11
 // ediel-rule: PRODAT-VERSION-SAND, PRODAT-VERSION-MOTTAG, UTILTS-VERSION
+import { existsSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
 import { buildAperakDraft, buildUtiltsErrDraft } from '@/lib/ediel/ack'
 import { canonicalRegisteredEdielGuideScopes } from '@/lib/ediel/rulebook/canonicalEdielFacade'
@@ -8,7 +9,9 @@ import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactToken
 import { permissionAckMessage } from './fixtures/prodat-permission-ack'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { readMigration } from './helpers/canonicalPgliteSchema'
-import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { applyPendingMigrations } from './helpers/pendingMigrations'
+import { applyForwardMigration, isCaptured, topLevelStatements } from './helpers/forwardMigration'
 import { ruleEditionBlock } from './helpers/smodeDb'
 import {
   A,
@@ -59,19 +62,55 @@ const projection = async () =>
   )
 const validate = (reply: string, source: string, guide: Projection) =>
   value<boolean>('gridex_ediel_ack_guide.validate_v1($1,$2,$3)', [reply, source, guide])
+const planned = (wire: string, raw: string, guide: Projection) =>
+  value<boolean>('gridex_ediel_ack_guide.validate_prodat_planned_v1($1,$2,$3,$4)', [
+    wire,
+    raw,
+    guide,
+    JSON.stringify([{ id: '735123456789012345', li: 'CASE:A+B?C' }]),
+  ])
+const validators = () =>
+  query<{ name: string; body: string }>(`select proname name,prosrc body from pg_proc
+  where pronamespace='gridex_ediel_ack_guide'::regnamespace and proname in
+    ('validate_before_registered_responses_v1','validate_prodat_planned_v1') order by proname`)
+const subtype = '20270120602000_ediel_prodat_receive_every_subtype.sql'
+const profile = '20270120625002_prodat_reply_profile.sql'
 let prior: Projection, current: Projection
+let before: Awaited<ReturnType<typeof validators>>
 beforeAll(async () => {
   at(march)
   await db.exec(ruleEditionBlock(readMigration('20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql')))
+  // På samlingsgrenen ingår även 21.0:s planerade svar och sparade läsningar.
+  if (existsSync('supabase/migrations/' + subtype) && !isCaptured(subtype)) {
+    await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'], isCaptured)
+    await applyPendingMigrations(db, '20270120602000')
+    await applyForwardMigration(db, subtype)
+  }
   const existing = topLevelStatements(
     readMigration('20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql'),
   ).filter((s) => s.startsWith('INSERT INTO gridex_ediel_ack_guide.'))
   for (const sql of existing) await db.exec(sql)
   prior = await projection()
   await applyForwardMigration(db, '20270120625001_prodat_27a_registered_guide')
-  await applyForwardMigration(db, '20270120625002_prodat_reply_profile')
+  before = await validators()
+  await applyForwardMigration(db, profile)
   current = await projection()
 }, 120000)
+
+it('ändrar bara jämförelseprofilen efter att källan har styrkts i båda kropparna', async () => {
+  const after = await validators()
+  expect(after).toHaveLength(2)
+  const anchor = "IF cfg IS NULL OR a->'type' IS DISTINCT FROM cfg->'technicalProfile' THEN RETURN false;END IF;"
+  const addition = `IF NOT is_utilts AND gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT')='27.A:r1' THEN
+  cfg:=jsonb_set(cfg,'{technicalProfile,4}','"E2SE7A"'::jsonb,false);
+ END IF;
+ `
+  for (const [i, { body }] of after.entries()) {
+    expect(body.split(addition + anchor)).toHaveLength(2)
+    expect(body.slice(0, body.indexOf(addition))).toContain('gridex_ack_authority.source_match_v1(a,s)')
+    if (!isCaptured(profile)) expect(body.replace(addition, '')).toBe(before[i].body)
+  }
+})
 
 it('publicerar samma guideurval som appen och behåller den gamla projektionen', async () => {
   expect(current.registeredGuideScopes).toEqual(canonicalRegisteredEdielGuideScopes())
@@ -98,8 +137,14 @@ it.each([
   expect(reply.relatedMessageId).toBe(sourceMessage.id)
   expect(sourceMessage).toEqual(original)
   expect(header(reply.rawPayload!)).toEqual(['APERAK', 'D', '96A', 'UN', association])
-  expect(await validate(reply.rawPayload!, sourceMessage.raw_payload!, prior)).toBe(true)
-  expect(await validate(reply.rawPayload!, sourceMessage.raw_payload!, current)).toBe(true)
+  // Sänddagens profil kan skilja sig från det sparade originalets jämförelseprofil.
+  for (const guide of [prior, current]) {
+    expect(await validate(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(association === 'E2SE6A')
+    expect(await planned(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(association === 'E2SE6A')
+    const previous = reply.rawPayload!.replace(association, 'E2SE6A')
+    expect(await validate(previous, sourceMessage.raw_payload!, guide)).toBe(true)
+    expect(await planned(previous, sourceMessage.raw_payload!, guide)).toBe(true)
+  }
   expect(await validate(reply.rawPayload!.replace(association, 'UNKNOWN'), sourceMessage.raw_payload!, current)).toBe(
     false,
   )
@@ -180,15 +225,8 @@ it('prövar båda APERAK-vägarna för ett 27.A-original och håller kvar källa
   at('2027-04-02T10:00:00Z')
   const source = z14('20270401', 'E2SE7A')
   const ack = buildAperakDraft({ sourceMessage: source, outcome: 'positive' }).rawPayload!
-  const planned = (wire: string) =>
-    value<boolean>('gridex_ediel_ack_guide.validate_prodat_planned_v1($1,$2,$3,$4)', [
-      wire,
-      source.raw_payload,
-      current,
-      JSON.stringify([{ id: '735123456789012345', li: 'CASE:A+B?C' }]),
-    ])
   const attempts = [
-    ack.replace('270402:', '270331:'),
+    ack.replace('E2SE7A', 'OTHER'),
     ack.replace('E2SE7A', 'E2SE6A'),
     ack.replace(':96A:', ':97A:'),
     ack.replace('ERC+100', 'ERC+999'),
@@ -196,7 +234,11 @@ it('prövar båda APERAK-vägarna för ett 27.A-original och håller kvar källa
   ]
   for (const wire of [ack, ...attempts]) {
     expect(await validate(wire, source.raw_payload!, current)).toBe(wire === ack)
-    expect(await planned(wire)).toBe(wire === ack)
+    expect(await planned(wire, source.raw_payload!, current)).toBe(wire === ack)
   }
   expect(new Set(attempts.concat(ack)).size).toBe(6)
+  const premature = source.raw_payload!.replace('270401:', '270331:')
+  expect(premature).not.toBe(source.raw_payload)
+  expect(await validate(ack, premature, current)).toBe(false)
+  expect(await planned(ack, premature, current)).toBe(false)
 })
