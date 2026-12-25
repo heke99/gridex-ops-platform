@@ -293,9 +293,10 @@ export async function updateSupplierSwitchStatusFromAdminAction(
 export async function validateSupplierSwitchBeforeProcessingAction(
   formData: FormData
 ): Promise<void> {
-  await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
-
+  const access = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  const scope = await resolveAdminTenantReadScope(access)
   const actor = await getActor()
+  if (actor.id !== access.userId) throw new Error('Unauthorized')
   const supabase = await createSupabaseServerClient()
 
   const requestId = formValue(formData, 'request_id') ?? ''
@@ -306,7 +307,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
 
   const request = await getSupplierSwitchRequestById(supabase, requestId)
 
-  if (!request) {
+  if (!request || (scope.companyId && request.company_id !== scope.companyId)) {
     throw new Error('Switchärendet hittades inte')
   }
 
@@ -327,9 +328,10 @@ export async function validateSupplierSwitchBeforeProcessingAction(
   const { readiness, plan, contractId } = await evaluateSwitchRequestReadiness(supabase, {
     request, site, meteringPoints, powersOfAttorney,
   })
-  const matchedMeteringPoint = meteringPoints.find(point =>
-    point.id === (normal ? readiness.candidateMeteringPointId : request.metering_point_id)
-  ) ?? meteringPoints.find(point => point.id === readiness.candidateMeteringPointId) ?? null
+  const matchedMeteringPoint =
+    (!normal ? meteringPoints.find(point => point.id === request.metering_point_id) : null)
+    ?? meteringPoints.find(point => point.id === readiness.candidateMeteringPointId)
+    ?? null
 
   const matchedPowerOfAttorney =
     powersOfAttorney.find((poa) => poa.id === readiness.latestPowerOfAttorneyId) ??
