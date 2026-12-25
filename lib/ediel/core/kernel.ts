@@ -1,3 +1,4 @@
+import { holdAmbiguousAck } from './ackOwnerReview'
 import {supabaseService} from '@/lib/supabase/service'
 import { assertOutboundActorIdentity, buildOutboundExecutionContext } from '@/lib/ediel/core/outboundExecutionContext'
 import type { CreateEdielMessageInput, EdielMessageRow } from '@/lib/ediel/types'
@@ -507,6 +508,7 @@ export async function createCanonicalAckMessage(params: {
     receiverSubAddress: params.draft.receiverSubAddress ?? sourceMessage.sender_sub_address ?? null,
     ...(params.ackFamily==='APERAK' && ackSourceQualification.responseIdentityAt ? {ackSourceQualification} : {}),
     ackProfile: {family: params.ackFamily, code: params.draft.messageCode}})
+    .catch(error => holdAmbiguousAck(error, companyId, sourceMessage.id))
   const routeProfileId = routeContext.routeRuntime?.route_profile_id ?? null
   if (!routeProfileId) throw new Error(`canonical_ack_route_profile_required:${routeContext.route.id}`)
 
