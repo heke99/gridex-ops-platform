@@ -1,6 +1,7 @@
 -- R44.5.6 19.0, NY.54. The live point can already belong to the next
 -- customer. Billing and review follow the same historical supply period.
 BEGIN;
+SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies = on;
 DO $period$
 DECLARE

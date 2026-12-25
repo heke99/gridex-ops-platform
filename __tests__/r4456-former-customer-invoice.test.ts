@@ -137,3 +137,57 @@ it.each(principals.slice(0,3))('slutfakturerar tidigare kund vid kundbyte på sa
   expect(await issues()).toEqual([{company_id:company.id,issue_type:'billing_period_missing',status:'open'}])
   expect(await history()).toEqual(before)
 },180000)
+
+it.each(principals.slice(0,3))('kan slutföra mottagningen efter rättad period i $key',async c=>{
+  vi.setSystemTime(new Date('2026-12-10T12:00:00+01:00'))
+  // A separate point in the same company, and a distinct immutable E66.
+  const a=await chain.switchIn(c,'unplanned')
+  const id=await chain.activate(a)
+  const db=stack.db()
+  const seed=async (statement:string,args:unknown[])=>db.transaction(async tx=>{
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(statement,args)
+  })
+  for(const [scenario,day] of [['planned','2026-11-30'],['overlap','2026-12-01'],['logg','2026-12-02']]) {
+    const other=randomUUID()
+    const log=scenario==='logg', ambiguous=scenario==='overlap'
+    await seed("insert into metering_period_attribution_settings(company_id,mode) values ($1,$2) on conflict (company_id) do update set mode=excluded.mode",[c.id,log?'logg':'aktiv'])
+    if(!ambiguous) await seed("update customer_supply_periods set status='planned' where company_id=$1 and id=$2",[c.id,id])
+    if(ambiguous || log) await seed(`insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,market_start_at,market_end_at)
+      select $1,company_id,gen_random_uuid(),metering_point_id,contract_id,contract_id,$2,'2026-11-29','2026-11-29 00:00+01',$3::timestamptz
+        from customer_supply_periods where company_id=$4 and id=$5`,[other,log?'ended':'active',log?'2026-11-30 00:00+01':null,c.id,id])
+    // Creation belongs to the source fixture. Replay below always uses the public writer.
+    const source=await chain.readings(a,day)
+    const contracts=await db.query<{source:string;contract:object;transaction_id:string;series_id:string}>(`select source_message_id source,contract,transaction_id,series_id
+        from gridex_utilts_binding.contracts where company_id=$1 and contract#>>'{metering,meteringPointId}'=$2 and source_message_id=$3`,[c.id,a.pointId,source])
+    expect(contracts.rows).toHaveLength(1)
+    const k=contracts.rows[0]
+    const replay=async()=>db.transaction(async tx=>{
+      await tx.exec(`set local role service_role;set local request.jwt.claims='{"role":"service_role"}'`)
+      return (await tx.query<{n:number}>(`select count((public.gridex_consume_utilts_metering_v1($1,$2,$3,i,$4,$5)).id)::int n from generate_series(0,23)i`,
+        [c.id,k.source,k.transaction_id,c.actor,JSON.stringify(k.contract)])).rows[0].n
+    })
+    const counts=()=>db.query(`select customer_id,supply_period_id,count(*)::int hours from normalized_metering_values
+      where company_id=$1 and source_message_id=$2 group by 1,2`,[c.id,k.source]).then(r=>r.rows)
+    expect((await db.query("select status from ediel_unresolved_items where company_id=$1 and source_message_id=$2 and extracted_identifiers->>'reason'='metering_ownership_changed'",[c.id,source])).rows)
+      .toEqual([{status:'open'}])
+    if(!log) {
+      expect(await replay()).toBe(24)
+      expect(await counts()).toEqual([{customer_id:null,supply_period_id:null,hours:24}])
+      expect((await db.query("select count(*)::int n from normalized_metering_values where company_id=$1 and source_message_id=$2 and status='quarantined' and billing_gate_status='blocked'",[c.id,k.source])).rows).toEqual([{n:24}])
+      if(!ambiguous) await seed("update customer_supply_periods set status='active' where company_id=$1 and id=$2",[c.id,id])
+      else await seed("update customer_supply_periods set status='cancelled' where company_id=$1 and id=$2",[c.id,other])
+      await db.query("select gridex_release_metering_quarantine_v1($1,$2)",[c.id,a.pointId])
+    }
+    expect(await replay()).toBe(24)
+    expect(await replay()).toBe(24)
+    expect(await counts()).toEqual([{customer_id:a.customer,supply_period_id:log?null:id,hours:24}])
+    if(!log) {
+      expect((await db.query(`select count(*)::int n from gridex_utilts_binding.e66_period_owners where series_id=$1 and company_id=$2 and assignment->>'periodId'=$3`,[k.series_id,c.id,id])).rows).toEqual([{n:24}])
+      const replacement=randomUUID()
+      await seed('update customer_supply_periods set id=$3 where company_id=$1 and id=$2',[c.id,id,replacement])
+      expect(await replay()).toBe(0)
+      await seed('update customer_supply_periods set id=$3 where company_id=$1 and id=$2',[c.id,replacement,id])
+    }
+  }
+},240000)
