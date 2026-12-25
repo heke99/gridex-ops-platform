@@ -1136,9 +1136,9 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)
     await Promise.all([processCustomerOperationJobs({workerId: 'z01-native-a', limit: 1}), processCustomerOperationJobs({workerId: 'z01-native-b', limit: 1})])
     // The signed contract names the metering point, so the job without one has no authorization of its own.
-    // Coming first it stops there, and the other job takes over the same request when it runs again.
-    if (handlerFirst) expect(requests()).toEqual(['z01_prepared'])
-    else expect(requests()).toHaveLength(1)
+    // Reaching the request first it stops there, and the other job takes over the same request when it runs again.
+    // The two workers race, so either may come first. There is never a second request.
+    expect(requests()).toHaveLength(1)
     sql(`UPDATE public.customer_operation_jobs SET run_after=now() WHERE company_id=${literal(f.companyId)} AND status='queued' RETURNING to_jsonb(1)`)
     await processCustomerOperationJobs({workerId: 'z01-native-c', limit: 100})
     expect(requests()).toEqual(['z01_prepared'])
@@ -1146,8 +1146,7 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(finished).toHaveLength(2)
     expect(finished.filter(row => row.reason === 'z01_prepared_pending_send_guard')).toEqual([{status: 'needs_review', reason: 'z01_prepared_pending_send_guard'}])
     const other = finished.find(row => row.reason !== 'z01_prepared_pending_send_guard')!
-    if (handlerFirst || other.status === 'skipped') expect(other).toEqual({status: 'skipped', reason: 'z01_already_open'})
-    else expect(other.status).toBe('needs_review')
+    expect([{status: 'skipped', reason: 'z01_already_open'}, {status: 'needs_review', reason: 'missing_power_of_attorney'}]).toContainEqual(other)
     expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(1)
     expect(external.send).not.toHaveBeenCalled()
   })
