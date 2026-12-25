@@ -1,3 +1,5 @@
+import { mailEnvironment } from '@/lib/ui/mailLabels'
+import { mailboxFeedback } from './feedback'
 import CompanySelect from '@/components/admin/CompanySelect'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -48,7 +50,7 @@ const MAILBOX_TYPES: Array<{ value: string; label: string }> = [
 ]
 
 function typeLabel(value: string): string {
-  return MAILBOX_TYPES.find((entry) => entry.value === value)?.label ?? value
+  return MAILBOX_TYPES.find((entry) => entry.value === value)?.label ?? 'Okänd brevlådetyp'
 }
 
 function formatDate(value: string | null | undefined): string {
@@ -87,7 +89,7 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
       <main className="space-y-6 p-6 lg:p-8">
         {query.status && query.message ? (
           <section className={`rounded-3xl border p-4 text-sm shadow-sm ${query.status === 'success' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'}`}>
-            <p className="leading-6">{query.message}</p>
+            <p className="leading-6">{mailboxFeedback(query.status, query.message)}</p>
           </section>
         ) : null}
 
@@ -95,14 +97,14 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
           <p className="leading-6">
             <strong>Viktigt:</strong> ediel@gridex.se är reserverad för Ediel/EDIFACT-transport (PRODAT, UTILTS, CONTRL, APERAK) och får
             aldrig användas som manuell avsändare. Manuell e-post skickas alltid från en konfigurerad manuell brevlåda nedan.
-            Lösenord lagras aldrig i databasen – ange endast en secret reference (env:...).
+            Lösenord lagras aldrig i databasen – ange endast en hänvisning till en miljövariabel (env:...).
           </p>
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-950">Konfigurerade manuella brevlådor</h2>
-            <p className="mt-1 text-sm text-slate-600">Plattformsstandard (utan bolags-ID) gäller alla tenants tills en tenant-override finns.</p>
+            <p className="mt-1 text-sm text-slate-600">Standardinställningen gäller för alla bolag som saknar en egen inställning.</p>
           </div>
           <Link href="/admin/network-owners" className="rounded-2xl border border-slate-300 px-4 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">Nätägarkontaktvägar</Link>
         </div>
@@ -133,8 +135,8 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
                         <div className="text-xs text-slate-500">{typeLabel(row.mailbox_type)}</div>
                       </td>
                       <td className="px-6 py-4 text-slate-700">
-                        {row.company_id ? 'Tenant-override' : 'Plattformsstandard'}
-                        <div className="text-xs text-slate-500">{row.environment}</div>
+                        {row.company_id ? 'Bolagets inställning' : 'Plattformsstandard'}
+                        <div className="text-xs text-slate-500">{mailEnvironment(row.environment)}</div>
                       </td>
                       <td className="px-6 py-4 text-slate-700">
                         {row.from_email ?? '—'}
@@ -152,7 +154,7 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
                         {formatDate(row.last_polled_at)}
                         <div>Lyckad: {formatDate(row.last_successful_poll_at)}</div>
                       </td>
-                      <td className="px-6 py-4 text-xs text-red-700">{row.last_error ?? '—'}</td>
+                      <td className="px-6 py-4 text-xs text-red-700">{row.last_error ? 'Ett fel registrerades. Kontrollera brevlådans inställningar och anslutning.' : '—'}</td>
                       <td className="px-6 py-4">
                         <form action={toggleManualMailboxAction}>
                           <input type="hidden" name="mailbox_id" value={row.id} />
@@ -170,7 +172,7 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
 
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="text-base font-bold text-slate-950">Lägg till / uppdatera manuell brevlåda</h3>
-          <p className="mt-1 text-sm text-slate-600">Lämna bolags-ID tomt för en plattformsstandard. Ange bolags-ID för en tenant-specifik avsändare.</p>
+          <p className="mt-1 text-sm text-slate-600">Lämna bolags-ID tomt för en plattformsstandard. Ange bolags-ID för en bolagsspecifik avsändare.</p>
           <form action={saveManualMailboxAction} className="mt-4 grid gap-3 md:grid-cols-2">
             <label className="text-sm font-semibold text-slate-800">
               Namn
@@ -185,8 +187,8 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
             <label className="text-sm font-semibold text-slate-800">
               Miljö
               <select name="environment" defaultValue="production" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
-                <option value="test">test</option>
-                <option value="production">production</option>
+                <option value="test">Test</option>
+                <option value="production">Produktion</option>
               </select>
             </label>
             <label className="text-sm font-semibold text-slate-800">
@@ -204,19 +206,19 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
 
             <div className="md:col-span-2 mt-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">SMTP (utgående)</div>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP host
+              SMTP-server
               <input name="smtp_host" defaultValue="smtp.strato.de" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP port
+              SMTP-port
               <input name="smtp_port" type="number" defaultValue={465} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP användare
+              SMTP-användare
               <input name="smtp_username" placeholder="leverantorsbyte@gridex.se" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              SMTP secret reference
+              Hänvisning till SMTP-lösenord
               <input name="smtp_secret_reference" defaultValue="env:MANUAL_OPS_SMTP_PASS" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">
@@ -226,23 +228,23 @@ export default async function ManualMailboxesPage({ searchParams }: PageProps) {
 
             <div className="md:col-span-2 mt-2 text-xs font-bold uppercase tracking-[0.14em] text-slate-500">IMAP (inkommande)</div>
             <label className="text-sm font-semibold text-slate-800">
-              IMAP host
+              IMAP-server
               <input name="imap_host" defaultValue="imap.strato.de" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              IMAP port
+              IMAP-port
               <input name="imap_port" type="number" defaultValue={993} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              IMAP användare
+              IMAP-användare
               <input name="imap_username" placeholder="leverantorsbyte@gridex.se" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              IMAP secret reference
+              Hänvisning till IMAP-lösenord
               <input name="imap_secret_reference" defaultValue="env:MANUAL_OPS_IMAP_PASS" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="text-sm font-semibold text-slate-800">
-              IMAP mapp
+              IMAP-mapp
               <input name="imap_folder" defaultValue="INBOX" className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
             </label>
             <label className="flex items-center gap-2 text-sm font-semibold text-slate-800">

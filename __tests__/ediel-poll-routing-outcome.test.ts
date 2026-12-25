@@ -131,9 +131,9 @@ describe('inbound Ediel routing outcomes in poll history', () => {
     })])
 
     const historyPage = renderToStaticMarkup(await InboundMailPage())
-    expect(historyPage).toContain('>warning</td>')
-    expect(historyPage).toMatch(/Auto-processfel:\s*1/)
-    expect(historyPage).not.toContain('Inga poll-körningar loggade ännu.')
+    expect(historyPage).toContain('>Varning</td>')
+    expect(historyPage).toMatch(/Fel vid automatisk behandling:\s*1/)
+    expect(historyPage).not.toContain('Inga hämtningar har registrerats ännu.')
   })
 
   it('keeps the accepted result and genuine exception in their existing categories', async () => {
@@ -178,7 +178,7 @@ describe('durable E66 peak review in platform history', () => {
     const html = renderToStaticMarkup(await InboundMailPage())
     for (const label of ['Maxeffekt saknas', 'Maxeffekt och energi i samma transaktion',
       'Separat energi kvarhållen', 'Separat energi sparad']) expect(html).toContain(label + ': 1')
-    expect(html).not.toContain('Auto-processfel')
+    expect(html).not.toContain('Fel vid automatisk behandling')
   })
 
   it('distinguishes E73, SG11 and mixed reviews from peak reviews in the same poll', async () => {

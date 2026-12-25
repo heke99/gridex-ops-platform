@@ -405,9 +405,9 @@ export default async function AdminEdielMessageDetailPage({
 
  const sendReadiness =
  message.direction === 'outbound'
- ? await validateEdielSendContext({ message }).catch((error) => ({
+ ? await validateEdielSendContext({ message }).catch(() => ({
  ok: false,
- blockingIssues: [{ code: 'send_readiness_error', message: error instanceof Error ? error.message : 'Kunde inte verifiera send readiness.', severity: 'blocking' as const }],
+ blockingIssues: [{ code: 'send_readiness_error', message: 'Sändningsvillkoren kunde inte kontrolleras. Läs in sidan på nytt innan du går vidare.', severity: 'blocking' as const }],
  warnings: [],
  selectedEncryptionMode: null,
  resolvedEncryptionMode: 'none' as const,

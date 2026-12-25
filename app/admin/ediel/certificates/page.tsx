@@ -1,3 +1,4 @@
+import { mailEnvironment } from '@/lib/ui/mailLabels'
 import AdminHeader from "@/components/admin/AdminHeader";
 import { requirePlatformAdminAccess } from "@/lib/admin/guards";
 import { supabaseService } from "@/lib/supabase/service";
@@ -139,7 +140,7 @@ async function listCertificateRows(companyId: string | null): Promise<{
     return {
       rows: [],
       companyNames,
-      warning: `Kunde inte läsa certifikat: ${certificates.error.message}`,
+      warning: "Certifikaten kunde inte läsas. Läs in sidan på nytt innan du registrerar ett certifikat.",
     };
   }
 
@@ -148,6 +149,64 @@ async function listCertificateRows(companyId: string | null): Promise<{
     companyNames,
     warning: null,
   };
+}
+
+const certificateLabels: Record<string, string> = {
+  platform_shared: 'Delat på plattformen', tenant_owned: 'Bolagets eget', route_specific: 'För en sändningsväg',
+  inbound_private: 'Inkommande', sender_signing: 'Signering av utgående meddelanden',
+  outbound_recipient: 'Mottagarens certifikat', both: 'Kryptering och signering',
+  encryption: 'Kryptering', signing: 'Signering', active: 'Aktivt', valid: 'Giltigt', failed: 'Misslyckad',
+  renewal_available: 'Kan förnyas', expiring: 'Går snart ut', critical: 'Kort giltighetstid', expired: 'Utgånget',
+  pending_identifier: 'Väntar på certifikat', runtime_validation_required: 'Validering krävs',
+  validation_failed: 'Valideringen misslyckades',
+}
+
+function certificateLabel(value: string) {
+  return Object.hasOwn(certificateLabels, value) ? certificateLabels[value] : 'Uppgift saknas eller är okänd'
+}
+
+const certificateErrors = new Map([
+  ['Secret reference måste börja med env:, till exempel env:EDIEL_PRODUCTION_SMIME_P12_BASE64.', 'Börja hänvisningen med env: följt av miljövariabelns namn.'],
+  ['Secret reference har ogiltigt env-namn. Använd bara stora bokstäver, siffror och underscore.', 'Använd bara stora bokstäver, siffror och understreck efter env:.'],
+  ['Ladda upp/klistra in certifikat, klistra in Unika identifieraren eller registrera env-referens för privat P12/PFX.', 'Ladda upp eller klistra in certifikatet, ange dess unika identifierare eller hänvisa till en miljövariabel med env:.'],
+  ['Använd antingen env-referens eller uppladdat/inklistrat certifikat, inte båda samtidigt.', 'Välj ett sätt att registrera certifikatet. Rensa filen och det inklistrade innehållet om du använder env:.'],
+  ['Både P12 secret reference och password secret reference krävs för env-baserad inbound-dekryptering.', 'Ange miljövariabler för både P12 och lösenordet. Börja med env:.'],
+  ['Certifikatet saknar P12 secret reference eller password secret reference.', 'Kontrollera att certifikatet har hänvisningar till både P12 och lösenordet.'],
+  ['Env-baserad P12/PFX innehåller privat material och får inte registreras som outbound_recipient.', 'Välj mottagarens publika certifikat. En privat P12/PFX får inte användas som mottagarcertifikat.'],
+  ['P12/PFX med privat nyckel får inte importeras som mottagarcertifikat. Importera mottagarens publika .cer/.pem som outbound_recipient i stället.', 'Välj mottagarens publika certifikat i .cer eller .pem utan privat nyckel.'],
+  ['Publikt PEM/CER utan privat nyckel får bara importeras som mottagarens publika certifikat (usage=outbound_recipient). För inbound_private/sender_signing krävs vårt privata P12/PFX.', 'Välj mottagarcertifikat för ett publikt certifikat. För dekryptering eller signering krävs eget P12/PFX med privat nyckel.'],
+  ['Certifikatuppladdning stöder .p12/.pfx för privata certifikat och .pem/.cer/.crt för mottagarens publika certifikat.', 'Välj .p12 eller .pfx för privata certifikat och .pem, .cer eller .crt för mottagarens publika certifikat.'],
+  ['Inklistrad base64 för .p12/.pfx är tom.', 'Klistra in hela det base64-kodade P12- eller PFX-certifikatet.'],
+  ['PIN/lösenord krävs för att validera P12-filen.', 'Ange PIN eller lösenord för P12-filen.'],
+  ['PIN/lösenord krävs för att validera P12-certifikatet.', 'Ange PIN eller lösenord för P12-certifikatet.'],
+  ['PIN/lösenord krävs när inklistrat innehåll är base64-kodad .p12/.pfx.', 'Ange PIN eller lösenord för det inklistrade certifikatet.'],
+  ['P12-env innehåller ingen base64-data.', 'Miljövariabeln för P12 är tom. Kontrollera att den innehåller base64-kodade data.'],
+  ['P12-filen är tom.', 'P12-filen är tom. Välj en fil med certifikatet.'],
+  ['P12-filen innehåller inget publikt certifikat.', 'Välj en P12-fil som innehåller det publika certifikatet.'],
+  ['Kunde inte läsa SHA-256 fingerprint från P12-certifikatet.', 'Certifikatets fingeravtryck kunde inte läsas. Kontrollera P12-filen.'],
+  ['Inklistrat certifikat måste innehålla BEGIN CERTIFICATE eller vara base64-kodad .p12/.pfx.', 'Ta med BEGIN CERTIFICATE eller klistra in en base64-kodad .p12 eller .pfx.'],
+  ['Certifikatet kunde inte raderas. Arkivera det i stället om det fortfarande används av historik eller relationsdata.', 'Certifikatet kunde inte raderas. Arkivera det om det används i historiken.'],
+])
+
+function certificateFeedback(status: string, message: string) {
+  if (status === 'success') {
+    if (message === 'Certifikatet arkiverades/inaktiverades.' || message === 'Certifikatet raderades.') return message
+    if (message.startsWith('Mottagarcertifikatet sparades.')) return 'Mottagarcertifikatet sparades. Koppla det till rätt sändningsväg före utskick med S/MIME.'
+    if (message.startsWith('Certifikatet sparades.')) return 'Certifikatet sparades. Kontrollera giltighetstiden med valideringsknappen för P12 om certifikatet ligger i en miljövariabel.'
+    if (message.startsWith('P12 från env validerades.')) return 'P12-certifikatet validerades. Kontrollera giltighetstiden i listan.'
+    return 'Läs in sidan på nytt för att kontrollera certifikatet.'
+  }
+  if (message === 'Certifikat-id saknas.' || message === 'Certifikatet hittades inte.') return 'Certifikatet hittades inte. Läs in sidan på nytt och välj certifikat.'
+  const advice = certificateErrors.get(message)
+  if (advice) return advice
+  // Visa aldrig miljövariabelns namn eller bibliotekets tekniska feltext.
+  if (/^(P12|Password) secret reference måste börja med env:\.$/.test(message)) return 'Börja hänvisningen med env: följt av miljövariabelns namn.'
+  if (/^(P12|Password) secret reference har ogiltigt env-namn\.$/.test(message)) return 'Använd bara stora bokstäver, siffror och understreck efter env:.'
+  if (message.startsWith('P12 secret reference pekar på ')) return 'Miljövariabeln för P12 saknas. Be administratören kontrollera hänvisningen.'
+  if (message.startsWith('Password secret reference pekar på ')) return 'Miljövariabeln för lösenordet saknas. Be administratören kontrollera hänvisningen.'
+  if (message.startsWith('P12-certifikatet kunde inte öppnas med angiven PIN.')) return 'P12-certifikatet kunde inte öppnas. Kontrollera PIN och att filen är en giltig .p12 eller .pfx.'
+  if (message.startsWith('Det inklistrade PEM-certifikatet kunde inte läsas.')) return 'PEM-certifikatet kunde inte läsas. Klistra in hela certifikatet med start- och slutrad.'
+  return 'Åtgärden kunde inte bekräftas. Kontrollera certifikatets uppgifter och läs in sidan på nytt.'
 }
 
 export default async function EdielCertificatesPage({
@@ -185,7 +244,7 @@ export default async function EdielCertificatesPage({
                 : "border-red-200 bg-red-50 text-red-800"
             }`}
           >
-            {certMessage}
+            {certificateFeedback(certStatus, certMessage)}
           </section>
         ) : null}
         {warning ? (
@@ -198,29 +257,27 @@ export default async function EdielCertificatesPage({
             Lägg till certifikat
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-            Superadmin kan registrera S/MIME-certifikat. Importera vårt P12/PFX
-            som privat inbound/signering. Importera mottagarens publika PEM/CER
-            som outbound_recipient. Systemet kopplar inte längre
-            P12/mailbox-certifikat till outbound routes automatiskt.
+            Plattformsadministratörer kan registrera S/MIME-certifikat. Använd vårt P12/PFX
+            för inkommande meddelanden eller signering och mottagarens publika PEM/CER
+            för utgående kryptering. Koppla mottagarens certifikat till rätt sändningsväg.
           </p>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <div className="text-sm font-black text-slate-950">
-                1. Inbound: vårt privata P12/PFX
+                1. Vårt privata P12/PFX
               </div>
               <p className="mt-2 text-xs leading-5 text-slate-700">
-                För live ska själva base64 och lösenord ligga i Vercel env. I
-                detta formulär skriver du bara env-referenserna, inte
-                hemligheterna.
+                I produktion ska certifikatet och lösenordet finnas i miljövariabler hos Vercel.
+                Ange bara hänvisningar till variablerna i formuläret.
               </p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
               <div className="text-sm font-black text-emerald-950">
-                2. Outbound: mottagarens publika certifikat
+                2. Mottagarens publika certifikat
               </div>
               <p className="mt-2 text-xs leading-5 text-emerald-900">
-                För PRODAT ut ska mottagarens publika PEM/CER sparas som
-                outbound_recipient och kopplas till rätt route/part.
+                För utgående PRODAT väljer du mottagarens publika certifikat
+                och kopplar det till rätt sändningsväg och mottagare.
               </p>
             </div>
             <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4">
@@ -230,19 +287,19 @@ export default async function EdielCertificatesPage({
               <p className="mt-2 text-xs leading-5 text-blue-900">
                 Arkivera gamla certifikat först. Radera används bara när du
                 säkert vill ta bort raden och systemet kan avlänka
-                routes/mailboxar.
+                sändningsvägar och brevlådor.
               </p>
             </div>
           </div>
           <div className="mt-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
-            <div className="font-black">Ombudsmodell för SaaS-tenants</div>
+            <div className="font-black">Ombud för elbolag</div>
             <p className="mt-1">
-              Nya elbolag/tenants kan använda Div3rsa/Gridex som ombud och
+              Nya elbolag kan använda Div3rsa/Gridex som ombud och
               transportkanal, men deras eget Ediel-ID ska fortfarande sparas som
-              certifikatets/aktörens owner_ediel_id. Ombuds-/transport-ID anges
+              ägarens Ediel-ID. Ombuds-/transport-ID anges
               separat eller hämtas ur certifikatägarens ombudsrelation när
-              fältet lämnas tomt. Tenant avgörs senare av Ediel-ID,
-              subadress, certifikat/CMS och EDIFACT — aldrig enbart av mailboxen.
+              fältet lämnas tomt. Bolaget avgörs senare av Ediel-ID,
+              subadress, certifikat/CMS och EDIFACT — aldrig enbart av brevlådan.
             </p>
           </div>
 
@@ -265,17 +322,17 @@ export default async function EdielCertificatesPage({
               defaultValue="platform_shared"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             >
-              <option value="platform_shared">platform_shared</option>
-              <option value="tenant_owned">tenant_owned</option>
-              <option value="route_specific">route_specific</option>
+              <option value="platform_shared">Delat på plattformen</option>
+              <option value="tenant_owned">Bolagets eget</option>
+              <option value="route_specific">För en sändningsväg</option>
             </select>
             <select aria-label="Miljö"
               name="environment"
               defaultValue="test"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             >
-              <option value="test">test</option>
-              <option value="production">production</option>
+              <option value="test">Test</option>
+              <option value="production">Produktion</option>
             </select>
             <select aria-label="Certifikatets användning"
               name="certificateUsage"
@@ -283,13 +340,13 @@ export default async function EdielCertificatesPage({
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             >
               <option value="inbound_private">
-                Vårt privata certifikat: inbound_private
+                Vårt privata certifikat
               </option>
               <option value="sender_signing">
-                Vårt signeringscertifikat: sender_signing
+                Vårt signeringscertifikat
               </option>
               <option value="outbound_recipient">
-                Mottagarens publika certifikat: outbound_recipient
+                Mottagarens publika certifikat
               </option>
             </select>
             <select aria-label="Certifikatets syfte"
@@ -297,9 +354,9 @@ export default async function EdielCertificatesPage({
               defaultValue="both"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             >
-              <option value="both">both</option>
-              <option value="encryption">encryption</option>
-              <option value="signing">signing</option>
+              <option value="both">Kryptering och signering</option>
+              <option value="encryption">Kryptering</option>
+              <option value="signing">Signering</option>
             </select>
             <input aria-label="Certifikatets ägare Ediel-ID, t.ex. 21660 eller 91100"
               name="ownerEdielId"
@@ -333,21 +390,21 @@ export default async function EdielCertificatesPage({
               placeholder="PIN/lösenord endast om du laddar upp/klistrar in P12"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input aria-label="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
+            <input aria-label="Hänvisning till P12, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               name="p12SecretReference"
               defaultValue="env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
-              placeholder="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
+              placeholder="Hänvisning till P12, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
-            <input aria-label="Password secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
+            <input aria-label="Hänvisning till lösenord, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
               name="passwordSecretReference"
               defaultValue="env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
-              placeholder="Password secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
+              placeholder="Hänvisning till lösenord, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
-            <input aria-label="Valfritt private key env-ref om separat nyckel används"
+            <input aria-label="Hänvisning till separat privat nyckel (valfritt)"
               name="privateKeySecretReference"
-              placeholder="Valfritt private key env-ref om separat nyckel används"
+              placeholder="Hänvisning till separat privat nyckel (valfritt)"
               className="rounded-xl border border-blue-200 px-3 py-2 text-sm"
             />
             <input aria-label="Certifikatfil"
@@ -356,10 +413,10 @@ export default async function EdielCertificatesPage({
               accept=".p12,.pfx,.pem,.cer,.crt"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2"
             />
-            <textarea aria-label="Klistra in PEM-certifikat (-----BEGIN CERTIFICATE-----...) eller base64-kodad .p12/.pfx"
+            <textarea aria-label="Klistra in mottagarens publika PEM-certifikat"
               name="certificateText"
               rows={8}
-              placeholder="Klistra in PEM-certifikat (-----BEGIN CERTIFICATE-----...) eller base64-kodad .p12/.pfx"
+              placeholder="Klistra in mottagarens publika PEM-certifikat"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4"
             />
             <textarea aria-label="Eller klistra bara in Unika identifieraren här (ingen PDF behövs). Den sparas som väntande identifierare tills certifikatet finns."
@@ -369,11 +426,9 @@ export default async function EdielCertificatesPage({
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm md:col-span-2 xl:col-span-4"
             />
             <p className="text-xs leading-5 text-slate-600 md:col-span-2 xl:col-span-4">
-              För inbound-dekryptering: lämna
-              fil/certificateText/uniqueIdentifier tomma och spara bara
-              env-referenserna ovan. För outbound: använd publikt PEM/CER som
-              outbound_recipient. Klistra aldrig in P12-base64 eller lösenord i
-              denna UI.
+              För inkommande meddelanden lämnar du fil, certifikattext och unik identifierare tomma
+              och sparar bara hänvisningar till miljövariablerna. För utgående meddelanden väljer du
+              mottagarens publika PEM/CER. Klistra aldrig in P12-data eller lösenord här.
             </p>
             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
               Spara certifikat
@@ -386,7 +441,7 @@ export default async function EdielCertificatesPage({
             <thead className="bg-slate-100 text-left text-xs uppercase tracking-[0.14em] text-slate-600">
               <tr>
                 <th className="p-4">Certifikat</th>
-                <th className="p-4">Scope</th>
+                <th className="p-4">Omfattning</th>
                 <th className="p-4">Bolag</th>
                 <th className="p-4">Giltigt</th>
                 <th className="p-4">Förnyelse</th>
@@ -395,7 +450,7 @@ export default async function EdielCertificatesPage({
               </tr>
             </thead>
             <tbody>
-              {rows.length === 0 ? (
+              {!warning && rows.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-6 text-center text-sm text-slate-600">
                     Inga certifikat registrerade.
@@ -421,7 +476,7 @@ export default async function EdielCertificatesPage({
                 const subject =
                   row.subject ??
                   textFromMetadata(row, "subject") ??
-                  "Subject saknas";
+                  "Certifikatsnamn saknas";
                 const scope =
                   row.scope ??
                   textFromMetadata(row, "scope") ??
@@ -456,13 +511,13 @@ export default async function EdielCertificatesPage({
                         {displayName}
                       </div>
                       <div className="mt-1 font-mono text-xs text-slate-600">
-                        {fingerprint ?? "Fingerprint saknas"}
+                        {fingerprint ?? "Fingeravtryck saknas"}
                       </div>
                       <div className="mt-1 text-xs text-slate-600">
                         {subject}
                       </div>
                       <div className="mt-1 text-xs font-semibold text-slate-700">
-                        {usage} · {purpose} · owner {ownerEdielId ?? "saknas"}
+                        {certificateLabel(usage)} · {certificateLabel(purpose)} · Ägare {ownerEdielId ?? "saknas"}
                         {ownerSubaddress ? `:${ownerSubaddress}` : ""}
                         {messageType ? ` · ${messageType}` : ""}
                       </div>
@@ -473,10 +528,10 @@ export default async function EdielCertificatesPage({
                       ) : null}
                       {inboundEnvReference ? (
                         <div className="mt-2 rounded-xl border border-blue-100 bg-blue-50 p-2 text-xs leading-5 text-blue-900">
-                          <div className="font-bold">Inbound P12 via env</div>
+                          <div className="font-bold">Inkommande P12 via miljövariabel</div>
                           <div>P12: {maskedEnvReference(p12SecretReference(row))}</div>
-                          <div>Password: {maskedEnvReference(p12PasswordSecretReference(row))}</div>
-                          <div>Validering: {envValidationStatus ?? "ej körd"}</div>
+                          <div>Lösenord: {maskedEnvReference(p12PasswordSecretReference(row))}</div>
+                          <div>Validering: {envValidationStatus ? certificateLabel(envValidationStatus) : "ej körd"}</div>
                         </div>
                       ) : null}
                       {uniqueIdentifier ? (
@@ -486,7 +541,7 @@ export default async function EdielCertificatesPage({
                       ) : null}
                     </td>
                     <td className="p-4">
-                      {scope} · {environment}
+                      {certificateLabel(scope)} · {mailEnvironment(environment)}
                     </td>
                     <td className="p-4">
                       {row.company_id
@@ -503,7 +558,7 @@ export default async function EdielCertificatesPage({
                     </td>
                     <td className="p-4">
                       <div className="font-semibold text-slate-950">
-                        {certStatus.status}
+                        {certificateLabel(certStatus.status)}
                       </div>
                       <div className="mt-1 text-xs text-slate-600">
                         {certStatus.message}
@@ -518,7 +573,7 @@ export default async function EdielCertificatesPage({
                             value={row.id}
                           />
                           <button className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800">
-                            Validera P12 från env
+                            Validera P12 från miljövariabel
                           </button>
                         </form>
                       ) : null}
