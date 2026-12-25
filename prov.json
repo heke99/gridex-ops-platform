@@ -1,10 +1,12 @@
 {
- "sha": "abdbe8129eab88582ef6a727626e35def35caf1e",
+ "sha": "82a08013391fe18aad05c6421ef618f36e739b07",
  "shards": 1,
  "typecheck": false,
- "files": [
-  "__tests__/ediel-r443-protected-catalogue.test.ts",
-  "__tests__/r4456-outbox-restore.test.ts"
- ],
- "native": []
+ "files": [],
+ "native": [
+  "scripts/ediel-at-z02-supplier-native.test.ts",
+  "scripts/ediel-correction-context-native.test.ts",
+  "scripts/ediel-online-poa-capture-native.test.ts",
+  "scripts/ediel-service-evidence-native.test.ts"
+ ]
 }
