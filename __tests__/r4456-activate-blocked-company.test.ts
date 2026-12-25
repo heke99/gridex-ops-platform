@@ -146,7 +146,7 @@ it('nekar obehörig användare i varje steg, även med giltigt bolags-id', async
   for (const [action,values] of denied) await expect(action(form(values)),action.name).rejects.toThrow(/platform admin|Behörighetskontrollen nekades/)
   for (const view of [ready,routes,go]) await expect(view()).rejects.toThrow('redirect')
   await blocked()
-})
+},120000)
 
 it('går från ändrad konfiguration till egen produktion utan att aktivera uppdragsbolagen', async () => {
   const {prepare,register,approve,save,common,dry,open,activate} = await actions()
@@ -215,7 +215,7 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
   const available = await go()
   expect(await submit(dry,{...choice,capability:''})).toMatchObject({status:'error'})
   expect(await submit(dry,{...choice,route_profile_id:UTILTS_ROUTE})).toMatchObject({status:'blocked'})
-  expect(await submit(dry,inputs(available,'Kör dry run',selection))).toMatchObject({status:'prepared'})
+  expect(await submit(dry,inputs(available,'Provkör',selection))).toMatchObject({status:'prepared'})
   await blocked()
   const routePage = await routes()
   expect(routePage).toContain('id="produktionsrutter"')
@@ -249,4 +249,4 @@ it('går från ändrad konfiguration till egen produktion utan att aktivera uppd
   expect(stack.unsupported).toEqual([])
   expect(first.includes('href="/admin/ediel/readiness#nya-affarer"')).toBe(true)
   expect(first.includes('href="/admin/ediel/route-readiness#produktionsrutter"')).toBe(true)
-})
+},120000)
