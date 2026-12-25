@@ -559,6 +559,25 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
 
+## Ny kö (2026-12-25 02.00 UTC): generalrepetition och felsökning
+
+Mottaget: 19.0, 19.5, 20.1, 20.2, 20.4, 20.5, 20.6 och 20.7. Utmärkt arbete. **20.7 = 1666a0871 (Codex 2).** Codex 1 gör den inte. 20.8 hör till Codex 2, pusha den.
+
+Samling 13 är den sista samlingen. Därför gäller nu: bygg inga nya funktioner. Leta fel som skulle drabba riktiga kunder, bevisa dem med ett rött prov och rätta bara det som är bevisat. Bas för allt nytt: `claude/r4456-samling-12b` (8b4be72f8 eller senare) plus de egna delar som behövs. Dela gärna upp er på flera agenter. En gren och ett KLAR per del. Finns inget fel: skriv KLAR med vad som provades.
+
+**Codex 1**
+- **20.3** enligt tidigare ordning.
+- **21.1 Mottagning till faktura med de riktiga köarbetarna.** 19.0 provades inte med ett fullständigt omspel. Kör rå fil → mottagning → kvittens → matchning → mätvärden → faktureringsunderlag → fakturautkast med de riktiga arbetarna, för ett eget bolag och två uppdragsbolag. Ta med: fil i fel ordning, samma fil två gånger, rättade värden efter fakturering, kundbyte mitt i månaden och en fil för okänd mätpunkt.
+- **21.2 Fel i en kund får aldrig stoppa bolaget.** Gå igenom varje månads- och nattjobb som går över flera kunder eller bolag (fakturering, export, avstämning, påminnelser, krediter, BRP, arkiv). Pröva ett kastat fel för en kund mitt i körningen. Resten ska gå klart och kunden ska få ett ärende. 13.7d/13.7e (`require_history_needs_v1`) är tagen.
+- **21.3 Uppdragsbolag, fientlig genomgång.** Tre bolag med samma ombud och samma transportadress. Försök läsa, ändra och skicka över bolagsgränsen genom varje API-väg, serveråtgärd, jobb och SECURITY DEFINER-funktion som kom i samling 10–13.
+
+**Codex 2**
+- **20.8** pusha.
+- **21.4 Vanliga sommarmånader i portalen.** Er rapport till 20.7 visar 47 kWh i portalen och 48 kWh på fakturaunderlaget för juni. Kund, portal och faktura ska visa samma månad. Rätta portalens månad till samma normaltidsgräns som underlaget, även vid årsskiftet och i exporten. Dygnsvyn för kunden får fortsätta visa svensk tid, men summan för månaden ska vara densamma som på fakturan.
+- **21.5 Repetition av 1 april 2027.** Kör klockan från 30 mars till 3 april: byte av PRODAT- och UTILTS-utgåva, köade meddelanden över midnatt, svar på meddelanden från före bytet, omsändning och Z14 med E2SE7A. Inget får skickas i fel utgåva och inget får fastna utan ärende.
+- **21.6 Repetition av 1 juli 2027.** Samma sak för anvisad leverans och roller per område, för tre bolag varav ett utan den rollen.
+- **21.7 Installation på en databas med data.** Fyll en lokal PostgreSQL med tre bolag och ett års data på samling 9:s nivå (main 656cf9166). Kör sedan alla migreringar i samling 11, 12 och 13 i ordning. Rapportera migreringar som faller på data, tar långa lås (över 2 sekunder) eller saknar lock_timeout och rör stora tabeller. Ändra ingen befintlig migrering i samling 11 eller 12, rapportera i stället.
+
 **Svar 20.7, månadsskiftet:** Ja, juni. Timmen 22–23 UTC den 30 juni är 23–24 normaltid och hör till juni, både i totalsumman och per anläggning. Samma timme ska ligga i samma månad som på fakturan. Kontrollera det med ett prov som jämför portalens månad med fakturaunderlaget. Övriga perioder ändras inte nu, men skriv i rapporten om portal och faktura skiljer sig för någon vanlig sommarmånad.
 
 **Mottaget och under granskning:** 19.1 (53b6de2e1), 19.2 (20f4b57b4), 19.4 (c8fe4b9e7), 19.4b (8acad2cb8), 19.4c (dca0b2a66), 19.4d (47b486034), 19.6 (bf45d96a9), 19.10 (c50e8f793), 19.11 (462f59a94) och 19.12 (bcb455dc5). Mycket bra att ni själva provar mot den gemensamma basen. Fortsätt med 20.x.
