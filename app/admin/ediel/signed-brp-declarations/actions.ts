@@ -48,20 +48,24 @@ export async function registerCompanyBrpAction(form: FormData): Promise<void> {
       }
     }
     if (!areas.size) throw new CompanyBrpError('company_brp_registration_invalid')
+    const selected = text(form, 'direction')
+    if (selected !== 'both' && selected !== 'consumption' && selected !== 'production') {
+      throw new CompanyBrpError('company_brp_registration_invalid')
+    }
+    const directions: CompanyBrpRegistration['direction'][] = selected === 'both' ? ['consumption', 'production'] : [selected]
     const common = {
       environment: text(form, 'environment') as CompanyBrpRegistration['environment'],
-      direction: text(form, 'direction') as CompanyBrpRegistration['direction'],
       dsoEdielId: text(form, 'dsoEdielId'), brpEdielId: text(form, 'brpEdielId'),
       validFrom: text(form, 'validFrom'), validThrough: text(form, 'validThrough') || null,
       sourceReference: text(form, 'sourceReference'), sourceVersion: text(form, 'sourceVersion'),
       sourceMimeType: (file.type || (/\.pdf$/i.test(file.name) ? 'application/pdf' : 'text/plain')) as CompanyBrpRegistration['sourceMimeType'],
       sourceBase64: Buffer.from(await file.arrayBuffer()).toString('base64'),
     }
-    // Registret känner igen samma underlag vid omförsök. Varje område granskas separat.
+    // Registret känner igen samma underlag vid omförsök. Varje område och riktning granskas separat.
     let registered = false
-    for (const gridAreaCode of areas) {
+    for (const gridAreaCode of areas) for (const direction of directions) {
       try {
-        const result = await registerCompanyBrp(own, { ...common, gridAreaCode })
+        const result = await registerCompanyBrp(own, { ...common, gridAreaCode, direction })
         if (result.status === 'registered') registered = true
       } catch (error) {
         if (registered) throw new CompanyBrpError('company_brp_partial')
