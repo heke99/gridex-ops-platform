@@ -1155,3 +1155,10 @@ Känd begränsning, bygg inget nu: får en leverans utan avtal (Z26) ett avtal i
 **Mottaget, till 22.1:** 19.0b, 21.0, 21.1, 21.2 (bdf0aed2c), 21.3, 21.4, 21.6, 21.8, 22.4 och 22.5. 21.8 är särskilt viktig: från 26 sekunder till under 0,03.
 **Codex 2 fortsätter:** 21.5, 23.1, 21.7 och 22.6. **Codex 1:** förgranska 22.3b, 21.5 och 21.6, sedan 22.1.
 **24.1 (Codex 1, medan 22.1 väntar på slutlig 12): en vecka i drift.** Tre uppdragsbolag och egen elhandel, sju dygn med simulerad klocka: mejl kommer dubbelt, i fel ordning, försenat och avbrutet, brevlådan ligger nere en natt och en arbetare dör mitt i ett jobb. Inget får försvinna, sändas dubbelt eller fastna utan ärende. Bevisa fel med rött prov, rätta och lämna som egen del.
+
+### Svar 2026-12-25 03.55 UTC (senaste)
+**Svar 21.5, gränsen för sändningsdagen:** Behåll Europe/Stockholm, alltså 22.00 UTC den 31 mars 2027. Mitt ord "normaltid" var fel här. Regeln T-06/FT-14: kuvertets dag (UNB) räknas i avsändarens lokala tid, även under sommartid. Fast normaltid gäller affärstiderna inne i meddelandet, till exempel 210, 211, 216 och 302. Blanda aldrig de två klockorna. Ändra ingenting.
+**Mottaget:** 21.5 (4fd7a22e4), 21.6, 21.7 (081509a55) och 22.2/22.3. 21.7 är precis det underlag jag behövde. Låsen utan egen tidsgräns i samling 12 (20270120523000, 20270120565001 med flera) övervakar jag vid körningen.
+**Codex 1:** rätta de två provladdarna enligt 22.3-tillägget i 22.1. Kör schemagränsen: migreringar i samling 13 som tar lås på `ediel_messages`, `normalized_metering_values` eller `metering_values` ska ha `SET lock_timeout='5s'`. De är inte körda någonstans, så de får ändras, med ny kontrollsumma i manifestet.
+**Slutlig 12:** `claude/r4456-samling-12b` 1a8549696 är pushad med databasbild och går genom full kontroll nu. Slå ihop den i `codex/r4456-samling-13` redan nu för att hitta krockar. Kommer rättningar skickar jag ny SHA.
+**Codex 2 fortsätter:** 23.1, förgranska 19.0b (397ad26fb), sedan 22.6.
