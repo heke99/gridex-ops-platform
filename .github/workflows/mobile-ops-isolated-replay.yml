@@ -22,13 +22,13 @@ jobs:
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
       GRIDEX_WEB_COMMIT: 24957034ad7d61f49baee5885b55a836dcc353c1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb
         with:
           version: 2.101.0
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: heke99/gridex-web
           ref: ${{ env.GRIDEX_WEB_COMMIT }}

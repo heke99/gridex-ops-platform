@@ -43,7 +43,7 @@ jobs:
     # run instead of failing at link. Not memory; the job ceiling only.
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0

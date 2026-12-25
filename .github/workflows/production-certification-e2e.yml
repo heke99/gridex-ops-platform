@@ -63,7 +63,7 @@ jobs:
           done
           [[ "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se" || "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se/" ]] || { echo "OPS production target must be https://app.gridex.se." >&2; exit 1; }
           [[ "$GRIDEX_E2E_TENANT_WEBSITE_URL" == "https://gridex.se" || "$GRIDEX_E2E_TENANT_WEBSITE_URL" == "https://gridex.se/" ]] || { echo "Tenant website target must be https://gridex.se." >&2; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -119,7 +119,7 @@ jobs:
             [[ -n "${!name:-}" ]] || { echo "Missing required secret: $name" >&2; exit 1; }
           done
           [[ "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se" || "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se/" ]] || { echo "OPS production target must be https://app.gridex.se." >&2; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -173,7 +173,7 @@ jobs:
             [[ -n "${!name:-}" ]] || { echo "Missing required secret: $name" >&2; exit 1; }
           done
           [[ "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se" || "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se/" ]] || { echo "OPS production target must be https://app.gridex.se." >&2; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -230,7 +230,7 @@ jobs:
           done
           [[ "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se" || "$GRIDEX_E2E_PROD_BASE_URL" == "https://app.gridex.se/" ]] || { echo "OPS production target must be https://app.gridex.se." >&2; exit 1; }
           [[ "$GRIDEX_E2E_TENANT_WEBSITE_URL" == "https://gridex.se" || "$GRIDEX_E2E_TENANT_WEBSITE_URL" == "https://gridex.se/" ]] || { echo "Tenant website target must be https://gridex.se." >&2; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 22
