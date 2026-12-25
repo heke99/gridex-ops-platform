@@ -34,6 +34,29 @@ export class SmtpUnsentError extends Error {
   }
 }
 
+// Codes about the size, the parameters or the command order concern the letter, not the sender.
+const letterCodes = new Set([452, 500, 501, 502, 503, 504, 552, 555])
+
+/**
+ * The server refused the whole mailbox before it was given a recipient or any content: the greeting, the login (535) or
+ * the sender. No message has left us. gridex_ediel_transport.is_mailbox_refusal_v1 applies the same rule to the journal.
+ */
+export function isMailboxRefusal(evidence: { smtpCode: number | null; error: { command?: unknown; responseCode?: unknown; response?: unknown } }): boolean {
+  const { command, responseCode, response } = evidence.error
+  if (typeof responseCode !== 'number' || responseCode < 400 || responseCode > 599 || evidence.smtpCode !== responseCode
+    || typeof response !== 'string' || response.slice(0, 3) !== String(responseCode) || typeof command !== 'string') return false
+  return /^(?:CONN|EHLO|HELO|LHLO|STARTTLS|AUTH(?: [A-Z0-9-]+)?)$/.test(command) || (command === 'MAIL FROM' && !letterCodes.has(responseCode))
+}
+
+/** The settings of the mailbox are missing or wrong, so no connection was tried. */
+export class SmtpConfigurationError extends Error {
+  readonly code = 'ediel_smtp_configuration_invalid'
+  constructor(message: string) {
+    super(message)
+    this.name = 'SmtpConfigurationError'
+  }
+}
+
 /** The mail library resolves the host name and opens the connection before it speaks SMTP. */
 export function isSmtpConnectFailure(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false

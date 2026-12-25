@@ -23,7 +23,7 @@ import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { supabaseService } from '@/lib/supabase/service'
 import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { getEdielMessageById } from '@/lib/ediel/db'
-import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'
+import { createOutboxItem, EdielOutboxFailedRowError } from '@/lib/ediel/outbox/createOutboxItem'
 import type { ExpectedContext } from '@/lib/ediel/prodat/prodatReportingPermissionTypes'
 
 type ActiveReleaseFamily =
@@ -325,6 +325,10 @@ export async function queuePreparedEdielMessage(params: {
         externalReference: params.externalReference ?? outboxMessage.external_reference ?? null,
         ...(params.payload ?? {}),
       },
+    }).catch(async (error: unknown) => {
+      // Raden är orörd. Meddelandet får inte se ut att vänta i kön.
+      if (error instanceof EdielOutboxFailedRowError) await updateEdielMessageStatus({ actorUserId: params.actorUserId, edielMessageId: params.messageId, status: 'failed' })
+      throw error
     })
   }
 

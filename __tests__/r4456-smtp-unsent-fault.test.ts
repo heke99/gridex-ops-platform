@@ -1,4 +1,4 @@
-// r4456: TR.12, TR.15, NY.53
+// r4456: TR-05, TR-10
 import { expect, it } from 'vitest'
 import { isSmtpConnectFailure, isSmtpDeliveryUncertain, SmtpUnsentError } from '@/lib/ediel/transport/smtpOutcome'
 import { smtpErrorEvidence } from '@/lib/ediel/transport/smtpEvidence'

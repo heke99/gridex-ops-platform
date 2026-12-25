@@ -171,6 +171,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === './correctionActions') return actions
     if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
     if (name === './TaskGuide') return load('app/admin/operations/tasks/TaskGuide.tsx')
+    if (name === '@/app/admin/ediel/outbox/RequeueForm') return { default: () => null }
     if (name === '@/lib/operations/taskGuide') return load('lib/operations/taskGuide.ts')
     if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
     if (name === './actorTestActions') return actions

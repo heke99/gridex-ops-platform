@@ -12,7 +12,7 @@ import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackE
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import { sendEdielEmail, type SendEdielEmailInput } from '@/lib/email/sendEdielEmail'
-import { isSmtpConnectFailure, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from './smtpOutcome'
+import { isMailboxRefusal, isSmtpConnectFailure, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from './smtpOutcome'
 import { isTemporaryFault } from './temporaryFault'
 import { smtpErrorEvidence, smtpResultEvidence } from './smtpEvidence'
 import type { EdielMessageRow } from '@/lib/ediel/types'
@@ -43,10 +43,17 @@ async function localBuildHash(): Promise<string | null> {
 }
 
 export class SmtpPermanentRejectionError extends Error {
-  readonly code = 'ediel_smtp_permanent_rejection'
-  constructor(readonly smtpCode: number) {
-    super(`ediel_smtp_permanent_rejection: ${smtpCode}`)
+  constructor(readonly smtpCode: number, readonly code: 'ediel_smtp_permanent_rejection' | 'ediel_smtp_mailbox_refused' = 'ediel_smtp_permanent_rejection') {
+    super(`${code}: ${smtpCode}`)
     this.name = 'SmtpPermanentRejectionError'
+  }
+}
+
+/** The server refused the whole mailbox before the letter. The outbox row keeps its place and waits for the mailbox. */
+export class SmtpMailboxRefusedError extends SmtpPermanentRejectionError {
+  constructor(smtpCode: number) {
+    super(smtpCode, 'ediel_smtp_mailbox_refused')
+    this.name = 'SmtpMailboxRefusedError'
   }
 }
 
@@ -244,6 +251,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
           && typeof receipt.observedAt === 'string' && Number.isFinite(Date.parse(receipt.observedAt))
           && error instanceof Error && code !== null && code === result.error.responseCode && replyCode === String(code)
           ? { receipt, observedAt: receipt.observedAt as string, code: code as number } : null
+        if (durable && isMailboxRefusal(result)) throw new SmtpMailboxRefusedError(durable.code)
         if (durable && isPermanentSmtpRefusal(durable.code)) throw new SmtpPermanentRejectionError(durable.code)
         if (durable && durable.code >= 400 && durable.code < 500) {
           const { receipt, observedAt, code } = durable
