@@ -1,6 +1,6 @@
 -- r4456: V03, J10, J11. Keep existing original projections immutable.
 BEGIN;
-SET LOCAL lock_timeout = '2s';
+SET LOCAL lock_timeout = '5s';
 
 -- The guide checks run after source_match_v1. Bind only the last component
 -- of the comparison profile to the registered edition for the physical UNB

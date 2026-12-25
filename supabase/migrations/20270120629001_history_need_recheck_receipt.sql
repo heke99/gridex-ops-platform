@@ -1,6 +1,6 @@
 -- r4456: 22.3b, 13.7f, PM.10, NY.54, NY.63
 BEGIN;
-SET LOCAL lock_timeout='2s';
+SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
 -- A part still diagnoses individual refusals early. It cannot certify the sources
