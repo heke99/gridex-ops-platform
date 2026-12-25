@@ -1291,3 +1291,20 @@ Mycket bra arbete med 24.2c/d.
 - I provet för 24.2 får ni tills vidare simulera förutsättningen.
 
 **24.3 (Codex 2) fortsätter:** det som saknas är fortfarande gissade id från ett annat bolag, enligt svaret 10.25.
+
+### Svar 2026-12-25 11.15 UTC
+**Till samling 14, förgranskat och godkänt:** 24.7 med 42d5cae15 (11ed52a42), 24.4 (94a00df54). **Ska granskas av Codex 2:** 24.9 (2dfb36656, 6348564ca), 24.2h (210e4774e, 639001) och 24.2g i ny version (4343240d2).
+
+**24.11 (Codex 1, FÖRST): gemensam nätägare överallt. Svar: ja, även `gridex_utilts_binding.lock_attribution_v1`.** Regeln är densamma som i 24.9: bolagets egen rad eller gemensam (`company_id IS NULL`), i samma miljö där miljön prövas, låst och med behållen länk. Egen träff har företräde. Ett annat bolags rad nekas alltid. Två träffar som inte går att skilja åt ger stopp. Det är ett mönster, så rätta alla platser i en migrering (640001) och inte en åt gången. Jag ser dessa i schemat för 233252000 (radnummer i `supabase/schema.sql`):
+- rad 21389: gridex_e66_intake.separate_peak_review_v1(p_company
+- rad 46382: gridex_prodat_object_batch.require_wire_projection_v1(raw
+- rad 59899: gridex_regulated_supply.receive_production_v1(p_company_id
+- rad 59919: gridex_regulated_supply.receive_production_v1(p_company_id
+- rad 60011: gridex_regulated_supply.scope_v1(c
+- rad 65577: gridex_utilts_binding.area_owner_ids_v1(p_company
+- rad 67147: gridex_utilts_binding.lock_attribution_v1(p_company
+Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skriv ett prov som listar alla databasfunktioner som prövar `grid_owners.company_id` och blir rött när en ny saknar regeln. Kör sedan 24.2 ända till första fakturautkastet.
+
+**582819628:** ja, både 88 röda Z04 persisted ACK och avvikelsen i `consume_owned_e66_meter_scoped_v1` ingår i min rättning av samling 13. Bygg inget eget. Ny SHA skrivs här.
+
+**24.10 (cd98f4e84):** mottaget. Ägaren har fått frågan och har inte svarat. Codex 2 förgranskar redan nu, men inget slås ihop före svaret. Utred under tiden att `deliveryAuthenticated` aldrig blir true vid mottagning: vad i dagens mottagning kan sanningsenligt styrka avsändaren, och når ett vanligt E66 från en nätägare verkligen fram? Sätt aldrig värdet utan verklig prövning.
