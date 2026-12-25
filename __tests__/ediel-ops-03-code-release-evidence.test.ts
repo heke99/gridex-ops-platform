@@ -106,7 +106,25 @@ const reservedPortsReplayPin = valueConstraintReplayPin.replace(
   '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
   '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
 )
+// Den vanliga provsviten körs i fyra delar. Bara det nya deljobbet, beroendet och provsteget skiljer.
+const unitPartsWorkflowSteps: [string, string][] = [
+  ["  # The ordinary suite outgrew one job (run 51719735653 reached the 100 minute ceiling).\n  # Each file belongs to exactly one part; quality-release-gates verifies the union.\n  ordinary-unit-part:\n    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4]\n    env:\n      NODE_OPTIONS: --max-old-space-size=6144\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: npm\n      - run: npm ci\n      - name: Run this part of the ordinary unit tests with per-file evidence\n        id: ordinary-unit-part\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4\n      - name: Upload this part's evidence\n        if: ${{ always() && steps.ordinary-unit-part.outcome != 'skipped' && steps.ordinary-unit-part.outcome != '' }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: gridex-ordinary-unit-part-${{ github.run_id }}-${{ matrix.part }}\n          path: e2e-artifacts/ordinary-unit/*.json\n          if-no-files-found: error\n\n", ''],
+  ["    # A failed or timed-out part must turn this job red, never skipped.\n    needs: [ordinary-unit-part]\n    if: ${{ !cancelled() }}\n", ''],
+  ["      - name: Download the ordinary unit parts\n        uses: actions/download-artifact@v4\n        with:\n          pattern: gridex-ordinary-unit-part-${{ github.run_id }}-*\n          path: e2e-artifacts/ordinary-unit-parts\n      - name: Require every ordinary unit part and the complete file list\n        id: ordinary-unit-tests\n        env:\n          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}\n        run: |\n          node scripts/gridex-ci-ordinary-unit-receipt.cjs --merge=e2e-artifacts/ordinary-unit-parts\n          [[ \"$PARTS_RESULT\" == success ]] || { echo \"Ordinary unit parts ended as: $PARTS_RESULT\" >&2; exit 1; }\n",
+    "      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n"],
+]
+function reviewedUnitPartsWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== '4839ac8df6706817ffca523597829b7b7ce9d924551edc1710d34dfaf0a0ba7a') return bytes
+  let source = bytes.toString('utf8')
+  for (const [current, previous] of unitPartsWorkflowSteps) {
+    if (source.split(current).length !== 2) throw Error('fixture_unit_parts_inverse_count')
+    source = source.replace(current, () => previous)
+  }
+  if (sha256(source) !== '003c88302aed4d3130482f4b81a6aa40a857485520e1929ca91d84e92c28473e') throw Error('fixture_unit_parts_inverse_digest')
+  return Buffer.from(source)
+}
 function reviewedReservedPortsReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedUnitPartsWorkflow(bytes)
   if (sha256(bytes) !== '003c88302aed4d3130482f4b81a6aa40a857485520e1929ca91d84e92c28473e') return bytes
   const source = bytes.toString('utf8')
   if (source.split(reservedPortsReplayPin).length !== 3) throw Error('fixture_reserved_ports_replay_pin_count')
