@@ -923,7 +923,7 @@
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
     "20270120655701_attestation_lock_order.sql": "58a5247ee806f49e19dddee8c16fed210302158720f9b5de6cd41fabe1f80adf",
     "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
-    "20270120658001_production_offset_settlement.sql": "088e17f24e163c9c8d60e1711bea08280e9fdbacd532a435b23d9ef0deccf486",
+    "20270120658001_production_offset_settlement.sql": "f3b89427d4314b003e8037472d7edd3d69856135466fe216f1e2906dde9485ba",
     "20270120660001_production_settings_balance_payouts.sql": "fa3c6608f4209d2551b5e12861f4efed1c0bb647f8f5b33f3e0870ebdbdf748e"
   }
 }

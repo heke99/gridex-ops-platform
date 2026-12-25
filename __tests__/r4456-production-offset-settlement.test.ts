@@ -176,6 +176,52 @@ describe('changes', () => {
     await credit('KR-000003', 20)
     expect(await balance()).toBe(6000)
   })
+  const creditNote = async (key: string, sek: number) => {
+    await db.exec('alter table gridex_invoice_groups.single_credit_notes enable always trigger production_credited_invoice; set session_replication_role=replica')
+    await db.query(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
+      values ($1,$2,'F-1',$3,'amount',$3,$4,'Fel pris','SEK',$5,$6,$7,$8)`, [id(1), invoiceId(1), key, 'e'.repeat(64), -sek * 0.8, -sek * 0.2, -sek, id(11)])
+    await db.exec('set session_replication_role=origin')
+  }
+  const partnerStatus = (status: string) => db.query(`update public.customer_invoices set status=$2 where id=$1`, [invoiceId(1), status])
+  const ready = async () => { await vat(1); await agreement(1); await statement(); await invoiceDraft(); await plan(); await approveInvoice(); await partnerStatus('sent') }
+  it('gives the deduction back when the partner credits the invoice, once', async () => {
+    await ready()
+    await partnerStatus('credited'); expect(await balance()).toBe(6000)
+    await partnerStatus('credited'); await db.query('update public.customer_invoices set updated_at=now() where id=$1', [invoiceId(1)]); expect(await balance()).toBe(6000)
+    expect((await invoice()).pay).toBe(940); expect(await documents()).toHaveLength(1)
+  })
+  it.each([['paid', 6000], ['overdue', 6000]])('gives it back also after the status %s', async (status, expected) => {
+    await ready(); await partnerStatus(status); expect(await balance()).toBe(0); await partnerStatus('credited'); expect(await balance()).toBe(expected)
+  })
+  it('never gives back twice when both a credit note and the partner say so, in any order', async () => {
+    await ready()
+    await db.exec('savepoint start_point')
+    await creditNote('KR-000001', 1000); expect(await balance()).toBe(6000)
+    await partnerStatus('credited'); expect(await balance()).toBe(6000)
+    await db.exec('rollback to savepoint start_point')
+    await partnerStatus('credited'); await creditNote('KR-000001', 1000); expect(await balance()).toBe(6000)
+    await db.exec('rollback to savepoint start_point')
+    // En delkredit har redan gett tillbaka 20 kr. Partnerns kredit ger bara resten.
+    await creditNote('KR-000001', 960); expect(await balance()).toBe(2000)
+    await partnerStatus('credited'); expect(await balance()).toBe(6000)
+    await db.exec('rollback to savepoint start_point')
+    await creditNote('KR-000001', 100); expect(await balance()).toBe(0)
+    expect(await value(`select gridex_invoice_groups.single_credit_receipt_v1(n,false)->>'remainingAmountIncVat' from gridex_invoice_groups.single_credit_notes n where original_invoice_id=$1`, [invoiceId(1)])).toBe('840.00')
+  })
+  it('keeps the money used and leaves one urgent case when the partner has refused the invoice', async () => {
+    await ready(); await partnerStatus('failed'); await partnerStatus('sent'); await partnerStatus('failed')
+    expect((await db.query(`select company_id,customer_id,priority from public.customer_operation_tasks where task_type='production_invoice_refused'`)).rows).toEqual([{ company_id: id(1), customer_id: id(21), priority: 'urgent' }])
+    expect(await balance()).toBe(0); expect(await ledger()).toEqual([['credited', 6000], ['applied', -6000]])
+  })
+  it('never lets a test draft take the deduction before a real one', async () => {
+    await vat(1); await agreement(1); await statement()
+    await invoiceDraft({ amount: 5000, environment: 'test' }); await plan()
+    expect((await offset()).amount_to_pay_ore).toBe(494000)
+    await invoiceDraft({ k: 1, amount: 1000 })
+    expect(await plan()).toMatchObject([{ invoiceId: invoiceId(1, 1), status: 'planned' }])
+    expect(await offset()).toBeUndefined(); expect((await invoice()).pay).toBeNull()
+    await approveInvoice(1, 1); expect(await ledger()).toEqual([['credited', 6000], ['applied', -6000]])
+  })
   it('takes nothing for a period the customer has objected to', async () => {
     await vat(1); await agreement(1); const s = await statement(); await issue(s)
     await db.query(`insert into gridex_production_settings.self_billing_responses(company_id,customer_id,document_id,response,received_on,evidence_reference,created_by)
@@ -337,8 +383,13 @@ describe('F5: older months', () => {
   })
   it('finds a month without a statement, a stopped one and one with later values, also when the period is locked', async () => {
     expect(await stale()).toEqual(['2026-01'])
-    await statement(); expect(await stale()).toEqual(['2026-01'])
-    await vat(1); await statement(); expect(await stale()).toEqual([])
+    // Stoppad månad med oförändrat underlag: ärendet finns, beräkningen upprepas inte.
+    await statement(); expect(await stale()).toEqual([])
+    await vat(1); expect(await stale()).toEqual(['2026-01'])
+    await statement(); expect(await stale()).toEqual([])
+    // En ny tidsstämpel utan ändrat underlag ger ingen ny beräkning.
+    await db.exec('set session_replication_role=replica'); await db.query(`update public.normalized_metering_values set updated_at=clock_timestamp() where company_id=$1`, [id(1)]); await db.exec('set session_replication_role=origin')
+    expect(await stale()).toEqual([])
     await kwh(1); expect(await stale()).toEqual(['2026-01'])
   })
   it('lets the run of a later month save the earlier one, but nobody else', async () => {

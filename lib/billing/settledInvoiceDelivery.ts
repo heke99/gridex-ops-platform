@@ -1,5 +1,5 @@
 import 'server-only'
-import { withAutomationLock } from '@/lib/automation/locks'
+import { AutomationAlreadyRunningError, withAutomationLock } from '@/lib/automation/locks'
 import { loadItemContext, readInvoiceOffset } from '@/lib/billing/invoiceApprovedDispatch'
 import { readApprovedInvoiceSnapshot } from '@/lib/billing/invoiceApprovalSnapshot'
 import { buildInvoiceFileRow, isInvoiceEmailAddress } from '@/lib/billing/invoiceFileExport'
@@ -81,6 +81,8 @@ async function deliver(settled: SettledInvoice, actorUserId: string | null): Pro
     if (!(error instanceof Error) || !/avsändare|Fallback|domän/i.test(error.message)) throw error
     return save('email', 'task', 'Bolaget har ingen avsändare för e-post. Skicka fakturan på annat sätt.')
   }
+  // NY.57 och PB.11: bara bolagets egen avsändare, aldrig plattformens reservadress.
+  if (sender.mode !== 'verified_domain') return save('email', 'task', 'Bolaget har ingen egen godkänd avsändare för e-post. Skicka fakturan på annat sätt.')
   const log = existing ?? await createCommunicationLog({ companyId: settled.company_id, customerId: settled.customer_id, eventKey: 'invoice_settled_by_production', templateKey: null, recipientEmail: email,
     senderEmail: sender.senderEmail, replyToEmail: sender.replyTo ?? null, subject, senderMode: sender.mode, fromName: sender.fromName ?? null, domainVerifiedAt: sender.domainVerifiedAt ?? null,
     status: 'queued', createdBy: actorUserId, idempotencyKey, metadata: { invoice_id: settled.invoice_id, invoice_number: settled.invoice_number } })
@@ -122,11 +124,19 @@ export async function deliverWaitingSettledInvoices(companyId: string | null) {
   const rows = await selfBillingRpc<SettledInvoice[]>('ediel_settled_invoice_deliveries_v1', { p_company_id: companyId, p_invoice_id: null })
   let delivered = 0, waiting = 0
   for (const row of rows) {
+    let operational = false
     try {
       await requireCompanyOperationalForWrites(row.company_id)
+      operational = true
       await deliverSettledInvoice(row.company_id, row.invoice_id, null)
       delivered += 1
-    } catch { waiting += 1 }
+    } catch (error) {
+      // Raden hamnar sist i sitt bolag. Ett pausat bolag eller ett pågående försök räknas inte som ett fel.
+      const counted = operational && !(error instanceof AutomationAlreadyRunningError)
+      waiting += 1
+      await supabaseService.rpc('ediel_save_settled_invoice_delivery_v1' as never, { p_company_id: row.company_id, p_invoice_id: row.invoice_id, p_method: null, p_status: 'waiting',
+        p_reference: counted ? 'Leveransen misslyckades flera gånger. Skicka fakturan på annat sätt.' : null } as never)
+    }
   }
   return { delivered, waiting }
 }
