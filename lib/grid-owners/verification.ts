@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 
 export type GridOwnerVerificationStatus =
@@ -94,14 +95,15 @@ function mapVerification(row: Record<string, unknown> | null): GridOwnerVerifica
 
 const verificationSelect = 'grid_owner_id,name,ediel_id,org_number,verification_status,certificate_status,verified_for_customer_flow,route_count,prodat_route_count,utilts_route_count,duplicate_count,verification_reasons,next_action,prodat_subaddress_status,utilts_subaddress_status,prodat_subaddress_source,utilts_subaddress_source,can_use_for_prodat,can_use_for_utilts,can_start_supplier_switch'
 
-export async function getGridOwnerVerification(gridOwnerId: string | null | undefined): Promise<GridOwnerVerification | null> {
+export async function getGridOwnerVerification(gridOwnerId: string | null | undefined, companyId?: string): Promise<GridOwnerVerification | null> {
   if (!gridOwnerId) return null
 
-  const view = await supabaseService
+  const viewQuery = supabaseService
     .from('gridex_verified_grid_owners_v')
     .select(verificationSelect)
     .eq('grid_owner_id', gridOwnerId)
     .limit(2)
+  const view = await (companyId ? viewQuery.or(`company_id.is.null,${postgrestEq('company_id', companyId)}`) : viewQuery)
 
   if (!view.error) {
     const rows = (view.data ?? []) as Array<Record<string, unknown>>
@@ -112,11 +114,11 @@ export async function getGridOwnerVerification(gridOwnerId: string | null | unde
   }
   if (!missingSchema(view.error)) throw view.error
 
-  const fallback = await supabaseService
+  const fallbackQuery = supabaseService
     .from('grid_owners')
     .select('id,name,ediel_id,org_number,verification_status,certificate_status,verified_for_customer_flow,route_count,prodat_route_count,utilts_route_count,duplicate_count,verification_reasons,prodat_subaddress_status,utilts_subaddress_status,prodat_subaddress_source,utilts_subaddress_source,prodat_ready_for_customer_flow,utilts_ready_for_metering_flow,supplier_switch_ready')
     .eq('id', gridOwnerId)
-    .maybeSingle()
+  const fallback = await (companyId ? fallbackQuery.or(`company_id.is.null,${postgrestEq('company_id', companyId)}`) : fallbackQuery).maybeSingle()
 
   if (fallback.error) {
     if (missingSchema(fallback.error)) return null
@@ -132,8 +134,8 @@ export async function getGridOwnerVerification(gridOwnerId: string | null | unde
   return mapVerification(row)
 }
 
-export async function assertGridOwnerVerifiedForSwitch(gridOwnerId: string | null | undefined): Promise<GridOwnerVerification> {
-  const verification = await getGridOwnerVerification(gridOwnerId)
+export async function assertGridOwnerVerifiedForSwitch(gridOwnerId: string | null | undefined, companyId?: string): Promise<GridOwnerVerification> {
+  const verification = await getGridOwnerVerification(gridOwnerId, companyId)
   if (!verification) throw new Error('grid_owner_verification_missing')
   if (!verification.canStartSupplierSwitch && (!verification.verifiedForCustomerFlow || verification.verificationStatus !== 'verified')) {
     throw new Error(`grid_owner_not_verified:${verification.verificationStatus}`)

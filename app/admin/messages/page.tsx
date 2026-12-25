@@ -116,7 +116,7 @@ function Pill({ text, tone }: { text: string; tone?: string }) {
 }
 
 type CustomerRow = { id: string; full_name?: string | null; customer_number?: string | null; first_name?: string | null; last_name?: string | null; company_name?: string | null }
-type GridOwnerRow = { id: string; name?: string | null }
+type GridOwnerRow = { id: string; company_id: string | null; name?: string | null }
 
 export default async function MessagesPage({ searchParams }: PageProps) {
   const access = await requireAdminPageKeyAccess('operations.tasks')
@@ -240,7 +240,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
   if (allGridOwnerIds.size > 0) {
     const { data: gos } = await supabaseService
       .from('grid_owners')
-      .select('id,name')
+      .select('id,name,company_id')
       .in('id', [...allGridOwnerIds])
     for (const g of (gos ?? []) as GridOwnerRow[]) {
       gridOwnerMap.set(g.id, g)
@@ -254,17 +254,18 @@ export default async function MessagesPage({ searchParams }: PageProps) {
     return c.company_name || c.full_name || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.customer_number || 'Kunduppgifter saknas'
   }
 
-  function gridOwnerLabel(id: string | null): string {
+  function gridOwnerLabel(id: string | null, companyId: string | null | undefined): string {
     if (!id) return '—'
     const g = gridOwnerMap.get(id)
-    return g?.name ?? 'Nätägaruppgifter saknas'
+    if (!g || (g.company_id !== null && g.company_id !== companyId)) return 'Nätägaruppgifter saknas'
+    return g.name ?? 'Nätägaruppgifter saknas'
   }
 
   // Search the same bounded, company-scoped records shown in this view.
   if (q) {
-    const matches = (row: { customer_id: string | null; grid_owner_id: string | null; created_at: string | null }, extra: unknown[] = []) => {
+    const matches = (row: { company_id?: string | null; customer_id: string | null; grid_owner_id: string | null; created_at: string | null }, extra: unknown[] = []) => {
       const customer = row.customer_id ? customerMap.get(row.customer_id) : null
-      return [customerLabel(row.customer_id), customer?.customer_number, gridOwnerLabel(row.grid_owner_id), row.created_at, formatAdminDateTime(row.created_at), ...extra]
+      return [customerLabel(row.customer_id), customer?.customer_number, gridOwnerLabel(row.grid_owner_id, row.company_id), row.created_at, formatAdminDateTime(row.created_at), ...extra]
         .filter(Boolean).join(' ').toLocaleLowerCase('sv-SE').includes(q)
     }
     messages = messages.filter(m => matches(m, [m.external_reference, m.transaction_reference, m.sender_ediel_id, m.receiver_ediel_id, m.message_family, m.message_code, m.id, gridexBusinessMessageLabel({ family: m.message_family, code: m.message_code })]))
@@ -416,7 +417,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                         </Link>
                       ) : customerLabel(row.customer_id)}
                     </span>
-                    {row.grid_owner_id ? <span><span className="font-medium">Nätägare:</span> {gridOwnerLabel(row.grid_owner_id)}</span> : null}
+                    {row.grid_owner_id ? <span><span className="font-medium">Nätägare:</span> {gridOwnerLabel(row.grid_owner_id, row.company_id)}</span> : null}
                     {row.status ? <span><span className="font-medium">Status:</span> {statusLabel(row.status)}</span> : null}
                     {isPlatformAdmin ? <span><span className="font-medium">Kommunikationsprofil:</span> {row.ediel_route_profile_id ? 'kopplad' : 'saknas'}</span> : null}
                   </div>
@@ -459,7 +460,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                         </Link>
                       ) : customerLabel(row.customer_id)}
                     </span>
-                    <span><span className="font-medium">Nätägare:</span> {gridOwnerLabel(row.grid_owner_id)}</span>
+                    <span><span className="font-medium">Nätägare:</span> {gridOwnerLabel(row.grid_owner_id, row.company_id)}</span>
                   </div>
                   {isPlatformAdmin ? (
                     <div className="mt-1 font-mono text-[10px] text-slate-600">
@@ -532,7 +533,7 @@ export default async function MessagesPage({ searchParams }: PageProps) {
                     </span>
                     <span>
                       <span className="font-medium">Motpart:</span>{' '}
-                      {gridOwnerLabel(message.grid_owner_id)}
+                      {gridOwnerLabel(message.grid_owner_id, message.company_id)}
                     </span>
                     {isPlatformAdmin && message.external_reference ? (
                       <span className="font-mono text-xs text-slate-500">

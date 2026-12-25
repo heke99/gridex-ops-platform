@@ -2,6 +2,7 @@
 
 'use server'
 
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -47,7 +48,7 @@ function normalizeComparable(value: string | null): string | null {
 
 async function resolveOrCreateAgreementGridOwner(params: {
   formData: FormData
-  companyId: string | null
+  companyId: string
   actorUserId: string
   selectedGridOwnerId: string | null
 }): Promise<{ gridOwnerId: string | null; warning: string | null }> {
@@ -58,17 +59,28 @@ async function resolveOrCreateAgreementGridOwner(params: {
   const newEmail = text(params.formData, 'new_grid_owner_email')
   const newPhone = text(params.formData, 'new_grid_owner_phone')
 
-  if (selectedGridOwnerId || !newName) return { gridOwnerId: selectedGridOwnerId, warning: null }
-
-  let query = supabaseService.from('grid_owners').select('id,name,org_number,ediel_id').limit(500)
-  if (params.companyId) query = query.or(`company_id.is.null,company_id.eq.${params.companyId}`)
-  const { data, error } = await query
-  if (error) throw error
+  const query = () => supabaseService.from('grid_owners').select('id,name,org_number,ediel_id,company_id', { count: 'exact' })
+    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
+  if (selectedGridOwnerId) {
+    const { data, error } = await query().eq('id', selectedGridOwnerId).maybeSingle()
+    if (error) throw error
+    if (!data) throw Error('Nätägaren är inte tillgänglig för bolaget.')
+    return { gridOwnerId: selectedGridOwnerId, warning: null }
+  }
+  if (!newName) return { gridOwnerId: null, warning: null }
+  const data = []
+  for (;;) {
+    const page = await query().order('id').range(data.length, data.length + 499)
+    if (page.error) throw page.error
+    data.push(...(page.data ?? []))
+    if (page.count === data.length) break
+    if (page.count === null || !page.data?.length) throw Error('Kunde inte kontrollera alla nätägare för bolaget.')
+  }
 
   const nameKey = normalizeComparable(newName)
   const orgKey = normalizeComparable(newOrgNumber)
   const edielKey = normalizeComparable(newEdielId)
-  const match = ((data ?? []) as Array<Record<string, unknown>>).find((row) => {
+  const candidates = data.filter((row) => {
     const rowName = normalizeComparable(typeof row.name === 'string' ? row.name : null)
     const rowOrg = normalizeComparable(typeof row.org_number === 'string' ? row.org_number : null)
     const rowEdiel = normalizeComparable(typeof row.ediel_id === 'string' ? row.ediel_id : null)
@@ -79,6 +91,10 @@ async function resolveOrCreateAgreementGridOwner(params: {
     )
   })
 
+  const own = candidates.filter(row => row.company_id === params.companyId)
+  const preferred = own.length ? own : candidates.filter(row => row.company_id === null)
+  if (preferred.length > 1) throw Error('Flera nätägare matchar. Välj en i listan.')
+  const match = preferred[0]
   if (match?.id) {
     return {
       gridOwnerId: String(match.id),

@@ -64,8 +64,8 @@ async function loadSwitchContext(
     switchRequest.metering_point_id
       ? getMeteringPointById(supabaseService, switchRequest.metering_point_id)
       : null,
-    switchRequest.grid_owner_id
-      ? getGridOwnerById(supabaseService, switchRequest.grid_owner_id)
+    switchRequest.grid_owner_id && switchRequest.company_id
+      ? getGridOwnerById(supabaseService, switchRequest.grid_owner_id, switchRequest.company_id)
       : null,
   ])
 

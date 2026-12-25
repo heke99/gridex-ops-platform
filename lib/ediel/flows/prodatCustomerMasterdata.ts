@@ -424,8 +424,8 @@ export async function prepareAndQueueProdatZ01FromDataRequest(params: {
     if(prior)return {dataRequest,outbound:prior.outbound,message:prior.message,prepared:true,blockerReason:null,blockerCode:null,blockerDetails:null}
   }
 
-  const gridOwner = dataRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id)
+  const gridOwner = dataRequest.grid_owner_id && companyId
+    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id, companyId)
     : null;
   const actorId = gridOwner?.platform_market_actor_id ?? null;
 

@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { createHash } from 'node:crypto'
 import { decodePortalCursor, encodePortalCursor, PortalCursorError, type PortalCursorTuple } from '@/lib/customer-portal/keysetPagination'
 import type { CustomerPortalContext, CustomerPortalMeteringPointRow, CustomerPortalSiteRow } from '@/lib/customer-portal/types'
@@ -102,10 +103,10 @@ export async function listPortalGridOwnerNames(
   const ids = Array.from(new Set(sites.flatMap(site => site.grid_owner_id && isUuid(site.grid_owner_id) ? [site.grid_owner_id] : [])))
   if (!context.companyId || !ids.length) return names
   const { data, error } = await supabaseService.from('grid_owners').select('id,company_id,name')
-    .eq('company_id', context.companyId).in('id', ids).limit(ids.length)
+    .or(`company_id.is.null,${postgrestEq('company_id', context.companyId)}`).in('id', ids).limit(ids.length)
   if (error || !Array.isArray(data)) return names
   for (const row of data) {
-    if (row.company_id === context.companyId && ids.includes(row.id) && typeof row.name === 'string' && row.name.trim()) {
+    if ((row.company_id === context.companyId || row.company_id === null) && ids.includes(row.id) && typeof row.name === 'string' && row.name.trim()) {
       names.set(row.id, row.name.trim())
     }
   }

@@ -1,3 +1,4 @@
+import { resolveSwitchRuntimeEnvironment } from '@/lib/ediel/flows/switchEnvironment'
 import {readQualifiedCustomerStructure,type QualifiedCustomerStructure} from '@/lib/ediel/sources/qualifiedCustomerStructure'
 import {isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -118,22 +119,16 @@ function latestMatchingPoa(poas: AnyRow[], switchRow: AnyRow): AnyRow | null {
   )
 }
 
-function routeForGridOwner(routes: AnyRow[], gridOwnerId: string | null): AnyRow | null {
-  return (
-    routes.find((route) =>
-      route.is_active === true &&
-      asString(route.route_scope) === 'supplier_switch' &&
-      gridOwnerId &&
-      asString(route.grid_owner_id) === gridOwnerId
-    ) ??
-    routes.find((route) =>
-      route.is_active === true &&
-      asString(route.route_scope) === 'supplier_switch' &&
-      !asString(route.grid_owner_id) &&
-      ['ediel_partner', 'email_manual', 'file_export'].includes(asString(route.route_type) ?? '')
-    ) ??
-    null
-  )
+function routeForGridOwner(routes: AnyRow[], companyId: string, environment: 'test' | 'production',
+  gridOwnerId: string, preferredRouteId: string | null): AnyRow | null {
+  const eligible = routes.filter(route => route.company_id === companyId && route.is_active === true &&
+    route.route_scope === 'supplier_switch' && (!preferredRouteId || route.id === preferredRouteId) &&
+    (environment === 'production' ? route.environment_type === 'production'
+      : ['tgt_test', 'agt_test', 'bilateral_test'].includes(asString(route.environment_type) ?? '')))
+  const exact = eligible.filter(route => route.grid_owner_id === gridOwnerId)
+  const preferred = exact.length ? exact : eligible.filter(route => route.grid_owner_id === null &&
+    ['ediel_partner', 'email_manual', 'file_export'].includes(asString(route.route_type) ?? ''))
+  return preferred.length === 1 ? preferred[0] : null
 }
 
 function addIssue(
@@ -230,6 +225,17 @@ export async function listEdielProdatProductionCandidates(
 
   const {data:auth}=await supabase.auth.getUser()
   const actorUserId=auth.user?.id
+  // The switch has no environment column. Use the same company and saved
+  // route decision as Z03 preparation, once per distinct combination.
+  const environments = new Map<string, Promise<'test' | 'production' | null>>()
+  function environmentFor(companyId: string, preferredRouteId: string | null) {
+    const key = JSON.stringify([companyId, preferredRouteId])
+    const known = environments.get(key)
+    if (known) return known
+    const resolved = resolveSwitchRuntimeEnvironment({ companyId, preferredRouteId }).catch(() => null)
+    environments.set(key, resolved)
+    return resolved
+  }
   return Promise.all(switchRows.map(async(switchRow) => {
     const customerId = asString(switchRow.customer_id)
     const siteId = asString(switchRow.site_id)
@@ -238,8 +244,14 @@ export async function listEdielProdatProductionCandidates(
     const customer = customerId ? customersById.get(customerId) ?? null : null
     const site = siteId ? sitesById.get(siteId) ?? null : null
     const meteringPoint = meteringPointDbId ? meteringPointsById.get(meteringPointDbId) ?? null : null
-    const gridOwner = gridOwnerId ? gridOwnersById.get(gridOwnerId) ?? null : null
-    const route = routeForGridOwner(routes, gridOwnerId)
+    const companyId = asString(switchRow.company_id)
+    const preferredRouteId = asString(switchRow.communication_route_id)
+    const environment = companyId ? await environmentFor(companyId, preferredRouteId) : null
+    const linked = gridOwnerId ? gridOwnersById.get(gridOwnerId) : null
+    const gridOwner = linked && environment && linked.environment === environment &&
+      (linked.company_id === null || linked.company_id === companyId) ? linked : null
+    const route = gridOwner && companyId && environment && gridOwnerId
+      ? routeForGridOwner(routes, companyId, environment, gridOwnerId, preferredRouteId) : null
     const poa = latestMatchingPoa(poas, switchRow)
     const validationSnapshot = objectValue(switchRow.validation_snapshot)
     const portalData = objectValue(validationSnapshot.portalData)
@@ -249,7 +261,7 @@ export async function listEdielProdatProductionCandidates(
     const portalCustomerIdCodeListQualifier =
       asString(portalOverrides.customerIdCodeListQualifier) ?? asString(portalData.customerIdCodeListQualifier)
     let currentStructure:QualifiedCustomerStructure={status:'unavailable',reason:'dated_structure_request_scope_missing'}
-    const companyId=asString(switchRow.company_id),at=asString(switchRow.requested_start_date),environment=asString(switchRow.environment)
+    const at = asString(switchRow.requested_start_date)
     if(isEvidenceUuid(actorUserId)&&isEvidenceUuid(companyId)&&isEvidenceUuid(customerId)&&isEvidenceUuid(siteId)&&isEvidenceUuid(meteringPointDbId)&&at&&(environment==='test'||environment==='production')){
       try{currentStructure=await readQualifiedCustomerStructure({companyId,actorUserId,environment,customerId,siteId,meteringPointId:meteringPointDbId,periodStart:at,periodEnd:at})}
       catch{currentStructure={status:'unavailable',reason:'dated_structure_read_unconfirmed'}}
