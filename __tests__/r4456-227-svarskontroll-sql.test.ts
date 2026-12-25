@@ -5,7 +5,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { CANONICAL_ACK_GUIDE_CONSTRAINTS } from '@/lib/ediel/rulebook/ackGuidePolicy'
 import { PRODAT_APERAK_APPLICATION_TEXTS, prodatApplicationTextAllowed } from '@/lib/ediel/prodat/prodatAperakText'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const POINT = '735123456789012345'
@@ -22,7 +22,7 @@ let db: PGlite
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  await applyForwardMigration(db, '20270103300000_ediel_application_error_customer_id')
+  await installReceivedProdat(db)
 }, 240_000)
 afterAll(() => db?.close())
 
@@ -42,3 +42,22 @@ it.each([
   expect(await accepted(text)).toBe(expected)
   if (Array.from(text).length <= 70) expect(prodatApplicationTextAllowed(text, TEXT)).toBe(expected)
 })
+
+// 21.0. Samma kontroll av utgåvan även för en fil som är större än den förra gränsen.
+it('Z04H med saknad anläggning prövar utgåvan för UNB-dagen i båda storlekarna', async () => {
+  const scope = JSON.stringify({ disposition:'rejected',objectId:null,messageIndex:0,messageReference:'1',identityAgency:'9',
+    registers:[{lineIndex:0,registerIndex:null,registerPosition:1,lineNumber:'1',segmentIndex:3}] })
+  for (const large of [false,true]) {
+    const padding=large?Array.from({length:4000},()=>'FTX+AAI+++'+'P'.repeat(65)):[]
+    for(const [edition,day,expected] of [
+      ['E2SE6A','270331',true],['E2SE6A','270414',true],['E2SE7A','270401',true],
+      ['E2SE7A','270331',false],['E2SE6A','270415',false],['E2SE8A','270401',false],
+    ] as const) {
+      const inner=[`UNH+1+PRODAT:D:97A:UN:${edition}`,'BGM+Z04+DOC+9+AB','LIN+1++:::9','CCI++Z13','CAV+Z25','RFF+LI:OWN',...padding]
+      const raw=wire(['UNA:+.? ',`UNB+UNOC:3+91100:14+12345:14+${day}:1200+I1++23-DDQ-PRODAT++++1`,...inner,`UNT+${inner.length+1}+1`,'UNZ+1+I1'])
+      expect(raw.length>262144).toBe(large)
+      const result=await db.query('select gridex_received_sources.rejected_z04h_identity_scope_v1($1,$2) ok',[raw,scope])
+      expect(result.rows,`${edition} ${day} ${raw.length}`).toEqual([{ok:expected}])
+    }
+  }
+}, 120000)

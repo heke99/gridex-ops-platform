@@ -22,6 +22,12 @@ function issue(owner: Owner): HeldProdatReply {
 
 const heldSupplyReasons: readonly string[] = ['z05_accepted_relationship_baseline_required', 'z05_original_object_mismatch']
 
+export function requiresHeldPartition(message: EdielMessageRow, permission: PermissionMarketTransitionResult | null,
+  supply: readonly SupplyObjectPartition[] | null): boolean {
+  return Boolean(permission?.manifest?.some(row => row.status === 'held') ||
+    (message.message_code === 'Z05' && supply?.some(row => row.disposition !== 'applied' && heldSupplyReasons.includes(row.reason))))
+}
+
 /** Cross-check the native partition with the exact same invocation's physical
  * response owner. Missing, copied and whole-message decisions grant nothing. */
 export async function heldProdatReply(message: EdielMessageRow, decision: CanonicalRuntimeDecision,

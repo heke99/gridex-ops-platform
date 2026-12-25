@@ -1,3 +1,4 @@
+import {prodatRpcDeadlineMs} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -17,7 +18,7 @@ export async function readReceivedProdatFinalResponsePlan(input:{companyId:strin
  if(!isEvidenceUuid(input.companyId)||!isEvidenceUuid(input.sourceMessageId)||!input.rawPayload)return null
  const {data,error}=await supabaseService.rpc('ediel_read_prodat_structural_final_response_v1',{
   p_company_id:input.companyId,p_source_message_id:input.sourceMessageId,p_object_line_indices:input.objectLineIndices??null,
- }).abortSignal(AbortSignal.timeout(3000))
+ }).abortSignal(AbortSignal.timeout(prodatRpcDeadlineMs(input.rawPayload,3000)))
  if(error)throw error
  if(!isEvidenceRecord(data)||data.version!==1||!isEvidenceRecord(data.sourceMessage)||!isEvidenceRecord(data.responseFacet))return null
  const source=data.sourceMessage as unknown as EdielMessageRow

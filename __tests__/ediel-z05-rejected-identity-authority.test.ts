@@ -125,7 +125,7 @@ it.each([
 it.each(['invalid', 'absent'])('observes actual own %s field209 without borrowing NAD identity', kind => {
   const body = object(); if (kind === 'absent') body[0] = ['LIN', '1']; setup(body)
   expect(projectProdatDiagnostics(observeReceivedZ05RejectedIdentity(input())).applicationErrors).toMatchObject([
-    {fieldCode: '209', ercCode: kind === 'invalid' ? '42' : '41', referenceNumber: null, lineItemReference: 'OWN-1'}])
+    {fieldCode: '209', ercCode: '41', referenceNumber: null, lineItemReference: 'OWN-1'}])
   expect(io.calls).toEqual([])
 })
 it.each(['invalid', 'absent'])('fresh private READ owns only the %s born original and catalog witness', async kind => {
@@ -161,8 +161,8 @@ it.each(['invalid', 'absent', 'two', 'mixed'])('genuine private component projec
   const facet = buildReceivedProdatResponseValidation(io.source, decision)
   expect(facet).not.toBeNull()
   expect(facet?.responses.map(r => [r.ercCode, r.fieldCode, r.id, r.li])).toEqual(kind === 'two'
-    ? [['42', '209', null, 'OWN-1'], ['42', '209', null, 'OWN-2']]
-    : [[kind === 'absent' ? '41' : '42', '209', null, kind === 'mixed' ? 'OWN-2' : 'OWN-1']])
+    ? [['41', '209', null, 'OWN-1'], ['41', '209', null, 'OWN-2']]
+    : [['41', '209', null, kind === 'mixed' ? 'OWN-2' : 'OWN-1']])
   if (kind === 'mixed') expect(facet?.objects.map(o => o.outcome)).toEqual(['held', 'negative'])
   expect(hasReceivedZ05RejectedIdentityRejection(structuredClone(decision), io.source, actor)).toBe(false)
   expect(ownReceivedZ05RejectedIdentityRejection(decision, io.source, actor, token)).toBe(false)

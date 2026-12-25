@@ -1,7 +1,9 @@
 import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
 import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 // Unapplied candidate: protected original/source READs only; no sender authority.
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
+import {tenantDb} from '@/lib/supabase/tenantDb'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {resolveCanonicalEdielPolicy,type CanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -39,7 +41,7 @@ function identity(source:EdielMessageRow):string|null {
  if(!isEvidenceUuid(source.id)||!isEvidenceUuid(source.company_id)||!isEvidenceUuid(source.inbound_email_message_id)
   ||!['test','production'].includes(source.environment)||source.direction!=='inbound'||source.message_standard!=='edifact'
   ||source.message_family!=='PRODAT'||source.message_code!=='Z04'||typeof source.raw_payload!=='string'
-  ||Buffer.byteLength(source.raw_payload,'utf8')>262144||hash(source)!==evidenceHash(source.raw_payload)
+  ||Buffer.byteLength(source.raw_payload,'utf8')>PRODAT_MAX_BYTES||hash(source)!==evidenceHash(source.raw_payload)
   ||!isEvidenceRecord(source.execution_context_snapshot))return null
  const born=source.execution_context_snapshot.receivedProdatContext,received=parseSourceReceiptInstant(source.message_received_at)
  const created=parseSourceReceiptInstant(source.created_at),captured=isEvidenceRecord(born)?parseSourceReceiptInstant(born.capturedAt):null
@@ -121,11 +123,13 @@ async function readBornSource(source:EdielMessageRow,actor:string,qualification:
   ||!isEvidenceUuid(reception.receptionId)||!isEvidenceUuid(reception.parseResultId)||reception.businessEffectAuthorized!==false
   ||reception.responseRequestId!==null||reception.reason!==null||reception.canonicalPayloadHash!==evidenceHash(stored.raw_payload!)
   ||reception.receivedPayloadHash!==reception.canonicalPayloadHash||parseSourceReceiptInstant(reception.receivedAt)!==received)return null
+ type ScopedSelect=ReturnType<ReturnType<typeof supabaseService.from>['select']>
+ const db=tenantDb(companyId)
  const [mail,parsed]=await Promise.all([
-  supabaseService.from('inbound_email_messages').select('id,company_id,environment,received_at,raw_edifact_payload')
-   .eq('id',stored.inbound_email_message_id!).eq('company_id',companyId).eq('environment',environment).maybeSingle(),
-  supabaseService.from('inbound_ediel_parse_results').select('id,company_id,inbound_email_message_id,raw_payload,parse_status')
-   .eq('id',reception.parseResultId).eq('company_id',companyId).maybeSingle(),
+  (db.from('inbound_email_messages').select('id,company_id,environment,received_at,raw_edifact_payload') as ScopedSelect)
+   .eq('id',stored.inbound_email_message_id!).eq('environment',environment).maybeSingle<Record<string,unknown>>(),
+  (db.from('inbound_ediel_parse_results').select('id,company_id,inbound_email_message_id,raw_payload,parse_status') as ScopedSelect)
+   .eq('id',reception.parseResultId).maybeSingle<Record<string,unknown>>(),
  ])
  if(mail.error)throwServiceReadError(mail.error)
  if(parsed.error)throwServiceReadError(parsed.error)

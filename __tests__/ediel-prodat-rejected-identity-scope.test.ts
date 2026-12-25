@@ -35,10 +35,10 @@ const negativeScopes = (value: ReturnType<typeof assess>, errors = value.errors)
   sourceWire: value.wire, messageCode: 'Z05', outcome: 'negative', applicationErrors: errors,
 })
 
-it.each(['Z25', 'Z22'])('actual %s field owner keeps invalid :::9 as a rejected null point with own LI', reason => {
+it.each(['Z25', 'Z22', 'Z24'])('actual %s field owner keeps empty :::9 as a rejected null point with own LI', reason => {
   const value = assess(object('1', '', 'OWN-END-1', reason), reason)
-  expect(value.errors).toMatchObject([{ercCode: '42', fieldCode: '209', referenceNumber: null, referenceQualifier: null,
-    lineItemReference: 'OWN-END-1', prodatFieldDiagnostic: {kind: 'field', errorKind: 'invalid',
+  expect(value.errors).toMatchObject([{ercCode: '41', fieldCode: '209', referenceNumber: null, referenceQualifier: null,
+    lineItemReference: 'OWN-END-1', prodatFieldDiagnostic: {kind: 'field', errorKind: 'missing',
       occurrence: {objectId: null, identityAgency: '9', ownReferences: {objectId: {kind: 'absent'}}}}}])
   expect(value.evidence.objects).toMatchObject([{objectId: null, identityAgency: '9', disposition: 'rejected'}])
 })
@@ -46,7 +46,7 @@ it.each(['Z25', 'Z22'])('actual %s field owner keeps invalid :::9 as a rejected 
 it('binds the exact rejected physical null scope without accepting it or borrowing NAD IT', () => {
   const value = assess(), rejected = structuredClone(value.evidence)
   rejected.objects[0].disposition = 'rejected'
-  rejected.objects[0].reasons = ['FIELD_MATRIX_FIELD_FORMAT_INVALID']
+  rejected.objects[0].reasons = ['FIELD_MATRIX_REQUIRED_FIELD_MISSING']
   expect(bindReceivedRegisterValidation(rejected, value.raw)).toEqual(rejected)
   const accepted = structuredClone(rejected)
   accepted.objects[0].disposition = 'accepted'; accepted.objects[0].reasons = []
@@ -55,7 +55,7 @@ it('binds the exact rejected physical null scope without accepting it or borrowi
   expect(bindReceivedRegisterValidation(rejected, value.raw)).toBeNull()
 })
 
-it('selects the actual negative 42/209 first LIN and its LI without a Z07 identity', () => {
+it('selects the actual negative 41/209 first LIN and its LI without a Z07 identity', () => {
   const value = assess(), firstLineIndex = value.wire.segments.find(token => token.tag === 'LIN')!.index
   expect(negativeScopes(value)).toEqual([{objectId: null, identityAgency: '9', firstLineIndex, lineItemReference: 'OWN-END-1'}])
 })
@@ -96,7 +96,7 @@ it('keeps a complete sibling register unchanged beside the own rejected null ide
   expect(negativeScopes(value).map(own => [own.objectId, own.lineItemReference])).toEqual([[null, 'OWN-END-2']])
 })
 
-it('distinguishes an actually absent required C212 from submitted invalid :::9', () => {
+it('distinguishes an actually absent required C212 from submitted empty :::9', () => {
   const body = object(); body[0] = ['LIN', '1']
   const value = assess(body)
   expect(value.errors).toMatchObject([{ercCode: '41', fieldCode: '209', referenceQualifier: null, referenceNumber: null,
@@ -106,13 +106,13 @@ it('distinguishes an actually absent required C212 from submitted invalid :::9',
   expect(negativeScopes(value)).toMatchObject([{objectId: null, identityAgency: null, lineItemReference: 'OWN-END-1'}])
 })
 
-it('requires submitted failure content and the original kind, message, agency and LI', () => {
+it('forbids invented failure content and requires the original kind, message, agency and LI', () => {
   const value = assess(), error = value.errors[0], diagnostic = error.prodatFieldDiagnostic
   if (diagnostic?.kind !== 'field') throw Error('actual209_diagnostic_required')
-  expect(diagnostic.failureEvidence?.length).toBeGreaterThan(0)
+  expect(diagnostic.failureEvidence).toBeUndefined()
   const substitutions = [
-    {...diagnostic, errorKind: 'missing' as const},
-    {...diagnostic, failureEvidence: diagnostic.failureEvidence!.map(own => ({...own, content: 'BORROWED'}))},
+    {...diagnostic, errorKind: 'invalid' as const},
+    {...diagnostic, failureEvidence: [{content:':::9'}] as typeof diagnostic.failureEvidence},
     {...diagnostic, occurrence: {...diagnostic.occurrence, messageReference: 'FOREIGN'}},
     {...diagnostic, occurrence: {...diagnostic.occurrence, identityAgency: '89'}},
     {...diagnostic, occurrence: {...diagnostic.occurrence, lineItemReference: 'FOREIGN'}},
@@ -121,15 +121,18 @@ it('requires submitted failure content and the original kind, message, agency an
     .toThrow('requested_scope_unqualified')
 })
 
-it('refuses missing LI, unsupported reason and repeated register authority', () => {
-  for (const body of [object().filter(part => part[0] !== 'RFF' || !Array.isArray(part[1]) || part[1][0] !== 'LI'),
-    [...object().map(part => part[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : part)],
-  ]) {
-    const value = assess(body)
-    expect(value.evidence.objects[0].disposition).toBe('unavailable')
-    expect(() => negativeScopes(value)).toThrow('requested_scope_unqualified')
-  }
-  const value = assess(object('1', '', 'OWN-END-1', 'Z24'))
+// GR.15: a register index (C829) has no role in Z05 and gives the installation no other scope.
+it('rejects a missing installation alone also when its line has an unused register index', () => {
+  const value = assess(object().map(part => part[0] === 'LIN' ? ['LIN', '1', '', ['', '', '', '9'], ['1', '1']] as Parts : part))
+  expect(value.evidence.objects).toMatchObject([{objectId: null, disposition: 'rejected'}])
+  expect(negativeScopes(value)).toMatchObject([{objectId: null, lineItemReference: 'OWN-END-1'}])
+})
+
+it('refuses missing LI and an unknown subtype', () => {
+  const withoutReference = assess(object().filter(part => part[0] !== 'RFF' || !Array.isArray(part[1]) || part[1][0] !== 'LI'))
+  expect(withoutReference.evidence.objects[0].disposition).toBe('unavailable')
+  expect(() => negativeScopes(withoutReference)).toThrow('requested_scope_unqualified')
+  const value = assess(object('1', '', 'OWN-END-1', 'Z99'))
   expect(value.evidence.objects[0].disposition).toBe('unavailable')
   expect(() => negativeScopes(value)).toThrow('requested_scope_unqualified')
 })

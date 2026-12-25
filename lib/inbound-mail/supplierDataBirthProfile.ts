@@ -7,6 +7,7 @@ import { prodatCharacteristicValues } from '@/lib/ediel/prodat/prodatCharacteris
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { prodatRegisterFieldState } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { evaluateProdatTransactionReason } from '@/lib/ediel/prodat/prodatTransactionReason'
+import { blockingRegisterProblems } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 export type SupplierDataBirthProfileInput = Readonly<{
   rawPayload: string | null | undefined
@@ -40,8 +41,8 @@ export async function resolveSupplierDataBirthProfile(input: SupplierDataBirthPr
   if (['UNB', 'UNH', 'BGM', 'UNT', 'UNZ'].some(tag => segments.filter(token => token.tag === tag).length !== 1)) return null
   const unh = segments.find(token => token.tag === 'UNH')!
   if (segmentComposite(unh, 2, una)[0] !== 'PRODAT') return null
-  const { groups, problems } = prodatRegisterGroups(segments, una, 'Z02')
-  if (!groups.length || problems.length || groups.some(group => {
+  const grouping = prodatRegisterGroups(segments, una, 'Z02'), { groups } = grouping
+  if (!groups.length || blockingRegisterProblems(grouping, 'Z02', una).length || groups.some(group => {
     const identity = prodatRegisterFieldState('209', group.segments, una)
     return !group.validRegisterChain || !identity?.present || identity.malformed
   })) return null

@@ -1,3 +1,4 @@
+// r4456: GR.15
 // Physical source-only selection with a declared catalog control. Public SDK
 // resolver and actual native capture are verified separately; no coverage tag.
 import { beforeEach, expect, it, vi } from 'vitest'
@@ -40,6 +41,10 @@ it('preserves lawful Z04 first-register common reason inheritance', async () => 
   expect(await select(payload)).not.toBeNull()
   expect(catalog).toHaveBeenCalledTimes(1)
 })
+// r4456: GR.15, FK-PF-Z04C-258. A wrong register number is only noted, so the original keeps its profile and can be answered.
+it('keeps the profile when the register chain skips an index', async () => {
+  expect(await select(raw([...object('1', undefined, 'Z24', '1'), line('2', '735999000000001', '3', '9')]))).not.toBeNull()
+})
 it.each([
   [':', '+', '?', "'"], ['*', ';', '!', '~'], ['^', '|', '!', '%'],
 ])('uses actual UNA %j and released own identity without resplitting', async (...alphabet) => {
@@ -61,7 +66,6 @@ const refusals: [string, () => string][] = [
   ['late reason', () => raw([line('1', '735999000000001', undefined, '9'), ['RFF', ['LI', 'OWN']], ...characteristic('Z13', 'Z24')])],
   ['later-register borrowing', () => raw([line('1', '735999000000001', '1', '9'), ...object('2', undefined, 'Z24', '2')])],
   ['extra later-register reason', () => raw([...object('1', undefined, 'Z24', '1'), ...object('2', undefined, 'Z24', '2')])],
-  ['register chain skips index', () => raw([...object('1', undefined, 'Z24', '1'), line('2', '735999000000001', '3', '9')])],
   ['unqualified repeated object', () => raw([...object(), ...object('2')])],
   ['missing identity', () => raw(object('1', ''))],
   ['wrong agency', () => raw(object().map(part => part[0] === 'LIN' ? line('1', '735999000000001', undefined, 'ZZZ') : part))],

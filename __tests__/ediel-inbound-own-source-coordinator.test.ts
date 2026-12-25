@@ -3,7 +3,7 @@
 // These unit probes do not prove native replay, authentic sources or transport.
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import type {EdielMessageRow} from '@/lib/ediel/types'
-const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<string,Record<string,unknown>[]>,
+const io=vi.hoisted(()=>({committed:[] as Record<string,unknown>[],message:{} as EdielMessageRow,tables:{} as Record<string,Record<string,unknown>[]>,
  calls:[] as {name:string;args:Record<string,unknown>}[],trace:[] as string[],events:[] as Record<string,unknown>[],
  drafts:[] as Record<string,unknown>[],updates:0,readFailure:false,effectFailure:false,copyDecision:false,
  domainResult:null as Record<string,unknown>|null,domainAckFailure:false,followupFailure:false,
@@ -11,6 +11,8 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./helpers/prodatOwnSourceReadingAdapter')).prodatOwnSourceReadingAdapter(()=>io.ownSourceReadings,{rpc:(name:string,args:Record<string,unknown>)=>sourceRpc(name,args),from:(table:string)=>tablePort(table)})}))
 // The copy probe still executes the real validator first. It replaces only
 // that actual return object's identity, never its national checks or facts.
@@ -45,7 +47,7 @@ vi.mock('@/lib/ediel/outbox/createOutboxItem',()=>({createOutboxItem:async()=>({
 // The committed ACK adapter has independent actual native/body composition
 // tests. Here its external receipt port exposes coordinator ordering only.
 vi.mock('@/lib/ediel/flows/receivedProdatStructuralAcks',()=>({createReceivedProdatCommittedEffectAcks:async(input:Record<string,unknown>)=>{
- io.trace.push('committed-domain-ack')
+ io.committed.push(input);io.trace.push('committed-domain-ack')
  const {ownNegativeErrors,heldReply,...identity}=input
  expect(identity).toEqual({actorUserId:actor,companyId:company,sourceMessageId:io.message.id})
  if(heldReply)expect(ownNegativeErrors).toMatchObject([{lineItemReference:'REQUEST-2'}])
@@ -225,10 +227,12 @@ function setMessage(message:EdielMessageRow){io.message=message;io.tables.ediel_
 const run=()=>processInboundEdielMessage({actorUserId:actor,edielMessageId:io.message.id})
 const native=(name:string)=>io.calls.filter(call=>call.name===name)
 const aperak=()=>io.drafts.filter(draft=>draft.messageFamily==='APERAK')
+/** r4456 NY.02: the faulty installation is rejected alone. Its sibling is never named, so it stays open for its own answer. */
+const rejectedAlone=()=>aperak().map(draft=>[draft.ackOutcome,String(draft.rawPayload).match(/ERC\+[^:']*/g),String(draft.rawPayload).match(/RFF\+(?:Z07|LI):[^']*/g)])
 const finalPositive=()=>aperak().filter(draft=>String(draft.rawPayload).includes('ERC+100'))
 let company=id(2)
 beforeEach(()=>{company=id(2);vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
- io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.priorAperak=null;io.heldAnswer='none';io.heldSupply=[];io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
+ io.committed=[];io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.priorAperak=null;io.heldAnswer='none';io.heldSupply=[];io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
  io.tables={user_profiles:[{id:actor,user_status:'active'}],company_memberships:[{company_id:company,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01T00:00:00Z'}]};setMessage(eventMessage())})
 afterEach(()=>vi.useRealTimers())
 
@@ -253,7 +257,7 @@ it('protected E source-read failure preserves own national negative while withho
  expect(io.actualDecision?.syntaxDecision).toBe('accepted')
  const errors=io.actualDecision?.responsePlan.flatMap(plan=>plan.applicationErrors??[])
  expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:'310',referenceNumber:pointB})]))
- expect(aperak()).toEqual([]);expect(finalPositive()).toEqual([]);expect(native('ediel_apply_customer_life_event_source_v1')).toEqual([])
+ expect(rejectedAlone()).toEqual([['negative',['ERC+42'],[`RFF+Z07:${pointB}`,'RFF+LI:CASE-2']]]);expect(finalPositive()).toEqual([]);expect(native('ediel_apply_customer_life_event_source_v1')).toEqual([])
  expect(io.message.validation_report).toMatchObject({customerLifeEventSourceIncident:{kind:'source_read_unavailable',authorizesBusinessEffects:false}})
 })
 it('a failing E effect retains its own national error without inventing a final outcome for an untouched sibling',async()=>{
@@ -261,7 +265,7 @@ it('a failing E effect retains its own national error without inventing a final 
  expect(native('ediel_apply_customer_life_event_source_v1')).toHaveLength(1)
  const errors=io.actualDecision?.responsePlan.flatMap(plan=>plan.applicationErrors??[])
  expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ercCode:'42',fieldCode:'310',referenceNumber:pointB})]))
- expect(aperak()).toEqual([]);expect(finalPositive()).toEqual([])
+ expect(rejectedAlone()).toEqual([['negative',['ERC+42'],[`RFF+Z07:${pointB}`,'RFF+LI:CASE-2']]]);expect(finalPositive()).toEqual([])
  expect(io.events.some(event=> (event.payload as {customerLifeEventEffect?:string;authorizesBusinessEffects?:boolean})?.customerLifeEventEffect==='held'&&(event.payload as {authorizesBusinessEffects?:boolean}).authorizesBusinessEffects===false)).toBe(true)
 })
 it('same-invocation full APP and own function-good scope reaches its native effect while an unknown sibling stays held',async()=>{
@@ -294,7 +298,10 @@ it('complete mixed supply source reaches one native owner before committed ACKs 
  setMessage(supplyMessage());const original=io.message.raw_payload;io.domainResult=supplyResult();await run()
  expect(io.actualDecision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'accepted'})
  expect(native('ediel_apply_supply_source_v1')).toHaveLength(1);expect(io.message.raw_payload).toBe(original)
- expect(io.trace.indexOf('ediel_apply_supply_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(aperak()).toEqual([])
+ expect(io.trace.indexOf('ediel_apply_supply_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
+ expect(aperak()).toEqual([])
+ expect(io.committed).toMatchObject([{ownNegativeErrors:[{ercCode:'41',referenceNumber:pointB,lineItemReference:'CASE-2'}]}])
+ expect(io.events).toContainEqual(expect.objectContaining({payload:expect.objectContaining({createdAckMessageIds:expect.arrayContaining([id(98)])})}))
  expect(io.trace.indexOf('ediel_project_supply_end_followup_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
  expect(native('ediel_project_supply_end_followup_v1')).toHaveLength(1)
  expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1)
@@ -304,7 +311,10 @@ it('source-qualified N decline without object identity reaches its own parent, p
  setMessage(permissionMessage());io.domainResult=permissionResult();await run()
  expect(io.actualDecision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'accepted'})
  expect(native('ediel_apply_permission_source_v1')).toHaveLength(1);expect(native('ediel_apply_supply_source_v1')).toHaveLength(0)
- expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'));expect(aperak()).toEqual([])
+ expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
+ expect(aperak()).toEqual([])
+ expect(io.committed).toMatchObject([{ownNegativeErrors:[{ercCode:'42',referenceNumber:null,lineItemReference:'REQUEST-2'}]}])
+ expect(io.events).toContainEqual(expect.objectContaining({payload:expect.objectContaining({createdAckMessageIds:expect.arrayContaining([id(98)])})}))
  expect(io.trace.indexOf('ediel_apply_permission_source_v1')).toBeLessThan(io.trace.indexOf('committed-domain-ack'))
  expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({payload:expect.objectContaining({fullyApplied:false,reviewRequired:true,
   permissionResults:[{permissionId:id(93),applied:true,status:'declined'}],sourceObjectPartition:expect.arrayContaining([expect.objectContaining({object:expect.objectContaining({objectId:null}),status:'rejected'})])})})]))
@@ -429,6 +439,14 @@ it('refuses to infer a partial outcome from a partition for different bytes',asy
  await run()
  expect(aperak()).toEqual([])
  expect(io.events).toContainEqual(expect.objectContaining({message:'APERAK skapades inte: APERAK_PRODAT_OBJECT_OUTCOME_MISSING'}))
+})
+// The own-negative path is entered as before. The faulty installation is rejected
+// alone (r4456 NY.02); the held sibling is never named and stays open for a person.
+it.each(['none','unreadable'] as const)('own negatives keep their own path when nothing is applied and the held answer is %s',async heldAnswer=>{
+ setMessage(permissionMessage());const all=heldPermission();io.heldAnswer=heldAnswer
+ io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
+ expect(io.trace).not.toContain('committed-domain-ack');expect(finalPositive()).toEqual([])
+ expect(rejectedAlone()).toEqual([['negative',[expect.stringMatching(/^ERC\+4[12]$/)],['RFF+LI:REQUEST-2']]])
 })
 it('an unreadable held answer is reported as a blocked reply, never as an answer',async()=>{
  setMessage(permissionMessage(false));io.domainResult=heldPermission();io.heldAnswer='unreadable';io.domainAckFailure=true;await run()

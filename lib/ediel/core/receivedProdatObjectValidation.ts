@@ -38,9 +38,6 @@ export function projectReceivedProdatObjectValidation(raw:string,decision:Pick<C
   // no object has authority of its own and the whole-message rejection stays in the response evidence.
   if(sequenceRejected&&groups.some(group=>!group.itemId||!group.identityAgency
     ||groups.length>1&&(!group.lineNumber||groups.filter(row=>row.lineNumber===group.lineNumber).length>1)))return null
-  // The same holds for an accepted Z14N without installation that carries an unused C829 (258): it has no object the
-  // database can bind, and nothing in it is wrong. The object part is left out; the message evidence stays.
-  if(sharedAccepted&&!blocking.length&&register.objects.some(object=>!object.objectId&&object.reasons.includes('REGISTER_SCOPE_UNAVAILABLE')))return null
   const errors=decision.responsePlan.flatMap(plan=>plan.family==='APERAK'?plan.applicationErrors??[]:[]).filter(isQualifiedProdatApplicationError)
   return {version:1,owner:'canonical-full-prodat-object-validation-v1',coverage:'full_canonical_guide_objects_only',sharedAccepted,
     reasonCodes:[...new Set(decision.issues.map(issue=>issue.code))],objects:register.objects.map(object=>{

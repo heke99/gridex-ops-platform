@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {stockholmDateForInstant} from '@/lib/time/stockholm'
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
@@ -28,7 +29,7 @@ const owners=new WeakMap<object,{identity:string;decisionHash:string;actor:strin
 function bornIdentity(value:unknown):string|null {
  if(!isEvidenceRecord(value)||value.direction!=='inbound'||value.message_standard!=='edifact'||value.message_family!=='PRODAT'
   ||value.message_code!=='Z04'||!isEvidenceUuid(value.id)||!isEvidenceUuid(value.company_id)||!['test','production'].includes(String(value.environment))
-  ||typeof value.raw_payload!=='string'||Buffer.byteLength(value.raw_payload,'utf8')>262144||!isEvidenceRecord(value.execution_context_snapshot))return null
+  ||typeof value.raw_payload!=='string'||Buffer.byteLength(value.raw_payload,'utf8')>PRODAT_MAX_BYTES||!isEvidenceRecord(value.execution_context_snapshot))return null
  const context=value.execution_context_snapshot.receivedProdatContext,received=parseSourceReceiptInstant(value.message_received_at)
  const created=parseSourceReceiptInstant(value.created_at),document=value.message_created_at===null?null:parseSourceReceiptInstant(value.message_created_at)
  if(!isEvidenceRecord(context)||Object.keys(context).length!==contextKeys.length||!contextKeys.every(key=>Object.hasOwn(context,key))

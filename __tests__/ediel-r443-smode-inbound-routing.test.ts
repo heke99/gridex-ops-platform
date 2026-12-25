@@ -52,6 +52,8 @@ function table(tableName:string){
   maybeSingle:async()=>read(true),single:async()=>read(true),then:(resolve:(v:ReturnType<typeof read>)=>unknown)=>Promise.resolve(read()).then(resolve)}
  return q
 }
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Row)=>rpc(name,args),from:(name:string)=>table(name)}}))
 vi.mock('@/lib/ediel/db',()=>({
  getEdielMessageById:async(id:string)=>id===io.message.id?io.message:null,

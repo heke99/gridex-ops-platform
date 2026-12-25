@@ -76,11 +76,16 @@ it('distinct omitted identities retain their own physical indices rather than be
  expect(scopes.map(scope=>[scope.objectId,scope.identityAgency,scope.lineItemReference])).toEqual([[null,null,'REQUEST-1'],[null,null,'REQUEST-2']])
  expect(new Set(scopes.map(scope=>scope.firstLineIndex)).size).toBe(2)
 })
-it.each([['forbidden reason','S17',''],['partial identity','Z96',':::9'],['register chain','Z96','']])('holds %s instead of borrowing valid omission scope',(_title,reason,identity)=>{
+it.each([['forbidden reason','S17',''],['partial identity','Z96',':::9']])('holds %s instead of borrowing valid omission scope',(_title,reason,identity)=>{
  const message=source(reason,identity)
- if(_title==='register chain')message.raw_payload=message.raw_payload!.replace('LIN+2','LIN+2+++1:1')
  const applicationErrors=errors(message);expect(applicationErrors.length).toBeGreaterThan(0)
  expect(()=>prodatAckObjectScopes({sourceWire:tokenizeEdifact(message.raw_payload!),messageCode:'Z14',outcome:'negative',applicationErrors})).toThrow('requested_scope_unqualified')
+})
+// r4456 GR.15: a register index (C829) without an installation is grey and changes nothing. This case used to be held.
+it('a register index beside an omitted identity keeps the own scope',()=>{
+ const message=source();message.raw_payload=message.raw_payload!.replace('LIN+2','LIN+2+++1:1')
+ const scopes=prodatAckObjectScopes({sourceWire:tokenizeEdifact(message.raw_payload!),messageCode:'Z14',outcome:'negative',applicationErrors:errors(message)})
+ expect(scopes.map(scope=>[scope.objectId,scope.lineItemReference])).toEqual([[null,'REQUEST-2']])
 })
 it('holds duplicate own LI and forged sibling occurrence rather than selecting a null identity',()=>{
  const duplicated=source('Z96','',true)

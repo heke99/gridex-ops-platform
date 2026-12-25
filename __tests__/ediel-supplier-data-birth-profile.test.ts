@@ -1,3 +1,4 @@
+// r4456: GR.15, FK-PF-Z02L-258
 // Component-only prospective Z02 catalog selection. The registry is a declared
 // port; parsing, physical grouping, reason validation and receipt-date conversion
 // are real. No received-source admission, authority or whole AT proof is claimed.
@@ -104,8 +105,6 @@ it.each([
     line('2', points[0], '2', '9'), ...characteristic('Z13', 'Z22'), ['RFF', ['LI', 'OWN-1']]], 'Z02')],
   ['duplicate same-object LIN', () => guideOrderedFixtureRaw([...object('Z22'),
     line('2', points[0], undefined, '9'), ...characteristic('Z13', 'Z22'), ['RFF', ['LI', 'OWN-1']]], 'Z02')],
-  ['single-register C829', () => guideOrderedFixtureRaw([line('1', points[0], '1', '9'),
-    ...characteristic('Z13', 'Z22'), ['RFF', ['LI', 'OWN']]], 'Z02')],
   ['nonincrementing LIN sequence', () => guideOrderedFixtureRaw([...object('Z22'),
     line('3', points[1], undefined, '9'), ...characteristic('Z13', 'Z22'), ['RFF', ['LI', 'OWN-1']]], 'Z02')],
   ['empty object identity', () => guideOrderedFixtureRaw([line('1', '', undefined, '9'),
@@ -179,4 +178,8 @@ it.each([0, 2])('propagates actual catalog evidence count %s without inventing a
   const failure = Error(`canonical_rule_pack_evidence_count:${count}:PRODAT:Z02:L`)
   catalog.mockRejectedValue(failure)
   await expect(resolveSupplierDataBirthProfile({ rawPayload: wire(), receivedAt: receipt })).rejects.toBe(failure)
+})
+// GR.15, FK-PF-Z02L-258: an unused register index is ignored, so the original keeps its profile and can be answered.
+it('selects the supplier-data profile for a single register with C829', async () => {
+  expect(await resolveSupplierDataBirthProfile({ rawPayload: guideOrderedFixtureRaw([line('1', points[0], '1', '9'), ...characteristic('Z13', 'Z22'), ['RFF', ['LI', 'OWN']]], 'Z02'), receivedAt: receipt })).not.toBeNull()
 })

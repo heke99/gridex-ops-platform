@@ -1,4 +1,4 @@
-// r4456: GR.14, GR.20, R5.22
+// r4456: GR.14, GR.20, R5.22, FK-PF-Z05C-223
 // Constructed native cancellation chains. Whole acceptance IDs are deliberately
 // untagged until the literal contracts and this actual registered run are proved.
 // Synthetic public tenant/mail inputs and one external SMTP provider double;
@@ -116,7 +116,7 @@ function z15cForSupplier(f: Fixture) {
 }
 // Preserves PR627/ac264's 30 case identities and original effect controls.
 // Public intake replaces private catalog/false-reading setup; committed healthy
-// period premises and literal missing223 refusal keep each boundary truthful.
+// period premises and the literal missing223 answer keep each boundary truthful.
 // A failure keeps its original cause; later contract suffixes remain NOT_REACHED.
 async function nativePhase<T>(phase: string, run: () => Promise<T>): Promise<T> {
   try { return await run() }
@@ -159,9 +159,9 @@ async function receiveProdat(f: Fixture, wire: string, code: 'Z04' | 'Z05' | 'Z1
     return message!
   })
 }
-// Missing physical 223 cannot name a C profile. Observe the real public refusal
-// and national diagnostic on the same retained mail, without inventing a source.
-async function refuseMissingReasonAtPublicIntake(f: Fixture, wire: string) {
+// Missing physical 223 cannot name a C profile. The real public creator stores the
+// original without one, and processing answers its installation with 41/223 only.
+async function answerMissingReasonFromPublicIntake(f: Fixture, wire: string) {
   const receivedAt = new Date().toISOString()
   const mail = await seedOriginalMailboxNative(sql, literal, { reuseCompanyMailbox: true, companyId:f.companyId, environment:'test', raw:wire,
     receivedAt, smtpFrom:assertEdielSmtpReadiness().from })
@@ -182,30 +182,28 @@ async function refuseMissingReasonAtPublicIntake(f: Fixture, wire: string) {
   const outboundMatch = await matchOutboundRequestForInbound({companyId:f.companyId,environment:mail.environment,parsed:mail.parsed,
     inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId})
   const meteringPointMatch = await matchMeteringPointForInbound({companyId:f.companyId,parsed:mail.parsed})
-  // Call-through observation only: the public creator and its database error
-  // remain real. The spy neither returns a result nor supplies authority.
-  const warning = vi.spyOn(console,'warn')
-  try {
-    const id = await createInboundEdielMessage({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',
-      inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,
-      parsed:mail.parsed,outboundMatch,meteringPointMatch})
-    expect(id).toBeNull()
-    expect(warning.mock.calls).toContainEqual(['[inbound-mail] ediel_message_birth_check_refused',
-      expect.objectContaining({code:'23514',reason:expect.stringMatching(/^canonical_inbound_rule_profile_resolution_failed:PRODAT:Z05:\d{4}-\d{2}-\d{2}:(?:0|[2-9]|[1-9]\d+)$/)})])
-  } finally { warning.mockRestore() }
+  const id = await createInboundEdielMessage({companyId:f.companyId,actorUserId:f.actorUserId,environment:'test',
+    inboundEmailMessageId:mail.inboundEmailMessageId,parseResultId:mail.parseResultId,
+    parsed:mail.parsed,outboundMatch,meteringPointMatch})
+  expect(typeof id).toBe('string')
   expect(custody()).toEqual(before)
   const retained = custody() as {mail:{raw_edifact_payload:string;received_at:string};parse:{inbound_email_message_id:string}}
   expect(retained.mail.raw_edifact_payload).toBe(wire)
   expect(Date.parse(retained.mail.received_at)).toBe(Date.parse(receivedAt))
   expect(retained.parse.inbound_email_message_id).toBe(mail.inboundEmailMessageId)
-  const hash = createHash('sha256').update(wire).digest('hex')
-  expect(sql(`SELECT jsonb_build_object(
-    'sources',(SELECT count(*) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND environment='test'
-      AND (inbound_email_message_id=${literal(mail.inboundEmailMessageId)} OR raw_payload=${literal(wire)})),
-    'receptions',(SELECT count(*) FROM gridex_ediel_inbound_receptions.receptions WHERE company_id=${literal(f.companyId)}
-      AND environment='test' AND inbound_email_message_id=${literal(mail.inboundEmailMessageId)}),
-    'contexts',(SELECT count(*) FROM gridex_ediel_inbound_context.receipts WHERE company_id=${literal(f.companyId)}
-      AND environment='test' AND payload_sha256=${literal(hash)}));`)).toEqual({sources:0,receptions:0,contexts:0})
+  const stored = await getEdielMessageById(id!)
+  expect(stored).toMatchObject({company_id:f.companyId,environment:'test',direction:'inbound',raw_payload:wire,
+    inbound_email_message_id:mail.inboundEmailMessageId,canonical_rule_pack_id:null,rule_profile_key:null})
+  const answers = () => sql<{family:string;outcome:string;raw:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('family',message_family,
+    'outcome',ack_outcome,'raw',raw_payload) ORDER BY message_family,id),'[]') FROM public.ediel_messages
+    WHERE company_id=${literal(f.companyId)} AND direction='outbound' AND related_message_id=${literal(id)};`)
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:id!})
+  const answered = answers()
+  expect(answered.map(row => [row.family,row.outcome])).toEqual([['APERAK','negative'],['CONTRL','positive']])
+  expect([...answered[0].raw.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match => `${match[1]}/${match[2]}`)).toEqual(['41/223'])
+  expect(answered[0].raw).toContain('BGM+++34')
+  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:id!})
+  expect(answers()).toEqual(answered)
 }
 // Observation only: no resolver, recorder, apply call or authority is added.
 // Emit finite projections; source identities and complete facts stay private.
@@ -1013,7 +1011,7 @@ describe('actual native supplier cancellation chains', () => {
       const positiveReplies = () => sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)}
         AND direction='outbound' AND message_family='APERAK' AND ack_outcome='positive';`)
       const positiveRepliesBefore = positiveReplies()
-      await refuseMissingReasonAtPublicIntake(f,wire)
+      await answerMissingReasonFromPublicIntake(f,wire)
       expect(periods(f)).toEqual(before); expect(permissions(f)).toEqual(permissionBefore)
       expect(transitions()).toEqual(historyBefore)
       expect(supplyBusinessState(f)).toEqual(businessBefore); expect(ownedEffects(f,ending.id)).toEqual(effectsBefore)

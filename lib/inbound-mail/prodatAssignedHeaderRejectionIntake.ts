@@ -1,10 +1,13 @@
 import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {inboundProdatApplicationProcess,isWrongInboundProdatApplicationReference,type InboundProdatApplicationProcess} from '@/lib/ediel/rulebook/prodatInboundApplicationProcess'
 import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {validateEdifactEnvelope} from '@/lib/ediel/core/edifactValidation'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
+import {hasProdatSubtypeProblem} from '@/lib/ediel/prodat/prodatSubtypeProblem'
+import {rejectedOriginalSubtype} from '@/lib/ediel/prodat/rejectedOriginalSubtype'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 
@@ -12,14 +15,20 @@ export type AssignedProdatHeaderNegativeField='202'|'311'|'223'
 export type AssignedProdatHeaderNegative=Readonly<{field:'202'|'223'}>|Readonly<{field:'311';
  originalApplicationReference:string|null;process:InboundProdatApplicationProcess}>
 /** Observation selects the protected intake command only. It grants no guide,
- * legal role, operational profile, response or business authority. */
+ * legal role, operational profile, response or business authority. Field 223
+ * covers every message whose installations lack a subtype, carry an unknown one
+ * or differ; the database decides which of them can be answered. With one valid
+ * subtype beside the faulty ones (NY.02) the original is ordinary instead. */
 export function observeAssignedProdatHeaderNegativeField(raw:unknown):AssignedProdatHeaderNegativeField|null {
  return observeAssignedProdatHeaderNegative(raw)?.field??null
 }
 /** SV.02: fält 311 bär också originalets värde och den process som ger rätt kod.
  * Samma svar som gridex_ediel_header_negative_birth.classify_v1 ger för 311. */
 export function observeAssignedProdatHeaderNegative(raw:unknown):AssignedProdatHeaderNegative|null {
- if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>262144||!validateEdifactEnvelope(raw).syntaxOk)return null
+ if(typeof raw!=='string'||Buffer.byteLength(raw,'utf8')>PRODAT_MAX_BYTES||!validateEdifactEnvelope(raw).syntaxOk)return null
+ return observeSingleObject(raw)??(hasProdatSubtypeProblem(raw)&&!rejectedOriginalSubtype(raw)?{field:'223'}:null)
+}
+function observeSingleObject(raw:string):AssignedProdatHeaderNegative|null {
  try{
   const wire=tokenizeEdifact(raw),{segments,una}=wire
   const unb=segments.filter(row=>row.tag==='UNB'),unh=segments.filter(row=>row.tag==='UNH'),bgm=segments.filter(row=>row.tag==='BGM')

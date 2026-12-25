@@ -3,12 +3,12 @@
 // bara när uppgifterna är kända och rätt. Hela kedjan körs mot databasens egna funktioner i PGlite med
 // hela exportschemat. Portarna mot andra ägare är fixturer: transportjournalens kvitto, godkännandet av
 // ansökan och mottagarens juridiska sammanhang. Påhittade parter, inget sänds.
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { heldReplyFacts, RULE_REVIEW_LABELS, RULE_REVIEW_RESULTS, RULE_REVIEW_SUBJECT_LABELS } from '@/lib/ediel/reviews/ruleReviewText'
-import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 
 const MIGRATIONS = ['20261226200000_ediel_z15c_keep_closed_permission', '20261227900000_ediel_z15_ending_review', '20261230800000_ediel_held_permission_answer']
@@ -132,6 +132,7 @@ async function held(code: string, permission: Pick<Permission, 'li' | 'company'>
 
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
+  await installReceivedProdat(db)
   // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
       join pg_namespace n on n.oid=p.pronamespace where n.nspname='gridex_correction_process' on conflict do nothing;
@@ -154,7 +155,6 @@ beforeAll(async () => {
   // Svarstiden läses ur den gällande regelutgåvan.
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
   await migrate()
-  await applyForwardMigration(db, '20270120541700_ediel_held_ending_review')
 }, 120_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })

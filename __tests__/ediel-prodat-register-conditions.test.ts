@@ -7,7 +7,7 @@ import { parseProdatMessage } from '@/lib/ediel/prodat/parser'
 import { line, qty, characteristic, raw, input, type Parts } from './fixtures/prodat-register'
 
 const values = (field: string, value = '1') => field === '213' ? [qty(value)] : characteristic(({ '214':'Z02','218':'Z05','259':'Z16' } as Record<string,string>)[field],value,3)
-const reason = (variant: string) => characteristic('Z13',({L:'Z22',E:'E34',G:'E32',F:'E64',M:'Z70'} as Record<string,string>)[variant])
+const reason = (variant: string) => characteristic('Z13',({L:'Z22',E:'E34',G:'E32',F:'E64',M:'E58'} as Record<string,string>)[variant])
 function check(code: string, variant: string, body: Parts[], facts: ProdatDependentConditionFacts, fields: string[], direction: 'inbound' | 'outbound' = 'inbound') {
   const payload = raw(body,code)
   const resolved = resolveCanonicalEdielPolicy({family:'PRODAT',messageCode:code,subtypeOrReasonCode:variant,direction,referenceDate:'2026-09-17',

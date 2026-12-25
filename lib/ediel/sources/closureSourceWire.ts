@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES,PRODAT_MAX_INSTALLATIONS,PRODAT_MAX_SEGMENTS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import {tokenizeEdifact,segmentComposite,segmentElementCount,segmentUntrimmedRaw} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -18,13 +19,13 @@ export type ClosureSourceWire={
  * Syntax3 with space reserved UNA only; no repetition grammar is inferred. */
 export function readClosureSourceWire(raw:string,scope:SourceObjectScope):ClosureSourceWire|null {
   try{
-    if(Buffer.byteLength(raw,'utf8')>262144||raw.replace(/\r\n/g,'').includes('\r'))return null
+    if(Buffer.byteLength(raw,'utf8')>PRODAT_MAX_BYTES||raw.replace(/\r\n/g,'').includes('\r'))return null
     if(raw.toUpperCase().startsWith('UNA')&&(raw.length<9||!raw.startsWith('UNA')))return null
     const {una,segments}=tokenizeEdifact(raw)
     const active=[una.componentDataElementSeparator,una.dataElementSeparator,una.releaseCharacter,una.segmentTerminator]
     if(new Set(active).size!==4||active.some(ch=>!/^[!-/:-@[-`{-~]$/.test(ch))
       ||!['.',','].includes(una.decimalMark)||active.includes(una.decimalMark)||una.repetitionSeparator!==' '
-      ||!raw.replace(/\r?\n/g,'').endsWith(una.segmentTerminator)||!segments.length||segments.length>4096)return null
+      ||!raw.replace(/\r?\n/g,'').endsWith(una.segmentTerminator)||!segments.length||segments.length>PRODAT_MAX_SEGMENTS)return null
     for(const segment of segments){
       // Trim parity: only surrounding ASCII space/tab is supported. Bare CR,
       // Unicode/control whitespace and release-trim ambiguity stay unavailable.
@@ -42,7 +43,7 @@ export function readClosureSourceWire(raw:string,scope:SourceObjectScope):Closur
     const value=(segment:typeof unb,index:number)=>segmentComposite(segment,index,una)
     const scalar=(segment:typeof unb,index:number)=>{const c=value(segment,index);return c.length===1?c[0]:null}
     const lines=byTag('LIN'),first=lines[0]
-    if(!first||lines.length>16||unb.index!==0||unh.index!==1||unt.index!==segments.length-2||unz.index!==segments.length-1
+    if(!first||lines.length>PRODAT_MAX_INSTALLATIONS||unb.index!==0||unh.index!==1||unt.index!==segments.length-2||unz.index!==segments.length-1
       ||bgm.index<=unh.index||bgm.index>=first.index||value(unb,1)[1]!=='3'||value(unh,2)[0]!=='PRODAT'
       ||!scalar(unh,1)||scalar(unt,2)!==scalar(unh,1)||scalar(unt,1)!==String(unt.index-unh.index+1)
       ||scalar(unz,1)!=='1'||!scalar(unb,5)||scalar(unz,2)!==scalar(unb,5)||scalar(bgm,1)!=='Z05'

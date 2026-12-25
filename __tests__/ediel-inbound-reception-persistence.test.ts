@@ -13,7 +13,7 @@ import{createInboundEdielMessage}from'@/lib/inbound-mail/inboundStatusUpdater'
 import{parseInboundEmailContent}from'@/lib/inbound-mail/edielEmailParser'
 import{InboundReceptionHeldError}from'@/lib/ediel/inbound/receptions'
 const u=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
-const raw="UNB+UNOC:3+54321:ZZ+21660:ZZ+261001:0000+OLD+++++23-DDQ-PRODAT'UNH+1+PRODAT:D:96B:UN:E2SE6A'BGM+Z02+OWN+9'LIN+1'UNT+4+1'UNZ+1+OLD'"
+const raw="UNB+UNOC:3+54321:ZZ+21660:ZZ+261001:0000+OLD+++++23-DDQ-PRODAT'UNH+1+PRODAT:D:96B:UN:E2SE6A'BGM+Z02+OWN+9'LIN+1'CCI++Z13'CAV+Z22'UNT+6+1'UNZ+1+OLD'"
 const parsed=()=>{const p=parseInboundEmailContent({bodyText:raw});if(!p)throw Error('fixture actual parse required');return p}
 const sha=(s:string)=>createHash('sha256').update(s).digest('hex')
 function result(classification='first_reception',replay=false){return{companyId:u(1),sourceMessageId:u(5),inboundEmailMessageId:u(10),parseResultId:u(20),receptionId:u(21),classification,isReplay:replay,receivedAt:'2026-10-01T00:00:00Z',canonicalPayloadHash:sha(raw),receivedPayloadHash:sha(raw),responseRequestId:classification==='first_reception'?null:u(22),status:classification==='first_reception'?'observed':'held',reason:classification==='first_reception'?null:'authentic_duplicate_transport_response_policy_required',businessEffectAuthorized:false}}

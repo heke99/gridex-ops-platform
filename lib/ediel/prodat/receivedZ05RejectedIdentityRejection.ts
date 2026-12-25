@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -46,7 +47,7 @@ function bornIdentity(value: unknown): string | null {
   if (!isEvidenceRecord(value) || value.direction !== 'inbound' || value.message_standard !== 'edifact'
     || value.message_family !== 'PRODAT' || value.message_code !== 'Z05' || !isEvidenceUuid(value.id) || !isEvidenceUuid(value.company_id)
     || !['test', 'production'].includes(String(value.environment)) || typeof value.raw_payload !== 'string'
-    || Buffer.byteLength(value.raw_payload, 'utf8') > 262144 || !isEvidenceRecord(value.execution_context_snapshot)) return null
+    || Buffer.byteLength(value.raw_payload, 'utf8') > PRODAT_MAX_BYTES || !isEvidenceRecord(value.execution_context_snapshot)) return null
   const context = value.execution_context_snapshot.receivedProdatContext, received = parseSourceReceiptInstant(value.message_received_at)
   const created = parseSourceReceiptInstant(value.created_at), document = value.message_created_at === null ? null : parseSourceReceiptInstant(value.message_created_at)
   if (!isEvidenceRecord(context) || Object.keys(context).length !== contextKeys.length || !contextKeys.every(k => Object.hasOwn(context, k))
@@ -70,20 +71,22 @@ function bornWitness(source: EdielMessageRow): Witness | null {
     snapshot: {rulePack: snapshot.rulePack, messageProfile: snapshot.messageProfile, guideSources: snapshot.guideSources}})
 }
 
-/** An exact physical required209 finding precedes any policy or source READ. */
+/** An exact physical required209 finding precedes any policy or source READ. A register index (C829) is not used here and never
+ * stops the answer (GR.15). */
 export function observeReceivedZ05RejectedIdentity(input: Input): EdielRulebookIssue[] {
   const una = input.una ?? DEFAULT_UNA, grouped = prodatRegisterGroups(input.rawSegments, una, 'Z05')
-  if (!grouped.groups.length || grouped.problems.length || prodatCharacteristicValues('223', grouped.tokens, una).some(reason => reason !== 'Z25')
+  if (!grouped.groups.length || grouped.problems.some(problem => grouped.groups[problem.lineIndex].registerCount !== 1
+      || problem.fieldNumber !== '258' && problem.reason !== 'register_requires_explicit_object_identity') || prodatCharacteristicValues('223', grouped.tokens, una).some(reason => reason !== 'Z25')
     || grouped.groups.some(group => {
       const field = prodatRegisterFieldState('209', group.segments, una)
       return !(field?.present && !field.malformed) && !isProdatRejectedIdentityScope({code: 'Z05', group, rawSegments: input.rawSegments, una})
     })) return []
   return grouped.groups.filter(group => isProdatRejectedIdentityScope({code: 'Z05', group, rawSegments: input.rawSegments, una})).map(group => {
-    const field = prodatRegisterFieldState('209', group.segments, una)!
-    return {code: field.malformed ? 'FIELD_MATRIX_FIELD_FORMAT_INVALID' : 'FIELD_MATRIX_REQUIRED_FIELD_MISSING', severity: 'error', blocking: true,
+    // The scope proof already requires a null C212/7140. A code list cannot replace the missing ID.
+    return {code: 'FIELD_MATRIX_REQUIRED_FIELD_MISSING', severity: 'error', blocking: true,
       title: 'Obligatoriskt PRODAT-fält saknas eller är ogiltigt', description: 'Eget fält 209 krävs enligt P26.A §2.2.', fieldPath: 'LIN',
-      prodatDiagnostic: prodatFieldDiagnostic('209', field.malformed ? 'invalid' : 'missing', input, group.segments.map(s => s.raw),
-        'PRODAT26A:§2.2:Z05:209', group.lineIndex, 'register', field.failureEvidence)}
+      prodatDiagnostic: prodatFieldDiagnostic('209', 'missing', input, group.segments.map(s => s.raw),
+        'PRODAT26A:§2.2:Z05:209', group.lineIndex, 'register')}
   })
 }
 

@@ -213,10 +213,8 @@ export async function runInboundEdielMailEngine(
       const { E66RequestDeferred } = await import("@/lib/inbound-mail/e66RequestRetry");
       const { processInboundEdielMessage } =
         await import("@/lib/ediel/flows/inboundProcessing");
-      const processing = await mapWithConcurrency(
-        legacyEdielMessageIds,
-        envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 4),
-        async (edielMessageId) => {
+      const { isInterruption } = await import("@/lib/ediel/core/interruptedAnswers");
+      const processOne = async (edielMessageId: string) => {
           try {
             const message = await processInboundEdielMessage({
               actorUserId: input.actorUserId ?? "system",
@@ -230,10 +228,17 @@ export async function runInboundEdielMailEngine(
             return { edielMessageId, status: "processed" as const };
           } catch (error) {
             if (error instanceof E66RequestDeferred) return { edielMessageId, status: "deferred" as const };
-            return { edielMessageId, status: "failed" as const, error: describeAutoProcessError(error) };
+            return { edielMessageId, status: "failed" as const, error: describeAutoProcessError(error), interrupted: isInterruption(error) };
           }
-        },
+      };
+      const processing = await mapWithConcurrency(
+        legacyEdielMessageIds,
+        envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 4),
+        processOne,
       );
+      // An answer that was stopped by a time limit or a lock is made in a second run, one message at a time.
+      for (const [index, item] of processing.entries())
+        if ("interrupted" in item && item.interrupted) processing[index] = await processOne(item.edielMessageId);
       for (const item of processing) {
         if (item.status === "failed") autoProcessErrors.push(`${item.edielMessageId}: ${item.error}`);
         else if (item.status === "deferred") deferredE66Requests += 1;

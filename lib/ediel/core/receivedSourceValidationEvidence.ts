@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES,PRODAT_MAX_INSTALLATIONS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {bindReceivedProdatSourceFunction,type ReceivedProdatSourceFunctionValidation} from '@/lib/ediel/prodat/prodatSourceFunctionValidation'
 import {hasReceivedZ04RequiredStartRejection} from '@/lib/ediel/prodat/receivedZ04RequiredStartRejection'
 import {projectReceivedProdatObjectValidation,type ReceivedProdatObjectValidation} from './receivedProdatObjectValidation'
@@ -30,7 +31,7 @@ export function buildReceivedSourceValidationEvidence(input: { original: SourceF
   const { original, validated, decision } = input
   const ack = ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(String(original.message_family))
   const utilts = original.message_family === 'UTILTS'
-  const byteLimit = ack || utilts ? 8388608 : 262144
+  const byteLimit = ack || utilts ? 8388608 : PRODAT_MAX_BYTES
   if (original.direction !== 'inbound' || original.message_standard !== 'edifact' || (original.message_family !== 'PRODAT' && !ack && !utilts)
     || !isEvidenceUuid(original.id) || !isEvidenceUuid(original.company_id)
     || (original.environment !== 'test' && original.environment !== 'production') || typeof original.raw_payload !== 'string'
@@ -78,6 +79,7 @@ export function buildReceivedSourceValidationEvidence(input: { original: SourceF
   const hasRegisterValidation = decision.prodatRegisterValidation !== undefined
   const registerValidation = hasRegisterValidation ? bindReceivedRegisterValidation(decision.prodatRegisterValidation, original.raw_payload) : null
   if (hasRegisterValidation && (!registerValidation || !rulePackEvidence)) return null
+  if (registerValidation && registerValidation.objects.length > PRODAT_MAX_INSTALLATIONS) return null
   if ((ack||utilts) && decision.prodatIgnoredFields!==undefined) return null
   const boundIgnoredFields=decision.prodatIgnoredFields!==undefined?bindReceivedProdatIgnoredFields(decision.prodatIgnoredFields,original.raw_payload):null
   if(decision.prodatIgnoredFields!==undefined && (!hasRegisterValidation||!boundIgnoredFields)) return null

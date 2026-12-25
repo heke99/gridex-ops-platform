@@ -81,7 +81,7 @@ ok(
 )
 ok(/customer_supply_periods/.test(inboundStateLegacy), 'characterized PRODAT side effects write supply period foundation')
 const inboundTree = sourceTree(inboundProcessing)
-const ackCaller = directIf(namedBody(inboundTree, 'processInboundEdielMessage'), 'runtimeMessage.message_family === "CONTRL" || runtimeMessage.message_family === "APERAK" || runtimeMessage.message_family === "UTILTS_ERR"')
+const ackCaller = directIf(namedBody(inboundTree, 'processInboundMessage'), 'runtimeMessage.message_family === "CONTRL" || runtimeMessage.message_family === "APERAK" || runtimeMessage.message_family === "UTILTS_ERR"')
 const ackTree = sourceTree(inboundAckProcessing)
 const ackEffect = statementCode(namedBody(ackTree, 'processInboundAckMessage'))
 const patchAckEffect = statementCode(namedBody(ackTree, 'patchSourceMessageFromAck'))
@@ -94,6 +94,7 @@ const ackBusinessCalls = [
 ]
 ok(
   /^import\s*\{\s*processInboundAckMessage\s*\}\s*from\s*"@\/lib\/ediel\/flows\/inboundAckProcessing";$/m.test(statementCode(inboundTree))
+    && /\bresult = await processInboundMessage\(params\);/.test(statementCode(namedBody(inboundTree, 'processInboundEdielMessage')))
     && /^await processInboundAckMessage\(\{ actorUserId, message: runtimeMessage \}\);$/m.test(statementCode(ackCaller?.thenStatement))
     && /\nreturn runtimeMessage;$/.test(statementCode(ackCaller?.thenStatement))
     && /^import\s*\{\s*readCommittedInboundAck\s*\}\s*from\s*'@\/lib\/ediel\/ack\/committedInboundAck';$/m.test(statementCode(ackTree))

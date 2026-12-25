@@ -52,6 +52,16 @@ export function projectProdatRegisterValidation(input: {
   const findings = [...input.registerIssues, ...input.fieldIssues.filter(issue => issue.scope === 'prodat_register'
     || issue.prodatDiagnostic?.kind === 'field' && prodatRegisterFieldScope(issue.prodatDiagnostic.fieldNumber) === 'local')]
     .filter(issue => issue.blocking || issue.severity === 'error')
+  // Each finding names one line of the message, whichever installation is judged below. It is looked up once.
+  const validatedAt = new Map(validated.map(row => [row.segments[0].index, row])), validatedLine = new Map(validated.map(row => [row.lineIndex, row]))
+  const located = findings.map(finding => {
+    const diagnostic = finding.prodatDiagnostic
+    if (!validProdatWireDiagnostic(diagnostic) || diagnostic.occurrence.scope === 'header') return {code: finding.code, scope: null}
+    const occurrence = diagnostic.occurrence, scope = validatedLine.get(occurrence.lineIndex!)
+    return {code: finding.code, scope: !scope || scope.itemId !== occurrence.objectId || scope.identityAgency !== occurrence.identityAgency
+      || scope.lineNumber !== occurrence.lineNumber || scope.registerPosition !== occurrence.registerPosition
+      || occurrence.messageReference !== (references.get(scope.messageIndex) ?? null) ? null : scope}
+  })
   const objects = new Map<string, ProdatRegisterValidationEvidence['objects'][number]>()
   for (const group of all.groups) {
     const key = JSON.stringify([group.messageIndex,group.itemId,group.identityAgency,group.itemId ? null : group.lineIndex])
@@ -63,34 +73,24 @@ export function projectProdatRegisterValidation(input: {
     }
     object.registers.push({lineIndex:group.lineIndex,lineNumber:group.lineNumber,registerIndex:group.registerIndex,
       registerPosition:group.registerPosition,segmentIndex:group.segments[0].index})
-    const own = validated.find(row => row.segments[0].index === group.segments[0].index)
-    const rejectedIdentity = findings.some(finding => hasProdatRejectedIdentityDiagnostic({code: input.code, group,
+    const own = validatedAt.get(group.segments[0].index)
+    const rejectedIdentity = () => findings.some(finding => hasProdatRejectedIdentityDiagnostic({code: input.code, group,
       rawSegments: input.rawSegments, una}, finding.prodatDiagnostic))
-    if (!input.completeRuleSelection || !own || ((!group.itemId || !group.identityAgency) && !isProdatIdentityOmissionScope(input.code,group,una) && !rejectedIdentity) || !input.handledFields.size) {
+    if (!input.completeRuleSelection || !own || ((!group.itemId || !group.identityAgency) && !isProdatIdentityOmissionScope(input.code,group,una) && !rejectedIdentity()) || !input.handledFields.size) {
       object.disposition = 'unavailable'
       object.reasons.push(!own ? 'REGISTER_MESSAGE_NOT_VALIDATED' : 'REGISTER_SCOPE_UNAVAILABLE')
       continue
     }
     let rejected = false
     let unavailable = false
-    for (const finding of findings) {
-      const diagnostic = finding.prodatDiagnostic
-      if (!validProdatWireDiagnostic(diagnostic) || diagnostic.occurrence.scope === 'header') {
+    for (const {code, scope} of located) {
+      if (!scope) {
         unavailable = true
-        object.reasons.push(finding.code)
-        continue
-      }
-      const occurrence = diagnostic.occurrence
-      const scope = validated.find(row => row.lineIndex === occurrence.lineIndex)
-      if (!scope || scope.itemId !== occurrence.objectId || scope.identityAgency !== occurrence.identityAgency
-        || scope.lineNumber !== occurrence.lineNumber || scope.registerPosition !== occurrence.registerPosition
-        || occurrence.messageReference !== (references.get(scope.messageIndex) ?? null)) {
-        unavailable = true
-        object.reasons.push(finding.code)
+        object.reasons.push(code)
       } else if (scope.itemId === group.itemId && scope.identityAgency === group.identityAgency
         && (group.itemId !== null || scope.lineIndex === group.lineIndex)) {
         rejected = true
-        object.reasons.push(finding.code)
+        object.reasons.push(code)
       }
     }
     if (rejected) object.disposition = 'rejected'

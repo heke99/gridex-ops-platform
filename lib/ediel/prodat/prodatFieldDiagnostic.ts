@@ -86,7 +86,7 @@ export function prodatErrorOccurrence(input: DiagnosticInput, scopedSegments: re
   if (scope === 'header') return base
   const {groups} = prodatRegisterGroups(message,una,input.code)
   if (!groups.length && !scopedSegments.length) return base
-  const selected = lineIndex !== undefined ? groups.filter(g => g.lineIndex === lineIndex)
+  const selected = lineIndex !== undefined ? groups.slice(lineIndex, lineIndex + 1).filter(g => g.lineIndex === lineIndex)
     : groups.filter(g => scopedSegments.includes(g.segments[0]?.raw))
   if (selected.length !== 1) return null
   const group = selected[0]

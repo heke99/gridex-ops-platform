@@ -1,3 +1,4 @@
+// r4456: GR.15
 // Component-only prospective profile selection. The catalog RPC is a finite
 // readonly port; actual parser, envelope, register/reason and registry owners run.
 // No bilateral agreement, source admission, business effect or whole proof.
@@ -43,6 +44,12 @@ it('requires each distinct physical object to supply its own H reason',async()=>
 it('allows legitimate first-register H inheritance in repeated Z04 meters',async()=>{
   expectWitness(await resolve(wire([...object('Z25','1',point,'1'),line('2',point,'2','9')])))
 })
+// r4456: GR.15. A wrong or unused register number (258) is only noted, so the original keeps its profile and can be answered.
+it.each([
+  ['missing first register indicator',()=>wire([...object(),line('2',point,'2','9')])],
+  ['register sequence skips',()=>wire([...object('Z25','1',point,'1'),line('2',point,'3','9')])],
+  ['standalone register index',()=>wire(object('Z25','1',point,'1'))],
+] as const)('keeps the profile with %s',async(_label,payload)=>{expectWitness(await resolve(payload()))})
 it('keeps separate object witnesses when each object has a valid repeated register chain',async()=>{
   expectWitness(await resolve(wire([...object('Z25','1',point,'1'),line('2',point,'2','9'),...object('Z25','3','735999000000002','1'),line('4','735999000000002','2','9')])))
 })
@@ -71,10 +78,7 @@ it.each([
   ['missing object ID',()=>wire(object('Z25','1',''))],
   ['duplicate object without register indices',()=>wire([...object(),...object('Z25','2')])],
   ['invalid global LIN sequence',()=>wire(object('Z25','2'))],
-  ['missing first register indicator',()=>wire([...object(),line('2',point,'2','9')])],
-  ['register sequence skips',()=>wire([...object('Z25','1',point,'1'),line('2',point,'3','9')])],
   ['second register changes agency',()=>wire([...object('Z25','1',point,'1'),line('2',point,'2','89')])],
-  ['standalone register index',()=>wire(object('Z25','1',point,'1'))],
   ['foreign application reference',()=>wire().replace('23-DDQ-PRODAT','10-LQR-PRODAT')],
   ['missing application reference',()=>wire().replace('23-DDQ-PRODAT','')],
   ['foreign UNH family',()=>wire().replace('PRODAT:D:97A','UTILTS:D:97A')],
