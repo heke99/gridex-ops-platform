@@ -910,6 +910,7 @@
     "20270120647001_contrl_without_application_reference.sql": "eadda055469a60850a405c10d54aa65f548071ccc81aaf45195e5ec02e5269dc",
     "20270120648001_received_discovery_segment_index.sql": "682ed6a84b63ffb58b00d0302ea346fe78e63e5f09a29319ec3b639baf05caee",
     "20270120649001_inbound_claim_service_only.sql": "07f90d706cd4656a348c54885336575a420f87f5799f19f9d6b179865c1bd8ca",
+    "20270120650001_company_scope_in_service_functions.sql": "66393b1e120577c4e108682f6f889eb9949106c1f6f2c83c7817399f68db9622",
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1"
   }
 }
