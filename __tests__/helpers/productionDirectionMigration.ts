@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { beforeReceiveEverySubtype } from './beforeReceiveEverySubtype'
 
 export const productionDirectionSql = readFileSync(path.join(process.cwd(), 'supabase', 'migrations', '20261229000000_ediel_production_direction_and_consumption_link.sql'), 'utf8')
 const constant = (name: string) => {
@@ -34,7 +35,8 @@ export function supplyScopeBeforeDirection(captured: string): string {
 /** A later schema capture holds the migrated function. Undo exactly the migration's own edits, so tests of
  * earlier migrations keep starting from the function those migrations were written for. */
 export function wireProjectionBeforeDirection(captured: string): string {
-  const definition = beforeLaterEdits(captured, 'gridex_prodat_object_batch.require_wire_projection_v1', '20270120500000_prodat_ack_editions.sql')
+  const name = 'gridex_prodat_object_batch.require_wire_projection_v1'
+  const definition = beforeLaterEdits(beforeReceiveEverySubtype(captured, name), name, '20270120500000_prodat_ack_editions.sql')
   const body = /\bAS (\$_?\$)([\s\S]*)\1/.exec(definition)?.[2]
   if (body === undefined) throw Error('wire_projection_body_missing')
   if (sha256(body) !== wireProjectionAfter) return definition

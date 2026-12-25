@@ -100,7 +100,7 @@ async function updateDecisions(fields:Json[]){const text=JSON.stringify(fields);
 beforeAll(async()=>{
  db=new PGlite()
  await db.exec(`CREATE ROLE service_role;CREATE ROLE wire_projection_owner;
- CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_prodat_object_batch;
+ CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_prodat_object_batch;CREATE SCHEMA gridex_utilts_binding;
  CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_standard text,message_family text,message_code text,raw_payload text);
  CREATE TABLE gridex_received_sources.sources(source_message_id uuid PRIMARY KEY,company_id uuid,environment text,raw_payload text,payload_hash text,message_code text);
  CREATE TABLE gridex_received_sources.prodat_ignored_field_facets(canonical_assessment_id uuid PRIMARY KEY,company_id uuid,environment text,source_message_id uuid,source_payload_hash text,fields_text text,fields_hash text);
@@ -111,7 +111,7 @@ beforeAll(async()=>{
  SELECT a.facet INTO j FROM public.application_owner_fixture a JOIN public.ediel_messages m ON m.id=a.source_id AND m.company_id=a.company_id WHERE a.company_id=$1 AND a.source_id=$2 AND a.raw_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex');
  IF j IS NULL THEN RAISE EXCEPTION 'declared_canonical_owner_output_missing';END IF;RETURN j;END$$;`)
  const schema=readFileSync(process.env.EDIEL_SC031_SCHEMA_FILE??new URL('../supabase/schema.sql',import.meta.url),'utf8')
- for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_prodat_object_batch.raw_segments_v1'])await db.exec(actual(schema,name).definition)
+ for(const name of ['gridex_utilts_binding.wire_tokens_by_split_v1','gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_prodat_object_batch.raw_segments_v1'])await db.exec(actual(schema,name).definition)
  // 20261229000000 changes this function later; this test starts before it.
  const capturedNow=actual(schema,'gridex_prodat_object_batch.require_wire_projection_v1').definition
  const captured=actual(wireProjectionBeforeDirection(capturedNow),'gridex_prodat_object_batch.require_wire_projection_v1')

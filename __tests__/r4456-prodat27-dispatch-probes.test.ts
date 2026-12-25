@@ -22,6 +22,7 @@ const versions = [
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const functions = [
+    'gridex_utilts_binding.wire_tokens_by_split_v1',
     'gridex_utilts_binding.wire_tokens_v1',
     'gridex_received_sources.wire_tokens_bounded_v1',
     'gridex_received_sources.closure_wire_tokens_v1',

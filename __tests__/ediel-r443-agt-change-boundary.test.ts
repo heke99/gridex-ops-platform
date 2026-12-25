@@ -139,6 +139,7 @@ beforeAll(async () => {
   const helper = 'gridex_ediel_readiness.agt_current_for_agent_change'
   const captured = schema.includes('CREATE FUNCTION ' + helper + '(')
   for (const name of [
+    'gridex_utilts_binding.wire_tokens_by_split_v1',
     'gridex_utilts_binding.wire_tokens_v1',
     'gridex_ediel_ack_replay.lock_current_graph_v2',
     'gridex_registry_import.dispatch_source_v1',

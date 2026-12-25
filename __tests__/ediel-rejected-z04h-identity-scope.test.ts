@@ -7,6 +7,7 @@ import {tokenizeEdifact,segmentUntrimmedRaw} from '@/lib/ediel/core/edifactToken
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {isProdatRejectedIdentityScope} from '@/lib/ediel/prodat/prodatRejectedIdentityScope'
 import {validateReceivedZ04RequiredStartStructure} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
+import {beforeReceiveEverySubtype} from '@/__tests__/helpers/beforeReceiveEverySubtype'
 import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 const raw=ownerSource().raw_payload!.replace('735123456789012345','').replace('CAV+Z22','CAV+Z25')
 const schema=readFileSync('supabase/schema.sql','utf8')
@@ -48,12 +49,14 @@ beforeAll(async()=>{
  db=new PGlite()
  // Empty compile-only relations support the actual append function declaration.
  // No original, accepted ledger, actor, receipt or business authority is seeded.
- await db.exec(`CREATE SCHEMA gridex_received_sources;CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
+ await db.exec(`CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_utilts_binding;CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
  CREATE TABLE gridex_received_sources.sources(source_message_id uuid);CREATE TABLE public.ediel_rule_packs(id uuid);
  CREATE TABLE public.ediel_message_profiles(id uuid);CREATE TABLE public.ediel_messages(id uuid);`)
+ await db.exec(captured('gridex_utilts_binding.wire_tokens_by_split_v1'))
  await db.exec(captured('gridex_received_sources.wire_tokens_bounded_v1'))
  await db.exec(captured('gridex_received_sources.closure_wire_tokens_v2'))
- await db.exec(captured(appendName))
+ // 20270120602000 changed this function later; the migration under test was written for the text before that.
+ await db.exec(beforeReceiveEverySubtype(captured(appendName),appendName))
  const acl=schema.split('\n').filter(line=>/^(?:REVOKE|GRANT) .+ ON FUNCTION gridex_received_sources\.append_validation_before_reference_profile_v1\(/.test(line))
  if(acl.length===0)throw Error('ACTUAL_CAPTURED_APPEND_ACL_REQUIRED')
  await db.exec(acl.join('\n'))

@@ -77,6 +77,7 @@ async function installWire(db: PGlite) {
     'CREATE SCHEMA IF NOT EXISTS gridex_received_sources;',
     'CREATE SCHEMA IF NOT EXISTS gridex_utilts_binding;',
     'CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;',
+    decoder(schema, 'gridex_utilts_binding.wire_tokens_by_split_v1', '$$'),
     decoder(schema, 'gridex_received_sources.wire_tokens_bounded_v1', '$_$'),
     decoder(schema, 'gridex_received_sources.closure_wire_tokens_v2', '$$'),
     decoder(schema, 'gridex_received_sources.permission_partition_wire_v1', '$$'),
