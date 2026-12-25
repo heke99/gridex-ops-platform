@@ -60,7 +60,7 @@ for (const view of [Brp, Customer, Ai, Bilateral, Network, Supply, Changes, Resc
 }
 for (const view of [Brp, Customer]) {
   it(view.name + ' förklarar även en okänd lucka', async () => {
-    const html = await renderAfterLoad(view, { artifactId: 'original', status: 'held', missing: ['issuer_required', 'new_code'] }, 200)
+    const html = await renderAfterLoad(view, { artifactId: 'original', status: 'held', missing: ['authentic_current_brp_purpose_issuer_representation_receipt', 'new_code'] }, 200)
     expect(html).not.toMatch(/>held<|issuer_required|new_code/)
     expect(html).toMatch(/kompletter/i)
     expect(html).toMatch(/utfärdar/i)
@@ -71,4 +71,18 @@ it('visar nästa steg vid läsfel i mejlkön', async () => {
   const html = renderToStaticMarkup(await Mail({ searchParams: Promise.resolve({}) }))
   expect(html).not.toContain('PRIVATE')
   expect(html).toContain('Försök igen')
+})
+
+it('behåller beskedet om väntande anvisning när koppling nekas', async () => {
+  const error = 'Kopplingen kunde inte göras. Kontrollera att underlaget är godkänt och hör till en väntande anvisning i bolaget.'
+  expect(await renderAfterLoad(Supply, { error }, 409)).toContain(error)
+})
+
+it('bevarar delgivningsfristen och förklarar avtalskontrollen även vid 409', async () => {
+  const { sourceFailure } = await import('@/lib/admin/sourceFeedback')
+  const error = 'Kontrollera delgivningen, sista svarsdag och tidigare åtaganden. Uteblivet svar får registreras först när fristen har gått ut.'
+  expect(sourceFailure(409, { error }).message).toBe(error)
+  const html = await renderAfterLoad(Brp, { status: 'held', missing: ['same_current_signed_contract_document_registry_scope'] }, 409)
+  expect(html).toContain('nätregistret')
+  expect(html).not.toContain('same_current_signed_contract_document_registry_scope')
 })

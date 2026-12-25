@@ -22,14 +22,21 @@ vi.mock('@/lib/admin/guards', () => ({
 vi.mock('@/lib/tenant/adminScope', () => ({
   resolveAdminTenantReadScope: async () => ({ companyId: 'test', companyName: 'Bolag', isPlatformAdmin: state.platform }),
 }))
-vi.mock('@/lib/performance/companySummaries', () => ({ listCompanyWorkQueue: async () => [
-  { id: 'fraga', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Nätägare',
-    title: 'Begäran till nätägare', description: 'DELIVERY_FAILED', status: 'failed', priority: 'high',
-    href: '/admin/customers/kund', actionLabel: 'Öppna kundkort' },
-  { id: 'byte', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Leverantörsbyte',
-    title: 'Leverantörsbyte behöver uppföljning', description: 'supplier switch', status: 'queued', priority: 'high',
-    href: '/admin/customers/kund', actionLabel: 'Granska' },
-] }))
+vi.mock('@/lib/performance/companySummaries', () => ({
+  listCompanyWorkQueue: async () => [
+    { id: 'fel', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Nätägare', title: 'Kontrollera svar', description: 'Svar från annan nätägare än den begäran skickades till.', status: 'failed', priority: 'high', href: '/admin/customers/kund', actionLabel: 'Öppna kundkort' },
+    {
+      id: 'fraga', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Nätägare',
+      title: 'Begäran till nätägare', description: 'DELIVERY_FAILED', status: 'failed', priority: 'high',
+      href: '/admin/customers/kund', actionLabel: 'Öppna kundkort'
+    },
+    {
+      id: 'byte', companyId: 'test', customerId: 'kund', customerLabel: 'Provkund', source: 'Leverantörsbyte',
+      title: 'Leverantörsbyte behöver uppföljning', description: 'supplier switch', status: 'queued', priority: 'high',
+      href: '/admin/customers/kund', actionLabel: 'Granska'
+    },
+  ]
+}))
 vi.mock('@/lib/ediel/operations/processNextAction', () => ({ readEdielProcessNextActions: async () => new Map() }))
 vi.mock('@/lib/supabase/server', () => ({
   createSupabaseServerClient: async () => ({
@@ -100,4 +107,15 @@ it('behåller råd och säker referens men filtrerar okänt innehåll', async ()
   expect(companyActionAdvice('DATABASE_FAILED' + reference)).toContain(reference)
   expect(documentReviewAdvice('failed', 'private_detail')).toContain('Granska bilagan manuellt')
   expect(documentReviewAdvice('completed', null)).toContain('originalet')
+})
+
+it.each(['Du kan inte stänga av dig själv.', 'Du kan inte ge fler rättigheter än du själv har.', 'Ange en giltig e-postadress.'])('bevarar personalbeskedet %s', async error => {
+  const html = renderToStaticMarkup(await Users({ params: Promise.resolve({ id: 'test' }), searchParams: Promise.resolve({ error }) }))
+  expect(html).toContain(error)
+})
+
+it('visar den styrkta orsaken i arbetskön för plattformsansvarig', async () => {
+  state.platform = true
+  const html = renderToStaticMarkup(await WorkQueue())
+  expect(html.replace(/<details[\s\S]*?<\/details>/g, '')).toContain('Svar från annan nätägare')
 })

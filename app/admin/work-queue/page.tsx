@@ -1,3 +1,4 @@
+import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
 import { isUuid } from '@/lib/validation/uuid'
 import {
   ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
@@ -869,7 +870,7 @@ export default async function AdminWorkQueuePage() {
                       <td className="px-4 py-3">
                         <div className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">{item.source}</div>
                         <div className="mt-1 font-semibold text-slate-900">{item.title}</div>
-                        <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{item.description}</div>
+                        <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{queueAdvice(isPlatformAdmin ? item.technicalDetail : null, item.description)}</div>
                         {isPlatformAdmin && item.technicalDetail ? (
                           <details className="mt-1 text-xs text-slate-600">
                             <summary className="cursor-pointer">Teknisk information</summary>
