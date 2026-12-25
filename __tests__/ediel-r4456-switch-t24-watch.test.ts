@@ -119,6 +119,7 @@ beforeAll(async () => {
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20261226800000_switch_t24_from_messages')
   await applyForwardMigration(io.db, '20270120540300_ediel_rule_review_by_edition.sql')
+  await applyForwardMigration(io.db, '20270120545100_alarm_delivery_recipient')
   // Referensrader som migreringar lägger in och som schemafångsten saknar.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid = t.tgrelid
       where t.tgname = 'e035_process_after_write' on conflict do nothing;

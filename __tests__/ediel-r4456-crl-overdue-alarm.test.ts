@@ -85,7 +85,7 @@ const kinds = async () => (await rows<{ kind: string }>('select kind from gridex
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'ediel-crl-alarm-'))
-  io.db = await createAlarmMailDatabase([MIGRATION])
+  io.db = await createAlarmMailDatabase([MIGRATION, '20270120545100_alarm_delivery_recipient'])
 }, 300_000)
 afterAll(async () => { await io.db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }) })
 beforeEach(async () => {
