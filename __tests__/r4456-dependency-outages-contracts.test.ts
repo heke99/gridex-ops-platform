@@ -7,7 +7,7 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
 const io = vi.hoisted(()=>({
-  db:null as unknown as PGlite, signingDown:false,storageDown:false,blocked:0,uploadErrors:0,
+  db:null as unknown as PGlite,company:null as string|null, signingDown:false,storageDown:false,blocked:0,uploadErrors:0,
   storage:new Map<string,Buffer>(),
   queue:vi.fn<(input:{companyId:string;idempotencyKey:string;to:string})=>Promise<{ok:boolean}>>(async()=>({ok:true})),
 }))
@@ -44,6 +44,17 @@ vi.mock('@/lib/supabase/service',()=>({supabaseService:{
   })},
 }}))
 
+vi.mock('@/components/admin/AdminHeader',()=>({default:()=>null}))
+vi.mock('@/lib/admin/guards',()=>({
+  requireAdminPageAccess:async (permissions:string[])=>{
+    expect(permissions).toEqual(['admin.dashboard.read'])
+    return {userId:'00000000-0000-4000-8000-000000000013',companyId:io.company,isPlatformAdmin:io.company===null}
+  },
+  isPlatformAdminContext:(admin:{isPlatformAdmin:boolean})=>admin.isPlatformAdmin,
+}))
+vi.mock('@/app/admin/system-health/actions',()=>({}))
+vi.mock('@/app/admin/system-health/internalJobPanel',()=>({internalJobPanel:async()=>null}))
+import SystemHealthPage from '@/app/admin/system-health/page'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ContractSigningPage from '@/app/sign/contract/[token]/page'
 import { signContractAction } from '@/app/sign/contract/[token]/actions'
@@ -62,6 +73,15 @@ const view=async(t:Signable,error?:string)=>renderToStaticMarkup(await ContractS
   params:Promise.resolve({token:t.token}),searchParams:Promise.resolve({error}),
 }))
 const contracts:Signable[]=[]
+async function checkAdmin(company:string|null,failures:number,waiting:number){
+  io.company=company
+  const html=renderToStaticMarkup(await SystemHealthPage())
+  const count=(label:string)=>html.split(label)[1]?.match(/<\/div><div[^>]*>([^<]*)<\/div>/)?.[1]
+  expect(count('Signeringsförsök som misslyckats')).toBe(String(failures))
+  expect(count('Avtalsbekräftelser med fel')).toBe(String(waiting))
+  expect(html).not.toMatch(/local_signing_unavailable|local_archive_unavailable|kund\d@|Påhittad Kund/)
+  for(const t of contracts) expect(html).not.toContain(t.token)
+}
 beforeAll(async()=>{
   vi.stubEnv('SIGNATURE_EVIDENCE_SECRET','local-only')
   io.db=await createNewBusinessDatabase()
@@ -79,7 +99,11 @@ afterAll(async()=>{vi.useRealTimers();vi.unstubAllEnvs();vi.restoreAllMocks();aw
 it('lämnar länkarna giltiga vid signeringsfel, bevarar signaturerna vid arkivfel och återupptar bekräftelserna',async()=>{
   const failure=vi.spyOn(console,'error').mockImplementation(()=>undefined)
   io.signingDown=true
-  for(const t of contracts) await expect(submit(t)).rejects.toThrow('?error=not_signed')
+  await expect(submit(contracts[0])).rejects.toThrow('?error=not_signed')
+  await checkAdmin(CLIENT_A,0,0)
+  for(const t of contracts.slice(1)) await expect(submit(t)).rejects.toThrow('?error=not_signed')
+  await checkAdmin(null,3,0)
+  await checkAdmin(GRIDEX,1,0)
   expect(io.blocked).toBe(3)
   for(const t of contracts) expect(await view(t,'not_signed')).toContain('Avtalet kunde inte signeras')
   expect(failure).toHaveBeenCalledWith('[contract-signing] finalize_failed',{code:'signature_finalization_failed',receiptRead:true})
@@ -94,6 +118,8 @@ it('lämnar länkarna giltiga vid signeringsfel, bevarar signaturerna vid arkivf
   expect(signed).toEqual(companies.map(company_id=>({company_id,used_at:expect.any(Date)})))
   expect(await confirmation()).toEqual(companies.map(company_id=>({company_id,state:'pending',attempts:1,last_error:'local_archive_unavailable'})))
   expect(io.uploadErrors).toBe(3)
+  await checkAdmin(null,3,3)
+  for(const c of companies) await checkAdmin(c,1,1)
   for(const t of contracts) expect(await view(t)).toContain('Avtalsbekräftelsen förbereds')
   expect(io.storage.size).toBe(0)
   expect(io.queue).not.toHaveBeenCalled()
@@ -106,6 +132,10 @@ it('lämnar länkarna giltiga vid signeringsfel, bevarar signaturerna vid arkivf
   expect(await requests()).toEqual(signed)
   expect(await confirmation()).toEqual(companies.map(company_id=>({company_id,state:'queued',attempts:2,last_error:null})))
   expect(io.storage.size).toBe(3)
+  await checkAdmin(null,3,0)
+  vi.setSystemTime(new Date(Date.now()+24*60*60_000))
+  await checkAdmin(null,0,0)
+  vi.useRealTimers()
   for(const t of contracts) expect(await view(t)).toContain('Avtalsbekräftelsen är köad')
   // De här publiceringarna saknar separat ångerinformation. Bara avtalsbekräftelsen har en köpost.
   expect(await rows('select id from customer_contracts where withdrawal_deadline_at is not null')).toEqual([])
@@ -113,4 +143,18 @@ it('lämnar länkarna giltiga vid signeringsfel, bevarar signaturerna vid arkivf
     const mails=io.queue.mock.calls.map(([mail])=>mail).filter(mail=>mail.companyId===t.company)
     expect(mails).toMatchObject([{to:'kund'+index+'@example.invalid',idempotencyKey:'online_signature:'+t.request+':confirmation'}])
   }
+},90_000)
+
+it('räknar inte ett redan sparat godkännande i väntan på aktörstest som signeringsfel',async()=>{
+  const t=await seedSignable(io.db,4000,CLIENT_A)
+  await io.db.query(`insert into gridex_ediel_readiness.waiting_new_business
+    (company_id,customer_id,customer_contract_id,action,channel,reason_code,reason_text,request_key,contract_fingerprint)
+    values ($1,$2,$3,'contract_sign','online_link','test','Prov',$4,'prov')`,[t.company,t.customer,t.contract,t.request])
+  io.signingDown=true
+  await expect(submit(t)).rejects.toThrow('?error=not_signed')
+  const html=await view(t,'not_signed')
+  expect(html).toContain('Ditt godkännande är sparat')
+  expect(html).not.toContain('Avtalet kunde inte signeras')
+  const {rows}=await io.db.query(`select id from audit_logs where action='signature_finalization_failed' and entity_id=$1`,[t.request])
+  expect(rows).toEqual([])
 },90_000)

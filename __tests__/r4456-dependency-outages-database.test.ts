@@ -9,13 +9,26 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 const io = vi.hoisted(() => {
   vi.stubEnv('PLATFORM_FALLBACK_FROM_EMAIL','no-reply@example.invalid')
   vi.stubEnv('NEXT_PUBLIC_APP_URL','https://ops.example.invalid')
-  return { db:null as unknown as PGlite, deliver:vi.fn(async (mail:{to:string;idempotencyKey:string}) => ({ status:'sent',providerMessageId:'local-'+mail.idempotencyKey })) }
+  return { company:"00000000-0000-4000-8000-000000000001",db:null as unknown as PGlite, deliver:vi.fn(async (mail:{to:string;idempotencyKey:string}) => ({ status:'sent',providerMessageId:'local-'+mail.idempotencyKey })) }
 })
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService:pgliteServiceClient(()=>io.db) }))
 vi.mock('@/lib/email/providers', () => ({ EmailProviderBeforeRequestError:class extends Error {}, getEmailProvider:()=>({ sendEmail:io.deliver }) }))
 vi.mock('@/lib/email/withdrawalConfirmation', () => ({ preparePendingWithdrawalConfirmations:async()=>({deferred:0}) }))
 
+vi.mock('@/components/admin/AdminHeader',()=>({default:()=>null}))
+vi.mock('@/lib/admin/guards',()=>({
+  requireAdminPageAccess:async (permissions:string[])=>{
+    expect(permissions).toEqual(['admin.dashboard.read'])
+    return {userId:'00000000-0000-4000-8000-000000000013',companyId:io.company,isPlatformAdmin:io.company===null}
+  },
+  isPlatformAdminContext:(admin:{isPlatformAdmin:boolean})=>admin.isPlatformAdmin,
+}))
+vi.mock('@/app/admin/system-health/actions',()=>({}))
+vi.mock('@/app/admin/system-health/internalJobPanel',()=>({internalJobPanel:async()=>null}))
+import SystemHealthPage from '@/app/admin/system-health/page'
+import { renderToStaticMarkup } from 'react-dom/server'
+const status=async()=>renderToStaticMarkup(await SystemHealthPage())
 import { runEdielDriftAlarms } from '@/lib/ediel/ops/driftAlarms'
 import { runAlarmMail } from '@/lib/ediel/operations/alarmMail'
 
@@ -42,6 +55,9 @@ it('stänger den lokala databasen i 30 sekunder och hämtar väntande larm exakt
   await io.db.close()
   const start = performance.now()
   await expect(io.db.query('select 1')).rejects.toThrow()
+  const unavailable = await status()
+  expect(unavailable).toContain('Systemstatus kunde inte läsas från databasen')
+  expect(unavailable).not.toContain('Inga öppna launch-fel')
   const outage = await check()
   expect(Object.keys(outage.unavailable)).toHaveLength(5)
   await expect(runAlarmMail()).rejects.toThrow()
@@ -50,6 +66,9 @@ it('stänger den lokala databasen i 30 sekunder och hämtar väntande larm exakt
   expect(performance.now()-start).toBeGreaterThanOrEqual(30_000)
   await expect(io.db.query('select 1')).rejects.toThrow()
   io.db = new PGlite({loadDataDir:snapshot,extensions:{btree_gist}})
+  const restored = await status()
+  expect(restored).not.toContain('Systemstatus kunde inte läsas från databasen')
+  expect(restored).toContain('API-serverfel')
   expect(await pending()).toEqual(expected)
   expect(await check()).toMatchObject({created:0,failedWrites:0,unavailable:{}})
   expect(await runAlarmMail()).toMatchObject({queued:3,failed:0,withoutRecipient:0})
