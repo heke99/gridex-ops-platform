@@ -11,6 +11,7 @@ import {
   listElectricitySuppliers,
 } from "@/lib/masterdata/db";
 import { listIntakeGridOwners, listIntakePriceAreas } from "@/lib/grid-owners/intakeGridOwners";
+import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { listContractOffers } from "@/lib/customer-contracts/db";
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
@@ -124,6 +125,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     campaign_name: offer.campaign_name,
     contract_type: offer.contract_type,
     fixed_price_ore_per_kwh: offer.fixed_price_ore_per_kwh,
+    areaPrices: intakeAreaPrices(offer),
     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
     variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,
     monthly_fee_sek: offer.monthly_fee_sek,

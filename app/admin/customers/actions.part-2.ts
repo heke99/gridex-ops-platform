@@ -34,6 +34,7 @@ import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './ac
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
+import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -809,9 +810,15 @@ export async function createCustomerGraph(
     ? await intakeGridOwnerEdielId(params.companyId, normalizedGridOwnerId)
     : null;
   const billingSnapshot = buildBillingAddressSnapshot(params);
-  const offer = params.contractOfferId
+  const selectedOffer = params.contractOfferId
     ? await getContractOfferById(params.contractOfferId, params.companyId)
     : null;
+  const prices = selectedOffer && !params.overrideReason ? intakeAreaPrices(selectedOffer) : null
+  const areaPrice = prices?.[params.priceAreaCode ?? '']
+  if (prices && areaPrice == null) {
+    throw createValidationErrorFromFieldErrors({ priceAreaCode: 'Erbjudandet saknar ett entydigt fast pris för elområdet.' })
+  }
+  const offer = selectedOffer && areaPrice != null ? { ...selectedOffer, fixed_price_ore_per_kwh: areaPrice } : selectedOffer
   // A chosen offer that does not exist for this company must not silently
   // fall back to a default contract.
   if (params.contractOfferId && !offer) {
