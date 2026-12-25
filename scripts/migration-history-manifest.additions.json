@@ -913,6 +913,7 @@
     "20270120650001_company_scope_in_service_functions.sql": "66393b1e120577c4e108682f6f889eb9949106c1f6f2c83c7817399f68db9622",
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1",
     "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
-    "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a"
+    "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a",
+    "20270120659001_energy_sharing_end_held.sql": "412c38999e98ffcefce8aa63eb0f66ff51682f2bc004d9d5ef0ec670f9554573"
   }
 }

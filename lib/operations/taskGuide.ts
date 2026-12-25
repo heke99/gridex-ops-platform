@@ -17,6 +17,7 @@ const labels: Readonly<Record<string, string>> = {
   ediel_service_permission_source_held: 'Underlag för tillstånd saknas',
   cancelled_permission_request: 'Annullerad tillståndsbegäran',
   send_z18_market_termination: 'Uppsägning av tillstånd',
+  energy_sharing_end_review: 'Avslut av energidelning behöver kontrolleras',
   customer_data_review: 'Kontroll av kunduppgifter',
   inbound_ediel_mail_review: 'Uppföljning av Ediel-meddelande',
   production_vat_status: 'Momsuppgift för producent',

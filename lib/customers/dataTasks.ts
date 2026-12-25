@@ -50,6 +50,7 @@ export type CustomerDataTaskType =
   | "contact_grid_owner"
   | "request_customer_completion"
   | "send_z18_market_termination"
+  | "energy_sharing_end_review"
   | "cancelled_permission_request";
 
 export async function createCustomerDataTask(input: {
