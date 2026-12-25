@@ -7,6 +7,9 @@ SET LOCAL lock_timeout='5s';
 CREATE TABLE gridex_e66_intake.point_deliveries (
   source_id uuid PRIMARY KEY REFERENCES gridex_e66_intake.mixed_qualification_receipts(source_id),
   source_sha256 text NOT NULL,
+  normalized_at timestamptz,
+  evaluated_count integer NOT NULL DEFAULT 0,
+  finalized_count integer NOT NULL DEFAULT 0,
   completed_at timestamptz
 );
 ALTER TABLE gridex_e66_intake.point_deliveries ENABLE ROW LEVEL SECURITY;
@@ -24,8 +27,6 @@ DECLARE
   point text;
   ide integer;
   boundary integer;
-  n integer;
-  next_ordinal integer;
   unknown_count integer:=0;
 BEGIN
   w:=gridex_e66_intake.require_registration_rejection_claim_v1(p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
@@ -77,19 +78,8 @@ BEGIN
   -- phase never commits or becomes eligible for the separate test worker.
   PERFORM gridex_e66_intake.commit_mixed_qualification_v1(
     p_company,p_environment,p_mailbox,p_source,p_actor,p_lease,p_assessment,p_transactions);
-  FOR tx IN SELECT value FROM jsonb_array_elements(p_transactions) WHERE value->>'disposition'='accepted' LOOP
-    n:=0;
-    WHILE n<jsonb_array_length(tx#>'{consumptionContract,observations}') LOOP
-      next_ordinal:=(gridex_e66_metering_stage.consume_mixed_chunk_v1(
-        p_company,p_environment,p_mailbox,p_source,p_actor,tx->>'transactionId',n,8)->>'nextOrdinal')::integer;
-      IF next_ordinal IS NULL OR next_ordinal<=n OR next_ordinal>n+8 THEN RAISE EXCEPTION 'e66_point_cursor_invalid'; END IF;
-      n:=next_ordinal;
-    END LOOP;
-    PERFORM gridex_e66_metering_stage.seal_mixed_normalization_v1(
-      p_company,p_environment,p_mailbox,p_source,p_actor,tx->>'transactionId');
-  END LOOP;
   INSERT INTO gridex_e66_intake.point_deliveries(source_id,source_sha256) VALUES(p_source,w.payload_sha256);
-  UPDATE gridex_e66_intake.work SET phase='qualification',lease_actor=p_actor,lease_token=p_lease,lease_until=w.lease_until
+  UPDATE gridex_e66_intake.work SET phase='qualification',lease_actor=p_actor,lease_token=p_lease,lease_until=clock_timestamp()+interval '60 seconds'
     WHERE source_id=p_source AND phase='mixed_qualified' AND w.lease_until>clock_timestamp();
   IF NOT FOUND THEN RAISE EXCEPTION 'e66_point_delivery_claim_changed'; END IF;
   RETURN p_source;
@@ -97,6 +87,81 @@ END $$;
 REVOKE ALL ON FUNCTION public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)
  FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)
+ TO service_role;
+
+-- A durable step consumes at most eight observations of one IDE. Only this
+-- transaction can see mixed_qualified. The ordinary queue resumes under a
+-- fresh claim at the next native ordinal, including after a lost RPC reply.
+CREATE FUNCTION public.gridex_step_e66_point_delivery_v1(
+  p_company uuid,p_environment text,p_mailbox uuid,p_source uuid,p_actor uuid,p_lease uuid
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  w gridex_e66_intake.work;
+  ide text;
+  cursor_before integer;
+  cursor_after integer;
+  done boolean:=false;
+  evaluated integer;
+  replies integer;
+BEGIN
+  w:=gridex_e66_intake.require_registration_rejection_claim_v1(p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
+  SELECT d.normalized_at IS NOT NULL INTO STRICT done
+  FROM gridex_e66_intake.point_deliveries d
+  JOIN gridex_e66_intake.mixed_qualification_receipts q USING(source_id)
+  WHERE (d.source_id,d.source_sha256,q.actor_id)=(p_source,w.payload_sha256,p_actor)
+    AND d.completed_at IS NULL FOR UPDATE OF d;
+  IF done THEN
+    -- Billing and response creation run in separate transactions too. Replaying
+    -- the step without new work cannot keep a stalled claim alive.
+    SELECT count(v.billing_gate_evaluated_at) INTO evaluated FROM public.normalized_metering_values v
+      WHERE (v.company_id,v.source_message_id,v.revision_status)=(p_company,p_source,'current');
+    SELECT count(*) INTO replies FROM public.ediel_ack_transaction_results a
+      WHERE (a.company_id,a.environment,a.source_message_id)=(p_company,p_environment,p_source)
+        AND a.finalized_at IS NOT NULL;
+    UPDATE gridex_e66_intake.point_deliveries d
+      SET evaluated_count=greatest(d.evaluated_count,evaluated), finalized_count=greatest(d.finalized_count,replies)
+      WHERE d.source_id=p_source AND (evaluated>d.evaluated_count OR replies>d.finalized_count);
+    IF FOUND THEN
+      UPDATE gridex_e66_intake.work SET lease_until=clock_timestamp()+interval '60 seconds'
+        WHERE source_id=p_source AND lease_until>clock_timestamp();
+      IF NOT FOUND THEN RAISE EXCEPTION 'e66_point_delivery_claim_changed'; END IF;
+    END IF;
+    RETURN true;
+  END IF;
+
+  SELECT a.transaction_id,coalesce(j.next_ordinal,0) INTO STRICT ide,cursor_before
+  FROM gridex_e66_intake.mixed_accepted_transactions a
+  LEFT JOIN gridex_e66_metering_stage.mixed_jobs j USING(source_id,transaction_id)
+  LEFT JOIN gridex_e66_metering_stage.mixed_normalization_receipts n USING(source_id,transaction_id)
+  WHERE a.source_id=p_source AND n.source_id IS NULL ORDER BY a.transaction_index LIMIT 1;
+
+  UPDATE gridex_e66_intake.work SET phase='mixed_qualified',lease_actor=NULL,lease_token=NULL,lease_until=NULL
+    WHERE source_id=p_source;
+  cursor_after:=(gridex_e66_metering_stage.consume_mixed_chunk_v1(
+    p_company,p_environment,p_mailbox,p_source,p_actor,ide,cursor_before,8)->>'nextOrdinal')::integer;
+  IF cursor_after IS NULL OR cursor_after<=cursor_before OR cursor_after>cursor_before+8
+  THEN RAISE EXCEPTION 'e66_point_cursor_invalid'; END IF;
+  IF EXISTS(SELECT FROM gridex_e66_metering_stage.mixed_jobs j
+            WHERE (j.source_id,j.transaction_id)=(p_source,ide) AND j.observation_count=cursor_after) THEN
+    PERFORM gridex_e66_metering_stage.seal_mixed_normalization_v1(
+      p_company,p_environment,p_mailbox,p_source,p_actor,ide);
+    UPDATE gridex_e66_intake.point_deliveries SET normalized_at=clock_timestamp()
+      WHERE source_id=p_source AND NOT EXISTS(
+        SELECT FROM gridex_e66_intake.mixed_accepted_transactions a
+        LEFT JOIN gridex_e66_metering_stage.mixed_normalization_receipts n USING(source_id,transaction_id)
+        WHERE a.source_id=p_source AND n.source_id IS NULL);
+    done:=FOUND;
+  END IF;
+
+  UPDATE gridex_e66_intake.work SET phase='qualification',lease_actor=p_actor,lease_token=p_lease,
+      lease_until=clock_timestamp()+interval '60 seconds'
+    WHERE source_id=p_source AND phase='mixed_qualified' AND w.lease_until>clock_timestamp();
+  IF NOT FOUND THEN RAISE EXCEPTION 'e66_point_delivery_claim_changed'; END IF;
+  RETURN done;
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)
  TO service_role;
 
 -- A positive acknowledgement can use only its own stored observations.
@@ -114,6 +179,7 @@ CREATE FUNCTION gridex_e66_intake.point_delivery_stored_v1(
        =(a.source_id,w.company_id,w.environment,a.transaction_id,a.series_id,a.contract_hash)
    WHERE (w.company_id,w.environment,w.source_id,w.payload_sha256,a.transaction_id,a.contract_hash)
      =(p_company,p_environment,p_source,p_hash,p_ide,p_contract_hash)
+     AND d.normalized_at IS NOT NULL
      AND ((d.completed_at IS NOT NULL AND w.phase='points_complete') OR
        (d.completed_at IS NULL AND w.phase='qualification' AND w.lease_actor=n.actor_id AND w.lease_until>statement_timestamp()))
      AND c.contract#>>'{billing,capability}'='skip' AND c.contract#>>'{metering,sourceRequestId}' IS NULL
@@ -211,7 +277,7 @@ BEGIN
   UPDATE gridex_e66_intake.point_deliveries d SET completed_at=clock_timestamp()
     FROM gridex_e66_intake.mixed_qualification_receipts q
     WHERE d.source_id=q.source_id AND (d.source_id,d.source_sha256,q.actor_id)=(p_source,w.payload_sha256,p_actor)
-      AND d.completed_at IS NULL;
+      AND d.normalized_at IS NOT NULL AND d.completed_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'e66_point_delivery_receipt_required'; END IF;
   UPDATE gridex_e66_intake.work SET phase='points_complete',lease_actor=NULL,lease_token=NULL,lease_until=NULL
     WHERE source_id=p_source;

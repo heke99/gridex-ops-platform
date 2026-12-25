@@ -231,7 +231,7 @@ async function processInboundUtiltsMessageOnce(params: {
   reviewDurableE66Points?: (missing: string[], readErrors: string[], ordinaryPoints: boolean) => Promise<boolean>
   commitDurableE66PointDelivery?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
-  ) => Promise<() => Promise<void>>
+  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void> }>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
@@ -577,7 +577,7 @@ async function processInboundUtiltsMessageOnce(params: {
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
-    const finish = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
+    const { finish, checkpoint } = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
       actorUserId, companyId, environment: message.environment, sourceMessageId: message.id, messageCode: 'E66',
       rawPayload: message.raw_payload ?? '', contracts,
       transactions: buildUtiltsTransactionPersistencePayload({
@@ -587,6 +587,7 @@ async function processInboundUtiltsMessageOnce(params: {
     }), canonicalAssessmentId)
     const ackIds = await createUtiltsRuntimeAcks({
       actorUserId, sourceMessage: runtimeSourceMessage, ackPlan, transactionDispositions, testCaseCode: runtimeTestCaseCode,
+      pointCheckpoint: checkpoint,
     })
     await finish()
     return { message, matchedDataRequest: null, ackIds, durableQualificationCommitted: true }

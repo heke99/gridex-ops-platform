@@ -4,7 +4,7 @@ import { supabaseService } from '@/lib/supabase/service'
 
 // A delivery may have several accepted IDEs. Evaluate each observation using
 // the ordinary meter-value matcher and its guarded, company-scoped writer.
-export async function readyE66PointDelivery(companyId: string, sourceId: string) {
+export async function readyE66PointDelivery(companyId: string, sourceId: string, checkpoint: () => Promise<void>) {
   const size = 16
   for (let offset = 0; ; offset += size) {
     const { data: values, error } = await supabaseService.from('normalized_metering_values')
@@ -35,6 +35,7 @@ export async function readyE66PointDelivery(companyId: string, sourceId: string)
         },
       })
     }
+    if (pending.length) await checkpoint()
     if (values.length < size) return
   }
 }

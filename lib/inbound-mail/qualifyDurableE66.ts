@@ -55,7 +55,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
     (name: 'gridex_commit_e66_matched_qualification_v1', args: NativeCommit & {p_reply: DurableE66RequestBasis}): Outcome
     (name: 'gridex_commit_e66_point_delivery_v1', args: NativeCommit & { p_assessment: string }): Outcome
-    (name: 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
+    (name: 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
@@ -193,12 +193,29 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         })
         if (saved.error) throw new Error(`e66_point_delivery_failed:${saved.error.message}`)
         if (saved.data !== sourceId) throw new Error('e66_point_delivery_receipt_invalid')
-        await readyE66PointDelivery(scope.companyId, sourceId)
-        return async () => {
+        // Each successful step advances by at least one observation or reports
+        // completion. The native cursor also covers a lost reply on redelivery.
+        let remaining = command.p_transactions.reduce((sum, tx) =>
+          sum + (tx.disposition === 'accepted' ? tx.consumptionContract.observations.length : 0), 0)
+        for (;;) {
+          if (remaining-- <= 0) throw new Error('e66_point_delivery_step_limit')
+          const step = await rpc('gridex_step_e66_point_delivery_v1', claimedSource)
+          if (step.error) throw new Error(`e66_point_delivery_step_failed:${step.error.message}`)
+          if (step.data === true) break
+          if (step.data !== false) throw new Error('e66_point_delivery_step_invalid')
+        }
+        const checkpoint = async () => {
+          const step = await rpc('gridex_step_e66_point_delivery_v1', claimedSource)
+          if (step.error) throw new Error(`e66_point_delivery_checkpoint_failed:${step.error.message}`)
+          if (step.data !== true) throw new Error('e66_point_delivery_checkpoint_invalid')
+        }
+        await readyE66PointDelivery(scope.companyId, sourceId, checkpoint)
+        const finish = async () => {
           const finished = await rpc('gridex_finish_e66_point_delivery_v1', claimedSource)
           if (finished.error) throw new Error(`e66_point_finish_failed:${finished.error.message}`)
           if (finished.data !== sourceId) throw new Error('e66_point_finish_receipt_invalid')
         }
+        return { finish, checkpoint }
       },
     } : {}),
     async reviewDurableE66Points(missing, readErrors, ordinaryPoints) {
