@@ -255,7 +255,7 @@ it('SC-051 the actual queued worker reconsiders the unchanged September E5SE5A o
     const result = () => {
       if (payload) {
         expect(table).toBe('ediel_outbox')
-        expect(filters).toEqual([['id', outbox.id], ['current_send_attempt_id', 'sc051-new-attempt']])
+        expect(filters).toEqual([['id', outbox.id], ['status', 'sending'], ['locked_by', 'sc051-worker'], ['current_send_attempt_id', 'sc051-new-attempt']])
         updates.push({ filters: structuredClone(filters), payload: structuredClone(payload) }); Object.assign(outbox, payload)
       } else expect(filters).toEqual([['company_id', message.company_id]])
       return { data: payload ? { id: outbox.id } : [], error: null }
