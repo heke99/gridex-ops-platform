@@ -21,7 +21,13 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string
                 unknown
             ]> = [];
             let start = 0, end = 999;
-            const q: TestQuery = { select: () => q, eq: (k: string, v: unknown) => { filters.push([k, v]); return q; }, in: (k: string, v: unknown[]) => { filters.push([k, v]); return q; }, order: () => q, limit: (n: number) => { end = n - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, gte: () => q, lt: () => q, lte: () => q, gt: () => q,
+            // A grid owner is shared (no company) or belongs to exactly this company.
+            const or = (expression: string) => {
+                const own = table === 'grid_owners' ? /^company_id\.is\.null,company_id\.eq\."([^"]+)"$/.exec(expression)?.[1] : undefined;
+                if (!own) throw new Error(`unexpected_or:${table}:${expression}`);
+                filters.push(['company_id', [null, own]]); return q;
+            };
+            const q: TestQuery = { select: () => q, or, eq: (k: string, v: unknown) => { filters.push([k, v]); return q; }, in: (k: string, v: unknown[]) => { filters.push([k, v]); return q; }, order: () => q, limit: (n: number) => { end = n - 1; return q; }, range: (a: number, b: number) => { start = a; end = b; return q; }, gte: () => q, lt: () => q, lte: () => q, gt: () => q,
                 maybeSingle: async () => ({ data: null, error: io.error }), then(resolve: (value: unknown) => unknown) { io.calls.push({ table, filters, limit: end - start + 1 }); const rows = (io.tables[table] ?? []).filter(row => filters.every(([k, v]) => Array.isArray(v) ? v.includes(row[k]) : row[k] === v)); return Promise.resolve({ data: rows.slice(start, Math.min(end + 1, start + io.pageCap)), count: io.omitCount ? null : rows.length, error: io.error }).then(resolve); } };
             return q;
         }, rpc: async () => ({ data: 0, error: null }) } }));

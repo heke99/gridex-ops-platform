@@ -51,7 +51,7 @@ vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () =
       } else {
         result = state.failOwners
           ? { data: null, error: { code: 'unavailable' } }
-          : { data: [{ id: 'owner-a', name: 'Syntetiskt Nät Alfa', ediel_id: '12345', owner_code: 'SYN' }], error: null }
+          : { data: [{ id: 'owner-a', company_id: null, name: 'Syntetiskt Nät Alfa', ediel_id: '12345', owner_code: 'SYN' }], error: null }
       }
       return Promise.resolve(result).then(resolve)
     },

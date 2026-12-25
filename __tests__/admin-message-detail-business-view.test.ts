@@ -18,10 +18,15 @@ vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: io.getMessage }))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: io.customerRead }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: string) => {
   const entry = { table, filters: [] as Array<[string, unknown]> }; io.queries.push(entry)
-  const rows = () => table === 'ediel_messages' ? (io.listMessages ?? [io.message]) : table === 'customers' ? (io.customer ? [io.customer] : []) : table === 'grid_owners' ? [{ id: 'grid', name: 'Syntetisk nätägare' }] : table === 'outbound_requests' ? [{ id: 'pending', customer_id: io.pendingCustomerId, company_id: 'company-a', status: 'failed', failure_reason: 'RAW-PENDING-FAILURE', ediel_route_profile_id: 'RAW-ROUTE', created_at: '2026-11-15T10:00:00Z' }] : []
+  const rows = () => table === 'ediel_messages' ? (io.listMessages ?? [io.message]) : table === 'customers' ? (io.customer ? [io.customer] : []) : table === 'grid_owners' ? [{ id: 'grid', company_id: null, name: 'Syntetisk nätägare' }] : table === 'outbound_requests' ? [{ id: 'pending', customer_id: io.pendingCustomerId, company_id: 'company-a', status: 'failed', failure_reason: 'RAW-PENDING-FAILURE', ediel_route_profile_id: 'RAW-ROUTE', created_at: '2026-11-15T10:00:00Z' }] : []
   const query = {
     select: () => query, in: (key: string, value: unknown) => { entry.filters.push([key, value]); return query }, order: () => query, limit: () => query, is: () => query, not: () => query,
     eq: (key: string, value: unknown) => { entry.filters.push([key, value]); return query },
+    // A grid owner is shared (no company) or belongs to the message's own company.
+    or: (expression: string) => {
+      if (table !== 'grid_owners' || expression !== 'company_id.is.null,company_id.eq."company-a"') throw new Error(`unexpected_or:${table}:${expression}`)
+      return query
+    },
     maybeSingle: async () => ({ data: rows()[0] ?? null }),
     then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(resolve),
   }; return query

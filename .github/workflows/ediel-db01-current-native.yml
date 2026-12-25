@@ -943,7 +943,7 @@ jobs:
                   profile.update(function_count=323,
                       canonical_definitions_sha256='43a630a08cd232bce9a91ebaefad2ff4eb5bb76aa01c9a1e785d6ccb8da560db',
                       before_catalog_sha256='e4adb1522b74bbd09d732b78014c8ab04b209bfff4bb01a64ee6d75323ba3ef8')
-              # 46c086d9 (capture run 51801106997, collection 14, 20270120632001 to 20270120640001): 324 names.
+              # 46c086d9 (capture run 51807160921, collection 14, 20270120632001 to 20270120640001): 324 names.
               # Joining the closure: imported_pdf_record_v1, which maps an imported agreement to its verified archive copy (20270120633001).
               # The three scope_v1 bodies change: a shared grid owner counts beside the company's own (20270120640001) and an imported
               # agreement is read through that map. The preimage is the 322 rows above with those bodies replaced and with the new row,
