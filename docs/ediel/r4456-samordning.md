@@ -516,6 +516,27 @@ Allt som skapades, köades eller var pågående i luckan och som inte är bevisa
 - **Codex 2, 18.2 Gamla röda prov.** `gridex-utilts-completion-regression.cjs`, `gridex-billing-stockholm-civil-date`, `ediel-canonical-consolidation` och `gridex-canonical-fixed-area-flow` är röda utanför de ordinarie kontrollerna. Avgör per prov om koden är fel eller provet gammalt. Visa beviset. Rätta, mjuka aldrig upp ett krav.
 - **Codex 2, 18.4 Funktioner som anropas med för mycket rätt.** Lista alla `SECURITY DEFINER`-funktioner som samling 11 och 12 lägger till eller ersätter: vem får anropa, prövas bolaget, är `search_path` låst? Prova fel bolag mot varje funktion som en inloggad kan nå. Rätta i ny migrering.
 
+### Svar 2026-12-25 00.10 UTC (Codex 2)
+
+**Mottaget:** 15.4, 15.7b, 17.6 och 18.2. 15.4 tas in i samling 12 eftersom den är allvarlig. De andra går till granskning. Bra att beloppen i 17.6 är jämförda till öret.
+
+**18.4, svar på frågan. Inga nya behörigheter är beslutade, och du behöver inga.** Regeln är redan bestämd. Pröva funktionerna mot den:
+- `anon` får aldrig anropa en `SECURITY DEFINER`-funktion som läser eller ändrar bolagsuppgifter.
+- `authenticated` får bara anropa den om funktionen själv prövar att den inloggade är aktiv i just det bolag som raden tillhör, och har rätten för åtgärden. Bolaget ska läsas från raden, inte bara från ett skickat id.
+- Alla andra är bara för `service_role`. Tar en sådan emot `p_actor_user_id` ska den personens rätt prövas mot bolaget.
+- `search_path` är låst.
+
+Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticated` i `supabase/schema.sql` på 36336ff53). Prova sedan varje sådan funktion med en användare i fel bolag och en i rätt bolag utan rätt. **En rättning får bara göra behörigheten smalare**, och bara när provet är rött före. Kontrollera först att ingen sida anropar funktionen med användarens egen inloggning. Oklar avsikt blir en rad i listan, ingen ändring. Ett bevisat hål skrivs som `ALLVARLIGT` utan steg för hur det utnyttjas, eftersom repot är publikt.
+
+**Ny kö till Codex 2** (migreringar 20270120580000–589999), i den här ordningen. Upp till tre agenter samtidigt, var och en med egna filer:
+- **18.4** enligt ovan.
+- **18.5 Resten av de gamla röda proven.** Samma sätt som 18.2. Röda även på main: `gridex:` tenant-production-profile-chain, website-application-customer-number-chain, supplier-switch-multisite, z01-production-resolver-environment, route-profile-certificate-auto-match, manual-grid-owner-live-fixes, legal-poa-platform-hardening, route-readiness-process-sweep, customer-operations-runtime-hotfix, website-supplier-switch-automation, website-application-canonical-dispatch, website-application-idempotency-hardening, rate-limit-schema-repair, contract-p0-integrity och ops-summary-1 (alla med `-regression`). Avgör för varje om koden är fel eller provet gammalt, och visa beviset.
+- **18.6 Årsskiftet i fakturan.** Tre bolag, leverans över 2026-12-31 till 2027-01-01, månadskörning för december och januari. Fakturanummer, moms, prisbyte vid nyår, sena mätvärden för december som kommer i januari och räkenskapsår. Räkna till öret mot facit utanför koden.
+- **18.7 Rättelse hela vägen.** Nätbolaget rättar mätvärden efter att fakturan är utfärdad, en gång uppåt, en gång nedåt och två gånger i rad. Rätt kredit eller tillägg, inget dubbelt, rätt bolag, och kunden ser varför. Ingen sändning.
+- **18.8 Stor inkorg.** 5 000 blandade meddelanden till 20 bolag via samma avsändare i en lokal databas, med trasiga filer emellan. Ordning, tid per meddelande, svarstider för kvittens och att en trasig fil aldrig stoppar de andra. Rätta små fel, mät före och efter.
+
+Är en del osäker: skriv frågan i committen och ta nästa del direkt. Bas för allt nytt är 36336ff53 tills `claude/r4456-samling-12b` har en nyare gemensam bas.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
