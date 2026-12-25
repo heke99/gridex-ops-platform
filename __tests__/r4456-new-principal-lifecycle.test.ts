@@ -128,6 +128,10 @@ beforeAll(async () => {
       }
     }
     const response = await rest(req)
+    if (response.ok && url.pathname === '/rest/v1/rpc/gridex_seal_e66_with_request_handoff_v1') {
+      const sealed = await response.clone().json()
+      if (sealed?.state === 'complete') sealedValues = sealed.observationCount
+    }
     if (!response.ok && url.pathname === '/rest/v1/rpc/gridex_normalize_e66_with_customer_outcome_v1') {
       normalizationErrors.push((await response.clone().json()).message)
     }
@@ -580,6 +584,7 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
 
 const point = '735999888000000017'
 const normalizationErrors: string[] = []
+let sealedValues = 0
 let customerId = '', siteId = '', pointId = '', networkId = '', startDate = '', contractId = ''
 async function customerStorage() {
   const { supabaseService } = await import('@/lib/supabase/service')
@@ -1174,7 +1179,8 @@ if (useNativeTransportProof) {
       startDate,
     )
     acceptIncoming(mailboxSource(wire, SHARED_ADDRESS))
-    for (let i = 0; i < 4; i++) {
+    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
+    for (let i = 0; i < (simulated ? 22 : 4) && !sealedValues; i++) {
       const run = await runInboundEdielMailEngine({
         environment,
         actorUserId: users[2].id,
@@ -1202,7 +1208,6 @@ if (useNativeTransportProof) {
     const policy = resolveCanonicalMessagePolicy(message)!
     const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
     const issuer = utiltsIssuerIdentityFacts({ authority, message, policy })
-    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
     if (simulated) expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
     else
       expect(issuer).toMatchObject({ status: 'held', holdReason: 'ediel_utilts_identity_history_coverage_unavailable' })
@@ -1224,15 +1229,23 @@ if (useNativeTransportProof) {
       }),
     )
     const { data } = await res.json()
-    if (simulated) expect(normalizationErrors).toContain('utilts_consumption_grid_owner_changed')
-    expect(data).toMatchObject({
+    expect(res.ok).toBe(true)
+    expect(normalizationErrors).toEqual([])
+    expect(sealedValues).toBe(simulated ? 96 : 0)
+    if (simulated) expect(data).toMatchObject({
+      sourceRows: 96,
+      needsReview: 0,
+      readyForPricing: 1,
+      results: [{ status: 'ready_for_pricing', sourceRows: 96, underlayId: expect.any(String) }],
+    })
+    else expect(data).toMatchObject({
       sourceRows: 0,
       needsReview: 1,
       readyForPricing: 0,
       results: [{ status: 'needs_review', underlayId: null, historyNeed: { customerId, meteringPointId: pointId } }],
     })
-    expect(res.ok).toBe(true)
     stack.signIn(REGISTRAR, company)
+    await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
     const month = startDate.slice(0, 7)
     const view = (await import('@/app/admin/billing/page')).default
     const screen = () => page(view({ searchParams: Promise.resolve({ month }) }))
@@ -1246,8 +1259,32 @@ if (useNativeTransportProof) {
     const prepared = await submit(prepareInvoiceDraftsAction, fields)
     expect(prepared).toMatchObject({ prepared: '1', month })
     const after = await screen()
-    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(true)
-    expect(after.includes('name="approval_selection_sha256"')).toBe(false)
+    const { getInvoiceReviewDetail, listInvoiceReviewRows } = await import('@/lib/billing/invoiceReviewData')
+    const drafts = await listInvoiceReviewRows({
+      companyId: company,
+      billingMonth: month,
+      activePath: { provider: 'file_export', environment },
+    })
+    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(!simulated)
+    if (simulated) {
+      expect(drafts).toMatchObject([{
+        customerId, billingMonth: month, underlayId: data.results[0].underlayId,
+        totalKwh: 96, status: 'ready_for_review', blocker: null,
+        customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
+      }])
+      // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
+      expect(drafts[0].amountIncVat).toBe(120)
+      const invoiceExportItemId = drafts[0].invoiceExportItemId!
+      expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
+      expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
+        lifecycleStage: 'invoice_projected',
+        customer: { id: customerId },
+        invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
+      })
+    } else {
+      expect(drafts).toEqual([])
+      expect(after.includes('name="approval_selection_sha256"')).toBe(false)
+    }
     expect(boundary.deliveries).toHaveLength(1)
-  }, 120000)
+  }, 300000)
 }

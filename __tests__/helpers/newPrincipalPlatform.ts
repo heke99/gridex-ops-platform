@@ -78,6 +78,8 @@ export async function platform(db: PGlite) {
   await db.exec(addProductionConstraints(false))
   for (const [file, table] of [
     ['20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions', 'gridex_ediel_readiness.source_editions'],
+    ['20261001070000_ediel_finance_copy_class_retention', 'gridex_ediel_retention.finance_class_catalog'],
+    ['20261001071000_ediel_invoice_file_copy_class_retention', 'gridex_ediel_retention.invoice_file_catalog'],
     ['20261002160000_tenant_invoice_provider_selection', 'public.invoice_provider_catalog'],
     ['20261002180000_invoice_file_export', 'public.invoice_provider_catalog'],
   ]) {
@@ -100,6 +102,7 @@ export async function platform(db: PGlite) {
     '20270120636001_bill_consumption_before_scheduled_end',
     '20270120637001_ack_shared_grid_owner',
     '20270120639001_imported_contract_price_hash',
+    '20270120640001_shared_grid_owner_scope',
   ]) await applyForwardMigration(db, name)
 
   await insertMigrationReferenceRows(db, [
