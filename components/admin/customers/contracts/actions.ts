@@ -10,6 +10,12 @@ import { redirect } from 'next/navigation'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
 import { SIGNED_AGREEMENT_WAITING_MESSAGE, SupplierTerminationWaitingError, companyEndingRefusal, getNewBusinessWait } from '@/lib/customer-contracts/waitingNewBusiness'
+import {
+  CONSUMER_INVOICE_FEE_REFUSED_MESSAGE,
+  CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE,
+  consumerInvoiceFeeRefused,
+  isConsumerInvoiceFeeRefusal,
+} from '@/lib/customer-contracts/consumerInvoiceFee'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
 import { STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
@@ -368,7 +374,7 @@ async function completeContractSigningChoice(input: {
         error: error instanceof Error ? error.message : String(error),
       })
       param = 'warning'
-      message = SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
+      message = isConsumerInvoiceFeeRefusal(error) ? CONSUMER_INVOICE_FEE_REFUSED_MESSAGE : SIGNED_AGREEMENT_IMPORT_FAILED_MESSAGE
     }
     revalidatePath(`/admin/customers/${input.customerId}`)
     revalidatePath(signaturePath)
@@ -603,6 +609,13 @@ function supplierTerminationMessage(error: unknown, days?: Parameters<typeof rev
     ?? 'Uppsägningen kunde inte registreras. Kontrollera avtalet och försök igen.'
 }
 
+/** Läses med användarens egen behörighet. Utan svar stoppas inget här, men databasens spärr gäller ändå. */
+async function contractCustomerType(db: Awaited<ReturnType<typeof createSupabaseServerClient>>, companyId: string, customerId: string): Promise<string | null> {
+  const { data, error } = await db.from('customers').select('customer_type').eq('company_id', companyId).eq('id', customerId).maybeSingle()
+  if (error) throw new Error('Kundens typ kunde inte läsas. Försök igen.')
+  return data?.customer_type ?? null
+}
+
 export async function createContractFromOfferAction(formData: FormData) {
   const guard = await requireAdminActionAccess(['contracts.write'])
 
@@ -637,6 +650,9 @@ export async function createContractFromOfferAction(formData: FormData) {
   }
   const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
   if (consentError) return consentError
+  if (Number(offer.invoice_fee_sek ?? 0) > 0 && consumerInvoiceFeeRefused({ customerType: await contractCustomerType(supabase, companyId, customerId), energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, agreedOn: signingChoice.signedDate })) {
+    return { status: 'invalid' as const, message: CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }
+  }
   const status: CustomerContractRow['status'] = signingChoice.createStatus
   const siteId = parseStringOrNull(formData.get('site_id'))
   const meteringPointId = parseStringOrNull(formData.get('metering_point_id'))
@@ -1050,6 +1066,9 @@ export async function createContractAction(formData: FormData) {
   const variableFeeOrePerKwh = parseNumberOrNull(formData.get('variable_fee_ore_per_kwh'))
   const monthlyFeeSek = parseNumberOrNull(formData.get('monthly_fee_sek'))
   const invoiceFeeSek = parseNumberOrNull(formData.get('invoice_fee_sek'))
+  if (Number(invoiceFeeSek ?? 0) > 0 && consumerInvoiceFeeRefused({ customerType: await contractCustomerType(supabase, companyId, customerId), invoiceFeeSek, agreedOn: signingChoice.signedDate })) {
+    return { status: 'invalid' as const, message: CONSUMER_INVOICE_FEE_REFUSED_MESSAGE, field: 'invoice_fee_sek' }
+  }
   const greenFeeMode = parseGreenFeeMode(formData.get('green_fee_mode'))
   const greenFeeValue = parseNumberOrNull(formData.get('green_fee_value'))
   const discountValue = parseNumberOrNull(formData.get('discount_value'))

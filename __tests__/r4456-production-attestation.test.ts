@@ -77,6 +77,7 @@ beforeAll(async () => {
   await seed(db, 'delete from ediel_agt_readiness; delete from ediel_retest_invalidations; delete from gridex_ediel_readiness.platform_evidence')
   const before = await rows('select company_id,state,state_version from ediel_production_state order by 1')
   await applyForwardMigration(db, '20270120655001_production_attestation')
+  await applyForwardMigration(db, '20270120655701_attestation_lock_order')
   expect(await rows('select company_id,state,state_version from ediel_production_state order by 1')).toEqual(before)
   expect(await rows('select 1 from gridex_ediel_readiness.production_attestations')).toEqual([])
 }, 300000)
@@ -111,6 +112,20 @@ it('superadmin intygar utan bilaga: bolaget blir aktivt direkt, inget skickas oc
   // De gemensamma proven gäller nästa bolag utan att intygas igen.
   expect((await view(B)).platform).toEqual([{ type: 'TGT', met: true, basis: 'attested' }, { type: 'RESTORE_REPLAY', met: true, basis: 'attested' }])
   expect(await press(B, { platform: [] })).toMatchObject({ status: 'live' })
+}, 120000)
+
+it('ett bolag i drift får veta vad som saknas för det nya valet, och länken för provet går till knappen', async () => {
+  expect(await press(A)).toMatchObject({ status: 'live' })
+  const second = await press(A, { selection: ['supplier|UTILTS'] })
+  expect(second.status).toBe('prepared')
+  expect(second.message).toContain('bolaget är i drift, men det du valde nu kan inte användas än. Saknas:')
+  expect(second.message).toContain('pausa sedan bolaget och återuppta det')
+  expect(await state(A)).toBe('live')
+  await nothingSent()
+  const { approvalGaps } = await import('@/lib/ediel/productionAttestation')
+  const options = { capabilities: [], heldDigest: null, heldMessages: 0 } as unknown as Parameters<typeof approvalGaps>[0]['options']
+  const readiness = { blockingIssues: [{ code: 'external_certification_and_pilot_missing', area: 'tests', message: 'Prov saknas.' }] } as unknown as Parameters<typeof approvalGaps>[0]['readiness']
+  expect(approvalGaps({ companyId: A.company, selection: [], heldDigest: null, options, readiness }).map(gap => gap.href)).toEqual([`/admin/platform/go-live/${A.company}#godkann-for-produktion`])
 }, 120000)
 
 it.each([['vanlig plattformsadministratör', PLATFORM_ADMIN], ['bolagsadministratör', A.handler]])('databasen nekar %s att intyga och återta', async (_name, user) => {

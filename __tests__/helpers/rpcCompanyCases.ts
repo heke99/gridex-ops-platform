@@ -9,7 +9,7 @@ const rows = (table: string, column?: string): Value => pick => [pick(table, col
 const fixed = (value: unknown): Value => () => value
 
 export const ARGUMENTS: Record<string, Value> = {
-  p_company_id: fixed(COMPANY.A), p_company: fixed(COMPANY.A), c: fixed(COMPANY.A), p_provider_company_id: fixed(COMPANY.A), p_outbox_company_id: fixed(COMPANY.A),
+  p_company_id: fixed(COMPANY.A), p_company: fixed(COMPANY.A), c: fixed(COMPANY.A), p_provider_company_id: fixed(COMPANY.A), p_outbox_company_id: fixed(COMPANY.A), p_company_ids: fixed([COMPANY.A]),
   p_customer_id: row('customers'), p_customer: row('customers'), customer: row('customers'), p_primary_customer_id: row('customers'), p_new_customer_id: row('customers'),
   p_customer_ids: rows('customers'), p_root_ids: rows('customers'), p_source_customer_ids: rows('customers'),
   p_source_message_id: row('ediel_messages'), p_message_id: row('ediel_messages'), p_message: row('ediel_messages'), p_answer: row('ediel_messages'), p_original: row('ediel_messages'),
@@ -90,6 +90,11 @@ const HASH = "encode(sha256(convert_to('PROV','UTF8')),'hex')"
 const qualification = `${e66.replace("phase='persistence'", "phase='qualification'")}; update public.ediel_messages set raw_payload='PROV';
   update gridex_e66_intake.work set payload_sha256=${HASH}; update public.ediel_messages m set inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.source_id=m.id;
   update gridex_ediel_inbound_receptions.receptions r set classification='first_reception',canonical_payload_hash=${HASH},received_payload_hash=${HASH},environment='test',source_message_id=w.source_id,inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.reception_id=r.id`
+/** En fil utan arbetslås som väntar på en nyare fil. */
+const stuck = `${qualification}; update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null;
+  update gridex_e66_intake.point_delivery_holds set resolved_at=now(); update gridex_e66_intake.point_deliveries set completed_at=now();
+  insert into gridex_e66_intake.delivery_failures(source_id,reason,actor_id) select source_id,'e66_newer_file_pending','${MEMBER.A}' from gridex_e66_intake.work
+    on conflict (source_id) do update set reason=excluded.reason`
 /** Lagen om energidelning träder i kraft senare. Klockan och versionsprovet ställs fram så att bolagskontrollen efter datumspärren prövas. */
 const smode = `create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable set search_path to '' as $$ select timestamptz '2027-05-03 10:00:00+02' $$;
   create or replace function public.gridex_ediel_smode_version_tested_v1(p_code text, p_at timestamptz) returns boolean language sql stable set search_path to '' as $$ select true $$`
@@ -128,6 +133,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_approve_production_payout_v1: { args: pick => ({ p_payout_id: pick('gridex_production_settings.production_payouts'), p_account_last_digits: '1234' }), prepare: () => proposed },
   ediel_complete_production_payout_v1: { args: pick => ({ p_payout_id: pick('gridex_production_settings.production_payouts'), p_outcome: 'cancelled' }), prepare: () => proposed },
   canonical_approve_first_live_send: platform({ args: pick => ({ p_readiness_check_id: pick('ediel_production_readiness_checks') }) }),
+  ediel_pending_production_attestations_v1: { prepare: () => both('gridex_ediel_readiness.production_attestations', "identity='{\"legalEdielId\":\"99001\"}'") },
   claim_ediel_outbox_item: { prepare: () => both('public.ediel_outbox', "status='queued',locked_at=null,locked_by=null,attempts=0,send_attempt_count=0,current_send_attempt_id=null,blocked_reason=null,blocked_at=null") },
   ediel_activate_company_production_v1: platform({ args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events') }) }),
   ediel_correct_production_self_billing_v1: statement,
@@ -175,6 +181,9 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_commit_e66_point_delivery_v1: { args: pick => ({ p_assessment: pick('gridex_received_sources.validation_assessments') }), prepare: () => qualification },
   gridex_read_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_record_e66_failure_v1: { args: () => ({ p_reason: 'e66_prov_unsupported' }), prepare: () => qualification },
+  gridex_finish_replaced_e66_v1: { prepare: () => qualification.replace("phase='qualification'", "phase='normalization'") },
+  gridex_list_stuck_e66_v1: { actor: 'platform', prepare: () => stuck },
+  gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
   gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },

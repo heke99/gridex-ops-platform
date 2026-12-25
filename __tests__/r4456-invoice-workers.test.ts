@@ -64,6 +64,8 @@ beforeAll(async () => {
   expect(previous).toHaveLength(2)
   for (const owner of previous) expect(owner.body).toContain("p_environment IS DISTINCT FROM 'test'")
   await applyForwardMigration(stack.db(), '20270120646001_e66_point_delivery')
+  await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
+  await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   expect(await testOwners()).toEqual(previous)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),

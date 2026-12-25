@@ -53,6 +53,22 @@ async function listCompanies(companyId?: string | null): Promise<JsonRecord[]> {
   }
 }
 
+/** Bolaget som väntat längst sedan sin senaste start kommer först. Ett bolag som aldrig körts är allra först. */
+async function longestWaitingFirst(companies: JsonRecord[]): Promise<JsonRecord[]> {
+  if (companies.length < 2) return companies
+  const started = new Map<string, string>()
+  for (let from = 0; from < companies.length; from += 25) {
+    await Promise.all(companies.slice(from, from + 25).map(async company => {
+      const latest = await supabaseService.from('billing_automation_runs').select('started_at').eq('company_id', String(company.id))
+        .order('started_at', { ascending: false }).limit(1).maybeSingle()
+      if (latest.error) throw latest.error
+      if (latest.data?.started_at) started.set(String(company.id), new Date(latest.data.started_at).toISOString())
+    }))
+  }
+  const waited = (company: JsonRecord) => started.get(String(company.id)) ?? ''
+  return [...companies].sort((a, b) => waited(a).localeCompare(waited(b)) || String(a.id).localeCompare(String(b.id)))
+}
+
 function validateCompany(company: JsonRecord) {
   if (company.is_active !== true || String(company.status) !== 'active') throw new Error('Tenant är inte aktiv.')
   if (company.billing_automation_enabled !== true) throw new Error('Faktureringsautomation är inte aktiverad för tenant.')
@@ -208,11 +224,12 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
   }
 }
 
-export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null } = {}) {
+export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null; startBefore?: number } = {}) {
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
-  const companies = await listCompanies(input.companyId)
+  const companies = await longestWaitingFirst(await listCompanies(input.companyId))
   const results: MonthlyBillingAutomationCompanyResult[] = []
+  let postponed = 0
   if (!text(input.actorUserId)) await closeSettledMonthlyBillingActorCases({
     runningCompanyIds: new Set(companies.filter(company => company.is_active === true && company.status === 'active' && company.billing_automation_enabled === true).map(company => String(company.id))),
     actorUserId: text(process.env.GRIDEX_AUTOMATION_USER_ID), companyId: text(input.companyId),
@@ -220,6 +237,7 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
   for (const company of companies) {
     const companyId = text(company.id)
     if (!companyId) continue
+    if (input.startBefore !== undefined && Date.now() >= input.startBefore) { postponed += 1; continue }
     try {
       const result = await runMonthlyBillingAutomationForCompany({
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
@@ -245,6 +263,7 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
   return {
     billingMonth: periodMonth,
     processed: results.length,
+    postponed,
     completed: results.filter(row => row.status === 'completed').length,
     completedWithBlockers: results.filter(row => row.status === 'completed_with_blockers').length,
     busy: results.filter(row => row.status === 'busy').length,

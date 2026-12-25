@@ -65,6 +65,7 @@ export async function runInboundEdielMailEngine(
     ? { environment, actorUserId: input.actorUserId } : null;
   const durableRuntime = durableScope ? await import("@/lib/inbound-mail/runDurableE66") : null;
   const startedAt = nowIso();
+  const engineStarted = Date.now();
   const workerId = input.workerId ?? `inbound-mail-engine-${startedAt}`;
   const force = input.force ?? input.forcePoll ?? false;
   const markSeen = input.markSeen !== false;
@@ -94,6 +95,8 @@ export async function runInboundEdielMailEngine(
       console.warn("[wrong-recipient-erasure] Innehållet kunde inte tas bort", error instanceof Error ? error.message : (error as { code?: string } | null)?.code);
     });
   }
+  // Schemakörningen får 300 sekunder. Hämtningen får de första 90 och inget nytt svar påbörjas efter 200.
+  const scheduled = input.includeSeenRecent !== true && input.continueUnreadRun !== true;
   const results = await mapWithConcurrency(
     mailboxes,
     envInt("EDIEL_INBOUND_MAILBOX_CONCURRENCY", 3),
@@ -103,7 +106,8 @@ export async function runInboundEdielMailEngine(
       workerId,
       maxMessages:
         input.messageLimitPerMailbox ??
-        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", 25),
+        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", scheduled ? 100 : 25),
+      ...(scheduled ? { fetchUntil: engineStarted + 90_000 } : {}),
       markSeen,
       includeSeenRecent: input.includeSeenRecent,
       continueUnreadRun: input.continueUnreadRun,
@@ -114,7 +118,7 @@ export async function runInboundEdielMailEngine(
     }),
   );
 
-  const queueResult = await processQueuedInboundProcessingJobs({
+  const processQueue = () => processQueuedInboundProcessingJobs({
     workerId,
     environment,
     limit: input.processLimit ?? envInt("EDIEL_INBOUND_PROCESS_LIMIT", 50),
@@ -122,6 +126,14 @@ export async function runInboundEdielMailEngine(
     ...(durableRuntime ? { completeE66Classification: durableRuntime.completeE66Classification } : {}),
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
   });
+  const queueResult = await processQueue();
+  // Hämtningen kan ge fler mejl än en omgång klarar. En full första omgång följs av en till om tiden räcker.
+  if (scheduled && input.processLimit === undefined && queueResult.processed + queueResult.failed >= 50 && Date.now() < engineStarted + 130_000) {
+    const more = await processQueue();
+    queueResult.processed += more.processed;
+    queueResult.failed += more.failed;
+    queueResult.recoveredAckOriginals = [...(queueResult.recoveredAckOriginals ?? []), ...(more.recoveredAckOriginals ?? [])];
+  }
   const overdueTasks = await createInboundOverdueTasks();
   // T25, T05 och KQ7 för skickad Z03L prövas var för sig från styrkt mottagning.
   await watchZ03lDeadlines().catch((error: unknown) => {
@@ -215,6 +227,8 @@ export async function runInboundEdielMailEngine(
         await import("@/lib/ediel/flows/inboundProcessing");
       const { isInterruption } = await import("@/lib/ediel/core/interruptedAnswers");
       const processOne = async (edielMessageId: string) => {
+          // Brevet är sparat och oläst. Nästa körning hämtar det igen och svarar.
+          if (scheduled && Date.now() >= engineStarted + 200_000) return { edielMessageId, status: "postponed" as const };
           try {
             const message = await processInboundEdielMessage({
               actorUserId: input.actorUserId ?? "system",
@@ -239,11 +253,14 @@ export async function runInboundEdielMailEngine(
       // An answer that was stopped by a time limit or a lock is made in a second run, one message at a time.
       for (const [index, item] of processing.entries())
         if ("interrupted" in item && item.interrupted) processing[index] = await processOne(item.edielMessageId);
+      let postponedAnswers = 0;
       for (const item of processing) {
         if (item.status === "failed") autoProcessErrors.push(`${item.edielMessageId}: ${item.error}`);
         else if (item.status === "deferred") deferredE66Requests += 1;
+        else if (item.status === "postponed") postponedAnswers += 1;
         else autoProcessedEdielMessages += 1;
       }
+      if (postponedAnswers > 0) console.info("[inbound-mail] Tiden tog slut. Resten behandlas nästa körning", { postponedAnswers });
     } catch (error) {
       autoProcessErrors.push(
         error instanceof Error

@@ -5,7 +5,7 @@ import { supabaseService } from '@/lib/supabase/service'
 export type E66Claimed = (sourceId: string, leaseToken: string) => void
 
 /** The most specific database code in the error, never its free text. */
-function failureReason(error: unknown) {
+export function failureReason(error: unknown) {
   // The database client also throws plain objects with a message.
   const message = typeof error === 'object' && error !== null && 'message' in error ? String(error.message) : ''
   const parts = message.split(':').map(part => part.trim())

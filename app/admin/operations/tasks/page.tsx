@@ -1,6 +1,6 @@
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
- SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
+ SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, finalInvoiceDeadline, SUPPLY_END_TASK_UNVERIFIED_COPY,
  readSupplyEndTaskReviewIds,
 } from '@/lib/admin/supplyEndTaskReview'
 import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
@@ -216,6 +216,11 @@ function taskMeteringPointLabel(
  meteringPoints.find((point) => point.id === task.metering_point_id && point.site_id === task.site_id)?.meter_point_id ??
  'Mätpunktsnummer saknas'
  )
+}
+
+function FinalInvoiceDeadline({ task }: { task: CustomerOperationTaskRow }) {
+  const deadline = task.task_type === SUPPLY_END_TASK_TYPE && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status) ? finalInvoiceDeadline(task.due_at) : null
+  return deadline ? <p className={`mt-1 text-sm font-semibold ${deadline.urgent ? 'text-red-800' : 'text-slate-800'}`}>{deadline.text}</p> : null
 }
 
 export default async function AdminOperationsTasksPage({
@@ -529,6 +534,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
@@ -723,6 +729,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />

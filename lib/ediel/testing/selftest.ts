@@ -1,3 +1,4 @@
+import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // lib/ediel/selftest.ts
 
@@ -90,9 +91,8 @@ function resolveSelfTestMeterPointId(meteringPoint: {
   site_facility_id?: string | null
 } | null): string {
   const meterPointId =
-    meteringPoint?.ediel_reference ??
-    meteringPoint?.meter_point_id ??
-    meteringPoint?.site_facility_id ??
+    (statedPointId(meteringPoint) ||
+    meteringPoint?.site_facility_id) ??
     null
 
   if (!meterPointId) {
