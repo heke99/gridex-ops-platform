@@ -7,7 +7,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { expect } from 'vitest'
 import type { NativeRestStack } from './nativeRestStack'
 import { applyPendingMigrations } from './pendingMigrations'
-import { isCaptured } from './forwardMigration'
+import { applyForwardMigration, isCaptured } from './forwardMigration'
 import { ruleEditionBlock } from './smodeDb'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { id, gridex, clientA, clientB, NETWORK, type Company } from './supplyReceptionStack'
@@ -54,6 +54,8 @@ async function prepare(db: PGlite) {
   // Samma gäller regelpaketen från redan fångade migreringar. De väntande migreringarna lägger in sina egna.
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'], isCaptured)
   await applyPendingMigrations(db, '20270120580000')
+  // Activation also records any interrupted reply. The receipt belongs to 21.0.
+  await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   for (const file of ['20261001012305_ediel_customer_record_class_retention.sql', '20261001070000_ediel_finance_copy_class_retention.sql'])
     await db.exec(readFileSync('supabase/migrations/' + file, 'utf8').match(/^INSERT INTO gridex_ediel_retention\.\w+_class_catalog[\s\S]*?;/m)![0].replace(/;$/, ' on conflict do nothing;'))
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',

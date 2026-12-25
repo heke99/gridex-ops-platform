@@ -5,6 +5,7 @@
 // Public rows, captured-source basis and current-endpoint readers are declared
 // finite IO ports. No private accepted authority, native admission or SMTP is
 // seeded or claimed. Full-trigger/native qualification remains a separate gate.
+import {canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
 import {createHash} from 'node:crypto'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -27,10 +28,10 @@ const prefixParentLookup=" SELECT * INTO source FROM public.ediel_messages WHERE
 const currentParentLookup=" SELECT parent.* INTO source FROM public.ediel_messages parent WHERE parent.id=m.related_message_id AND parent.direction='inbound' AND parent.environment=m.environment AND (parent.company_id=m.company_id OR parent.company_id IS NULL) AND EXISTS(\n   SELECT FROM gridex_ediel_technical_ack.sources receipt WHERE receipt.source_message_id=parent.id AND receipt.company_id=m.company_id\n    AND receipt.environment=parent.environment AND receipt.status='ready' AND receipt.source_received_at IS NOT DISTINCT FROM parent.message_received_at\n    AND receipt.payload_sha256=encode(sha256(convert_to(parent.raw_payload,'UTF8')),'hex')) FOR SHARE;"
 type Epoch=keyof typeof epochHashes
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
-function definition(name:string){
- const start=schema.indexOf('CREATE FUNCTION '+name+'(')
+function definition(name:string,capture=schema){
+ const start=capture.indexOf('CREATE FUNCTION '+name+'(')
  if(start<0)throw Error('actual_function_missing:'+name)
- const rest=schema.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
+ const rest=capture.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
  if(!delimiter)throw Error('actual_function_body_missing:'+name)
  const end=rest.indexOf(delimiter+';',rest.indexOf(delimiter)+delimiter.length)
  if(end<0)throw Error('actual_function_end_missing:'+name)
@@ -58,8 +59,33 @@ function fileGuardEdits(){
   expect(edits).toHaveLength(2)
   return edits
 }
+// 540500 replaced only the original lookup. Recover its exact previous span
+// from the same pinned capture as r4456-contrl-original-lookup.
+const originalLookupHash='98899790ac1f386ce749e33f194dc0d8ecc487820e0b71678e4efe9d28e0bf59'
+function lookupSpan(body:string, anchor:string){
+ const start=body.indexOf(anchor)
+ const end=body.indexOf(' IF EXISTS(SELECT FROM jsonb_array_elements(tokens)cm')
+ if(start<0||end<=start||start!==body.lastIndexOf(anchor))throw Error('closed_capture_transform_unrecognized')
+ return body.slice(start,end)
+}
+let previousSpan:string|undefined
+function lookupEdit(body:string){
+ if(digest(body)!==originalLookupHash)throw Error('closed_capture_epoch_unrecognized')
+ if(!previousSpan){
+  const before=functionBody(definition('gridex_ediel_technical_ack.require_contrl_v1',canonicalSchemaForPglite('00a013831')))
+  expect(digest(before)).toBe(repeatedFileHash)
+  previousSpan=lookupSpan(before,' -- Source-prescribed first14')
+ }
+ return {original:previousSpan,patch:lookupSpan(body,'\n -- Bara bolagets eget,')}
+}
 function closedEpochDefinition(definition:string,epoch:Epoch){
  let body=functionBody(definition),hash=digest(body)
+ if(hash===originalLookupHash){
+  const {original,patch}=lookupEdit(body),indexed=body
+  body=indexed.replace(patch,()=>original);hash=digest(body)
+  expect(hash).toBe(repeatedFileHash)
+  definition=definition.replace(indexed,()=>body)
+ }
  // NY.54 added two file-level guards. Reverse both only for this pinned historical test.
  if(hash===repeatedFileHash){
   const [,original,patch]=repeatedFileEdit(),repeated=body
@@ -265,7 +291,7 @@ it('an independently changed predecessor is refused without altering its body or
 })
 it('the current capture reconstructs the exact source-qualified prefix body and round-trips every byte',()=>{
  const actual=definition('gridex_ediel_technical_ack.require_contrl_v1'),body=functionBody(actual)
- expect(digest(body)).toBe(repeatedFileHash)
+ expect(digest(body)).toBe(originalLookupHash)
  const historical=functionBody(closedEpochDefinition(actual,'new'))
  expect(digest(historical)).toBe(epochHashes.new)
  expect(historical.split(prefixParentLookup)).toHaveLength(2)
@@ -279,6 +305,10 @@ it('the current capture reconstructs the exact source-qualified prefix body and 
  expect(digest(rebuilt)).toBe(sharedFileHash)
  expect(rebuilt.split(original)).toHaveLength(2)
  rebuilt=rebuilt.replace(original,()=>patch)
+ expect(digest(rebuilt)).toBe(repeatedFileHash)
+ const lookup=lookupEdit(body)
+ expect(rebuilt.split(lookup.original)).toHaveLength(2)
+ rebuilt=rebuilt.replace(lookup.original,()=>lookup.patch)
  expect(rebuilt).toBe(body)
 })
 it('a capture outside the source-qualified bodies fails before guard installation',()=>{
