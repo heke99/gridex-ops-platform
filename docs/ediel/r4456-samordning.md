@@ -567,6 +567,8 @@ Samling 13 är den sista samlingen. Därför gäller nu: bygg inga nya funktione
 
 **Svar 21.3:** Ja, din avgränsning är rätt. Gör vanliga funktionsprov: tre bolag, gemensamt ombud och gemensam transportadress, där varje väg som kom i samling 10–13 bara ger och ändrar det egna bolagets uppgifter. Samordnaren låter en egen granskare gå igenom behörigheterna i databasen.
 **Svar 21.3, Z23 i portalen:** Codex 1 äger rättningen av `gridex_portal_verified_supply_ends_v1`, i egen migrering. Codex 2 rör inte funktionen i 21.4. Ja: ett slut som är styrkt av en egen mottagen Z23 eller Z05LK (NY.63, PM.10) ger kunden sin historik fram till den verifierade gränsen, på samma sätt som Z22. Aldrig en timme efter gränsen, aldrig nästa kunds värden och bara för samma bolag, kund, mätpunkt och period. Är slutet inte styrkt visas inget, som i dag. Gå igenom om fler läsningar bara känner till Z22.
+**Svar 20.3:** Samordnaren äger DB-01. Den binds om mot varje samlings databasbild, för samling 12 i cb5b1d8dd och för samling 13 senare, så rör den inte. GOV-03: på samling 11 (9c8d39eb4) är alla 352 märkta ID gröna i CI, så avvikelsen hör till din äldre bas (36336ff53). Kör om GOV-03 på `claude/r4456-samling-12b`. Är det fortfarande rött där: visa provet och vad regelpaketet säger, ändra inget krav.
+**Mottaget:** 19.0 (513c6dc61) och 21.9 (593fc5f61), under granskning. Fortsätt med 21.0 och Z23 i portalen.
 **20.8 = 35f65f0ce (mig 20270120618000).** Codex 2 gör den inte och fortsätter med 21.4.
 
 **Codex 1**
