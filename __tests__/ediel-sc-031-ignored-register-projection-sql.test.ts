@@ -7,6 +7,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest'
 import {PGlite} from '@electric-sql/pglite'
 import {readFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
+import {schemaBefore} from './helpers/forwardMigration'
 import {wireProjectionBeforeDirection} from './helpers/productionDirectionMigration'
 
 const target='gridex_prodat_object_batch.require_wire_projection_v1(text,jsonb,jsonb,text,uuid)'
@@ -110,7 +111,9 @@ beforeAll(async()=>{
  CREATE FUNCTION gridex_received_sources.require_prodat_application_objects_v1(uuid,uuid) RETURNS jsonb LANGUAGE plpgsql AS $$DECLARE j jsonb;BEGIN
  SELECT a.facet INTO j FROM public.application_owner_fixture a JOIN public.ediel_messages m ON m.id=a.source_id AND m.company_id=a.company_id WHERE a.company_id=$1 AND a.source_id=$2 AND a.raw_hash=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex');
  IF j IS NULL THEN RAISE EXCEPTION 'declared_canonical_owner_output_missing';END IF;RETURN j;END$$;`)
- const schema=readFileSync(process.env.EDIEL_SC031_SCHEMA_FILE??new URL('../supabase/schema.sql',import.meta.url),'utf8')
+ // 640001 changes the same function later; this test starts before it.
+ const schema=process.env.EDIEL_SC031_SCHEMA_FILE?readFileSync(process.env.EDIEL_SC031_SCHEMA_FILE,'utf8')
+  :schemaBefore('20270120640001_shared_grid_owner_scope.sql','69e2cac0e50834de581a57c4fce4624f250ca94d')
  for(const name of ['gridex_utilts_binding.wire_tokens_by_split_v1','gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_prodat_object_batch.raw_segments_v1'])await db.exec(actual(schema,name).definition)
  // 20261229000000 changes this function later; this test starts before it.
  const capturedNow=actual(schema,'gridex_prodat_object_batch.require_wire_projection_v1').definition

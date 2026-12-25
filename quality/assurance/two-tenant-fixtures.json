@@ -693,9 +693,9 @@
    "table": "customer_authorization_documents",
    "expected": "deny_403",
    "evidence": [
-    "app/api/admin/customer-documents/[documentId]/route.ts:47#const access = await requireAdminApiAccess(['documents.read'",
-    "app/api/admin/customer-documents/[documentId]/route.ts:56#.from('customer_authorization_documents')",
-    "app/api/admin/customer-documents/[documentId]/route.ts:68#await assertCompanyAccessForGuard(document.company_id, acces"
+    "app/api/admin/customer-documents/[documentId]/route.ts:51#const access = await requireAdminApiAccess(['documents.read'",
+    "app/api/admin/customer-documents/[documentId]/route.ts:60#.from('customer_authorization_documents')",
+    "app/api/admin/customer-documents/[documentId]/route.ts:72#await assertCompanyAccessForGuard(document.company_id, acces"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -714,8 +714,8 @@
    "table": "customer_authorization_documents",
    "expected": "deny_404",
    "evidence": [
-    "app/api/admin/customer-documents/[documentId]/route.ts:23#async function companyOwnedObjectName(document: { company_id",
-    "app/api/admin/customer-documents/[documentId]/route.ts:27#if (isCompanyPrefixedStorageObject(name, document.company_id"
+    "app/api/admin/customer-documents/[documentId]/route.ts:27#async function companyOwnedObjectName(document: { company_id",
+    "app/api/admin/customer-documents/[documentId]/route.ts:31#if (isCompanyPrefixedStorageObject(name, document.company_id"
    ],
    "coverage": "COVERED",
    "tests": [

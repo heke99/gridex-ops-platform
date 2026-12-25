@@ -3,6 +3,7 @@
 // körning skulle antingen krocka eller lägga tillbaka en kropp som en senare migrering har bytt.
 // Då körs bara satserna som lägger rader, eftersom schema.sql saknar rader, och varje tabell, index
 // och funktion som filen skapar måste finnas i databasen. Annars faller provet.
+import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 
@@ -43,6 +44,13 @@ export function isCaptured(file: string): boolean {
   if (sha256 === 'c48d4fe327c0e36fa6090d8e33940d717deb44c3e743c04dea435ac83914ecd2' &&
       /^202701205[0-3]\d{4}_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
+}
+
+/** supabase/schema.sql som den såg ut före filen: den tidigare bilden ur git när den nuvarande redan innehåller filen. */
+export function schemaBefore(file: string, captureRef: string): string {
+  return isCaptured(file)
+    ? execFileSync('git', ['show', `${captureRef}:supabase/schema.sql`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    : readFileSync('supabase/schema.sql', 'utf8')
 }
 
 /** En senare migrering i samma fångst tar uttryckligen bort funktionen. */

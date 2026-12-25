@@ -2,11 +2,10 @@
 // The real migration, table definitions and object-batch comparator in PGlite. The protected source owner is a
 // declared fixture port, so this proves the comparator, the link and the company boundary, not native authority.
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { resolveProdatDirection } from '@/lib/ediel/prodat/productDirection'
+import { schemaBefore } from './helpers/forwardMigration'
 import { productionDirectionSql, wireProjectionAfter, wireProjectionBefore, wireProjectionBeforeDirection, supplyScopeBeforeDirection } from './helpers/productionDirectionMigration'
 
 type Json = Record<string, unknown>
@@ -17,7 +16,8 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 const TARGET = 'gridex_prodat_object_batch.require_wire_projection_v1(text,jsonb,jsonb,text,uuid)'
 let db: PGlite
 
-const schema = readFileSync(path.join(process.cwd(), 'supabase', 'schema.sql'), 'utf8')
+// 640001 ändrar samma funktioner senare. Provet börjar före den.
+const schema = schemaBefore('20270120640001_shared_grid_owner_scope.sql', '69e2cac0e50834de581a57c4fce4624f250ca94d')
 const fn = (name: string) => {
   const start = schema.indexOf(`CREATE FUNCTION ${name}(`)
   const tail = schema.slice(start), quote = /\bAS (\$\w*\$)/.exec(tail)
