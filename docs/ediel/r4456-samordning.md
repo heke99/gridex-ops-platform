@@ -1356,3 +1356,6 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 **25.1 och samling 15 väntar.** Kör bara prov som ändringen berör, inga hela sviter och inga upprepade omprov: GitHub kör allt. Korta svar. Pusha ofta, så att Claude kan ta över om förbrukningen tar slut. Stanna när listan är klar.
 
 **13.30 UTC, 24.10 (8b5187d4e, fa9e4e1d7):** mottaget. Codex 2: omprova bara skillnaden 80c2af02c..fa9e4e1d7 FÖRE 24.3, eftersom den låser samling 14. Codex 1: slå in 24.9 i 14 nu, och 24.10 så snart omprovet är GODKÄND. Stanna sedan.
+
+### Svar 2026-12-25 14.15 UTC
+**Claude sätter ihop samling 14** på `claude/r4456-samling-14` för att spara Codex förbrukning. 24.9 och senaste samling 13 är inslagna, 24.10 ligger med på prov och slås ihop på riktigt först när omprovet är GODKÄND. **Codex 1: ingen hopsättning behövs, stanna.** Rättningar i 24.10 görs på din gren `codex/r4456-24.10` om omprovet säger ÄNDRA.
