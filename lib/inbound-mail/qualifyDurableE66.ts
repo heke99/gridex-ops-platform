@@ -152,7 +152,12 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     async confirmDurableE66IssuerReview() {
       // Retain the normal retry lease. Only report a hold once the operator can see it.
       const { tenantDb } = await import('@/lib/supabase/tenantDb')
-      const review = await tenantDb(scope.companyId).from('ediel_manual_review_items').select('id')
+      type ReviewQuery = {
+        eq(column: string, value: string): ReviewQuery
+        maybeSingle(): Promise<{ error: unknown; data: { id: string } | null }>
+      }
+      const query = tenantDb(scope.companyId).from('ediel_manual_review_items').select('id') as ReviewQuery
+      const review = await query
         .eq('ediel_message_id', sourceId).eq('issue_type', 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE')
         .eq('status', 'open').maybeSingle()
       if (review.error || !review.data?.id) throw new Error('e66_issuer_review_missing')
