@@ -51,7 +51,7 @@ async function press(c: Client, complete = false, capability = 'supplier|PRODAT|
 const profiles = async () => (await db.query('select * from ediel_actor_settings order by id')).rows
 const opened = async () => (await db.query(`select id from ediel_actor_settings where first_production_send_approved or not production_send_lock_enabled order by id`)).rows
 const live = async (c: Client) => { const result = await press(c); expect(result.status, result.message ?? '').toBe('live') }
-const decisions = async (c: Client) => (await db.query(`select id from canonical_domain_events where company_id=$1 and event_type='EDIEL_FIRST_LIVE_SEND_APPROVED'`, [c.company])).rows
+const decisions = async (c: Client) => (await db.query<{ id: string }>(`select id from canonical_domain_events where company_id=$1 and event_type='EDIEL_FIRST_LIVE_SEND_APPROVED'`, [c.company])).rows
 let beforeMigration: unknown[]
 
 beforeAll(async () => {
