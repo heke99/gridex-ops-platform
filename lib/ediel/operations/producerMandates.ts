@@ -6,7 +6,7 @@
 // styrkt DGI-roll, och ingenting skickas härifrån. Källan definierar inte nätföretagets
 // process, så ärendet drivs genom kontakt med nätföretaget och avgörs av en person.
 import { z } from 'zod'
-import { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
+import { reviewRulesFor, rulesForSubject, type ReviewRules } from '@/lib/ediel/reviews/reviewRules'
 import { actOnRuleReview, openRuleReviews, recordRuleReview, reviewRpc, type OpenRuleReview, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
 import { resolveCanonicalTenantEdielIdentity, tenantHasMarketRole } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { currentStockholmCalendarDate, strictIsoDate } from '@/lib/time/stockholm'
@@ -53,7 +53,7 @@ async function readBasis(companyId: string, mandateId: string, on: string): Prom
 /** Prövar ansökan mot mandatets läge i dag och sparar utfallet. */
 async function reviewProducerApplication(companyId: string, actorUserId: string | null, basis: Basis, facts: {
   operation: Operation, requestedOn: string, responsibleUserId: string | null, followUpOn: string | null
-}): Promise<RuleReviewReceipt> {
+}, known?: ReviewRules): Promise<RuleReviewReceipt> {
   // Bolagets egen identitet och roll läses ur aktörsregistret. Saknas den blir utfallet
   // utredning; mandatet kan aldrig ersätta den.
   const identity = await resolveCanonicalTenantEdielIdentity({ companyId, environment: basis.environment }).catch(() => null)
@@ -63,14 +63,15 @@ async function reviewProducerApplication(companyId: string, actorUserId: string 
     point: basis.pointReference ?? '', reference, environment: basis.environment,
   }
   const allowed = basis.state === 'valid' && basis.operations.includes(facts.operation)
-  const decision = reviewApplication(scope, {
+  const rules = known ?? (await rulesForSubject(companyId, APPLICATION, reference))(RULE)
+  const decision = rules.reviewApplication(scope, {
     kind: 'producer', operation: facts.operation,
     mandate: { scope, basis: 'producer_mandate', source: basis.documentReference, verified: allowed },
     ...(identity && tenantHasMarketRole(identity, 'energy_service_company')
       ? { dgi: { scope, basis: 'dgi_registration', source: `tenant_actor_roles:${identity.legalActorId}`, verified: true } } : {}),
   })
   return recordRuleReview(companyId, actorUserId, {
-    environment: basis.environment, ruleId: RULE, subjectType: APPLICATION, subjectKey: reference, meteringPointId: basis.meteringPointId,
+    evaluatedEdition: rules.reference, environment: basis.environment, ruleId: RULE, subjectType: APPLICATION, subjectKey: reference, meteringPointId: basis.meteringPointId,
     // Även en styrkt DGI-roll går via handläggaren: ansökan skickas aldrig härifrån.
     status: 'action_required', dueOn: facts.followUpOn,
     inputRefs: { mandateId: basis.mandateId, mandateState: basis.state, gridOwnerEdielId: basis.gridOwnerEdielId,
@@ -83,10 +84,11 @@ async function reviewProducerApplication(companyId: string, actorUserId: string 
 }
 
 /** Bevakar att avslutet hanteras hos nätföretaget när mandatet löper ut, återkallas eller blir ogiltigt. */
-function reviewMandateEnd(companyId: string, actorUserId: string | null, basis: Basis, responsibleUserId: string | null) {
+async function reviewMandateEnd(companyId: string, actorUserId: string | null, basis: Basis, responsibleUserId: string | null, known?: ReviewRules) {
+  const rules = known ?? (await rulesForSubject(companyId, END_WATCH, basis.mandateId))(RULE)
   const ended = basis.state !== 'valid' && basis.state !== 'not_yet_valid'
   return recordRuleReview(companyId, actorUserId, {
-    environment: basis.environment, ruleId: RULE, subjectType: END_WATCH, subjectKey: basis.mandateId, meteringPointId: basis.meteringPointId,
+    evaluatedEdition: rules.reference, environment: basis.environment, ruleId: RULE, subjectType: END_WATCH, subjectKey: basis.mandateId, meteringPointId: basis.meteringPointId,
     status: ended ? 'action_required' : 'watch', dueOn: basis.validTo,
     inputRefs: { mandateId: basis.mandateId, mandateState: basis.state, gridOwnerEdielId: basis.gridOwnerEdielId },
     outcome: { rule: RULE, watch: 'end', result: ended ? 'end_to_be_handled' : 'mandate_active', canSend: false, grantAccess: false },
@@ -118,13 +120,14 @@ const progress = z.strictObject({
 })
 const locked = z.object({ mandateId: uuid, operation, requestedOn: day })
 
-async function reexamine(companyId: string, actorUserId: string | null, review: Pick<OpenRuleReview, 'subject_type' | 'locked_facts' | 'documentation'>, now?: Date) {
+async function reexamine(companyId: string, actorUserId: string | null, review: Pick<OpenRuleReview, 'subject_type' | 'locked_facts' | 'documentation' | 'rule_edition'>, now?: Date) {
+  const rules = reviewRulesFor(review.rule_edition)
   const mandateId = uuid.parse(review.locked_facts.mandateId)
   const basis = await readBasis(companyId, mandateId, currentStockholmCalendarDate(now))
-  if (review.subject_type === END_WATCH) return reviewMandateEnd(companyId, actorUserId, basis, null)
+  if (review.subject_type === END_WATCH) return reviewMandateEnd(companyId, actorUserId, basis, null, rules)
   const facts = locked.parse(review.locked_facts)
   const followUpOn = day.nullable().catch(null).parse(review.documentation.followUpOn ?? null)
-  return reviewProducerApplication(companyId, actorUserId, basis, { ...facts, responsibleUserId: null, followUpOn })
+  return reviewProducerApplication(companyId, actorUserId, basis, { ...facts, responsibleUserId: null, followUpOn }, rules)
 }
 
 /** Handläggarens anteckning om kontakten med nätföretaget. Mandatet prövas om först. */

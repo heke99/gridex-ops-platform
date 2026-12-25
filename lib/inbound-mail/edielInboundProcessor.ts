@@ -47,7 +47,7 @@ import { conflictingFileReason, heldContentReason, missingFileReplyReason, rejec
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
 import { persistProdatParse } from './duplicateContrlPlan'
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
-import { parseInterchange, splitInterchangePerMessage } from '@/lib/ediel/core/parsedInterchange'
+import { parseInterchange, splitInterchangePerMessage, splitMessageSegments } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
   companyId: string
@@ -121,9 +121,9 @@ function resolveTrustedTestCenterCompanyId(input: {
  * conflict and stops processing instead of being re-attributed.
  */
 async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: string; companyId: string }) {
-  // Deliberately cross-tenant: the row is still unattributed (company_id NULL)
-  // and the read must see another tenant's ownership to refuse it.
+  // A missing row and a row owned by another tenant both refuse attribution.
   const db = tenantDb(input.companyId).unscoped()
+  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: Råposten saknar bolag före första tilldelning. Uppdateringen kräver fortfarande tomt bolag.
   const { error } = await db.from('inbound_email_messages')
     // Clear prior review data in the same write as the first attribution.
     // Processing can stop before the final status update on a retry.
@@ -135,6 +135,7 @@ async function attributeInboundEmailToTenant(input: { inboundEmailMessageId: str
   const { data, error: readError } = await db.from('inbound_email_messages')
     .select('company_id')
     .eq('id', input.inboundEmailMessageId)
+    .eq('company_id', input.companyId)
     .maybeSingle()
   if (readError) throw readError
   if (!data || (data as { company_id?: unknown }).company_id !== input.companyId) {
@@ -325,7 +326,7 @@ function splitPostUnhMessage(rawPayload: string): string {
   const parsed = parseInterchange(rawPayload)
   if (parsed.messages.length !== 1) throw new Error('ediel_split_post_single_unh_required')
   const terminator = parsed.una.segmentTerminator
-  return parsed.messages[0].segments.map(segment => segment.raw).join(terminator) + terminator
+  return splitMessageSegments(parsed.messages[0]).join(terminator) + terminator
 }
 
 async function createSplitInterchangeChild(input: { parentInboundEmailMessageId: string; companyId: string; post: ParsedEdifactEnvelope }): Promise<string> {
@@ -895,6 +896,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     parseResultId,
   })
   const meteringPointMatch = testSystem ? unmatched : await matchMeteringPointForInbound({
+    receivedAt: text(row.received_at),
     companyId: tenant.companyId,
     parsed,
     inboundEmailMessageId: input.inboundEmailMessageId,

@@ -1,3 +1,6 @@
+import 'server-only'
+import { edielSmtpConfig } from '@/lib/ediel/mailReadiness'
+import { chooseEdielSmtpFrom, mailboxRelayPolicy, selectRelaySender } from '@/lib/ediel/transport/smtpFromMailbox'
 import { approvePortalStatusAction, markTestCompanyAction, registerPortalStatusAction, savePortalSystemAction, setNewBusinessGateAction, unmarkTestCompanyAction } from './newBusinessActions'
 import { PORTAL_FEEDBACK, type MessageFamily, type NewBusinessCompany, type NewBusinessFamily, type NewBusinessOverview, type TestCompanies } from '@/lib/tenant/edielPortalStatus'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -33,6 +36,38 @@ function Evidence({ reference }: { reference: string }) {
     : <span className="break-all">{reference}</span>
 }
 
+// Samma enkla adress eller visningsnamn med adress som mail_address_v1.
+// Visa aldrig andra delar av ett SMTP-huvud eller en lista med flera adresser.
+function senderAddress(value: string | null | undefined): string | null {
+  if (!value || /[\r\n]/.test(value)) return null
+  const text = value.trim().toLowerCase()
+  const address = /^(?:"[^"]*"\s*|[^"<>@,;]*)<([^<>@,;]+@[^<>@,;]+)>$/.exec(text)?.[1]?.trim() ?? text
+  return /^[^\s"<>@,;]+@[^\s"<>@,;]+$/.test(address) ? address : null
+}
+
+function SenderComparison({ company, family }: { company: NewBusinessCompany; family: NewBusinessFamily }) {
+  if (family.portalStatus !== 'approved') return null
+  const approved = senderAddress(family.evidence?.edielAddress)
+  if (!approved) return <p className="mt-2">Det går inte att läsa den godkända adressen i portalbeviset.</p>
+
+  // current_portal_identity_v1 har redan valt bolagets aktiva produktionsadresser,
+  // eller de delade när bolaget saknar egna. Bara den valda adressen jämförs.
+  const { from, user } = edielSmtpConfig()
+  const message = { company_id: company.companyId, environment: 'production' }
+  const mailboxes = (company.current.edielAddresses ?? []).map(email_address => ({ company_id: company.companyId, email_address }))
+  const candidate = chooseEdielSmtpFrom(message, mailboxes, from)
+  const actual = from && senderAddress(selectRelaySender(candidate, from, mailboxRelayPolicy(user)).from)
+  if (!actual) return <p className="mt-2">Det går inte att avgöra avsändaradressen i drift.</p>
+  if (actual === approved) return null
+
+  return (
+    <div role="status" className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
+      <p className="font-semibold">Avsändaradressen skiljer sig från den som Edielportalen har godkänt.</p>
+      <p className="mt-1 break-all">För vanliga utskick utan särskilt vald avsändare används <strong>{actual}</strong>. Portalen har godkänt <strong>{approved}</strong>.</p>
+    </div>
+  )
+}
+
 function Family({ company, family, name, mayApprove }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; mayApprove: boolean }) {
   const { decision } = family
   const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'super_admin_approval_missing'
@@ -40,6 +75,7 @@ function Family({ company, family, name, mayApprove }: { company: NewBusinessCom
     <div className={`rounded-2xl border p-4 text-sm ${TONE[decision.status ?? 'not_approved']}`}>
       <p className="font-bold">{FAMILY[name]}: {STATUS[decision.status ?? 'not_approved']}</p>
       <p className="mt-1">{decision.message}</p>
+      <SenderComparison company={company} family={family} />
       {decision.missing.length > 0 ? <p className="mt-1">Saknas: {decision.missing.map((code) => MISSING[code] ?? code).join(', ')}.</p> : null}
       {decision.differs.length > 0 ? <p className="mt-1">Stämmer inte med beviset: {decision.differs.map(identityLabel).join(', ')}.</p> : null}
       {decision.unresolved.length > 0 ? <p className="mt-1">Går inte att avgöra i drift: {decision.unresolved.map(identityLabel).join(', ')}.</p> : null}

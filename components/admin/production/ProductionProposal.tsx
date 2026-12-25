@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import Link from 'next/link'
 import { reviewProductionProposal, type Target, type State } from './proposalActions'
 
 export default function ProductionProposal({target}:{target:Target}) {
@@ -14,7 +15,7 @@ export default function ProductionProposal({target}:{target:Target}) {
   const button='rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50'
   return <section className="my-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
     <h4 className="font-semibold">Meddelandeförslag för produktion {options?.point}</h4>
-    <p>Endast för granskning. Härifrån skickas inga meddelanden.</p>
+    <p>Härifrån skickas inga meddelanden. Ett sparat förslag kan bli ett utkast som du granskar och skickar själv.</p>
     <form action={action}><button className={controls} disabled={busy} onClick={()=>{edit(false);choose('')}} name="action" value="open">{options?'Läs om underlaget':'Visa underlag och sparat förslag'}</button></form>
     {options&&<form action={action} onChange={()=>edit(true)} onSubmit={()=>edit(false)} className="grid gap-2">
       <label>Händelse <select className={controls} name="kind" required value={kind} onChange={e=>choose(e.target.value)}>
@@ -42,6 +43,7 @@ export default function ProductionProposal({target}:{target:Target}) {
       <button disabled={busy||!kind} name="action" value="preview" className={button}>Beräkna förslag</button>
     </form>}
     <p role="status">{busy?'Kontrollerar underlaget…':dirty?'Beräkna om efter ändringen.':state.status}</p>
+    {!dirty&&state.messageId&&<Link className="font-medium underline" href={`/admin/ediel/messages/${state.messageId}`} prefetch={false}>Öppna meddelandet</Link>}
     {!dirty&&proposal&&<div className="space-y-2 rounded-lg bg-white p-3">
       <p className="font-semibold">{proposal.code} · {proposal.date}</p><p>{proposal.reason}</p>
       {proposal.brp&&<p>Balansansvarig {proposal.brp}</p>}
@@ -52,6 +54,11 @@ export default function ProductionProposal({target}:{target:Target}) {
         <input type="hidden" name="digest" value={state.digest}/><input type="hidden" name="fingerprint" value={state.fingerprint}/>
         <label><input key={state.fingerprint} type="checkbox" name="confirm" required value="yes"/> Jag har granskat original, datum och avtal för det här förslaget.</label>
         <button disabled={busy} name="action" value="save" className={button}>Spara granskat förslag</button>
+      </form>}
+      {state.draftable&&<form action={action} className="grid gap-2">
+        <input type="hidden" name="fingerprint" value={state.draftable}/>
+        <p>Utkastet skapas av samma kontroller som andra meddelanden. Inget läggs i kön.</p>
+        <button disabled={busy} name="action" value="draft" className={button}>Skapa utkast</button>
       </form>}
     </div>}
   </section>

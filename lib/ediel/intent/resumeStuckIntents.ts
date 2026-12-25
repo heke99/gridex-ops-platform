@@ -125,6 +125,7 @@ async function linkResumeResultToIntent(params: {
     const { error } = await supabaseService
       .from('ediel_messages')
       .update(update)
+      .eq('company_id', params.row.company_id)
       .eq('id', messageId)
     if (error && !isMissingSchema(error)) throw error
   }
@@ -245,6 +246,7 @@ export async function resumeStuckEdielIntents(input: {
       const claim = await supabaseService
         .from('ediel_message_intents')
         .update({ updated_at: new Date().toISOString() })
+        .eq('company_id', row.company_id)
         .eq('id', row.id)
         .eq('validation_status', 'validated')
         .eq('outbox_status', 'not_queued')

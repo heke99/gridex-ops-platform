@@ -30,7 +30,7 @@ import { getEdielTgtTestCaseByCode, type EdielTgtExpectedStep } from "@/lib/edie
 import type { ParsedEdifactSegments, EdielTgtDraftBuildParams, EdielTgtDraftBuildResult, EdielTgtDraftValidationIssue, TgtPortalCustomerData } from './tgtEdifact.part-1'
 import { nowRefs, testActorId, testPortalEmail, testPortalId, testReceiverSubaddress, testSenderSubaddress } from './tgtEdifact.part-1'
 import { buildInterchange,buildTgtProdatTransactionType } from './tgtEdifact.part-2'
-import { buildAckDraft, buildPortalProdatSegments, buildUtiltsDraft, parseEdifactSegments, pushIssue, validatePortalDataCoverage } from './tgtEdifact.part-3'
+import { currentTgtProdatVersion, buildAckDraft, buildPortalProdatSegments, buildUtiltsDraft, parseEdifactSegments, pushIssue, validatePortalDataCoverage } from './tgtEdifact.part-3'
 
 /** Qualified reporting references may contain released characters, including apparent tags. */
 function parseReportingEnvelope(rawPayload: string): ParsedEdifactSegments {
@@ -462,6 +462,7 @@ export function buildEdielTgtDraft(
     );
 
   const refs = nowRefs(params.testCaseCode, params.stepNo, step.family === "PRODAT");
+  const prodatVersion = step.family === "PRODAT" ? currentTgtProdatVersion() : null;
   const portalBuild =
     step.family === "PRODAT"
       ? buildPortalProdatSegments(params, step, refs)
@@ -472,7 +473,7 @@ export function buildEdielTgtDraft(
     messageCode: step.code,
   });
   const rawPayload =
-    step.family === "PRODAT"
+    prodatVersion
       ? buildInterchange({
           refs,
           senderEdielId: testActorId(params),
@@ -481,7 +482,7 @@ export function buildEdielTgtDraft(
           receiverSubAddress: testReceiverSubaddress(params),
           applicationReference: prodatApplicationReference,
           family: "PRODAT",
-          version: "26A",
+          version: prodatVersion.association,
           bodySegments: portalBuild?.bodySegments ?? [],
         })
       : step.family === "UTILTS"
@@ -508,8 +509,8 @@ export function buildEdielTgtDraft(
   );
   const messageFamily = step.family as EdielMessageFamily;
   const messageVersion =
-    step.family === "PRODAT"
-      ? "26A"
+    prodatVersion
+      ? prodatVersion.selectedVersion
       : step.family === "UTILTS" || step.family === "UTILTS_ERR"
         ? "E5SE5A"
         : step.family === "APERAK"

@@ -31,9 +31,15 @@ const intake = [
   'lib/website/customerApplicationSchemas.ts',
   'lib/website/customerApplicationPersistence.ts',
   'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationCommit.ts',
 ].map(read).join('\n')
 const orchestration = read('lib/customer-operations/supplierSwitchOrchestration.ts')
-const adminActions = read('app/admin/customers/[id]/actions.ts')
+const adminActions = [
+  'app/admin/customers/[id]/actions.part-1.ts',
+  'app/admin/customers/[id]/actions.part-2.ts',
+  'app/admin/customers/[id]/actions.part-3.ts',
+  'app/admin/customers/[id]/actions.part-4.ts',
+].map(read).join('\n')
 const migration = read('supabase/migrations/20260710110000_website_application_idempotency_and_supplier_resume.sql')
 const docs = read('docs/gridex-customer-portal-api.md')
 const docsPage = read('app/developers/customer-portal-api/page.tsx')

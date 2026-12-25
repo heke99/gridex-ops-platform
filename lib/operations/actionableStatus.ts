@@ -1,3 +1,4 @@
+import { operationTaskLabel } from './taskGuide'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 // Shared by queue selection and display. An event's action_required is the
@@ -67,10 +68,9 @@ export function operationTypeLabel(value: unknown, fallback = 'Åtgärd'): strin
     current_supplier_contract_check: 'Kontroll av nuvarande elavtal',
     current_supplier_contract: 'Kontroll av nuvarande elavtal',
     manual_customer_document_check: 'Kontroll av dokument',
-    ediel_response_risk: 'Hotad svarstid i Ediel',
-    ediel_actor_test_watch: 'Aktörstest inte godkänt',
   }
-  const label = labels[String(value ?? '').trim()]
+  const key = String(value ?? '').trim()
+  const label = operationTaskLabel(key) ?? labels[key]
   return typeof label === 'string' ? label : fallback
 }
 

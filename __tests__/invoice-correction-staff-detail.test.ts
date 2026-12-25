@@ -112,3 +112,18 @@ it('preserves the ordinary price review if the new operational authority lookup 
   expect(html).not.toContain('private fixture operator lookup error')
   expect(html).not.toContain('Läs rättelseunderlag')
 })
+
+// r4456: 15.4, NY.29
+it.each([true, false])('shows a draft’s measured peaks and whether a comparison was possible (%s)', async noReference => {
+  const view = detail()
+  data.detail.mockResolvedValue({
+    ...view, invoice: { ...view.invoice, status: 'draft' },
+    underlay: { ...view.underlay, payload: { consumption_review: { maxHourKwh: '12.25', maxDayKwh: '90', noReference } } },
+  })
+  const html = await render()
+  expect(html).toContain('Största timme')
+  expect(html).toContain('12,25 kWh')
+  expect(html).toContain('Största dygn')
+  expect(html).toContain('90 kWh')
+  expect(html.includes('Ingen uppgift att pröva rimlighet mot')).toBe(noReference)
+})

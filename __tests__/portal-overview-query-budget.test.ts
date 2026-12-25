@@ -165,7 +165,7 @@ beforeEach(() => {
     companies: [{ id: company, name: 'Testbolag', branding: {}, support_email: null, primary_contact_email: null, website: null }],
     customer_invoices: [{ id: uuid(10), company_id: company, customer_id: customer, invoice_number: 'TEST-1', status: 'sent', amount_inc_vat: 1000, total_kwh: 120, period_start: '2026-09-01', period_end: '2026-10-01', issued_at: timestamp, created_at: timestamp }],
     customer_sites: [{ id: site, company_id: company, customer_id: customer, facility_id: '735999000000000001', grid_owner_id: gridOwner, status: 'active', created_at: timestamp }],
-    metering_points: [{ id: point, site_id: site, meter_point_id: '735999000000000001', grid_owner_id: gridOwner, status: 'active', created_at: timestamp }],
+    metering_points: [{ id: point, company_id: company, customer_id: customer, site_id: site, meter_point_id: '735999000000000001', grid_owner_id: gridOwner, status: 'active', created_at: timestamp }],
     metering_values: rawRows(250),
     customer_contracts: [{ id: uuid(11), company_id: company, customer_id: customer, site_id: site, status: 'signed', contract_name: 'Elavtal', contract_type: 'spot', created_at: timestamp }],
     powers_of_attorney: [{ id: uuid(12), company_id: company, customer_id: customer, site_id: site, status: 'signed', scope: 'supplier_switch', signed_at: timestamp, created_at: timestamp }],
@@ -246,6 +246,8 @@ describe('actual portal overview query budget and preserved detail consumers', (
   it('reads no raw detail on overview while retaining native monthly totals and status basis', async () => {
     const data = await overview()
     observe(data)
+    const points = io.reads.find(read => read.resource === 'metering_points')
+    expect(new URLSearchParams(points?.query).get('company_id')).toBe(`eq.${company}`)
     expect(io.authCalls).toBe(1)
     expect(io.reads.filter(read => read.resource === 'gridex_merged_read_ids_v1')).toHaveLength(1)
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])

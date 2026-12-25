@@ -57,7 +57,9 @@ describe('GOV-03: APERAK profile follows the correlated original family', () => 
     expect(pFamily.issues.some(issue => issue.code.startsWith('ACK_PRODAT_'))).toBe(true)
     const uFamily = await validateRulebookMessageWithRegistry({ ...input(prodatAck('APERAK:D:04A:UN:E5SE5A')), ackSourceQualification: await qualification() })
     expect(uFamily.ok).toBe(false)
-    expect(uFamily.issues.some(issue => issue.code === 'ACK_APERAK_PROFILE_INVALID')).toBe(true)
+    // The guide scope of the original stops the U-family token before the field rules are read.
+    expect(uFamily.issues).toContainEqual(expect.objectContaining({ code: 'CANONICAL_POLICY_VALIDATION_FAILED',
+      description: 'canonical_ack_original_guide_scope_unqualified', blocking: true }))
   })
   it('on_failure: an outbound APERAK without a correlated original fails closed instead of inferring its family', async () => {
     const result = await validateRulebookMessageWithRegistry(input(ack('APERAK:D:04A:UN:E5SE5A')))

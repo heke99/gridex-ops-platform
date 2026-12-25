@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector';
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization';
 import {buildEdielTgtRegisteredCustomerEventDraft} from './tgtEdifact.part-4';
 import {prepareTgtCustomerLifeEventSource,prepareTgtCustomerEventOriginal} from './tgtCustomerLifeEventSource';
@@ -89,7 +90,6 @@ function serializeEdifact(segments: string[]): string {
 }
 
 function versionForFamily(family: EdielMessageFamily): string | null {
-  if (family === "PRODAT") return "26A";
   if (family === "APERAK") return "E2SE3B";
   if (family === "CONTRL") return "D96A";
   if (family === "UTILTS" || family === "UTILTS_ERR") return "E5SE5A";
@@ -156,7 +156,7 @@ function buildUnh(messageRef: string, step: EdielTgtExpectedStep) {
     return `UNH+${messageRef}+APERAK:D:96A:UN:E5SE5A`;
   if (step.family === "UTILTS")
     return `UNH+${messageRef}+UTILTS:D:02B:UN:E5SE5A`;
-  return `UNH+${messageRef}+PRODAT:D:97A:UN:E2SE6A`;
+  throw new Error(`ediel_runtime_version_family_unsupported:${step.family}`);
 }
 
 function buildMockBody(
@@ -269,7 +269,10 @@ function buildMockPortalInput(params: {
     },
     params.systemTestContext,
   );
-  const unh = buildUnh(messageRef, params.step);
+  const prodat = params.step.family === "PRODAT"
+    ? selectRulebookVersion({ family: "PRODAT", asOf: new Date(parts.iso) })
+    : null;
+  const unh = prodat ? `UNH+${messageRef}+${prodat.messageTypeToken}` : buildUnh(messageRef, params.step);
   const messageSegments = [unh, ...body];
   const rawPayload = serializeEdifact([
     buildUnb({
@@ -287,7 +290,7 @@ function buildMockPortalInput(params: {
     `UNZ+1+${interchangeRef}`,
   ]);
 
-  const messageVersion = versionForFamily(params.step.family);
+  const messageVersion = prodat?.selectedVersion ?? versionForFamily(params.step.family);
   const isAck =
     params.step.family === "CONTRL" ||
     params.step.family === "APERAK" ||

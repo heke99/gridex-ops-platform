@@ -1,3 +1,4 @@
+import { plannedMarketWindow, instantMicros } from './underlayIntervals'
 import { supabaseService } from '@/lib/supabase/service'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
@@ -177,6 +178,7 @@ export async function updateMeterValueBillingReadiness(params: {
 
   const periodStart = stockholmDateForInstant(periodStartRaw)
   const periodEnd = stockholmDateForInstant(new Date(new Date(periodEndRaw).getTime() - 1))
+  const marketEndDate = new Date(Date.parse(periodEndRaw) - 1 + 3600000).toISOString().slice(0, 10)
   const periodsResponse = await supabaseService
     .from('customer_supply_periods')
     .select('*')
@@ -184,13 +186,17 @@ export async function updateMeterValueBillingReadiness(params: {
     .eq('metering_point_id', meteringPointId)
     .in('status', ['active', 'confirmed_by_grid_owner', 'ending', 'ended'])
     .lte('start_date', periodStart)
-    .or(`end_date.is.null,end_date.gte.${periodEnd}`)
+    .or(`end_date.is.null,end_date.gte.${marketEndDate}`)
     .or(`market_start_at.is.null,and(market_start_at.lte.${periodStartRaw},or(market_end_at.is.null,market_end_at.gte.${periodEndRaw}))`)
     .or(`status.neq.ending,and(market_start_at.lte.${periodStartRaw},market_end_at.gte.${periodEndRaw},source_end_message_id.not.is.null,end_date.not.is.null)`)
     .order('market_start_at', { ascending: true, nullsFirst: false })
     .limit(3)
   if (periodsResponse.error) throw periodsResponse.error
-  const civilCandidates = (periodsResponse.data ?? []) as Array<Record<string, unknown>>
+  const civilCandidates = ((periodsResponse.data ?? []) as Array<Record<string, unknown>>).filter(row => {
+    if (!row.end_date || String(row.end_date) >= periodEnd) return true
+    const planned = plannedMarketWindow(row)
+    return planned && instantMicros(planned.end)! >= instantMicros(periodEndRaw)!
+  })
   // Only source periods with exact market boundaries can authorize readiness.
   // Preserve legacy no-proof diagnostics if no exact candidate was returned.
   const exactCandidates = civilCandidates.filter(row => typeof row.market_start_at === 'string')

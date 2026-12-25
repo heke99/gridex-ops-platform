@@ -9,8 +9,8 @@
 // installeras. Ett plattformsgemensamt certifikat har inget bolag att spara prövningen på;
 // där används systemCertificateLifetime och anroparen sparar svaret i sitt eget ärende.
 import { z } from 'zod'
-import { reviewSystemCertificate } from '@/lib/ediel/operations/messages166'
-import { actOnRuleReview, recordRuleReview, reviewRpc, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
+import { reviewRulesFor, type ReviewRules } from '@/lib/ediel/reviews/reviewRules'
+import { actOnRuleReview, recordRuleReview, reviewRpc, RULE_REVIEW_EDITION, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
 import { parsePublicCertificate, type ParsedPublicCertificate } from '@/lib/ediel/security/certificateCdp'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { stockholmDateForInstant, stockholmDateTimeInputToUtc, strictIsoDate } from '@/lib/time/stockholm'
@@ -28,12 +28,12 @@ export type SystemCertificateIssue = z.infer<typeof issueSchema>
 /** Löptiden enligt utfärdandedagen, tillsammans med certifikatets oförändrade giltighet. */
 export function systemCertificateLifetime(input: {
   ownerId: string, environment: 'test' | 'production', certificateId: string, certificate: ParsedPublicCertificate, issue: SystemCertificateIssue
-}) {
+}, rules: ReviewRules = reviewRulesFor(RULE_REVIEW_EDITION)) {
   const { certificate, issue } = input
   // Gäller varken rotcertifikat eller spärrlistor.
   if (certificate.isCa) return null
   const scope = { companyId: input.ownerId, environment: input.environment, caseId: input.certificateId, legalPartyId: input.ownerId, objectId: certificate.fingerprintSha256 }
-  return reviewSystemCertificate(scope, { ...scope, at: stockholmDateTimeInputToUtc(`${issue.issuedOn}T00:00`, null), reference: issue.reference,
+  return rules.reviewSystemCertificate(scope, { ...scope, at: stockholmDateTimeInputToUtc(`${issue.issuedOn}T00:00`, null), reference: issue.reference,
     kind: 'PRODAT-system', verified: true, notBefore: certificate.notBefore, notAfter: certificate.notAfter })
 }
 
@@ -52,13 +52,15 @@ async function readOwnCertificate(companyId: string, certificateId: string): Pro
 async function save(companyId: string, own: OwnCertificate, actorUserId: string | null): Promise<RuleReviewReceipt> {
   const { certificate } = own
   const subjectKey = `${own.id}:${certificate.fingerprintSha256}`
-  const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews', 'documentation').eq('rule_id', SYSTEM_CERTIFICATE_RULE)
+  const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews', 'documentation,rule_edition').eq('rule_id', SYSTEM_CERTIFICATE_RULE)
     .eq('subject_type', SUBJECT).eq('subject_key', subjectKey).maybeSingle()
   if (error) throw error
-  const issue = issueSchema.safeParse((data as { documentation?: unknown } | null)?.documentation).data ?? null
-  const lifetime = issue && systemCertificateLifetime({ ownerId: companyId, environment: own.environment, certificateId: own.id, certificate, issue })
+  const row = data as { documentation: unknown, rule_edition: string } | null
+  const rules = reviewRulesFor(row ? row.rule_edition : RULE_REVIEW_EDITION)
+  const issue = issueSchema.safeParse(row?.documentation).data ?? null
+  const lifetime = issue && systemCertificateLifetime({ ownerId: companyId, environment: own.environment, certificateId: own.id, certificate, issue }, rules)
   return recordRuleReview(companyId, actorUserId, {
-    environment: own.environment, ruleId: SYSTEM_CERTIFICATE_RULE, subjectType: SUBJECT, subjectKey,
+    evaluatedEdition: rules.reference, environment: own.environment, ruleId: SYSTEM_CERTIFICATE_RULE, subjectType: SUBJECT, subjectKey,
     status: !issue ? 'watch' : lifetime ? 'observed' : 'action_required',
     inputRefs: { certificateId: own.id, serialNumber: certificate.serialNumber, issuedOn: issue?.issuedOn ?? null, issueReference: issue?.reference ?? null },
     outcome: { result: !issue ? 'certificate_issue_not_proven' : lifetime ? 'certificate_lifetime_reviewed' : 'certificate_issue_not_consistent',

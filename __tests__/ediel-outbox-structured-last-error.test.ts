@@ -76,6 +76,17 @@ describe('cancelled APERAK worker disposition', () => {
 
 const send = () => sendOutboxItem({ actorUserId: 'own-worker', outboxItemId: 'own-outbox', workerId: 'own-worker', alreadyClaimed: true })
 
+// r4456: 12.6
+it.each(['cancelled','queued'])('closes the own unsent PRODAT attempt when cancellation is observed from %s', async status => {
+  const error='ediel_transport_prodat_cancelled'
+  io.get.mockResolvedValue({ id:'own-message', company_id:'own-company', environment:'test',
+    direction:'outbound', message_family:'PRODAT', message_code:'Z01', status })
+  io.sendSmtp.mockRejectedValue({ code:'23514', message:error })
+  expect(await send()).toEqual({status:'blocked',error,messageId:null})
+  expect(io.sendSmtp).toHaveBeenCalledTimes(status==='cancelled'?0:1)
+  expect(queued).toMatchObject({status:'superseded',locked_at:null,locked_by:null,attempts:2,current_send_attempt_id:'own-attempt',last_error:error})
+})
+
 async function failWith(thrown: unknown) {
   io.get.mockImplementation(async () => { throw thrown })
   const result = await send()
@@ -119,4 +130,13 @@ describe('sendOutboxItem structured last_error', () => {
     queued = { ...queued, status: 'sending', locked_by: 'own-worker', locked_at: at }
     expect(await failWith({ foo: 'bar' })).toBe('unknown_error')
   })
+})
+
+// r4456: 12.6
+it('holds a historical send timestamp instead of closing a cancelled message as unsent',async()=>{
+  io.get.mockResolvedValue({ id:'own-message', company_id:'own-company', environment:'test',
+    direction:'outbound', message_family:'PRODAT', message_code:'Z01', status:'cancelled', message_sent_at:at })
+  expect(await send()).toMatchObject({status:'blocked',error:'ediel_historical_transport_receipt_unavailable'})
+  expect(queued.status).toBe('blocked')
+  expect(io.sendSmtp).not.toHaveBeenCalled()
 })

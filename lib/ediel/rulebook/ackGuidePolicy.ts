@@ -231,8 +231,13 @@ export function validateCanonicalAckGuide(input:{policy:CanonicalEdielPolicy;raw
   return issues
  }
  const utilts=input.policy.guide.documentName.includes('UTILTS'),constraints=utilts?CANONICAL_ACK_GUIDE_CONSTRAINTS.UTILTS:CANONICAL_ACK_GUIDE_CONSTRAINTS.PRODAT
+ // The frozen 26.A projection is historical. Check the physical UNH
+ // against the guide selected for this ACK, including overlap receptions.
+ const association=input.policy.associationAssignedCode
+ const guides=input.policy.direction==='inbound'?input.policy.acceptedInboundGuides:input.policy.acceptedOutboundGuides
+ const registered=utilts||guides.some(g=>g.family==='APERAK'&&g.associationAssignedCode===association)
  if(utilts && hasUtiltsSubaddress(wire))add('ACK_UTILTS_PRODAT_SUBADDRESS_FORBIDDEN','UTILTS-APERAK får inte använda subadress.','UNB')
- if(!equal(type,[...constraints.technicalProfile.slice(0,4),input.policy.associationAssignedCode??'']))add('ACK_APERAK_PROFILE_INVALID','APERAK ska följa den redan valda ursprungsfamiljens tekniska profil.','UNH/S009')
+ if(!registered||!equal(type,[...constraints.technicalProfile.slice(0,4),association??'']))add('ACK_APERAK_PROFILE_INVALID','APERAK ska följa den redan valda ursprungsfamiljens tekniska profil.','UNH/S009')
  const bgms=all('BGM'),bgm=bgms[0]
  if(bgms.length!==1)add('ACK_APERAK_BGM_CARDINALITY','APERAK ska ha ett BGM.','BGM')
  if(utilts){

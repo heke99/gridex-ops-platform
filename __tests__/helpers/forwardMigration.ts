@@ -39,6 +39,9 @@ export function isCaptured(file: string): boolean {
   // Trafik med testsystemet (2.6), en CONTRL per fil och bilaterala avtal för Z03H (1.16d) lades till efter den här bilden av samling 12.
   if (sha256 === '8d882b14c88b81d1f38016dc32fff08c3367f0fe9691224c1f6798ae4c028b99' &&
       /^(20270103140000|20270103150000|20270103400000)_/.test(file)) return false
+  // Bilden för samling 10 och 11 slutar med 20270120540090. Samling 12 har egna migreringar med lägre nummer.
+  if (sha256 === 'c48d4fe327c0e36fa6090d8e33940d717deb44c3e743c04dea435ac83914ecd2' &&
+      /^202701205[0-3]\d{4}_/.test(file)) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 

@@ -1,11 +1,13 @@
 import {beforeEach,expect,it,vi} from 'vitest'
 import {NextRequest,NextResponse} from 'next/server'
-const io=vi.hoisted(()=>({access:vi.fn(),archive:vi.fn(),read:vi.fn(),bytes:vi.fn(),review:vi.fn(),scope:vi.fn()}))
+const io=vi.hoisted(()=>({rpc:vi.fn(),access:vi.fn(),archive:vi.fn(),read:vi.fn(),bytes:vi.fn(),review:vi.fn(),scope:vi.fn()}))
 // No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
 vi.mock('@/lib/customers/protectedIdentity', () => ({
   protectedCustomerAccess: async () => 'none', protectedExportAccess: async () => 'none', isBillingPartner: () => true, customerFileAccess: async () => 'none', requireCustomerFileAccess: async () => undefined, protectedCustomerIds: async () => new Set<string>(),
   maskProtectedCustomers: <T>(value: T) => value, RESTRICTED_CUSTOMER_MESSAGE: 'Kunden hanteras av behörig handläggare.',
 }))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
+import {POST as link} from '@/app/api/ediel/regulated-supply-sources/[artifactId]/link/route'
 vi.mock('@/lib/admin/apiGuards',()=>({requireAdminApiAccess:io.access}))
 vi.mock('@/lib/ediel/production/regulatedSupplyGroundIntake',()=>({REGULATED_SUPPLY_SOURCE_MAX_BYTES:8*1024*1024,archiveRegulatedSupplyGround:io.archive,readRegulatedSupplyGroundArtifact:io.read,readRegulatedSupplyGroundBytes:io.bytes,reviewRegulatedSupplyGround:io.review,readRegulatedSupplyGroundScope:io.scope}))
 import {POST as archive} from '@/app/api/ediel/regulated-supply-sources/route'
@@ -24,3 +26,20 @@ it('requires separate review permission and returns actual issuer hold without s
 it('binary original read is private attachment and scoped to server current company',async()=>{const response=await source(request(),params);expect(await response.text()).toBe('TEST');expect(response.headers.get('content-disposition')).toBe(`attachment; filename="underlag-${id}.txt"`);expect(response.headers.get('cache-control')).toBe('private, no-store');expect(response.headers.get('x-content-type-options')).toBe('nosniff');expect(io.bytes).toHaveBeenCalledExactlyOnceWith({companyId:'current-company',actorUserId:'current-user',artifactId:id})})
 it('denied/unselected scope/invalid selector performs no read or native write',async()=>{io.access.mockResolvedValue({response:NextResponse.json({error:'Denied'},{status:403})});expect((await source(request(),params)).status).toBe(403);io.access.mockResolvedValue({guard:{companyId:null,userId:'current-user'}});expect((await metadata(request(),params)).status).toBe(403);expect(io.read).not.toHaveBeenCalled();expect(io.bytes).not.toHaveBeenCalled()})
 it('streamed body is bounded and native reviewer revocation errors do not disclose raw data',async()=>{const oversized=new NextRequest('http://localhost/api/ediel/regulated-supply-sources',{method:'POST',headers:{'content-length':'99999999'},body:'{}'});expect((await archive(oversized)).status).toBe(413);expect(io.archive).not.toHaveBeenCalled();io.review.mockRejectedValue(Error('PRIVATE CUSTOMER SQL'));const response=await review(request({sourceHash:hash,scopeHash:hash,decision:'approve',reason:'Review'}),params);expect(response.status).toBe(403);expect(await response.text()).not.toContain('PRIVATE')})
+
+it('kopplar bara med serverns bolag, handläggare och granskningsrätt',async()=>{
+  for(const body of [{messageId:id,reason:' '},{messageId:id,reason:'Skäl',companyId:id}]) {
+    expect((await link(request(body),params)).status).toBe(400)
+  }
+  expect(io.rpc).not.toHaveBeenCalled()
+  io.rpc.mockResolvedValueOnce({data:true,error:null}).mockResolvedValueOnce({data:null,error:{message:'PRIVATE'}})
+  const submit=()=>link(request({messageId:id,reason:'  Skäl  '}),params)
+  expect((await submit()).status).toBe(200)
+  expect(io.access).toHaveBeenCalledWith({allOf:['communication.write','contracts.read','metering.write','ediel.regulated_supply.review']})
+  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_link_received_supply_ground_v1',{
+    p_company_id:'current-company',p_actor_user_id:'current-user',p_source_message_id:id,p_artifact_id:id,p_reason:'Skäl',
+  })
+  const failed=await submit()
+  expect(failed.status).toBe(409)
+  expect(await failed.text()).not.toContain('PRIVATE')
+})

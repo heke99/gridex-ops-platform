@@ -188,6 +188,20 @@ export async function updateOperationTaskStatusFromAdminAction(
     throw new Error('Uppgiften kräver ett beslut: fakturan står fast eller fakturan är krediterad.')
   }
 
+  if (task.task_type === 'ediel_prodat_edition_expired' && (status === 'done' || status === 'cancelled')) {
+    const reason = formValue(formData,'reason')?.trim()
+    const version = formValue(formData,'version')
+    if (!reason || reason.length>1000 || !version || !Number.isFinite(Date.parse(version)) || status!=='done')
+      throw new Error('Ange ett skäl och avsluta uppgiften från uppgiftslistan.')
+    const { data:closed, error:failure } = await supabase.rpc('gridex_resolve_expired_prodat_task_v1',{
+      p_company:task.company_id,p_task:taskId,p_version:version,p_note:reason,
+    })
+    if (failure || closed!==true) throw new Error('Uppgiften kunde inte avslutas. Kontrollera bolag och aktuell uppgift.')
+    revalidatePath('/admin/operations/tasks')
+    revalidatePath('/admin/work-queue')
+    return
+  }
+
   const saved = await updateOperationTaskStatus(supabase, {
     taskId,
     companyId: task.company_id,

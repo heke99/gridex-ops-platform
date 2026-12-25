@@ -13,11 +13,18 @@ const input = 'rounded border p-2'
 type Platform = {actor_id:string;ediel_id:string}
 type Shared = {actor_id:string;contact_name:string;contact_email:string;contact_phone:string;return_email?:never}
 
+function Notice({children}: {children: React.ReactNode}) {
+  return <section className="mx-auto max-w-3xl space-y-4 p-6">
+    <h1 className="text-2xl font-semibold">Kontaktprofil</h1>
+    {children}
+  </section>
+}
+
 export default async function Contacts({searchParams}:{searchParams:Promise<Record<string,string>>}) {
   const {roles} = await requirePlatformAdminAccess()
   const params = await searchParams
   const id = params.company
-  if (!id || !isUuid(id)) return <Link href="/admin/ediel/ny-elhandlare">Välj bolag</Link>
+  if (!id || !isUuid(id)) return <Notice><Link href="/admin/ediel/ny-elhandlare">Välj bolag för kontaktprofilen</Link></Notice>
   const env = params.environment==='production'?'production':'test'
   const recipient = params.new?'':params.recipient || 'Nätföretag'
   const network = recipient==='Nätföretag'
@@ -28,13 +35,13 @@ export default async function Contacts({searchParams}:{searchParams:Promise<Reco
     network?db.rpc('gridex_platform_agent_v1',{p_environment:env,p_on:currentStockholmCalendarDate()}).single<Platform>():null,
     network?db.rpc('gridex_network_contact_v1',{p_environment:env}).maybeSingle<Shared>():null,
   ])
-  if (!company.data || contacts.error) return <p role="alert">Kunde inte läsa kontaktuppgifterna.</p>
+  if (!company.data || contacts.error) return <Notice><p role="alert">Kunde inte läsa kontaktuppgifterna.</p></Notice>
   const profile = network ? shared?.data : contacts.data?.find(row=>row.recipient_type===recipient)
   const base = '/admin/ediel/kontaktprofil?company='+id+'&environment='+env
   const url = base+'&recipient='
   const canEdit = !network || (!!platform?.data && roles.some(isPlatformSuperAdminRole))
   const ediel = env==='production'?company.data.production_ediel_id:company.data.test_ediel_id
-  return <main className="mx-auto max-w-3xl space-y-5 p-6">
+  return <section className="mx-auto max-w-3xl space-y-5 p-6">
     <Link href={'/admin/ediel/ny-elhandlare?company='+id+'&environment='+env}>Till anslutningen</Link>
     <h1 className="text-xl font-semibold">Kontaktprofil · {company.data.name} · {env==='production'?'produktion':'test'}</h1>
     <nav className="flex flex-wrap gap-3">
@@ -42,7 +49,7 @@ export default async function Contacts({searchParams}:{searchParams:Promise<Reco
         <Link key={t} className="underline" href={url+encodeURIComponent(t)}>{t}</Link>)}
       <Link href={base+'&new=1'}>Ny mottagartyp</Link>
     </nav>
-    {params.error && <p role="alert">Kontrollera kontaktuppgifter och behörighet.</p>}
+    {params.error && <p role="alert">Ändringen kunde inte sparas. Kontrollera kontaktuppgifterna och att du har rätt att ändra profilen.</p>}
     {params.saved && <p role="status">Profilen är sparad.</p>}
     {network && <p>{platform?.data?'Gemensam kontakt för alla bolag i miljön. Bara en superadministratör kan ändra den.':'Ombud saknas för miljön.'}</p>}
     <form key={base+recipient} action={saveContact}>
@@ -68,7 +75,7 @@ export default async function Contacts({searchParams}:{searchParams:Promise<Reco
       </form>
       {params.reference && <Draft company={{...company.data,ediel}} env={env} agent={platform.data} reference={params.reference} contact={shared?.data??null}/>}
     </section>}
-  </main>
+  </section>
 }
 
 async function Draft({company,env,agent,reference,contact}:{

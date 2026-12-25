@@ -10,7 +10,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { fetchReceiverCertificatesFromExpisoft } from '@/lib/ediel/security/expisoftCertificateDirectory'
-import { recipientCertificateState, recipientPlaintextDecision } from '@/lib/ediel/security/recipientCertificatePlaintext'
+import { recipientCertificateInventory, recipientPlaintextDecision } from '@/lib/ediel/security/recipientCertificatePlaintext'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 
 type JsonRecord = Record<string, unknown>
@@ -188,6 +188,7 @@ async function loadCommunicationRoute(routeId: string | null, companyId: string 
     .from('communication_routes')
     .select('*')
     .eq('id', routeId)
+    .or(`company_id.eq.${companyId},company_id.is.null`)
     .maybeSingle()
   if (error) throw error
   const route = (data as CommunicationRouteRow | null) ?? null
@@ -233,10 +234,12 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
   if (found.certificate) return { certificate: found.certificate, problem: null, message: null, reason: null }
   const companyId = text(params.profile.company_id)
   if (!companyId || !params.receiverEdielId) return problem('missing')
-  const state = () => recipientCertificateState({ companyId, receiverEdielId: params.receiverEdielId, routeCertificateId: text(params.profile.receiver_certificate_id) })
+  const state = (address?: string | null) => recipientCertificateInventory({
+    companyId, receiverEdielId: params.receiverEdielId, routeCertificateId: text(params.profile.receiver_certificate_id),
+  }, address)
   let current: Awaited<ReturnType<typeof state>>
-  try { current = await state() } catch { return problem('not_approved') }
-  if (params.search && params.receiverEmail && (current === 'missing' || current === 'expired')) {
+  try { current = await state(params.search ? params.receiverEmail : null) } catch { return problem('not_approved') }
+  if (params.search && params.receiverEmail && (current.state === 'missing' || current.state === 'expired' || current.otherAddressesOnly)) {
     try {
       const lookup = await fetchReceiverCertificatesFromExpisoft({ smtpEmail: params.receiverEmail, edielId: params.receiverEdielId, subaddress: routeReceiverSubaddress(params.profile), companyId })
       if (lookup.certificatesFound > 0) {
@@ -246,7 +249,7 @@ export async function findRecipientCertificate(params: RecipientCertificateParam
       }
     } catch { return problem('directory_unavailable') }
   }
-  return problem(current === 'present' ? 'not_approved' : current)
+  return problem(current.state === 'present' ? 'not_approved' : current.state)
 }
 
 function certificateEvidence(certificate: CertificateRow | null): JsonRecord {

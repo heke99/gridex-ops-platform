@@ -1,3 +1,4 @@
+import { portalDisplayBranding } from "@/lib/customer-portal/displayBranding";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { portalLogoutAction } from "@/lib/auth/logoutAction";
@@ -12,12 +13,7 @@ export default async function PortalLayout({
   children: ReactNode;
 }) {
   const context = await getCustomerPortalContext();
-  const supportEmail = context.companyId && context.customerIds.length > 0 && context.branding.companyId === context.companyId
-    ? context.branding.supportEmail
-    : null;
-  const supportHref = supportEmail
-    ? `mailto:${encodeURIComponent(supportEmail).replace("%40", "@")}`
-    : null;
+  const { portalName, supportHref } = portalDisplayBranding(context);
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-950">
@@ -25,7 +21,7 @@ export default async function PortalLayout({
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              {context.branding.portalName}
+              {portalName}
             </p>
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-950">
               Mina sidor

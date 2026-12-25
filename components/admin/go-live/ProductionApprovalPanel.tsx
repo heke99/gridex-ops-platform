@@ -1,4 +1,6 @@
+// r4456: NY.68 (17.4)
 import Link from 'next/link'
+import ProductionApprovalButton from './ProductionApprovalButton'
 import { approveCompanyProductionAction, resumeCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
 import { capabilityLabel, changedText, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
 import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
@@ -101,9 +103,9 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
           </label>
         ) : null}
         {options && !options.mayActivate ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får sätta bolaget i drift.</p> : null}
-        <button disabled={!canApprove} className="rounded-2xl bg-emerald-700 px-6 py-3 text-sm font-black text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-400">
-          {paused ? 'Återuppta' : block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
-        </button>
+        <ProductionApprovalButton disabled={!canApprove}
+          label={paused ? 'Återuppta' : block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
+        />
       </form>
     </section>
   )

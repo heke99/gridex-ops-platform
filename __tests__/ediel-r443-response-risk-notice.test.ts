@@ -57,7 +57,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Cronen prövar också återkallelsebevakningarna (20261223320000).
-  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch']) await applyForwardMigration(io.db, file)
+  for (const file of ['20261223310000_ediel_response_risk_notice', '20261223320000_ediel_withdrawal_watch', '20270120571001_last_resort_area_retry']) await applyForwardMigration(io.db, file)
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');

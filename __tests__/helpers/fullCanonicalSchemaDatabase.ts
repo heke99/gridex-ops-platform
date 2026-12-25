@@ -80,6 +80,9 @@ const UNHOSTED_OBJECTS = [
   /^FK CONSTRAINT ops_migration_provenance_receipts ops_migration_provenance_receipts_applied_ledger_version_fkey$/,
 ]
 
+/** The last commit whose captured schema (up to 20270120540090) holds none of collection 12's migrations. */
+export const CAPTURE_BEFORE_COLLECTION_12 = '8b4be72f82f0b03fb90c26235867e058c6b64084'
+
 // captureRef reads an earlier GEN capture from git (the state before a forward migration under test).
 export function canonicalSchemaForPglite(captureRef?: string) {
   const schema = captureRef

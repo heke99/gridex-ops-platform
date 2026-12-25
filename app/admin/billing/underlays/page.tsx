@@ -6,11 +6,12 @@ import { billingMeterLabels, fmt, readBillingPage, statusBadge } from '@/lib/pri
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
+import renderConsumptionReviews from './ConsumptionReviews'
 import GenerateUnderlayForm from './GenerateUnderlayForm'
 
 export const dynamic = 'force-dynamic'
 
-export default async function BillingUnderlaysPage({ searchParams }: { searchParams?: Promise<{ page?: string; billing_month?: string }> } = {}) {
+export default async function BillingUnderlaysPage({ searchParams }: { searchParams?: Promise<{ page?: string; billing_month?: string; review?:string }> } = {}) {
   const admin = await requireAdminPageKeyAccess('billing.workspace')
   const scope = await resolveAdminSelectedCompanyReadScope(admin)
   const companyId = scope.companyId
@@ -40,6 +41,7 @@ export default async function BillingUnderlaysPage({ searchParams }: { searchPar
     <div className="min-h-screen min-w-0 bg-slate-50">
       <AdminHeader title="Faktureringsunderlag" subtitle="Kontrollera inkomna mätvärden, underlag, prisstatus och vilka rader som är redo för prisförhandsgranskning." userEmail={admin.email} workspaceName={scope?.companyName} />
       <main className="min-w-0 space-y-6 p-4 lg:p-8">
+        {companyId && await renderConsumptionReviews({ companyId, result: params?.review })}
         {companyId && mayGenerate ? (
           <GenerateUnderlayForm key={`${companyId}:${admin.userId}`} companyId={companyId} actorUserId={admin.userId}
             initialMonth={billingMonth} />

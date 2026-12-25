@@ -122,7 +122,15 @@ beforeAll(async () => {
       select '${uid(78)}',company_id,'test',counterparty_actor_id,relation_type,false,valid_from,mandate_roles,
         edi_agreement_reference,edi_agreement_signed_on,svk_approved_on from tenant_counterparty_relations;`)
   // The company is not live here, so the approved actor test (20261231882000) never stands in for the evidence per code.
-  await db.exec(`alter table public.companies add column status text;
+  // Only a superadmin activates an agent, and only for a company that is being set up or is active (20270120543100).
+  await db.exec(`create schema if not exists auth;create table auth.users(id uuid,deleted_at timestamptz,banned_until timestamptz);
+    create table public.user_profiles(id uuid,user_status text);create table public.admin_users(user_id uuid,is_active boolean,role text);
+    create table public.roles(id uuid,key text,name text);create table public.user_roles(user_id uuid,company_id uuid,role_id uuid,role text,is_active boolean,status text);
+    insert into auth.users values('${uid(33)}');insert into public.user_profiles values('${uid(33)}','active');insert into public.admin_users values('${uid(33)}',true,'super_admin');
+    alter table public.companies add column is_active boolean default true,add column is_paused boolean default false,add column suspended_at timestamptz,
+      add column archived_at timestamptz,add column closed_at timestamptz,add column lifecycle_status text default 'onboarding';
+    ${ddl('gridex_ediel_readiness.agent_activation_intents', 'TABLE')}`)
+  await db.exec(`alter table public.companies add column status text default 'onboarding';
     ${ddl('public.ediel_production_state', 'TABLE')}
     ${ddl('public.ediel_mailboxes', 'TABLE')}
     ${ddl('public.ediel_send_locks', 'TABLE')}`)
@@ -147,6 +155,9 @@ beforeAll(async () => {
     'public.ediel_scoped_capability_readiness_v1',
     'public.ediel_require_scoped_capability_for_message_v1',
     'public.gridex_require_ediel_agt_for_ombud_change_v1',
+    'public.gridex_normalize_platform_role',
+    'public.canonical_actor_is_platform_admin',
+    'gridex_ediel_readiness.actor_is_super_admin_v1',
     'public.gridex_admin_set_ediel_transport_agent_status_v1',
   ]) {
     let sql = ddl(name)

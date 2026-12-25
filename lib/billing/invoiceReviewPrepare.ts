@@ -53,7 +53,7 @@ function hash(value: unknown) {
 
 function monthParts(value: string) {
   const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(value.trim())
-  if (!match) throw new Error('Ogiltig fakturamånad. Förväntat format YYYY-MM.')
+  if (!match) throw new DraftReviewError('Ogiltig fakturamånad. Förväntat format YYYY-MM.')
   return { billingMonth: value.trim(), year: Number(match[1]), month: Number(match[2]) }
 }
 
@@ -141,7 +141,7 @@ async function loadInvoiceCustomer(companyId: string, customerId: string) {
 function requireMatchingIdentity(row: Row, keys: string[], expected: string) {
   for (const key of keys) {
     if (row[key] !== undefined && row[key] !== null && text(row[key]) !== expected) {
-      throw new Error('Faktureringsunderlagets kund-/avtals-/anläggningsidentitet är motstridig.')
+      throw new DraftReviewError('Faktureringsunderlagets kund-/avtals-/anläggningsidentitet är motstridig.')
     }
   }
 }
@@ -156,7 +156,7 @@ async function loadSharedDraftDelivery(input: {
   const { companyId, customerId, contractId, underlay, contract } = input
   if (text(contract.company_id) !== companyId || text(contract.customer_id) !== customerId ||
       text(underlay.company_id) !== companyId) {
-    throw new Error('Kundavtalet tillhör inte faktureringsunderlagets bolag och kund.')
+    throw new DraftReviewError('Kundavtalet tillhör inte faktureringsunderlagets bolag och kund.')
   }
   requireMatchingIdentity(underlay, ['customer_contract_id', 'contract_id'], contractId)
   const customer = await loadInvoiceCustomer(companyId, customerId)
@@ -168,7 +168,7 @@ async function loadSharedDraftDelivery(input: {
   if (!completeContractAddress && contract.billing_address_same_as_site === true && (hasSiteIdentity || !confirmedEmail)) {
     const siteId = text(underlay.customer_site_id) ?? text(underlay.site_id)
     const meteringPointId = text(underlay.metering_point_id)
-    if (!siteId || !meteringPointId) throw new Error('Exakt anläggnings- och mätpunktsidentitet saknas.')
+    if (!siteId || !meteringPointId) throw new DraftReviewError('Exakt anläggnings- och mätpunktsidentitet saknas.')
     requireMatchingIdentity(underlay, ['customer_site_id', 'site_id'], siteId)
     requireMatchingIdentity(contract, ['customer_site_id', 'site_id'], siteId)
     requireMatchingIdentity(contract, ['metering_point_id'], meteringPointId)
@@ -188,7 +188,7 @@ async function loadSharedDraftDelivery(input: {
         text(site.company_id) !== companyId || text(meter.company_id) !== companyId ||
         text(site.customer_id) !== customerId || text(meter.customer_id) !== customerId ||
         !(text(meter.customer_site_id) ?? text(meter.site_id))) {
-      throw new Error('Exakt anläggning eller mätpunkt saknas inom samma bolag och kund.')
+      throw new DraftReviewError('Exakt anläggning eller mätpunkt saknas inom samma bolag och kund.')
     }
     requireMatchingIdentity(meter, ['customer_site_id', 'site_id'], siteId)
     siteAddress = { street: text(site.street), postalCode: text(site.postal_code), city: text(site.city), country: text(site.country) }
@@ -198,9 +198,9 @@ async function loadSharedDraftDelivery(input: {
     customer,
     siteAddress,
   }, 'shared')
-  if (!delivery.recipient) throw new Error('Fakturamottagare saknas på avtalet och kunden.')
+  if (!delivery.recipient) throw new DraftReviewError('Fakturamottagare saknas på avtalet och kunden.')
   if (!delivery.email && !delivery.postalAddress) {
-    throw new Error('Fakturan saknar bekräftad faktura-e-post eller komplett fakturaadress.')
+    throw new DraftReviewError('Fakturan saknar bekräftad faktura-e-post eller komplett fakturaadress.')
   }
   return { customer, delivery }
 }
@@ -230,7 +230,7 @@ async function ensureLockedPricing(input: {
     persist: true,
   })
   if (calculated.status !== 'success' || !calculated.pricingRunId) {
-    throw new Error(calculated.errors.join(' ') || 'Prisberäkningen blev inte klar.')
+    throw new DraftReviewError('Prisberäkningen blev inte klar.')
   }
   await lockPricingPreview({
     companyId: input.companyId,
@@ -238,7 +238,7 @@ async function ensureLockedPricing(input: {
     actorUserId: input.actorUserId,
   })
   const locked = await loadLockedUnderlayPricingWithCore(input)
-  if (!locked?.locked) throw new Error('Prisberäkningen kunde inte verifieras som låst.')
+  if (!locked?.locked) throw new DraftReviewError('Prisberäkningen kunde inte verifieras som låst.')
   return locked
 }
 
@@ -251,12 +251,12 @@ function buildCalculationSnapshot(input: {
 }) {
   const priceArea = text(input.underlay.price_area) ?? text(input.contract.price_area_used)
   if (!priceArea || !['SE1', 'SE2', 'SE3', 'SE4'].includes(priceArea)) {
-    throw new Error('Fakturan saknar entydigt elområde SE1–SE4.')
+    throw new DraftReviewError('Fakturan saknar entydigt elområde SE1–SE4.')
   }
   const contractId = text(input.contract.id)
   const snapshotContractId = text(input.priceSnapshot?.contract_id)
   if (snapshotContractId && contractId && snapshotContractId !== contractId) {
-    throw new Error('Prissnapshoten tillhör inte samma kundavtal.')
+    throw new DraftReviewError('Prissnapshoten tillhör inte samma kundavtal.')
   }
   return {
     schema: 'gridex_invoice_calculation_v1',
@@ -365,7 +365,7 @@ async function createDraft(input: {
   const customerId = text(input.underlay.customer_id)
   const contractId = text(input.underlay.customer_contract_id) ?? text(input.underlay.contract_id)
   if (!underlayId || !customerId || !contractId || contractId !== text(input.contract.id)) {
-    throw new Error('Faktureringsunderlagets kund-/avtalsidentitet är ofullständig.')
+    throw new DraftReviewError('Faktureringsunderlagets kund-/avtalsidentitet är ofullständig.')
   }
   const mode = invoiceDeliveryMode()
   // Validate identities and shared delivery before pricing locks or the atomic draft write.
@@ -375,20 +375,20 @@ async function createDraft(input: {
   await requireInvoiceSourceCopiesAvailable({ companyId: input.companyId, underlayId })
   const snapshotId = text(input.underlay.contract_price_snapshot_id) ?? text(input.underlay.pricing_snapshot_id) ?? text(input.contract.contract_price_snapshot_id)
   const priceSnapshot = await loadPriceSnapshot(input.companyId, snapshotId)
-  if (!priceSnapshot) throw new Error('Exakt kontraktsprissnapshot saknas.')
+  if (!priceSnapshot) throw new DraftReviewError('Exakt kontraktsprissnapshot saknas.')
   const invoiceCustomer = shared ? shared.customer : await loadInvoiceCustomer(input.companyId, customerId)
   const customerNumber = text(invoiceCustomer?.customer_number)
   // Same effective recipient/delivery as billing readiness and export.
   const delivery = shared?.delivery ?? resolveInvoiceDeliveryFor('document', { contract: input.contract as InvoiceDeliveryContract, customer: invoiceCustomer }, mode)
   const deliveryMethod = isFileProvider(input.provider) ? text(priceSnapshot.invoice_delivery_method) : null
   if (deliveryMethod && deliveryMethod !== 'paper' && deliveryMethod !== 'email') {
-    throw new Error('Filexporten stöder inte fakturans valda leveranssätt.')
+    throw new DraftReviewError('Filexporten stöder inte fakturans valda leveranssätt.')
   }
   if (deliveryMethod === 'paper' && !delivery.postalAddress) {
-    throw new Error('Pappersfaktura har valts men en komplett fakturaadress saknas.')
+    throw new DraftReviewError('Pappersfaktura har valts men en komplett fakturaadress saknas.')
   }
   if (deliveryMethod === 'email' && !delivery.email) {
-    throw new Error('Faktura via e-post har valts men en bekräftad faktura-e-post saknas.')
+    throw new DraftReviewError('Faktura via e-post har valts men en bekräftad faktura-e-post saknas.')
   }
   // Owner decision 2026-12-02: the company's own terms and profile are frozen before any pricing side effect.
   const frozenConfiguration = await loadFrozenBillingConfiguration(input.companyId, underlayId, input.freezeMonth)
@@ -397,7 +397,7 @@ async function createDraft(input: {
     billingUnderlayId: underlayId,
     actorUserId: input.actorUserId,
   })
-  if (!pricing.pricingRunId) throw new Error('Låst pricing_run saknas.')
+  if (!pricing.pricingRunId) throw new DraftReviewError('Låst pricing_run saknas.')
   const frozenUnderlay = { ...input.underlay, billing_configuration_snapshot_sha256: frozenConfiguration.sha }
   // The terms live in the hashed, immutable calculation snapshot; approval, file and dispatch read only them.
   const calculationSnapshot = {
@@ -551,7 +551,7 @@ async function createDraft(input: {
     return 'price-timeline-review' as const
   }
   if (created.error?.code === '23514' && created.error.message === 'billing_underlay_contract_case_hold') {
-    throw new Error('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
+    throw new DraftReviewError('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
   }
   if (created.error) throw created.error
   if (created.data?.existing === true) return 'existing' as const
@@ -568,6 +568,16 @@ async function createDraft(input: {
     idempotencyKey: `invoice-review-created:${canonicalKey}`,
   }).catch(() => null)
   return 'created' as const
+}
+
+// Endast fasta förklaringar, aldrig feltext från prisunderlag eller databasanrop.
+class DraftReviewError extends Error {}
+
+function preparationMessage(error: unknown, fallback: string): string {
+  if (error instanceof DraftReviewError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
+    return error.message
+  }
+  return fallback
 }
 
 class GroupedDraftError extends Error {
@@ -619,11 +629,11 @@ async function createGroupedDraft(input: {
   contracts: Map<string, Row>
   freezeConfigurations: () => Promise<Map<string, string>>
 }) {
-  if (!input.actorUserId) throw new Error('Välj en behörig fakturaberedare för samlingsfakturan.')
+  if (!input.actorUserId) throw new DraftReviewError('Välj en behörig fakturaberedare för samlingsfakturan.')
   if (input.underlays.length < 2) throw new GroupedDraftError('invoice_group_distinct_sites_required')
   const profile = await supabaseService.from('customers')
     .select('billing_profile_revision').eq('company_id', input.companyId).eq('id', input.customerId).single()
-  if (profile.error || !profile.data) throw new Error('Kundens aktuella fakturauppgifter kunde inte bekräftas.')
+  if (profile.error || !profile.data) throw new DraftReviewError('Kundens aktuella fakturauppgifter kunde inte bekräftas.')
 
   const members = []
   for (const underlay of input.underlays) {
@@ -645,7 +655,7 @@ async function createGroupedDraft(input: {
     if (!pricing?.locked || !pricing.pricingRunId) throw new GroupedDraftError('invoice_group_price_not_locked')
     const priceSnapshot = await loadPriceSnapshot(input.companyId,
       text(underlay.contract_price_snapshot_id) ?? text(underlay.pricing_snapshot_id) ?? text(contract.contract_price_snapshot_id))
-    if (!priceSnapshot) throw new Error('En vald anläggning saknar bekräftade pris- och leveransvillkor.')
+    if (!priceSnapshot) throw new DraftReviewError('En vald anläggning saknar bekräftade pris- och leveransvillkor.')
     const channel = text(priceSnapshot.invoice_delivery_method)
     members.push({ underlay, contract, priceSnapshot, pricing, source: {
       underlayId,
@@ -684,7 +694,7 @@ async function createGroupedDraft(input: {
   if (saved.error) throw new GroupedDraftError(readInvoiceGroupPreparationCode(saved.error.message) ?? 'invoice_group_prepare_failed')
   const receipt = saved.data as { invoice_id?: string; existing?: boolean } | null
   if (!receipt?.invoice_id || typeof receipt.existing !== 'boolean') {
-    throw new Error('Samlingsfakturans kvitto kunde inte bekräftas. Läs om beredningen.')
+    throw new DraftReviewError('Samlingsfakturans kvitto kunde inte bekräftas. Läs om beredningen.')
   }
   return receipt.existing
 }
@@ -736,10 +746,10 @@ async function prepareLockedMonth(input: PreparationInput) {
     ? null
     : text(input.billingUnderlayId)
   if (input.customerId !== undefined && input.customerId !== null && !customerScope) {
-    throw new Error('Fakturaförberedelse fick ett tomt customerId-scope.')
+    throw new DraftReviewError('Fakturaförberedelse fick ett tomt customerId-scope.')
   }
   if (input.billingUnderlayId !== undefined && input.billingUnderlayId !== null && !underlayScope) {
-    throw new Error('Fakturaförberedelse fick ett tomt billingUnderlayId-scope.')
+    throw new DraftReviewError('Fakturaförberedelse fick ett tomt billingUnderlayId-scope.')
   }
 
   const includeSeriesBasis = Boolean(input.freshPriceableUnderlayIds?.length && input.priceTimelineReviewContractIds?.length)
@@ -750,7 +760,7 @@ async function prepareLockedMonth(input: PreparationInput) {
     (!underlayScope || text(row.id) === underlayScope),
   )
   if (underlayScope && underlays.length !== 1) {
-    throw new Error('Exakt faktureringsunderlag kunde inte hittas inom valt bolag, kund och månad.')
+    throw new DraftReviewError('Exakt faktureringsunderlag kunde inte hittas inom valt bolag, kund och månad.')
   }
 
   const underlayIds = underlays.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
@@ -818,7 +828,7 @@ async function prepareLockedMonth(input: PreparationInput) {
     } catch (error) {
       failed += 1
       groupErrorCodes.add(error instanceof GroupedDraftError ? error.code : 'invoice_group_prepare_failed')
-      errors.push({ billingUnderlayId: String(group[0].id), error: error instanceof Error ? error.message : 'Samlingsfakturan kunde inte beredas.' })
+      errors.push({ billingUnderlayId: String(group[0].id), error: preparationMessage(error, 'Samlingsfakturan kunde inte beredas.') })
     }
   }
   let preparedSeriesSources = 0
@@ -889,7 +899,7 @@ async function prepareLockedMonth(input: PreparationInput) {
     try {
       const contractId = text(underlay.customer_contract_id) ?? text(underlay.contract_id)
       const contract = contractId ? contracts.get(contractId) : null
-      if (!contract) throw new Error('Exakt kundavtal saknas eller ligger utanför tenant.')
+      if (!contract) throw new DraftReviewError('Exakt kundavtal saknas eller ligger utanför tenant.')
       const outcome = await createDraft({
         companyId: input.companyId,
         billingMonth: input.billingMonth,
@@ -905,7 +915,7 @@ async function prepareLockedMonth(input: PreparationInput) {
       else created += 1
     } catch (error) {
       failed += 1
-      errors.push({ billingUnderlayId: underlayId, error: error instanceof Error ? error.message : 'Draftfakturan kunde inte skapas.' })
+      errors.push({ billingUnderlayId: underlayId, error: preparationMessage(error, 'Fakturautkastet kunde inte skapas.') })
     }
   })
   for (let offset = 0; offset < jobs.length; offset += 10) {

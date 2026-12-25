@@ -31,6 +31,14 @@ function definition(kind: 'TABLE' | 'FUNCTION', name: string) {
   return schema.slice(start, end + delimiter[1].length + 1)
 }
 
+// 20270120540200 changed only which claimed rows are returned: a reply held by the guard is not handed out.
+// The 20261008 correction accepts only its own exact successor, so it runs on the text without that edit.
+const claimName = 'public.claim_ediel_outbox_item('
+const heldRowsOut = "select * from claimed where status = 'sending';"
+const capturedClaim = definition('FUNCTION', claimName)
+const claimBeforeHold = capturedClaim.replace(heldRowsOut, () => 'select * from claimed;')
+const installClaim = (sql: string) => db.exec(sql.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+
 async function snapshot() {
   return (await db.query<{ value: Row }>(`select jsonb_build_object(
     'messages',(select jsonb_agg(to_jsonb(m) order by id) from ediel_messages m),
@@ -60,7 +68,7 @@ beforeEach(async () => {
   db = new PGlite()
   await db.exec('create role service_role; create role anon; create role authenticated; create schema gridex_ediel_technical_ack')
   for (const table of ['ediel_messages', 'ediel_outbox']) await db.exec(definition('TABLE', `public.${table} (`))
-  await db.exec(definition('FUNCTION', 'public.claim_ediel_outbox_item('))
+  await db.exec(claimBeforeHold)
   await db.exec(`revoke all on function public.claim_ediel_outbox_item(uuid,text,uuid) from public,anon,authenticated;
     grant execute on function public.claim_ediel_outbox_item(uuid,text,uuid) to service_role;
     create table public.finite_private_reader_port(proof jsonb,behavior text default '',calls integer default 0);
@@ -108,6 +116,8 @@ beforeEach(async () => {
   originalMetadata = await proc()
   delete originalMetadata.prosrc
   if (existsSync(forwardPath)) await db.exec(readFileSync(forwardPath, 'utf8'))
+  // Every behavior below runs on the captured current function.
+  await installClaim(capturedClaim)
 })
 afterEach(async () => { await db.close() })
 
@@ -217,6 +227,8 @@ describe('protected technical CONTRL single-item claim consumer', () => {
     expect(await snapshot()).toEqual(before)
   })
   it('preserves the function OID, all metadata and the exact inert successor on reapplication', async () => {
+    expect((await proc()).prosrc).toBe(/\bAS (\$\w*\$)([\s\S]*)\1;$/.exec(capturedClaim)![2])
+    await installClaim(claimBeforeHold)
     const before = await proc()
     const currentMetadata = { ...before }
     delete currentMetadata.prosrc

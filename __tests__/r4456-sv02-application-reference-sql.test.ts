@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { topLevelStatements } from './helpers/forwardMigration'
-import { A, B, file, ID_A, ID_B, id, MEMBER_A, MEMBER_B, prepareSharedAddress, prodat, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
+import { A, B, AGENT, ADDRESS, ACTOR, SENDER, file, ID_A, ID_B, id, MEMBER_A, MEMBER_B, prepareSharedAddress, prodat, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
@@ -44,7 +44,7 @@ beforeAll(async () => {
   for (const [key, value] of Object.entries(SMTP_ENV)) vi.stubEnv(key, value)
   await stack.start(async db => {
     await prepareSharedAddress(db, MIGRATION)
-    await insertMigrationReferenceRows(db, ['gridex_ediel_common_header.source_editions', `${SCHEMA}.guide_extensions`])
+    await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs','gridex_ediel_retention.process_class_catalog','gridex_ediel_common_header.source_editions', `${SCHEMA}.guide_extensions`])
     // B är också energitjänsteföretag. A är bara elleverantör. Ombudets mandat för B gäller båda rollerna.
     await db.exec(`set session_replication_role = replica;
       update tenant_counterparty_relations set mandate_roles = '{electricity_supplier,energy_service_company}' where company_id='${B}';
@@ -208,3 +208,53 @@ describe('svaret till avsändaren', () => {
     finally { await s.seed(`update tenant_actor_roles set valid_to = null where company_id = '${B}' and role_code = 'energy_service_company'`) }
   }, 180_000)
 })
+
+// r4456: 13.2b, SV.02, VA.26, NY.35, AV06, SV.08
+it.each([
+  [A, ID_A, '', '20261219', '20261229', 'Före 2027', 'saknas'],
+  [B, ID_B, DGI, '20270331', '20270401', 'NY.35', 'fel'],
+  [AGENT, ADDRESS, '', '20270701', '20270702', 'SV.08', 'saknas'],
+  [A, ID_A, DGI, '20270630', '20270701', 'J04', 'fel'],
+])('Z04A med fel i 311 ger beslutsstöd i %s för %s, %s och %s', async (company, legal, application, doc, start, rule, problem) => {
+  if (company === AGENT) await s.seed(`
+    update companies set production_ediel_id='${ADDRESS}', organization_number='5560000001' where id='${company}';
+    insert into grid_owners(id,company_id,name,ediel_id,environment,is_active,lifecycle_status,owner_code)
+      values ('${id(770)}','${company}','Test','${SENDER}','production',true,'active','TES');
+    insert into last_resort_roles(company_id,environment,grid_owner_id,grid_areas,valid_from,source_reference,mode,actor_user_id)
+      values ('${company}','production','${id(770)}',array['TES'],'2027-07-01','Prov','never','${ACTOR}');`)
+  const raw = wire(legal, 'Z04', 'Z26', application).replace('20261222', doc).replace('20270201', start)
+  s.deliver(raw)
+  const job = await s.runJob()
+  const items = await s.rows<{company_id:string,ediel_message_id:string,description:string,minutes:number}>(
+    `select t.company_id,m.id ediel_message_id,t.description,
+      extract(epoch from (t.due_at-m.message_received_at))::int/60 minutes from customer_operation_tasks t join ediel_messages m
+     on t.company_id=m.company_id and t.metadata->>'lastResortMessageId'=m.id::text`)
+  expect(job.debug.autoProcessErrors).toEqual([])
+  expect(items, JSON.stringify([job.debug.autoProcessErrors, await s.mails(), await s.blocked()])).toHaveLength(1)
+  const [item] = items
+  expect(item.company_id).toBe(company)
+  expect(item.minutes).toBe(30)
+  if (company === AGENT) expect(item.description).toContain('1 av 1')
+  const [message] = (await s.inbound()).filter(row => row.company_id === company)
+  expect(message.id).toBe(item.ediel_message_id)
+  expect(message.raw_payload).toBe(raw)
+  for (const word of ['svensk tid', 'elmarknad', 'Z04A', 'Z26', '311', problem, '11111', legal, rule, 'APERAK', 'område']) expect(item.description.toLowerCase()).toContain(word.toLowerCase())
+  expect(item.description).not.toMatch(/42\/260|41\/311|42\/311|KUND-|Provnamn/)
+  expect(await aperak()).toEqual([])
+  expect(await s.visibleTo(company === B ? MEMBER_A : MEMBER_B, 'customer_operation_tasks')).not.toContain(message.id)
+}, 120_000)
+
+// r4456: 12.4b, 13.2b
+it('Z04A med fel i både 311 och avsändarens land ger en uppgift för varje fel och inget svar', async () => {
+  const raw = wire(ID_A, 'Z04', 'Z26', '').split("'").map(part => part.startsWith('NAD+FR+') ? part.replace(/\+SE$/, '+  ') : part).join("'")
+  expect(raw).not.toBe(wire(ID_A, 'Z04', 'Z26', ''))
+  // Uppgifter från proven före ligger kvar i tabellen.
+  const earlier = (await s.rows<{ id: string }>('select id from customer_operation_tasks')).map(task => task.id)
+  s.deliver(raw)
+  expect((await s.runJob()).debug.autoProcessErrors).toEqual([])
+  const tasks = await s.rows<{ company_id: string; description: string }>('select company_id,description from customer_operation_tasks where not (id = any($1::uuid[]))', [earlier])
+  expect(tasks.map(task => task.company_id)).toEqual([A, A])
+  expect(tasks.some(task => task.description.includes('311'))).toBe(true)
+  expect(tasks.some(task => task.description.includes('avsändarens land (FR)'))).toBe(true)
+  expect(await aperak()).toEqual([])
+}, 120_000)

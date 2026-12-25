@@ -1,3 +1,4 @@
+import { cancelledOutboundProdat, isCancelledProdatTransport, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport'
@@ -89,24 +90,19 @@ async function assertNoActiveSendLock(params: {
 
 async function updateOutboxStatus(params: {
   outboxItemId: string
-  sendAttemptId?: string | null
-  workerId?: string | null
-  requireActiveLease?: boolean
+  sendAttemptId: string
+  workerId: string
   payload: Database['public']['Tables']['ediel_outbox']['Update']
 }): Promise<void> {
-  let query = supabaseService
+  // A stale claim can retain its attempt id after the sweeper marked delivery uncertain.
+  const { data, error } = await supabaseService
     .from('ediel_outbox')
     .update(params.payload)
     .eq('id', params.outboxItemId)
-
-  if (params.requireActiveLease && params.workerId) {
-    query = query.eq('status', 'sending').eq('locked_by', params.workerId)
-  }
-  if (params.sendAttemptId) query = query.eq('current_send_attempt_id', params.sendAttemptId)
-  else if (params.workerId) query = query.eq('locked_by', params.workerId)
-  else throw new Error('ediel_outbox_status_update_requires_claim_identity')
-
-  const { data, error } = await query.select('id').maybeSingle()
+    .eq('status', 'sending')
+    .eq('locked_by', params.workerId)
+    .eq('current_send_attempt_id', params.sendAttemptId)
+    .select('id').maybeSingle()
   if (error) throw error
   if (!data) throw new Error('ediel_outbox_claim_lost_before_status_update')
 }
@@ -144,8 +140,9 @@ export async function sendOutboxItem(params: {
     const status = clean(item.status)
     const lockedBy = clean(item.locked_by)
     const lockedAt = Date.parse(clean(item.locked_at) ?? '')
-    sendAttemptId = sendAttemptId ?? clean(item.current_send_attempt_id)
-    if (status !== 'sending' || (lockedBy && lockedBy !== workerId)) {
+    const currentAttempt = clean(item.current_send_attempt_id)
+    sendAttemptId = sendAttemptId ?? currentAttempt
+    if (status !== 'sending' || lockedBy !== workerId || sendAttemptId !== currentAttempt) {
       return { status: 'blocked', messageId: null, error: 'outbox_item_not_claimed_by_worker' }
     }
     // Internal lease bound matches claim_ediel_outbox_items' ten-minute
@@ -165,6 +162,7 @@ export async function sendOutboxItem(params: {
     if (!item) return { status: 'blocked', messageId: null, error: 'outbox_item_not_found_or_already_processing' }
   }
 
+  if (!sendAttemptId) return { status: 'blocked', messageId: null, error: 'outbound_dispatch_worker_attempt_missing' }
   const edielMessageId = clean(item.ediel_message_id)
   if (!edielMessageId) {
     await updateOutboxStatus({
@@ -192,8 +190,23 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'blocked', messageId: null, error: 'missing_company_scope' }
   }
+  const holdForReview = async (reason: string) => {
+    await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
+      payload: { status: 'blocked', last_error: reason, locked_at: null, locked_by: null,
+        updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+    await createInboundMailTask({
+      companyId, taskType: 'ediel_outbox_reconciliation', priority: 'urgent',
+      title: 'Kontrollera det stoppade Ediel-meddelandet',
+      description: 'Kontrollera sändningslåset, behörigheten och transportjournalen innan ett nytt försök görs.',
+      metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+      actorUserId: params.actorUserId,
+    })
+    return { status: 'blocked' as const, messageId: null, error: reason }
+  }
+  let productionTransport = false
   let missingCanonicalMessage = false
   let providerAccepted = false
+  let cancelledBeforeEntry = false
   let attemptedMessage: Awaited<ReturnType<typeof getEdielMessageById>> | null = null
   let providerMessageId: string | null = null
   let reconciliationCustomerId: string | null = null
@@ -238,17 +251,34 @@ export async function sendOutboxItem(params: {
       })
       return { status: 'sent', messageId: providerMessageId, delivery: 'repaired_projection' }
     }
-    if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
+    const cancelledProdat = cancelledOutboundProdat(message)
+    if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))
+      || (cancelledProdat && message.message_sent_at)) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: 'ediel_historical_transport_receipt_unavailable', locked_at: null,
           locked_by: null, updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: 'ediel_historical_transport_receipt_unavailable' }
     }
 
+    if (cancelledProdat) {
+      cancelledBeforeEntry = true
+      throw new Error(CANCELLED_PRODAT_TRANSPORT)
+    }
+
     // NY.53, NY.58, NY.68: ett svar till motparten stoppas varken av bolagets status eller av sändningslåset.
     const isResponse = isPrescribedEdielResponse(message)
     const operation = isResponse ? 'ediel.response.send' : environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
-    const tenantDecision = await getTenantOperationDecision(companyId, operation)
+    let tenantDecision = await getTenantOperationDecision(companyId, operation)
+    const sendLockReason = tenantDecision.allowed && !isResponse
+      ? await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId }) : null
+    if (sendLockReason && operation === 'ediel.production.send') {
+      // Only a new, explicit pause decision qualifies for the confirmed restart list.
+      const current = await getTenantOperationDecision(companyId, operation).catch(() => null)
+      if (current?.allowed === false && current.company_status === 'active'
+        && current.production_status === 'paused' && current.reason_code === 'ediel_production_not_live') {
+        tenantDecision = current
+      }
+    }
     if (!tenantDecision.allowed) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked_tenant_state', blocked_reason: tenantDecision.reason_code, blocked_at: new Date().toISOString(),
@@ -256,8 +286,9 @@ export async function sendOutboxItem(params: {
           locked_at: null, locked_by: null, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: tenantDecision.reason_code }
     }
-    const sendLockReason = isResponse ? null : await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId })
     if (sendLockReason) {
+      // The lock reason is free text. Never persist it as the legacy auto-requeue marker.
+      if (operation === 'ediel.production.send') return holdForReview('Sändningslåset kräver manuell granskning.')
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: sendLockReason, locked_at: null, locked_by: null,
           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
@@ -346,7 +377,7 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: transportDecision.reason_code }
     }
 
-    if (!sendAttemptId) throw new Error('outbound_dispatch_worker_attempt_missing')
+    productionTransport = operation === 'ediel.production.send'
     const result = await sendEdielMessageViaSmtp(message, {
       actorUserId: params.actorUserId,
       smtpMimeMode: params.smtpMimeMode ?? null,
@@ -415,11 +446,12 @@ export async function sendOutboxItem(params: {
     const directoryWait = !providerAccepted && !isSmtpDeliveryUncertain(error) && errorMessage === DIRECTORY_UNAVAILABLE && attemptedMessage
       ? await waitForCertificateDirectory(attemptedMessage, params.outboxItemId) : false
 
-    const cancelled = isCancelledAperakTransport(error)
+    const prodatCancelled = cancelledBeforeEntry || (attemptedMessage && isCancelledProdatTransport(error, attemptedMessage))
+    const cancelled = prodatCancelled || isCancelledAperakTransport(error)
     const permanentRejection = error instanceof SmtpPermanentRejectionError
     if (!providerAccepted && sendAttemptId && environment && (cancelled || permanentRejection)) {
       const finalStatus = cancelled ? 'superseded' : 'failed'
-      const lastError = cancelled ? CANCELLED_APERAK_TRANSPORT : errorMessage
+      const lastError = prodatCancelled ? CANCELLED_PRODAT_TRANSPORT : cancelled ? CANCELLED_APERAK_TRANSPORT : errorMessage
       const updatedAt = new Date().toISOString()
       const { data: updated, error: updateError, status } = await supabaseService.from('ediel_outbox').update({
         status: finalStatus, last_error: lastError,
@@ -453,7 +485,6 @@ export async function sendOutboxItem(params: {
           outboxItemId: params.outboxItemId,
           sendAttemptId,
           workerId,
-          requireActiveLease: error instanceof LocalTestTransportWaitUnconfirmedError,
           payload: {
             status: 'delivery_uncertain',
             last_error: `delivery_uncertain_after_smtp_send: ${errorMessage}`,
@@ -499,6 +530,11 @@ export async function sendOutboxItem(params: {
       return { status: 'delivery_uncertain', messageId: providerMessageId, error: errorMessage, ...(transportVerified ? { transportVerified: true as const } : {}) }
     }
 
+    // Prepare may refuse either the actor or the production state with the same
+    // 42501. A later pause cannot establish which one caused the refusal.
+    if (productionTransport && error && errorCode(error) === '42501') {
+      return holdForReview('Behörigheten för Ediel-sändningen behöver granskas (42501).')
+    }
     try {
       await updateOutboxStatus({
         outboxItemId: params.outboxItemId,

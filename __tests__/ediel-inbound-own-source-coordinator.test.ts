@@ -7,7 +7,7 @@ const io=vi.hoisted(()=>({message:{} as EdielMessageRow,tables:{} as Record<stri
  calls:[] as {name:string;args:Record<string,unknown>}[],trace:[] as string[],events:[] as Record<string,unknown>[],
  drafts:[] as Record<string,unknown>[],updates:0,readFailure:false,effectFailure:false,copyDecision:false,
  domainResult:null as Record<string,unknown>|null,domainAckFailure:false,followupFailure:false,
- heldAnswer:'none' as 'none'|'stored'|'unreadable',heldSupply:[] as Record<string,unknown>[],
+ priorAperak:null as null|Record<string,unknown>,heldAnswer:'none' as 'none'|'stored'|'unreadable',heldSupply:[] as Record<string,unknown>[],
  retained:null as Record<string,unknown>|null,append:null as Record<string,unknown>|null,
  actualDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,
  deliveredDecision:null as import('@/lib/ediel/core/runtimeDecision').CanonicalRuntimeDecision|null,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
@@ -45,7 +45,10 @@ vi.mock('@/lib/ediel/outbox/createOutboxItem',()=>({createOutboxItem:async()=>({
 // The committed ACK adapter has independent actual native/body composition
 // tests. Here its external receipt port exposes coordinator ordering only.
 vi.mock('@/lib/ediel/flows/receivedProdatStructuralAcks',()=>({createReceivedProdatCommittedEffectAcks:async(input:Record<string,unknown>)=>{
- io.trace.push('committed-domain-ack');expect(input).toEqual({actorUserId:actor,companyId:company,sourceMessageId:io.message.id})
+ io.trace.push('committed-domain-ack')
+ const {ownNegativeErrors,heldReply,...identity}=input
+ expect(identity).toEqual({actorUserId:actor,companyId:company,sourceMessageId:io.message.id})
+ if(heldReply)expect(ownNegativeErrors).toMatchObject([{lineItemReference:'REQUEST-2'}])
  if(io.domainAckFailure)throw Error('Declared committed ACK projection failure')
  return [id(98)]
 }}))
@@ -81,13 +84,14 @@ import {ownerSourceWithInstallationStatus as ownerSource} from './helpers/source
 import {createProdatOwnSourceReadingSdk,resetProdatOwnSourceReadingSdk,installProdatOwnSourceReadingFixture,type ProdatOwnSourceReadingSdk} from './helpers/prodatOwnSourceReadingFixture'
 import {finiteProdatRulePack} from './helpers/prodatOwnSourceReadingAdapter'
 import type {SourceObjectScope} from '@/lib/ediel/sources/sourceOwnerWire'
-const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,company=id(2),actor=id(50),pointA='735123456789012345',pointB='735123456789012346'
+const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,actor=id(50),pointA='735123456789012345',pointB='735123456789012346'
 function registryEvidence(){
  const row=registryRow()
  return {rulePackId:row.rule_pack_id,messageProfileId:row.message_profile_id,sourceHash:row.source_hash,databaseProfileKey:row.profile_key,
   originalVersion:row.original_version,originalSnapshot:row.original_snapshot}
 }
 function registryRow(){
+ if(io.message.message_code==='Z05')return finiteProdatRulePack('Z05','L','Z22')
  if(io.message.message_code==='Z04')return finiteProdatRulePack('Z04','L','Z22')
  if(io.message.message_code==='Z14')return finiteProdatRulePack('Z14','N','Z96')
  if(io.message.message_code==='Z06')return finiteProdatRulePack('Z06','E','E34')
@@ -117,7 +121,7 @@ function sourceRpc(name:string,args:Record<string,unknown>){
   data={status:'captured',evidence:{rulePackId:r.rulePackId,messageProfileId:r.messageProfileId,profileKey:p,version:r.originalVersion,sourceHash:r.sourceHash,
    snapshot:{profileKey:p,profileVersionId:r.messageProfileId,version:r.originalVersion,checksum:r.sourceHash,...r.originalSnapshot}}}
  }else if(name==='gridex_actor_has_company_permission')data=args.p_actor_user_id===actor&&args.p_company_id===company&&['communication.write','ediel_testing.write'].includes(String(args.p_permission))
- else if(name==='gridex_read_outbound_acks_for_source_v2')data={version:2,executionActorUserId:args.p_actor_user_id,executionPhase:args.p_phase,sourceMessageId:io.message.id,sourcePayloadHash:evidenceHash(io.message.raw_payload!),environment:'test',companyId:company,originals:[]}
+ else if(name==='gridex_read_outbound_acks_for_source_v2')data={version:2,executionActorUserId:args.p_actor_user_id,executionPhase:args.p_phase,sourceMessageId:io.message.id,sourcePayloadHash:evidenceHash(io.message.raw_payload!),environment:'test',companyId:company,originals:args.p_ack_family==='APERAK'&&io.priorAperak?[io.priorAperak]:[]}
  else if(name==='ediel_apply_customer_life_event_source_v1'){
   expect(args).toEqual({p_company_id:company,p_source_message_id:io.message.id,p_actor_user_id:actor})
   if(io.effectFailure)error=Error('Declared own life-event effect RPC failure')
@@ -222,8 +226,9 @@ const run=()=>processInboundEdielMessage({actorUserId:actor,edielMessageId:io.me
 const native=(name:string)=>io.calls.filter(call=>call.name===name)
 const aperak=()=>io.drafts.filter(draft=>draft.messageFamily==='APERAK')
 const finalPositive=()=>aperak().filter(draft=>String(draft.rawPayload).includes('ERC+100'))
-beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
- io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.heldAnswer='none';io.heldSupply=[];io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
+let company=id(2)
+beforeEach(()=>{company=id(2);vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-09-30T13:00:00Z'))
+ io.calls=[];io.trace=[];io.events=[];io.drafts=[];io.updates=0;io.readFailure=false;io.effectFailure=false;io.copyDecision=false;io.domainResult=null;io.domainAckFailure=false;io.followupFailure=false;io.priorAperak=null;io.heldAnswer='none';io.heldSupply=[];io.retained=null;io.append=null;io.actualDecision=null;io.deliveredDecision=null
  io.tables={user_profiles:[{id:actor,user_status:'active'}],company_memberships:[{company_id:company,user_id:actor,status:'active',is_active:true,accepted_at:'2026-01-01T00:00:00Z'}]};setMessage(eventMessage())})
 afterEach(()=>vi.useRealTimers())
 
@@ -368,13 +373,62 @@ it('a held permission without a stored answer gets no positive APERAK',async()=>
  setMessage(permissionMessage(false));io.domainResult=heldPermission();await run()
  expect(io.trace).toContain('held-answer-read');expect(io.trace).not.toContain('committed-domain-ack');expect(aperak()).toEqual([])
 })
-// The own-negative path is entered as before. Its renderer requires an outcome
-// for every object, so an unanswered held sibling still blocks that reply.
-it.each(['none','unreadable'] as const)('own negatives keep their own path when nothing is applied and the held answer is %s',async heldAnswer=>{
- setMessage(permissionMessage());const all=heldPermission();io.heldAnswer=heldAnswer
+// r4456: KQ7, A204. Only the rejected physical object has an answer.
+it.each([2,3,4])('answers only the rejected object and retains the hold in company %i',async tenant=>{
+ company=id(tenant)
+ io.tables.company_memberships[0].company_id=company
+ setMessage(permissionMessage());const all=heldPermission()
+ io.heldAnswer=tenant===4?'unreadable':'none'
  io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
  expect(io.trace).not.toContain('committed-domain-ack');expect(finalPositive()).toEqual([])
- expect(io.events).toEqual(expect.arrayContaining([expect.objectContaining({message:'APERAK skapades inte: APERAK_PRODAT_OBJECT_OUTCOME_MISSING'})]))
+ expect(aperak()).toHaveLength(1)
+ const wire=String(aperak()[0].rawPayload)
+ expect(wire).toContain('BGM+++34')
+ expect(wire).toContain('RFF+LI:REQUEST-2')
+ expect(wire).not.toContain('REQUEST-1')
+ expect(wire).toContain('ERC+42::260')
+ expect(aperak()[0].parsedPayload).toMatchObject({ackScope:'object',ackOutcome:'negative'})
+ expect(io.events).toContainEqual(expect.objectContaining({payload:expect.objectContaining({
+  applied:false,reviewRequired:true,sourceObjectPartition:io.domainResult.manifest,
+ })}))
+ io.priorAperak={status:'qualified',payloadHash:evidenceHash(wire),message:{...io.message,id:id(121),
+  direction:'outbound',message_family:'APERAK',message_code:'APERAK',related_message_id:io.message.id,raw_payload:wire,status:'sent'}}
+ io.domainResult.idempotent=true
+ await run()
+ expect(aperak()).toHaveLength(1)
+ expect(io.events.some(event=>(event.payload as {blockedBy?:string})?.blockedBy==='canonical_inbound_ack_guard')).toBe(false)
+})
+it('binds the rejection to the original tenant, bytes and decision, without authorizing any positive',async()=>{
+ const {heldProdatReply,withHeldReplyReceipts}=await import('@/lib/ediel/ack/heldProdatReply')
+ const {buildAperakDraft}=await import('@/lib/ediel/ack')
+ setMessage(permissionMessage());const all=heldPermission()
+ io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]}
+ await run()
+ const nativeResult=io.domainResult as import('@/lib/ediel/permissions/permissionMarketTransition').PermissionMarketTransitionResult
+ const decision=io.actualDecision!
+ const reply=(await heldProdatReply(io.message,decision,nativeResult,null))!
+ expect(reply).toBeDefined()
+ expect(await heldProdatReply(io.message,structuredClone(decision),nativeResult,null)).toBeUndefined()
+ const applicationErrors=decision.responsePlan.find(plan=>plan.family==='APERAK')!.applicationErrors!
+ const draft={sourceMessage:io.message,outcome:'negative' as const,heldReply:reply,applicationErrors}
+ const scopeError='APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH'
+ expect(()=>buildAperakDraft({...draft,heldReply:structuredClone(reply)})).toThrow(scopeError)
+ for(const change of [{company_id:id(5)},{id:id(6)},{environment:'production' as const}]){
+  expect(()=>buildAperakDraft({...draft,sourceMessage:{...io.message,...change}})).toThrow(scopeError)
+ }
+ const positive={ercCode:'100',text:'OK',lineItemReference:'REQUEST-1'}
+ expect(()=>buildAperakDraft({...draft,applicationErrors:[...applicationErrors,positive]})).toThrow('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
+ expect(()=>buildAperakDraft({...draft,applicationErrors:[...applicationErrors,{...positive,lineItemReference:'REQUEST-2'}]})).toThrow(scopeError)
+ await expect(withHeldReplyReceipts(reply,io.message,[{objectLineIndices:[nativeResult.manifest![0].object.registers[0].segmentIndex]} as unknown as import('@/lib/ediel/core/receivedProdatFinalResponsePlan').ReceivedProdatFinalResponsePlan])).rejects.toThrow(scopeError)
+ nativeResult.manifest![0].status='applied'
+ expect(buildAperakDraft(draft).rawPayload).toContain('REQUEST-2')
+})
+it('refuses to infer a partial outcome from a partition for different bytes',async()=>{
+ setMessage(permissionMessage());const all=heldPermission()
+ io.domainResult={...all,sourcePayloadHash:'0'.repeat(64),manifest:[all.manifest[0],permissionResult().manifest[1]]}
+ await run()
+ expect(aperak()).toEqual([])
+ expect(io.events).toContainEqual(expect.objectContaining({message:'APERAK skapades inte: APERAK_PRODAT_OBJECT_OUTCOME_MISSING'}))
 })
 it('an unreadable held answer is reported as a blocked reply, never as an answer',async()=>{
  setMessage(permissionMessage(false));io.domainResult=heldPermission();io.heldAnswer='unreadable';io.domainAckFailure=true;await run()
@@ -385,6 +439,26 @@ it('a mixed message with a stored held answer is answered completely through the
  setMessage(permissionMessage());const all=heldPermission();io.heldAnswer='stored'
  io.domainResult={...all,manifest:[all.manifest[0],permissionResult().manifest[1]]};await run()
  expect(io.trace.filter(step=>step==='committed-domain-ack')).toHaveLength(1);expect(aperak()).toEqual([])
+ expect(io.events).toContainEqual(expect.objectContaining({payload:expect.objectContaining({createdAckMessageIds:expect.arrayContaining([id(98)])})}))
+})
+it('Z05L replies only to the invalid end date and keeps the unlinked site under review',async()=>{
+ const own=(n:string,point:string,end:string)=>[line(n,point,undefined,'9'),['DTM',['93',end,'203']],
+  ...characteristic('Z13','Z22'),['RFF',['Z05','TES']],['RFF',['LI','NOTICE-'+n]],
+  ['NAD','UD',['199001011234','SE2','260'],'','Test','Street','City','','12345','SE'],['NAD','IT',[point,'','9'],'','','Street','City','','12345','SE'],['NAD','Z02',['54321','160','SVK']]]
+ const wire=raw([...head(),...own('1',pointA,'202611010000'),...own('2',pointB,'202611310000')] as Parameters<typeof raw>[0],'Z05')
+   .replace('+S+R+','+12345:14+54321:14+')
+ setMessage(receivedDomain(wire,'Z05'))
+ const result=supplyResult(false)
+ result.partition[0].reason='z05_accepted_relationship_baseline_required'
+ result.partition[1].reason='own_application_not_accepted'
+ io.domainResult=result
+ await run()
+ expect(native('ediel_apply_supply_source_v1')).toHaveLength(1)
+ expect(io.heldSupply).toHaveLength(1)
+ expect(aperak()).toHaveLength(1)
+ expect(aperak()[0].rawPayload).toContain('RFF+LI:NOTICE-2')
+ expect(aperak()[0].rawPayload).not.toContain('NOTICE-1')
+ expect(finalPositive()).toEqual([])
 })
 it('every native supply partition reaches the held reply alarm before the replies',async()=>{
  setMessage(supplyMessage());const result=supplyResult();io.domainResult=result;await run()

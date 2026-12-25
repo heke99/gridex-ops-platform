@@ -1,4 +1,4 @@
-// r4456: PM.10, NY.63
+// r4456: PM.10, NY.63, KQ7
 import { expect, test } from 'vitest'
 import { apply, db, end, parties, query, seed, setupMoveOut, start } from './helpers/z05lkMoveOut'
 
@@ -7,6 +7,7 @@ setupMoveOut([
   '20270120250000_z05lk_independent_end',
   '20270120250001_z05lk_ack_scope',
   '20270120250002_z05lk_effect_scope',
+  '20270120541700_ediel_held_ending_review',
 ])
 
 const [a, b, c] = parties
@@ -166,4 +167,55 @@ test('ett redan avslutat objekt i ett nytt meddelande får inget nytt slut och b
   for (const source of [original, next]) {
     expect(await counts(source)).toEqual({ transitions: 1, effects: 1, closures: 0, followups: 0, outbound: 0 })
   }
+})
+
+async function reviewFirstHeld(source: string) {
+  const prior = await apply(a, source)
+  expect(prior.partition?.[0]).toMatchObject({ disposition: 'held' })
+  const part = prior.partition![0] as { object: { registers: { segmentIndex: number }[] }, reason: string }
+  const index = part.object.registers[0].segmentIndex
+  const alarm = {
+    environment: 'test', ruleId: 'KQ7', subjectType: 'held_reply', subjectKey: source + ':' + index, status: 'action_required',
+    dueAt: '2027-07-01T10:30:00Z', ruleEdition: 'R44.5.6', outcome: { result: 'held_reply_unanswered' },
+    inputRefs: { edielMessageId: source, segmentIndex: index, messageCode: 'Z05', heldReason: part.reason },
+  }
+  await db.exec('set role service_role')
+  const [{ review }] = await query<{ review: string }>("select public.gridex_ediel_rule_review_record_v1($1,$2,$3)->>'id' review", [a.company, a.actor, alarm])
+  await db.exec('reset role')
+  return async (party: typeof a) => {
+    await db.exec('set role service_role')
+    try {
+      return (await query<{ result: string }>("select public.gridex_ediel_review_held_ending_v1($1,$2,$3,'Kontrollerat leveransen')->>'result' result", [party.company, party.actor, review]))[0].result
+    } finally { await db.exec('reset role') }
+  }
+}
+
+test('handläggaren kan verkställa hållet Z05 först när den egna leveransen stämmer', async () => {
+  const point = '735999999999998051'
+  const source = await end(a, [{ point }])
+  const execute = await reviewFirstHeld(source)
+  await start(b, point)
+  await start(c, point)
+  expect(await execute(a)).toBe('held')
+  await expect(execute(b)).rejects.toThrow('ediel_rule_review_not_found')
+  await expect(execute(c)).rejects.toThrow('ediel_rule_review_not_found')
+  expect(await counts(source)).toMatchObject({ effects: 0 })
+  await start(a, point)
+  expect(await execute(a)).toBe('applied')
+  expect(await execute(a)).toBe('unchanged')
+  expect(await periods(point)).toMatchObject([{ company_id: a.company, source_end_message_id: source },
+    { company_id: b.company, source_end_message_id: null }, { company_id: c.company, source_end_message_id: null }])
+  expect(await counts(source)).toMatchObject({ effects: 1, transitions: 1, outbound: 0 })
+  await checkAck(a.company, source)
+})
+
+test('omprövningen av en anläggning verkställer inte samtidigt en annan', async () => {
+  const points = ['735999999999998052', '735999999999998053']
+  const source = await end(a, points.map(point => ({ point })))
+  const execute = await reviewFirstHeld(source)
+  for (const point of points) await start(a, point)
+  const before = await Promise.all(points.map(periods))
+  expect(await execute(a)).toBe('held')
+  expect(await Promise.all(points.map(periods))).toEqual(before)
+  expect(await counts(source)).toEqual({ effects: 0, transitions: 0, closures: 0, followups: 0, outbound: 0 })
 })

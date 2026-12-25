@@ -48,6 +48,31 @@ async function fileToAll() {
 const legal = { [AGENT]: OWN, [A]: ID_A, [B]: ID_B }
 
 describe('APERAK på en gemensam fil', () => {
+  it('tar emot hela filen under produktionspaus och behåller ett svar per bolag vid omstart', async () => {
+    await s.seed(`
+      insert into ediel_production_state(company_id,state,paused_at,pause_reason)
+        values ('${A}','paused',now(),'Prov');
+      insert into ediel_send_locks(company_id,environment,lock_key,locked,locked_reason)
+        values ('${A}','production','paus',true,'Prov')`)
+    try {
+      const {parts, answers} = await fileToAll()
+      expect(parts.map(m => m.company_id).sort()).toEqual([A, AGENT, B].sort())
+      expect(answers).toHaveLength(3)
+      for (const part of parts) {
+        expect(answers.filter(m => m.company_id === part.company_id && m.related_message_id === part.id)).toHaveLength(1)
+      }
+      expect(await s.contrl()).toHaveLength(1)
+      const before = (await s.outbound()).map(m => m.id).sort()
+      await s.seed(`update ediel_production_state set state='live' where company_id='${A}';
+        update ediel_send_locks set locked=false where company_id='${A}'`)
+      await s.runJob()
+      expect((await s.outbound()).map(m => m.id).sort()).toEqual(before)
+    } finally {
+      await s.seed(`delete from ediel_send_locks where company_id='${A}';
+        delete from ediel_production_state where company_id='${A}'`)
+    }
+  }, 180_000)
+
   it.each(['active', 'paused', 'archived'])('går från varje bolag för dess eget meddelande, också när A är %s', async status => {
     await s.seed(`update companies set status = '${status}', is_active = ${status === 'active'} where id = '${A}'`)
     try {

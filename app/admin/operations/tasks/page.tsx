@@ -26,6 +26,9 @@ import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import { ACTOR_TEST_CASE_MESSAGES, ACTOR_TEST_CASE_SAVED, ACTOR_TEST_TASK_TYPE } from '@/lib/ediel/sla/actorTestWatch'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
 import ActorTestCase from './ActorTestCase'
+import TaskGuide from './TaskGuide'
+import { operationTaskLabel } from '@/lib/operations/taskGuide'
+import { isUuid } from '@/lib/validation/uuid'
 import ProductionReceiptButton from './ProductionReceiptButton'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
 import type {
@@ -43,9 +46,11 @@ export const dynamic = 'force-dynamic'
 type TasksPageProps = {
  searchParams: Promise<{
  status?: string
+ page?: string
  priority?: string
  q?: string
  decision?: string
+ taskId?: string
  actorTest?: string
  }>
 }
@@ -56,16 +61,8 @@ function taskTypeLabel(value: string): string {
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
-   ediel_response_risk: 'Hotad svarstid i Ediel',
-   ediel_actor_test_watch: 'Aktörstest inte godkänt',
-   billing_underlay_correction_review: 'Rättad mätuppgift för fakturaunderlag',
-   last_resort_urgent_review: 'Sistahandsleverans: skyndsam prövning', last_resort_request: 'Sistahandsleverans: begäran',
-   last_resort_takeover: 'Sistahandsleverans: övertagande', last_resort_information: 'Sistahandsleverans: information',
-   last_resort_contract_followup: 'Sistahandsleverans: avtalsuppmaning', last_resort_notice: 'Sistahandsleverans: mottagen anmälan',
-   waiting_new_business: 'Väntar på godkänt aktörstest',
-   ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
  }
- return labels[value] ?? 'Uppgift att följa upp'
+ return operationTaskLabel(value) ?? labels[value] ?? 'Uppgift att följa upp'
 }
 
 /** R-ALLM-X-063: vem uppgiften är tilldelad, svarsfristen och vägen till meddelandet. */
@@ -132,6 +129,8 @@ function SupplyNoticeLinks({ task, canWrite }: { task: CustomerOperationTaskRow;
  return <>
   {waiting.length ? <ul className="w-full list-disc pl-5 text-xs text-slate-700">{waiting.map(line => <li key={line}>{line}</li>)}</ul> : null}
   {received ? <Link href={`/admin/messages/${encodeURIComponent(id)}`} className={className}>Öppna meddelandet</Link> : null}
+  {canWrite && received && task.status !== 'cancelled' && !periods.includes('mandatory_purchase') ?
+    <Link href={`/admin/ediel/regulated-supply?message=${encodeURIComponent(id)}`} className={className}>Koppla godkänt underlag för anvisning</Link> : null}
   {canWrite && received && task.status !== 'cancelled' && periods.includes('mandatory_purchase') ? <ProductionReceiptButton taskId={task.id} /> : null}
   {lastResort ? <Link href={`/admin/ediel/last-resort?message=${encodeURIComponent(id)}`} className={className}>Registrera ärende</Link> : null}
  </>
@@ -143,11 +142,13 @@ function TerminationNoticeLink() {
 }
 
 function ActionButton({
+ editionVersion,
  taskId,
  status,
  label,
  canWrite = false,
 }: {
+ editionVersion?: string
  taskId: string
  status: string
  label: string
@@ -158,6 +159,10 @@ function ActionButton({
  <form action={updateOperationTaskStatusFromAdminAction}>
  <input type="hidden" name="task_id" value={taskId} />
  <input type="hidden" name="status" value={status} />
+ {editionVersion ? <label>Skäl utan personuppgifter
+ <input type="hidden" name="version" value={editionVersion} />
+ <textarea required name="reason" maxLength={1000} className="block rounded border p-2" />
+ </label> : null}
  <button className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">
  {label}
  </button>
@@ -227,13 +232,27 @@ export default async function AdminOperationsTasksPage({
  const priority = (resolvedSearchParams.priority ?? 'all').trim()
  const query = (resolvedSearchParams.q ?? '').trim()
 
- const tasks = await listAllOperationTasks(supabase, {
+ const taskId = resolvedSearchParams.taskId
+ if (taskId !== undefined && !isUuid(taskId)) throw new InvalidReadModelResponseError()
+ const requestedPage = Number(resolvedSearchParams.page)
+ const result = await listAllOperationTasks(supabase, {
+ page: Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1,
+ taskId,
  status,
  priority,
  query,
  companyId,
  })
 
+ const { tasks, page, pages } = result
+ // Bolaget hämtas alltid från den behörighetskontrollerade sessionen.
+ function pageLink(destination: number) {
+   const params = new URLSearchParams({ status, priority, page: String(destination) })
+   if (query) params.set('q', query)
+   if (taskId) params.set('taskId', taskId)
+   return '/admin/operations/tasks?' + params.toString()
+ }
+ if (taskId && tasks.some(task => task.id !== taskId)) throw new InvalidReadModelResponseError()
  if (companyId && tasks.some(task => task.company_id !== companyId)) throw new InvalidReadModelResponseError()
 
  const reviewCandidates = tasks.flatMap(task =>
@@ -307,10 +326,9 @@ export default async function AdminOperationsTasksPage({
  const powersOfAttorney = (poaQuery.data ?? []) as PowerOfAttorneyRow[]
 
  const openTasks = tasks.filter((task) =>
- ['open', 'in_progress', 'blocked'].includes(task.status)
+ ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status)
  )
  const ownResponseRisks = openTasks.filter((task) => task.task_type === 'ediel_response_risk' && task.assigned_to === context.userId)
- const blockedTasks = tasks.filter((task) => task.status === 'blocked')
  const criticalTasks = tasks.filter((task) => task.priority === 'critical')
  const likelyResolvedTasks = openTasks.filter((task) =>
  isTaskLikelyResolved({
@@ -355,7 +373,7 @@ export default async function AdminOperationsTasksPage({
  if (byPriority !== 0) return byPriority
 
  return (
- new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+ new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
  )
  })
 
@@ -387,23 +405,23 @@ export default async function AdminOperationsTasksPage({
  <section className="grid gap-4 xl:grid-cols-4">
  <KpiCard
  label="Öppna uppgifter"
- value={openTasks.length}
- hint="Alla inlästa uppgifter som fortfarande kräver handläggning."
+ value={result.open}
+ hint="Alla som kräver handläggning med valda filter."
  />
  <KpiCard
  label="Blockerade"
- value={blockedTasks.length}
+ value={result.blocked}
  hint="Uppgifter som stoppar nästa steg."
  />
  <KpiCard
  label="Kritiska"
  value={criticalTasks.length}
- hint="Högsta prioritet i arbetskön."
+ hint="Högsta prioritet på den här sidan."
  />
  <KpiCard
  label="Kan sannolikt stängas"
  value={likelyResolvedTasks.length}
- hint="Datat ser ut att vara kompletterat redan."
+ hint="Uppgifter på den här sidan som verkar vara kompletterade."
  />
  </section>
 
@@ -480,7 +498,7 @@ export default async function AdminOperationsTasksPage({
  Behöver hanteras först
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Sorterad vy för det som bör hanteras först.
+ Prioriterade uppgifter på den här sidan.
  </p>
  </div>
 
@@ -511,6 +529,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
 
@@ -540,7 +559,7 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
+ <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined} label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
  <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
@@ -603,7 +622,7 @@ export default async function AdminOperationsTasksPage({
  </div>
 
  <div className="mt-4 flex flex-wrap gap-2">
- <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" label="Markera klar" />
+ <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined} label="Markera klar" />
  {task.status !== 'in_progress' ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
@@ -625,8 +644,13 @@ export default async function AdminOperationsTasksPage({
  Uppgiftslista
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- {tasks.length} träffar.
+ {result.total} träffar. Sida {page} av {pages}.
+ {openTasks.length < result.open && <span className="block">Visar {openTasks.length} av {result.open} öppna uppgifter. Fler öppna uppgifter finns på andra sidor.</span>}
  </p>
+ {pages > 1 && <nav aria-label="Bläddra bland driftuppgifter" className="mt-3 flex gap-5 text-sm font-semibold">
+ {page > 1 && <Link className="underline" href={pageLink(page - 1)}>Föregående sida</Link>}
+ {page < pages && <Link className="underline" href={pageLink(page + 1)}>Nästa sida</Link>}
+ </nav>}
  </div>
 
  <div className="overflow-x-auto">
@@ -699,6 +723,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
  {tenantScope.isPlatformAdmin ? <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><p className="mt-1 break-all">Uppgift: {task.id} · Typ: {task.task_type} · Anläggning: {task.site_id} · Mätpunkt: {task.metering_point_id}</p></details> : null}
@@ -772,7 +797,7 @@ export default async function AdminOperationsTasksPage({
  {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
- status="done"
+ status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined}
  label={reviewCopy ? 'Markera uppgiften som klar' : likelyResolved ? 'Stäng som löst' : 'Klar'}
  />
  ) : null}

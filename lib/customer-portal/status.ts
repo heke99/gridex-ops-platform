@@ -636,7 +636,10 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
   }
 
   function requestSite(row: Row): string | null {
-    const declared = textAt(row, ['site_id', 'customer_site_id'])
+    const direct = textAt(row, ['site_id'])
+    const linked = textAt(row, ['customer_site_id'])
+    if (direct && linked && direct !== linked) return null
+    const declared = direct ?? linked
     const pointId = textAt(row, ['metering_point_id'])
     const viaPoint = pointId ? pointSite.get(pointId) ?? null : null
     if (pointId && !viaPoint) return null
@@ -666,8 +669,11 @@ export function buildPortalSiteSupplyStatuses(input: SiteSupplyInput): PortalSit
     const archived = textAt(row, ['document_id']) || textAt(row, ['document_path'])
     if (!signed || archived || textAt(row, ['revoked_at'])) continue
     const siteId = requestSite(row)
-    if (siteId) poaPendingSites.add(siteId)
-    else if (sites.length === 1) poaPendingSites.add(textAt(sites[0], ['id']) as string)
+    const customer = textAt(row, ['customer_id'])
+    if (siteId && siteCustomers.get(siteId) === customer) poaPendingSites.add(siteId)
+    // Bara en obunden fullmakt kan knytas till kundens enda anläggning.
+    if (!hasText(row, ['site_id', 'customer_site_id', 'metering_point_id']) && sites.length === 1
+      && textAt(sites[0], ['customer_id']) === customer) poaPendingSites.add(textAt(sites[0], ['id']) as string)
   }
 
   const result: PortalSiteSupplyStatus[] = []

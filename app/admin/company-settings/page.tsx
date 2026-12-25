@@ -167,7 +167,7 @@ export default async function CompanySettingsPage() {
                     placeholder="Ex. DX eller GDX"
                   />
                   <span className="text-xs leading-5 text-slate-500">
-                    Används för nya kundnummer, exempelvis DX-100001. Kan bara ändras innan första kunden har fått kundnummer.
+                    Kundnumret ingår i avtalsnumret, som får ha högst 35 tecken. Prefixet kan bara ändras innan första kunden har fått kundnummer.
                   </span>
                 </label>
                 <label className="grid gap-2 text-sm">

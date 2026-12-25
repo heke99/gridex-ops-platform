@@ -81,6 +81,7 @@ paths = [
   '''^scripts/migration\-history\-manifest\.json$''',
   '''^scripts/migration\-history\-manifest\.runtime\.additions\.json$''',
   '''^scripts/supabase\-types\-manifest\.json$''',
+  '''^supabase/migrations/20270103215000_ediel_reference_editions_backfill\.sql$''',
   '''^supabase/schema\.sql$''',
 ]
 
@@ -93,3 +94,13 @@ targetRules = ["generic-api-key"]
 regexTarget = "secret"
 regexes = ['''^prodat_z03lk$''']
 paths = ['''^__tests__/ediel\-r443\-rule\-profile\-activation\.test\.ts$''']
+
+# The list of measured function names in a database benchmark: the rule reads one SQL function name next to
+# another as a key and its value. One rule, one exact value, one file; any other value there still fires.
+[[allowlists]]
+description = "SQL function name in the T-0208 benchmark (generic-api-key only)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^observation_v1$''']
+paths = ['''^__tests__/fixtures/term0208\-hourly\-benchmark\.sql$''']

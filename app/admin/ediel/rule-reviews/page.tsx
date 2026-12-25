@@ -9,7 +9,7 @@ import { isDocumentableRule } from '@/lib/metering/meteringDeadlineReviews'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 import { isUuid } from '@/lib/validation/uuid'
-import { resolveRuleReviewAction, takeRuleReviewAction } from './actions'
+import { resolveRuleReviewAction, reviewHeldEndingAction, takeRuleReviewAction } from './actions'
 import { UtiltsFindings } from './UtiltsFindings'
 import { FactForm, type ReportOption } from './FactForm'
 
@@ -20,6 +20,37 @@ const loggedOnly = (row: Review) => row.subject_type === 'utilts_code_review' &&
 
 type Review = { id: string, rule_id: string, subject_type: string, documentation: Record<string, unknown>, environment: string, status: string, due_on: string | null, due_at: string | null, metering_point_id: string | null
   input_refs: Record<string, unknown> | null, outcome: Record<string, unknown>, responsible_user_id: string | null, first_reviewed_at: string, resolution: string | null, resolution_reference: string | null }
+
+function heldEnding(row: Review) {
+  if (row.rule_id === 'KQ7') return row.subject_type === 'held_reply' && row.outcome.result === 'held_reply_unanswered'
+    && ['Z05', 'Z15'].includes(String(row.input_refs?.messageCode))
+  if (row.rule_id !== 'NY.44') return false
+  if (row.subject_type === 'permission_ending') return row.outcome.result === 'held_z15_answered'
+  // Äldre hållna återtaganden angav bara utfallet.
+  return row.subject_type === 'permission_ending_withdrawal' && (typeof row.input_refs?.heldReason === 'string'
+    || ['z15c_permission_stopped', 'z15c_status_differs', 'z15c_repeated', 'z15c_end_date_differs',
+      'z15c_ending_not_matched', 'z15c_not_applied'].includes(String(row.outcome.result)))
+}
+
+function EndingReview({ row }: { row: Review }) {
+  const deviation = row.documentation?.endingDeviation
+  if (row.documentation?.endingEffectId) return (
+    <div role="status" className="text-sm">
+      <p>Avslutet har behandlats. Kontrollera svaret på meddelandet innan du avgör prövningen.</p>
+      {typeof deviation === 'string' && RULE_REVIEW_RESULTS[deviation] ? <p>{RULE_REVIEW_RESULTS[deviation]}</p> : null}
+    </div>
+  )
+  return (
+    <form action={reviewHeldEndingAction} className="space-y-2 rounded border p-3 text-sm">
+      <input type="hidden" name="review_id" value={row.id} />
+      <p>Kontrollera originalet och uppgifterna för anläggningen. Beskedet verkställs bara om det klarar alla kontroller. Kontrollera svaret på meddelandet separat.</p>
+      <label className="block">Vad har du kontrollerat? Ange inga personuppgifter.
+        <input name="note" required maxLength={1000} className={field} />
+      </label>
+      <button type="submit" className="rounded border px-3 py-1">Kontrollera och verkställ</button>
+    </form>
+  )
+}
 
 /** Ärendereferensen är den uppgift nätföretaget känner igen. Meddelandet länkas för den som får öppna det. */
 function WithdrawalSource({ refs, guard }: { refs: Review['input_refs'], guard: { permissions: string[], isPlatformAdmin: boolean } }) {
@@ -42,6 +73,17 @@ function EndingFacts({ refs }: { refs: Review['input_refs'] }) {
     text('endReason') && `orsak ${edielCodeLabel('permission_end_reason', text('endReason'))}`,
     text('endDate') && `slutdatum ${formatAdminDate(text('endDate'))}`].filter(Boolean)
   return facts.length ? <p className="text-sm">Nätföretaget angav {facts.join(' · ')}{text('requestedEndDate') ? `. Vi begärde slutdatum ${formatAdminDate(text('requestedEndDate'))}` : ''}.</p> : null
+}
+
+function ReviewSource({ subject, refs, guard }: { subject: string; refs: Review['input_refs']; guard: { permissions: string[]; isPlatformAdmin: boolean } }) {
+  const message = subject === 'late_metering' ? refs?.edielMessageId : subject === 'production_partial' ? refs?.sourceMessageId : null
+  const links = [
+    isUuid(message) && { path: '/admin/messages/'+message, label: 'Öppna meddelandet' },
+    subject === 'production_partial' && isUuid(refs?.requestId) && { path: '/admin/operations/grid-owner-requests/'+refs?.requestId, label: 'Öppna nätägarbegäran' },
+    subject === 'production_withdrawal' && isUuid(refs?.customerId) && { path: '/admin/customers/'+refs?.customerId+'?tab=billing-metering', label: 'Öppna kundens mätvärden' },
+    subject === 'sharing_start' && isUuid(refs?.energySharingCaseId) && { path: '/admin/ediel/energy-sharing', label: 'Öppna energidelning' },
+  ]
+  return <>{links.map(link => link && canOpenAdminHref(guard, link.path) ? <p key={link.path} className="text-sm"><Link href={link.path} className="underline">{link.label}</Link></p> : null)}</>
 }
 
 export default async function RuleReviewsPage({ searchParams }: { searchParams: Promise<{ error?: string, ok?: string, view?: string, id?: string }> }) {
@@ -71,6 +113,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
+      <p>Handläggare som får ändra mätuppgifter kan ta ansvar för en prövning och registrera beslut.</p>
       <p>Systemet prövar frister och regler och sparar underlaget. Det som är oklart eller försenat avgör du här. Inget skickas eller ändras automatiskt.</p>
       <form method="get" className="flex flex-wrap items-end gap-3">
         <label>Visa<select name="view" defaultValue={params.view === 'all' ? 'all' : ''} className={field}><option value="">Kräver åtgärd</option><option value="all">Alla</option></select></label>
@@ -89,11 +132,13 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
                 {`prövad första gången ${formatAdminDateTime(row.first_reviewed_at)} · ${row.environment === 'test' ? 'test' : 'produktion'}`}
                 {row.responsible_user_id === guard.userId ? ' · du är ansvarig' : row.responsible_user_id ? ' · har en ansvarig' : ' · saknar ansvarig'}
               </p>
-              {row.status !== 'resolved' && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
+              {row.status !== 'resolved' && !row.documentation?.endingEffectId && typeof row.outcome.result === 'string' && RULE_REVIEW_RESULTS[row.outcome.result] ? <p className="text-sm">{RULE_REVIEW_RESULTS[row.outcome.result]}</p> : null}
+              {row.status !== 'resolved' && heldEnding(row) ? <EndingReview row={row} /> : null}
               {row.subject_type === 'utilts_code_review' ? <UtiltsFindings outcome={row.outcome} /> : null}
               {row.subject_type === 'permission_ending' ? <EndingFacts refs={row.input_refs} /> : null}
-              {row.subject_type === 'held_reply' ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
+              {row.subject_type === 'held_reply' && !row.documentation?.endingEffectId ? <p className="text-sm">{heldReplyFacts(row.input_refs)}</p> : null}
               {row.rule_id === 'NY.44' || row.subject_type === 'held_reply' || row.subject_type === 'utilts_code_review' ? <WithdrawalSource refs={row.input_refs} guard={guard} /> : null}
+              <ReviewSource subject={row.subject_type} refs={row.input_refs} guard={guard} />
               {row.rule_id === 'T24' ? <SwitchLink refs={row.input_refs} guard={guard} /> : null}
               {row.resolution ? <p className="text-sm">Beslut: {row.resolution}{row.resolution_reference ? ` (${row.resolution_reference})` : ''}</p> : null}
               {row.status !== 'resolved' && (isDocumentableRule(row.rule_id) || ['Sak.S07', 'J13', 'J12'].includes(row.rule_id)) && row.subject_type !== 'supply_settlement_class' ? <FactForm reviewId={row.id} ruleId={row.rule_id} documentation={row.documentation} reports={reports} /> : null}
@@ -104,7 +149,7 @@ export default async function RuleReviewsPage({ searchParams }: { searchParams: 
                     <input type="hidden" name="review_id" value={row.id} />
                     <label>Beslut och skäl (inga personuppgifter)<input name="note" required maxLength={1000} className={field} /></label>
                     <label>Referens till beskedet<input name="reference" maxLength={300} className={field} /></label>
-                    <button type="submit" className="rounded border px-3 py-1">Avgör</button>
+                    <button type="submit" className="rounded border px-3 py-1">{heldEnding(row) && !row.documentation?.endingEffectId ? 'Avgör utan att verkställa' : 'Avgör'}</button>
                   </form>}
                 </div>
               ) : null}

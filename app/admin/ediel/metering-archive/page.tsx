@@ -11,7 +11,7 @@ export default async function MeteringArchivePage() {
   const access = await archiveContext()
   const list = access?.canRead ? await archiveList(access.companyId,null) : null
   return (
-    <main className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
+    <section className="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
       <AdminHeader title="Arkiv för låsta mätvärden" subtitle="Mätvärden från tillstånd för energitjänster." />
       {access && <p>När historiken är levererad får du fortsätta använda den för det ändamål kunden godkänt
         så länge medgivandet och tidsgränserna gäller. Avsluta medgivandet när uppgiften är klar.
@@ -21,6 +21,6 @@ export default async function MeteringArchivePage() {
         : !list ? <p>Bolagets ägare behöver ge dig särskild behörighet för att läsa arkivet.</p>
         : !list.ok ? <p role="alert">{list.error}</p>
         : <ArchiveWorkspace key={access.companyId+access.userId} companyId={access.companyId} userId={access.userId} initial={list.data} />}
-    </main>
+    </section>
   )
 }

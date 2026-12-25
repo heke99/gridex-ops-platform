@@ -200,6 +200,13 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/ediel/ny-elhandlare/area-actions.ts",
   "app/admin/ediel/ny-elhandlare/areas.tsx",
   "app/admin/ediel/ny-elhandlare/transfer-action.ts",
+  // 14.3: sidan kräver plattformsadministratör och gridex_agent_handover_followup_v1 prövar det igen. Bara antal per bolag och uppdrag.
+  "app/admin/ediel/ombud/HandoverFollowup.tsx",
+  // 14.5: visar bara körstatus. gridex_admin_internal_job_status_v1 kräver superadministratör och nekar annars hela läsningen.
+  "app/admin/system-health/internalJobPanel.tsx",
+  // 13.9: båda åtgärderna kräver plattformsadministratör. Klienten anropar bara gridex_resolve_ediel_review_v1, som prövar
+  // personen, bolaget, ärendet och versionen igen. Valt bolag måste vara ärendets bolag och kunna skrivas av användaren.
+  "app/admin/ediel/unresolved/manualActions.ts",
   "app/admin/ediel/ombud/evidence.tsx",
   "app/admin/ediel/ombud/publication.tsx",
   // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires

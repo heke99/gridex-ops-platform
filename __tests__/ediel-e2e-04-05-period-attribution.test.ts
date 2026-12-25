@@ -77,6 +77,7 @@ beforeEach(async () => {
   await db.exec(fixture)
   await db.exec(anomalyMigration)
   await db.exec(periodMigration)
+  await db.exec(read('20270120542100_market_day_point_transfer.sql'))
 })
 afterEach(async () => { await db.close() })
 
@@ -181,6 +182,32 @@ describe('E2E-fall 5: ny kund på samma mätpunkt hos X', () => {
   it('mätpunkten flyttas inte medan den tidigare kundens leverans pågår', async () => {
     await expect(db.query(`SELECT public.gridex_transfer_metering_point_customer_v1($1, $2, $3, $4, '2026-04-01')`,
       [X, POINT_X, CUSTOMER_X_NEW, SITE_X_NEW])).rejects.toThrow(/previous_supply_period_not_ended/)
+  })
+
+  // r4456: D-MATVARDE-PERIOD
+  it('14.1 inte ens en mikrosekunds överlapp får flytta punkten', async () => {
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date='2026-11-15',
+      market_end_at='2026-11-15T23:00:00.000001Z',status='ended' WHERE customer_id='${CUSTOMER_X}'`)
+    await expect(transfer('2026-11-16')).rejects.toThrow(/previous_supply_period_not_ended/)
+    expect(await owner()).toBe(CUSTOMER_X)
+  })
+
+  it('14.1 byter ägare exakt vid marknadsslutet och fördelar hela månaden en gång', async () => {
+    await db.exec(`UPDATE public.customer_supply_periods SET end_date='2026-11-16',
+      market_end_at='2026-11-15T23:00:00Z',status='ended' WHERE customer_id='${CUSTOMER_X}'`)
+    const own = id(3)
+    await db.exec(`insert into customers values ('${id(14)}','${own}');
+      insert into metering_points values ('${id(33)}','${own}','${id(14)}',null,null,'${EXTERNAL_POINT}',now())`)
+    for (const other of [Y,own]) await expect(transfer('2026-11-16',other)).rejects.toThrow()
+    await expect(transfer('2026-11-15')).rejects.toThrow(/previous_supply_period_not_ended/)
+    expect(await transfer('2026-11-16')).toMatchObject({ transferred:true,previousCustomerId:CUSTOMER_X })
+    await db.exec(`INSERT INTO public.customer_supply_periods(company_id,customer_id,metering_point_id,start_date,market_start_at,status)
+      VALUES ('${X}','${CUSTOMER_X_NEW}','${POINT_X}','2026-11-16','2026-11-15T23:00:00Z','active')`)
+    await storeHours(X, POINT_X, CUSTOMER_X_NEW, '2026-10-31T23:00:00Z','2026-11-30T23:00:00Z')
+    expect((await db.query('select customer_id from metering_points where company_id<>$1 order by company_id',[X])).rows)
+      .toEqual([{customer_id:CUSTOMER_Y},{customer_id:id(14)}])
+    const old = await visibleFor(CUSTOMER_X), next = await visibleFor(CUSTOMER_X_NEW)
+    expect([old.n,next.n,old.last,next.first]).toEqual([360,360,new Date('2026-11-15T23:00Z'),new Date('2026-11-15T23:00Z')])
   })
 
   it('båda kunderna finns och värdena delas efter period', async () => {

@@ -12,7 +12,7 @@ import { createFullCanonicalDatabase } from './fullCanonicalSchemaDatabase'
 
 export type RestCall = { method: string; path: string; query: string; role: 'service_role' | 'authenticated'; sql: string }
 type ForeignKey = { name: string; child: string; parent: string; childColumns: string[]; parentColumns: string[] }
-type Signature = { names: string[]; types: string[]; returnsSet: boolean }
+type Signature = { names: string[]; types: string[]; returnsSet: boolean; readOnly: boolean }
 type Embed = { alias: string; table: string; hint: string | null; inner: boolean; columns: string }
 
 const BASE = process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'https://unit-test-placeholder.supabase.co'
@@ -197,10 +197,10 @@ export function createNativeRestStack() {
 
   async function rpcSql(name: string, args: Record<string, unknown>) {
     if (!signatures.has(name)) {
-      signatures.set(name, (await db().query<{ names: string[] | null; types: string[]; returns_set: boolean }>(
-        `select proargnames as names, proargtypes::regtype[]::text[] as types, proretset as returns_set
+      signatures.set(name, (await db().query<{ names: string[] | null; types: string[]; returns_set: boolean; read_only: boolean }>(
+        `select proargnames as names, proargtypes::regtype[]::text[] as types, proretset as returns_set, provolatile <> 'v' as read_only
            from pg_proc where pronamespace = 'public'::regnamespace and proname = $1`, [name])).rows
-        .map(row => ({ names: (row.names ?? []).slice(0, row.types.length), types: row.types, returnsSet: row.returns_set })))
+        .map(row => ({ names: (row.names ?? []).slice(0, row.types.length), types: row.types, returnsSet: row.returns_set, readOnly: row.read_only })))
     }
     const keys = Object.keys(args)
     const signature = signatures.get(name)!.find(candidate => keys.every(key => candidate.names.includes(key)))
@@ -212,9 +212,9 @@ export function createNativeRestStack() {
         : literal(typeof value === 'object' ? JSON.stringify(value) : String(value))
       return `${ident(key)} => ${sql}::${type}`
     }).join(', ')})`
-    return signature.returnsSet
+    return { readOnly: signature.readOnly, sql: signature.returnsSet
       ? `select coalesce(json_agg(r), '[]')::text as body, count(*)::int as total from ${call} r`
-      : `select coalesce(to_json(${call})::text, 'null') as body, 1 as total`
+      : `select coalesce(to_json(${call})::text, 'null') as body, 1 as total` }
   }
 
   async function handle(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -237,7 +237,9 @@ export function createNativeRestStack() {
     calls.push(call)
     try {
       let count: string | null = null
-      if (path.startsWith('rpc/')) call.sql = await rpcSql(path.slice(4), (body ?? {}) as Record<string, unknown>)
+      // PostgREST kör STABLE och IMMUTABLE i en skrivskyddad transaktion, även vid POST. FOR SHARE ger då 25006.
+      let readOnly = false
+      if (path.startsWith('rpc/')) ({ sql: call.sql, readOnly } = await rpcSql(path.slice(4), (body ?? {}) as Record<string, unknown>))
       else {
         const table = path, filters: Scoped = []
         let select = '*', order = '', limit = '', offset = '', conflict = ''
@@ -278,6 +280,7 @@ export function createNativeRestStack() {
         await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(role === 'service_role' ? { role } : { role, sub: claims!.sub, aud: 'authenticated' })])
         await tx.exec(`set local role ${role}`)
         await tx.exec('set local row_security = on')
+        if (readOnly) await tx.exec('set transaction read only')
         const total = count ? (await tx.query<{ total: number }>(count)).rows[0].total : null
         return { total, row: (await tx.query<{ body: string | null; total: number }>(call.sql)).rows[0] }
       })

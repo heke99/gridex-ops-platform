@@ -96,6 +96,12 @@ export function instantMicros(value: string): bigint | null {
   return BigInt(milliseconds) * BigInt(1000) + BigInt(fraction.slice(3, 6).padEnd(3, "0"));
 }
 
+/** Historikbehovets tidpunkt som kvittot kräver: UTC med Z och hela millisekunder. */
+export function historyNeedInstant(value: string): string {
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) || instantMicros(value) === null) throw new Error("billing_history_need_instant_invalid");
+  return new Date(value).toISOString();
+}
+
 export function edielNormalTimeMonth(billingMonth: string): { start: string; end: string } {
   const { year, month } = parseBillingMonth(billingMonth);
   const normalTimeOffset = 60 * 60 * 1000;
@@ -115,12 +121,38 @@ export function ongoingReceivedSupplyStart(period: JsonRecord): number | null {
   return Number.isFinite(instant) ? instant : null;
 }
 
+
+/** Only the last day of a planned close is inclusive. A confirmed DTM 93
+ * already denotes an exclusive instant and must never be extended here. */
+export function plannedMarketWindow(period: JsonRecord) {
+  const metadata = object(period.metadata)
+  if (period.source !== 'ediel_qualified_source' || period.source_process !== 'supplier_switch_confirmation'
+    || !text(period.source_message_id) || period.source_end_message_id != null || period.actual_end_date != null
+    || !['active', 'confirmed_by_grid_owner'].includes(String(period.status))
+    || metadata.planned_end_source !== 'customer_lifecycle_close' || metadata.planned_end_reason !== 'move_out'
+    || !text(metadata.planned_end_recorded_at) || !text(period.end_date)) return null
+  const start = text(period.market_start_at)
+  if (!start || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(start) || instantMicros(start) === null) return null
+  const cutoff = addDays(String(period.end_date), 1) + 'T00:00:00+01:00'
+  const earlier = text(period.market_end_at)
+  const end = earlier && (instantMicros(earlier) ?? BigInt(0)) < instantMicros(cutoff)! ? earlier : cutoff
+  return { start, end }
+}
+
 export function segmentBounds(
   period: JsonRecord,
   monthStart: string,
   monthEnd: string,
   normalTime: { start: string; end: string },
 ): { start: string; end: string; missingMarketEnd: boolean } {
+  const planned = plannedMarketWindow(period);
+  if (planned) {
+    return {
+      start: instantMicros(planned.start)! > instantMicros(normalTime.start)! ? planned.start : normalTime.start,
+      end: instantMicros(planned.end)! < instantMicros(normalTime.end)! ? planned.end : normalTime.end,
+      missingMarketEnd: false,
+    };
+  }
   const receivedStart = ongoingReceivedSupplyStart(period);
   if (receivedStart !== null) {
     return {

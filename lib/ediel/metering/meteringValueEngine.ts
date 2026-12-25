@@ -41,7 +41,9 @@ export async function ingestUtiltsE66MeteringValues(input: {
     periodStart: parsed.deliveryPeriodStart,
     periodEnd: parsed.deliveryPeriodEnd,
     resolution: normalized.resolution,
-    actualCount: observations.length,
+    // A NULL observation explicitly reports a gap. A measured zero is
+    // present. An estimate retains its own quality and is not final here.
+    actualCount: observations.filter(row => row.quantity !== null).length,
   })
   const batch = input.persist === false
     ? null

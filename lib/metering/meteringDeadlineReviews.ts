@@ -10,7 +10,8 @@
 //
 // M14 har ett eget flöde (E73 mot registrerat avtal). M15–M17 är systemansvarigs beräkningar.
 import { z } from 'zod'
-import { reviewMetering, type MeteringEvent, type MeteringScope } from '@/lib/ediel/operations/meteringDeadlines'
+import { rulesForSubject } from '@/lib/ediel/reviews/reviewRules'
+import type { reviewMetering, MeteringEvent, MeteringScope } from '@/lib/ediel/operations/meteringDeadlines'
 import { regulationApplies, regulationReader, regulationReference, type RegulationReader, type RegulationSelection } from '@/lib/ediel/operations/regulationSourceReview'
 import { UTILTS_TIME_SERIES_PRODUCTS } from '@/lib/ediel/rulebook/utiltsTimeSeriesProductCatalogue'
 import { actOnRuleReview, recordRuleReview, reviewRpc, type RuleReviewReceipt, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
@@ -71,20 +72,22 @@ function identityReader(): Identity {
 
 type Context = { identity: Identity, regulation: RegulationReader }
 const contextFor = (now: string, actorUserId: string | null = null): Context => ({ identity: identityReader(), regulation: regulationReader({ now, actorUserId }) })
-type ReviewedScope = MeteringScope & { regulation: RegulationSelection }
+type ReviewedScope = MeteringScope & { regulation: RegulationSelection, rules: Awaited<ReturnType<typeof rulesForSubject>> }
 
 // Saknas någon part eller punkt i databasen blir utfallet utredning i reviewMetering.
-async function scopeOf(context: Context, row: { companyId: string, environment: 'test' | 'production', counterpart: string | null, object: string | null, series: string }): Promise<ReviewedScope> {
+async function scopeOf(context: Context, row: { companyId: string, environment: 'test' | 'production', counterpart: string | null, object: string | null, series: string },
+  subjectType: string, subjectKey: string): Promise<ReviewedScope> {
   return { company: row.companyId, principal: await context.identity(row.companyId, row.environment), counterpart: row.counterpart ?? '',
     object: row.object ?? '', series: row.series, environment: row.environment, role: 'DDQ',
-    regulation: await context.regulation(row.companyId, row.environment) }
+    rules: await rulesForSubject(row.companyId, subjectType, subjectKey), regulation: await context.regulation(row.companyId, row.environment) }
 }
-const periodScope = (context: Context, period: Period, series: string) => scopeOf(context,
-  { companyId: period.companyId, environment: period.environment, counterpart: period.gridOwnerEdielId, object: period.pointReference, series })
+const periodScope = (context: Context, period: Period, series: string, subjectType: string, subjectKey = series) => scopeOf(context,
+  { companyId: period.companyId, environment: period.environment, counterpart: period.gridOwnerEdielId, object: period.pointReference, series }, subjectType, subjectKey)
 type Decision = ReturnType<typeof reviewMetering> & { regulationHeld?: true }
 function decide(scope: ReviewedScope, source: string, event: MeteringEvent): Decision {
-  const applicable = regulationApplies(scope.regulation, event.rule, 'day' in event ? event.day : 'month' in event ? `${event.month}-01` : null)
-  const decision = reviewMetering(scope, { scope, source, applicable, event })
+  const rules = scope.rules(event.rule)
+  const applicable = regulationApplies(scope.regulation, event.rule, 'day' in event ? event.day : 'month' in event ? `${event.month}-01` : null, rules)
+  const decision = rules.reviewMetering(scope, { scope, source, applicable, event })
   return applicable ? decision : { ...decision, regulationHeld: true }
 }
 
@@ -99,12 +102,13 @@ const investigate = (result: string): Observation => ({ status: 'action_required
 /** Utan styrkt föreskrift finns ingen frist att jämföra med, vad mottagningen än visar. */
 const underRegulation = (observation: Observation, decision: Decision | null) => decision?.regulationHeld ? investigate('regulation_source_held') : observation
 
-async function save(period: { companyId: string, environment: 'test' | 'production', meteringPointId: string | null }, actor: string | null, ruleId: string,
+async function save(scope: ReviewedScope, period: { companyId: string, environment: 'test' | 'production', meteringPointId: string | null }, actor: string | null, ruleId: string,
   subjectType: string, subjectKey: string, observed: Observation, decision: Decision | null, inputRefs: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  const rules = scope.rules(ruleId)
   const observation = underRegulation(observed, decision)
   return recordRuleReview(period.companyId, actor, {
-    environment: period.environment, ruleId, subjectType, subjectKey, meteringPointId: period.meteringPointId, status: observation.status,
-    dueOn: decision?.date ?? null, dueAt: decision?.at ?? null, inputRefs: { ...inputRefs, ...regulationReference(ruleId) },
+    evaluatedEdition: rules.reference, environment: period.environment, ruleId, subjectType, subjectKey, meteringPointId: period.meteringPointId, status: observation.status,
+    dueOn: decision?.date ?? null, dueAt: decision?.at ?? null, inputRefs: { ...inputRefs, ...regulationReference(ruleId, rules) },
     outcome: { ...decision, canSend: false, grantAccess: false, result: observation.result, final: observation.final, ...extra },
   })
 }
@@ -128,6 +132,7 @@ async function classify(period: Period, actorUserId: string, now: string) {
   const found: z.infer<typeof kind> | null = period.direction === 'production' ? 'production'
     : period.direction !== 'consumption' ? null : dailyQuarter ? 'daily_withdrawal_quarter' : fields?.settlementMethod === 'Z31' ? 'monthly_withdrawal' : null
   return recordRuleReview(period.companyId, null, {
+    evaluatedEdition: (await rulesForSubject(period.companyId, 'supply_settlement_class', period.supplyPeriodId))('M02').reference,
     environment: period.environment, ruleId: 'M02', subjectType: 'supply_settlement_class', subjectKey: period.supplyPeriodId, meteringPointId: period.meteringPointId,
     status: found ? 'observed' : 'action_required',
     inputRefs: { supplyPeriodId: period.supplyPeriodId, baselineMessageId: structure?.status === 'selected' ? structure.selection.coverage.baselineSourceMessageId : null },
@@ -144,22 +149,22 @@ const daySchema = z.object({ scope: periodSchema, watchId: uuid, day: isoDay, st
 const WATCH = 'metering_series_watch'
 
 async function reviewDay(context: Context, row: z.infer<typeof daySchema>, actor: string | null, now: string) {
-  const period = row.scope, scope = await periodScope(context, period, `${period.supplyPeriodId}:${row.day}`)
+  const period = row.scope, scope = await periodScope(context, period, `${period.supplyPeriodId}:${row.day}`, WATCH, row.watchId)
   const refs = { watchId: row.watchId, supplyPeriodId: period.supplyPeriodId, firstReceivedAt: row.firstReceivedAt, finalReceivedAt: row.finalReceivedAt, receivedMessageId: row.receivedMessageId }
   const receipts: RuleReviewReceipt[] = []
   const first = row.firstReceivedAt ?? row.finalReceivedAt
   const rule = period.class?.kind === 'production' ? 'M01' : 'M02'
   const morning = decide(scope, row.watchId, { rule, day: row.day, kind: period.class?.kind === 'production' ? 'production' : 'daily_withdrawal_quarter' })
-  if (!morning.at) receipts.push(await save(period, actor, rule, WATCH, row.watchId, investigate('scope_not_proven'), morning, refs))
+  if (!morning.at) receipts.push(await save(scope, period, actor, rule, WATCH, row.watchId, investigate('scope_not_proven'), morning, refs))
   else {
     const observation = observe({ at: morning.at }, first, now)
-    if (observation.result !== 'on_time') receipts.push(await save(period, actor, rule, WATCH, row.watchId, observation, morning, refs))
+    if (observation.result !== 'on_time') receipts.push(await save(scope, period, actor, rule, WATCH, row.watchId, observation, morning, refs))
   }
   // M04 räknas bara från nätföretagets egen uppgift om när värdet blev tillgängligt.
   const available = dayFactSchema.safeParse(row.reviews[rule]?.documentation)
   if (available.success && available.data.availableOn) {
     const decision = decide(scope, available.data.reference, { rule: 'M04', day: row.day, availableOn: available.data.availableOn, calendar: 'K05' })
-    receipts.push(await save(period, actor, 'M04', WATCH, row.watchId, decision.date ? observe({ on: decision.date }, first, now) : investigate('availability_not_proven'),
+    receipts.push(await save(scope, period, actor, 'M04', WATCH, row.watchId, decision.date ? observe({ on: decision.date }, first, now) : investigate('availability_not_proven'),
       decision, { ...refs, availableOn: available.data.availableOn, reference: available.data.reference }, { calendar: 'K05' }))
   }
   if (row.status === 'forsenad' || row.reviews.M05) {
@@ -167,7 +172,7 @@ async function reviewDay(context: Context, row: z.infer<typeof daySchema>, actor
     const decision = decide(scope, fact.success ? fact.data.reference : row.watchId, { rule: 'M05', day: row.day, dailyQuarter: period.class?.dailyQuarter === true,
       visit: fact.success ? fact.data.visit : null, fuse: fact.success ? fact.data.fuse : null })
     // Prövningen sparas under M05. Regeln som gav fristen (M05 eller M06) står i utfallet.
-    receipts.push(await save(period, actor, 'M05', WATCH, row.watchId, decision.date ? observe({ on: decision.date }, row.finalReceivedAt, now)
+    receipts.push(await save(scope, period, actor, 'M05', WATCH, row.watchId, decision.date ? observe({ on: decision.date }, row.finalReceivedAt, now)
       : row.finalReceivedAt ? { status: 'observed', result: 'received_without_proven_deadline', final: true } : investigate('visit_and_fuse_missing'),
     decision, { ...refs, reference: fact.success ? fact.data.reference : null }, { evidence: fact.success ? 'documented' : 'missing', calendar: 'SFS 1930:173' }))
   }
@@ -177,18 +182,18 @@ async function reviewDay(context: Context, row: z.infer<typeof daySchema>, actor
 // ---- M03 och M07: leveransmånad -----------------------------------------------------------
 const monthSchema = z.object({ scope: periodSchema, month: z.string(), lastDay: isoDay, receivedAt: text, receivedMessageId: uuid.nullable(), documentation: z.record(z.string(), z.unknown()) })
 async function reviewMonth(context: Context, row: z.infer<typeof monthSchema>, actor: string | null, now: string) {
-  const period = row.scope, key = `${period.supplyPeriodId}:${row.month}`, scope = await periodScope(context, period, key)
+  const period = row.scope, key = `${period.supplyPeriodId}:${row.month}`, scope = await periodScope(context, period, key, 'supply_month')
   const fact = monthFactSchema.safeParse(row.documentation), refs = { supplyPeriodId: period.supplyPeriodId, receivedAt: row.receivedAt, receivedMessageId: row.receivedMessageId }
   const reading = fact.success && fact.data.reading ? fact.data.reading : row.receivedAt ? 'actual' : 'missing'
   const decision = decide(scope, period.supplyPeriodId, { rule: 'M03', day: row.lastDay, kind: 'monthly_withdrawal', reading, calendar: 'K05' })
   // Vid avvikande eller frånkopplad avläsning behåller reviewMetering dagen men kräver utredning.
   const observation = !decision.date ? investigate('scope_not_proven') : reading === 'off_cycle' || reading === 'disconnected' ? investigate(`reading_${reading}`)
     : observe({ on: decision.date }, row.receivedAt, now)
-  const receipts = [await save(period, actor, 'M03', 'supply_month', key, observation, decision, { ...refs, reference: fact.success ? fact.data.reference : null }, { reading, calendar: 'K05' })]
+  const receipts = [await save(scope, period, actor, 'M03', 'supply_month', key, observation, decision, { ...refs, reference: fact.success ? fact.data.reference : null }, { reading, calendar: 'K05' })]
   if (fact.success && fact.data.missedAt) {
     const next = decide(scope, fact.data.reference, { rule: 'M07', day: row.lastDay, monthly: true, nextAt: null,
       schedule: { scope, source: fact.data.reference, complete: fact.data.calendarComplete, missedAt: fact.data.missedAt, occasions: fact.data.occasions } })
-    receipts.push(await save(period, actor, 'M07', 'supply_month', key, next.at && next.status === 'watch' ? observe({ at: next.at }, row.receivedAt, now) : investigate('calendar_incomplete'),
+    receipts.push(await save(scope, period, actor, 'M07', 'supply_month', key, next.at && next.status === 'watch' ? observe({ at: next.at }, row.receivedAt, now) : investigate('calendar_incomplete'),
       next, { ...refs, reference: fact.data.reference }))
   }
   return receipts
@@ -197,12 +202,12 @@ async function reviewMonth(context: Context, row: z.infer<typeof monthSchema>, a
 // ---- M09 och M10: prognos vid leveransstart -------------------------------------------------
 const startSchema = z.object({ scope: periodSchema, startsAt: z.string(), forecastReceivedAt: text, forecastSeries: z.array(uuid) })
 async function reviewStart(context: Context, row: z.infer<typeof startSchema>, now: string) {
-  const period = row.scope, scope = await periodScope(context, period, period.supplyPeriodId), day = meteringDate(row.startsAt)
+  const period = row.scope, scope = await periodScope(context, period, period.supplyPeriodId, 'supply_start'), day = meteringDate(row.startsAt)
   const refs = { supplyPeriodId: period.supplyPeriodId, startsAt: row.startsAt, forecastReceivedAt: row.forecastReceivedAt, forecastSeries: row.forecastSeries }
-  if (!period.startKind) return [await save(period, null, 'M09', 'supply_start', period.supplyPeriodId, investigate('start_kind_not_proven'), null, refs)]
+  if (!period.startKind) return [await save(scope, period, null, 'M09', 'supply_start', period.supplyPeriodId, investigate('start_kind_not_proven'), null, refs)]
   const takeover = period.startKind === 'takeover'
   const decision = decide(scope, period.supplyPeriodId, takeover ? { rule: 'M09', day, monthlyWithdrawal: true } : { rule: 'M10', day, monthlyWithdrawal: true, calendar: 'K05' })
-  return [await save(period, null, takeover ? 'M09' : 'M10', 'supply_start', period.supplyPeriodId, decision.date ? observe({ on: decision.date }, row.forecastReceivedAt, now) : investigate('scope_not_proven'),
+  return [await save(scope, period, null, takeover ? 'M09' : 'M10', 'supply_start', period.supplyPeriodId, decision.date ? observe({ on: decision.date }, row.forecastReceivedAt, now) : investigate('scope_not_proven'),
     decision, refs, takeover ? { months: 12 } : { months: 12, calendar: 'K05' })]
 }
 
@@ -233,25 +238,25 @@ async function reviewShares(context: Context, row: Series, actor: string | null)
   const category = shareCategory(row.productId, row.messageCode)
   if (category === 'not_share') return []
   const rule = row.messageCode === 'S03' ? 'M11' as const : row.version > 1 ? 'M13' as const : 'M12' as const
-  const scope = await scopeOf(context, { companyId: row.companyId, environment: row.environment, counterpart: row.senderEdielId, object: row.gridAreaId, series: row.seriesId })
+  const scope = await scopeOf(context, { companyId: row.companyId, environment: row.environment, counterpart: row.senderEdielId, object: row.gridAreaId, series: row.seriesId }, SERIES, row.seriesId)
   const refs = { seriesId: row.seriesId, messageId: row.messageId, receivedAt: row.receivedAt, previousSeriesId: row.previousSeriesId, productId: row.productId }
   const month = row.periodStart ? meteringDate(row.periodStart).slice(0, 7) : null
-  if (!category || !month) return [await save(row, actor, rule, SERIES, row.seriesId, investigate('share_category_not_proven'), null, refs)]
+  if (!category || !month) return [await save(scope, row, actor, rule, SERIES, row.seriesId, investigate('share_category_not_proven'), null, refs)]
   if (rule !== 'M13') {
     const decision = decide(scope, row.messageId, { rule, month, category })
-    return [await save(row, actor, rule, SERIES, row.seriesId, decision.date ? observe({ on: decision.date }, row.receivedAt, row.receivedAt) : investigate('scope_not_proven'), decision, refs, { month, category })]
+    return [await save(scope, row, actor, rule, SERIES, row.seriesId, decision.date ? observe({ on: decision.date }, row.receivedAt, row.receivedAt) : investigate('scope_not_proven'), decision, refs, { month, category })]
   }
   // M13: gränsen är nätföretagets faktiska preliminära beräkning. När vi tog emot S03 bevisar
   // bara att den redan var gjord, inte när.
   const fact = shareFactSchema.safeParse(row.documentation), target = addMonthsIso(`${month}-01`, 12).slice(0, 7)
   const decision = decide(scope, fact.success ? fact.data.reference : row.messageId, { rule, month, target, correctedAt: row.receivedAt, preliminaryAt: fact.success ? fact.data.preliminaryAt : '' })
-  return [await save(row, actor, rule, SERIES, row.seriesId, decision.status === 'immediate' ? { status: 'observed', result: 'on_time', final: true }
+  return [await save(scope, row, actor, rule, SERIES, row.seriesId, decision.status === 'immediate' ? { status: 'observed', result: 'on_time', final: true }
     : investigate(fact.success ? 'not_before_preliminary_calculation' : 'preliminary_calculation_time_missing'), decision, { ...refs, reference: fact.success ? fact.data.reference : null }, { month, category, target })]
 }
 
 /** M08: felet i ett tidigare fastställt värde, knutet till exakt serie och revisionspar. */
 async function reviewRevision(context: Context, row: Series, actor: string | null, now: string) {
-  const scope = await scopeOf(context, { companyId: row.companyId, environment: row.environment, counterpart: row.senderEdielId, object: row.pointReference, series: `${row.previousSeriesId}:${row.seriesId}` })
+  const scope = await scopeOf(context, { companyId: row.companyId, environment: row.environment, counterpart: row.senderEdielId, object: row.pointReference, series: `${row.previousSeriesId}:${row.seriesId}` }, SERIES, row.seriesId)
   const fact = errorFactSchema.safeParse(row.documentation), known = fact.success ? fact.data : null
   // Rättelsen är den mottagna revisionen själv. Den läses ur databasen och skrivs aldrig in för hand.
   const correctionReference = `${row.messageId}:${row.transactionReference ?? row.seriesId}`
@@ -268,9 +273,9 @@ async function reviewRevision(context: Context, row: Series, actor: string | nul
   const observation = underRegulation(!decision.date ? investigate('detection_date_missing') : missing.length === 0 ? { status: 'observed', result: 'documented', final: true }
     : due !== null && stockholmDateForInstant(now) > due ? { status: 'late', result: 'documentation_missing', final: false } : investigate('documentation_missing'), decision)
   return [await recordRuleReview(row.companyId, actor, {
-    environment: row.environment, ruleId: 'M08', subjectType: SERIES, subjectKey: row.seriesId, meteringPointId: row.meteringPointId, status: observation.status, dueOn: due,
+    evaluatedEdition: scope.rules('M08').reference, environment: row.environment, ruleId: 'M08', subjectType: SERIES, subjectKey: row.seriesId, meteringPointId: row.meteringPointId, status: observation.status, dueOn: due,
     inputRefs: { seriesId: row.seriesId, previousSeriesId: row.previousSeriesId, messageId: row.messageId, previousMessageId: row.previousMessageId, correctionReference,
-      reportMessageId: known?.reportMessageId ?? null, changedObservations: row.changedObservations, correctionReason: row.correctionReason, ...regulationReference('M08') },
+      reportMessageId: known?.reportMessageId ?? null, changedObservations: row.changedObservations, correctionReason: row.correctionReason, ...regulationReference('M08', scope.rules('M08')) },
     outcome: { ...decision, canSend: false, grantAccess: false, result: observation.result, final: observation.final, advisoryDate: decision.date, missing },
     lockedFacts: { seriesId: row.seriesId, previousSeriesId: row.previousSeriesId },
   })]
@@ -291,10 +296,10 @@ export async function runMeteringDeadlineReviews(input: { actorUserId: string | 
         const receipts = await work(row)
         result.reviewed += receipts.length
         result.changed += receipts.filter(receipt => receipt.result !== 'unchanged').length
-      } catch (error) {
-        // Ett fel på ett objekt stoppar inte de övriga; det prövas igen vid nästa körning.
+      } catch {
+        // Ett fel på ett objekt stoppar inte de övriga. Nästa körning försöker igen.
         result.failed += 1
-        console.warn('[metering-reviews] Prövningen kunde inte sparas', error instanceof Error ? error.message : (error as { code?: string } | null)?.code)
+        console.warn('[metering-reviews] Prövningen kunde inte sparas')
       }
     }
   }

@@ -42,19 +42,26 @@ assert(
   'prodatCustomerMasterdata.ts: resolves an effective environment and forbids the silent test default',
 )
 
+const resolver = read('lib/ediel/senderSettingsResolver.ts')
 // ---- 2. Actor settings are environment-scoped (test ids excluded in production) ----
 assert(
   /resolveCompanySenderSettings\(\{[\s\S]*?environment,/.test(routeEngine),
   'routeDecisionEngine.ts: actor settings resolved with the operation environment',
 )
 assert(
-  /lowerText\(row\.environment\) !== lowerText\(params\.environment\)/.test(routeEngine),
-  'routeDecisionEngine.ts: findActorSettingByIdScoped rejects cross-environment actor settings',
+  routeEngine.includes('resolveSenderSettings as resolveCompanySenderSettings') &&
+    resolver.includes('.eq("company_id", input.companyId)') &&
+    resolver.includes('const envRows = rows.filter((row) => row.environment === environment)') &&
+    resolver.includes('const matches = envRows.filter(') &&
+    routeEngine.includes('actorSettingResult.matches.filter(row => row.id === linkedId)') &&
+    routeEngine.includes('actorSettingResult.status === "environment_mismatch"'),
+  'routeDecisionEngine.ts: scoped resolver rejects cross-environment actor settings',
 )
 
 // ---- 3. Deterministic production actor selection via route profile link ----
 assert(
-  /actorSettingSelectedVia\s*=\s*"route_profile_link"/.test(routeEngine),
+  routeEngine.includes('actorSetting = linked.length === 1 ? linked[0] : null') &&
+    routeEngine.includes('actorSettingSelectedVia = actorSetting ? "route_profile_link" : null'),
   'routeDecisionEngine.ts: route profile actor_setting_id deterministically selects the actor (breaks test ambiguity)',
 )
 

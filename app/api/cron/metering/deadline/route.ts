@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { isAnalyticsCronAuthorized, listAnalyticsCompanyIds } from '@/lib/analytics/cron'
 import { analyticsCronFailure, analyticsCronResponse, runAnalyticsCompanyBatch } from '@/lib/analytics/cronBatch'
-import { runDailyMeteringControl } from '@/lib/metering/dailyMeteringControl'
+import { runInternalJob } from '@/lib/analytics/internalJobs'
 import { stockholmHourForInstant } from '@/lib/time/stockholm'
 
 export const runtime = 'nodejs'
@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   try {
     const companies = await listAnalyticsCompanyIds()
     const { results, failed } = await runAnalyticsCompanyBatch(job, companies, async (companyId) => {
-      await runDailyMeteringControl({ companyId, now })
+      await runInternalJob(companyId, job)
       return {}
     })
     return analyticsCronResponse({ checked: results.length, failed })

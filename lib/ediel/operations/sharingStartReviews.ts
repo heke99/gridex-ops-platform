@@ -9,8 +9,7 @@
 import { z } from 'zod'
 import { wireEdielCapability } from '@/lib/ediel/core/futureCapabilityPolicy'
 import { actOnRuleReview, recordRuleReview, reviewRpc, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
-import { energySharingStartWindow } from '@/lib/ediel/energySharing/startWindow'
-import { reviewApplication } from '@/lib/ediel/rulebook/applicationReview'
+import { rulesForSubject } from '@/lib/ediel/reviews/reviewRules'
 import { resolveCanonicalTenantEdielIdentity, tenantHasMarketRole } from '@/lib/ediel/tenant/tenantEdielIdentity'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -72,12 +71,13 @@ function questions(basis: Basis): Question[] {
 async function review(basis: Basis, question: Question, actorUserId: string | null, known: Known | null): Promise<RuleReviewReceipt | null> {
   const start = `${question.f302.slice(0, 4)}-${question.f302.slice(4, 6)}-${question.f302.slice(6, 8)}`
   // Bara en start utanför fönstret är en fråga. En öppen fråga prövas alltid om.
-  const window = energySharingStartWindow({ start, day: question.day, networkStart: basis.networkStart })
+  const rules = (await rulesForSubject(basis.companyId, SHARING_START_SUBJECT, question.subjectKey))(RULE)
+  const window = rules.energySharingStartWindow({ start, day: question.day, networkStart: basis.networkStart })
   if (!known && window.result !== 'outside') return null
   const identity = await resolveCanonicalTenantEdielIdentity({ companyId: basis.companyId, environment: question.environment }).catch(() => null)
   const receipt = receiptFactSchema.safeParse(known?.documentation)
   const k02 = receipt.success ? receipt.data.k02 : typeof known?.lockedFacts.k02 === 'string' ? known.lockedFacts.k02 : null
-  const decision = reviewApplication({
+  const decision = rules.reviewApplication({
     tenant: basis.companyId, principal: question.principal ?? identity?.legalEdielId ?? '', counterpart: question.counterpart,
     point: basis.pointReference, reference: question.reference, environment: question.environment,
   }, {
@@ -90,7 +90,7 @@ async function review(basis: Basis, question: Question, actorUserId: string | nu
   const caseClosed = ['avvisad', 'avslutad'].includes(basis.caseStatus)
   const closed = caseClosed || window.result !== 'outside'
   return recordRuleReview(basis.companyId, actorUserId, {
-    environment: question.environment, ruleId: RULE, subjectType: SHARING_START_SUBJECT, subjectKey: question.subjectKey, meteringPointId: basis.meteringPointId,
+    evaluatedEdition: rules.reference, environment: question.environment, ruleId: RULE, subjectType: SHARING_START_SUBJECT, subjectKey: question.subjectKey, meteringPointId: basis.meteringPointId,
     status: closed ? 'observed' : 'action_required', dueAt: decision.deadline?.due ?? null,
     inputRefs: { energySharingCaseId: basis.caseId, requestId: question.requestId, notifiedAt: basis.notifiedAt, confirmedAt: basis.confirmedAt,
       legalActorId: identity?.legalActorId ?? null, receiptReference: receipt.success ? receipt.data.reference : null },

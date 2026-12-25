@@ -82,6 +82,7 @@ beforeAll(async()=>{
   await applyForwardMigration(db, '20270120170001_metering_locked_reads')
   await applyForwardMigration(db, '20270120170003_metering_list_indexes')
   await applyForwardMigration(db, '20270120180003_metering_list_permissions')
+  await applyForwardMigration(db, '20270120575001_metering_list_common_rule')
   // Start with a complete grant graph, then let the live receipt trigger bind the values.
   await db.exec('alter table gridex_ediel_ack_replay.positive_service_scope_receipts enable always trigger permission_access')
   await seed(db)
@@ -271,4 +272,57 @@ it('keeps the ordered projection behind the barrier and grants only the service 
   }
   expect(await scalar(`(select reloptions @> array['security_barrier=true','security_invoker=true']
     from pg_class where oid='public.metering_values_list_readable_v1'::regclass)`)).toBe(true)
+})
+
+it.each([1,2,3])('follows a live change of the common read rule for company %i without changing grants', async n => {
+  const user = id(200+n)
+  await db.exec(`insert into auth.users(id,email_confirmed_at) values('${user}',now());
+    insert into user_profiles(id,user_status) values('${user}','active');
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
+      values('${id(n)}','${user}','owner','active',true,now());
+    set local row_security=on; set local request.jwt.claims='{"sub":"${user}","role":"authenticated"}'`)
+  async function scope(denied: boolean) {
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      await db.exec(`set local role ${role}`)
+      const read = (view: string) => db.query(`select company_id,id from public.${view} order by company_id,id`)
+      async function forbidden(view: string) {
+        await db.exec('savepoint denied')
+        await expect(read(view)).rejects.toMatchObject({code: '42501'})
+        await db.exec('rollback to savepoint denied; release savepoint denied')
+      }
+      if (role !== 'service_role') await forbidden('metering_values_list_readable_v1')
+      if (role === 'anon') await forbidden(raw)
+      else {
+        const expected = [1,2,3].filter(i => (role === 'service_role' || i === n) && (!denied || i !== n))
+          .map(i => ({company_id: id(i), id: id(80+i)}))
+        expect((await read(raw)).rows).toEqual(expected)
+        if (role === 'service_role') expect((await read('metering_values_list_readable_v1')).rows).toEqual(expected)
+      }
+      await db.exec('reset role')
+    }
+  }
+  await scope(false)
+  // Narrow the decision inside this test transaction, with every underlying row unchanged.
+  await db.exec(`create or replace function gridex_ediel_ack_replay.metering_value_readable_v1(c uuid,v uuid,kind text)
+    returns boolean language sql stable security definer set search_path to pg_catalog as $$
+     select c <> '${id(n)}'::uuid
+    $$`)
+  await scope(true)
+})
+
+it('only treats a reading as unlinked when no direct or attached source or permission remains', async () => {
+  for (const n of [1,2,3]) {
+    const c = id(n)
+    await db.query('update metering_permissions set status=$1 where company_id=$2', ['cancelled', c])
+    await db.query('update metering_values set source_message_id=null where company_id=$1', [c])
+    expect(await visible(n)).toEqual([0,0,0]) // Attached DGI source still restricts the reading.
+    await db.query('delete from metering_value_sources where company_id=$1', [c])
+    await db.query('update metering_values set permission_id=$1 where company_id=$2', [id(20+n), c])
+    expect(await visible(n)).toEqual([0,0,0])
+    await db.query('update metering_values set permission_id=null,source_ediel_message_id=$1 where company_id=$2', [id(70+n), c])
+    expect(await visible(n)).toEqual([0,0,0])
+    await db.query('update metering_values set source_ediel_message_id=null where company_id=$1', [c])
+    expect(await visible(n)).toEqual([1,0,0])
+    expect(await scalar("gridex_ediel_ack_replay.metering_value_readable_v1($1,$2,'metering_values')",[c,id(500+n)])).toBe(false)
+  }
 })

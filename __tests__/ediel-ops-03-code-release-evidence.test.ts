@@ -375,9 +375,17 @@ function reviewedPoaConfig(bytes: Buffer) {
 // Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
 const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
   'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
-    current: 'c802dc54b2c06a09f407a5ee69367e706ee07c027bd7429093f353f8dee46ff7',
+    current: '3244b30ad3a14af0f90812e5de24a137f95034db8d4cb00d7b8f12e7321b9d35',
     previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
     steps: [
+      // Provkundens nummer är kort och slutar på en bokstav, så att längdspärren för avtalsnummer aldrig slår till av slump.
+      [" // Nästa kundnummer räknas från siffrorna i slutet. En slumpad UUID kan sluta på så många att avtalsnumret blir för långt.\n const customerNumber=`SYN-${customerId.slice(0,8)}-X`\n", ''],
+      ['},${literal(customerNumber)},${literal(input.customerType', '},${literal(customerId)},${literal(input.customerType'],
+      ['customerNumber,contractNumber', 'customerNumber:customerId,contractNumber'],
+      // De påhittade numren lottas med node:crypto i stället för Math.random. Samma längd och form.
+      ['createHash,randomInt,randomUUID', 'createHash,randomUUID'],
+      ['String(randomInt(1e7))', 'String(Math.floor(Math.random()*1e7))'],
+      ['String(randomInt(100000))', 'String(Math.floor(Math.random()*100000))'],
       // 2.6: ett testmeddelande får inte gå till en skarp adress, så nätbolaget har en egen skarp adress i fixturen.
       ["'23-DDQ-PRODAT','email','grid-production@example.invalid'", "'23-DDQ-PRODAT','email','recipient@example.invalid'"],
       ["grid_owner_id,environment_type,target_system,is_active,target_email) VALUES(${literal(routeId)},${literal(companyId)},'Synthetic normal route','supplier_switch',${literal(gridId)},'bilateral_test','ediel',true,",

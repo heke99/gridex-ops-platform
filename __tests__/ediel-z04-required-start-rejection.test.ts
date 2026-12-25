@@ -59,6 +59,11 @@ function rpc(name:string,args:Row){
  if(name==='gridex_read_outbound_acks_for_source_v2')return result({version:2,executionActorUserId:actor,executionPhase:args.p_phase,
   sourceMessageId:io.source.id,sourcePayloadHash:evidenceHash(io.source.raw_payload!),
   companyId:company,environment:io.source.environment,originals:[]})
+ // This company has not switched on the last-resort role, so an undecided area does not hold the reply.
+ if(name==='gridex_last_resort_area_hold_v1'){
+  expect(args).toMatchObject({p_company_id:company,p_message_id:io.source.id,p_environment:io.source.environment})
+  return result({companyId:company,messageId:io.source.id,environment:io.source.environment,hold:false})
+ }
  if(name==='ediel_apply_customer_life_event_source_v1')return result({applied:false,reason:'not_customer_life_event'})
  if(name==='gridex_record_prodat_source_validation_v6'){
   io.writes.push({port:name,value:structuredClone(args)})
@@ -488,7 +493,7 @@ it('typed bilateral READ security denial propagates unchanged before rejection-o
  qualified();const denied=new EdielExecutionFailure({kind:'security_quarantine',code:'DECLARED_CURRENT_BILATERAL_SECURITY'},'declared_current_bilateral_security')
  io.bilateralError=denied;const before=structuredClone({source:io.source,graphs:io.rows})
  await expect(resolveCanonicalRuntimeDecisionWithRegistry(io.source,actorFacts())).rejects.toBe(denied)
- expect(io.calls.map(call=>call.name)).toEqual(['ediel_read_prodat_bilateral_source_capability_v1'])
+ expect(io.calls.map(call=>call.name)).toEqual(['gridex_last_resort_area_hold_v1','ediel_read_prodat_bilateral_source_capability_v1'])
  expect(io.writes).toEqual([]);expect({source:io.source,graphs:io.rows}).toEqual(before)
 })
 it('unknown bilateral READ failure retains the prior hold without minting rejection authority',async()=>{
@@ -496,7 +501,7 @@ it('unknown bilateral READ failure retains the prior hold without minting reject
  const decision=await resolveCanonicalRuntimeDecisionWithRegistry(io.source,actorFacts())
  expect(decision.policy).toBeNull();expect(decision.applicationDecision).not.toBe('accepted')
  expect(readReceivedCanonicalProdatResponseValidation(decision,io.source)).toBeNull()
- expect(io.calls.map(call=>call.name)).toEqual(['ediel_read_prodat_bilateral_source_capability_v1']);expect(io.writes).toEqual([])
+ expect(io.calls.map(call=>call.name)).toEqual(['gridex_last_resort_area_hold_v1','ediel_read_prodat_bilateral_source_capability_v1']);expect(io.writes).toEqual([])
 })
 
 it.each(['id','environment','raw_payload'] as const)('actual actor denial precedes unavailable %s accessor',async field=>{

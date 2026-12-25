@@ -54,7 +54,9 @@ assert(
 // ---- 4. Switch uses supplier_switch route_scope ----
 const routeMatrix = read('lib/ediel/routeMatrix.ts')
 assert(
-  /Z03.*supplier_switch|supplier_switch.*Z03/s.test(routeMatrix),
+  routeMatrix.includes('getCanonicalProdatProfile(messageCode)') &&
+    /profile\.processGroup === 'supplier_switch'[^{}]*\{\s*return 'supplier_switch'/.test(routeMatrix) &&
+    /messageCode: 'Z03'[^{}]*processGroup: 'supplier_switch'/.test(read('lib/ediel/rulebook/prodatRulebook.ts')),
   'lib/ediel/routeMatrix.ts: Z03 maps to supplier_switch route_scope'
 )
 

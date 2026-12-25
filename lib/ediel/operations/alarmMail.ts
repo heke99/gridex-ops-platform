@@ -32,6 +32,7 @@ const TEXT: Readonly<Record<string, string>> = {
   mandate_missing: 'Ett mottaget meddelande kan inte fördelas, eftersom ombudets mandat saknas eller är ofullständigt. Svarstiden löper.',
   last_resort_urgent_review: 'Ett ärende om sistahandsleverans kräver skyndsam prövning.',
   last_resort_notice: 'En anmälan om sistahandsleverans har kommit in och ska registreras.',
+  ediel_supply_reception: 'Ett besked om anvisning eller mottagning av el behöver handläggas.',
   termination_rescission_today: 'Bolaget har hävt ett elavtal. Z08H ska granskas och sändas till nätföretaget i dag.',
   termination_rescission_unassigned: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen ansvarig är utsedd. Utse någon som får godkänna underlaget.',
   termination_rescission_no_approver: 'Bolaget har hävt ett elavtal och Z08H ska sändas till nätföretaget i dag, men ingen i bolaget får godkänna underlaget. Ge en annan person än den som registrerade hävningen behörigheten.',
@@ -145,7 +146,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
   return run
 }
 
-export type AlarmMailStatus = { recipientEmail: string | null; sendingCompanyId: string | null; withoutRecipient: number; notDelivered: number; senderMissing: boolean }
+export type AlarmMailStatus = { recipientEmail: string | null; sendingCompanyId: string | null; withoutRecipient: number; notDelivered: number; queuedAfterAttempt: number; senderMissing: boolean }
 export async function readAlarmMailStatus(): Promise<AlarmMailStatus> {
   const data = (await rpc('gridex_ops_alarm_mail_status_v1')) as Omit<AlarmMailStatus, 'senderMissing'>
   return { ...data, senderMissing: !DEFAULT_FROM_EMAIL }

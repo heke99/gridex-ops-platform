@@ -90,7 +90,8 @@ function omitted(raw:string,role:'UD'|'IV',point?:string){
   const parts=segment.raw.split('+');parts[5]='';return parts.join('+')
  }))
 }
-function setFixture(sibling=false){
+function setFixture(sibling=false,receipt=receivedAt){
+ const receivedAt=receipt
  const basis=ownerSource({readingDeclarations:true,sourceCodes:{installationStatus:'Z12',settlementMethod:'Z32'}})
  const parts=tokenizeEdifact(basis.raw_payload!).segments.map(segment=>segment.raw.replace('CAV+Z22','CAV+Z25').replace('CUSTOMER-1::89','5561111111:SE1:260'))
  const it=parts.findIndex(row=>row.startsWith('NAD+IT+'))
@@ -560,4 +561,19 @@ it('a Z04H with bilateral capability held at the rule pack gate keeps the non-en
  expect(decision.prodatRegelMatning?.bedomda).toEqual(expect.arrayContaining(['PRODAT-MOTT-205-FRAMTID','PRODAT-MOTT-217-KOD']))
  expect(Object.keys(decision)).not.toContain('prodatRegelMatning')
  expect(JSON.stringify(decision)).not.toContain('prodatRegelMatning')
+})
+
+// r4456: 12.7
+it.each([
+ ['2026-09-20T00:00:00Z','2026-09-20T02:00:00.999999+02:00',true],
+ ['2026-09-20T00:00:00.000000Z','2026-09-20T00:00:00.000001Z',true],
+ ['2026-09-20T00:00:00.000Z','2026-09-20T00:00:01Z',false],
+] as const)('compares Z03 acceptance against a whole Z04 receipt second %s / %s',async(receipt,observedAt,known)=>{
+ f=setFixture(false,receipt)
+ io.accepted!.observedAt=observedAt
+ const q=await qualified(),token=await loadReceivedZ04HAddressContext(f.source,actor,q)
+ expect(token).not.toBeNull()
+ const selected=policy(q,token),raw=omitted(f.source.raw_payload!,'UD'),t=tokenizeEdifact(raw)
+ if(known)expectAddressNote(validateCanonicalPolicyFields({policy:selected,rawPayload:raw,rawSegments:t.segments.map(row=>row.raw),una:t.una}),'229')
+ else expect(observe(selected,raw)).toEqual([])
 })

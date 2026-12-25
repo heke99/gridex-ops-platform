@@ -101,3 +101,22 @@ it('visar konflikt när ett annat hinder finns utan att skriva en ny frist', asy
   await expect(registerBrpLossAction(input())).rejects.toThrow('status=obstacle-conflict')
   expect(mocks.rpc).toHaveBeenCalledTimes(1)
 })
+
+import { watchBrpLossDeadlines } from '@/lib/ediel/brpLoss'
+it('skriver inga personuppgifter eller meddelandetext vid misslyckad bevakning',async()=>{
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{})
+  const rows=[1,2,3].map(n=>({id:id(n+3),company_id:id(n),notified_at:'2027-01-11T08:00:00Z',restored_at:null,restored_event_id:null}))
+  const message='UNB+SYNTHETIC 19000101-0000 Provgränd'
+  mocks.rpc.mockResolvedValueOnce({data:rows,error:null}).mockResolvedValue({data:null,error:{message}})
+  try{
+    expect(await watchBrpLossDeadlines({checkedAt:'2027-01-29T08:00:00Z'})).toEqual({restored:0,overdue:0,failed:3})
+    expect(mocks.rpc).toHaveBeenCalledTimes(4)
+    expect(warn).toHaveBeenCalledTimes(3)
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/UNB\+|19000101|Provgränd/)
+  }finally{warn.mockRestore()}
+})
+it('lämnar uppgifter från ett oväntat lagringsfel utanför felmeddelandet',async()=>{
+  mocks.rpc.mockResolvedValue({data:null,error:{message:'UNB+SYNTHETIC 19000101-0000 Provgränd'}})
+  await expect(interruptBrpLossAction(input())).rejects.toThrow('Bortfallet kunde inte behandlas.')
+  await expect(registerBrpLossAction(input())).rejects.toThrow('Bortfallet kunde inte behandlas.')
+})

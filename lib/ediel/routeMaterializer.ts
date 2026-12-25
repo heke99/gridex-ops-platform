@@ -1,3 +1,4 @@
+import { prodatRulePackEdition } from './rulebook/prodatRulePackEdition'
 //lib/ediel/routeMaterializer.ts
 import { requireElRegistryRouteSource } from "@/lib/actor-registry/registryMarketSource";
 import { supabaseService } from "@/lib/supabase/service";
@@ -478,7 +479,7 @@ async function upsertRouteProfile(params: {
     application_reference: applicationReference,
     message_family: params.messageFamily,
     message_code: params.messageCode,
-    default_message_version: isAiList ? canonicalAiListProfile().technicalVersion : params.messageFamily === "PRODAT" ? "26A" : null,
+    default_message_version: isAiList ? canonicalAiListProfile().technicalVersion : params.messageFamily === "PRODAT" ? prodatRulePackEdition().guideVersion.replace(".", "") : null,
     mailbox: null,
     encryption_mode: params.messageFamily === "PRODAT" || encryptedUtilts ? "smime" : "none",
     ...(encryptedUtilts ? { allow_unencrypted_production: false } : {}),

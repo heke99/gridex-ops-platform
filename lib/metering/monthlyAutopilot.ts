@@ -39,6 +39,9 @@ export type MeteringAutopilotResult = {
   }>
 }
 
+// Bara våra egna fasta förklaringar får sparas i kunduppgiften och månadskörningen.
+class RequestReviewError extends Error {}
+
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
@@ -157,7 +160,7 @@ export async function runMeteringMarketDataAutopilot(input: {
         // it if preparation would immediately stop for lack of an Ediel lane.
         const communicationRouteId = text(input.communicationRouteByPoint?.get(point.id))
         if (!communicationRouteId) {
-          throw new Error('environment_not_resolved: Välj Ediel-miljö och kommunikationsväg för mätpunkten innan begäran skapas.')
+          throw new RequestReviewError('environment_not_resolved: Välj Ediel-miljö och kommunikationsväg för mätpunkten innan begäran skapas.')
         }
         const { resolveOutboundRuntimeEnvironment } = await import('@/lib/ediel/flows/shared')
         const environment = await resolveOutboundRuntimeEnvironment({
@@ -189,7 +192,7 @@ export async function runMeteringMarketDataAutopilot(input: {
           request.automation_key !== automationKey ||
           request.request_payload?.ediel_environment !== environment ||
           request.request_payload?.communication_route_id !== communicationRouteId) {
-          throw new Error('Den befintliga mätvärdesbegäran har ett annat ursprung, annan miljö eller annan kommunikationsväg.')
+          throw new RequestReviewError('Den befintliga mätvärdesbegäran har ett annat ursprung, annan miljö eller annan kommunikationsväg.')
         }
         await ensureAndPrepareUtiltsFromDataRequest({
           communicationRouteId,
@@ -201,7 +204,9 @@ export async function runMeteringMarketDataAutopilot(input: {
         })
         decisions.push({ meteringPointId: point.id, customerId, decision: 'RETRY', issueCodes, dataRequestId: request.id })
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Okänt fel vid automatisk mätvärdesbegäran.'
+        const message = error instanceof RequestReviewError ? error.message
+          : error instanceof Error && error.message === 'utilts_e73_delivery_period_invalid' ? 'utilts_e73_delivery_period_invalid'
+          : 'Kontrollera begäran och kommunikationsvägen innan du försöker igen.'
         await createCustomerDataTask({
           companyId: input.companyId,
           customerId,

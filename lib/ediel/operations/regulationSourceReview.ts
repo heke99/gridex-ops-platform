@@ -10,9 +10,10 @@
 //   kontrollen hålls      reglerna väljs inte för mätperioder från årsskiftet
 // Kalendern avgör alltså aldrig ensam om föreskriften gäller. Inget skickas.
 import { z } from 'zod'
-import { reviewDelegation } from '@/lib/ediel/operations/transitions166'
-import { actOnRuleReview, recordRuleReview, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
-import { EIFS_2025_1_SOURCE as SOURCE, eifs20251Provision } from '@/lib/ediel/rulebook/eifs20251'
+import { reviewRulesFor, type ReviewRules } from '@/lib/ediel/reviews/reviewRules'
+import type { reviewDelegation } from '@/lib/ediel/operations/transitions166'
+import { actOnRuleReview, recordRuleReview, RULE_REVIEW_EDITION, type RuleReviewReceipt } from '@/lib/ediel/reviews/ruleReviewStore'
+import { EIFS_2025_1_SOURCE as SOURCE } from '@/lib/ediel/rulebook/eifs20251'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -38,10 +39,11 @@ export type RegulationSelection = {
   result: 'before_transfer' | 'regulation_recheck_due' | 'regulation_rechecked' | 'regulation_not_proven'
 }
 
-/** Bemyndigandena som EIFS 2025:1 vilar på ska alla ingå i Ei:s uppräkning av det som överförs. */
-const covered = SOURCE.authorisations.every(ordinance => (SOURCE.transfer.ordinances as readonly string[]).includes(ordinance))
-
-export function selectRegulationSource(input: { companyId: string, environment: Environment, now: string, recheck: StoredRecheck | null }): RegulationSelection {
+export function selectRegulationSource(input: { companyId: string, environment: Environment, now: string, recheck: StoredRecheck | null },
+  rules: ReviewRules = reviewRulesFor(RULE_REVIEW_EDITION)): RegulationSelection {
+  const { source: SOURCE, reviewDelegation } = rules
+  // Bemyndigandena ska alla ingå i Ei:s uppräkning av det som överförs.
+  const covered = SOURCE.authorisations.every(ordinance => (SOURCE.transfer.ordinances as readonly string[]).includes(ordinance))
   const bind = (companyId: string, environment: Environment) => ({ companyId, environment, caseId: REGULATION_SOURCE_RULE, legalPartyId: companyId, objectId: SOURCE.designation })
   const scope = bind(input.companyId, input.environment)
   const stored = reviewDelegation(scope, { checked: { ...scope, at: input.now, reference: SOURCE.sha256 }, regulation: SOURCE.designation,
@@ -59,31 +61,35 @@ export function selectRegulationSource(input: { companyId: string, environment: 
 
 /** Får regeln väljas för mätperioden? En hållen prövning stoppar bara perioder från och med
  * överföringen: tidigare perioder bedöms efter föreskriften som den gällde då. */
-export function regulationApplies(selection: RegulationSelection, ruleId: string, periodStart: string | null): boolean {
-  if (!eifs20251Provision(ruleId) || selection.decision !== 'held') return true
-  return periodStart !== null && periodStart < SOURCE.transfer.effectiveFrom
+export function regulationApplies(selection: RegulationSelection, ruleId: string, periodStart: string | null,
+  rules: ReviewRules = reviewRulesFor(RULE_REVIEW_EDITION)): boolean {
+  if (!rules.eifs20251Provision(ruleId) || selection.decision !== 'held') return true
+  return periodStart !== null && periodStart < rules.source.transfer.effectiveFrom
 }
 
 /** Källhänvisningen som sparas med varje regelprövning som vilar på föreskriften. */
-export function regulationReference(ruleId: string) {
-  const provision = eifs20251Provision(ruleId)
+export function regulationReference(ruleId: string, rules: ReviewRules = reviewRulesFor(RULE_REVIEW_EDITION)) {
+  const { source: SOURCE } = rules
+  const provision = rules.eifs20251Provision(ruleId)
   return provision ? { regulation: { designation: SOURCE.designation, section: provision.section, sha256: SOURCE.sha256 } } : {}
 }
 
-async function readRecheck(companyId: string, environment: Environment): Promise<StoredRecheck | null> {
-  const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews', 'company_id,environment,documentation').eq('rule_id', REGULATION_SOURCE_RULE)
+async function readRecheck(companyId: string, environment: Environment) {
+  const { data, error } = await tenantSelect(companyId, 'ediel_rule_reviews', 'company_id,environment,documentation,rule_edition').eq('rule_id', REGULATION_SOURCE_RULE)
     .eq('subject_type', SUBJECT).eq('subject_key', `${SOURCE.designation}:${environment}`).maybeSingle()
   if (error) throw error
-  const row = data as unknown as { company_id: string, environment: Environment, documentation: unknown } | null
+  const row = data as unknown as { company_id: string, environment: Environment, documentation: unknown, rule_edition: string } | null
   const facts = recheckSchema.safeParse(row?.documentation)
-  return row && facts.success ? { companyId: row.company_id, environment: row.environment, facts: facts.data } : null
+  const recheck = row && facts.success ? { companyId: row.company_id, environment: row.environment, facts: facts.data } : null
+  return { recheck, rules: reviewRulesFor(row ? row.rule_edition : RULE_REVIEW_EDITION) }
 }
 
 async function review(companyId: string, environment: Environment, now: string, actorUserId: string | null) {
-  const recheck = await readRecheck(companyId, environment)
-  const selection = selectRegulationSource({ companyId, environment, now, recheck })
+  const { recheck, rules } = await readRecheck(companyId, environment)
+  const { source: SOURCE } = rules
+  const selection = selectRegulationSource({ companyId, environment, now, recheck }, rules)
   const receipt = await recordRuleReview(companyId, actorUserId, {
-    environment, ruleId: REGULATION_SOURCE_RULE, subjectType: SUBJECT, subjectKey: `${SOURCE.designation}:${environment}`,
+    evaluatedEdition: rules.reference, environment, ruleId: REGULATION_SOURCE_RULE, subjectType: SUBJECT, subjectKey: `${SOURCE.designation}:${environment}`,
     status: selection.result === 'regulation_rechecked' ? 'observed' : 'action_required',
     inputRefs: { designation: SOURCE.designation, sourceUrl: SOURCE.locator, sourceSha256: SOURCE.sha256, sourceRetrievedAt: SOURCE.retrievedAt,
       transferUrl: SOURCE.transfer.locator, transferFrom: SOURCE.transfer.effectiveFrom, registerSha256: SOURCE.amendment.sha256, registerDate: SOURCE.amendment.registerDate,

@@ -32,6 +32,7 @@ type Query = PromiseLike<Reply> & {
 function scoped(companyId: string, table: 'ediel_certificates' | 'ediel_certificate_renewal_cases', columns: string, source: 'company' | 'platform'): Query {
   const db = tenantDb(companyId)
   if (source === 'company') return db.from(table).select(columns) as Query
+  // service-role-undantag COMPANY_ID_NULL_UTTRYCKLIGT: Plattformens gemensamma certifikat och förnyelser saknar bolag.
   return (db.unscoped().from(table as 'ediel_certificates').select(columns) as unknown as Query).is('company_id', null)
 }
 

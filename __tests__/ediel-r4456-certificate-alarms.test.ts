@@ -45,7 +45,8 @@ const held = (n: number, error: string, values: { family?: string; status?: stri
   insert into ediel_outbox(id,company_id,ediel_message_id,status,lock_key,environment,last_error,created_at,queued_at) values('${id(n + 1)}','${values.company ?? A}','${id(n)}','${values.status ?? 'blocked'}','k${n}','production','${error}',now()-interval '${values.minutes ?? 1} minutes',now()-interval '${values.minutes ?? 1} minutes')`)
 
 beforeAll(async () => {
-  io.db = await createAlarmMailDatabase(['20270102200000_ediel_crl_overdue_alarm', '20270102202000_ediel_certificate_affected_companies', '20270102211000_ediel_certificate_alarms'])
+  io.db = await createAlarmMailDatabase(['20270102200000_ediel_crl_overdue_alarm', '20270102202000_ediel_certificate_affected_companies', '20270102211000_ediel_certificate_alarms',
+    '20270120545100_alarm_delivery_recipient'])
   await seed(`insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value) select c,'production',gen_random_uuid(),'EdielId',v from (values('${A}'::uuid,'11111'),('${B}'::uuid,'22222'),('${C}'::uuid,'33333')) x(c,v)`)
 }, 300_000)
 afterAll(() => io.db?.close())

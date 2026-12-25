@@ -1,3 +1,5 @@
+import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
+import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { supabaseService } from '@/lib/supabase/service'
 import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
@@ -201,12 +203,13 @@ export async function matchOutboundRequestForInbound(input: {
  * preserves other guide/kind paths; null holds a malformed own L/LK attempt.
  * Read the actual wire, not mutable parser projections or the original RFF LI.
  */
-function physicalSupplierReplyPoint(rawPayload: string): string | null | undefined {
+function physicalSupplierReplyPoint(rawPayload: string, receivedAt?: string | null): string | null | undefined {
   const { segments, una } = tokenizeEdifact(rawPayload)
-  const type = ['PRODAT', 'D', '97A', 'UN', 'E2SE6A']
+  const instant = receivedAt ? new Date(receivedAt) : null
+  const day = instant && Number.isFinite(instant.getTime()) ? stockholmBusinessDate(instant) : null
   const ownGuide = segments.some(token => {
     const parts = segmentComposite(token, 2, una)
-    return token.tag === 'UNH' && parts.length === type.length && parts.every((value, index) => value === type[index])
+    return token.tag === 'UNH' && prodatInboundUnhAccepted(parts, day)
   })
   const ownApplication = segments.some(token => {
     const parts = segmentComposite(token, 7, una)
@@ -247,10 +250,11 @@ function matchPointByOwnId(rows: Array<Record<string, unknown>>, ids: string[], 
 export async function matchMeteringPointForInbound(input: {
   companyId: string
   parsed: ParsedEdifactEnvelope
+  receivedAt?: string | null
   inboundEmailMessageId?: string | null
   parseResultId?: string | null
 }): Promise<InboundEntityMatch> {
-  const physicalPoint = physicalSupplierReplyPoint(input.parsed.rawPayload)
+  const physicalPoint = physicalSupplierReplyPoint(input.parsed.rawPayload, input.receivedAt)
   if (physicalPoint !== undefined) {
     let rows: Array<Record<string, unknown>> = []
     if (physicalPoint !== null) {

@@ -1,3 +1,4 @@
+import { applicationReview } from '@/lib/ediel/lastResort/applicationReview'
 import {assignedProdat311Unanswerable,createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
@@ -808,6 +809,9 @@ async function updateOutboundEdielAckState(input: {
       related_message_id: input.inboundEdielMessageId ?? undefined,
       updated_at: nowIso(),
     })
+    .eq('company_id', input.companyId)
+    .eq('direction', 'outbound')
+    .eq('outbound_request_id', input.outboundRequestId)
     .in('id', messageIds)
 
   if (updateError) console.warn('[inbound-mail] Kunde inte uppdatera outbound ediel_messages ACK-status', safeDbError(updateError))
@@ -951,7 +955,8 @@ export async function applySafeInboundStatusUpdate(input: {
   if(!inboundEdielMessageId)throw new Error('ediel_inbound_original_persistence_required')
 
   // SV.02: en PRODAT med fel eller tomt fält 311 avvisas eller går till handläggare. Den bekräftar ingen begäran.
-  if (input.parsed.messageFamily === 'PRODAT' && observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload) === '311') return
+  if (input.parsed.messageFamily === 'PRODAT' && (observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload) === '311'
+    || applicationReview(input.parsed.rawPayload))) return
 
   // E66 business effects belong to the canonical processor after storage.
   // The mail stage records the original and leaves request/outbound state intact.

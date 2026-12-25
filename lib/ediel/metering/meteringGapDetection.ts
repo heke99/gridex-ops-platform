@@ -21,6 +21,10 @@ export function detectMeteringGaps(input: {
     : String(input.resolution ?? '').toUpperCase() === 'PT60M' || input.resolution === '60'
       ? 60
       : null
+  // The monthly transaction reports a total, not a series of fixed-length days.
+  if (input.resolution === 'P1M' && input.actualCount === 0) {
+    return [{ periodStart: input.periodStart, periodEnd: input.periodEnd, expectedCount: 1, actualCount: 0 }]
+  }
   if (!minutes) return []
 
   const expectedCount = Math.round((end - start) / 60000 / minutes)

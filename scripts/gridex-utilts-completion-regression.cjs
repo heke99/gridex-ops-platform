@@ -28,7 +28,14 @@ assert(!fs.existsSync(path.join(root, 'lib/ediel/utilts/utiltsErrorReason.ts')),
 assert(!/environment: 'test'/.test(utilts), "buildUtiltsOutboundDraft no longer hardcodes environment: 'test'")
 assert(!/testFlag: 1\b/.test(utilts), 'buildUtiltsOutboundDraft no longer hardcodes testFlag: 1')
 assert(utilts.includes("environment === 'production' ? 0 : 1"), 'UTILTS test flag derived from environment')
-assert(flow.includes('environment,'), 'UTILTS flow threads resolved environment into the draft')
+assert(flow.includes("export { prepareAndQueueUtiltsE73 } from './utiltsSupplierRequest'"), 'UTILTS facade uses the supplier E73 flow')
+const supplier = read('lib/ediel/flows/utiltsSupplierRequest.ts')
+const e73 = supplier.match(/^export async function prepareAndQueueUtiltsE73\([\s\S]*?^}$/m)?.[0] ?? ''
+const draft = e73.match(/const draft = await buildUtiltsOutboundDraft\(\{([\s\S]*?)^  \}\)/m)
+assert(draft && /const environment = await resolveOutboundRuntimeEnvironment\(\{\s*companyId,\s*preferredRouteId: params\.communicationRouteId \?\? null,\s*explicitEnvironment: params\.environment \?\? null,/.test(e73.slice(0, draft.index)),
+  'E73 resolves the runtime environment for the company and route before building the draft')
+assert(draft && /code: 'E73',\s*environment,/.test(draft[1]) && !/\benvironment\s*:/.test(draft[1]),
+  'UTILTS flow threads resolved environment into the draft')
 
 // Intent gate enforces UTILTS support
 assert(engine.includes('resolveUtiltsSupportStatus') && engine.includes('utilts_message_code_unsupported'), 'intent validation blocks unsupported/manual_review UTILTS codes')

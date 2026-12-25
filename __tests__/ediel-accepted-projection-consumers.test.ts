@@ -80,3 +80,16 @@ it('enforces the current actor and tenant scope at the private reader',async()=>
  expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_accepted_transport_projection_v1',{p_company_id:companyId,p_environment:'test',p_actor_user_id:actorUserId,p_message_id:messageId})
  expect(io.provider).not.toHaveBeenCalled();expect(io.register).not.toHaveBeenCalled()
 })
+
+// r4456: 12.6
+it('refuses direct dispatch of cancelled PRODAT before resolving the current route',async()=>{
+ io.rpc.mockResolvedValue({data:null,error:null})
+ const source={...message(),message_code:'Z03',status:'cancelled' as const}
+ await expect(sendEdielMessageViaSmtp(source,{actorUserId})).rejects.toThrow('ediel_transport_prodat_cancelled')
+ expect(io.provider).not.toHaveBeenCalled();expect(io.current).not.toHaveBeenCalled();expect(io.status).not.toHaveBeenCalled()
+})
+it('can still read a frozen acceptance after cancellation without a new dispatch',async()=>{
+ const source={...message(),message_code:'Z03',status:'cancelled' as const}
+ expect(await sendEdielMessageViaSmtp(source,{actorUserId})).toMatchObject({delivery:'repaired_projection',dispatchObservedAt:observedAt})
+ expect(io.provider).not.toHaveBeenCalled();expect(io.current).not.toHaveBeenCalled()
+})

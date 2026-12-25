@@ -1,3 +1,4 @@
+import { addDays, plannedMarketWindow } from './underlayIntervals';
 import { stockholmLocalToUtc, strictIsoDate } from "@/lib/time/stockholm";
 import { isCanonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal';
 import type { BillingSourceBasis } from './sourceBasis';
@@ -175,7 +176,7 @@ function plannedAdministrativeMoveOut(
   let effectiveDate: string;
   try { effectiveDate = strictIsoDate(supply.end_date); }
   catch { return null; }
-  const cutoffAt = instant(effectiveDate, true);
+  const cutoffAt = instant(addDays(effectiveDate, 1) + 'T00:00:00+01:00');
   const marketStartAt = exactInstant(supply.market_start_at);
   const marketEndAt = exactInstant(supply.market_end_at);
   if (cutoffAt === null || marketStartAt === null || startAt === null || endAt === null ||
@@ -417,7 +418,7 @@ export function evaluateBillingGate(input: {
     if (
       periodStart !== null &&
       periodEnd !== null &&
-      (!covers(supply.start_date, supply.end_date, periodStart, periodEnd) ||
+      (!covers(supply.start_date, plannedMarketWindow(supply)?.end ?? supply.end_date, periodStart, periodEnd) ||
         (marketStart !== null && periodStart < marketStart) ||
         (marketEnd !== null && periodEnd > marketEnd))
     ) {
@@ -477,7 +478,9 @@ export function evaluateBillingGate(input: {
       periodEnd !== null &&
       !covers(
         contractCivilDate(contract.starts_at ?? contract.start_date),
-        contractCivilDate(contract.ends_at ?? contract.end_date),
+        moveOut && contractCivilDate(contract.ends_at ?? contract.end_date) === moveOut.effectiveDate
+          ? addDays(moveOut.effectiveDate, 1) + 'T00:00:00+01:00'
+          : contractCivilDate(contract.ends_at ?? contract.end_date),
         periodStart,
         periodEnd,
       )

@@ -155,6 +155,7 @@ describe('SV.05, SV.06 och R5.16: områdesserier i databasen', () => {
     }
     await applyForwardMigration(db, MIGRATION)
     await applyForwardMigration(db, '20270120422001_received_share_sources.sql')
+    await applyForwardMigration(db, '20270120540300_ediel_rule_review_by_edition.sql')
     await db.exec(`set session_replication_role = replica;
       insert into public.platform_grid_owners(id,name,ediel_id,is_active) values('${GRID}','Syntetisk nätägare','91100',true);
       insert into public.platform_grid_areas(grid_area_code,grid_area_name,grid_owner_id,is_active) values('TES','Syntetiskt område','${GRID}',true);

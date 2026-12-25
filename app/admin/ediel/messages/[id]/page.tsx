@@ -25,8 +25,8 @@ import {
  resolveOutboundMessageVersionRuntime,
  type ResolvedVersionWindow,
 } from '@/lib/ediel/config'
+import { CancelMessageForm } from './CancelMessageForm'
 import {
- cancelEdielMessageAction,
  createAckDraftAction,
  createNegativeUtiltsResponseAction,
  processEdielOperationalMessageAction,
@@ -317,8 +317,10 @@ function renderVersionWindow(window: ResolvedVersionWindow | null) {
 
 export default async function AdminEdielMessageDetailPage({
  params,
+ searchParams,
 }: {
  params: Promise<{ id: string }>
+ searchParams?: Promise<{ cancellation?: string }>
 }) {
  const { id } = await params
  const context = await requirePlatformAdminAccess()
@@ -572,16 +574,14 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  ) : null}
 
  {message.status !== 'cancelled' && String(message.message_standard) !== 'email' ? (
- <form action={cancelEdielMessageAction}>
- <input type="hidden" name="edielMessageId" value={message.id} />
- <input type="hidden" name="reason" value="Dold från meddelandedetalj för renare Ediel-testvy." />
- <button
- type="submit"
- className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-700"
- >
- Dölj från arbetsvy
- </button>
- </form>
+ <>
+ {message.direction === 'outbound' && message.message_family === 'PRODAT' && (await searchParams)?.cancellation === 'transport' ? (
+ <p role="alert" className="mb-2 max-w-md text-sm text-amber-900">
+ Meddelandet kan redan ha skickats och går därför inte att annullera. Kontrollera transportjournalen innan du går vidare.
+ </p>
+ ) : null}
+ <CancelMessageForm messageId={message.id} />
+ </>
  ) : null}
 
 

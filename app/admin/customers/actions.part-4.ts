@@ -197,7 +197,9 @@ export async function bulkCreateCustomersAction(formData: FormData) {
         route: "admin/customers/import",
         method: "create",
         idempotencyKey,
-        payload: { idempotencyKey, importBatchId: importBatch?.id ?? null, rowNumber },
+        // En omkörning får nytt batch-id och kan ha annan radordning.
+        // Jämför hela affärsraden. Behåll radnumret enbart i kvittot.
+        payload: { idempotencyKey, fields: Object.keys(row).sort().map(key => [key, row[key]]) },
       });
 
       if (rowIntake && rowIntake.status === "completed") {

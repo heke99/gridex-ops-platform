@@ -30,6 +30,20 @@ Use the canonical developer guide at `/developers/customer-portal-api#customer-p
 
 Customer portal access is server-to-server. Gridex resolves the organization from the API credential and limits customer data to the verified linked customer identity. Internal database identifiers are not part of the public integration contract.
 
+## Retrying a website checkout
+
+Keep one `Idempotency-Key` per application. If you know the current supplier’s Ediel ID, send it in `current_supplier_ediel_id`. A site-specific value takes precedence over the top-level value.
+
+For HTTP 409, check the error code before retrying.
+
+- `idempotency_in_progress` means the original request is still running. Wait, then retry with the same key and payload.
+- `idempotency_key_payload_mismatch` means the normalized application changed. Restore the original payload for a replay.
+- `duplicate_application` means an identical application was already committed under another key. Reuse its original key.
+- `application_business_in_progress` means another request for the same customer, site, offer and start date is running. Wait for it and replay the original request.
+- `application_business_conflict` means a matching application already exists. Review or resume that application.
+
+When `next_step` is `automatic_processing`, Gridex has queued the `customer_application_continuation` job. Follow the application status instead of resubmitting.
+
 ## Customer documents and pagination
 
 `GET /api/v1/customer/documents` returns the opaque continuation in the JSON field `page.next_cursor`. Send it as the `cursor` query parameter while `page.has_more` is true, using the same linked customer.

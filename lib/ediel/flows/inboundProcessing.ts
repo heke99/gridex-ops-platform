@@ -1,3 +1,4 @@
+import {heldProdatReply, type HeldProdatReply} from '@/lib/ediel/ack/heldProdatReply';
 import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning';
 import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
@@ -28,11 +29,14 @@ import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lif
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {AREA_DECISION_PENDING} from '@/lib/ediel/lastResort/receivedArea';
 import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
+import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
-import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import {recordHeldAreaReplies,recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
+import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry';
 import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
@@ -180,6 +184,7 @@ async function createAckBlockedEvent(params: {
 }
 
 type CreateAckInput = {
+  heldReply?:HeldProdatReply;
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -199,7 +204,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
   if(params.ackFamily==='CONTRL'&&await isInterchangeFilePart(params.sourceMessage))return null;
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
-    messageText:params.messageText??null,applicationErrors:params.applicationErrors,
+    messageText:params.messageText??null,applicationErrors:params.applicationErrors,heldReply:params.heldReply,
     utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference});
   // A protected immutable original is returned without a new ACK or blocked-event
   // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
@@ -516,6 +521,7 @@ async function createAutomaticPositiveAcks(params: {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   deferProdatPositive?:boolean;
+  heldReply?:HeldProdatReply;
 }) {
   const createdIds: string[] = [];
   // A bilateral capability that is no longer current, or a source missing
@@ -627,6 +633,7 @@ async function createAutomaticPositiveAcks(params: {
         outcome: aperakPlan?.outcome === "negative" ? "negative" : "positive",
         messageText: aperakPlan?.reason ?? "Automatiskt APERAK.",
         applicationErrors: applicationErrors ?? null,
+        heldReply: params.heldReply,
         utiltsHeaderRejected: aperakPlan?.utiltsHeaderRejected,
       });
     } catch (error) {
@@ -644,10 +651,10 @@ async function createAutomaticPositiveAcks(params: {
 
 /** A final positive response is projected only from the real committed own
  * domain receipt. A held response cannot reinterpret a completed business TX. */
-async function createCommittedDomainAcks(actorUserId:string,message:EdielMessageRow):Promise<string[]>{
+async function createCommittedDomainAcks(actorUserId:string,message:EdielMessageRow,heldReply?:HeldProdatReply):Promise<string[]>{
   if(!message.company_id)return[];
   try{return await createReceivedProdatCommittedEffectAcks({actorUserId,companyId:message.company_id,sourceMessageId:message.id,
-    ownNegativeErrors:canonicalResponsePlanFromMessage(message).find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors?.filter(isQualifiedProdatApplicationError)})}
+    heldReply,ownNegativeErrors:canonicalResponsePlanFromMessage(message).find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors?.filter(isQualifiedProdatApplicationError)})}
   catch(error){
     await createAckBlockedEvent({actorUserId,sourceMessage:message,ackFamily:'APERAK',
       reason:formatErrorMessage(error,'Egna positiva svar inväntar beständiga skrivkvitton.')});
@@ -692,13 +699,13 @@ async function readSupplyAnswer(companyId:string,messageId:string):Promise<Suppl
 
 /** Brings the task in line with the stored answer. A path that did not execute the
  * supply knows only the answer, so an already settled task keeps its text there. */
-async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,unrouted=false):Promise<void>{
+async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,noAnswer:'missing'|'unrouted'|'held'='missing'):Promise<void>{
   if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload
     ||inboundBusinessEffectsSuppressed(message))return;
   const notice=readSupplyReceptionNotice(message.raw_payload);
   if(!notice)return;
   try{
-    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
+    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'?noAnswer:stored;
     if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
   }finally{
     // PM.13: an unknown or missing field 319 has its own task, also when everything
@@ -1207,7 +1214,7 @@ export async function processInboundEdielMessage(params: {
     });
     // A Z04A/Z04D in the company's own inbox without a confirmed supplier role
     // gets no answer, but a person must know about it.
-    await settleSupplyNotice(tenantResolvedMessage,undefined,true);
+    await settleSupplyNotice(tenantResolvedMessage,undefined,'unrouted');
     return tenantResolvedMessage;
   }
 
@@ -1230,6 +1237,17 @@ export async function processInboundEdielMessage(params: {
     });
     return tenantResolvedMessage;
   }
+
+  // 13.2b. Ett fel i 311 på Z04A kräver ett eget beslut, även vid känt områdesbesked.
+  const applicationHeld = Boolean(selectedSyntax.ok && tenantResolvedMessage.message_family === 'PRODAT' && tenantResolvedMessage.message_code === 'Z04'
+    && tenantResolvedMessage.direction === 'inbound' && tenantResolvedMessage.raw_payload
+    && applicationReview(tenantResolvedMessage.raw_payload));
+  if (applicationHeld) await settleSupplyNotice(tenantResolvedMessage);
+  // A missing physical country blocks either APERAK outcome. The interchange CONTRL is independent.
+  // Both defects may occur in one file, and each keeps its own task.
+  if (selectedSyntax.ok && await holdMissingPartyCountry(tenantResolvedMessage, actorUserId, tenantResolution.companyId))
+    return tenantResolvedMessage;
+  if (applicationHeld) return tenantResolvedMessage;
 
   const canonicalRuntime = await applyCanonicalRuntimeDecision({
     actorUserId,
@@ -1345,6 +1363,19 @@ export async function processInboundEdielMessage(params: {
     } finally {
       await canonicalRuntime.sourceOwnerSession?.finish();
     }
+    return runtimeMessage;
+  }
+
+  // NY.48: an undecided area holds the one reply for the whole original. Nothing is
+  // guessed, not even when the reply time has passed. A rejected header still answers.
+  const areaPlan = canonicalRuntime.decision.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative');
+  if (canonicalRuntime.decision.prodatProcessingDisposition?.reasons.some(reason=>reason.code===AREA_DECISION_PENDING)
+      && !inboundBusinessEffectsSuppressed(message) && !inboundBusinessEffectsSuppressed(runtimeMessage)
+      && !areaPlan?.applicationErrors?.some(error=>error.prodatOccurrence?.scope==='header')) {
+    await canonicalRuntime.sourceOwnerSession?.finish();
+    await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:'CONTRL',outcome:'positive'});
+    await recordHeldAreaReplies({actorUserId,message:runtimeMessage,rejectionWaits:Boolean(areaPlan?.applicationErrors?.length)});
+    await settleSupplyNotice(runtimeMessage,undefined,'held');
     return runtimeMessage;
   }
 
@@ -1535,15 +1566,18 @@ export async function processInboundEdielMessage(params: {
         await canonicalRuntime.sourceOwnerSession?.finish();
         // An unanswered Z05 reaches the handler with its reply deadline. The
         // recorder reports its own failures and never stops the replies.
-        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative});
+        if(supply)await recordHeldSupplyReplies({actorUserId,message:runtimeMessage,partition:supply.partition,rejectionWaits:hasOwnNegative,
+          rolledBackApplication:supply.reason==='supply_source_apply_rolled_back'&&!supply.applied
+            ?canonicalRuntime.decision.prodatApplicationValidation:undefined});
         const applied=supply?.applied??permission?.applied??false;
         const fullyApplied=supply?.fullyApplied??permission?.fullyApplied??false;
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
         const answersFromReceipts=received?.answerable||applied||await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
-        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage)
-          :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true}):[];
+        const heldReply=hasOwnNegative?await heldProdatReply(runtimeMessage,canonicalRuntime.decision,permission,supply?.partition??null):undefined;
+        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage,heldReply)
+          :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true,heldReply}):[];
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
         if(received)await settleSupplyNotice(runtimeMessage,supplyState);

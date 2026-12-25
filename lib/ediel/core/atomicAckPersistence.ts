@@ -1,3 +1,4 @@
+import { reviewHeaderEdition } from './headerEditionReview'
 import {createHash} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import type {CreateEdielMessageInput,EdielMessageRow} from '@/lib/ediel/types'
@@ -29,7 +30,10 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
   p_source_message_id:authority.sourceMessage.id,p_source_payload_hash:createHash('sha256').update(authority.sourceMessage.raw_payload??'','utf8').digest('hex'),
   p_actor_user_id:authority.actorUserId,p_ack_family:authority.ackFamily,...(rawScope?{}:{p_sequence_field:authority.sequenceField,p_sequence_value:authority.sequenceValue}),
   p_outcome:authority.outcome,p_draft:draft,p_common_smtp:authority.commonSmtp??null})
- if(error)throw error
+ if(error){
+  if(rawScope)await reviewHeaderEdition(error,authority.sourceMessage,authority.actorUserId)
+  throw error
+ }
  const result=data as ({version?:unknown;sourceMessage?:EdielMessageRow;ackMessage?:EdielMessageRow}&Record<string,unknown>)|null
  const source=result?.sourceMessage,ack=result?.ackMessage
  if(result?.version!==(rawScope?2:1)||!source||source.id!==authority.sourceMessage.id||source.raw_payload!==authority.sourceMessage.raw_payload

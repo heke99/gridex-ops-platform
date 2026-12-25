@@ -55,6 +55,7 @@ export type CustomerInvoiceRow = {
   /** Inc. VAT from issued credit notes; set by withInvoiceCreditTotals, null while unavailable. */
   credited_amount?: number | null
   remaining_amount?: number | null
+  metering_credit?: boolean
 }
 
 export type CustomerInvoiceLineRow = {

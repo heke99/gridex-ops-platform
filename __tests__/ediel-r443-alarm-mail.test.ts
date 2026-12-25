@@ -6,7 +6,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
@@ -29,6 +29,7 @@ import AlarmMailSettings from '@/app/admin/ediel/settings/AlarmMailSettings'
 import { GET as alarmCron } from '@/app/api/cron/ediel/alarm-mail/route'
 import { GET as outboxCron } from '@/app/api/internal/email/outbox/process/route'
 import { updateInboundEmailProcessingStatus } from '@/lib/inbound-mail/inboundStatusUpdater'
+import { processTenantEmailOutbox, sendTenantEmailNow, sendTenantEmailOutboxRow } from '@/lib/email/emailOutbox'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
@@ -57,6 +58,9 @@ beforeAll(async () => {
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223330000_ediel_certificate_renewal_cases', '20261223600000_ops_alarm_mail']) {
     await applyForwardMigration(io.db, file)
   }
+  await applyForwardMigration(io.db, '20270120541400_supply_reception_alarm')
+  await applyForwardMigration(io.db, '20270120545000_actor_test_alarm_recipients')
+  await applyForwardMigration(io.db, '20270120545100_alarm_delivery_recipient')
   // Reference data that migrations insert and the schema export leaves out.
   await io.db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks');
     insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body', 'facts', 'fixture')`)
@@ -243,7 +247,241 @@ describe('larm via e-post', () => {
   it('kräver cronhemligheten och ger ingen klientroll tillgång', async () => {
     expect((await alarmCron(new NextRequest('https://ops.test/api/cron/ediel/alarm-mail'))).status).toBe(401)
     expect(await rows(`select bool_or(has_function_privilege(r, f, 'execute')) ok from unnest(array['anon','authenticated']) r, unnest(array['gridex_ops_alarm_mail_queue_v1()',
-      'gridex_queue_ops_alarm_mail_v1(uuid,text,text[],text,text,text,text)','gridex_ops_alarm_mail_status_v1()','gridex_save_ops_alarm_mail_settings_v1(text,uuid,uuid)','gridex_ops_alarm_staff_email_v1(uuid,uuid)']) f`)).toEqual([{ ok: false }])
+      'gridex_claim_ops_alarm_mail_v1(uuid,uuid,text,uuid)','gridex_queue_ops_alarm_mail_v1(uuid,text,text[],text,text,text,text)','gridex_ops_alarm_mail_status_v1()','gridex_save_ops_alarm_mail_settings_v1(text,uuid,uuid)','gridex_ops_alarm_staff_email_v1(uuid,uuid)']) f`)).toEqual([{ ok: false }])
     expect(await rows(`select has_table_privilege('authenticated','ops_alarm_mail_settings','select') a, has_table_privilege('service_role','ops_alarm_mails','insert') b`)).toEqual([{ a: false, b: false }])
   })
+})
+
+// r4456: NY.19, NY.35, NY.60, SV.08
+it('larmar om öppna mottagningsuppgifter i rätt bolag utan kunduppgifter',async()=>{
+  for (const [n,co] of [COMPANY,OTHER,PLATFORM].entries()) {
+    const message = id(900+n)
+    await seed(`insert into ediel_messages(id,company_id,direction,message_family,message_code,environment)
+      values ('${message}','${co}','inbound','PRODAT','Z04','production');
+      insert into customer_operation_tasks(id,company_id,task_type,status,priority,title,due_at,metadata)
+      values ('${id(800+n)}','${co}','ediel_supply_reception','open','critical','${CUSTOMER}','2026-11-18T10:34:00Z',
+       '{"createdBy":"ediel_supply_reception","lastResortTaskKey":"notice:${message}","lastResortMessageId":"${message}"}')`)
+  }
+  const queue = () => rows<{company_id:string;link_path:string}>(`select company_id,link_path from gridex_ops_alarm_mail_queue_sources_v1()
+    where kind='ediel_supply_reception' order by company_id`)
+  expect(await queue()).toEqual([COMPANY,OTHER,PLATFORM].map((company_id,n)=>({company_id,link_path:'/admin/messages/'+id(900+n)}))
+    .sort((a,b)=>a.company_id.localeCompare(b.company_id)))
+  await seed(`update customer_operation_tasks set status='done' where company_id='${OTHER}';
+    update customer_operation_tasks set status='cancelled' where company_id='${PLATFORM}'`)
+  await tick()
+  await tick()
+  expect(mails()).toHaveLength(1)
+  expect(mails()[0].text).toContain('/admin/messages/'+id(900))
+  expect(mails()[0].text).toContain('anvisning eller mottagning av el')
+  expect(mails()[0].text).not.toContain(CUSTOMER)
+},60000)
+// r4456: 16.4b, R-ALLM-X-063. Prova köbildning och utkorg var för sig.
+describe('16.4 när driftkontakten har bytt bolag efter köbildning', () => {
+  beforeEach(async () => {
+    await task(164)
+    const eventKey = 'task:' + id(164)
+    expect(await rows('select event_key,recipient_email from gridex_ops_alarm_mail_queue_v1()'))
+      .toEqual([{ event_key: eventKey, recipient_email: 'drift@bolag.test' }])
+    const queued = await io.db.query(
+      "select public.gridex_queue_ops_alarm_mail_v1($1,$2,$3,'prov@plattform.test','Prov','<p>Prov</p>','Prov') as result",
+      [COMPANY, 'drift@bolag.test', [eventKey]],
+    )
+    expect(queued.rows).toEqual([{ result: 'queued' }])
+    expect(mails()).toEqual([])
+    await seed(`update company_memberships set is_active=false where user_id='${CONTACT}' and company_id='${COMPANY}';
+      insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key)
+        values ('${OTHER}','${CONTACT}','active',true,now(),'operations');
+      update companies set operations_contact='{"email":"cert@bolag.test"}' where id='${COMPANY}'`)
+    expect(await rows(`select gridex_ops_alarm_staff_email_v1('${CONTACT}','${COMPANY}') old,
+      gridex_company_operations_contact_user_v1('${COMPANY}','production') current`)).toEqual([{ old: null, current: HANDLER }])
+    expect(await rows('select event_key from gridex_ops_alarm_mail_queue_v1()')).toEqual([])
+    await outboxCron(request('/api/internal/email/outbox/process'))
+  }, 60_000)
+
+  afterEach(async () => {
+    await seed(`delete from company_memberships where user_id='${CONTACT}' and company_id='${OTHER}';
+      update company_memberships set is_active=true where user_id='${CONTACT}' and company_id='${COMPANY}';
+      update companies set operations_contact='{"email":"Drift@bolag.test"}' where id='${COMPANY}'`)
+  })
+
+  it('lämnar inte det tidigare bolagets larm till den som har slutat där', async () => {
+    expect(mails().map(mail => mail.to)).not.toContain('drift@bolag.test')
+    expect(await outbox()).toMatchObject([{status:'cancelled',attempts:0}])
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([])
+    await tick()
+    await tick()
+    expect(mails().map(mail => mail.to)).toEqual(['cert@bolag.test'])
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([{event_key:'task:'+id(164)}])
+  })
+})
+
+describe('16.4b omprövar hela larmmejlet vid hämtningen', () => {
+  const deliver = () => outboxCron(request('/api/internal/email/outbox/process'))
+  async function queueAlarm(...events: number[]) {
+    for (const n of events) await task(n)
+    await seed(`update customer_operation_tasks set priority='normal',due_at=null where company_id='${COMPANY}'`)
+    const queued = await io.db.query(
+      "select gridex_queue_ops_alarm_mail_v1($1,'drift@bolag.test',$2,'larm@plattform.test','Prov','<p>Prov</p>','Prov') as result",
+      [COMPANY,events.map(n => 'task:'+id(n))],
+    )
+    expect(queued.rows).toEqual([{result:'queued'}])
+    return (await rows<{id:string}>(`select id from tenant_email_outbox where company_id='${COMPANY}' and email_type='ops.alarm'`))[0].id
+  }
+  const assign = (n: number) => seed(`update customer_operation_tasks set assigned_to='${HANDLER}' where company_id='${COMPANY}' and id='${id(n)}'`)
+  async function claim(outboxId: string, status: string, token = id(930), company = COMPANY) {
+    const result = await pgliteServiceClient(() => io.db).rpc('gridex_claim_ops_alarm_mail_v1', {
+      p_company_id:company, p_outbox_id:outboxId, p_expected_status:status, p_lock_token:token,
+    })
+    if (result.error) throw Error(result.error.message)
+    return result.data
+  }
+
+  it('omprövar byte mellan hämtning och leverans endast med rätt lås och bolag', async () => {
+    const old = await queueAlarm(187)
+    expect(await claim(old,'queued',id(930),OTHER)).toBeNull()
+    expect(await claim(old,'queued')).toMatchObject({status:'processing',lock_token:id(930)})
+    await assign(187)
+    expect(await claim(old,'queued')).toBeNull()
+    expect(await claim(old,'processing',id(931))).toBeNull()
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([{event_key:'task:'+id(187)}])
+    expect(await claim(old,'processing')).toBeNull()
+    expect(await outbox()).toMatchObject([{status:'cancelled',attempts:0}])
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([])
+    expect(mails()).toEqual([])
+  })
+
+  it('samma lås kan inte påbörja ett andra leverantörsanrop eller lösa upp pågående leverans', async () => {
+    const old = await queueAlarm(188)
+    expect(await claim(old,'queued')).toMatchObject({status:'processing'})
+    expect(await claim(old,'processing')).toMatchObject({status:'processing'})
+    const before = await rows('select * from tenant_email_outbox')
+    const linked = await rows('select * from ops_alarm_mails')
+    expect(linked).toMatchObject([{event_key:'task:'+id(188),provider_attempt_started_at:expect.any(Date)}])
+    expect(await claim(old,'processing')).toBeNull()
+    await assign(188)
+    expect(await claim(old,'processing')).toBeNull()
+    expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+    expect(await rows('select * from ops_alarm_mails')).toEqual(linked)
+  })
+
+  it('ett äldre arbete får inte blockera ett påbörjat försök om bolaget pausas', async () => {
+    const old = await queueAlarm(191)
+    const first = await claim(old,'queued') as Parameters<typeof sendTenantEmailOutboxRow>[0]
+    expect(await claim(old,'processing')).toMatchObject({status:'processing'})
+    const before = await rows('select * from tenant_email_outbox')
+    await seed(`update companies set status='paused' where id='${COMPANY}'`)
+    await expect(sendTenantEmailOutboxRow(first)).rejects.toThrow('blocked_tenant_state:tenant_paused')
+    expect(mails()).toEqual([])
+    expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+  })
+
+  it('låter kundpost passera även när äldre omförsök med bytt mottagare fyller hela partiet', async () => {
+    const old = await queueAlarm(192)
+    await assign(192)
+    await seed(`update tenant_email_outbox set attempts=1,created_at=now()-interval '10 minutes' where id='${old}';
+      insert into tenant_email_outbox(company_id,customer_id,email_type,to_email,from_email,subject,html_body,status)
+      values ('${OTHER}','${id(22)}','customer.contact','kund@annan.test','info@annan.test','Kundpost','<p>Prov</p>','queued')`)
+    const before = await rows(`select * from tenant_email_outbox where id='${old}'`)
+    await outboxCron(request('/api/internal/email/outbox/process?limit=1&company_id='+COMPANY))
+    expect(mails()).toEqual([])
+    await task(193)
+    await assign(193)
+    await io.db.query("select gridex_queue_ops_alarm_mail_v1($1,'cert@bolag.test',$2,'larm@plattform.test','Prov','<p>Prov</p>','Prov')",
+      [COMPANY,['task:'+id(193)]])
+    await outboxCron(request('/api/internal/email/outbox/process?limit=1'))
+    expect(mails().map(m=>m.to)).toEqual(['kund@annan.test'])
+    await processTenantEmailOutbox({emailType:'ops.alarm',limit:1})
+    expect(mails().map(m=>m.to)).toEqual(['kund@annan.test','cert@bolag.test'])
+    expect(await rows(`select * from tenant_email_outbox where id='${old}'`)).toEqual(before)
+  },60_000)
+
+  it('ett fel vid makulering återställer både hela mejlet och kopplingen till händelserna', async () => {
+    const old = await queueAlarm(189,190)
+    await assign(189)
+    await io.db.exec(`create function pg_temp.refuse_cancel() returns trigger language plpgsql as $$
+        begin raise exception 'failure_before_cancel'; end $$;
+      create trigger refuse_cancel before update on tenant_email_outbox
+        for each row when (new.status='cancelled') execute function pg_temp.refuse_cancel()`)
+    try {
+      await expect(claim(old,'queued')).rejects.toThrow('failure_before_cancel')
+      expect(await outbox()).toMatchObject([{status:'queued',attempts:0}])
+      expect(await rows('select outbox_id from ops_alarm_mails')).toEqual([{outbox_id:old},{outbox_id:old}])
+    } finally {
+      await io.db.exec('drop trigger refuse_cancel on tenant_email_outbox')
+    }
+  })
+
+  it('delar upp samlingen nästa svep utan att vänta på ett osänt mejl, även vid samtidighet', async () => {
+    const old = await queueAlarm(180,181)
+    await assign(181)
+    await Promise.all([deliver(),deliver()])
+    expect(mails()).toEqual([])
+    expect(await rows(`select id,status,attempts from tenant_email_outbox`)).toEqual([{id:old,status:'cancelled',attempts:0}])
+    expect(await rows('select event_key,recipient_email from gridex_ops_alarm_mail_queue_v1() order by event_key')).toEqual([
+      {event_key:'task:'+id(180),recipient_email:'drift@bolag.test'},
+      {event_key:'task:'+id(181),recipient_email:'cert@bolag.test'},
+    ])
+    await Promise.all([tick(),tick()])
+    await tick()
+    expect(mails()).toHaveLength(2)
+    for (const [n,address] of [[180,'drift@bolag.test'],[181,'cert@bolag.test']] as const) {
+      const mail = mails().find(m => m.to===address)
+      expect(mail?.text).toContain(id(n+500))
+      expect(mail?.text).not.toContain(id((n===180 ? 181 : 180)+500))
+    }
+    expect(await rows('select count(*)::int events,count(distinct outbox_id)::int deliveries from ops_alarm_mails'))
+      .toEqual([{events:2,deliveries:2}])
+  },60_000)
+
+  it('omprövar också manuell hämtning och låter annan kundpost fortsätta i samma körning', async () => {
+    const old = await queueAlarm(182)
+    await assign(182)
+    await seed(`insert into tenant_email_outbox(company_id,customer_id,email_type,to_email,from_email,subject,html_body,status)
+      values ('${OTHER}','${id(22)}','customer.contact','kund@annan.test','info@annan.test','Kundpost','<p>Prov</p>','queued')`)
+    expect(await sendTenantEmailNow(old)).toMatchObject({ok:false})
+    expect(mails()).toEqual([])
+    await deliver()
+    expect(mails().map(m=>m.to)).toEqual(['kund@annan.test'])
+    expect(await rows('select status from tenant_email_outbox where customer_id is not null')).toEqual([{status:'sent'}])
+    await tick()
+    expect(mails().map(m=>m.to)).toEqual(['kund@annan.test','cert@bolag.test'])
+  },60_000)
+
+  it('ett avslutat larm makulerar hela samlingen och den andra händelsen är fortfarande synlig', async () => {
+    await queueAlarm(183,184)
+    await seed(`update customer_operation_tasks set status='done' where company_id='${COMPANY}' and id='${id(184)}'`)
+    await deliver()
+    expect(mails()).toEqual([])
+    expect(await rows('select event_key from gridex_ops_alarm_mail_queue_v1()')).toEqual([{event_key:'task:'+id(183)}])
+    await tick()
+    expect(mails()).toHaveLength(1)
+    expect(mails()[0].text).toContain(id(683))
+    expect(mails()[0].text).not.toContain(id(684))
+  },60_000)
+
+  it('behåller ett redan påbörjat försök och släpper aldrig händelser för en ny mottagare', async () => {
+    io.send.mockRejectedValueOnce(new Error('Provet saknar leveranskvitto'))
+    await queueAlarm(185)
+    await deliver()
+    await assign(185)
+    await seed("update tenant_email_outbox set next_attempt_at=now()-interval '1 second'")
+    const before = await rows('select * from tenant_email_outbox')
+    expect(before).toMatchObject([{status:'queued',attempts:1}])
+    await tick()
+    await deliver()
+    expect(mails().map(m=>m.to)).toEqual(['drift@bolag.test'])
+    expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([{event_key:'task:'+id(185)}])
+  },60_000)
+
+  it.each(['processing','delivery_uncertain','sent'])('rör aldrig ett försök med status %s', async status => {
+    await queueAlarm(186)
+    await seed(`update tenant_email_outbox set status='${status}',locked_at=now(),lock_token=gen_random_uuid()`)
+    await assign(186)
+    const before = await rows('select * from tenant_email_outbox')
+    await tick()
+    expect(mails()).toEqual([])
+    expect(await rows('select * from tenant_email_outbox')).toEqual(before)
+    expect(await rows('select event_key from ops_alarm_mails')).toEqual([{event_key:'task:'+id(186)}])
+  },60_000)
 })

@@ -10,7 +10,7 @@ const id = (n: number) => `31000000-0000-4000-8000-${String(n).padStart(12, '0')
 let db: PGlite
 beforeAll(async () => {
   db = await createFullCanonicalDatabase()
-  for (const n of [1,3]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) },
+  for (const n of [1,3,5,7]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) },
     ['ediel.energy_sharing.manage'])
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
     where t.tgname='e035_process_after_write' on conflict do nothing`)
@@ -28,7 +28,7 @@ beforeAll(async () => {
       select '2027-03-01 11:00Z'::timestamptz $$;`)
   await db.transaction(async tx => {
     await tx.exec('set local session_replication_role=replica')
-    for (const n of [1,2,3]) await tx.exec(`
+    for (const n of [1,2,3,5,6,7]) await tx.exec(`
       insert into public.customers(id,company_id,customer_number) values ('${id(n+20)}','${id(n)}','K-${n}'),('${id(n+80)}','${id(n)}','M-${n}');
       insert into public.metering_points(id,company_id,customer_id,site_id,ediel_metering_point_id,metering_point_id) values
         ('${id(n+40)}','${id(n)}','${id(n+20)}',gen_random_uuid(),'735000000000000001','735000000000000001'),
@@ -99,3 +99,33 @@ it('registers a declared external recipient without adding a customer, supplier 
   expect(await read(3,'2027-01-19',target)).toBeNull()
   await expect(external(3,'735000000000000004')).rejects.toThrow('energy_sharing_case_closed')
 })
+
+it('10.6 kräver särskild behörighet i rätt bolag för skyddad kund vid avslut och extern mottagare',async()=>{
+  const owners = [5,6,7]
+  const recipient='735000000000000003'
+  await db.exec(`begin;set local session_replication_role=replica;
+    insert into public.customer_protected_identities(company_id,customer_id)
+      values ${owners.map(n=>"('"+id(n)+"','"+id(n+20)+"')").join(',')};commit`)
+  for (const n of owners) {
+    await expect(external(n,recipient)).rejects.toThrow('protected_customer_handler_required')
+    await expect(end(n,'2027-01-18')).rejects.toThrow('protected_customer_handler_required')
+  }
+  for(const n of owners) {
+    await db.exec(`begin;set local session_replication_role=replica;
+      insert into public.permissions(key,name,is_active) values ('customers.protected_identity.manage','Skyddad kund',true) on conflict do nothing;
+      insert into public.user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+      select '${id(n+10)}','${id(n)}',id,key,'allow','active',true from public.permissions where key='customers.protected_identity.manage';
+      commit`)
+    const next = n === 7 ? 5 : n+1
+    await expect(external(next,recipient,'Anmälan 14',n+10)).rejects.toThrow('energy_sharing_forbidden')
+    await expect(end(next,'2027-01-18',n+10)).rejects.toThrow('energy_sharing_forbidden')
+    expect((await db.query('select status from energy_sharing_cases where company_id=$1 and id=$2',[id(n),id(n+30)])).rows)
+      .toEqual([{status:'bekraftad'}])
+    expect((await db.query('select id from energy_sharing_case_points where company_id=$1 and case_id=$2 and metering_point_id=$3',
+      [id(n),id(n+30),recipient])).rows).toEqual([])
+    const target=await external(n,recipient)
+    expect((await db.query('select company_id,case_id from energy_sharing_case_points where id=$1',[target])).rows)
+      .toEqual([{company_id:id(n),case_id:id(n+30)}])
+    expect(await end(n,'2027-01-18')).toMatchObject({caseId:id(n+30),to:'avslutad',lastDay:'2027-01-18'})
+  }
+},120_000)

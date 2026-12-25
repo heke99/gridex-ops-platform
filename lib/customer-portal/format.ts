@@ -25,11 +25,15 @@ export function formatInvoiceMoney(value: number | null | undefined, currency: s
 export function portalInvoiceCreditLine(invoice: {
   credited_amount?: number | null
   remaining_amount?: number | null
+  metering_credit?: boolean
   currency: string | null | undefined
 }): string | null {
   const credited = invoice.credited_amount
   if (typeof credited !== 'number' || !Number.isFinite(credited) || credited <= 0) return null
-  return `Krediterat: ${formatInvoiceMoney(credited, invoice.currency)} · Kvar att betala: ${formatInvoiceMoney(invoice.remaining_amount, invoice.currency)}`
+  const amounts = `Krediterat: ${formatInvoiceMoney(credited, invoice.currency)} · Kvar att betala: ${formatInvoiceMoney(invoice.remaining_amount, invoice.currency)}`
+  return invoice.metering_credit === true && invoice.remaining_amount === 0
+    ? `${amounts}. Nätbolaget har rättat mätvärdena för perioden.`
+    : amounts
 }
 
 export const PORTAL_CONSUMPTION_BOUNDARY_NOTICE =

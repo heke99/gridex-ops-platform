@@ -28,7 +28,7 @@
 // T25/J02 (Z04L inom 24 timmar), T05 och KQ7 har egna bevakningar. Den här prövningen skickar
 // inget och ändrar varken bytet eller utskicket.
 import { RULE_REVIEW_EDITION, reviewRpc, type RuleReviewReceipt, type RuleReviewRecord, type RuleReviewStatus } from '@/lib/ediel/reviews/ruleReviewStore'
-import { switchProcessLimit } from '@/lib/ediel/rulebook/r443'
+import { reviewRulesFor, rulesForSubject, type ReviewRules } from '@/lib/ediel/reviews/reviewRules'
 import { readSwitchT24Case, stepsOnWorkingDays, T24_STEPS, type SwitchT24Case } from '@/lib/ediel/operations/switchT24Evidence'
 import { switchT24TimeValid } from '@/lib/ediel/operations/switchT24Text'
 import { micros, provenReception, readZ03lEvidence, type Z03lEvidence } from '@/lib/ediel/operations/z03lEvidence'
@@ -131,14 +131,14 @@ const confirmationOf = (evidence: Z03lEvidence) =>
 type Issue = { key: string, result: SwitchT24Result, status?: RuleReviewStatus, alarm?: SwitchT24Alarm }
 
 /** Utfallet vid en given tidpunkt. Null när Z03L inte är skickad. */
-export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string): SwitchT24Assessment | null {
+export function assessSwitchT24(facts: SwitchT24Facts, checkedAt: string, rules: ReviewRules = reviewRulesFor(RULE_REVIEW_EDITION)): SwitchT24Assessment | null {
   const { evidence, process } = facts
   if (!evidence.sentAt) return null
   const now = micros(checkedAt), sent = micros(evidence.sentAt)
   const { steps, received } = buildSteps(facts, now)
   const known = (step: number) => { const item = steps.find(row => row.step === step); return item?.at ? { ...item, at: item.at, time: micros(item.at) } : null }
   const checked = known(14), answered = known(15), informed = known(16), notified = known(17), registered = known(18), updated = known(19)
-  const limitAt = switchProcessLimit(evidence.sentAt)
+  const limitAt = rules.switchProcessLimit(evidence.sentAt)
   const outcome = (result: SwitchT24Result, status: RuleReviewStatus, more: Partial<SwitchT24Assessment> = {}): SwitchT24Assessment =>
     ({ result, status, final: false, limitAt, alarms: [], concerns: [], actions: [], switchDate: facts.switchDate, receivedBy: received?.at ?? null, steps, ...more })
   const closed = (result: SwitchT24Result) => outcome(result, 'observed', { final: true })
@@ -268,8 +268,9 @@ async function requestOfSwitch(companyId: string, switchRequestId: string): Prom
 /** Bytets tider och utfall just nu, för bytessidan. Null när ingen Z03L är skickad. Sparar inget. */
 export async function readSwitchT24Timeline(companyId: string | null, switchRequestId: string, checkedAt = new Date().toISOString()): Promise<SwitchT24Assessment | null> {
   const requestId = companyId ? await requestOfSwitch(companyId, switchRequestId) : null
-  const facts = companyId && requestId ? await readSwitchT24Facts(companyId, requestId) : null
-  return facts ? assessSwitchT24(facts, checkedAt) : null
+  if (!companyId || !requestId) return null
+  const facts = await readSwitchT24Facts(companyId, requestId)
+  return facts ? assessSwitchT24(facts, checkedAt, (await rulesForSubject(companyId, 'outbound_request', requestId))('T24')) : null
 }
 
 const resultCode = (result: SwitchT24Result) => `switch_24h_${result}`
@@ -281,13 +282,14 @@ const resultCode = (result: SwitchT24Result) => `switch_24h_${result}`
  */
 async function reviewRequest(companyId: string, requestId: string, checkedAt: string, actorUserId: string | null) {
   const facts = await readSwitchT24Facts(companyId, requestId)
-  const assessed = facts && assessSwitchT24(facts, checkedAt)
+  const rules = (await rulesForSubject(companyId, 'outbound_request', requestId))('T24')
+  const assessed = facts && assessSwitchT24(facts, checkedAt, rules)
   if (!facts?.evidence.environment || !assessed) return null
   const { limitAt, steps } = assessed
   // Bara en löpande eller passerad frist har klockslag. Övriga sorteras efter dem, på dagen.
   const running = limitAt !== null && !steps.find(item => item.step === 15)?.at
   const review: RuleReviewRecord & { ruleEdition: string } = {
-    ruleEdition: RULE_REVIEW_EDITION,
+    ruleEdition: RULE_REVIEW_EDITION, evaluatedEdition: rules.reference,
     environment: facts.evidence.environment, ruleId: 'T24', subjectType: 'outbound_request', subjectKey: requestId,
     meteringPointId: facts.evidence.meteringPointId, status: assessed.status,
     dueAt: running ? limitAt : null, dueOn: !running && limitAt ? stockholmDateForInstant(limitAt) : null,

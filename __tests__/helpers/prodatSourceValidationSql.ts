@@ -14,7 +14,7 @@ const hash=(value:string)=>createHash('sha256').update(value,'utf8').digest('hex
 const CURRENT_VALIDATORS=['public.gridex_record_prodat_object_validation_v1','gridex_received_sources.validate_prodat_responses_v1',
  'gridex_received_sources.wire_tokens_bounded_v1','gridex_utilts_binding.wire_tokens_v1','gridex_customer_life_events.wire_partition_v1']
 // The rules that check the answer against its original when the outgoing APERAK row is written.
-const CURRENT_ANSWER_RULES=['gridex_ack_authority.wire_v1','gridex_ack_authority.source_match_v1','gridex_ack_authority.prodat_physical_source_objects_v1',
+const CURRENT_ANSWER_RULES=['gridex_ack_authority.prodat_envelope_edition_v1','gridex_ack_authority.prodat_original_edition_v1','gridex_ack_authority.wire_v1','gridex_ack_authority.source_match_v1','gridex_ack_authority.prodat_physical_source_objects_v1',
  'gridex_ack_authority.prodat_physical_scoped_outcomes_v1','gridex_ediel_ack_guide.tail_populated_v1','gridex_ediel_ack_guide.date_time_v1',
  'gridex_ediel_ack_guide.validate_prodat_planned_v1','gridex_ediel_ack_guide.prodat_wire_responses_v1','gridex_ediel_ack_guide.prodat_outcomes_v2']
 function currentDefinition(schema:string,name:string):string{

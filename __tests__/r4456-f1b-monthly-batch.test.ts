@@ -77,3 +77,14 @@ it('isolates a rejected start and records a preparation failure without stopping
     .toEqual([{company_id:clientA.id,status:'failed',failure_reason:'Förberedelsen avbröts.'},
       {company_id:clientB.id,status:'completed',failure_reason:null}])
 })
+
+it('lämnar personuppgifter och råfil utanför månadshistorik och körningssvar i alla tre bolag',async()=>{
+  const billingMonth='2026-12'
+  for (const c of companies) io.prepare.mockRejectedValueOnce(new Error('UNB+SYNTHETIC 19000101-0000 Provgränd ' + c.key))
+  const result=await runMonthlyBillingAutomation({billingMonth,actorUserId:gridex.actor})
+  const history=await db.query('select company_id,status,failure_reason,metadata from billing_automation_runs where period_month=$1 order by company_id',[billingMonth])
+  expect(result.failed).toBe(3)
+  expect(history.rows).toHaveLength(3)
+  expect(JSON.stringify([result,history.rows])).not.toMatch(/UNB\+|19000101|Provgränd/)
+  expect(history.rows).toMatchObject(companies.map(c=>({company_id:c.id,status:'failed',failure_reason:'Förberedelsen avbröts.'})))
+})

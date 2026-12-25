@@ -54,7 +54,9 @@ export type EdielControlTowerOperationsSummary = {
   metrics: EdielOpsMetric[]
   monitors: EdielOpsMonitor[]
   readiness: EdielOpsReadinessCheck[]
-  reportStarts: ReportStarts | null
+  reportStarts: EdielIncidentPage | null
+  warnings: EdielIncidentPage
+  failedMessages: EdielIncidentPage
   incidents: EdielOpsIncident[]
   auditTimeline: EdielOpsIncident[]
   sendLock: {
@@ -117,6 +119,7 @@ type SupabaseQueryBuilder = PromiseLike<{
   ilike(column: string, value: string): SupabaseQueryBuilder
   order(column: string, options: { ascending: boolean }): SupabaseQueryBuilder
   limit(count: number): SupabaseQueryBuilder
+  range(from: number, to: number): SupabaseQueryBuilder
 }
 
 function asSupabaseQueryBuilder(query: unknown): SupabaseQueryBuilder {
@@ -173,33 +176,42 @@ async function safeCount(
   }
 }
 
+function validPage(requested = 1): number {
+  return Number.isSafeInteger(requested) && requested >= 1 && requested <= 999999 ? requested : 1
+}
+
 async function safeRows<T>(params: {
   table: string
-  companyId?: string | null
+  companyId: string | null
   select: string
-  filters?: QueryFilter[]
-  limit?: number
-  orderColumn?: string
-  ascending?: boolean
-}): Promise<T[]> {
+  filters: QueryFilter[]
+  limit: number
+  page?: number
+}): Promise<RowPage<T>> {
+  const page = validPage(params.page)
+  const start = (page - 1) * params.limit
+  const paged = params.page !== undefined
   try {
+    // Count and page the same filtered selection. Equal timestamps are common in one delivery.
     let query = asSupabaseQueryBuilder(
-      supabaseService
-        .from(params.table)
-        .select(params.select)
-        .limit(params.limit ?? 10)
+      supabaseService.from(params.table).select(params.select, paged ? { count: 'exact' } : undefined)
     )
-
-    query = applyCompanyScope(query, params.companyId ?? null)
-    query = applyFilters(query, params.filters ?? [])
-    query = query.order(params.orderColumn ?? 'created_at', { ascending: params.ascending ?? false })
-
-    const { data, error } = await query
-    if (error) throw error
-    return (data ?? []) as T[]
-  } catch (error) {
-    console.warn(`[ediel-ops] Kunde inte hämta ${params.table}`, error)
-    return []
+    query = applyCompanyScope(query, params.companyId)
+    query = applyFilters(query, params.filters)
+    query = query.order('created_at', { ascending: false }).order('id', { ascending: false })
+    const { data, error, count } = await (start ? query.range(start, start + params.limit - 1) : query.limit(params.limit))
+    // A bookmarked page can disappear when the selection shrinks.
+    if (start && ((error as { code?: string } | null)?.code === 'PGRST103' ||
+      (!error && data?.length === 0 && count != null && count <= start))) {
+      return safeRows<T>({ ...params, page: 1 })
+    }
+    if (error || !Array.isArray(data)) throw error ?? new Error('ediel_incidents_unavailable')
+    const total = typeof count === 'number' && Number.isSafeInteger(count) && count >= start + data.length ? count : null
+    const incomplete = paged && (total === null || data.length !== Math.min(params.limit, total - start))
+    return { items: data as T[], total, page, hasMore: total !== null && start + params.limit < total, incomplete }
+  } catch {
+    console.warn(`[ediel-ops] Kunde inte hämta ${params.table}`)
+    return { items: [], total: null, page, hasMore: false, incomplete: true }
   }
 }
 
@@ -298,13 +310,15 @@ function auditIncident(row: RawAuditLog, counts: Map<string, number>): EdielOpsI
   }
 }
 
-type ReportStarts = {
-  items: EdielOpsIncident[]
+type RowPage<T> = {
+  items: T[]
   total: number | null
   page: number
   hasMore: boolean
   incomplete: boolean
 }
+
+export type EdielIncidentPage = RowPage<EdielOpsIncident>
 
 function isReportRow(row: unknown): row is {
   id: string; company_id: string; ediel_message_id: string; created_at: string; payload: unknown
@@ -317,8 +331,8 @@ function isReportRow(row: unknown): row is {
     && 'payload' in row
 }
 
-async function listReportStarts(companyId: string | null, requestedPage = 1): Promise<ReportStarts> {
-  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 999999 ? requestedPage : 1
+async function listReportStarts(companyId: string | null, requestedPage = 1): Promise<EdielIncidentPage> {
+  const page = validPage(requestedPage)
   const size = 4
   const start = (page - 1) * size
   try {
@@ -348,7 +362,7 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
       .order('created_at', { ascending:true }).order('id', { ascending:true }).range(start, start + size - 1)
     const { data, error, count } = await queue
     if (error || !data || count == null) throw Error('review_count_unavailable')
-    const result: ReportStarts = { items:[], page, total:count, hasMore:start + size < count, incomplete:false }
+    const result: EdielIncidentPage = { items:[], page, total:count, hasMore:start + size < count, incomplete:false }
     if (!data.length) return result
     // The review store has no composite message FK. Verify the actual source
     // before showing a link, including in the all-companies platform view.
@@ -387,10 +401,15 @@ async function listReportStarts(companyId: string | null, requestedPage = 1): Pr
 
 export async function buildEdielControlTowerOperationsSummary(params: {
   reportStartPage?: number
+  warningPage?: number
+  failedPage?: number
   companyId: string | null
   scope: 'platform' | 'tenant'
 }): Promise<EdielControlTowerOperationsSummary> {
   const companyId = params.companyId
+  if (!(params.scope === 'platform' && companyId === null) && !companyId?.trim()) {
+    throw new Error('ediel_control_tower_company_required')
+  }
   const now = new Date()
   const last24h = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString()
   const nowIso = now.toISOString()
@@ -473,6 +492,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     ]),
     safeCount('ediel_mailboxes', companyId, [{ column: 'is_active', value: true }]),
     safeRows<RawEdielMessage>({
+      page: params.failedPage ?? 1,
       table: 'ediel_messages',
       companyId,
       select: 'id, message_family, message_code, direction, status, failure_reason, interchange_reference, transaction_reference, created_at',
@@ -480,6 +500,7 @@ export async function buildEdielControlTowerOperationsSummary(params: {
       limit: 8,
     }),
     safeRows<RawEdielEvent>({
+      page: params.warningPage ?? 1,
       table: 'ediel_message_events',
       companyId,
       select: 'id, ediel_message_id, event_type, event_status, message, created_at',
@@ -696,6 +717,8 @@ export async function buildEdielControlTowerOperationsSummary(params: {
   }
 
   const incidentCounts = new Map<string, number>()
+  const warningsPage = { ...recentFailedEvents, items: recentFailedEvents.items.map(row => eventIncident(row, incidentCounts)) }
+  const failedPage = { ...recentFailedMessages, items: recentFailedMessages.items.map(messageIncident) }
   const sendLockStatus = blockers.length > 0 ? 'blocked' : warnings.length > 0 ? 'warning' : 'ready'
 
   return {
@@ -706,11 +729,10 @@ export async function buildEdielControlTowerOperationsSummary(params: {
     monitors,
     readiness,
     reportStarts,
-    incidents: [
-      ...recentFailedMessages.map(messageIncident),
-      ...recentFailedEvents.map(row => eventIncident(row, incidentCounts)),
-    ].slice(0, 12),
-    auditTimeline: recentAudit.map(row => auditIncident(row, incidentCounts)),
+    warnings: warningsPage,
+    failedMessages: failedPage,
+    incidents: [...failedPage.items, ...warningsPage.items],
+    auditTimeline: recentAudit.items.map(row => auditIncident(row, incidentCounts)),
     sendLock: {
       status: sendLockStatus,
       title:

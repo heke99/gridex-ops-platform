@@ -88,7 +88,7 @@ async function exactChoice(db: Db, companyId: string, contract: Contract): Promi
     label: `Avtal ${contract.contract_number ?? 'utan nummer'} · ${point.ediel_metering_point_id}` }
 }
 
-export default async function RegulatedSupplyPage({ searchParams }: { searchParams: Promise<{ artifactId?: string | string[]; contract?: string | string[] }> }) {
+export default async function RegulatedSupplyPage({ searchParams }: { searchParams: Promise<{ artifactId?: string | string[]; message?: string | string[]; contract?: string | string[] }> }) {
   const read = ['communication.read', 'contracts.read', 'metering.read']
   const access = await requireAdminPageAccess({ allOf: read })
   if (!access.companyId || !read.every(p => access.permissions.includes(p))) {
@@ -151,6 +151,7 @@ export default async function RegulatedSupplyPage({ searchParams }: { searchPara
         </div>
       )}
       <RegulatedSupplyWorkspace choices={choice ? [choice] : []} agreements={agreements} initialArtifactId={artifactId}
+        initialMessageId={typeof params.message === 'string' && UUID_PATTERN.test(params.message) ? params.message : ''}
         canArchive={canArchive} canReview={canArchive && access.permissions.includes('ediel.regulated_supply.review')} />
     </main>
   )

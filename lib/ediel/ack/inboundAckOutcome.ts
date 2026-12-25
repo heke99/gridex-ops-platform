@@ -1,3 +1,4 @@
+import { prodatAssociationCodes } from '@/lib/ediel/rulebook/guideRegistry'
 import type { ParsedEdifactEnvelope } from '@/lib/inbound-mail/edielEmailParser'
 import { CANONICAL_ACK_GUIDE_CONSTRAINTS } from '@/lib/ediel/rulebook/ackGuidePolicy'
 
@@ -36,7 +37,7 @@ function resolveAperakProfile(parsed: Pick<
   const association = normalize(parsed.messageTypeVersion.associationAssignedCode)
 
   const prodatEvidence =
-    (release === '96A' && association === 'E2SE6A') ||
+    (release === '96A' && prodatAssociationCodes().includes(association)) ||
     appRef === '23-DDQ-PRODAT' ||
     appRef === '23-DGI-PRODAT'
   const utiltsEvidence =

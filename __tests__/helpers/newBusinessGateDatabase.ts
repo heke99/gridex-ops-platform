@@ -14,8 +14,8 @@ export const EDIEL_ID: Record<string, string> = { [GRIDEX]: '54321', [CLIENT_A]:
 
 export const seed = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 
-export async function createNewBusinessDatabase(): Promise<PGlite> {
-  const db = await createFullCanonicalDatabase()
+export async function createNewBusinessDatabase(captureRef?: string): Promise<PGlite> {
+  const db = await createFullCanonicalDatabase(captureRef)
   await prepareServiceRole(db)
   await applyForwardMigration(db, '20261226400000_company_new_business_gate')
   await applyForwardMigration(db, '20261226410000_ediel_rule_edition_agt_retest_window')

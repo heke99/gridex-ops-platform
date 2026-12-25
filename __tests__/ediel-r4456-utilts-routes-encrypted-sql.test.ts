@@ -10,6 +10,7 @@ type Row = Record<string, unknown>
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migration = readFileSync('supabase/migrations/20270102203000_ediel_utilts_routes_encrypted_in_production.sql', 'utf8')
 const releasing = readFileSync('supabase/migrations/20270102212000_ediel_release_quarantined_utilts_routes.sql', 'utf8')
+const editions = readFileSync('supabase/migrations/20270120500000_prodat_ack_editions.sql', 'utf8')
 const later = releasing.slice(releasing.indexOf("target constant regprocedure:='public.gridex_materialize_company_operational_routes("), releasing.indexOf('CREATE OR REPLACE FUNCTION public.ediel_release_utilts_route_v1('))
 const correction = migration.slice(migration.indexOf('UPDATE public.ediel_route_profiles p'))
 const uid = (n: number) => `53000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -44,7 +45,10 @@ beforeAll(async () => {
   const [previousInsert, previousUpdate] = quoted(migration, 'old'), [currentInsert, currentUpdate] = quoted(migration, 'new')
   // 20270102212000 adds two passages and replaces a third in the same function.
   const [declaration, registryValues, enabled] = quoted(later, 'new')
-  await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3).replace(declaration, () => '').replace(registryValues, () => '').replace(enabled, () => quoted(later, 'old')[2])
+  // 20270120500000 made two edits of its own: PRODAT routes get edition 27.A from 2027-04-01.
+  const guides = editions.slice(editions.indexOf("('public.gridex_materialize_company_operational_routes("))
+  const [previousGuide, previousCode] = quoted(guides, 'old'), [currentGuide, currentCode] = quoted(guides, 'new')
+  await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3).replace(currentGuide, () => previousGuide).replace(currentCode, () => previousCode).replace(declaration, () => '').replace(registryValues, () => '').replace(enabled, () => quoted(later, 'old')[2])
     .replace(currentInsert, () => previousInsert).replace(currentUpdate, () => previousUpdate))
   await db.exec(migration)
 }, 120_000)

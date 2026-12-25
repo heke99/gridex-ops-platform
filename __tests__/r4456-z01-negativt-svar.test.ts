@@ -17,7 +17,8 @@ function captured(signature: string) {
 }
 const REAL_FUNCTIONS = [
   'gridex_received_sources.wire_tokens_bounded_v1', 'gridex_received_sources.closure_wire_tokens_v2',
-  'gridex_received_sources.z02_readable_wire_v1', 'gridex_received_sources.z02_core_wire_v1', 'gridex_utilts_binding.wire_tokens_v1', 'gridex_ack_authority.wire_v1',
+  'gridex_received_sources.z02_readable_wire_v1', 'gridex_received_sources.z02_core_wire_v1', 'gridex_utilts_binding.wire_tokens_v1',
+  'gridex_received_sources.received_prodat_spacing_v1', 'gridex_ack_authority.prodat_envelope_edition_v1', 'gridex_ack_authority.prodat_original_edition_v1', 'gridex_ack_authority.wire_v1',
   'gridex_ack_authority.source_match_v1', 'gridex_ack_authority.prodat_physical_scope_key_v1',
   'gridex_ack_authority.prodat_physical_source_objects_v1', 'gridex_ack_authority.prodat_physical_scoped_outcomes_v1',
   'gridex_ack_authority.prodat_physical_outcomes_v1', 'gridex_business_expectations.applied_source_v1',

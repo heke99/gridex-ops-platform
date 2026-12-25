@@ -1,4 +1,5 @@
 // r4456: NY.06, NY.20, NY.21, NY.22, NY.25, NY.26, NY.27, R5.20, R5.23
+import { createHash } from 'node:crypto'
 import { reviewProdatValues } from '@/lib/ediel/prodat/outboundValueReview'
 import { expect, it } from 'vitest'
 import { matchesAckRoute } from '@/lib/ediel/rulebook/ackGuidePolicy'
@@ -175,16 +176,24 @@ it('NY.20 / NY.25 tasks are outbound only, including retries',()=>{
 
 // Feed the effective-date filter an existing finding. This tests preservation,
 // without claiming that the runtime itself detects the original deviation.
-function retainsE97(maximum: boolean, referenceDate: string) {
+function retainsE97(maximum: boolean, referenceDate: string, attested = false) {
   const message = energyHandoffMessage()
   if (maximum) message.raw_payload = message.raw_payload!.replace('QTY+136:500', 'QTY+42:500').replace('MEA+AAZ++KWH', 'MEA+AAZ++KWT')
+  if (attested) message.raw_payload = message.raw_payload!.replace('QTY+42:500', 'QTY+42:0').replace('8716867000030', '8716867000016')
   const result = runUtiltsRuntimeForMessage(message, { referenceDate })
+  const position = { messageIndex: 0, transactionIndex: 0, observationIndex: 0,
+    segmentIndex: tokenizeEdifact(message.raw_payload!).segments.find(segment => segment.tag === 'QTY')!.index }
   const issue = {
-    kind: 'application' as const, severity: 'error' as const, code: 'E97', title: 'E97', description: 'E97',
+    kind: 'functional' as const, referenceNumber: 'GRIDEX2607E66001', utiltsPeakPosition: position, severity: 'error' as const, code: 'E97', title: 'E97', description: 'E97',
     utiltsErrCode: 'E97', segment: maximum ? 'QTY+42' : 'QTY+136',
   }
   const findings = { ...result, validation: { ...result.validation, issues: [...result.validation.issues, issue] } }
-  return applyUtiltsEffectiveDatePolicyToRuntimeResult({ message, result: findings, referenceDate })
+  const pointPeakLimit = attested ? () => ({
+    ...position, companyId: message.company_id!, environment: message.environment, messageId: message.id,
+    sourceSha256: createHash('sha256').update(message.raw_payload!).digest('hex'),
+    receivedAt: '2026-10-01T20:00:00.000Z', meterPointId: '735999260731000007', limit: '9',
+  }) : undefined
+  return applyUtiltsEffectiveDatePolicyToRuntimeResult({ message, result: findings, referenceDate, pointPeakLimit })
     .validation.issues.some(entry => entry.utiltsErrCode === 'E97')
 }
 
@@ -193,8 +202,9 @@ it('R5.23 isolates the post-cutover treatment of individual E66 quantities', () 
   expect(retainsE97(false, '2026-10-01')).toBe(false)
 })
 
-it.fails('R5.23 the maximum-demand exception should preserve an existing E97 for field 521', () => {
-  expect(retainsE97(true, '2026-10-01')).toBe(true)
+it('R5.23 the maximum-demand exception should preserve an existing E97 for field 521', () => {
+  expect(retainsE97(true, '2026-10-01')).toBe(false)
+  expect(retainsE97(true, '2026-10-01', true)).toBe(true)
 })
 
 it('NY.06 verifies the application reference on the return route', () => {

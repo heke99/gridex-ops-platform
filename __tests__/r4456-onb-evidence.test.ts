@@ -16,7 +16,7 @@ const local = { assignment_reference: 'uppdrag A', assignment_signed_on: stockho
 beforeAll(async () => {
   db = await createRegisteredSupplyDatabase()
   await db.exec('set check_function_bodies = on')
-  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence','20270110040000_expected_areas']) {
+  for (const migration of ['20270110000000_agent_mandate','20270110001000_agent_notice','20270110002000_agent_evidence','20270110040000_expected_areas','20270120543100_agent_activation']) {
     await applyForwardMigration(db, migration)
   }
   await db.exec(`set session_replication_role = replica;
@@ -70,7 +70,7 @@ it('kräver godkännande för varje område och riktning hos rätt bolag', async
   expect((await must(read())).gaps).toEqual([expect.stringContaining(OTHER_GRID.area)])
   await approvedBrp(db,A,{ gridAreaCode:OTHER_GRID.area,dsoEdielId:OTHER_GRID.ediel,direction:'production' })
   expect((await must(read())).gaps).toEqual([])
-  await expect(db.query('update tenant_counterparty_relations set is_enabled=true where company_id=$1',[A.company])).rejects.toThrow('agent_shared_ack_pending')
+  await expect(db.query('update tenant_counterparty_relations set is_enabled=true where company_id=$1',[A.company])).rejects.toThrow('agent_activation_requires_rpc')
 })
 
 it('stoppar när underlag saknas eller datumet inte har passerat', async () => {

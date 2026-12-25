@@ -1,3 +1,4 @@
+import { paginatedRows, readReconciliationPages } from '@/lib/billing/underlayPages'
 import { withBillingLease } from "./monthLease";
 import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
 import { trackPreliminaryBilling } from "@/lib/customer-legal/preliminaryBilling";
@@ -11,6 +12,7 @@ import { assertPlatformSchemaReady } from "@/lib/platform/schemaReadiness";
 import { stockholmMonthBounds } from "@/lib/time/stockholm";
 import { evaluateBillingGate } from "@/lib/billing/billingGate";
 import { loadQualifiedBillingValues } from './sourceBasis';
+import { refreshPlannedCloseEvidence } from '@/lib/billing/plannedCloseEvidence'
 import { retainedV1NumberDecimal, sumUtiltsDecimals } from '@/lib/ediel/utilts/exactDecimal';
 import {
   companyEstimatesMissingConsumption,
@@ -33,6 +35,8 @@ import {
   localDateBoundary,
   object,
   ongoingReceivedSupplyStart,
+  historyNeedInstant,
+  plannedMarketWindow,
   quantityKwh,
   segmentBounds,
   text,
@@ -67,7 +71,6 @@ type UnderlayResult = {
   };
 };
 
-const PAGE_SIZE = 1_000;
 const RECONCILIATION_PAGE_SIZE = 100;
 const SIGNED_PRICE_ADDENDUM_SOURCE = "staff_manually_verified_signed_addendum_v1";
 
@@ -178,37 +181,6 @@ function readinessIssues(warnings: string[]) {
     code: "billing_underlay_blocker",
     message,
   }));
-}
-
-async function paginatedRows<T extends JsonRecord>(
-  loader: (
-    from: number,
-    to: number,
-  ) => Promise<{ data: T[] | null; error: unknown }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const response = await loader(from, from + PAGE_SIZE - 1);
-    if (response.error) throw response.error;
-    const page = response.data ?? [];
-    rows.push(...page);
-    if (page.length < PAGE_SIZE) return rows;
-  }
-}
-
-async function readReconciliationPages<T extends { id: string }>(
-  load: (afterId: string | undefined) => PromiseLike<{ data: T[] | null; error: unknown }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  let afterId: string | undefined;
-  for (;;) {
-    const { data, error } = await load(afterId);
-    if (error) throw error;
-    const page = data ?? [];
-    rows.push(...page);
-    if (page.length < RECONCILIATION_PAGE_SIZE) return rows;
-    afterId = page[page.length - 1].id;
-  }
 }
 
 async function loadNormalizedValues(
@@ -826,6 +798,9 @@ async function generateBillingUnderlaysOnce(
     ? new Set<string>()
     : await loadBillingCivilMonthAuthority(input.companyId, input.billingMonth, receivedPeriods);
   const receivedPeriodIds = new Set(receivedPeriods.map((period) => String(period.id)));
+  for (const period of periods) {
+    if (plannedMarketWindow(period)) receivedPeriodIds.add(String(period.id));
+  }
   const hasReceivedPeriods = receivedPeriodIds.size > 0;
   const allValues = await loadNormalizedValues(
     input.companyId,
@@ -914,6 +889,17 @@ async function generateBillingUnderlaysOnce(
       priceTimeline: PriceTimeline | null;
     }> = [];
     for (const entry of overlappingPeriods) {
+      if (plannedMarketWindow(entry.period) && instantMicros(entry.end)! > BigInt(Date.now()) * BigInt(1000)) {
+        const pending = (valuesByMeter.get(meteringPointId) ?? []).filter(row =>
+          text(row.supply_period_id) === text(entry.period.id) && clipMeteringRowToSegment(row, entry.start, entry.end));
+        for (const row of pending) coveredValueIds.add(String(row.id));
+        results.push({
+          underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values',
+          sourceRows: pending.length,
+          warnings: ['Vänta tills leveransens sista marknadsdygn är slut.'],
+        });
+        continue;
+      }
       if (entry.missingMarketEnd) {
         results.push({
           underlayId: null,
@@ -1089,8 +1075,8 @@ async function generateBillingUnderlaysOnce(
                 customerId,
                 meteringPointId,
                 supplyPeriodId: text(period.id),
-                start: entry.start,
-                end: entry.end,
+                start: historyNeedInstant(entry.start),
+                end: historyNeedInstant(entry.end),
               },
             });
             continue;
@@ -1109,9 +1095,9 @@ async function generateBillingUnderlaysOnce(
                 ? "history_request_pending: En annan körning förbereder historikärendet."
                 : "history_request_pending: Historik saknas. Historikbehovet behöver handläggas.",
             );
-          } catch (error) {
+          } catch {
             blockerMessages.push(
-              `history_request_failed: Historikbegäran kunde inte skapas (${error instanceof Error ? error.message : "okänt fel"}).`,
+              "history_request_failed: Historikbegäran kunde inte skapas. Kontrollera ärendet innan du försöker igen.",
             );
           }
         }
@@ -1184,6 +1170,27 @@ async function generateBillingUnderlaysOnce(
       }
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
+      // Review the signed daily total before separating the economic directions.
+      // Metering acceptance, acknowledgements and other points are independent.
+      let amountReview: JsonRecord | null = null;
+      if (canonicalContractDirection === 'consumption' && production.enabled !== true &&
+          clippedRows.some(row => row.direction === 'consumption' &&
+            object(row.billing_source_message).message_code === 'E66' &&
+            [900000, 3600000].includes(Date.parse(String(row.period_end)) - Date.parse(String(row.period_start))))) {
+        const { data, error } = await supabaseService.rpc('gridex_review_consumption_days_v1', {
+          p_company: input.companyId, p_period: period.id, p_from: entry.start, p_until: entry.end,
+        });
+        if (error || !data || object(data).held === true) {
+          results.push({
+            underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values', sourceRows: clippedRows.length,
+            warnings: [error || !data ? 'Förbrukningen kunde inte kontrolleras. Försök igen.' :
+              'Kontrollera förbrukningen för mätpunkten under Fakturaunderlag.'],
+          });
+          continue;
+        }
+        amountReview = object(data);
+      }
+
       const rowsByDirection = new Map<EnergyDirection, JsonRecord[]>();
       for (const clippedRow of clippedRows) {
         const normalizedRow = normalizedBillingRow(clippedRow);
@@ -1205,7 +1212,7 @@ async function generateBillingUnderlaysOnce(
         if (contract && text(contract.customer_id) !== customerId) {
           warnings.push("Avtalet tillhör inte leveransperiodens kund.");
         }
-        if (!contractCoversSegment(contract, entry.start, entry.end)) {
+        if (!contractCoversSegment(contract, entry.start, entry.end, Boolean(plannedMarketWindow(period)))) {
           warnings.push(
             "Avtalets giltighet täcker inte hela fakturasegmentet.",
           );
@@ -1246,6 +1253,10 @@ async function generateBillingUnderlaysOnce(
           }
         }
 
+        if (input.createdBy && plannedMarketWindow(period) && contract?.termination_reason === 'move_out'
+          && energyDirection === 'consumption') {
+          await refreshPlannedCloseEvidence(input.companyId, input.createdBy, period, segmentRows);
+        }
         for (const row of segmentRows) {
           if (text(row.supply_period_id) !== text(period.id)) {
             warnings.push(
@@ -1381,8 +1392,8 @@ async function generateBillingUnderlaysOnce(
                 customerId,
                 meteringPointId,
                 supplyPeriodId: text(period.id),
-                start: entry.start,
-                end: entry.end,
+                start: historyNeedInstant(entry.start),
+                end: historyNeedInstant(entry.end),
               },
             });
             continue;
@@ -1401,8 +1412,8 @@ async function generateBillingUnderlaysOnce(
                 ? "history_request_pending: En annan körning förbereder historikärendet."
                 : "history_request_pending: Historik saknas för att uppskatta luckorna. Historikbehovet behöver handläggas.",
             );
-          } catch (error) {
-            warnings.push(`history_request_failed: Historikbegäran kunde inte skapas (${error instanceof Error ? error.message : "okänt fel"}).`);
+          } catch {
+            warnings.push("history_request_failed: Historikbegäran kunde inte skapas. Kontrollera ärendet innan du försöker igen.");
           }
         }
         warnings.push(...coverage.warnings);
@@ -1527,6 +1538,7 @@ async function generateBillingUnderlaysOnce(
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
             billing_month: input.billingMonth,
+            ...(amountReview?.maxHourKwh != null ? { consumption_review: amountReview } : {}),
             source_row_ids: segmentRows.map((row) => text(row.id)),
             supply_period_id: text(period.id),
             generated_from: "normalized_metering_values",

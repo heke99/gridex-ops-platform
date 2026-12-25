@@ -1,3 +1,4 @@
+import { reviewHeaderEdition } from './headerEditionReview'
 // lib/ediel/core/ackPolicy.ts
 
 import {createHash} from 'node:crypto'
@@ -36,7 +37,10 @@ export async function readProtectedOutboundAckReplay(input:{
   p_actor_user_id:input.actorUserId,p_ack_family:input.ackFamily,p_ack_raw_payload:input.requestedRawPayload
  }:{p_company_id:input.companyId,p_environment:input.environment,p_source_message_id:input.sourceMessage.id,
   p_actor_user_id:input.actorUserId,p_ack_family:input.ackFamily,p_sequence_field:input.sequenceField,p_sequence_value:input.sequenceValue})
- if(error)throw error
+ if(error){
+  if(rawScope)await reviewHeaderEdition(error,input.sourceMessage,input.actorUserId)
+  throw error
+ }
  if(data===null)return null
  const result=record(data),source=record(result?.sourceMessage),ack=record(result?.ackMessage)
  if(result?.version!==(rawScope?2:1)||!source||source.id!==input.sourceMessage.id||source.environment!==input.environment||source.direction!=='inbound'

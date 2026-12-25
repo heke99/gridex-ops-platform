@@ -1,3 +1,4 @@
+import { reviewedSourceStop, type ReviewedSource } from '@/lib/ediel/production/reviewedSource'
 import { instant } from '@/lib/ediel/rules/tid'
 import { matchesInitialSupplySource, provisionalBrpNotice } from '@/lib/ediel/operations/switchDeadlines'
 import { generateEdielInterchangeReference, generateEdielTransactionReference } from '@/lib/ediel/core/referenceGenerator'
@@ -46,12 +47,15 @@ async function lateSupplyEvidence(basis: BrpChangeBasis, actorUserId: string) {
 
 /** Source-approved Z09B preserves each actual supply relation. Company BRP
  * defaults, AI data and caller role/contract claims are never origin evidence. */
-export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null }) {
+export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; eventId: string; actorUserId: string; preferredRouteId?: string | null;
+  /** Stanna som utkast, och bara när underlaget är det granskade. */ draftFor?: ReviewedSource }) {
   const basis = await readBrpChangeSource(input)
   if (basis.status === 'held') return basis
   if (basis.companyId !== input.companyId || basis.eventId !== input.eventId) {
     throw new Error('brp_change_source_result_invalid')
   }
+  const changed = reviewedSourceStop(input.draftFor, basis)
+  if (changed) return changed
   // G2-Z09B-MANADSSTART: fristående BRP-byte bara den första i månaden (R-ALLM-X-043).
   // Samma undantag som månadsspärren i steg 3 (20261208710000): återställning efter
   // bortfall inom fristen och Z09B efter sen Z04 med leveransens start.
@@ -74,7 +78,7 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
     communicationRouteId: route.route.id, customerId: basis.customerId, customerSiteId: basis.siteId, meteringPointId: basis.pointId, gridAreaCode: basis.gridArea, operationId: basis.eventId,
     interchangeReference: ref, messageReference: '1', transactionReference, idempotencyKey: `brp-change:${basis.eventId}`,
     payload: { actorRole: 'supplier', brpChangeEventId: basis.eventId }, actorUserId: input.actorUserId,
-    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' } })
+    routeProfile: { applicationReference: route.applicationReference, actorRole: 'supplier' }, z09InsertOnly: true })
   const { data, error } = await (tenantDb(basis.companyId).from('outbound_requests').select('id') as ScopedSelect).eq('source_type', 'manual').eq('source_id', intent.id)
     .eq('request_type', 'customer_masterdata').limit(2).returns<Array<{ id: string }>>()
   if (error) throw error
@@ -92,5 +96,5 @@ export async function prepareAndQueueBrpChangeZ09(input: { companyId: string; ev
   const requestId = data?.[0]?.id ?? (await createOutboundRequest({ actorUserId: input.actorUserId, customerId: basis.customerId, siteId: basis.siteId, meteringPointId: basis.meteringPointId,
     requestType: 'customer_masterdata', sourceType: 'manual', sourceId: intent.id, communicationRouteId: route.route.id, operationId: basis.eventId,
     environment: basis.environment, failOnMissingEnvironment: true, payload: { brpChangeEventId: basis.eventId, intentId: intent.id, ...notice } })).id
-  return renderAndQueueBrpChange({ intentId: intent.id, actorUserId: input.actorUserId, companyId: basis.companyId, eventId: basis.eventId, routeContext: route, outboundRequestId: requestId })
+  return renderAndQueueBrpChange({ intentId: intent.id, actorUserId: input.actorUserId, companyId: basis.companyId, eventId: basis.eventId, routeContext: route, outboundRequestId: requestId, draftFor: input.draftFor })
 }

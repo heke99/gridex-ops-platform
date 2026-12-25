@@ -1,4 +1,4 @@
-// r4456: 0.3
+// r4456: 0.3, 6.5, 10.3
 // R44.5.6 ligger bredvid R44.3. En sparad regelprövning behåller utgåvan den skapades med, även när
 // aktiv utgåva byts, processen startas om eller underlaget ändras. Bara en ny prövning får den
 // aktiva. Ett avgjort ärende rörs inte av ett utgåvebyte. Kör migreringarna i PGlite med det riktiga
@@ -7,6 +7,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import type { RuleEdition } from '@/lib/ediel/rulebook/r443'
 import type { RuleReviewRecord } from '@/lib/ediel/reviews/ruleReviewStore'
+import { changes } from './helpers/ruleReviewVerdicts'
 import { asUser, callRpc, colleagueA, companyA, companyB, createRuleReviewDb, migration, operatorA, operatorB, uid, type Row } from './helpers/ruleReviewDb'
 
 const port = vi.hoisted(() => ({ db: null as PGlite | null, edition: 'R44.3', mandateState: 'valid' }))
@@ -113,10 +114,10 @@ it('ett avgjort ärende rörs inte av ett utgåvebyte, inte heller när den nya 
   expect(await history()).toEqual([`created ${R443}`, `resolved ${R443}`])
 })
 
-// Reglernas bedömning och klockan får inte öppna ett avgjort ärende efter ett byte. Listan är funktionens egen.
-it.each(['result', 'final', 'status', 'rule', 'question', 'route', 'externalCode', 'watch', 'standaloneChecks', 'date', 'at', 'before', 'target', 'nominalDate',
-  'advisoryDate', 'deadline', 'limitAt', 'months', 'nominalYears', 'calendar', 'assessment', 'missing', 'missingSteps', 'awaitsRegistration', 'alarm', 'decision',
-  'rulesSelected', 'regulationHeld'])('en annan bedömning (%s) enligt den nya utgåvan rör inte ett avgjort ärende', async key => {
+// Regelsvarens egna nycklar och därutöver fält från jobben och äldre lagrade svar.
+const verdictKeys = new Set(changes.map(item => item.key))
+it.each([...verdictKeys, 'target', 'advisoryDate', 'limitAt', 'months', 'calendar', 'missing', 'missingSteps', 'awaitsRegistration',
+  'alarm', 'rulesSelected', 'regulationHeld'])('en annan bedömning (%s) enligt den nya utgåvan rör inte ett avgjort ärende', async key => {
   const { before, next } = await decide()
   const outcome = { ...review().outcome, [key]: { new: 'edition' } }
   expect(await next.recordRuleReview(companyA, null, review({ status: 'late', outcome }))).toMatchObject({ result: 'unchanged' })

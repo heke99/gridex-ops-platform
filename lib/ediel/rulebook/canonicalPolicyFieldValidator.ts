@@ -1,3 +1,4 @@
+import { areaIssuesToAnswer, type ReceivedAreaIssue } from '@/lib/ediel/lastResort/receivedArea'
 import {redeemReceivedZ02EndUserAddressContext,redeemReceivedZ02RegisteredCountry,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {validateReceivedZ04HAddressPresence} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
@@ -177,7 +178,7 @@ function receivedZ02AddressIssues(input: {
  * policy conditions for cells not yet migrated. Register overlays stay separate.
  */
 export function validateCanonicalPolicyFields(input: {
-  areaIssues?: readonly EdielRulebookIssue[]
+  areaIssues?: readonly ReceivedAreaIssue[]
   sourceMessage?:EdielMessageRow
   receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[]
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
@@ -417,6 +418,12 @@ export function validateCanonicalPolicyFields(input: {
     if (register.handledFields.has(fieldNumber) || prodatSourceSubtypeRule(input.policy.code, fieldNumber)
       || isSourceBoundEndUserField(input.policy.code, fieldNumber)
       || isSourceBoundOptionalInstallationField(input.policy.code, fieldNumber)) continue
+    // D02/D03. The sender selects NAD+IT per object. Its renderer
+    // writes each available field independently. The selected party
+    // is validated in validateProdatOptionalInstallationPolicy above.
+    if (input.policy.direction === 'outbound' && input.policy.guide?.guideRevision === '27-A'
+      && (fieldNumber === '235' || fieldNumber === '236')
+      && ['Z01','Z03','Z08'].includes(input.policy.code)) continue
     // P27 p23, R44.3 D02/D03. Only the sender knows availability.
     // The receiver checks supplied values on their own NAD+IT in baseRules.
     // Missing postal information alone is not a reason for a negative ACK.
@@ -466,7 +473,7 @@ export function validateCanonicalPolicyFields(input: {
 
   if(input.policy.direction==='inbound')issues.push(...validateReceivedZ14ReportingContext({code:input.policy.code,
     rawPayload:input.rawPayload,rawSegments:input.rawSegments,una:input.una,context:input.receivedReportingContext}))
-  if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...input.areaIssues)
+  if(input.policy.direction==='inbound' && input.policy.code==='Z04' && input.areaIssues) issues.push(...areaIssuesToAnswer(issues, input.areaIssues))
   issues.splice(0,issues.length,...settled(issues))
   input.onApplicationObjects?.(projectProdatApplicationObjects({register:registerEvidence,issues,
     completeInvocation:input.scope!=='dependent_only' && input.policy.direction==='inbound'

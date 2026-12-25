@@ -14,7 +14,7 @@ const engine = read('lib/ediel/routeProfileProductionReadiness.ts')
 const certResolver = read('lib/ediel/security/outboundRecipientCertificate.ts')
 
 // Architecture checks complement the actual PKIX/CRL readiness behavior tests.
-assert(/const resolved = await resolveOutboundRecipientCertificate\(/.test(engine) && /return \{ \.\.\.resolved\.raw, fingerprint_sha256: resolved\.fingerprintSha256 \}/.test(engine), 'engine returns the awaited authoritative row with its verified PEM fingerprint')
+assert(/const resolved = await resolveOutboundRecipientCertificate\(/.test(engine) && /return \{ certificate: \{ \.\.\.resolved\.raw, fingerprint_sha256: resolved\.fingerprintSha256 \} as CertificateRow, reason: null \}/.test(engine), 'engine returns the awaited authoritative row with its verified PEM fingerprint')
 assert(/companyId: params\.profile\.company_id/.test(engine) && /routeProfileId: params\.profile\.id/.test(engine) && /certificateId: text\(params\.profile\.receiver_certificate_id\)/.test(engine), 'resolver receives tenant, route and selected explicit certificate context')
 assert(/receiverSubaddress: routeReceiverSubaddress\(params\.profile\)/.test(engine) && /messageFamily: params\.messageFamily/.test(engine) && /businessCode:/.test(engine) && /environment: params\.environment/.test(engine), 'resolver receives actual receiver subaddress, family, code and environment')
 assert(!/certificateMatches|loadCertificateById|\.from\(['"]ediel_certificates['"]\)/.test(engine), 'readiness has no weak matcher, unscoped reread or candidate fallback')

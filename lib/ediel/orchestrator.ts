@@ -374,6 +374,7 @@ export async function sendQueuedEdielMessage(params: {
         updated_at: new Date().toISOString(),
         updated_by: actorUserId,
       })
+      .eq('company_id', message.company_id)
       .eq('ediel_message_id', message.id)
       .in('status', ['draft', 'prepared', 'queued', 'sending'])
       .select('id')

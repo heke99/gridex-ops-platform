@@ -14,6 +14,7 @@ import { readOutboundAckOriginals } from '@/lib/ediel/core/outboundAckOriginals'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { holdInboundSModeTransactions } from '@/lib/ediel/energySharing/sModeInbound'
+import { holdMissingPartyCountry } from '@/lib/ediel/flows/heldPartyCountry'
 import { inboundBusinessEffectsSuppressed } from '@/lib/ediel/inbound/environmentGate'
 import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
 import { inboundServiceModesForSource } from '@/lib/ediel/core/savedSyntaxDecision'
@@ -189,7 +190,7 @@ function coordinator() {
     sourceOwnerSession: { finish: async () => undefined } })
   const context = vm.createContext({ Error, Set, Map, Object, Array, String, Boolean, Promise, Date, JSON, createHash,
     supabaseService: io, validateEdifactSyntax, tokenizeEdifact, segmentComposite, prodatRegisterGroups, readOutboundAckOriginals,
-    assertEdielTenantActor, EdielExecutionFailure, holdInboundSModeTransactions, inboundBusinessEffectsSuppressed, withActiveInboundServiceRejections, inboundServiceModesForSource, ensureActorUserId: (actor: string) => actor,
+    assertEdielTenantActor, EdielExecutionFailure, holdInboundSModeTransactions, holdMissingPartyCountry, inboundBusinessEffectsSuppressed, withActiveInboundServiceRejections, inboundServiceModesForSource, ensureActorUserId: (actor: string) => actor,
     findInboundInterchangeReuseForMessage: async () => [],
     getEdielMessageById: async () => structuredClone(tables.ediel_messages.find(row => row.id === own.source)),
     applyInboundProdatZ02ToCustomerInfoRequest, applyInboundProdatZ14ToMeteringPermission: async () => ({ applied: false }),

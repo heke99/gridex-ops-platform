@@ -144,6 +144,9 @@ const revoke = async (permission: Permission, given: { assignment: string, grant
 
 export function setupLateValueScope(extraMigrations: string[] = []) {
 beforeAll(async () => {
+  // Registreringar och beviljanden i beforeAll måste föregå provens
+  // första prövning, även när värddatorn har passerat januari 2027.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T08:59:00Z') })
   db = await createFullCanonicalDatabase()
   // Seedrader som inte ingår i schemaexporten: revisionsjournalen för tillståndstabellerna.
   await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc p on p.oid=t.tgfoid
@@ -172,7 +175,7 @@ beforeAll(async () => {
   for (const name of ['20270120170000_metering_permission_locks','20270120170001_metering_locked_reads',
     '20270120190000_late_value_scope',...extraMigrations]) await applyForwardMigration(db,name)
 }, 300_000)
-afterAll(async () => { await db?.close() })
+afterAll(async () => { vi.useRealTimers(); await db?.close() })
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-21T09:00:00Z') }) })
 afterEach(() => { vi.useRealTimers() })
 }

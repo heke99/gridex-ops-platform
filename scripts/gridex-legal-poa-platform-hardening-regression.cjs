@@ -31,8 +31,23 @@ const ok = (condition, message) => {
   console.log(`OK: ${message}`)
 }
 
-const apps = read('lib/website/customerApplications.ts')
-const publicContracts = read('lib/website/publicContracts.ts')
+const apps = [
+  'lib/website/customerApplications.ts',
+  'lib/website/customerApplicationCore.ts',
+  'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationOnboarding.ts',
+  'lib/website/customerApplicationLegal.ts',
+  'lib/website/customerApplicationSchemas.ts',
+  'lib/website/customerApplicationCommunication.ts',
+  'lib/website/customerApplicationPersistence.ts',
+  'lib/website/customerApplicationCommit.ts',
+  'lib/website/customerApplicationRepair.ts',
+].map(read).join('\n')
+const publicContracts = [
+  'lib/website/publicContracts.part-1.ts',
+  'lib/website/publicContracts.part-2.ts',
+  'lib/website/publicContracts.part-3.ts',
+].map(read).join('\n')
 const scopes = read('lib/integrations/apiClientScopes.ts')
 const publicLegal = read('lib/legal/publicLegalDocuments.ts')
 
@@ -98,7 +113,8 @@ ok(exists('app/api/v1/website/legal-bundle/route.ts'), 'GET /api/v1/website/lega
 {
   const route = read('app/api/v1/website/legal-bundle/route.ts')
   ok(
-    route.includes("'website_legal.read'") && route.includes("'website_contracts.read'"),
+    route.includes("requireIntegrationApiAccess(request, { anyOf: ['website_legal.read', 'website_contracts.read'] })") &&
+      (route.match(/requireIntegrationApiAccess\(/g) || []).length === 1,
     'legal-bundle accepts website_legal.read or website_contracts.read',
   )
   ok(route.includes('buildWebsiteLegalBundle'), 'legal-bundle uses the shared builder')

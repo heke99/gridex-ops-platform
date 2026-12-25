@@ -1,11 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
-import { prodatMessageTypeToken } from '@/lib/ediel/prodat/registry'
-import { createEdielMessage } from '@/lib/ediel/db'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { buildEdifactEnvelope } from '@/lib/ediel/messages'
-import { deriveEdielAckDefaults } from '@/lib/ediel/core/ackPolicy'
-import { renderProdat26A } from '@/lib/ediel/prodat/engine'
-import type { ProdatLegacyAdapterContext } from '@/lib/ediel/prodat/types'
 import type { CustomerCaseRow, WithdrawalScenario } from './types'
 import { addCalendarDays, stockholmDateForInstant, stockholmDayEndUtc, stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { withdrawalLastDay } from '@/lib/time/withdrawalDeadline'
@@ -14,6 +9,9 @@ import {
   pauseOpenSupplierSwitchesForLifecycleBlock,
   switchLifecycleBlockFromCase,
 } from '@/lib/operations/switchLifecycleBlocks'
+
+type TenantSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+type TenantUpdate = ReturnType<ReturnType<typeof supabaseService.from>['update']>
 
 export type WithdrawalAssessmentInput = {
   caseType: string
@@ -70,204 +68,6 @@ export function isDistanceChannel(channel: string | null | undefined) {
   return ['phone', 'web', 'email', 'sms', 'distance', 'external_sales'].includes(String(channel ?? '').trim())
 }
 
-
-type DynamicRow = Record<string, unknown>
-
-function asString(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null
-}
-
-function asNumberOrString(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
-  return asString(value)
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-}
-
-function firstString(...values: unknown[]): string | null {
-  for (const value of values) {
-    const stringValue = asNumberOrString(value)
-    if (stringValue) return stringValue
-  }
-  return null
-}
-
-function compactReference(value: string | null | undefined, fallback: string): string {
-  const raw = (value && value.trim() ? value : fallback).replace(/[^A-Za-z0-9_.\/-]/g, '')
-  return raw.slice(0, 35) || fallback.slice(0, 35)
-}
-
-async function maybeSelectById(table: string, id: string | null | undefined, companyId: string): Promise<DynamicRow | null> {
-  if (!id) return null
-  const { data, error } = await supabaseService
-    .from(table)
-    .select('*')
-    .eq('id', id)
-    .eq('company_id', companyId)
-    .maybeSingle()
-
-  if (error && !['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) throw error
-  return (data as DynamicRow | null) ?? null
-}
-
-async function findSourceSwitchMessage(caseRow: CustomerCaseRow): Promise<EdielMessageRow | null> {
-  if (caseRow.outbound_request_id) {
-    const { data, error } = await supabaseService
-      .from('ediel_messages')
-      .select('*')
-      .eq('company_id', caseRow.company_id)
-      .eq('outbound_request_id', caseRow.outbound_request_id)
-      .eq('direction', 'outbound')
-      .eq('message_family', 'PRODAT')
-      .eq('message_code', 'Z03')
-      .neq('process_type', 'supplier_switch_cancellation')
-      .order('message_sent_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
-
-    if (error && !['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) throw error
-    if (data) return data as EdielMessageRow
-  }
-
-  if (!caseRow.supplier_switch_request_id) return null
-
-  const { data, error } = await supabaseService
-    .from('ediel_messages')
-    .select('*')
-    .eq('company_id', caseRow.company_id)
-    .eq('switch_request_id', caseRow.supplier_switch_request_id)
-    .eq('direction', 'outbound')
-    .eq('message_family', 'PRODAT')
-    .eq('message_code', 'Z03')
-    .neq('process_type', 'supplier_switch_cancellation')
-    .order('message_sent_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-
-  if (error && !['42P01', '42703', 'PGRST205'].includes(error.code ?? '')) throw error
-  return (data as EdielMessageRow | null) ?? null
-}
-
-function buildCustomerDisplayName(customer: DynamicRow | null, sourcePayload: Record<string, unknown>): string {
-  return firstString(
-    sourcePayload.customerName,
-    customer?.full_name,
-    [customer?.first_name, customer?.last_name].filter(Boolean).join(' '),
-    customer?.company_name,
-    customer?.name
-  ) ?? 'Kund'
-}
-
-function buildCancellationProdatPayload(params: {
-  acknowledgementRequest: boolean
-  caseRow: CustomerCaseRow
-  sourceMessage: EdielMessageRow
-  customer: DynamicRow | null
-  site: DynamicRow | null
-  meteringPoint: DynamicRow | null
-  switchRequest: DynamicRow | null
-}) {
-  const sourcePayload = asRecord(params.sourceMessage.parsed_payload)
-  const senderEdielId = firstString(params.sourceMessage.sender_ediel_id, sourcePayload.senderEdielId)
-  const receiverEdielId = firstString(params.sourceMessage.receiver_ediel_id, sourcePayload.receiverEdielId, sourcePayload.gridOwnerEdielId)
-
-  if (!senderEdielId || !receiverEdielId) {
-    return {
-      rawPayload: null,
-      context: null,
-      validationReport: {
-        status: 'manual_review_required',
-        reason: 'Ursprungligt Z03 saknar Ediel-avsändare eller mottagare. Annullering kräver manuell route-kontroll.',
-      },
-    }
-  }
-
-  const cancellationReference = compactReference(
-    params.caseRow.cancellation_reference,
-    `C${params.caseRow.id.replace(/-/g, '').slice(0, 18)}`
-  )
-  const originalTransactionReference = firstString(
-    params.sourceMessage.transaction_reference,
-    sourcePayload.transactionReference,
-    sourcePayload.edielReference,
-    sourcePayload.switchRequestId,
-    params.caseRow.supplier_switch_request_id
-  )
-  const transactionReference = compactReference(originalTransactionReference, cancellationReference)
-  const meterPointId = firstString(
-    params.meteringPoint?.meter_point_id,
-    params.meteringPoint?.metering_point_id,
-    params.site?.facility_id,
-    sourcePayload.meterPointId,
-    sourcePayload.facilityId
-  ) ?? 'UNKNOWN'
-
-  const context: ProdatLegacyAdapterContext = {
-    code: 'Z03',
-    bgmReference: cancellationReference,
-    transactionReference,
-    senderEdielId,
-    receiverEdielId,
-    customerName: buildCustomerDisplayName(params.customer, sourcePayload),
-    customerId: firstString(
-      sourcePayload.customerId,
-      params.customer?.customer_number,
-      params.customer?.personal_identity_number,
-      params.customer?.organization_number,
-      params.customer?.org_number
-    ),
-    customerIdCodeListQualifier: firstString(sourcePayload.customerIdCodeListQualifier),
-    meterPointId,
-    gridAreaId: firstString(params.site?.grid_area_code, params.meteringPoint?.grid_area_code, sourcePayload.gridAreaId, sourcePayload.netArea),
-    startDate: firstString(params.switchRequest?.requested_start_date, sourcePayload.requestedStartDate, params.caseRow.delivery_start_at),
-    customerAddress: firstString(params.customer?.address_line1, params.customer?.street_address, sourcePayload.customerAddress),
-    customerCity: firstString(params.customer?.city, sourcePayload.customerCity),
-    customerPostalCode: firstString(params.customer?.postal_code, sourcePayload.customerPostalCode),
-    customerCountry: firstString(params.customer?.country_code, sourcePayload.customerCountry) ?? 'SE',
-    siteAddress: firstString(params.site?.address_line1, params.site?.street_address, sourcePayload.siteAddress),
-    siteCity: firstString(params.site?.city, sourcePayload.siteCity),
-    sitePostalCode: firstString(params.site?.postal_code, sourcePayload.sitePostalCode),
-    siteCountry: firstString(params.site?.country_code, sourcePayload.siteCountry) ?? 'SE',
-    reasonForTransaction: 'Z24',
-    meteringMethod: firstString(params.meteringPoint?.metering_method, params.site?.metering_method, sourcePayload.meteringMethod),
-    powerOfAttorneyReference: firstString(sourcePayload.powerOfAttorneyReference, params.switchRequest?.power_of_attorney_id, params.switchRequest?.authorization_document_id),
-    balanceResponsibleId: firstString(sourcePayload.balanceResponsibleId),
-  }
-
-  const rendered = renderProdat26A({ context })
-  const envelope = buildEdifactEnvelope({
-    acknowledgementRequest: params.acknowledgementRequest,
-    senderEdielId,
-    senderSubAddress: params.sourceMessage.sender_sub_address,
-    receiverEdielId,
-    receiverSubAddress: params.sourceMessage.receiver_sub_address,
-    applicationReference: params.sourceMessage.application_reference ?? '23-DDQ-PRODAT',
-    testFlag: params.sourceMessage.test_flag === 0 ? 0 : 1,
-    // Versionen som gäller när meddelandet sänds (T 24.A r7 §1.4), vald av den kanoniska renderaren ur registret.
-    messageTypeToken: prodatMessageTypeToken(rendered.diagnostics.selectedVersion),
-    segments: rendered.segments,
-  })
-
-  return {
-    rawPayload: envelope.raw,
-    context,
-    validationReport: {
-      status: rendered.issues.some((issue) => issue.severity === 'error') ? 'warning' : 'ok',
-      cancellation: true,
-      prodatFunction: 'Z03',
-      reasonForTransaction: 'Z24',
-      originalEdielMessageId: params.sourceMessage.id,
-      originalTransactionReference,
-      issues: rendered.issues,
-      diagnostics: rendered.diagnostics,
-      ruleBasis: 'PRODAT Z03C annullering enligt C/Z24 och koppling till ursprungligt ärende.',
-    },
-  }
-}
 
 export function assessWithdrawal(input: WithdrawalAssessmentInput): WithdrawalAssessment {
   const now = input.now ?? new Date()
@@ -557,105 +357,71 @@ export async function applyCustomerCaseOperationalStops(caseRow: CustomerCaseRow
   }
 }
 
-export async function createCancellationDraftForCase(caseRow: CustomerCaseRow, actorUserId: string | null) {
-  if (!caseRow.cancellation_required || caseRow.cancellation_ediel_message_id) return null
-
-  const sourceMessage = await findSourceSwitchMessage(caseRow)
-  const [customer, site, meteringPoint, switchRequest] = await Promise.all([
-    maybeSelectById('customers', caseRow.customer_id, caseRow.company_id),
-    maybeSelectById('customer_sites', caseRow.site_id, caseRow.company_id),
-    maybeSelectById('metering_points', caseRow.metering_point_id, caseRow.company_id),
-    maybeSelectById('supplier_switch_requests', caseRow.supplier_switch_request_id, caseRow.company_id),
-  ])
-
-  const ack = deriveEdielAckDefaults({ family: 'PRODAT', code: 'Z03' })
-  const cancellation = sourceMessage
-    ? buildCancellationProdatPayload({ caseRow, sourceMessage, customer, site, meteringPoint, switchRequest, acknowledgementRequest: ack.requiresContrl })
-    : {
-        rawPayload: null,
-        context: null,
-        validationReport: {
-          status: 'manual_review_required',
-          reason: 'Ursprungligt PRODAT Z03 kunde inte hittas. Annullering kan inte skickas automatiskt innan originalärendet är identifierat.',
-        },
-      }
-
-  const message = await createEdielMessage({
-    companyId: caseRow.company_id,
-    direction: 'outbound',
-    messageStandard: 'edifact',
-    messageFamily: 'PRODAT',
-    messageCode: 'Z03',
-    messageVersion: sourceMessage?.message_version ?? 'E2SE6A',
-    processType: 'supplier_switch_cancellation',
-    environment: sourceMessage?.environment === 'production' ? 'production' : 'test',
-    testFlag: sourceMessage?.test_flag === 0 ? 0 : 1,
-    status: cancellation.rawPayload ? 'prepared' : 'draft',
-    transportType: sourceMessage?.transport_type ?? 'smtp',
-    mailbox: sourceMessage?.mailbox ?? null,
-    senderEdielId: sourceMessage?.sender_ediel_id ?? null,
-    senderName: sourceMessage?.sender_name ?? null,
-    senderSubAddress: sourceMessage?.sender_sub_address ?? null,
-    receiverEdielId: sourceMessage?.receiver_ediel_id ?? null,
-    receiverName: sourceMessage?.receiver_name ?? null,
-    receiverSubAddress: sourceMessage?.receiver_sub_address ?? null,
-    senderEmail: sourceMessage?.sender_email ?? null,
-    receiverEmail: sourceMessage?.receiver_email ?? null,
-    subject: sourceMessage?.subject ? `Annullering ${sourceMessage.subject}` : 'PRODAT Z03C annullering',
-    fileName: cancellation.rawPayload ? `PRODAT-Z03C-${caseRow.cancellation_reference ?? caseRow.id}.edi` : null,
-    mimeType: cancellation.rawPayload ? 'application/EDIFACT' : null,
-    customerId: caseRow.customer_id,
-    siteId: caseRow.site_id,
-    meteringPointId: caseRow.metering_point_id,
-    switchRequestId: caseRow.supplier_switch_request_id,
-    outboundRequestId: caseRow.outbound_request_id,
-    externalReference: caseRow.cancellation_reference ?? `CANCEL-${caseRow.id.slice(0, 8).toUpperCase()}`,
-    transactionReference: cancellation.context?.transactionReference ?? sourceMessage?.transaction_reference ?? null,
-    applicationReference: sourceMessage?.application_reference ?? '23-DDQ-PRODAT',
-    originalMessageId: sourceMessage?.external_reference ?? sourceMessage?.id ?? null,
-    originalTransactionId: sourceMessage?.transaction_reference ?? null,
-    originalMessageCode: sourceMessage?.message_code ?? 'Z03',
-    relatedMessageId: sourceMessage?.id ?? null,
-    correlationReference: caseRow.id,
-    rawPayload: cancellation.rawPayload,
-    parsedPayload: {
-      caseId: caseRow.id,
-      cancellation: true,
-      prodatFunction: 'Z03',
-      prodatSubtype: 'C',
-      reasonForTransaction: 'Z24',
-      reason: caseRow.reason_category,
-      scenario: caseRow.withdrawal_scenario,
-      originalEdielMessageId: sourceMessage?.id ?? null,
-      originalExternalReference: sourceMessage?.external_reference ?? null,
-      originalTransactionReference: sourceMessage?.transaction_reference ?? null,
-      generatedEdifact: Boolean(cancellation.rawPayload),
-    },
-    validationReport: cancellation.validationReport,
-    requiresContrl: ack.requiresContrl,
-    requiresAperak: ack.requiresAperak,
-    contrlStatus: ack.contrlStatus,
-    aperakStatus: ack.aperakStatus,
-    actorUserId: actorUserId ?? '00000000-0000-0000-0000-000000000000',
+/**
+ * Only the switch flow owns Z03C preparation. A case may reference an
+ * existing, source-bound draft. Never synthesize one from customer data,
+ * transport addresses or a reference typed into the case.
+ */
+async function boundCancellationDraft(row: CustomerCaseRow, actorUserId: string | null): Promise<EdielMessageRow | null> {
+  if (!actorUserId || !row.supplier_switch_request_id) return null
+  const { readSwitchCancellationSource } = await import('@/lib/ediel/production/switchCancellationSource')
+  const basis = await readSwitchCancellationSource({
+    companyId: row.company_id, switchRequestId: row.supplier_switch_request_id, actorUserId,
+  }).catch(error => {
+    // A case handler need not have the additional right to prepare PRODAT.
+    if (error?.code === '42501') return null
+    throw error
   })
+  if (!basis || basis.status !== 'authorized' || basis.companyId !== row.company_id ||
+      basis.switchRequestId !== row.supplier_switch_request_id || basis.customerId !== row.customer_id ||
+      basis.siteId !== row.site_id || basis.meteringPointId !== row.metering_point_id ||
+      !basis.messageId || !basis.intentId || !basis.operationId || !basis.outboundRequestId) return null
 
-  const { error } = await supabaseService
-    .from('customer_cases')
+  const db = tenantDb(row.company_id)
+  const { data: original, error: originalError } = await (db.from('ediel_messages')
+    .select('outbound_request_id') as TenantSelect).eq('id', basis.originalMessageId)
+    .eq('switch_request_id', basis.switchRequestId).maybeSingle<{ outbound_request_id: string | null }>()
+  if (originalError) throw originalError
+  if (!original || (row.outbound_request_id && original.outbound_request_id !== row.outbound_request_id)) return null
+
+  const { data: request, error: requestError } = await (db.from('supplier_switch_requests')
+    .select('customer_contract_id,contract_id') as TenantSelect)
+    .eq('id', basis.switchRequestId).eq('outbound_z03_message_id', basis.originalMessageId)
+    .maybeSingle<{ customer_contract_id: string | null; contract_id: string | null }>()
+  if (requestError) throw requestError
+  if (!request || (row.customer_contract_id && (request.customer_contract_id ?? request.contract_id) !== row.customer_contract_id)) return null
+
+  const { data, error } = await (db.from('ediel_messages').select('*') as TenantSelect)
+    .eq('id', basis.messageId).eq('environment', basis.environment)
+    .eq('original_message_id', basis.originalMessageId).eq('site_id', basis.siteId).eq('metering_point_id', basis.meteringPointId)
+    .eq('intent_id', basis.intentId).eq('source_operation_id', basis.operationId)
+    .eq('outbound_request_id', basis.outboundRequestId).eq('switch_request_id', basis.switchRequestId)
+    .eq('direction', 'outbound').eq('message_family', 'PRODAT').eq('message_code', 'Z03')
+    .eq('customer_id', row.customer_id).eq('transaction_reference', basis.li).eq('status', 'draft')
+    .maybeSingle()
+  if (error) throw error
+  return data as EdielMessageRow | null
+}
+
+export async function createCancellationDraftForCase(caseRow: CustomerCaseRow, actorUserId: string | null) {
+  if (!caseRow.cancellation_required || caseRow.cancellation_ediel_message_id || caseRow.cancellation_status !== 'draft_required') return null
+  const message = await boundCancellationDraft(caseRow, actorUserId)
+  const update = (tenantDb(caseRow.company_id).from('customer_cases')
     .update({
-      cancellation_ediel_message_id: message.id,
-      cancellation_status: cancellation.rawPayload ? 'draft_created' : 'manual_review',
+      cancellation_ediel_message_id: message?.id ?? null,
+      cancellation_status: message ? 'draft_created' : 'manual_review',
+      next_action: message
+        ? 'Kontrollera annulleringsutkastet i leverantörsbytet och följ upp kvittenserna innan faktureringen släpps.'
+        : 'Kontrollera omgående originalet och fristen i leverantörsbytet. Hantera återtaget där och invänta kvittenserna innan faktureringen släpps.',
       updated_by: actorUserId,
       updated_at: new Date().toISOString(),
-      metadata: {
-        ...(caseRow.metadata ?? {}),
-        cancellationEdifactCreated: Boolean(cancellation.rawPayload),
-        originalEdielMessageId: sourceMessage?.id ?? null,
-        cancellationValidation: cancellation.validationReport,
-      },
-    })
-    .eq('id', caseRow.id)
-    .eq('company_id', caseRow.company_id)
-
+    }) as TenantUpdate)
+    .eq('id', caseRow.id).eq('customer_id', caseRow.customer_id)
+    .eq('cancellation_required', true).eq('cancellation_status', 'draft_required')
+    .is('cancellation_ediel_message_id', null)
+  const { error, data } = await (caseRow.supplier_switch_request_id
+    ? update.eq('supplier_switch_request_id', caseRow.supplier_switch_request_id)
+    : update.is('supplier_switch_request_id', null)).select('id').maybeSingle()
   if (error) throw error
-  return message
+  return data ? message : null
 }

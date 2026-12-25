@@ -84,7 +84,10 @@ function chunk<T>(items: T[], size: number): T[][] {
 
 async function loadNormalizedValues(input: { companyId: string; meteringPointIds: string[]; startIso: string; endIso: string }): Promise<NormalizedValueRow[] | null> {
   const rows: NormalizedValueRow[] = []
-  for (const ids of chunk(input.meteringPointIds, 100)) {
+  // The protected view may check every matching value before sorting by id
+  // and applying LIMIT, again on each page. Keep all intervals of a point in
+  // the same scan, but bound how many other points repeat that work.
+  for (const ids of chunk(input.meteringPointIds, 4)) {
     let cursor: string | undefined
     for (;;) {
       const query = supabaseService

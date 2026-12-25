@@ -15,7 +15,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 import { ALIGNMENT } from './helpers/r443ProductionForm'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const COMPANY = id(1), OTHER = id(2), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
+const COMPANY = id(1), OTHER = id(2), THIRD = id(3), OPERATOR = id(10), OUTSIDER = id(11), MAILBOX = id(20)
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, fail: '', admin: true, plain: null as string | null, boundTo: null as string | null }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
@@ -42,6 +42,8 @@ vi.mock('@/lib/supabase/service', () => {
   return { supabaseService: Object.assign(client, { rpc: (...input: Parameters<typeof rpc>) => { const call = rpc(...input); return Object.assign(call, { abortSignal: () => call }) } }) }
 })
 
+vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => pgliteServiceClient(() => io.db) }))
+import { listUnattributedCases } from '@/lib/ediel/operations/unattributedNotices'
 import WrongRecipientErasureSettings from '@/app/admin/ediel/settings/WrongRecipientErasureSettings'
 import { resolveWrongRecipientNoticeAction } from '@/app/admin/ediel/unresolved/actions'
 import { renderAlarmMail } from '@/lib/ediel/operations/alarmMail'
@@ -107,10 +109,13 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   // Går att köra om: samma resultat före och efter att schema.sql har fångat migreringen.
-  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) {
+  for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql', '20270120569001_wrong_recipient_contrl_review.sql']) {
     for (let pass = 0; pass < 2; pass += 1) await applyForwardMigration(io.db, file)
   }
   await applyForwardMigration(io.db, '20261231886000_ediel_tenant_tables_forced_row_security.sql')
+  await applyForwardMigration(io.db, '20270120520000_last_resort_area_hold.sql')
+  await applyForwardMigration(io.db, '20270120521000_ediel_outbox_contrl_order.sql')
+  await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
@@ -127,8 +132,8 @@ beforeAll(async () => {
     insert into user_profiles(id,email,user_status) values ('${OPERATOR}','drift@example.test','active'),('${OUTSIDER}','annan@example.test','active');
     insert into admin_users(user_id,role,is_active) values ('${OPERATOR}','super_admin',true);
     insert into permissions(key,name,is_active) select key, key, true from unnest(array['communication.read','communication.write','communication.send','ediel.send']) key on conflict do nothing;
-    insert into companies(id,name,status,is_active) values ('${COMPANY}','A','active',true),('${OTHER}','B','active',true);
-    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations');
+    insert into companies(id,name,status,is_active) values ('${COMPANY}','A','active',true),('${OTHER}','B','active',true),('${THIRD}','C','active',true);
+    insert into company_memberships(company_id,user_id,status,is_active,accepted_at,role_key) values ('${COMPANY}','${OPERATOR}','active',true,now(),'operations'),('${OTHER}','${OUTSIDER}','active',true,now(),'operations'),('${THIRD}','${OUTSIDER}','active',true,now(),'operations');
     ${actorId(COMPANY, RECEIVER)};
     insert into ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,mailbox_type,is_active,is_shared_platform_mailbox) values ('${MAILBOX}',null,'production','Ediel','ediel@example.invalid','shared',true,true);
     ${route(21, 'CONTRL')} ${route(31, 'APERAK')}`)
@@ -147,7 +152,7 @@ afterEach(async () => {
   vi.restoreAllMocks()
   const tables = await rows<{ t: string }>(`select format('%I.%I', schemaname, tablename) t from pg_tables where schemaname in ('gridex_ediel_technical_ack','gridex_ediel_ack_replay')
     or schemaname='gridex_unattributed_intake' or (schemaname='gridex_ediel_common_header' and tablename<>'source_editions')`)
-  await seed(`delete from ediel_outbox; delete from ediel_message_events; delete from ediel_messages; delete from inbound_ediel_parse_results; delete from inbound_email_attachments; delete from ediel_message_payloads;
+  await seed(`delete from ediel_manual_review_items; delete from ediel_outbox; delete from ediel_message_events; delete from ediel_messages; delete from inbound_ediel_parse_results; delete from inbound_email_attachments; delete from ediel_message_payloads;
     delete from inbound_email_messages; delete from ediel_unresolved_items; delete from audit_logs; delete from platform_actor_identifiers; delete from platform_market_actors; delete from tenant_counterparty_relations; delete from tenant_actor_roles;
     update companies set org_number=null,production_ediel_id=null; delete from gridex_ack_authority.source_correlations; delete from gridex_ack_authority.scope_outcomes; delete from ediel_ack_chains; delete from tenant_actor_identifiers where identifier_value<>'${RECEIVER}' or company_id<>'${COMPANY}';
     update communication_routes set is_active=true; update ediel_wrong_recipient_erasure_settings set enabled=false,updated_by=null,updated_at=null,reason=null;
@@ -228,13 +233,19 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
       expect(sql).toContain(from)
       await io.db.exec(sql.replace(from, () => to))
     }
+    // 20270120541400 lade senare till mottagna leveranser först i samma kö. Den delen tas bort före och läggs tillbaka efter.
+    const reception = readFileSync('supabase/migrations/20270120541400_supply_reception_alarm.sql', 'utf8')
+    const receptionRows = /\$addition\$([\s\S]*?)\$addition\$/.exec(reception)![1]
     const added = `WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' `
     await io.db.exec('begin')
     try {
       // Köns form före ändringen: samma resultat igen, med samma ägare och rättigheter.
+      await replaceBody(receptionRows, '')
       await replaceBody(added, '')
       await io.db.exec(migration)
+      await io.db.exec(reception)
       expect(await rows(queues)).toEqual(before)
+      await replaceBody(receptionRows, '')
       await replaceBody(added, 'WHEN false THEN NULL ')
       await expect(io.db.exec(migration)).rejects.toThrow('ops_alarm_wrong_recipient_prerequisite_changed')
     } finally { await io.db.exec('rollback') }
@@ -661,11 +672,19 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     expect(await erase()).toBe(1)
     const works = async (sql: string) => { await io.db.exec('begin'); try { return await io.db.query(sql).then(result => result.affectedRows, (error: Error) => error.message) } finally { await io.db.exec('rollback') } }
     for (const status of ['sent', 'failed', 'delivery_uncertain', 'superseded']) expect(await works(`update ediel_outbox set status='${status}'`), status).toBe(2)
+    for (const company of ['null', `'${OTHER}'`]) {
+      expect(await works(`update ediel_outbox set company_id=${company},status='queued' where company_id='${COMPANY}'`))
+        .toBe('ediel_outbox_tenant_mismatch')
+    }
     for (const family of ['APERAK', 'CONTRL']) for (const set of [`contrl_status='received'`, `status='acknowledged',acknowledged_at=now()`, `status='failed',failed_at=now(),failure_reason='prov'`]) {
       expect(await works(`update ediel_messages set ${set} where message_family='${family}'`), `${family} ${set}`).toBe(1)
     }
     // Ett sänt svar kan inte köas igen, få nytt innehåll, andra parter eller en annan rutt.
-    for (const status of ['draft', 'prepared', 'queued', 'sending']) expect(await works(`update ediel_outbox set status='${status}'`), status).toBe('ediel_wrong_recipient_answer_already_sent')
+    for (const status of ['draft', 'prepared', 'queued', 'sending']) {
+      expect(await rows(`update ediel_outbox set status='${status}' where company_id='${COMPANY}'
+        returning status, blocked_reason, blocked_at is not null as timed`), status)
+        .toEqual(Array(2).fill({ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_answer_already_sent', timed: true }))
+    }
     for (const family of ['APERAK', 'CONTRL']) for (const set of [`raw_payload=raw_payload||' '`, `receiver_ediel_id='7300000000001'`, `receiver_email='annan@example.invalid'`, `ack_outcome='${family === 'CONTRL' ? 'negative' : 'positive'}'`, `message_sent_at=now()+interval '1 day'`]) {
       expect(await works(`update ediel_messages set ${set} where message_family='${family}'`), `${family} ${set}`).toEqual(expect.any(String))
     }
@@ -681,6 +700,139 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     await expect(io.db.query('truncate gridex_unattributed_intake.wrong_recipient_erasures')).rejects.toThrow('ediel_wrong_recipient_receipt_immutable')
   }, 90_000)
 
+  // Återskapa en äldre körad som redan är köad när spärren införs. I drift tar
+  // gridex_claim_ediel_outbox_batch_v1 en rad i taget och en tom lista avslutar körningen.
+  it.each(['tömt original', 'oläsligt kvitto', 'sänt svar med oläsligt kvitto'])('samma körning når nästa bolag efter %s', async mode => {
+    await answer(z04())
+    if (mode !== 'oläsligt kvitto') {
+      await enable()
+      await markSent()
+      expect(await erase()).toBe(1)
+    }
+    const reason = mode === 'tömt original' ? 'ediel_wrong_recipient_answer_already_sent' : 'ediel_wrong_recipient_receipt_check_failed'
+    await io.db.exec('begin')
+    try {
+      await seed(`update ediel_outbox set status='queued', priority=1 where company_id='${COMPANY}';
+        insert into ediel_messages(id,company_id,direction,environment,message_family,message_code,immutable_payload_hash,rule_profile_version_id,rule_pack_checksum)
+        values ('${id(80)}','${OTHER}','outbound','production','PRODAT','Z03',repeat('a',64),gen_random_uuid(),'syntetisk');
+        insert into ediel_outbox(id,company_id,ediel_message_id,environment,message_family,lock_key,status,priority)
+        values ('${id(81)}','${OTHER}','${id(80)}','production','PRODAT','annat bolag','queued',100)`)
+      if (mode !== 'tömt original') await io.db.exec('alter table gridex_unattributed_intake.wrong_recipient_erasures rename to prov_lasfel')
+      await io.db.exec('set local role service_role')
+      await rows(`select gridex_note_ediel_outbox_batch_v1('{"kind":"start","runId":"${id(82)}","actorUserId":"${OPERATOR}","dispatchFenceVersion":1}')`)
+      const claim = () => rows<{ items: { id: string; company_id: string; status: string; current_send_attempt_id: string }[] }>(
+        `select gridex_claim_ediel_outbox_batch_v1('${id(82)}','prov')->'items' items`)
+      const [{ items }] = await claim()
+      expect(items).toMatchObject([{ id: id(81), company_id: OTHER, status: 'sending', current_send_attempt_id: expect.any(String) }])
+      expect(await claim()).toEqual([{ items: [] }])
+      await io.db.exec('reset role')
+      expect(await rows(`select outbox_id,attempt_id,company_id from gridex_ediel_outbox_batches.items where run_id='${id(82)}'`))
+        .toEqual([{ outbox_id: id(81), attempt_id: items[0].current_send_attempt_id, company_id: OTHER }])
+      expect(await rows(`select status,blocked_reason,attempts,send_attempt_count,current_send_attempt_id from ediel_outbox where company_id='${COMPANY}'`))
+        .toEqual(Array(2).fill({ status: 'blocked', blocked_reason: reason, attempts: 0, send_attempt_count: 0, current_send_attempt_id: null }))
+      expect(await rows(`select company_id,status from ediel_manual_review_items where issue_type='${reason}'`))
+        .toEqual(Array(2).fill({ company_id: COMPANY, status: 'open' }))
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
+  it('ett tillfälligt läsfel i den första kontrollen räcker för att hålla svaret', async () => {
+    await answer(z04())
+    await markSent()
+    await io.db.exec('begin')
+    try {
+      // Den andra läsningen skulle lyckas och hitta en tom kvittotabell.
+      await io.db.exec(`create or replace function gridex_unattributed_intake.answered_before_erasure_v1(m public.ediel_messages)
+        returns boolean language plpgsql as $$ begin raise exception 'prov_lasfel'; end $$;
+        set local role service_role`)
+      expect(await rows(`update ediel_outbox set status='sending',locked_at=now(),locked_by='prov',
+        attempts=attempts+1,send_attempt_count=send_attempt_count+1,current_send_attempt_id=gen_random_uuid()
+        where message_family='CONTRL' and company_id='${COMPANY}'
+        returning status, blocked_reason, attempts, send_attempt_count, current_send_attempt_id,
+          locked_at is null and locked_by is null as unlocked`))
+        .toEqual([{ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_receipt_check_failed', attempts: 0,
+          send_attempt_count: 0, current_send_attempt_id: null, unlocked: true }])
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
+  it('enskild hämtning lämnar bara ut en rad som verkligen blivit sending', async () => {
+    await answer(z04())
+    await enable()
+    await markSent()
+    expect(await erase()).toBe(1)
+    await io.db.exec('begin')
+    try {
+      await seed(`update ediel_outbox set status='queued' where message_family='APERAK';
+        update ediel_messages set rule_profile_version_id=gen_random_uuid(),rule_pack_checksum='syntetisk' where message_family='APERAK'`)
+      await io.db.exec('set local role service_role')
+      expect(await rows(`select status from claim_ediel_outbox_item((select id from ediel_outbox where message_family='APERAK'),'prov','${OPERATOR}')`)).toEqual([])
+      expect(await rows(`select status from ediel_outbox where message_family='APERAK'`)).toEqual([{ status: 'blocked' }])
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
+  it('håller bara de tömda svaren i en gemensam körning och skapar en uppgift per svar hos rätt bolag', async () => {
+    const { original } = await answer(z04())
+    await enable()
+    await markSent()
+    expect(await erase()).toBe(1)
+    const third = THIRD
+    await io.db.exec('begin')
+    try {
+      // Gridex äger svaren på det tömda originalet. De två uppdragsbolagen har egna svar.
+      await seed(`insert into ediel_messages(id,company_id,direction,environment,message_family,message_code,related_message_id,immutable_payload_hash,rule_profile_version_id,rule_pack_checksum)
+        select gen_random_uuid(),id,'outbound','production','APERAK','APERAK',gen_random_uuid(),repeat('a',64),gen_random_uuid(),'syntetisk'
+        from companies where id in ('${OTHER}','${third}');
+        insert into ediel_outbox(company_id,ediel_message_id,environment,message_family,lock_key,status)
+        select company_id,id,environment,message_family,id::text,'queued' from ediel_messages where company_id in ('${OTHER}','${third}')`)
+      await io.db.exec('set local role service_role')
+      expect((await io.db.query(`update ediel_outbox set status='sending',locked_at=now(),locked_by='prov',
+        current_send_attempt_id=gen_random_uuid(),attempts=attempts+1,send_attempt_count=send_attempt_count+1`)).affectedRows).toBe(4)
+      expect(await rows(`select company_id,status,locked_at is null and locked_by is null and current_send_attempt_id is null as unlocked,
+        attempts,send_attempt_count from ediel_outbox order by company_id`)).toEqual([
+        ...Array(2).fill({ company_id: COMPANY, status: 'blocked', unlocked: true, attempts: 0, send_attempt_count: 0 }),
+        ...[OTHER, third].map(company_id => ({ company_id, status: 'sending', unlocked: false, attempts: 1, send_attempt_count: 1 })),
+      ])
+      // Ett nytt köobjekt med eget lås eller ändrad miljö får inte kringgå kvittot.
+      expect(await rows(`insert into ediel_outbox(company_id,ediel_message_id,message_family,lock_key,status,environment)
+        select company_id,id,message_family,id::text,'queued','test' from ediel_messages where company_id='${COMPANY}' and direction='outbound'
+        returning status`)).toEqual([{ status: 'blocked' }, { status: 'blocked' }])
+      expect(await rows(`select gridex_claim_ediel_outbox_progress_v1(null,'${COMPANY}',10,'prov')->'items' as items`))
+        .toEqual([{ items: [] }])
+      expect(await rows(`select i.company_id,i.status,m.message_family,i.payload->>'originalMessageId' as source
+        from ediel_manual_review_items i left join ediel_messages m on m.id=i.ediel_message_id and m.company_id=i.company_id
+        where i.issue_type='ediel_wrong_recipient_answer_already_sent' and m.related_message_id='${original.id}' order by m.message_family`))
+        .toEqual(['APERAK', 'CONTRL'].map(message_family => ({ company_id: COMPANY, status: 'open', message_family, source: original.id })))
+      expect(await rows(`select company_id from ediel_manual_review_items where company_id in ('${OTHER}','${third}')`)).toEqual([])
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
+  it('håller svaren även om uppgiften inte kan sparas', async () => {
+    await answer(z04())
+    await enable()
+    await markSent()
+    expect(await erase()).toBe(1)
+    await io.db.exec('begin')
+    try {
+      await io.db.exec(`alter table ediel_manual_review_items add constraint prov_stopp check (false) not valid`)
+      expect(await rows(`update ediel_outbox set status='queued' where company_id='${COMPANY}' returning status`))
+        .toEqual([{ status: 'blocked' }, { status: 'blocked' }])
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
+  it('håller raden och ber om kontroll när kvittot inte går att läsa', async () => {
+    await io.db.exec('begin')
+    try {
+      await seed(`insert into ediel_messages(id,company_id,direction,message_family,message_code,related_message_id,rule_profile_version_id,rule_pack_checksum)
+        values ('${id(70)}','${OTHER}','outbound','APERAK','APERAK',gen_random_uuid(),gen_random_uuid(),'syntetisk');
+        insert into ediel_outbox(company_id,ediel_message_id,message_family,lock_key,status)
+        values ('${OTHER}','${id(70)}','APERAK','prov','queued')`)
+      await io.db.exec('alter table gridex_unattributed_intake.wrong_recipient_erasures rename to prov_lasfel')
+      expect(await rows(`update ediel_outbox set status='sending' where company_id='${OTHER}' returning status, blocked_reason`))
+        .toEqual([{ status: 'blocked', blocked_reason: 'ediel_wrong_recipient_receipt_check_failed' }])
+      expect(await rows(`select issue_type,status from ediel_manual_review_items where company_id='${OTHER}' and ediel_message_id='${id(70)}'`))
+        .toEqual([{ issue_type: 'ediel_wrong_recipient_receipt_check_failed', status: 'open' }])
+    } finally { await io.db.exec('rollback') }
+  }, 90_000)
+
   // Vårt negativa svar har en juridisk avsändare som inte är vår (den felaktiga mottagaren). Därför binds motpartens CONTRL
   // inte till svaret automatiskt, varken före eller efter tömningen. Mejlet sparas för manuell granskning.
   it.each([['utan tömning', false], ['efter tömningen', true]])('motpartens CONTRL på vårt svar tas emot likadant %s', async (_label, emptied) => {
@@ -692,10 +844,59 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
     const mail = await store(`UNA:+.? 'UNB+UNOC:3+${unb[3]}+${unb[2]}+261224:1000+CTL1++${unb[7]}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${unb[5]}+${unb[2]}+${unb[3]}+1'UNT+3+1'UNZ+1+CTL1'`)
     expect(await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })).toMatchObject({ status: 'manual_review', companyId: null })
     expect(await rows(`select match_status, message_family, raw_email is not null kept from inbound_email_messages where id='${mail}'`)).toEqual([{ match_status: 'unassigned', message_family: 'CONTRL', kept: true }])
+    // r4456: 12.9. Ingen automatisk kvittering och ingen ny sändning.
+    const review = () => rows(`select company_id, issue_type, status, message_family, raw_payload, source_message_id, ediel_message_id
+      from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    const expected = [{company_id:null,issue_type:'ediel_unmatched_ack',status:'open',message_family:'CONTRL',
+      raw_payload:null,source_message_id:null,ediel_message_id:null}]
+    expect(await review()).toEqual(expected)
+    const listed = (await listUnattributedCases()).items.filter(item => item.mailId === mail)
+    expect(listed).toMatchObject([{ issueType:'ediel_unmatched_ack',reason:expect.stringMatching(/CONTRL.*APERAK/),messageId:null }])
+    const [item] = await rows(`select reason, raw_sender, raw_receiver, raw_interchange_reference, raw_payload, extracted_identifiers, candidate_company_ids, suggested_company_id
+      from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    for(const secret of [SENDER, RECEIVER, WRONG, unb[5], 'example.invalid', '735999000000000001', COMPANY, OTHER, THIRD])
+      expect(JSON.stringify({reason:listed[0].reason,item})).not.toContain(secret)
+    await io.db.exec('begin')
+    try {
+      await io.db.exec(`select set_config('request.jwt.claims','{"sub":"${OUTSIDER}","role":"authenticated"}',true); set local role authenticated; set local row_security = on`)
+      expect(await review()).toEqual([])
+    } finally { await io.db.exec('rollback') }
+    await io.db.exec(`update inbound_email_messages set processing_status=processing_status where id='${mail}'`)
+    expect(await review()).toEqual(expected)
+    expect(await rows(`select contrl_status,status from ediel_messages where id='${ack.id}'`))
+      .toEqual([{contrl_status:'not_required',status:'sent'}])
+    expect(await queue()).toHaveLength(2)
+    await seed(`update ediel_unresolved_items set reason='dold ${WRONG}' where inbound_email_message_id='${mail}'`)
+    expect((await listUnattributedCases()).items.filter(item=>item.mailId===mail)).toEqual(listed)
     // Handläggaren kan spara utfallet på svaret.
     expect((await io.db.query(`update ediel_messages set contrl_status='received',status='acknowledged',acknowledged_at=now() where id='${ack.id}'`)).affectedRows).toBe(1)
     expect(await rows(`select contrl_status, status from ediel_messages where id='${ack.id}'`)).toEqual([{ contrl_status: 'received', status: 'acknowledged' }])
   }, 90_000)
+
+  it('negativ CONTRL ger också ett ärende och ett avslutat ärende öppnas inte på nytt', async()=>{
+    await answer(z04())
+    await markSent()
+    const [ack]=await acks(),unb=ack.raw_payload.split("'").find(segment=>segment.startsWith('UNB+'))!.split('+')
+    const mail=await receive(`UNA:+.? 'UNB+UNOC:3+${unb[3]}+${unb[2]}+261224:1000+CTL1++${unb[7]}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${unb[5]}+${unb[2]}+${unb[3]}+4'UNT+3+1'UNZ+1+CTL1'`)
+    const states=()=>rows(`select status from ediel_unresolved_items where inbound_email_message_id='${mail}'`)
+    expect(await states()).toEqual([{status:'open'}])
+    await io.db.exec(`update ediel_unresolved_items set status='resolved',resolved_at=now() where inbound_email_message_id='${mail}';
+      update inbound_email_messages set match_status=match_status where id='${mail}'`)
+    expect(await states()).toEqual([{status:'resolved'}])
+  },90_000)
+
+  it.each(['inte sänt','annan referens','annat ombud','annan part','annan miljö'])('inget felaktigt CONTRL-ärende vid %s', async adverse => {
+    await answer(z04())
+    if (adverse !== 'inte sänt') await markSent()
+    const [ack]=await acks(),unb=ack.raw_payload.split("'").find(segment=>segment.startsWith('UNB+'))!.split('+')
+    const ref=adverse==='annan referens'?'UNRELATED':unb[5]
+    const agent=adverse==='annat ombud'?unb[2]+ 'X':unb[2]
+    const sender=adverse==='annan part'?'7350000000002:14':unb[3]
+    const indicator=adverse==='annan miljö'?'++++1':''
+    const mail=await store(`UNA:+.? 'UNB+UNOC:3+${sender}+${unb[2]}+261224:1000+CTL1++${unb[7]}${indicator}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${ref}+${agent}+${unb[3]}+4'UNT+3+1'UNZ+1+CTL1'`)
+    await processInboundEmailMessage({ inboundEmailMessageId:mail, actorUserId:OPERATOR })
+    expect(await rows(`select id from ediel_unresolved_items where issue_type='ediel_unmatched_ack' and inbound_email_message_id='${mail}'`)).toEqual([])
+  },90_000)
 
   describe('samma utväxling i ett andra mejl', () => {
     const run = async (original?: { id: string }) => { if (original) await processInboundEdielMessage({ actorUserId: OPERATOR, edielMessageId: original.id }) }

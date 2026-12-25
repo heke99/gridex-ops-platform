@@ -12,6 +12,11 @@ import { asUser, callRpc, companyA, companyB, createRuleReviewDb, functionFromSc
 const SETS = ['gridex_metering_class_candidates_v1', 'gridex_metering_day_candidates_v1', 'gridex_metering_month_candidates_v1',
   'gridex_metering_start_candidates_v1', 'gridex_metering_series_candidates_v1']
 const port = vi.hoisted(() => ({ db: null as PGlite | null, structure: {} as Record<string, { settlementMethod: string | null, measurementMethod: string | null }>, reads: [] as Row[], edition: null as string | null }))
+// Även beräkningen av en ny rad måste se utgåvan som transporten skickar till SQL.
+vi.mock('@/lib/ediel/reviews/ruleReviewStore', async original => {
+  const store = await original<typeof import('@/lib/ediel/reviews/ruleReviewStore')>()
+  return { ...store, get RULE_REVIEW_EDITION() { return port.edition ?? store.RULE_REVIEW_EDITION } }
+})
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: (name: string, args: Row) => rpc(name, args), from: (table: string) => tableReader(() => port.db!, ['ediel_rule_reviews'])(table) } }))
 vi.mock('@/lib/ediel/tenant/tenantEdielIdentity', () => ({ resolveCanonicalTenantEdielIdentity: async () => ({ legalEdielId: '21660' }) }))
 vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualifiedCustomerStructure: async (request: Row) => {
@@ -20,7 +25,7 @@ vi.mock('@/lib/ediel/sources/qualifiedCustomerStructure', () => ({ readQualified
   return fields ? { status: 'selected', fields, selection: { coverage: { baselineSourceMessageId: uid(700) } } } : { status: 'unavailable', reason: 'dated_structure_owned_period_missing' }
 } }))
 async function rpc(name: string, args: Row) {
-  // Den aktiva utgåvan skickas bara med när en prövning sparas. Här byts den som av en ny version av koden.
+  // Simulera samma byte vid lagringen.
   if (port.edition && name === 'gridex_ediel_rule_review_record_v1') args = { ...args, p_review: { ...args.p_review as Row, ruleEdition: port.edition } }
   const result = await callRpc(port.db!, name, args, SETS)
   // PostgREST ger en lista med funktionens värden för SETOF jsonb.
@@ -108,6 +113,23 @@ const document = async (rule: string, documentation: Row, now: string, actor = o
 const test = (name: string, run: () => Promise<void>) => it(name, run, 30_000)
 
 describe('klass per leverans', () => {
+  // r4456: 15.5
+  test('loggar endast fast text vid fel i ett enskilt objekt', async () => {
+    await supply(Q, quarterPoint)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const original = supabaseService.rpc
+    const failure = vi.spyOn(supabaseService, 'rpc').mockImplementation((name, args) => {
+      if (name === 'gridex_ediel_rule_review_record_v1') throw new Error('19000101 Provgränd UNB+')
+      return original(name, args)
+    })
+    try {
+      expect(await sweep('2027-01-10T04:00:00Z')).toMatchObject({ classified: 1, failed: 1 })
+      expect(warn).toHaveBeenCalledOnce()
+      expect(JSON.stringify(warn.mock.calls)).not.toMatch(/19000101|Provgränd|UNB\+/)
+    } finally { warn.mockRestore(); failure.mockRestore() }
+  })
+
   test('styrks ur daterat underlag och en ostyrkt punkt blir en fråga till en person', async () => {
     await supply(Q, quarterPoint); await supply(U, unprovenPoint)
     expect(await sweep('2027-01-10T04:00:00Z')).toMatchObject({ classified: 2, failed: 0 })
@@ -407,6 +429,9 @@ describe('M08 per serie och revisionspar', () => {
     await sweep('2027-03-10T09:00:00Z')
     await document('M08', facts(null), '2027-03-11T09:00:00Z')
     expect(await reviews('M08')).toMatchObject([{ status: 'action_required', due_on: '2027-03-17', outcome: { advisoryDate: '2027-03-13', missing: ['reportReference'], result: 'documentation_missing' } }])
+    // Databasens now() är låst till provtransaktionens start. Den simulerade
+    // dokumentationen gjordes 11 mars, mer än ett dygn före nästa svep.
+    await db.query("UPDATE ediel_rule_reviews SET last_reviewed_at='2027-03-11T09:00:00Z' WHERE rule_id='M08' AND company_id=$1", [companyA])
     // Den individuella dagen passerar utan redovisning. Ingen sanktion, bara en öppen uppgift.
     await sweep('2027-03-18T09:00:00Z')
     expect(await reviews('M08')).toMatchObject([{ status: 'late', outcome: { missing: ['reportReference'] } }])
