@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { cache } from 'react'
 import { z } from 'zod'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { supabaseService } from '@/lib/supabase/service'
 import { showsCustomersOwnData } from '@/lib/customers/protectedCustomerMask'
 import { publicSupportStatus } from '@/lib/customer-service/supportConversation'
@@ -129,7 +130,7 @@ function monthKeyFromValue(row: CustomerPortalMeteringValueRow): string {
   const source = row.period_start ?? row.read_at ?? row.created_at
   const date = new Date(source)
   if (Number.isNaN(date.getTime())) return 'Okänd period'
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+  return billingMonthKey(date)
 }
 
 function monthLabel(monthKey: string): string {
@@ -424,9 +425,8 @@ export async function listPortalMeteringValues(
   const bounds = supplyWindowBounds(supplyWindows.flatMap(([, windows]) => windows))
   if (!bounds) return []
   let query = (options.currentOnly
-    ? supabaseService.from('gridex_portal_current_metering_values_v1').select(`${columns},meter_point_id`)
-    : supabaseService.from('metering_values').select(columns))
-    .eq('company_id', companyId)
+    ? tenantSelect(companyId, 'gridex_portal_current_metering_values_v1', `${columns},meter_point_id`)
+    : tenantSelect(companyId, 'metering_values', columns))
     .in('customer_id', context.customerIds)
     .gte('period_start', bounds.from)
   if (bounds.to) query = query.lt('period_start', bounds.to)
@@ -446,14 +446,11 @@ export async function listPortalMeteringValues(
   })
 }
 
-/** Number of Europe/Stockholm calendar months shown on the portal consumption cards. */
+/** The billing calendar uses Swedish standard time even during daylight saving. */
 export const PORTAL_CONSUMPTION_MONTHS = 12
 
-function stockholmMonthStart(date: Date): string {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit' }).formatToParts(date)
-  const year = parts.find((part) => part.type === 'year')?.value
-  const month = parts.find((part) => part.type === 'month')?.value
-  return `${year}-${month}-01`
+function billingMonthKey(date: Date): string {
+  return new Date(date.getTime() + 3_600_000).toISOString().slice(0, 7)
 }
 
 function portalConsumptionMonthArgs(
@@ -462,7 +459,7 @@ function portalConsumptionMonthArgs(
 ) {
   const months = Math.min(Math.max(Math.trunc(options.months ?? PORTAL_CONSUMPTION_MONTHS), 1), 36)
   const now = options.now ?? new Date()
-  const toMonth = stockholmMonthStart(now)
+  const toMonth = billingMonthKey(now) + '-01'
   const [year, month] = toMonth.split('-').map(Number)
   const from = new Date(Date.UTC(year, month - 1 - (months - 1), 1))
   const fromMonth = `${from.getUTCFullYear()}-${String(from.getUTCMonth() + 1).padStart(2, '0')}-01`
@@ -503,7 +500,7 @@ function portalConsumptionMonths(rows: PortalConsumptionMonthRow[]): CustomerCon
 
 /**
  * Complete-month consumption totals from the native tenant/customer-bound aggregation. Every
- * current consumption value of each Europe/Stockholm month is summed in the database, independent
+ * current consumption value of each billing month is summed in the database, independent
  * of the bounded detail list; corrections never double count.
  */
 export async function listPortalMonthlyConsumption(
