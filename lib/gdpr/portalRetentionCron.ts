@@ -119,27 +119,44 @@ export async function runPortalRetentionForCompanies(input: {
         for (const row of due) {
           // Ett utskick per kund och karensgrund: sendCompanyEmail är idempotent på nyckeln
           // och databasen avvisar en andra avisering för samma grund.
-          const sent = await input.sendNotice({
-            companyId,
-            customerId: row.customer_id,
-            accessClosureDate: accessClosureDate(now()),
-            idempotencyKey: `portal-access-closure-notice:${row.customer_id}:${row.grace_anchor_at ?? 'unknown'}`,
-          })
-          if (!sent.ok) {
+          try {
+            const sent = await input.sendNotice({
+              companyId,
+              customerId: row.customer_id,
+              accessClosureDate: accessClosureDate(now()),
+              idempotencyKey: `portal-access-closure-notice:${row.customer_id}:${row.grace_anchor_at ?? 'unknown'}`,
+            })
+            if (!sent.ok) {
+              failed += 1
+              log('notice_failed', { companyId, errorCode: sent.errorCode })
+              continue
+            }
+            const noted = await input.rpc('gridex_record_portal_access_closure_notice_v1', {
+              p_company_id: companyId,
+              p_actor_user_id: input.actorUserId,
+              p_customer_id: row.customer_id,
+              p_communication_log_id: sent.communicationLogId,
+            })
+            if (noted.error) {
+              failed += 1
+              log('notice_record_failed', { companyId, errorCode: errorCodeOf(noted.error, 'portal_retention_notice_record_failed') })
+            } else recorded += 1
+          } catch {
             failed += 1
-            log('notice_failed', { companyId, errorCode: sent.errorCode })
-            continue
+            // The delivery may already have succeeded. Leave the grace anchor
+            // and idempotency key untouched, and never infer a delivery receipt.
+            log('notice_failed', { companyId })
+            try {
+              const { createCustomerDataTask } = await import('@/lib/customers/dataTasks')
+              await createCustomerDataTask({
+                companyId, customerId: row.customer_id, actorUserId: input.actorUserId,
+                taskType: 'contact_customer', priority: 'high', matchDescription: true, requirePersisted: true,
+                description: `Kontrollera aviseringen om avslutad portalåtkomst. Kontrollera journalen innan ny kontakt. Karens från ${row.grace_anchor_at ?? 'okänt datum'}.`,
+              })
+            } catch {
+              log('notice_record_failed', { companyId })
+            }
           }
-          const noted = await input.rpc('gridex_record_portal_access_closure_notice_v1', {
-            p_company_id: companyId,
-            p_actor_user_id: input.actorUserId,
-            p_customer_id: row.customer_id,
-            p_communication_log_id: sent.communicationLogId,
-          })
-          if (noted.error) {
-            failed += 1
-            log('notice_record_failed', { companyId, errorCode: errorCodeOf(noted.error, 'portal_retention_notice_record_failed') })
-          } else recorded += 1
         }
       }
 

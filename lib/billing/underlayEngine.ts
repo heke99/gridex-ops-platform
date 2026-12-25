@@ -1,3 +1,4 @@
+import { leaveBillingReview } from "./monthlyReview";
 import { paginatedRows, readReconciliationPages } from '@/lib/billing/underlayPages'
 import { withBillingLease } from "./monthLease";
 import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
@@ -564,6 +565,14 @@ function isFinalPeriodLock(status: unknown): boolean {
   return ["locked", "exported", "closed"].includes(String(status ?? "").toLowerCase());
 }
 
+// Only a row-local exception in the automatic worker may become a review.
+// Database constraints, authority, a lost lease and inconsistent write
+// receipts remain fatal. A manual operation retains its atomic semantics.
+function canReviewRow(error: unknown): boolean {
+  return error instanceof Error && !object(error).code &&
+    !/Månadskörningen avbröts|billing_underlay_batch_result_count_mismatch|lease|forbidden|lock_token/i.test(error.message);
+}
+
 /** A locked estimate can be reviewed after final values arrive. The financial
  * correction owner must bind the original invoice before either leg is made. */
 async function reviewLockedEstimateReconciliations(input: {
@@ -572,6 +581,7 @@ async function reviewLockedEstimateReconciliations(input: {
   month: number;
   customerScope: string | null;
   meteringPointScope: string | null;
+  automation?: { actor: string | null };
 }): Promise<UnderlayResult[]> {
   const reviews: UnderlayResult[] = [];
   const candidates = await readReconciliationPages((afterId) => {
@@ -613,7 +623,7 @@ async function reviewLockedEstimateReconciliations(input: {
   }
 
   const lockByMonth = new Map<string, boolean>();
-  for (const original of candidates) {
+  const reviewOriginal = async (original: JsonRecord) => {
     const originalId = String(original.id);
     const payload = object(original.payload);
     const periodStart = text(payload.billing_period_start_instant);
@@ -635,28 +645,28 @@ async function reviewLockedEstimateReconciliations(input: {
           row.supply_period_id === original.supply_period_id && row.contract_id === original.contract_id &&
           instantMicros(text(priorPayload.billing_period_start_instant) ?? "") === exactStart &&
           instantMicros(text(priorPayload.billing_period_end_instant) ?? "") === exactEnd;
-      })) continue;
+      })) return;
     const originalMonth = `${original.underlay_year}-${String(original.underlay_month).padStart(2, "0")}`;
     if (!lockByMonth.has(originalMonth)) {
       const lock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: originalMonth });
       lockByMonth.set(originalMonth, isFinalPeriodLock(lock?.status));
     }
     // An open month is simply regenerated with the final values instead.
-    if (!lockByMonth.get(originalMonth)) continue;
+    if (!lockByMonth.get(originalMonth)) return;
     if (prior.length > 0) {
       reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
         sourceRows: 0,
         warnings: [`reconciliation_pair_incomplete: Den sparade avstämningen för underlag ${originalId} behöver granskas som kredit och omdebitering.`] });
-      continue;
+      return;
     }
 
     const meteringPointId = text(original.metering_point_id);
-    if (!periodStart || !periodEnd || !meteringPointId) continue;
+    if (!periodStart || !periodEnd || !meteringPointId) return;
 
     const observedRows = (await loadNormalizedValues(input.companyId, periodStart, periodEnd, meteringPointId))
       .filter((row) => text(row.metering_point_id) === meteringPointId)
       .filter((row) => normalizeEnergyDirection(row) === "consumption");
-    if (observedRows.length === 0) continue;
+    if (observedRows.length === 0) return;
     const customerId = text(original.customer_id);
     const supplyPeriodId = text(original.supply_period_id);
     const finalRows = observedRows
@@ -683,7 +693,7 @@ async function reviewLockedEstimateReconciliations(input: {
     if (issues.length > 0) {
       reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
         sourceRows: observedRows.length, warnings: issues });
-      continue;
+      return;
     }
 
     const itemsResult = await supabaseService
@@ -702,6 +712,19 @@ async function reviewLockedEstimateReconciliations(input: {
       warnings: [missingSource
         ? `reconciliation_credit_origin_unavailable: Det låsta originalets kreditkälla behöver styrkas före kreditering och omdebitering av underlag ${originalId}.`
         : `reconciliation_credit_issued_basis_required: Bind den utfärdade fakturan och dess frysta rader före kreditering och omdebitering av underlag ${originalId}.`] });
+  };
+  for (const original of candidates) {
+    try {
+      await reviewOriginal(original);
+    } catch (error) {
+      const customerId = text(original.customer_id);
+      if (!input.automation || !customerId || !canReviewRow(error)) throw error;
+      const description = `Kontrollera kredit och omdebitering för underlag ${String(original.id)}. Avstämningen kunde inte slutföras.`;
+      await leaveBillingReview(input.companyId, { customerId, meteringPointId: text(original.metering_point_id) },
+        description, input.automation.actor);
+      reviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        sourceRows: 0, warnings: [description] });
+    }
   }
   return reviews;
 }
@@ -720,6 +743,7 @@ type GenerateUnderlaysInput = {
 type GeneratedUnderlays = Awaited<ReturnType<typeof storeUnderlayGenerationReceipt>> & {
   priceTimelineReviewContractIds?: readonly string[];
   lockedEstimateReconciliationReviewCount?: number;
+  failedCustomerIds?: readonly string[];
   /** Mätpunkter som databasen nekade i den här körningen, och varför. Övriga är sparade. */
   heldPoints?: readonly HeldUnderlayPoint[];
 };
@@ -847,6 +871,25 @@ async function generateBillingUnderlaysOnce(
   }> = [];
   const coveredValueIds = new Set<string>();
 
+  const failedCustomers = new Set<string>();
+  const failedPeriods = new Set<string>();
+  const reviewFailure = async (row: JsonRecord, error: unknown) => {
+    const customerId = text(row.customer_id);
+    const meteringPointId = text(row.metering_point_id);
+    const periodId = text(row.supply_period_id) ?? text(row.id);
+    if (!input.automationRun || !customerId || !meteringPointId || !periodId || !canReviewRow(error)) throw error;
+    if (failedPeriods.has(periodId)) return;
+    failedPeriods.add(periodId);
+    failedCustomers.add(customerId);
+    const source = (valuesByMeter.get(meteringPointId) ?? []).filter(value =>
+      value.supply_period_id === periodId && value.customer_id === customerId);
+    for (const value of source) coveredValueIds.add(String(value.id));
+    const description = `Fakturaunderlaget för ${input.billingMonth} kunde inte bekräftas. Kontrollera leveransperiod ${periodId} innan nytt försök.`;
+    await leaveBillingReview(input.companyId, { customerId, meteringPointId }, description, input.createdBy);
+    results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+      sourceRows: source.length, warnings: [description] });
+  };
+
   for (const [meteringPointId, meterPeriods] of periodsByMeter) {
     const overlappingPeriods = meterPeriods
       .map((period) => ({
@@ -888,7 +931,7 @@ async function generateBillingUnderlaysOnce(
       contract: JsonRecord | null;
       priceTimeline: PriceTimeline | null;
     }> = [];
-    for (const entry of overlappingPeriods) {
+    const plan = async (entry: (typeof overlappingPeriods)[number]) => {
       if (plannedMarketWindow(entry.period) && instantMicros(entry.end)! > BigInt(Date.now()) * BigInt(1000)) {
         const pending = (valuesByMeter.get(meteringPointId) ?? []).filter(row =>
           text(row.supply_period_id) === text(entry.period.id) && clipMeteringRowToSegment(row, entry.start, entry.end));
@@ -898,7 +941,7 @@ async function generateBillingUnderlaysOnce(
           sourceRows: pending.length,
           warnings: ['Vänta tills leveransens sista marknadsdygn är slut.'],
         });
-        continue;
+        return;
       }
       if (entry.missingMarketEnd) {
         results.push({
@@ -908,7 +951,7 @@ async function generateBillingUnderlaysOnce(
           sourceRows: (valuesByMeter.get(meteringPointId) ?? []).length,
           warnings: ["qualified_supply_end_required: Leverans med aviserat eller verkställt avslut saknar verifierad marknadsgräns."],
         });
-        continue;
+        return;
       }
 
       const period = entry.period;
@@ -941,7 +984,7 @@ async function generateBillingUnderlaysOnce(
       }
       if (windows?.length === 1) {
         pricedPeriods.push({ ...windows[0], period, contract, priceTimeline });
-        continue;
+        return;
       }
       if (contractId) priceTimelineReviewContracts.add(contractId);
       const scopedValues = (valuesByMeter.get(meteringPointId) ?? [])
@@ -972,12 +1015,16 @@ async function generateBillingUnderlaysOnce(
         for (const row of scopedValues) coveredValueIds.add(String(row.id));
         results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
           sourceRows: scopedValues.length, warnings: [blocker] });
-        continue;
+        return;
       }
       for (const window of windows ?? []) pricedPeriods.push({ ...window, period, contract, priceTimeline });
+    };
+    for (const entry of overlappingPeriods) {
+      try { await plan(entry); }
+      catch (error) { await reviewFailure(entry.period, error); }
     }
 
-    for (const entry of pricedPeriods) {
+    const prepare = async (entry: (typeof pricedPeriods)[number]) => {
       const { period, contract, snapshot, priceTimeline } = entry;
       const customerId = text(period.customer_id);
       const contractId = text(period.contract_id);
@@ -1005,7 +1052,7 @@ async function generateBillingUnderlaysOnce(
           underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values", sourceRows: clippedRows.length,
           warnings: ["production_settled_separately: Kör månadens beräkning av produktionsersättning separat."],
         });
-        continue;
+        return;
       }
       if (clippedRows.length === 0) {
         if (!canonicalContractDirection) {
@@ -1019,7 +1066,7 @@ async function generateBillingUnderlaysOnce(
               "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
             ],
           });
-          continue;
+          return;
         }
         // History can describe missing consumption, but does not supply a
         // normalized source value that can be used for a billing item.
@@ -1049,7 +1096,7 @@ async function generateBillingUnderlaysOnce(
               "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
             ],
           });
-          continue;
+          return;
         }
         const blockerMessages = [
           "missing_meter_values: Mätvärden saknas i fakturasegmentet.",
@@ -1065,7 +1112,7 @@ async function generateBillingUnderlaysOnce(
         ) {
           if (input.intentKey) {
             results.push(historyNeedResult({ customerId, meteringPointId, supplyPeriodId: text(period.id), start: entry.start, end: entry.end }, 0));
-            continue;
+            return;
           }
           try {
             const historyOutcome = await ensureHistoricalMeteringRequest({
@@ -1152,7 +1199,7 @@ async function generateBillingUnderlaysOnce(
             warnings: blockerMessages,
           },
         });
-        continue;
+        return;
       }
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
@@ -1172,7 +1219,7 @@ async function generateBillingUnderlaysOnce(
             warnings: [error || !data ? 'Förbrukningen kunde inte kontrolleras. Försök igen.' :
               'Kontrollera förbrukningen för mätpunkten under Fakturaunderlag.'],
           });
-          continue;
+          return;
         }
         amountReview = object(data);
       }
@@ -1547,6 +1594,11 @@ async function generateBillingUnderlaysOnce(
           },
         });
       }
+    };
+    for (const entry of pricedPeriods) {
+      if (failedPeriods.has(String(entry.period.id))) continue;
+      try { await prepare(entry); }
+      catch (error) { await reviewFailure(entry.period, error); }
     }
   }
 
@@ -1557,6 +1609,7 @@ async function generateBillingUnderlaysOnce(
     month: bounds.month,
     customerScope,
     meteringPointScope,
+    automation: input.automationRun ? { actor: input.createdBy ?? null } : undefined,
   });
   results.push(...reviews);
 
@@ -1586,7 +1639,8 @@ async function generateBillingUnderlaysOnce(
   if (intent) results.splice(0, results.length, ...await checkHistoryNeedsInParts(intent, results, civilPeriods));
   const confirmedIds = new Set<string>();
   for (const batch of batches) {
-    let eligibleStores = batch;
+    // A previous price segment of the same supply period may already be planned.
+    let eligibleStores = batch.filter(({ underlay }) => !failedPeriods.has(String(underlay.supply_period_id)));
     for (;;) {
       try {
         const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
@@ -1718,7 +1772,13 @@ async function generateBillingUnderlaysOnce(
         const contractId = isolateTimelineConflicts ? conflictedPriceContract(error, input.companyId) : null;
         if (!contractId || !eligibleStores.some(({ underlay }) =>
           underlay.contract_id === contractId && object(underlay.payload).contract_price_timeline,
-        )) throw underlayWriteError(error);
+        )) {
+          if (!input.automationRun || !canReviewRow(error)) throw underlayWriteError(error);
+          // The write is atomic per point. Do not retry an uncertain receipt
+          // or report any of its segments as saved in this pass.
+          for (const { underlay } of eligibleStores) await reviewFailure(underlay, error);
+          break;
+        }
 
         priceTimelineReviewContracts.add(contractId);
         const conflicted = eligibleStores.filter(({ underlay }) => underlay.contract_id === contractId);
@@ -1752,6 +1812,7 @@ async function generateBillingUnderlaysOnce(
     ...(input.automationRun ? {
       priceTimelineReviewContractIds: [...priceTimelineReviewContracts],
       lockedEstimateReconciliationReviewCount: reviews.length,
+      ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
     } : {}),
     underlays: results.length,
     readyForPricing: results.filter(

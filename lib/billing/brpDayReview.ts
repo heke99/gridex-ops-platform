@@ -1,3 +1,4 @@
+import { leaveBillingReview } from './monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import type { UnderlayGenerationRow } from './underlayGenerationResult'
 
@@ -27,6 +28,8 @@ export async function reviewBrpDays(companyId: string, runId: string, token: str
     } catch {
       receipts.push({ underlayId, reviewRequired: true })
       blocked++
+      await leaveBillingReview(companyId, { table: 'billing_underlays', id: underlayId },
+        `Kontrollera balansansvaret för fakturaunderlag ${underlayId}. Dygnsavstämningen kunde inte slutföras.`)
     }
   }
   return { receipts, blocked }

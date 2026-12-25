@@ -1,3 +1,4 @@
+import { leaveBillingReview } from '@/lib/billing/monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import { invoiceDecimal, multiplyInvoiceDecimals, subtractInvoiceDecimals } from '@/lib/pricing/exactInvoiceDecimal'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -134,6 +135,9 @@ export async function prepareProductionMonth(input: Month) {
       if (e?.code === '42501' || /scope|(?:^|_)lock|lease|forbidden|receipt_invalid/i.test(e?.message ?? '')) throw error
       // Retain the period in the run metadata and the exclusion list for ordinary billing.
       receipts.push({ supplyPeriodId: id, invoiceable: false, id: null, failureStep: step })
+      if (input.automationRun) await leaveBillingReview(input.companyId, { table: 'customer_supply_periods', id },
+        `Kontrollera produktionsersättningen för ${input.billingMonth}. Beräkningen för leveransperiod ${id} kunde inte slutföras.`,
+        input.actorUserId)
     }
   }
   return { receipts, blocked: receipts.filter(r => !r.invoiceable).length }
