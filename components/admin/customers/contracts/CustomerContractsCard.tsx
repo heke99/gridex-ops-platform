@@ -1,5 +1,7 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
 import Link from 'next/link'
+import CatalogReceiptReview from './CatalogReceiptReview'
+import { catalogReceiptCandidates } from '@/lib/customer-contracts/catalogReceiptCandidates'
 import ArchiveImportedAgreement from './ArchiveImportedAgreement'
 
 const CONTRACT_EVENT_LABELS: Record<string, string> = {
@@ -174,6 +176,7 @@ export default async function CustomerContractsCard({
  { companyId },
  ),
  ])
+ const reviewReceipts = companyId && canEdit ? await catalogReceiptCandidates(companyId, customerId, contracts) : new Map<string, string>()
  const documentHashesByContractId = new Map(contracts.map((contract) => [contract.id, contract.document_sha256] as const))
  const documentsByContractId = new Map(
  contractDocuments
@@ -489,6 +492,11 @@ export default async function CustomerContractsCard({
  ) : null}
  </div>
  <div className="mt-2 grid gap-2 md:grid-cols-2">
+ {companyId && reviewReceipts.has(contract.id) ? (
+ <CatalogReceiptReview companyId={companyId} customerId={customerId} contractId={contract.id}
+ snapshotId={reviewReceipts.get(contract.id)!} fixed={contract.contract_type === 'fixed'}
+ dynamic={['variable_hourly','variable_quarterly'].includes(contract.contract_type)} />
+ ) : null}
  <div>Erbjudandereferens: <span className="break-all font-mono">{valueOrDash(contract.offer_reference)}</span></div>
  <div>Publicerat erbjudande: <span className="break-all font-mono">{valueOrDash(contract.public_contract_offer_id)}</span></div>
  <div>Ångerfrist t.o.m.: {valueOrDash(withdrawalLastDayForDisplay(contract.withdrawal_deadline_at))}</div>

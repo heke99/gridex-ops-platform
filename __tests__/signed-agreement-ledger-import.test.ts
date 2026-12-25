@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const root = process.cwd()
 const schema = fs.readFileSync(root + '/supabase/schema.sql', 'utf8')
 const id = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12,'0')}`
-const tables = ['companies','customers','customer_contracts','contract_price_snapshots','contract_product_versions',
+const tables = ['contract_offers','company_memberships','customer_operation_events','companies','customers','customer_contracts','contract_price_snapshots','contract_product_versions',
   'contract_publications','tenant_contract_assignments','contract_publication_versions','price_plan_versions',
   'legal_bundle_versions','legal_bundle_version_documents','customer_contract_documents','customer_contract_acceptances',
   'customer_sites','metering_points','customer_contract_evidence','customer_legal_acceptances','customer_contract_signature_requests','customer_authorization_documents']
@@ -253,4 +253,105 @@ describe('missing receipt pointer with retained legacy history',()=>{
   await expect(importPdf()).rejects.toThrow('admin_signed_contract_import_current_receipt_pointer_missing')
   expect((await db.query('select status from customer_contracts')).rows[0]).toMatchObject({status:'pending_signature'})
  })
+})
+
+describe('24.2g katalogpris på inskannat avtal', () => {
+  const migrate = () => db.exec(fs.readFileSync(root+'/supabase/migrations/20270120635001_catalog_intake_price_receipt.sql','utf8'))
+  const v8 = 'gridex_contract_pricing_v8_area_bound'
+  const contract = id(30)
+  const snapshot = id(31)
+  const offer = id(32)
+  const fixed = (price_area: string, amount: number) => ({ source_type:'fixed',price_area,fixed_price_sek_per_kwh:amount })
+  const fees = [{ component_code:'invoice_fee', amount:19, calculation_base:null, metadata:{ calculation_base:null } }]
+  const frozen = { base_components:[fixed('SE1',1.22),fixed('SE4',1.15)], price_components:fees }
+  const register = async (extra: Record<string,unknown> = {}) => {
+    await db.query(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,pricing_model,valid_from,snapshot_json)
+      values($1,$2,$3,$4,'fixed',current_date,$5::jsonb)`,
+      [snapshot,id(1),id(2),contract,JSON.stringify({ offerId:offer, fixedPriceOrePerKwh:115, invoiceFeeSek:19, ...extra })])
+    await db.query('update customer_contracts set contract_price_snapshot_id=$1 where id=$2',[snapshot,contract])
+  }
+  const receipt = async (rid: string) => (await db.query(`select *, snapshot_hash=encode(sha256(convert_to(snapshot_json::text,'UTF8')),'hex') as digest_ok
+    from contract_price_snapshots where id=$1`,[rid])).rows[0]
+  const compare = async (amount: number, actor = id(20)) => (await db.query<{answer:{status:string,snapshot_id:string}}>(
+    "select public.gridex_review_catalog_price_receipt_v1($1,$2,$3,$4,$5,repeat('b',64),true,$6) answer",
+    [id(1),id(2),contract,actor,snapshot,amount])).rows[0].answer
+  const scan = (letter = 'b') => db.query(`insert into customer_authorization_documents(company_id,customer_id,customer_contract_id,document_type,status,storage_bucket,file_path,file_checksum,mime_type,created_by,metadata)
+    values($1,$2,$3,'complete_agreement','active','customer-documents','catalog.pdf',repeat($5,64),'application/pdf',$4,'{"source":"customer_intake","documentRole":"signed_agreement"}')`,
+    [id(1),id(2),contract,id(20),letter])
+
+  beforeEach(async () => {
+    await db.exec(`create role service_role;create role anon;create role authenticated;
+      create function auth.role() returns text language sql as $$select 'service_role'$$;
+      create function gridex_actor_has_company_permission(uuid,uuid,text) returns boolean language sql as $$select $1='${id(20)}'::uuid$$;
+      create function gridex_protected_customer_access_v1(uuid,uuid,uuid,text) returns text language sql as $$select 'none'$$;
+      create function ediel_require_contract_records_available_v1(uuid,uuid) returns void language plpgsql as $$begin return;end$$;
+      insert into company_memberships(company_id,user_id,status,is_active,accepted_at)
+        values('${id(1)}','${id(20)}','active',true,now());
+      update companies set status='active',is_active=true,lifecycle_status='active' where id='${id(1)}';
+      create unique index event_dedupe on customer_operation_events(company_id,idempotency_key) where idempotency_key is not null;
+      drop index contract_price_snapshots_contract_valid_from_uidx;`)
+    const ledger = fs.readFileSync(root+'/supabase/migrations/20261029105939_edit_unsigned_customer_contract_atomic.sql','utf8')
+    await db.exec(ledger.slice(ledger.indexOf('create function gridex_unsigned_contract_revision.require_insert_origin_v1'),
+      ledger.indexOf('do $$begin',ledger.indexOf('create unique index contract_price_snapshots_unsigned_revision_version_uidx'))))
+    await db.exec(ledger.match(/create unique index contract_price_snapshots_contract_valid_from_uidx[\s\S]*?;/)![0])
+    await db.exec(`insert into contract_offers(id,company_id,status,contract_type,contract_product_version_id,
+      price_plan_id,price_plan_version_id,price_book_id,invoice_fee_sek,fixed_price_ore_per_kwh,price_version)
+      values('${offer}','${id(1)}','active','fixed','${id(7)}','${id(14)}','${id(9)}','${id(15)}',19,115,'v1');`)
+    await db.query('update contract_offers set commercial_snapshot=$1 where id=$2',[JSON.stringify(frozen),offer])
+    await db.query(`insert into customer_contracts(id,company_id,customer_id,status,starts_at,contract_name,contract_type,energy_direction,
+      contract_product_version_id,contract_publication_version_id,price_plan_version_id,legal_bundle_version_id,price_plan_id,price_book_id,
+      commercial_snapshot,legal_snapshot,invoice_fee_sek,price_area_used,fixed_price_ore_per_kwh,contract_offer_id,source_type,price_version)
+      values($1,$2,$3,'pending_signature',current_date,'Katalog','fixed','consumption',
+      $4,$5,$6,$7,'${id(14)}','${id(15)}',$8::jsonb,'{"terms":"CURRENT"}',19,'SE4',115,$9,'catalog','v1')`,
+      [contract,id(1),id(2),id(7),id(8),id(9),id(10),JSON.stringify(frozen),offer])
+  })
+
+  it('binder ett enda område, bevarar null och signerar på samma kvitto', async () => {
+    await migrate()
+    await register()
+    const first = await receipt(snapshot)
+    expect(first).toMatchObject({ digest_ok:true, snapshot_quality:'canonical',snapshot_schema_version:v8,
+      price_components_snapshot:fees,base_price_components_snapshot:[fixed('SE4',1.15)],
+      snapshot_json:{ schema_version:v8, snapshot_schema:v8, price_components_snapshot:fees, base_price_components_snapshot:[fixed('SE4',1.15)] } })
+    await scan()
+    await scan()
+    expect(await receipt(snapshot)).toEqual(first)
+    expect((await db.query('select status,contract_price_snapshot_id from customer_contracts where id=$1',[contract])).rows)
+      .toEqual([{status:'signed',contract_price_snapshot_id:snapshot}])
+  })
+
+  it('avvisar ett annat bolag i underlaget och låter inte en direkt klient upphöja prisraden', async () => {
+    await migrate()
+    await expect(register({company_id:id(90)})).rejects.toThrow('catalog_intake_price_reconciliation_required')
+    await db.exec("create or replace function auth.role() returns text language sql as $$select 'authenticated'$$;")
+    await register()
+    expect(await receipt(snapshot)).toMatchObject({snapshot_quality:null})
+    await expect(scan()).rejects.toThrow('admin_signed_contract_import_existing_receipt_requires_reconciliation')
+  })
+
+  it('låter originalet styra och behåller det gamla kvittot vid omprövning', async () => {
+    await register()
+    const old = await receipt(snapshot)
+    await expect(scan()).rejects.toThrow('admin_signed_contract_import_existing_receipt_requires_reconciliation')
+    await migrate()
+    await expect(compare(115,id(21))).rejects.toThrow('catalog_review_not_authorized')
+    expect(await compare(116)).toEqual({status:'review'})
+    await db.query("update contract_offers set commercial_snapshot=jsonb_set(commercial_snapshot,'{base_components,1,fixed_price_sek_per_kwh}','1.40') where id=$1",[offer])
+    expect(await compare(115)).toEqual({status:'review'})
+    await db.query('update contract_offers set commercial_snapshot=$1 where id=$2',[JSON.stringify(frozen),offer])
+    await db.query('update contract_offers set fixed_price_ore_per_kwh=140 where id=$1',[offer])
+    expect(await compare(115)).toEqual({status:'review'})
+    expect((await db.query('select status from customer_operation_events')).rows).toEqual([{status:'needs_review'}])
+    expect((await db.query('select id from contract_price_snapshots where contract_id=$1',[contract])).rows).toEqual([{id:snapshot}])
+    await db.query('update contract_offers set fixed_price_ore_per_kwh=115 where id=$1',[offer])
+    const revised = await compare(115)
+    expect(revised.status).toBe('ready')
+    expect(await compare(115)).toEqual(revised)
+    expect(await receipt(revised.snapshot_id)).toMatchObject({digest_ok:true,snapshot_quality:'canonical',
+      snapshot_json:{catalog_receipt_replaces:snapshot,signed_document_sha256:'b'.repeat(64)}})
+    await expect(scan('c')).rejects.toThrow('admin_signed_contract_import_existing_receipt_requires_reconciliation')
+    await scan()
+    expect(await compare(115)).toEqual({...revised,status:'signed'})
+    expect(await receipt(snapshot)).toEqual(old)
+  })
 })
