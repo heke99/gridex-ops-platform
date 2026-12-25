@@ -82,7 +82,7 @@ export function readPoaCandidateMigration(input:{repositoryPath?:string;replayOr
 export function installPoaContractTriggerProfile() {
  if(process.env.NEXT_PUBLIC_SUPABASE_URL!=='http://127.0.0.1:54321')throw Error('owned_local_only')
  readPoaCandidateMigration()
- if(profile.triggers.length!==33||profile.triggers.filter(t=>t.enabled==='A').length!==3||profile.functions.some(f=>!f.owner))throw Error('actual_profile_metadata_incomplete')
+ if(profile.triggers.length!==35||profile.triggers.filter(t=>t.enabled==='A').length!==3||profile.functions.some(f=>!f.owner))throw Error('actual_profile_metadata_incomplete')
  const baseline=snapshot()
  const candidateBefore=sql<string>(`SELECT to_jsonb(md5(prosrc)) FROM pg_proc WHERE oid='public.gridex_customer_contracts_auto_renew_guard()'::regprocedure`)
  const oldActual=profile.triggers.find(t=>t.function==='public.gridex_customer_contracts_auto_renew_guard()')!
