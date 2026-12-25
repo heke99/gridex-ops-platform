@@ -915,6 +915,7 @@
     "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
     "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a",
     "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
-    "20270120658001_production_offset_settlement.sql": "939813da31cb5ad8880661a75d6648f3f6ae3bafa672e4db8966c0f2a0989f43"
+    "20270120658001_production_offset_settlement.sql": "939813da31cb5ad8880661a75d6648f3f6ae3bafa672e4db8966c0f2a0989f43",
+    "20270120660001_production_settings_balance_payouts.sql": "7b2017aa6e81f14e19c8d4e714b9e563529871407fd6e13cc49abe3a5fbd3702"
   }
 }
