@@ -6,7 +6,7 @@ import { calculateEarliestSwitchStartDate, type SwitchStartDateInput } from './s
 import { assessSwitchWithdrawal, switchWithdrawalWarnings, type SwitchWithdrawalContract } from '@/lib/customer-operations/switchWithdrawal'
 
 type Scope = { companyId: string; customerId: string; siteId: string; pointId: string; contractId?: string | null }
-type Agreement = SwitchWithdrawalContract & {
+export type SwitchAgreement = SwitchWithdrawalContract & {
   id: string; company_id: string; customer_id: string; customer_site_id: string | null
   site_id: string | null; metering_point_id: string | null; status: string
   requested_start_mode: string; requested_start_date: string | null
@@ -30,19 +30,28 @@ function signedDate(value: unknown, label: string) {
   }
 }
 
+export const switchAgreementColumns = 'id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at'
+
 // Use the same signed contract as readiness. Never substitute another site or
 // point for a missing exact contract, even when both belong to the same customer.
 export async function signedSwitchStart(db: SupabaseClient, scope: Scope) {
-  const {companyId,customerId,siteId,pointId,contractId} = scope
+  const {companyId,customerId,siteId,contractId} = scope
   let query = db.from('customer_contracts')
-    .select('id,company_id,customer_id,customer_site_id,site_id,metering_point_id,status,requested_start_mode,requested_start_date,expected_start_at,starts_at,calculated_earliest_start_date,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at')
+    .select(switchAgreementColumns)
     .eq('company_id',companyId).eq('customer_id',customerId).eq('status','signed')
     .or(`customer_site_id.eq.${siteId},site_id.eq.${siteId}`)
   query = contractId ? query.eq('id',contractId) : query.order('signed_at',{ascending:false}).limit(1)
   const {data,error} = await query.maybeSingle()
   if (error) throw error
   if (!data && !contractId) return null
-  const contract = data as Agreement | null
+  const intent = checkedSwitchStart(data as SwitchAgreement | null, scope)
+  const earlyStartRecorded = intent.contract.is_distance_agreement
+    ? (await readEarlyStartContracts(companyId, [intent.contract.id])).has(intent.contract.id) : false
+  return { ...intent, earlyStartRecorded }
+}
+
+export function checkedSwitchStart(contract: SwitchAgreement | null, scope: Scope) {
+  const {companyId,customerId,siteId,pointId,contractId} = scope
   if (!contract || !contract.id || contract.company_id !== companyId || contract.customer_id !== customerId
     || (contractId && contract.id !== contractId) || contract.status !== 'signed'
     || (contract.customer_site_id ?? contract.site_id) !== siteId
@@ -56,12 +65,10 @@ export async function signedSwitchStart(db: SupabaseClient, scope: Scope) {
     : contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at, 'Avtalets startdatum')
   const calculated = mode === 'earliest_possible' && contract.calculated_earliest_start_date != null
     ? signedDate(contract.calculated_earliest_start_date, 'Avtalets tidigaste startdatum') : null
-  const earlyStartRecorded = contract.is_distance_agreement
-    ? (await readEarlyStartContracts(companyId, [contract.id])).has(contract.id) : false
-  return { contract, mode, earlyStartRecorded, date: calculated && calculated > agreed ? calculated : agreed }
+  return { contract, mode, date: calculated && calculated > agreed ? calculated : agreed }
 }
 
-export function planSwitchStart(input: SwitchStartDateInput, intent: Awaited<ReturnType<typeof signedSwitchStart>>) {
+export function planSwitchStart(input: SwitchStartDateInput, intent: ReturnType<typeof checkedSwitchStart> | null) {
   const requested = intent?.date ?? input.requestedStartDate ?? null
   const calculation = calculateEarliestSwitchStartDate({...input, requestedStartDate: requested})
   const first = calculation.earliestValidStartDate
