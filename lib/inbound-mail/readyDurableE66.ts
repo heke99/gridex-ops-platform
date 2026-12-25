@@ -2,6 +2,7 @@ import { loadQualifiedBillingValues } from '@/lib/billing/sourceBasis'
 import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
 import type { MeterValueBillingGateCommand } from '@/lib/billing/meterValueBillingMatcher'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
+import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 
 type Scope = { p_company: string; p_environment: DurableE66Scope['environment']; p_mailbox: string; p_actor: string }
@@ -26,6 +27,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 export async function readyNextDurableE66(
   scope: DurableE66Scope,
   limits: { maxValues: number; budgetMs: number },
+  onClaim?: E66Claimed,
 ): Promise<ReadyResult> {
   if (!Number.isInteger(limits.maxValues) || limits.maxValues < 1 || limits.maxValues > 16 ||
       !Number.isInteger(limits.budgetMs) || limits.budgetMs < 1 || limits.budgetMs > 30_000) {
@@ -58,6 +60,7 @@ export async function readyNextDurableE66(
   const leaseDeadline = performance.now() + leaseUntil - Date.now()
   const phaseDeadline = started + limits.budgetMs
   const sourceId = claim.sourceId
+  onClaim?.(sourceId, claim.leaseToken)
   const lease = { ...nativeScope, p_source: sourceId, p_lease: claim.leaseToken }
   const loaded = await rpc('gridex_read_e66_readiness_batch_v1', { ...lease, p_limit: limits.maxValues })
   if (loaded.error) throw new Error(`e66_readiness_batch_failed:${loaded.error.message}`)

@@ -1,4 +1,5 @@
 import { resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
+import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { processInboundUtiltsMessage, type DurableE66RequestBasis } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
@@ -42,7 +43,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<QualificationResult> {
+export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed): Promise<QualificationResult> {
   // The local forward migration supplies these RPCs. Generated types remain
   // owned by the official generator for the final migration graph.
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as {
@@ -81,6 +82,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     throw new Error('e66_qualification_claim_invalid')
   }
 
+  onClaim?.(sourceId, leaseToken)
   const claimedSource = { ...nativeScope, p_source:sourceId,p_lease:leaseToken }
   // The registry may have changed since the file was accepted. An open
   // delivery therefore continues from its saved decision.
