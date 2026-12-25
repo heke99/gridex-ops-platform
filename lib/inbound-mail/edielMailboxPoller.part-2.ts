@@ -6,6 +6,8 @@ import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, r
 import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
+import { receiverChecks, receivingHost } from '@/lib/ediel/transport/receiverChecks'
+import { verifyEmbeddedInboundSignature } from '@/lib/ediel/transport/inboundSignature'
 import { rawSourceToText } from "./mimeCharset"
 import { createHash } from "crypto"
 import { isDeliveryStatusNotification } from './dsnClassifier'
@@ -25,6 +27,7 @@ import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInve
 import { IMAP_ORIGINAL_CUSTODY_UNVERIFIED, MAILBOX_POLL_PARTIAL, makeWorkerId, MULTIPLE_EDIFACT_ORIGINALS, readInboundLeaseReceipt, readRetainedImapMime, bufferToUtf8, diagnosticMessageCode, envInt, extractHeader, findExistingInboundEmail, isPlatformSharedMailbox, isPostgresUniqueViolation, isUnsafeBatch7aTransactionConflict, markMailboxPollFinished, markMailboxPollStarted, metadataBool, startMailboxLeaseHeartbeat, normalizeEnvironment, normalizeImapMailboxFolder, nowIso, parseInboundDedupeFacts, postgresErrorCode, postgresErrorMessage, resolveEffectiveMailboxForPolling, resolveMailboxPasswordFromSecretReference, sha256, splitMimeParts, stringOrNull } from './edielMailboxPoller.part-1'
 
 type VerifiedImapTransport = {
+  senderChecks?: Json;
   identity: {
     imap_account_scope: string;
     imap_folder: string;
@@ -109,6 +112,7 @@ export async function storeInboundEmail(
     const {data, error} = await supabaseService.rpc("gridex_store_verified_imap_intake_v1", {
       p_message: {
         ...row,
+        sender_checks: verifiedTransport.senderChecks ?? null,
         observed_mailbox_company_id: verifiedTransport.mailboxCompanyId,
         received_at_source: verifiedTransport.receivedAtSource,
       },
@@ -294,13 +298,36 @@ export async function storeMailboxFetchMessage(input: {
 
   const subject =
     stringOrNull(envelope?.subject) ?? extractHeader(rawEmail, "Subject");
+  // Check a signed wrapper before decryption. For sign-then-encrypt,
+  // verify the inner MIME part after decryption instead.
+  const receivedAt = internalDate ?? nowIso()
+  const outer = verifiedTransport && sourceBytes
+    ? await verifyEmbeddedInboundSignature({ raw: sourceBytes, receivedAt })
+    : null
+  const wrapper = outer?.content ? rawSourceToText(outer.content) : rawEmail
   const smime = await unpackInboundSmimeIfNeeded({
-    rawEmail,
+    rawEmail: wrapper,
     environment: input.mailbox.environment,
     companyId: input.mailbox.company_id,
   });
-  const parseSource = smime.decryptedText ?? rawEmail;
-  const parsedMime = splitMimeParts(smime.decryptedText ?? sourceBytes ?? rawEmail);
+  const inner = verifiedTransport && smime.decryptedText
+    ? await verifyEmbeddedInboundSignature({ raw: smime.decryptedText, receivedAt })
+    : null
+  const signature = outer && inner && outer.status !== 'absent' && inner.status !== 'absent'
+    ? { status: 'failed', fingerprintSha256: null }
+    : outer && outer.status !== 'absent' ? outer : inner ?? outer
+  const source = inner?.content ?? smime.decryptedText ?? outer?.content ?? sourceBytes ?? rawEmail
+  const parseSource = Buffer.isBuffer(source) ? rawSourceToText(source) : source
+  const parsedMime = splitMimeParts(source)
+  if (verifiedTransport && signature) {
+    verifiedTransport.senderChecks = {
+      ...receiverChecks(rawEmail ?? '', receivingHost(input.mailbox.imap_host, input.mailbox.environment)),
+      smime: signature.status,
+      signer: signature.fingerprintSha256,
+      signedPayload: signature.status === 'verified' && parsedMime.rawEdifactPayload
+        ? sha256(parsedMime.rawEdifactPayload) : null,
+    }
+  }
   // The certificate that decrypted the mail (a company-bound certificate row or
   // EDIEL_SMIME_CERT_COMPANY_ID) is evidence of the key, never of the tenant.
   // Only a company-owned mailbox names a company at storage; the EDIFACT

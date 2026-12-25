@@ -26,3 +26,31 @@ it('keeps every earlier physical header error and stops505 after header203 rejec
  expect(runtime.transactionDispositions.every(own=>own.disposition==='guide_rejected')).toBe(true)
  expect(runtime.validation.issues.filter(i=>i.severity==='error'&&i.kind==='functional')).toEqual([])
 })
+
+it('renders issuer 203 only for the original qualified header and rejects copied or altered evidence', async () => {
+  const { renderAperakEdiel } = await import('@/lib/ediel/aperakEngine')
+  const input = setup()
+  const { message, policy } = input
+  io.rpc.mockResolvedValue(reply(input, { messageReferenceCollision: true }))
+  const issuerIdentityAuthority = await readUtiltsIssuerIdentityAuthority(input)
+  const runtime = runUtiltsRuntimeForMessage(message, { canonicalPolicy: policy, issuerIdentityAuthority })
+  const errors = runtime.ackPlan.utiltsHeaderRejection!.applicationErrors
+  const render = (applicationErrors = errors, change = {}) => renderAperakEdiel({
+    source: {
+      id: message.id, companyId: message.company_id, environment: message.environment,
+      messageFamily: 'UTILTS', messageCode: message.message_code, rawPayload: message.raw_payload,
+      messageReceivedAt: message.message_received_at, createdAt: message.created_at, ...change,
+    },
+    refs: { documentReference: 'DOC' }, externalReference: 'OWN-ACK', transactionReference: 'OWN-DM',
+    outcome: 'negative', applicationErrors, utiltsHeaderRejected: true,
+  })
+  const wire = render().segments.join("'")
+  expect(wire).toContain('ERC+42')
+  expect(wire).not.toContain('RFF+ACW')
+  expect(() => render([...errors])).toThrow('utilts_header_aperak_scope_invalid')
+  for (const change of [{ id: 'other' }, { companyId: 'other' }, { environment: 'other' }, { rawPayload: message.raw_payload + ' ' }]) {
+    expect(() => render(errors, change)).toThrow('utilts_header_aperak_scope_invalid')
+  }
+  Object.assign(errors[0], { text: 'CHANGED' })
+  expect(() => render()).toThrow('utilts_header_aperak_scope_invalid')
+})

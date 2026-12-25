@@ -217,6 +217,7 @@ async function processInboundUtiltsMessageOnce(params: {
   canonicalPolicy?: CanonicalEdielPolicy | null
   canonicalDecision?: CanonicalRuntimeDecision | null
   polledE66RequestScope?: PolledE66RequestScope
+  confirmDurableE66IssuerReview?: () => Promise<void>
   holdDurableE66Sg11FormatReview?: () => Promise<void>
   holdDurableE66MissingPeakReview?: (assessmentId: string, transactionId: string) => Promise<void>
   holdDurableE66SeparatePeakReview?: (
@@ -436,7 +437,10 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionDispositions.length === 1 &&
     transactionDispositions[0].disposition === 'guide_rejected' &&
     transactionDispositions[0].responseType === 'negative_aperak' &&
-    (transactionDispositions[0].issueCodes.includes(E66_INVALID_REGISTRATION_DATE_ISSUE) ||
+    ((transactionDispositions[0].issueCodes.length === 1 &&
+      ['UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE','UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE']
+        .includes(transactionDispositions[0].issueCodes[0])) ||
+      transactionDispositions[0].issueCodes.includes(E66_INVALID_REGISTRATION_DATE_ISSUE) ||
       (transactionDispositions[0].issueCodes.includes('UTILTS_TIMEZONE_INVALID') &&
         ackPlan.utiltsHeaderRejection?.applicationErrors.some(issue => issue.ercCode === '42' && issue.fieldCode === '206')))
 
@@ -614,6 +618,13 @@ async function processInboundUtiltsMessageOnce(params: {
       return { message, matchedDataRequest: null, ackIds, internalReviewRequired: true,
         outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null }
     }
+  }
+  if (companyId && messageCode === 'E66' && params.commitDurableE66Qualification &&
+      params.confirmDurableE66IssuerReview && transactionDispositions.length > 0 &&
+      transactionDispositions.every(tx => tx.disposition === 'internal_review' && tx.responseType === 'none' &&
+        tx.issueCodes.length === 1 && tx.issueCodes[0] === 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE')) {
+    await params.confirmDurableE66IssuerReview()
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
   }
   if (params.commitDurableE66Qualification && !persistRegistrationRejection && (
     !companyId || messageCode !== 'E66' || structuralDecisionRequired || !runtime.validation.ok ||

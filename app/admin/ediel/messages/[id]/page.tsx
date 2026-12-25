@@ -376,6 +376,9 @@ export default async function AdminEdielMessageDetailPage({
  )
  }
 
+ const mailChecks = message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS'
+   ? await (await import('@/lib/ediel/utilts/mailChecks')).mailChecksSummary(message.company_id, message.id)
+   : null
  const [relatedAckStatus, linkedMessage, routeRuntime, versionWindow, inboundReview] = await Promise.all([
  readBusinessAckStatusForDisplay({ actorUserId: context.userId, sourceMessageId: message.id, companyId, environment: message.environment }),
  message.related_message_id
@@ -458,6 +461,7 @@ export default async function AdminEdielMessageDetailPage({
  {message.direction === 'outbound' && message.company_id ? <EdielDeliveryReportsPanel key={`delivery-${message.id}`} messageId={message.id} /> : null}
  {inboundReview ? <EdielInboundCasesPanel cases={[inboundReview]} technical={isPlatformAdmin} /> : null}
  {message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS' && message.raw_payload ? <ReceivedSeriesPanel message={{ ...message, company_id: message.company_id }} /> : null}
+ {mailChecks ? <p className="text-sm"><strong>Mejlkontroller</strong> {mailChecks}</p> : null}
  {message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS' ? <p className="text-sm"><Link href={`/admin/metering?rapporttider=${message.id}`} className="font-semibold text-slate-900 underline">Rapporttider för mottagna kvartar</Link></p> : null}
 {message.company_id && message.direction === 'inbound' && message.message_standard === 'edifact' && message.message_family === 'PRODAT' && ['Z04','Z05','Z06','Z10'].includes(message.message_code ?? '') ? <ReceivedStructureReview closure={message.message_code === 'Z05'} companyId={message.company_id} sourceMessageId={message.id} environment={message.environment}/> : null}
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
