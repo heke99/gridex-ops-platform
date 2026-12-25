@@ -5,12 +5,14 @@ import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { agreement, db, id, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { invoiceDraft, invoiceId, itemId, openInvoiceGates, ownInvoiceSeries, plan } from './helpers/productionInvoice'
 
-const service = vi.hoisted(() => ({ client: null as unknown }))
+// Plattformens reservadress finns, så att provet visar att den inte används.
+const service = vi.hoisted(() => { process.env.PLATFORM_FALLBACK_FROM_EMAIL = 'reserv@example.com'; return { client: null as unknown } })
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get: (_t, key) => (service.client as Record<string | symbol, unknown>)[key] }) }))
 const partner = vi.hoisted(() => ({ create: vi.fn() }))
-vi.mock('@/lib/integrations/billing/capway/client', () => ({ CapwayApticClient: class { createInvoices = partner.create } }))
-vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: async () => { throw new Error('partner_reached') } }))
+vi.mock('@/lib/integrations/billing/capway/client', async original => ({ ...await original<object>(), CapwayApticClient: class { createInvoices = partner.create } }))
+vi.mock('@/lib/integrations/billing/capway/auth', () => ({ resolveCapwayConnectionConfig: async ({ companyId, environment }: { companyId: string; environment: string }) =>
+  ({ companyId, environment, provider: 'capway_aptic', baseUrl: 'http://127.0.0.1', authMode: 'apikey', defaultService: 'exempel', defaultFinancingMode: 'invoice_service' }) }))
 
 vi.setConfig({ testTimeout: 60_000 })
 setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export'])
@@ -74,8 +76,8 @@ describe('nothing to pay', () => {
     const [mail, ...more] = await mails()
     expect(more).toEqual([]); expect(mail).toMatchObject({ company_id: id(1), to_email: 'kund@example.com' })
     for (const body of [mail.html_body, mail.text_body]) {
-      for (const part of ['Att betala: 0,00 kr', 'Du behöver inte betala något', 'Elförbrukning', '32,00 kr', '8,00 kr', '40,00 kr', 'Produktion', '-60,00 kr', 'Sparas till nästa faktura', '20,00 kr', 'Självfakturering', 'F1-0001']) expect(body).toContain(part)
-      expect(body).not.toMatch(/OCR|förfallo|betala senast|bankgiro|påminnelse|inkasso/i)
+      for (const part of ['Att betala: 0,00 kr', 'Du behöver inte betala något', 'Elförbrukning', '32,00 kr', '8,00 kr', '40,00 kr', 'Produktion', '-60,00 kr', 'Sparas till nästa faktura', '20,00 kr', 'Självfakturering', 'F1-0001', 'ingen, det finns inget att betala']) expect(body).toContain(part)
+      expect(body).not.toMatch(/OCR|förfallodag: ?(<\/strong>)? ?\d|betala senast|bankgiro|påminnelse|inkasso/i)
     }
     expect(await settled()).toMatchObject([{ delivery_status: 'queued', delivery_method: 'email' }])
     const { deliverWaitingSettledInvoices } = await import('@/lib/billing/settledInvoiceDelivery')
@@ -101,6 +103,12 @@ describe('nothing to pay', () => {
     await approveMonth('nordfin')
     expect(await settled()).toMatchObject([{ delivery_status: 'task' }]); expect(await tasks()).toBe(1); expect(await mails()).toEqual([])
   })
+  it('never uses the address of the platform, even when the company allows a fallback', async () => {
+    await invoice({ provider: 'nordfin', amount: 40, delivery: 'email', sender: false })
+    await db.query(`insert into public.company_email_settings(company_id,sender_name,sender_email,sender_mode,verification_status,is_active,fallback_allowed) values ($1,'Bolag','faktura@example.com','fallback_platform_sender','not_started',true,true)`, [id(1)])
+    await approveMonth('nordfin')
+    expect(await settled()).toMatchObject([{ delivery_status: 'task', delivery_method: 'email' }]); expect(await mails()).toEqual([]); expect(await tasks()).toBe(1)
+  })
   it('without a number series: a case and an open invoice that can be settled later', async () => {
     await invoice({ provider: 'nordfin', amount: 40, delivery: 'email' })
     await db.query('delete from public.company_number_sequences where company_id=$1', [id(1)])
@@ -123,6 +131,32 @@ describe('an amount to pay', () => {
     const { result, selection } = await approveMonth('nordfin')
     expect(result, JSON.stringify(result)).toMatchObject({ approved: 1, sent: 0, failed: 0 })
     expect(selection.entries[0]).toMatchObject({ amountIncVat: '1000', amountToPay: '940' }); expect(await status()).toBe('draft'); expect(await mails()).toEqual([])
+  })
+  // Med ett okänt svar efter att sändningen har börjat ska partnern tillfrågas. Fakturan har då samma läge för kunden.
+  it.each([['before it was accepted', false], ['after the sending had begun', true]])('refused by the partner %s: an urgent case, and the balance is unchanged', async (_when, begun) => {
+    const { CapwayApiError } = await import('@/lib/integrations/billing/capway/client')
+    partner.create.mockImplementation(async (_payload: unknown, _key: string, begin: (body: string) => Promise<void>) => {
+      if (begun) await begin('{}')
+      throw new CapwayApiError({ message: 'Okänd rad', httpStatus: 400 })
+    })
+    await invoice({ provider: 'capway_aptic', amount: 1000, delivery: 'email' })
+    const before = await value('select gridex_production_settings.credit_balance_v1($1,$2)', [id(1), id(21)])
+    const { result } = await approveMonth('capway_aptic')
+    expect(result, JSON.stringify(result)).toMatchObject({ approved: 1, sent: 0, failed: 1 }); expect(partner.create).toHaveBeenCalledTimes(1); expect(await status()).toBe(begun ? 'draft' : 'failed')
+    expect(await value(`select count(*)::int from public.customer_operation_tasks where task_type='production_invoice_refused' and priority='urgent' and customer_id=$1`, [id(21)])).toBe(1)
+    expect(await value('select gridex_production_settings.credit_balance_v1($1,$2)', [id(1), id(21)])).toBe(before)
+  })
+  it('one company with failing rows does not stop another, and a person takes over after five tries', async () => {
+    await invoice({ provider: 'nordfin', amount: 40, delivery: 'email' }); await invoice({ provider: 'nordfin', amount: 40, delivery: 'email', email: 'annan@example.com', n: 2 })
+    // Bolagets kö tar inte emot brevet. Fakturan är ändå reglerad och väntar på leverans.
+    await db.exec(`create function pg_temp.stop() returns trigger language plpgsql as 'begin raise exception ''kön svarar inte''; end'; create trigger zz_stop before insert on public.tenant_email_outbox for each row execute function pg_temp.stop()`)
+    for (const n of [1, 2]) await approveMonth('nordfin', n)
+    await db.exec(`drop trigger zz_stop on public.tenant_email_outbox; create trigger zz_stop before insert on public.tenant_email_outbox for each row when (new.company_id='${id(1)}') execute function pg_temp.stop()`)
+    const { deliverWaitingSettledInvoices } = await import('@/lib/billing/settledInvoiceDelivery')
+    expect(await deliverWaitingSettledInvoices(null)).toEqual({ delivered: 1, waiting: 1 }); expect((await mails()).map(m => m.company_id)).toEqual([id(2)])
+    for (let i = 0; i < 4; i += 1) await deliverWaitingSettledInvoices(null)
+    expect(await deliverWaitingSettledInvoices(null)).toEqual({ delivered: 0, waiting: 0 }); expect(await tasks()).toBe(1)
+    expect(await value('select delivery_status from gridex_production_settings.settled_invoices where company_id=$1', [id(1)])).toBe('task')
   })
   it('stops when the production has changed after the plan', async () => {
     await invoice({ provider: 'nordfin', amount: 1000 })

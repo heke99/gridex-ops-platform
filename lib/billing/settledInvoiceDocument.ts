@@ -11,9 +11,14 @@ const SETTLED = 'Du behöver inte betala något. Fakturan är reglerad med din e
 export function renderSettledInvoice(row: InvoiceFileRow, issuer: SettledInvoiceIssuer, invoiceDate: string): { subject: string; html: string; text: string } {
   const production = row.production
   if (!production || production.amount_to_pay !== 0 || !row.invoice_number) throw new Error('settled_invoice_invalid')
+  const contract = row.electricity?.contract, facilities = row.electricity?.facilities ?? []
+  const all = (key: 'facility_id' | 'grid_area' | 'grid_owner') => [...new Set(facilities.map(f => f[key]).filter(Boolean))].join(', ')
   const facts: Array<[string, string]> = [
     ['Fakturanummer', row.invoice_number], ['Fakturadatum', invoiceDate], ['Kundnummer', row.customer_number ?? ''], ['Period', [row.period_start, row.period_end].filter(Boolean).join(' – ')],
-    ['Elområde', row.price_area ?? ''], ['Förbrukning', `${number(row.kwh, 3)} kWh`], ['Anläggning', row.electricity?.facilities.map(f => f.facility_id).filter(Boolean).join(', ') ?? ''], ['Er referens', row.reference ?? ''],
+    ['Elområde', row.price_area ?? ''], ['Förbrukning', `${number(row.kwh, 3)} kWh`], ['Anläggning', all('facility_id')], ['Områdes-id', all('grid_area')], ['Nätföretag', all('grid_owner')], ['Er referens', row.reference ?? ''],
+    ['Avtal', [contract?.name, contract?.number].filter(Boolean).join(', ')], ['Avtalet gäller från', contract?.start_date ?? ''], ['Bindningstiden slutar', contract?.binding_end_date ?? ''],
+    ['Uppsägningstid', contract?.notice_months == null ? '' : `${contract.notice_months} ${contract.notice_months === 1 ? 'månad' : 'månader'}`],
+    ['Förfallodag', 'ingen, det finns inget att betala'],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]))
   const lines = (rows: InvoiceFileRow['lines']) => rows.map(l => ({
     description: l.description, quantity: l.quantity == null ? '' : `${number(l.quantity, 6)} ${l.unit ?? ''}`.trim(), net: kronor(l.amount_ex_vat),
@@ -22,7 +27,7 @@ export function renderSettledInvoice(row: InvoiceFileRow, issuer: SettledInvoice
   const electricity = lines(row.lines), deducted = lines(production.lines)
   const totals: Array<[string, string]> = [['Summa el före moms', kronor(row.amount_ex_vat)], ['Moms', kronor(row.vat_amount)], ['Summa el inklusive moms', kronor(row.amount_inc_vat)]]
   const customer = [row.recipient ?? row.customer_name, row.street, [row.postal_code, row.city].filter(Boolean).join(' ')].filter(Boolean)
-  const contact = [issuer.orgNumber ? `Organisationsnummer ${issuer.orgNumber}` : '', issuer.vatNumber ? `Momsnummer ${issuer.vatNumber}` : '', issuer.email ?? '', issuer.phone ?? ''].filter(Boolean)
+  const contact = [issuer.orgNumber ? `Organisationsnummer ${issuer.orgNumber}` : '', issuer.vatNumber ? `Momsnummer ${issuer.vatNumber}` : '', issuer.email ? `Kundtjänst ${issuer.email}` : '', issuer.phone ? `Telefon ${issuer.phone}` : ''].filter(Boolean)
   const cell = 'padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top'
   const table = (rows: ReturnType<typeof lines>) => `<table style="width:100%;border-collapse:collapse;font-size:14px"><thead><tr>${['Beskrivning', 'Antal', 'Före moms', 'Moms', 'Inklusive moms'].map(h => `<th scope="col" style="${cell}">${h}</th>`).join('')}</tr></thead><tbody>${
     rows.map(l => `<tr>${[l.description, l.quantity, l.net, l.vat, l.total].map(v => `<td style="${cell}">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`

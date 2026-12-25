@@ -1,4 +1,5 @@
 import type { InvoiceFileRow } from '@/lib/billing/invoiceFileExport'
+import { productionPartnerLines } from '@/lib/production/invoiceSection'
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
 
 /**
@@ -83,7 +84,7 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
     const production = row.production
     // En faktura utan något att betala går aldrig till partnern.
     if (production && production.amount_to_pay <= 0) throw new Error('nordfin_nothing_to_pay')
-    const lines = production ? [...row.lines, ...production.lines] : row.lines
+    const lines = production ? [...row.lines, ...productionPartnerLines(production.lines)] : row.lines
     const added = (key: 'amount_ex_vat' | 'vat_amount') => (production?.lines ?? []).reduce((sum, line) => sum + Math.round((line[key] ?? 0) * 100), 0)
     const withProduction = (value: number, key: 'amount_ex_vat' | 'vat_amount') => production ? (Math.round(value * 100) + added(key)) / 100 : value
     const deliveryMethod = row.delivery_method ?? (row.email ? 'email' : 'paper')
@@ -166,16 +167,6 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push('      </Contract>')
     }
     out.push('    </Electricity>')
-    if (production) {
-      out.push('    <Production>')
-      for (const part of production.parts) {
-        out.push('      <ProductionPart>')
-        out.push(el('Title', part.title, '        '))
-        for (const text of part.rows) out.push(el('Text', text, '        '))
-        out.push('      </ProductionPart>')
-      }
-      out.push('    </Production>')
-    }
     out.push('    <InvoiceSpecification>')
     for (const line of lines) {
       const vatRate = line.vat_rate ?? NORDFIN_VAT_PERCENT / 100

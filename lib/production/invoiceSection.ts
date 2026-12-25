@@ -73,6 +73,18 @@ export function productionInvoiceLines(offset: Offset): ProductionInvoiceLine[] 
   return lines
 }
 
+/** Raderna i partnerns fil. Bara radtyper som finns i docs/billing/nordfin-exempelfil.xml, och som där alltid antal, enhet och pris. Beloppen är desamma. */
+const PARTNER_LINE_TYPE: Record<string, string> = { production: 'energy_correction', production_fee: 'monthly_fee', production_balance: 'energy_correction' }
+export function productionPartnerLines<T extends { line_type?: string | null; quantity: number | null; unit: string | null; unit_price_ex_vat: number | null; amount_ex_vat: number }>(lines: readonly T[]) {
+  return lines.map(l => {
+    const lineType = PARTNER_LINE_TYPE[l.line_type ?? '']
+    if (!lineType) throw new Error('production_invoice_section_invalid')
+    const quantity = l.quantity || (l.amount_ex_vat < 0 ? -1 : 1)
+    return { ...l, line_type: lineType, quantity, unit: l.quantity ? l.unit : 'st',
+      unit_price_ex_vat: l.unit_price_ex_vat ?? Number((l.amount_ex_vat / quantity).toFixed(6)) }
+  })
+}
+
 export const productionSelfInvoiceNumbers = (offset: Pick<ProductionOffset, 'section'>) => offset.section.parts.flatMap(documentNumbers)
 
 const decimal = (value: string) => value.replace('.', ',')
@@ -84,7 +96,7 @@ const percentText = (percent: number | string | null) => `Moms ${decimal(String(
 
 export type ProductionDocumentPart = { title: string; rows: string[] }
 const WAITS_FOR: Record<string, string> = {
-  vat_status_missing: 'din momsuppgift är klar', hold_agreement: 'villkoren för självfakturering är godkända',
+  vat_status_missing: 'din momsuppgift är klar', hold_vat_status: 'din momsuppgift är klar', hold_agreement: 'villkoren för självfakturering är godkända',
   hold_own_invoice: 'din egen faktura är registrerad', objected: 'din invändning är behandlad',
 }
 /** NY.64: kunden ser sin inmatning även när ersättningen ännu inte får avräknas. Inget belopp och ingen dag utlovas. */

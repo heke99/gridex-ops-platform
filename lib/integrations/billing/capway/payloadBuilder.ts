@@ -1,5 +1,5 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
-import { productionDocumentParts, productionInvoiceLines } from '@/lib/production/invoiceSection'
+import { productionInvoiceLines, productionPartnerLines } from '@/lib/production/invoiceSection'
 import type { ProductionOffset } from '@/lib/production/invoiceOffset'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 
@@ -122,7 +122,7 @@ export function buildCapwayInvoicePayload(input: {
   if (offset && (!offset.frozenAt || offset.reversedAt || BigInt(offset.amountToPayOre) <= BigInt(0))) {
     throw new Error('Capway-export blockerad: fakturan har inget att betala eller ett avdrag som inte är godkänt.')
   }
-  const production = offset ? productionInvoiceLines(offset) : []
+  const production = offset ? productionPartnerLines(productionInvoiceLines(offset)) : []
   const pricingLines: Record<string, unknown>[] = offset ? [...input.pricingLines, ...production] : input.pricingLines
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
@@ -254,7 +254,6 @@ export function buildCapwayInvoicePayload(input: {
           { name: 'gridex_billing_underlay_id', value: [stringValue(input.pricingRun.billing_underlay_id) ?? ''] },
           { name: 'gridex_price_area', value: [priceArea] },
           { name: 'Elområde', value: [priceArea] },
-          ...(offset ? [{ name: 'gridex_production', value: productionDocumentParts(offset).map(part => [part.title, ...part.rows].join('. ')) }] : []),
         ],
       },
     ],

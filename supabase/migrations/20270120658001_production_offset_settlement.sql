@@ -211,18 +211,18 @@ BEGIN
  UPDATE public.customer_invoices i SET amount_to_pay = (p_plan->>'amountToPayOre')::numeric/100 WHERE i.company_id = p_company_id AND i.id = p_invoice_id;
 END $$;
 
--- The draft for the consumption point of the plant, otherwise the largest draft of the month. A grouped invoice counts as one.
+-- A real draft always comes before a test draft. Then the draft for the consumption point of the plant, otherwise the largest draft of the month. A grouped invoice counts as one.
 CREATE FUNCTION gridex_production_settings.offset_invoice_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text) RETURNS uuid
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  WITH drafts AS (
-  SELECT i.id, i.amount_inc_vat, ARRAY[u.metering_point_id] points
+  SELECT i.id, i.amount_inc_vat, e.environment, ARRAY[u.metering_point_id] points
    FROM public.customer_invoices i JOIN public.invoice_export_items e ON e.company_id = i.company_id AND e.id = i.invoice_export_item_id
    JOIN public.invoice_export_runs r ON r.company_id = e.company_id AND r.id = e.export_run_id
    JOIN public.billing_underlays u ON u.company_id = e.company_id AND u.id = e.billing_underlay_id
    WHERE i.company_id = p_company_id AND i.customer_id = p_customer_id AND i.status = 'draft' AND e.status = 'pending' AND e.export_file_id IS NULL
     AND r.billing_month = p_billing_month AND i.metadata#>>'{approval,status}' IS DISTINCT FROM 'approved'
   UNION ALL
-  SELECT i.id, i.amount_inc_vat, ARRAY(SELECT u.metering_point_id FROM gridex_invoice_groups.sources s
+  SELECT i.id, i.amount_inc_vat, g.environment, ARRAY(SELECT u.metering_point_id FROM gridex_invoice_groups.sources s
      JOIN public.billing_underlays u ON u.company_id = s.company_id AND u.id = s.billing_underlay_id WHERE s.company_id = g.company_id AND s.invoice_id = g.invoice_id)
    FROM gridex_invoice_groups.drafts g JOIN public.customer_invoices i ON i.company_id = g.company_id AND i.id = g.invoice_id
    WHERE g.company_id = p_company_id AND g.customer_id = p_customer_id AND g.billing_month = p_billing_month AND i.status = 'draft' AND i.invoice_number IS NULL
@@ -234,16 +234,38 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
    WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND m.consumption_metering_point_id IS NOT NULL
  )
  SELECT d.id FROM drafts d WHERE d.amount_inc_vat >= 0
- ORDER BY EXISTS (SELECT FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = d.id) DESC,
+ ORDER BY d.environment = 'production' DESC, EXISTS (SELECT FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = d.id) DESC,
   EXISTS (SELECT FROM own WHERE own.point = ANY (d.points)) DESC, d.amount_inc_vat DESC, d.id LIMIT 1
 $$;
+
+-- A plan on a test draft never holds the money when there is a real draft.
+CREATE FUNCTION gridex_production_settings.release_test_plan_v1(p_company_id uuid, p_customer_id uuid, p_invoice_id uuid, p_actor_user_id uuid) RETURNS void
+LANGUAGE plpgsql SET search_path TO pg_catalog AS $$
+DECLARE test_invoice uuid;
+BEGIN
+ IF NOT EXISTS (SELECT FROM public.invoice_export_items e JOIN public.customer_invoices i ON i.company_id = e.company_id AND i.invoice_export_item_id = e.id
+    WHERE i.company_id = p_company_id AND i.id = p_invoice_id AND e.environment = 'production')
+  AND NOT EXISTS (SELECT FROM gridex_invoice_groups.drafts g WHERE g.company_id = p_company_id AND g.invoice_id = p_invoice_id AND g.environment = 'production') THEN RETURN; END IF;
+ FOR test_invoice IN SELECT o.invoice_id FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.customer_id = p_customer_id AND o.frozen_at IS NULL
+  AND o.invoice_id <> p_invoice_id AND (EXISTS (SELECT FROM public.customer_invoices i JOIN public.invoice_export_items e ON e.company_id = i.company_id AND e.id = i.invoice_export_item_id
+     WHERE i.company_id = o.company_id AND i.id = o.invoice_id AND e.environment = 'test')
+   OR EXISTS (SELECT FROM gridex_invoice_groups.drafts g WHERE g.company_id = o.company_id AND g.invoice_id = o.invoice_id AND g.environment = 'test')) LOOP
+  PERFORM FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.id = test_invoice FOR UPDATE;
+  IF gridex_production_settings.release_invoice_offset_v1(p_company_id, test_invoice, p_actor_user_id, 'Skarp faktura finns') THEN
+   UPDATE public.customer_invoices i SET amount_to_pay = NULL WHERE i.company_id = p_company_id AND i.id = test_invoice;
+  END IF;
+ END LOOP;
+END $$;
 
 CREATE FUNCTION gridex_production_settings.plan_customer_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text, p_actor_user_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SET search_path TO pg_catalog AS $$
 DECLARE invoice uuid; plan jsonb; content jsonb; notice jsonb;
 BEGIN
  PERFORM gridex_production_settings.lock_production_customer_v1(p_company_id, p_customer_id);
+ -- Before the invoice row, in the same order as the approval. The rows saved below refer to the company.
+ PERFORM FROM public.companies c WHERE c.id = p_company_id FOR KEY SHARE;
  invoice := gridex_production_settings.offset_invoice_v1(p_company_id, p_customer_id, p_billing_month);
+ PERFORM gridex_production_settings.release_test_plan_v1(p_company_id, p_customer_id, invoice, p_actor_user_id);
  -- An earlier invoice is still being reviewed. Its plan holds the money until it is approved or stopped.
  IF EXISTS (SELECT FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.customer_id = p_customer_id
    AND o.frozen_at IS NULL AND o.invoice_id IS DISTINCT FROM invoice) THEN
@@ -353,6 +375,9 @@ BEGIN
   IF p_expected_sha256 IS NOT NULL THEN RAISE EXCEPTION 'production_offset_changed' USING ERRCODE = '40001'; END IF;
   RETURN;
  END IF;
+ -- A plan that appeared after the approval began stops here, before any more locks are taken.
+ IF o.sha256 IS DISTINCT FROM p_expected_sha256 THEN RAISE EXCEPTION 'production_offset_changed' USING ERRCODE = '40001'; END IF;
+ IF o.frozen_at IS NOT NULL THEN RETURN; END IF;
  PERFORM gridex_production_settings.lock_production_customer_v1(p_company_id, o.customer_id);
  SELECT * INTO o FROM gridex_production_settings.invoice_offsets x WHERE x.company_id = p_company_id AND x.invoice_id = p_invoice_id FOR UPDATE;
  IF o.sha256 IS DISTINCT FROM p_expected_sha256 THEN RAISE EXCEPTION 'production_offset_changed' USING ERRCODE = '40001'; END IF;
@@ -535,9 +560,21 @@ $new$ || old_text;
  END IF;
  EXECUTE replace(replace(body, old_text, 'greatest(round(coalesce(i.amount_to_pay, i.amount_inc_vat) + coalesce(sum(n.amount_inc_vat), 0), 2), 0)'),
   'GROUP BY i.id, i.amount_inc_vat;', 'GROUP BY i.id, i.amount_inc_vat, i.amount_to_pay;');
+ target := (SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'gridex_invoice_groups'::regnamespace AND p.proname = 'single_credit_receipt_v1');
+ body := pg_get_functiondef(target);
+ FOR old_text, new_text IN VALUES ('(SELECT round(i.amount_inc_vat + coalesce(', '(SELECT round(CASE WHEN i.amount_to_pay IS NULL THEN i.amount_inc_vat + coalesce('),
+  ('= (p_note.company_id, p_note.original_invoice_id)), 0), 2)::text
+      FROM', '= (p_note.company_id, p_note.original_invoice_id)), 0)
+      ELSE greatest(i.amount_to_pay + coalesce((SELECT sum(n.amount_inc_vat) FROM gridex_invoice_groups.single_credit_notes n
+        WHERE (n.company_id, n.original_invoice_id) = (p_note.company_id, p_note.original_invoice_id)), 0), 0) END, 2)::text
+      FROM') LOOP
+  IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_credit_receipt_source_changed'; END IF;
+  body := replace(body, old_text, new_text);
+ END LOOP;
+ EXECUTE body;
 END $migration$;
 
--- A stopped invoice gives the used money back to the balance. The document stays and is never issued again.
+-- PB.07. A stopped or credited invoice gives the used money back to the balance, whoever reports it. The document stays and is never issued again.
 CREATE FUNCTION gridex_production_settings.release_invoice_offset_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text) RETURNS boolean
 LANGUAGE plpgsql SET search_path TO pg_catalog AS $$
 DECLARE o gridex_production_settings.invoice_offsets; applied bigint;
@@ -564,13 +601,27 @@ END $$;
 CREATE FUNCTION gridex_production_settings.stopped_invoice_offset_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
- IF gridex_production_settings.release_invoice_offset_v1(NEW.company_id, NEW.id, NEW.updated_by, 'Fakturan stoppades') THEN NEW.amount_to_pay := NULL; END IF;
+ IF gridex_production_settings.release_invoice_offset_v1(NEW.company_id, NEW.id, NEW.updated_by,
+  CASE NEW.status WHEN 'credited' THEN 'Fakturan krediterades' ELSE 'Fakturan stoppades' END) THEN NEW.amount_to_pay := NULL; END IF;
  RETURN NEW;
 END $$;
 -- Runs before production_amount_to_pay_update, which checks the result.
 CREATE TRIGGER production_aa_stopped_invoice BEFORE UPDATE OF status ON public.customer_invoices FOR EACH ROW
- WHEN (OLD.amount_to_pay IS NOT NULL AND NEW.status IN ('void','cancelled') AND OLD.status NOT IN ('void','cancelled'))
+ WHEN (OLD.amount_to_pay IS NOT NULL AND NEW.status IN ('void','cancelled','credited') AND OLD.status NOT IN ('void','cancelled','credited'))
  EXECUTE FUNCTION gridex_production_settings.stopped_invoice_offset_v1();
+-- The partner refused the invoice, or it could not be sent. The deduction stays used while the invoice is valid, and a person must act at once.
+CREATE FUNCTION gridex_production_settings.refused_invoice_offset_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+BEGIN
+ INSERT INTO public.customer_operation_tasks(company_id, customer_id, task_type, priority, title, metadata, created_by)
+ SELECT NEW.company_id, NEW.customer_id, 'production_invoice_refused', 'urgent', 'Fakturan med avdrag för elproduktion har inte tagits emot av fakturapartnern',
+  jsonb_build_object('code', 'invoice_refused', 'invoiceId', NEW.id), NEW.updated_by
+ WHERE NOT EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = NEW.company_id AND t.customer_id = NEW.customer_id AND t.task_type = 'production_invoice_refused'
+  AND t.metadata->>'invoiceId' = NEW.id::text AND t.status IN ('open','in_progress','blocked','action_required'));
+ RETURN NULL;
+END $$;
+CREATE TRIGGER production_refused_invoice AFTER UPDATE OF status ON public.customer_invoices FOR EACH ROW
+ WHEN (NEW.amount_to_pay IS NOT NULL AND NEW.status = 'failed' AND OLD.status IS DISTINCT FROM 'failed') EXECUTE FUNCTION gridex_production_settings.refused_invoice_offset_v1();
 CREATE FUNCTION gridex_production_settings.stopped_group_offset_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
@@ -614,6 +665,8 @@ CREATE TABLE gridex_production_settings.settled_invoices (
  delivery_method text CHECK (delivery_method IN ('email','paper')),
  delivery_status text NOT NULL DEFAULT 'waiting' CHECK (delivery_status IN ('waiting','queued','task','test')),
  delivery_reference text CHECK (btrim(delivery_reference) <> ''),
+ last_tried_at timestamptz,
+ failed_tries integer NOT NULL DEFAULT 0 CHECK (failed_tries >= 0),
  settled_by uuid NOT NULL,
  settled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY (company_id, invoice_id),
@@ -675,7 +728,7 @@ BEGIN
  RETURN to_jsonb(done) || '{"existing":false}';
 END $$;
 
--- One invoice, or the oldest that still wait. The scheduler reads every company.
+-- One invoice, or those that still wait. The scheduler reads every company in turn, and a row that failed goes last in its own company.
 CREATE FUNCTION public.ediel_settled_invoice_deliveries_v1(p_company_id uuid, p_invoice_id uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
@@ -686,7 +739,7 @@ BEGIN
   FROM gridex_production_settings.settled_invoices s JOIN public.customer_invoices i ON i.company_id = s.company_id AND i.id = s.invoice_id
   WHERE (p_company_id IS NULL OR s.company_id = p_company_id)
    AND CASE WHEN p_invoice_id IS NULL THEN s.delivery_status = 'waiting' ELSE s.invoice_id = p_invoice_id END
-  ORDER BY s.settled_at, s.invoice_id LIMIT 200) found);
+  ORDER BY row_number() OVER (PARTITION BY s.company_id ORDER BY s.last_tried_at NULLS FIRST, s.settled_at, s.invoice_id), s.last_tried_at NULLS FIRST, s.settled_at, s.invoice_id LIMIT 200) found);
 END $$;
 
 -- Saved after the message is in the company's own queue, or together with a case when a person must deliver the invoice.
@@ -695,8 +748,15 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 DECLARE done gridex_production_settings.settled_invoices;
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501'; END IF;
- IF p_status IS NULL OR p_status NOT IN ('queued','task') OR (p_status = 'queued' AND (p_method IS DISTINCT FROM 'email' OR nullif(btrim(p_reference), '') IS NULL)) THEN
+ IF p_status IS NULL OR p_status NOT IN ('waiting','queued','task') OR (p_status = 'queued' AND (p_method IS DISTINCT FROM 'email' OR nullif(btrim(p_reference), '') IS NULL)) THEN
   RAISE EXCEPTION 'production_offset_input_invalid' USING ERRCODE = '22023';
+ END IF;
+ -- A try that did not finish. The reference counts it; without one the company only has to wait. A person takes over after five.
+ IF p_status = 'waiting' THEN
+  UPDATE gridex_production_settings.settled_invoices s SET last_tried_at = clock_timestamp(), failed_tries = s.failed_tries + (nullif(btrim(p_reference), '') IS NOT NULL)::integer
+   WHERE s.company_id = p_company_id AND s.invoice_id = p_invoice_id AND s.delivery_status = 'waiting' RETURNING * INTO done;
+  IF NOT FOUND OR done.failed_tries < 5 THEN RETURN; END IF;
+  p_status := 'task';
  END IF;
  UPDATE gridex_production_settings.settled_invoices s SET delivery_method = p_method, delivery_status = p_status, delivery_reference = nullif(btrim(p_reference), '')
   WHERE s.company_id = p_company_id AND s.invoice_id = p_invoice_id AND s.delivery_status = 'waiting' RETURNING * INTO done;
@@ -769,17 +829,23 @@ BEGIN
  RETURN result;
 END $$;
 
--- F5. A month is calculated again when its source has changed, also when the billing period is locked.
+-- F5, PB.07, PF.17. A month of any age is calculated again when its source has changed, also when the billing period is locked.
 -- Only the production statement gets a new version. No electricity invoice is created or changed.
+-- A source that cannot be read counts as changed. The calculation of that period then leaves its own case and does not stop the others.
+CREATE FUNCTION gridex_production_settings.production_source_changed_v1(p_company_id uuid, p_period_month text, p_supply_period_id uuid, p_basis jsonb) RETURNS boolean
+LANGUAGE plpgsql SET search_path TO pg_catalog AS $$
+BEGIN
+ RETURN NOT EXISTS (SELECT FROM gridex_production_settings.compensation_inputs_v1(p_company_id, p_period_month, p_supply_period_id) b WHERE b = p_basis);
+EXCEPTION WHEN OTHERS THEN RETURN true;
+END $$;
 CREATE FUNCTION public.ediel_stale_production_periods_v1(p_company_id uuid, p_run_month text, p_actor_user_id uuid, p_run_id uuid, p_lock_token uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
-DECLARE earliest text := to_char((p_run_month||'-01')::date - interval '36 months', 'YYYY-MM');
 BEGIN
  PERFORM gridex_production_settings.authorize_compensation_v1(p_company_id, p_run_month, p_actor_user_id, p_run_id, p_lock_token);
  RETURN (SELECT coalesce(jsonb_agg(DISTINCT m ORDER BY m), '[]') FROM (
   SELECT s.period_month m FROM gridex_production_settings.compensation_statements s
    JOIN public.customer_supply_periods p ON p.company_id = s.company_id AND p.id = s.supply_period_id
-   WHERE s.company_id = p_company_id AND s.period_month < p_run_month AND s.period_month >= earliest
+   WHERE s.company_id = p_company_id AND s.period_month < p_run_month
     AND NOT EXISTS (SELECT FROM gridex_production_settings.compensation_statements child WHERE child.company_id = s.company_id AND child.supersedes_id = s.id)
     AND ((NOT s.invoiceable AND s.basis->>'cancelled' IS DISTINCT FROM 'true') OR p.updated_at > s.created_at
      OR EXISTS (SELECT FROM public.normalized_metering_values n WHERE n.company_id = s.company_id AND n.supply_period_id = s.supply_period_id AND n.direction = 'production'
@@ -787,12 +853,15 @@ BEGIN
       AND n.period_start >= ((s.basis->>'firstDay')::date)::timestamp AT TIME ZONE 'Europe/Stockholm' - interval '1 day'
       AND n.period_start < ((s.basis->>'lastDay')::date + 2)::timestamp AT TIME ZONE 'Europe/Stockholm')
      OR EXISTS (SELECT FROM gridex_production_settings.customer_vat_statuses v WHERE v.company_id = s.company_id AND v.customer_id = s.customer_id AND v.created_at > s.created_at))
+    -- The same source gives the same result. These two stops also depend on other statements.
+    AND (s.holds @> '[{"code":"vat_limit_exceeded"}]' OR s.holds @> '[{"code":"legacy_underlay_exists"}]'
+     OR gridex_production_settings.production_source_changed_v1(s.company_id, s.period_month, s.supply_period_id, s.basis))
   UNION
   -- Values that arrived after the month had been run.
   SELECT to_char(n.period_start AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM') FROM public.normalized_metering_values n
    JOIN public.customer_supply_periods p ON p.company_id = n.company_id AND p.id = n.supply_period_id
    WHERE n.company_id = p_company_id AND n.direction = 'production' AND n.revision_status = 'current' AND n.billing_status = 'billable'
-    AND n.period_start >= (earliest||'-01')::date::timestamp AT TIME ZONE 'Europe/Stockholm' AND n.period_start < (p_run_month||'-01')::date::timestamp AT TIME ZONE 'Europe/Stockholm'
+    AND n.period_start < (p_run_month||'-01')::date::timestamp AT TIME ZONE 'Europe/Stockholm'
     AND NOT EXISTS (SELECT FROM gridex_production_settings.compensation_statements s WHERE s.company_id = n.company_id AND s.supply_period_id = n.supply_period_id
      AND s.period_month = to_char(n.period_start AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM'))
  ) x);
@@ -826,8 +895,8 @@ DECLARE routine regprocedure;
 BEGIN
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'gridex_production_settings'
   AND p.proname IN ('issue_authorized_v1','issue_with_original_v1','lock_production_customer_v1','production_task_v1','preview_self_billing_v1','electronic_choice_v1','production_parts_v1',
-   'build_invoice_offset_v1','save_invoice_offset_v1','offset_invoice_v1','plan_customer_v1','book_production_parts_v1','settle_invoice_offset_v1','lock_offset_customer_v1','invoice_document_section_v1',
-   'release_invoice_offset_v1','stopped_invoice_offset_v1','stopped_group_offset_v1','credited_invoice_offset_v1','compensation_lease_month_v1') LOOP
+   'build_invoice_offset_v1','save_invoice_offset_v1','offset_invoice_v1','release_test_plan_v1','plan_customer_v1','book_production_parts_v1','settle_invoice_offset_v1','lock_offset_customer_v1','invoice_document_section_v1',
+   'release_invoice_offset_v1','stopped_invoice_offset_v1','refused_invoice_offset_v1','stopped_group_offset_v1','credited_invoice_offset_v1','compensation_lease_month_v1','production_source_changed_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', routine);
  END LOOP;
 END $grants$;

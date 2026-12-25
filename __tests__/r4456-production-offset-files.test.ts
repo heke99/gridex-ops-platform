@@ -54,7 +54,7 @@ describe.each(cases)('the deduction for a customer: %s', (_name, offset, expecte
     expect([tag(xml, 'InvoiceAmount'), tag(xml, 'RemainingAmount'), tag(xml, 'AmountExclVat'), tag(xml, 'InvoiceVATAmount')].flat().map(Number)).toEqual([expected.pay, expected.pay, expected.ex, expected.vat])
     const rows = xml.split('<InvoiceSpecification>')[1]
     expect(cents(tag(rows, 'Total'))).toBe(expected.pay * 100); expect(cents(tag(rows, 'Amount'))).toBe(expected.ex * 100)
-    expect(tag(rows, 'LineType').slice(0, 3)).toEqual(['energy', 'fixed_monthly_fee', 'production'])
+    expect(tag(rows, 'LineType').slice(0, 3)).toEqual(['energy', 'fixed_monthly_fee', 'energy_correction'])
     expect(tag(rows, 'Quantity')[2]).toBe('-100'); expect(tag(rows, 'Description')[2]).toContain('Produktion')
     // Elens rader är desamma som utan produktion.
     expect(rows.startsWith(renderNordfinInvoiceXml([row()]).split('<InvoiceSpecification>')[1].split('    </InvoiceSpecification>')[0])).toBe(true)
@@ -64,7 +64,7 @@ describe.each(cases)('the deduction for a customer: %s', (_name, offset, expecte
     expect(debt).toMatchObject({ debtPrincipalType: 1, originalPrincipal: expected.ex, remainingPrincipal: expected.ex, originalVat: expected.vat, remainingVat: expected.vat, rounding: 0 })
     expect(rows.reduce((sum, r) => sum + Math.round(r.rowPrincipalAmount! * 100) + Math.round(r.vatAmount! * 100), 0)).toBe(expected.pay * 100)
     expect(rows.slice(0, 2)).toEqual(capway().debts[0].debtRows)
-    expect(rows[2]).toMatchObject({ itemReference: 'production', itemCount: -100, rowPrincipalAmount: -80, vatCode: offset.section.parts[0].groups[0].vatPercent ? 'SE25' : 'SE0', includingVAT: false })
+    expect(rows[2]).toMatchObject({ itemReference: 'energy_correction', itemCount: -100, rowPrincipalAmount: -80, vatCode: offset.section.parts[0].groups[0].vatPercent ? 'SE25' : 'SE0', includingVAT: false })
   })
   it('has its own columns in the CSV and Excel files, and the electricity amounts are unchanged', () => {
     const body = String(renderInvoiceFile(file([row(offset), row()]), 'csv').body), [head, first, second] = body.replace('﻿', '').split('\r\n').map(l => l.split(';'))
@@ -80,6 +80,22 @@ it('writes exactly the same files as before for invoices without production', ()
   const f = file([row(), row(undefined, { invoice_number: '100002', email: null, delivery_method: 'paper' })])
   expect({ csv: hash(renderInvoiceFile(f, 'csv').body), neutral: hash(renderInvoiceFile(f, 'csv', 'gridex_neutral_invoice_file_bytes_v2').body), json: hash(renderInvoiceFile(f, 'json').body), nordfin: hash(renderInvoiceFile(f, 'nordfin_xml').body),
     capway: hash(JSON.stringify(capway())), credit: hash(JSON.stringify(capway(undefined, [{ ...electricity[0], quantity: -1000, amount_ex_vat: -760, vat_amount: -190, amount_inc_vat: -950 }], -950))) }).toEqual(BEFORE)
+})
+
+it("uses only what the partners' own material has", () => {
+  const offset = productionOffset({ fee: true, carryInOre: 1000 }), names = (xml: string) => new Set([...xml.matchAll(/<([A-Za-z]+)[ />]/g)].map(m => m[1]))
+  const sample = readFileSync('docs/billing/nordfin-exempelfil.xml', 'utf8'), known = names(sample), types = new Set(tag(sample, 'LineType'))
+  const xml = renderNordfinInvoiceXml([row(offset)]), added = xml.split('<InvoiceSpecification>')[1].split('<InvoiceRowsSpecification>').slice(3)
+  expect([...names(xml)].filter(name => !known.has(name))).toEqual([])
+  expect(added).toHaveLength(3)
+  for (const text of added) { expect(types).toContain(tag(text, 'LineType')[0]); for (const field of ['Quantity', 'Unit', 'UnitPrice']) expect(tag(text, field)[0]).toBeTruthy() }
+  // Huvudet är radernas summa, som i exempelfilens båda fakturor.
+  for (const invoice of [...sample.split('<Inv>').slice(1), xml]) {
+    const [head, rows] = invoice.split('<InvoiceSpecification>')
+    expect([cents(tag(head, 'AmountExclVat')), cents(tag(head, 'InvoiceAmount'))]).toEqual([cents(tag(rows, 'Amount')), cents(tag(rows, 'Total'))])
+  }
+  const fields = (o?: ProductionOffset) => { const debt = capway(o).debts[0]; return [Object.keys(debt), Object.keys(debt.debtRows![0]), debt.extraFields!.map(f => f.name)] }
+  expect(fields(offset)).toEqual(fields()); expect(Object.keys(capway(offset).debts[0].debtRows!.at(-1)!)).toEqual(Object.keys(capway().debts[0].debtRows![0]))
 })
 
 describe('nothing to pay', () => {

@@ -423,7 +423,30 @@ async function settleApprovedItem(input: { companyId: string; itemId: string; ac
   return 'sent' as const
 }
 
+/** Fakturan har avdrag för produktion och är inte mottagen. Avdraget står kvar; bolaget måste agera direkt. Databasen gör samma sak när fakturan blir 'failed'. */
+async function flagRefusedProductionInvoice(input: { companyId: string; itemId: string; actorUserId: string }) {
+  try {
+    const invoice = await supabaseService.from('customer_invoices').select('id,customer_id,amount_to_pay').eq('company_id', input.companyId).eq('invoice_export_item_id', input.itemId).maybeSingle()
+    if (invoice.error) throw invoice.error
+    if (!invoice.data || !hasProductionOffset(invoice.data as Row)) return
+    const task = { company_id: input.companyId, customer_id: String(invoice.data.customer_id), task_type: 'production_invoice_refused' }
+    const open = await supabaseService.from('customer_operation_tasks').select('id').eq('company_id', task.company_id).eq('customer_id', task.customer_id).eq('task_type', task.task_type).eq('metadata->>invoiceId', String(invoice.data.id))
+      .in('status', ['open', 'in_progress', 'blocked', 'action_required']).limit(1)
+    if (open.error) throw open.error
+    if (open.data?.length) return
+    const { error } = await supabaseService.from('customer_operation_tasks').insert({ ...task, priority: 'urgent', created_by: input.actorUserId,
+      title: 'Fakturan med avdrag för elproduktion har inte tagits emot av fakturapartnern', metadata: { code: 'invoice_refused', invoiceId: invoice.data.id } })
+    if (error) throw error
+  } catch { console.warn('[invoice-approved-dispatch] production case unavailable') }
+}
+
 async function sendApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
+  const outcome = await dispatchApprovedItem(input)
+  if (outcome.status === 'needs_review') await flagRefusedProductionInvoice(input)
+  return outcome
+}
+
+async function dispatchApprovedItem(input: { companyId: string; itemId: string; actorUserId: string }) {
   await requireCompanyOperationalForWrites(input.companyId)
   return withAutomationLock({
     lockKey: `approved-invoice:${input.companyId}:${input.itemId}`,
