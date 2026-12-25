@@ -205463,7 +205463,7 @@ CREATE TABLE public.meter_reading_values (
 -- Name: meter_reading_values_readable_v1; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public.meter_reading_values_readable_v1 WITH (security_barrier='true') AS
+CREATE VIEW public.meter_reading_values_readable_v1 WITH (security_barrier='true', security_invoker='true') AS
  SELECT r.id,
     r.company_id,
     r.series_id,
@@ -205849,7 +205849,7 @@ CREATE VIEW public.non_electricity_actor_readiness_v WITH (security_invoker='tru
 -- Name: normalized_metering_values_readable_v1; Type: VIEW; Schema: public; Owner: -
 --
 
-CREATE VIEW public.normalized_metering_values_readable_v1 WITH (security_barrier='true') AS
+CREATE VIEW public.normalized_metering_values_readable_v1 WITH (security_barrier='true', security_invoker='true') AS
  SELECT id,
     company_id,
     customer_id,
@@ -277127,12 +277127,6 @@ ALTER TABLE public.outbound_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.partner_exports ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: meter_reading_values permission_lock_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY permission_lock_read ON public.meter_reading_values AS RESTRICTIVE FOR SELECT TO authenticated USING (gridex_ediel_ack_replay.metering_value_readable_v1(company_id, id, 'meter_reading_values'::text));
-
---
 -- Name: metering_values permission_lock_read; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -277929,6 +277923,12 @@ CREATE POLICY pricing_run_items_tenant_update ON public.pricing_run_items FOR UP
 --
 
 ALTER TABLE public.pricing_runs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: ediel_producer_handlers producer_handlers_company_guard; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY producer_handlers_company_guard ON public.ediel_producer_handlers AS RESTRICTIVE TO authenticated USING (public.gridex_can_read_company(company_id)) WITH CHECK (public.gridex_can_write_company(company_id));
 
 --
 -- Name: ediel_producer_handlers producer_handlers_read; Type: POLICY; Schema: public; Owner: -
@@ -313286,6 +313286,24 @@ GRANT SELECT,UPDATE ON TABLE gridex_customer_life_events.inbound_classifications
 
 GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,MAINTAIN,UPDATE ON TABLE public.metering_permission_sites TO authenticated;
 GRANT ALL ON TABLE public.metering_permission_sites TO service_role;
+
+--
+-- Name: COLUMN metering_permission_series_scopes.company_id; Type: ACL; Schema: gridex_ediel_ack_replay; Owner: -
+--
+
+GRANT SELECT(company_id) ON TABLE gridex_ediel_ack_replay.metering_permission_series_scopes TO service_role;
+
+--
+-- Name: COLUMN metering_permission_series_scopes.permission_site_id; Type: ACL; Schema: gridex_ediel_ack_replay; Owner: -
+--
+
+GRANT SELECT(permission_site_id) ON TABLE gridex_ediel_ack_replay.metering_permission_series_scopes TO service_role;
+
+--
+-- Name: COLUMN metering_permission_series_scopes.series_id; Type: ACL; Schema: gridex_ediel_ack_replay; Owner: -
+--
+
+GRANT SELECT(series_id) ON TABLE gridex_ediel_ack_replay.metering_permission_series_scopes TO service_role;
 
 --
 -- Name: TABLE open_metering_links_v1; Type: ACL; Schema: gridex_ediel_ack_replay; Owner: -
