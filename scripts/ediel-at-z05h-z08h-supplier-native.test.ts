@@ -391,7 +391,7 @@ for(const declaration of ['absent','malformed'] as const)it('public H04 '+declar
  const f=await publicH04Reception({},declaration)
  assertNegativeGlobalEffects(f.globalEffectsBefore,f.received.source,f.actorUserId)
  expect(f.period,JSON.stringify({declaration,physicalReadings:f.physicalReadings,diagnostic:f.diagnostic})).toBeUndefined()
- expect(graph()).toEqual(f.businessBefore)
+ expectOnlyAnswerReview(f.businessBefore,f.companyId,f.received.sourceId)
  const after=effects(f.companyId) as Record<string,Row[]>,before=f.effectsBefore as Record<string,Row[]>
  for(const key of ['transitions','bilateral','national','watch','cases'])expect(after[key],key).toEqual(before[key])
  expect(after.acks.filter(row=>row.message_family==='APERAK'&&row.ack_outcome==='positive')).toEqual(before.acks.filter(row=>row.message_family==='APERAK'&&row.ack_outcome==='positive'))
@@ -555,7 +555,7 @@ it('actual public H05 has no standard end effect when its own bilateral transiti
  const globalBefore=rejectedIdentityEffects()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
  assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
- expect(graph()).toEqual(before)
+ expectOnlyAnswerReview(before,f.companyId,m.sourceId)
  const after=effects(f.companyId) as Record<string,unknown>;for(const key of ['transitions','bilateral','national','watch'])expect(after[key],key).toEqual((old as Record<string,unknown>)[key])
  oldRowsPreserved(old,after);preservedProtected(privateBefore,m.sourceId);expect(custody(m.sourceId)).toEqual(input)
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
@@ -596,14 +596,14 @@ for(const change of ['customer','grid_area','sender','receiver','object','agency
  const globalBefore=rejectedIdentityEffects()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
  assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
- expect(graph()).toEqual(before)
+ const reviewed=expectOnlyAnswerReview(before,f.companyId,m.sourceId)
  const after=effects(f.companyId) as Record<string,unknown>;for(const key of ['transitions','bilateral','national','watch'])expect(after[key],key).toEqual((old as Record<string,unknown>)[key])
  oldRowsPreserved(old,after);preservedProtected(privateBefore,m.sourceId);expect(custody(m.sourceId)).toEqual(input)
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
  const saved=effects(f.companyId),privateSaved=protectedOriginals()
  const globalReplay=rejectedIdentityEffects()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
- expect(graph()).toEqual(before);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(input);expect(provider).toHaveBeenCalledTimes(calls)
+ expect(graph()).toEqual(reviewed);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(input);expect(provider).toHaveBeenCalledTimes(calls)
  expect(rejectedIdentityEffects()).toEqual(globalReplay)
  assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
 },120000)
@@ -628,7 +628,7 @@ it('actual H05 final audit failure rolls back market, contract, billing, transit
   await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
   assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
   expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_message_events WHERE ediel_message_id=${literal(m.sourceId)} AND payload->>'supplySourceApply'='rolled_back' AND position(${literal(name)} in payload->>'reason')>0`)).toBe(1)
-  expect(graph()).toEqual(before)
+  expectOnlyAnswerReview(before,f.companyId,m.sourceId)
   const after=effects(f.companyId) as Record<string,unknown>;for(const key of ['transitions','bilateral','national','watch'])expect(after[key],key).toEqual((old as Record<string,unknown>)[key])
   oldRowsPreserved(old,after);preservedProtected(privateBefore,m.sourceId);expect(custody(m.sourceId)).toEqual(input)
   expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE related_message_id=${literal(m.sourceId)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
@@ -642,6 +642,36 @@ it('actual H05 final audit failure rolls back market, contract, billing, transit
 function oldRowsPreserved(before:unknown,after:unknown){
  const prior=before as Record<string,Row[]>,current=after as Record<string,Row[]>
  for(const key of ['acks','outbox','cases'])for(const row of prior[key])expect(current[key].find(x=>x.id===row.id),key).toEqual(row)
+}
+// NY.02, KQ7 (20270120602000): the single installation of a received PRODAT has
+// either an answer or exactly one open task for a person, never both and never
+// neither. No other row of any company may differ from the state before.
+// The four possible outcomes, with every answer to the original and what the task says is left:
+const answered={
+ // The own line is rejected in a negative APERAK. Nothing is left for a person.
+ rejected:{answers:['APERAK negative','CONTRL positive'],task:null},
+ // A negative CONTRL answers the whole interchange. Nothing is left for a person.
+ syntax:{answers:['CONTRL negative'],task:null},
+ // The file is received but its line is neither accepted nor rejected: a person decides.
+ open:{answers:['CONTRL positive'],task:{openLines:[1],contrlMissing:false}},
+ // 22.1: without its application reference (311) the reply route of the CONTRL cannot be selected. The line is
+ // answered by the negative APERAK, and the task tells a person that the CONTRL is not sent.
+ contrlMissing:{answers:['APERAK negative'],task:{openLines:[],contrlMissing:true}},
+} as const
+// Expected outcome for each required field omitted from H05. 312 is never born as a message.
+const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','207country':'open','208country':'open',
+ '207':'syntax','208':'syntax','227':'syntax','233':'syntax','262':'syntax','250':'syntax',
+ ...Object.fromEntries(['202','205','206','314','209','211','223','260','226','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
+function expectOnlyAnswerReview(before:ReturnType<typeof graph>,companyId:string,sourceId:string,outcome:keyof typeof answered='open'){
+ const after=graph(),added=newRows(before.tasks,after.tasks),expected=answered[outcome]
+ const answers=sql<string[]>(`SELECT coalesce(jsonb_agg(message_family||' '||ack_outcome ORDER BY message_family),'[]') FROM public.ediel_messages WHERE company_id=${literal(companyId)} AND related_message_id=${literal(sourceId)} AND direction='outbound'`)
+ const context=JSON.stringify({outcome,answers,added})
+ expect(answers,context).toEqual(expected.answers)
+ expect(added,context).toHaveLength(expected.task?1:0)
+ if(expected.task)expect(added[0]).toMatchObject({company_id:companyId,task_type:'ediel_answer_review',status:'open',customer_id:null,site_id:null,metering_point_id:null,resolved_at:null,
+  metadata:{createdBy:'ediel_answer_review',edielMessageId:sourceId,...expected.task}})
+ expect({...after,tasks:after.tasks.filter(row=>!added.includes(row))},context).toEqual(before)
+ return after
 }
 function assertNegativeGlobalEffects(before:ReturnType<typeof rejectedIdentityEffects>,source:EdielMessageRow|null=null,reviewActorUserId?:string){
  const after=rejectedIdentityEffects()
@@ -717,7 +747,9 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
    expect(answers[0].raw).toContain('BGM+++27');expect(answers[0].raw).toContain("ERC+41::260'FTX+AAO++314::260")
   }
  }else expect(birthError).toBeInstanceOf(ExpectedPhysicalBirthRefusal)
- expect(graph()).toEqual(before)
+ if(m)expect(Object.keys(omittedOutcome),field).toContain(field)
+ const reviewed=m?expectOnlyAnswerReview(before,f.companyId,m.sourceId,omittedOutcome[field]):before
+ if(!m)expect(graph()).toEqual(before)
  // Genuine technical/negative responses can be created; all business receipts
  // and the old outbox/ACK rows must remain unchanged.
  const after=effects(f.companyId) as Record<string,unknown>,old=prior as Record<string,unknown>
@@ -729,7 +761,7 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
   const saved=effects(f.companyId),original=custody(m.sourceId),privateSaved=protectedOriginals()
   const globalReplay=rejectedIdentityEffects()
   await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
-  expect(graph()).toEqual(before);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(original)
+  expect(graph()).toEqual(reviewed);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(original)
   expect(rejectedIdentityEffects()).toEqual(globalReplay)
   assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
  }
@@ -873,7 +905,7 @@ for(const change of ['unsent','wrong_li','wrong_object','wrong_agency','wrong_en
  const globalBefore=rejectedIdentityEffects()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
  assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
- expect(graph()).toEqual(before)
+ const reviewed=expectOnlyAnswerReview(before,f.companyId,m.sourceId)
  const after=effects(f.companyId) as Record<string,unknown>;for(const key of ['transitions','bilateral','national','watch'])expect(after[key],key).toEqual(old[key])
  oldRowsPreserved(old,after);preservedProtected(privateBefore,m.sourceId)
  expect(custody(m.sourceId)).toEqual(input);expect(custody(f.original.id)).toEqual(original)
@@ -882,7 +914,7 @@ for(const change of ['unsent','wrong_li','wrong_object','wrong_agency','wrong_en
  const saved=effects(f.companyId),privateSaved=protectedOriginals()
  const globalReplay=rejectedIdentityEffects()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:m.sourceId})
- expect(graph()).toEqual(before);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(input);expect(custody(f.original.id)).toEqual(original);expect(provider).toHaveBeenCalledTimes(calls)
+ expect(graph()).toEqual(reviewed);expect(effects(f.companyId)).toEqual(saved);expect(protectedOriginals()).toEqual(privateSaved);expect(custody(m.sourceId)).toEqual(input);expect(custody(f.original.id)).toEqual(original);expect(provider).toHaveBeenCalledTimes(calls)
  expect(rejectedIdentityEffects()).toEqual(globalReplay)
  assertNegativeGlobalEffects(globalBefore,m.source,f.actorUserId)
 },120000)
@@ -1142,6 +1174,7 @@ function rejectedIdentityEffects(){
 for(const kind of ['missing','malformed'] as const)it('public H05 '+kind+' physical209 owns only its exact negative ACK; no business authority, original mutation or replay effect',async()=>{
  const f=await hEndGround(),body=endBody(f,'Z25',f.li).map(p=>p[0]==='LIN'
   ?kind==='missing'?['LIN','1']:['LIN','1','',['','','','9']]:p) as Parts[]
+ // FK-PF-209: an empty identity is missing (41) also when only its code list is sent.
  // Do not pass omittedField: ExpectedPhysicalBirthRefusal is not proof.
  const m=await receive(f,wire(f,'Z05',body)),original=custody(m.sourceId),before=graph(),saved=rejectedIdentityEffects(),privateSaved=protectedOriginals(),calls=provider.mock.calls.length
  expectSeparateHMail(f.startMail,m)
@@ -1152,7 +1185,7 @@ for(const kind of ['missing','malformed'] as const)it('public H05 '+kind+' physi
  expect(hasReceivedZ05RejectedIdentityRejection(decision,m.source,f.actorUserId)).toBe(true)
  const facet=readReceivedCanonicalProdatResponseValidation(decision,m.source)
  expect(facet?.sourcePayloadHash).toBe(hash(m.wire))
- expect(facet?.responses.map(x=>[x.scope,x.ercCode,x.fieldCode,x.id,x.li])).toEqual([['object',kind==='missing'?'41':'42','209',null,f.li]])
+ expect(facet?.responses.map(x=>[x.scope,x.ercCode,x.fieldCode,x.id,x.li])).toEqual([['object','41','209',null,f.li]])
  expect(readReceivedCanonicalProdatApplicationObjects(decision,m.source)).toBeNull()
  expect(readReceivedCanonicalProdatSourceFunction(decision,m.source)).toBeNull()
  expect(decision.responsePlan.some(x=>x.family==='APERAK'&&x.outcome==='positive')).toBe(false)
@@ -1213,7 +1246,7 @@ for(const kind of ['missing','malformed'] as const)it('public H05 '+kind+' physi
  expect(correlation.acknowledgedReferences).toEqual([f.li])
  expect(correlation.prodatObjectOutcomes).toMatchObject([{objectId:null,lineItemReference:f.li,outcome:'negative'}])
  const physical=tokenizeEdifact(ack.raw_payload!),erc=physical.segments.filter(x=>x.tag==='ERC'),ftx=physical.segments.filter(x=>x.tag==='FTX')
- expect(erc).toHaveLength(1);expect(segmentComposite(erc[0],1,physical.una)[0]).toBe(kind==='missing'?'41':'42')
+ expect(erc).toHaveLength(1);expect(segmentComposite(erc[0],1,physical.una)[0]).toBe('41')
  expect(ftx).toHaveLength(1);expect(segmentComposite(ftx[0],3,physical.una)[0]).toBe('209')
  expect(physical.segments.filter(x=>x.tag==='RFF'&&segmentComposite(x,1,physical.una)[0]==='Z07')).toEqual([])
  expect(physical.segments.filter(x=>x.tag==='RFF'&&segmentComposite(x,1,physical.una)[0]==='LI').map(x=>segmentComposite(x,1,physical.una)[1])).toEqual([f.li])

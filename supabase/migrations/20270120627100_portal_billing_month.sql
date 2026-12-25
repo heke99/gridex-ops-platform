@@ -42,6 +42,10 @@ DECLARE
         end as fixed
         offset 0
       ) basis$s$;
+  -- The same customers as before. Named here so that the planner reads the
+  -- requested customers' values and not every value of the company (API-166).
+  reading constant text := 'on mv.company_id = p_company_id and mv.customer_id = w.customer_id';
+  own_reading constant text := reading||' and mv.customer_id = any(p_customer_ids)';
 BEGIN
   FOREACH target IN ARRAY ARRAY[
     'gridex_private.portal_monthly_consumption_v2(uuid,uuid[],date,date)'::regprocedure,
@@ -49,13 +53,15 @@ BEGIN
   ] LOOP
     SELECT p.prosrc,to_jsonb(p)-'prosrc' INTO STRICT prior,attrs FROM pg_proc p WHERE oid=target;
     IF cardinality(string_to_array(prior,supply))<>2 OR cardinality(string_to_array(prior,calendar))<>2
-       OR cardinality(string_to_array(prior,'case when b.market_clock then'))<>3 THEN
+       OR cardinality(string_to_array(prior,'case when b.market_clock then'))<>3
+       OR cardinality(string_to_array(prior,reading))<>2 THEN
       RAISE EXCEPTION 'portal_billing_month_predecessor_changed %',target;
     END IF;
     updated := replace(prior,supply,received);
     updated := replace(updated,'supply_bounds as (','supply_bounds as materialized (');
     updated := replace(updated,'case when b.market_clock then','case when basis.fixed then');
     updated := replace(updated,calendar,clock_choice);
+    updated := replace(updated,reading,own_reading);
     EXECUTE replace(pg_get_functiondef(target),prior,updated);
     IF NOT EXISTS (SELECT FROM pg_proc p WHERE oid=target AND p.prosrc=updated AND to_jsonb(p)-'prosrc'=attrs)
     THEN RAISE EXCEPTION 'portal_billing_month_attributes_changed %',target; END IF;

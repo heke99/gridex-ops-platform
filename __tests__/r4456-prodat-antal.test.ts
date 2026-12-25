@@ -1,5 +1,6 @@
 // r4456: R5.22, KQ7, NY.60, FK-PF-Z02L-223, FK-PF-Z05L-209, FK-PF-Z04A-209
 // Ett meddelande med fler än 16 anläggningar: från mejl till svar i hela databasen, med ett utfall per anläggning.
+import { readFileSync } from 'node:fs'
 import { pendingConsumption } from './helpers/productionReference'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -102,6 +103,25 @@ describe('fler än 16 anläggningar besvaras var för sig', () => {
   }, T)
 })
 
+// 1.14: samma prov som körs i den riktiga databasen. Ett tomt original och ett med bara blanktecken sparas oförändrade med sitt eget kontrollvärde.
+it('mottagna original sparas byte för byte, även tomma', async () => {
+  // Provstacken saknar en del av gallringens egna klasser, som ett nytt bolag behöver.
+  const classes = readFileSync('supabase/migrations/20261001012305_ediel_customer_record_class_retention.sql', 'utf8').match(/^INSERT INTO gridex_ediel_retention\.record_class_catalog[\s\S]*?;$/m)![0].replace(/;$/, ' on conflict do nothing;')
+  const service = 'sparat_som_tjanst'
+  const script = readFileSync('scripts/ediel-inbound-prodat-source-regression.sql', 'utf8')
+    .replace(/^begin;$/m, () => `begin;${classes}`)
+    .replace(/^select (pg_temp\.source_row\(.*\)) as service_source_id \\gset$/m, `select set_config('prov.${service}',$1::text,true);`)
+    // Provstacken har profilen för Z04A. Vilken profil raden bär påverkar inte hur originalet sparas.
+    .replace('PRODAT:Z04:L:26.A:r3', 'PRODAT:Z04:A:26.A:r3')
+    .replace(":'service_source_id'::uuid", `current_setting('prov.${service}')::uuid`)
+  expect(script).not.toContain('\\gset')
+  try {
+    const results = (await io.db.exec(script)).flatMap(result => result.rows as { name?: string; passed?: boolean }[]).filter(row => row.name)
+    expect(results.filter(row => !row.passed)).toEqual([])
+    expect(results).toHaveLength(63)
+  } finally { await io.db.exec('rollback') }
+}, T)
+
 describe('den snabba läsningen ger samma svar som den gamla', () => {
   /** Filer med frisläppta tecken, tomma element, radbyten, egna skiljetecken och brutna slut. */
   function files() {
@@ -114,19 +134,24 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
       return `${una}${body}${next(6) ? "'" : ''}${next(12) ? '' : "''"}`
     })
   }
-  it('uppdelningen i segment är lika för 400 filer, även de som nekas', async () => {
-    const wires = [...files(), mailWire(clientA, { code: 'Z02', objects: many(30, { reason: 'Z22' }) })]
+  /** Text som inte är en fil: tom, bara blanktecken, avklippt, skräp, udda skiljetecken och mycket lång. */
+  const odd = ['', ' ', ' \t\r\n', '\r\n', "'", "'''", '?', "?'", 'UNA', 'UNA:+', "UNA:+.? '", "UNA:+.? '\r\n", 'UNA:+.? \n', "UNA++++++UNB+", 'UNB', 'UNB+UNOC:3+12345', "UNA:+.? 'UNB+UN",
+    "UNA^|.? ~UNB|UNOC^3|1^14|2^14|261222^1200|R~UNH|1|PRODAT^D^97A^UN^E2SE6A~", 'hej detta är ingen fil', '{"a":[1,2]}', '\u0001\u0002\u0003\u0004', "UNB+\u0001\u0004'UNH+1'", 'x'.repeat(40_000), ' '.repeat(40_000), '\r\n'.repeat(20_000), "'".repeat(40_000)]
+  it('uppdelningen i segment är lika för 400 filer och för text som inte är en fil, även de som nekas', async () => {
+    const wires: (string | null)[] = [null, ...odd, ...files(), mailWire(clientA, { code: 'Z02', objects: many(30, { reason: 'Z22' }) })]
     const read = async (fast: boolean) => io.db.transaction(async tx => {
       if (!fast) await tx.exec(`create or replace function gridex_utilts_binding.wire_tokens_by_split_v1(p_body text,component_sep text,data_sep text,release_char text,terminator text,max_segments integer,max_lines integer) returns jsonb language sql immutable as 'select null::jsonb';
         create or replace function gridex_ediel_technical_ack.envelope_segments_v1(p_body text,release_char text,terminator text) returns text language sql immutable as 'select p_body'`)
       await tx.exec(`create function pg_temp.try_v1(own text,raw text) returns text language plpgsql as $$ declare r text;begin execute format('select %s($1)::text',own) into r using raw;return coalesce(r,'null');exception when others then return sqlerrm;end $$`)
       const found = (await tx.query(`select n,pg_temp.try_v1('gridex_utilts_binding.wire_tokens_v1',w) a,pg_temp.try_v1('gridex_received_sources.closure_wire_tokens_v2',w) b,pg_temp.try_v1('gridex_ediel_technical_ack.envelope',w) c
-        from jsonb_array_elements_text($1::jsonb) with ordinality x(w,n) order by n`, [JSON.stringify(wires)])).rows as { a: string }[]
+        from jsonb_array_elements_text($1::jsonb) with ordinality x(w,n) order by n`, [JSON.stringify(wires)])).rows as { a: string; c: string }[]
       await tx.rollback()
       return found
     })
     const fast = await read(true)
     expect(fast).toEqual(await read(false))
+    // Tom text och bara blanktecken är inget fel i läsningen: den svarar att det inte finns något kuvert.
+    expect(fast.slice(0, 5).map(row => row.c)).toEqual(Array(5).fill('null'))
     expect(fast.filter(row => row.a.startsWith('[')).length).toBeGreaterThan(50)
   }, T)
 

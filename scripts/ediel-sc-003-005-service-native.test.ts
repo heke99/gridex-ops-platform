@@ -65,7 +65,8 @@ it('SC003/SC005 legal provider DGI uses one permission and one E66 storage/dispo
  expect(f.effects().series).toBe(before.series+1);expect(f.effects().contracts).toBe(before.contracts+1)
  expect(f.effects().reservations).toBe(before.reservations+1);expect(f.effects().acks).toBe(before.acks+1)
  expect(sourceBytes()).toEqual(rawBefore);expect(invoices()).toEqual(invoiceBefore)
- const scopes=sql<{version:number;transactions:{scopes:{grant:{id:string};assignment:{beneficiary_company_id:string}}[]}[]}>(`SELECT projection FROM gridex_ediel_ack_replay.positive_service_scope_receipts WHERE company_id=${lit(f.ids.company)} AND ack_raw_hash=encode(sha256(convert_to(${lit(ack.raw_payload)},'UTF8')),'hex')`)
+ const sealed=()=>sql<{version:number;transactions:{scopes:{grant:{id:string};assignment:{beneficiary_company_id:string}}[]}[]}>(`SELECT projection FROM gridex_ediel_ack_replay.positive_service_scope_receipts WHERE company_id=${lit(f.ids.company)} AND ack_raw_hash=encode(sha256(convert_to(${lit(ack.raw_payload)},'UTF8')),'hex')`)
+ const scopes=sealed()
  expect(scopes.version).toBe(2);expect(scopes.transactions).toHaveLength(1)
  expect(scopes.transactions[0].scopes.map(x=>x.grant.id).sort()).toEqual([first.grantId,other.grantId].sort())
  expect(scopes.transactions[0].scopes.map(x=>x.assignment.beneficiary_company_id).sort()).toEqual([f.ids.beneficiary,second.ids.beneficiary].sort())
@@ -109,7 +110,11 @@ it('SC003/SC005 legal provider DGI uses one permission and one E66 storage/dispo
  expect(await second.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:second.assignment,expectedVersion:second.current().version,grantId:other.grantId,expectedGrantVersion:two.request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  await expect(two.read()).rejects.toMatchObject({message:expect.stringContaining('ediel_grant_not_current')})
  expect((await one.read()).rows).toEqual(stored.values)
- // NY.42: the values precede the revocation, so the revoked grant still explains them. It no longer equals the captured grant, and the response is refused.
- await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringContaining('ediel_ack_service_scope_receipt_changed')})
+ // NY.46, NY.42 (20.8): the values precede the revocation, so their one original answer stays valid.
+ // The same answer returns with its sealed scopes unchanged. The revoked grant still opens nothing.
+ const again=await incoming.ack()
+ expect({id:again.id,raw:again.raw_payload}).toEqual({id:ack.id,raw:ack.raw_payload})
+ expect(sealed()).toEqual(scopes)
+ await expect(two.read()).rejects.toMatchObject({message:expect.stringContaining('ediel_grant_not_current')})
  retained();expect(external.send).toHaveBeenCalledTimes(1)
 })

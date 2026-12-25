@@ -30,7 +30,7 @@ import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLi
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
 import {AREA_DECISION_PENDING} from '@/lib/ediel/lastResort/receivedArea';
-import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
+import {ensureZ04DReferenceTask} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
@@ -42,6 +42,7 @@ import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from 
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
 import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receivedProdatStructuralAcks';
 import { isInterruption, noteFailedAnswer } from "@/lib/ediel/core/interruptedAnswers";
+import { noteReferenceHold, recordTestEnvironmentGate } from "@/lib/ediel/flows/inboundProcessingNotes";
 import { noCaseWhenAllAreRejected, withAnswerReview, type InboundProcessing } from "@/lib/ediel/flows/inboundAnswerRun";
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan';
 // lib/ediel/flows/inboundProcessing.ts
@@ -103,7 +104,7 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
-import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { inboundBusinessEffectsSuppressed } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
@@ -507,20 +508,6 @@ async function recordBackendAutomationPipelineTrace(params: {
   }
 }
 
-async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
-  const testSystem = params.message.environment === "production";
-  await createEdielMessageEvent({
-    actorUserId: params.actorUserId,
-    edielMessageId: params.message.id,
-    eventType: "validated",
-    eventStatus: "info",
-    message: testSystem ? "Testsystemet 91100: originalet är lagrat och besvarat som ett aktörstest. Inga affärseffekter."
-      : "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
-    payload: { inboundEnvironmentGate: testSystem ? TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY : TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
-      authorizesBusinessEffects: false },
-  });
-}
-
 async function createAutomaticPositiveAcks(params: {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
@@ -717,15 +704,6 @@ async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReception
     // thrown and the next run tries again.
     if(notice.subtype!=='A')await ensureZ04DReferenceTask(message);
   }
-}
-
-/** PM.13: the saved decision about field 319 is missing or belongs to other bytes.
- * Nothing is answered. The message says why, and the error itself is unchanged. */
-async function noteReferenceHold(actorUserId:string,message:EdielMessageRow,error:unknown):Promise<void>{
-  if(!(error instanceof Z04DReferenceDecisionHold))return;
-  await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'error',
-    message:'Behandlingen är stoppad. Det sparade beslutet om fält 319 saknas eller hör inte till originalet. En handläggare måste granska meddelandet. Inget nytt svar skapas.',
-    payload:{productionReferenceDecision:'held',authorizesBusinessEffects:false}}).catch(()=>null);
 }
 
 /** KQ7, NY.44: a permission notice held for review is still answered in time when

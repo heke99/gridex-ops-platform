@@ -48,7 +48,7 @@ const latestRequests = `select id,company_id,api_client_id,method,route,status_c
   from public.integration_api_requests order by created_at desc limit 30`
 const retentionCount = `select count(*) from public.integration_api_requests where created_at < '${NOW}'::timestamptz - (90 * interval '1 day')`
 // API-166 lib/customer-portal/db.ts -> gridex_portal_monthly_consumption_v1 for one customer.
-const monthly = `select * from public.gridex_portal_monthly_consumption_v1('${COMPANY}', array['${customerId(7)}']::uuid[], '2026-01-01', '2026-02-28')`
+const monthly = `select * from public.gridex_portal_monthly_consumption_v1('${COMPANY}', array['${customerId(120)}']::uuid[], '2026-01-01', '2026-02-28')`
 
 async function seed() {
   await db.query(`insert into public.customer_cases (company_id, customer_id, case_type, title, source, metadata, created_at)
@@ -113,7 +113,9 @@ beforeAll(async () => {
     const exclude = table === 'public.metering_values' ? [index, ...laterMeteringIndexes] : [index]
     for (const ddl of tableIndexes(table, exclude)) await db.exec(ddl)
   }
-  await db.exec(functionDdl('public.gridex_portal_monthly_consumption_v1'))
+  // The function that migration 20261201180000 was written for. The current one
+  // (20270120627100) is loaded and checked on its own in the last test.
+  await db.exec(readMigration('20261009130000_portal_monthly_consumption_summary.sql').match(/create or replace function public\.gridex_portal_monthly_consumption_v1\([\s\S]*?\n\$\$;/i)![0])
   await db.exec('alter table gridex_ediel_retention.record_tombstones owner to gridex_ediel_retention_owner')
   await seed()
 
@@ -196,6 +198,41 @@ describe('API targeted read indexes (20261201180000)', () => {
     expect(currentPlan).toMatch(/Index (Only )?Scan using metering_values_(customer_read_at|portal_consumption)_idx on metering_values mv .*actual rows=500 loops=1/)
     expect(currentPlan).toMatch(/Index Cond: .*company_id = .*customer_id = ANY/)
     expect(currentPlan).not.toMatch(/Rows Removed by Filter: \d{3,}/)
+    expect(current.rows).toEqual(beforeRows.monthly)
+  })
+
+  it('API-166: the current supply-bound consumption also reads only the requested customer', async () => {
+    await db.exec(`create schema gridex_private; set check_function_bodies = off;
+      ${functionDdl('public.gridex_normalize_metering_point_id')}
+      ${functionDdl('public.gridex_normalize_facility_id')}`)
+    for (const table of ['public.customer_sites', 'public.metering_points', 'public.customer_supply_periods',
+      'public.grid_owner_data_requests']) {
+      await db.exec(tableDdl(table))
+      for (const ddl of tableIndexes(table)) await db.exec(ddl)
+    }
+    for (const fn of ['public.gridex_portal_verified_supply_ends_v1', 'public.gridex_read_billing_civil_month_authority_v1',
+      'gridex_private.portal_consumption_supply_windows_v1', 'gridex_private.portal_monthly_consumption_v2']) await db.exec(functionDdl(fn))
+    await db.exec(`${functionDdl('public.gridex_portal_monthly_consumption_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION')}
+      set check_function_bodies = on`)
+    // One confirmed, open-ended supply for each of the 120 customers.
+    const id = (prefix: string) => `('${prefix}0000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid`
+    await db.exec(`insert into public.customer_sites (id, company_id, customer_id)
+        select ${id('4')}, '${COMPANY}', ${id('2')} from generate_series(1, 120) g;
+      insert into public.metering_points (id, company_id, customer_id, site_id, customer_site_id, metering_point_id)
+        select ${id('3')}, '${COMPANY}', ${id('2')}, ${id('4')}, ${id('4')}, 'point-' || g from generate_series(1, 120) g;
+      insert into public.customer_supply_periods (company_id, customer_id, metering_point_id, start_date, actual_start_date, market_start_at)
+        select '${COMPANY}', ${id('2')}, ${id('3')}, '2026-01-01', '2026-01-01', '2025-12-31T23:00:00Z' from generate_series(1, 120) g;
+      analyze`)
+    const current = await nestedPlans(db, monthly)
+    // Customer 120 is last in the index: without its own customer in the index
+    // condition the reader walks all 60 000 values of the company to reach it.
+    const scans = [...current.plans.join('\n').matchAll(/Index (?:Only )?Scan using (\S+) on metering_values mv .*actual rows=(\d+) loops=1\)\n\s*Index Cond: (.*)/g)]
+    expect(scans).toHaveLength(1)
+    expect(scans[0][1]).toMatch(/^metering_values_(customer_read_at|portal_consumption)_idx$/)
+    expect(Number(scans[0][2])).toBeLessThanOrEqual(1000) // 500 values, two months
+    expect(scans[0][3]).toMatch(/company_id = .*customer_id = ANY/)
+    expect(current.plans.join('\n')).not.toMatch(/(?:Seq|Bitmap Heap) Scan on metering_values/)
+    expect(current.plans.join('\n')).not.toMatch(/Rows Removed by Filter: \d{3,}/)
     expect(current.rows).toEqual(beforeRows.monthly)
   })
 })

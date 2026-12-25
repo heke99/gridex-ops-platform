@@ -203,6 +203,34 @@ export function committedAreaSeriesPrecisionBody(revision: string, base: { body:
   return { body: base.body.replace(previous, () => replacement), migrationHash }
 }
 
+// The supply period owns an E66 hour (20270120600001), and an open review is closed when its hour is written
+// (20270120600003). Both migrations replace exact texts in the metering writer; the same replacements are read from
+// the committed, checksum-bound files here.
+export function committedSupplyOwnerMeterBody(revision: string, baseBody: string) {
+  const read = (migration: string) => {
+    const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+    const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+    const migrationHash = createHash('sha256').update(source).digest('hex')
+    expect(migrationHash, migration).toBe(manifest.files[migration])
+    return { migration, source, migrationHash }
+  }
+  const swap = (body: string, old: string | undefined, next: string | undefined, hits: number, label: string) => {
+    if (!old || !next) throw Error(`native_e66_supply_owner_source_chain_conflict:${label}`)
+    expect(body.split(old).length - 1, label).toBe(hits)
+    return body.replaceAll(old, () => next)
+  }
+  const owner = read('20270120600001_e66_supply_observation.sql'), review = read('20270120600003_e66_resolve_period_review.sql')
+  const checked = owner.source.match(/guard:='(gridex_utilts_binding\.check_metering_result_v1\((?:[^']|'')*)';/)?.[1].replaceAll("''", "'")
+  let body = swap(baseBody, checked, owner.source.match(/updated:=replace\(src,guard,\$result\$([\s\S]*?)\$result\$\);/)?.[1], 2, `${owner.migration}:result`)
+  const specs = [...owner.source.matchAll(/\(writer,(?:\$a\$([\s\S]*?)\$a\$|'([^']*)'),\s*(?:\$b\$([\s\S]*?)\$b\$|'([^']*)')\)/g)]
+  expect(specs, owner.migration).toHaveLength(3)
+  for (const [, quotedOld, plainOld, quotedNext, plainNext] of specs) body = swap(body, quotedOld ?? plainOld, quotedNext ?? plainNext, 1, `${owner.migration}:writer`)
+  const historical = review.source.match(/historical text:=\$a\$([\s\S]*?)\$a\$;/)?.[1], finish = review.source.match(/finish text:=\$b\$([\s\S]*?)\$b\$;/)?.[1]
+  body = swap(body, 'RETURN v_result;', finish, 1, `${review.migration}:finish`)
+  body = swap(body, historical, historical && finish && `${historical.replace('RETURN ', 'v_result:=')}\n  ${finish}`, 1, `${review.migration}:replay`)
+  return { migration: review.migration, migrationHash: review.migrationHash, body }
+}
+
 export type PersistenceCatalogFunction = {
   oid: number; signature: string; name: string; schema: string; owner: string; language: string;
   securityDefiner: boolean; kind: string; config: string[] | null; argumentNames: string[] | null;

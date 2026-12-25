@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -174,7 +174,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
       manifest ?? 'migration-history-manifest.additions.json')
     expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body)
-      : signature === scopedMetering ? committedResponseActorBody(revision, signature, body).body : body)
+      : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
@@ -219,4 +219,11 @@ export function assertUtiltsConsumptionNativeCatalog() {
     expect(actual.get(signatures[2])!.oid, 'renamed predecessor must preserve the genuine pre-upgrade public6 OID').toBe(before.oldPublic6Oid)
     expect(receipt.oidPreservationCompared).toBe(true)
   }
+}
+
+/** The metering writer returns one metering_values row. PostgREST sends no value as that row with every field empty. */
+export function expectEmptyMeteringRow(result: { data: unknown; error: unknown }) {
+  expect(result.error).toBeNull()
+  expect(result.data).toMatchObject({ id: null, company_id: null, quantity: null })
+  expect(Object.values(result.data as Record<string, unknown>).filter(value => value !== null)).toEqual([])
 }

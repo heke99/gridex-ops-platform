@@ -22335,7 +22335,8 @@ CREATE FUNCTION gridex_ediel_ack_guide.object_names_v1(objects jsonb) RETURNS te
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)
+ -- Anything but a list is refused by the check itself, with its own error.
+ SELECT CASE WHEN jsonb_typeof(objects)='array' THEN (SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)) ELSE objects::text END
 $$;
 
 --
@@ -36627,11 +36628,12 @@ CREATE FUNCTION gridex_ediel_technical_ack.envelope_segments_v1(p_body text, rel
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE (
+ -- An empty text has no segments and stays empty.
+ SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE coalesce((
   SELECT replace(replace(string_agg(s,terminator ORDER BY i),chr(4),release_char||terminator),chr(1),release_char||release_char)
   FROM (SELECT s,i,count(*) OVER() last,min(i) FILTER(WHERE btrim(s,E' \t')<>'') OVER() first
    FROM unnest(string_to_array(replace(replace(p_body,release_char||release_char,chr(1)),release_char||terminator,chr(4)),terminator))WITH ORDINALITY x(s,i))own
-  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')) END
+  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')),p_body) END
 $$;
 
 --
@@ -45706,7 +45708,7 @@ begin
       not (w.expected_ranges @> r.reading_range) as needs_energy_allocation
     from series_windows w
     join public.metering_values mv
-      on mv.company_id = p_company_id and mv.customer_id = w.customer_id
+      on mv.company_id = p_company_id and mv.customer_id = w.customer_id and mv.customer_id = any(p_customer_ids)
       and mv.metering_point_id = w.metering_point_id
       and mv.period_start < upper(range_merge(w.expected_ranges))
       and mv.period_end > lower(range_merge(w.expected_ranges))
@@ -45895,7 +45897,7 @@ begin
       not (w.expected_ranges @> r.reading_range) as needs_energy_allocation
     from series_windows w
     join public.metering_values mv
-      on mv.company_id = p_company_id and mv.customer_id = w.customer_id
+      on mv.company_id = p_company_id and mv.customer_id = w.customer_id and mv.customer_id = any(p_customer_ids)
       and mv.metering_point_id = w.metering_point_id
       and mv.period_start < upper(range_merge(w.expected_ranges))
       and mv.period_end > lower(range_merge(w.expected_ranges))
@@ -160331,7 +160333,7 @@ BEGIN
    OR coalesce(own->>'disposition','') NOT IN('accepted','rejected','unavailable') OR jsonb_typeof(own->'reasons') IS DISTINCT FROM 'array' OR jsonb_typeof(own->'negativeFields') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'prodat_full_object_facet_invalid';END IF;
   scope:=scopes->(own->>'firstLineIndex');
   IF (scope->'objectId'=own->'objectId' AND scope->'identityAgency'=own->'identityAgency' AND scope->'messageReference'=own->'messageReference') IS NOT TRUE THEN scope:=NULL;END IF;
-  IF scope IS NULL OR scope->>'messageIndex'<>'0' OR (own->>'disposition'='accepted' AND (facts->>'sharedAccepted'<>'true' OR scope->>'disposition'<>'accepted' OR own->'reasons'<>'[]'::jsonb OR own->'negativeFields'<>'[]'::jsonb)) OR (own->>'disposition'='rejected' AND (jsonb_array_length(own->'negativeFields')=0 OR jsonb_array_length(own->'reasons')=0)) THEN RAISE EXCEPTION 'prodat_full_object_own_decision_required';END IF;
+  IF scope IS NULL OR scope->>'messageIndex'<>'0' OR (own->>'disposition'='accepted' AND (facts->>'sharedAccepted'<>'true' OR scope->>'disposition'<>'accepted' OR own->'reasons'<>'[]'::jsonb OR own->'negativeFields'<>'[]'::jsonb)) OR (own->>'disposition'='rejected' AND (facts->>'sharedAccepted' IS DISTINCT FROM 'true' OR jsonb_array_length(own->'negativeFields')=0 OR jsonb_array_length(own->'reasons')=0)) THEN RAISE EXCEPTION 'prodat_full_object_own_decision_required';END IF;
   IF EXISTS(SELECT FROM jsonb_array_elements(own->'reasons') r
    WHERE r#>>'{}'<>'shared_source_not_qualified' AND NOT saved->'reasonCodes' @> jsonb_build_array(r)
    AND NOT coalesce((r#>>'{}'='REGISTER_SCOPE_UNAVAILABLE'

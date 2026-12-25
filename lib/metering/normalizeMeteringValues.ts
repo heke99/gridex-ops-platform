@@ -1,5 +1,6 @@
 import { supplyOwner } from '@/lib/ediel/utilts/e66SupplyPeriod'
 import { isCanonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal'
+import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
@@ -83,13 +84,9 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   if (explicitPoint) {
     query = query.eq('id', explicitPoint)
   } else if (facilityId) {
-    const escaped = facilityId.replace(/"/g, '\\"')
-    query = query.or([
-      `meter_point_id.eq.${escaped}`,
-      `metering_point_id.eq.${escaped}`,
-      `normalized_metering_point_id.eq.${escaped}`,
-      `site_facility_id.eq.${escaped}`,
-    ].join(','))
+    query = query.or(postgrestEqAny(
+      ['meter_point_id', 'metering_point_id', 'normalized_metering_point_id', 'site_facility_id'], [], [facilityId],
+    ))
   } else {
     return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Varken kanoniskt mätpunkts-id eller anläggnings-id finns i mätdata.'] }
   }

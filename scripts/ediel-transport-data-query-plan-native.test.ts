@@ -4,10 +4,13 @@ import {expect,it} from 'vitest'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {closureFixture} from '../__tests__/helpers/closureWireFixtures'
 
-type PlanNode={['Node Type']:string;['Actual Rows']:number;['Index Name']?:string;Plans?:PlanNode[]}
+type PlanNode={['Node Type']:string;['Actual Rows']:number;['Index Name']?:string;['Index Cond']?:string;['Rows Removed by Filter']?:number;Plans?:PlanNode[]}
 type Explain={Plan:PlanNode;['Execution Time']:number;['Planning Time']:number}
 const literal=(value:string)=>"'"+value.replaceAll("'","''")+"'"
 const indexes=(node:PlanNode):string[]=>[...(node['Index Name']?[node['Index Name']]:[]),...(node.Plans??[]).flatMap(indexes)]
+const nodes=(node:PlanNode):PlanNode[]=>[node,...(node.Plans??[]).flatMap(nodes)]
+// 20270120593001: newest messages of one company. The planner may read the two newest-first queues from it.
+const latest='gridex_ediel_messages_company_latest_idx'
 
 /** Full disposable PostgreSQL schema only. These raw inbound originals are
  * synthetic query data, not qualified source/acceptance or readiness evidence.
@@ -81,8 +84,14 @@ it('measures actual tenant/environment/actor/deadline/reference and object/perio
   expect(evidence.indexes).toHaveProperty(expected[key])
   // The exact current object/period lookup may use either tenant-leading series
   // index; both are bounded index scans (rows and time asserted below/above).
-  const accepted=key==='objectPeriodVersion'?[expected[key],'meter_reading_series_company_period_idx']:[expected[key]]
+  const accepted=key==='objectPeriodVersion'?[expected[key],'meter_reading_series_company_period_idx']
+   :key==='queue'||key==='deadline'?[expected[key],latest]:[expected[key]]
   expect(indexes(evidence.plans[key].Plan).some(name=>accepted.includes(name)),JSON.stringify(indexes(evidence.plans[key].Plan))).toBe(true)
+  // That index knows only the company and the time. It is accepted when it stays in the company and reads no row in vain.
+  for(const node of nodes(evidence.plans[key].Plan))if(node['Index Name']===latest){
+   expect(node['Index Cond']).toContain(`company_id = '${first}'::uuid`)
+   expect(node['Rows Removed by Filter']??0).toBe(0)
+  }
   expect(evidence.plans[key]['Execution Time']).toBeLessThan(500)
  }
 

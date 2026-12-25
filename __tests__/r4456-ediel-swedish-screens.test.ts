@@ -45,7 +45,7 @@ vi.mock('@/app/admin/platform/actor-testing/actions', () => ({
 vi.mock('@/components/admin/go-live/ProductionApprovalPanel', () => ({ ProductionChoiceFields: () => null }))
 
 function visible(html: string) {
-  return html.replace(/<details(?![^>]*\bopen\b)[^>]*>[\s\S]*?<\/details>/g, '').replace(/<[^>]+>/g, '')
+  return html.split(/<details(?![^>]*\bopen\b)[^>]*>[\s\S]*?<\/details>/).join('').split(/<[^>]+>/).join('')
 }
 
 it('skiljer på visad åtgärd och teknisk felsökning av avtalskedjan', async () => {

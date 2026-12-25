@@ -177,17 +177,29 @@ for (const variant of ['missing-own-quantity','gas-unit-on-electric-register','w
       ackMessage.rule_profile_version,ackMessage.rule_pack_checksum,ackMessage.rule_pack_snapshot]).toEqual([null,null,null,null,null,{}])
   }
   if (variant === 'missing-own-quantity' || variant === 'gas-unit-on-electric-register') {
-    // The sibling object has no committed own outcome: a BGM34 must answer every
-    // physical object, so the own negative is held until the sibling is resolved
-    // and no outcome is invented for it. The technical CONTRL is still queued.
-    expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['CONTRL','positive']])
-    expect(blocked.some(row=>row.message.includes('APERAK_PRODAT_OBJECT_OUTCOME_MISSING'))).toBe(true)
-    expect(first.outbox).toHaveLength(1)
+    // NY.02/FK-PF-209 (20270120602000): a faulty installation gets its own answer.
+    // The sibling has no committed outcome, so the answer must not name it. It is
+    // left as one open line in one task for a person, never answered by a guess.
+    expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['APERAK','negative'],['CONTRL','positive']])
+    expect(first.messages.every(row=>row.company===ids.company&&row.route===ids.route&&row.profile===ids.profile)).toBe(true)
+    const own=first.messages[0].wire
+    expect(own).toContain('BGM+++34')
+    expect([...own.matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match=>`${match[1]}/${match[2]}`)).toEqual([variant==='missing-own-quantity'?'41/213':'42/213'])
+    expect([...own.matchAll(/RFF\+(Z07|LI):([^']+)'/g)].map(match=>[match[1],match[2]])).toEqual([['Z07','735123456789012345'],['LI','CASE-735123456789012345']])
+    expect(own).not.toContain('735123456789012352')
+    expect(blocked.some(row=>row.message.includes('APERAK_PRODAT_OBJECT_OUTCOME_MISSING'))).toBe(false)
+    expect(first.outbox).toHaveLength(2)
+    expect(first.outbox.every(row=>row.company===ids.company&&row.source===ids.source&&row.status==='queued'&&row.hash?.length===64)).toBe(true)
+    const reviews=()=>sql<unknown[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'type',task_type,'status',status,'message',metadata->>'edielMessageId','lines',metadata->'openLines','held',metadata->'heldReason')),'[]')
+      FROM public.customer_operation_tasks WHERE company_id=${literal(ids.company)} AND task_type='ediel_answer_review'`)
+    const review=[{company:ids.company,type:'ediel_answer_review',status:'open',message:ids.source,lines:[3],held:null}]
+    expect(reviews()).toEqual(review)
     // A held structurally valid source gets one review case; an invalid own
     // register structure has no reviewable case. No switch or supply effect.
     expect([first.cases,first.switches,first.supply]).toEqual([variant==='gas-unit-on-electric-register'?1:0,0,0])
     await processInboundEdielMessage(input)
     expect(persisted()).toEqual(first)
+    expect(reviews()).toEqual(review)
     return
   }
   expect(first.messages.map(row=>[row.family,row.outcome]),JSON.stringify(blocked)).toEqual([['APERAK','negative'],['CONTRL','positive']])

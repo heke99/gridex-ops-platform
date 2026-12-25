@@ -175,6 +175,15 @@ async function ackDiagnostics(f:{sourceId:string;companyId:string;actorUserId:st
 }
 const invoicee=(name:string):Parts=>['NAD','IV',['SYNTHETIC-BILL','','89'],'',name,'Invoice Street','Town','','12345','SE']
 const withInvoicee=(name:string)=>(parts:Parts[]):Parts[]=>[...parts,invoicee(name)]
+// 20270120602000: a PRODAT object without an answer gives exactly one task for a
+// person. It names this company and this message. Every earlier row and every other table is unchanged.
+function expectOnlyAnswerReview(before:DurableGraph,f:Awaited<ReturnType<typeof receivedEnd>>){
+ const after=unrelated(f.periodId,f.sourceId),added=newRows(before.operationTasks,after.operationTasks)
+ expect(added).toHaveLength(1)
+ expect(added[0]).toMatchObject({company_id:f.companyId,task_type:'ediel_answer_review',status:'open',customer_id:null,site_id:null,metering_point_id:null,
+  metadata:{createdBy:'ediel_answer_review',edielMessageId:f.sourceId,openLines:[1],heldReason:null}})
+ expect({...after,operationTasks:after.operationTasks.filter(row=>row.id!==added[0].id)}).toEqual(before)
+}
 async function missingFieldAcknowledgements(f:Awaited<ReturnType<typeof receivedEnd>>,field:'211'){
  const source=(await getEdielMessageById(f.sourceId))!,acks=acknowledgements(f.sourceId)
  expect(acks.map(m=>[m.message_family,m.ack_outcome]),JSON.stringify(await ackDiagnostics(f))).toEqual([['APERAK','negative'],['CONTRL','positive']])
@@ -485,7 +494,7 @@ it.each(variants)('actual Z05%s current receiving supplier role withdrawal holds
  expect(diagnostics).toHaveLength(1)
  expect(diagnostics[0]).toMatchObject({company_id:f.companyId,environment:'test',source_message_id:f.sourceId,issue_type:'tenant_not_found',
   extracted_identifiers:{tenantResolution:refused}})
- expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph);expect(immutable(f.sourceId)).toEqual(raw)
+ expect(f.effects()).toEqual(before);expectOnlyAnswerReview(graph,f);expect(immutable(f.sourceId)).toEqual(raw)
 },120000)
 
 it.each([
@@ -503,7 +512,7 @@ it.each([
  expect(sql(`SELECT to_jsonb(gridex_supply_rescission.has_end_selector_v1(m,w.wire->'objects'->0) AND gridex_supply_rescission.matched_end_v1(m,w.wire,w.wire->'objects'->0) IS NULL)
   FROM public.ediel_messages m CROSS JOIN LATERAL(SELECT gridex_received_sources.normal_switch_wire_v1(m.raw_payload) wire) w WHERE m.id=${literal(f.sourceId)}`)).toBe(true)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
- expect(f.effects()).toEqual(before);expect(unrelated(f.periodId,f.sourceId)).toEqual(graph)
+ expect(f.effects()).toEqual(before);expectOnlyAnswerReview(graph,f)
  // These candidates retain the actual H LI+point+agency selector. Independent
  // Z05L can use its own LI; only the corresponding H end owes that reference.
  expect(()=>sql(`SELECT public.ediel_apply_supply_source_v1(${literal(f.companyId)},${literal(f.sourceId)},${literal(f.actorUserId)})`)).toThrow('supply_rescission_exact_sent_original_required')
