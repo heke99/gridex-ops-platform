@@ -1,7 +1,7 @@
 -- r4456: 23.1. Freeze only the work list. The existing scoped writers decide
 -- and persist each point, including its whole supply history and both directions.
 BEGIN;
-SET LOCAL lock_timeout='2s';
+SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
 CREATE TABLE gridex_underlay_generation.manual_runs (
