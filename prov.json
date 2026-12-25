@@ -1,12 +1,10 @@
 {
- "sha": "43e52e18220f723c41d2e3b4f84f3d63d77edb77",
- "shards": 2,
+ "sha": "8aea6fbe0da2cf2f4f4f2eef762cd644a8b6b3d6",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/energy-lookup-cache-purge-cron.test.ts",
-  "__tests__/r4456-cron-restart.test.ts",
-  "__tests__/svk-backoff-metadata-write.test.ts",
-  "__tests__/svk-reconciliation-retry-bound.test.ts"
+  "__tests__/ediel-r443-protected-catalogue.test.ts",
+  "__tests__/r4456-sharing-session.test.ts"
  ],
  "native": []
 }
