@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -175,7 +175,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
       manifest ?? 'migration-history-manifest.additions.json')
     const settled = signature === mixedSeal ? committedMixedE66SealBody(revision, body)
       : signature === mixedQualification ? committedPointDeliveryMixedBody(revision, body)
-      : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body
+      : signature === scopedMetering ? committedOtherPeriodMeterBody(revision, signature,
+        committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body) : body
     expect(fn.source, signature).toBe(pointRequestPatches.includes(signature)
       ? committedPointRequestPatch(revision, signature).apply(settled) : settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
