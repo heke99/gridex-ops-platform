@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
-import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, refusal, register } from './helpers/newBusinessGateDatabase'
+import { APPROVER, GRIDEX, PLATFORM_ADMIN, SHARED_ADDRESS, approve, refusal, register, seed } from './helpers/newBusinessGateDatabase'
 import { isCaptured } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 
@@ -32,11 +32,11 @@ function inOrder(work: (tx: PGlite) => Promise<unknown>) {
 type Client = (typeof AGENT_CLIENTS)[number]
 const [A, B] = AGENT_CLIENTS
 let db: PGlite
-async function press(c: Client, complete = false) {
+async function press(c: Client, complete = false, capability = 'supplier|PRODAT|Z03') {
   const actions = await import('@/app/admin/platform/go-live/approval-actions')
   const data = new FormData()
   data.set('company_id', c.company)
-  data.set('capability', 'supplier|PRODAT|Z03')
+  data.set('capability', capability)
   data.set('route_profile_id', c.route)
   try {
     await (complete ? actions.completeCompanyProductionApprovalAction : actions.approveCompanyProductionAction)(data)
@@ -271,4 +271,25 @@ it('öppnar inget om beviset uteblir även utan kastat fel', async () => {
   expect(await press(B)).toMatchObject({ status: 'blocked' })
   expect(await decisions(B)).toEqual([])
   expect(await opened()).toEqual([])
+})
+
+it('enbart energitjänst ger ett eget beslut för ESCO utan elhandlarbehörighet', async () => {
+  // Utgå från samma energitjänstbolag som provet av elhandlarkraven i 1.16e.
+  await seed(db, `delete from ediel_agt_readiness where company_id='${B.company}';
+    delete from tenant_actor_roles where company_id='${B.company}' and role_code like '%supplier';
+    insert into tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
+      values ('${B.company}','production','${B.actor}','energy_service_company','2026-01-01');
+    insert into tenant_message_capabilities(company_id,environment,message_family,message_code,direction,is_enabled,valid_from)
+      values ('${B.company}','production','PRODAT','Z13','outbound',true,'2026-01-01');
+    update tenant_counterparty_relations set mandate_roles=array['energy_service_company'] where id='${B.relation}';
+    update ediel_actor_settings set role='esco',actor_role='esco' where company_id='${B.company}';
+    update canonical_ediel_profile_identities set actor_role='esco' where company_id='${B.company}';
+    delete from ediel_brp_settings where company_id='${B.company}';
+    update companies set esett_status='missing',brp_ediel_id=null where id='${B.company}'`)
+  await register(db, B.company, { role: 'esco', at: new Date(Date.now() - 30000).toISOString(), change: { evidenceReference: 'esco' } })
+  await approve(db, B.company, { role: 'esco' })
+  const result = await press(B, false, 'esco|PRODAT|Z13')
+  expect(result.status, result.message ?? '').toBe('live')
+  expect(await opened()).toEqual([{ id: B.setting }])
+  expect((await db.query("select metadata->>'actorRole' as role from ediel_production_send_approvals")).rows).toEqual([{ role: 'esco' }])
 })
