@@ -112,7 +112,7 @@ beforeAll(async () => {
   await db().exec(migration('20261223200200_ediel_z03l_reception_deadlines.sql'))
   await db().exec(migration('20261226900000_ediel_rule_review_edition_kept.sql'))
   await db().exec(migration('20270120540300_ediel_rule_review_by_edition.sql'))
-  await db().exec(migration('20270120656001_z03l_corrected_switch_withdrawn.sql'))
+  await db().exec(migration('20270120655101_z03l_corrected_switch_withdrawn.sql'))
 }, 30_000)
 beforeEach(async () => { port.lage = null; port.edition = null; port.timeline = null; await db().exec('BEGIN') })
 afterEach(async () => { await db().exec('ROLLBACK;RESET ROLE') })

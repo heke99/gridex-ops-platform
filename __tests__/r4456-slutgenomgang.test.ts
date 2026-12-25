@@ -91,7 +91,7 @@ describe('ett bekräftat byte i databasen', () => {
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
     await prepareServiceRole(db)
-    await applyForwardMigration(db, '20270120657001_confirmed_switch_never_failed')
+    await applyForwardMigration(db, '20270120655201_confirmed_switch_never_failed')
     await db.exec(`set session_replication_role=replica;
       insert into gridex_correction_process.epochs(table_name) values('supplier_switch_requests');
       insert into companies(id,name,status,is_active) values('${id(1)}','Prov','active',true);

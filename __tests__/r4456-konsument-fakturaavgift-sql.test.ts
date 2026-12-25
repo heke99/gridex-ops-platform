@@ -20,7 +20,7 @@ const REFUSED = { code: '23514', message: 'consumer_contract_invoice_fee_not_all
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await prepareSigning(db)
-  for (const name of ['20270120657001_confirmed_switch_never_failed', '20270120658001_confirmed_switch_before_customer_ending', '20270120658101_company_invoice_reference', '20270120658201_consumer_contract_without_invoice_fee']) await applyForwardMigration(db, name)
+  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee']) await applyForwardMigration(db, name)
   await seed(db, `insert into permissions(key,name,is_active) values('switching.write','x',true),('billing.settings.manage','x',true) on conflict do nothing`)
   a = await seedSignable(db, 1000, CLIENT_A)
   b = await seedSignable(db, 2000, CLIENT_B)
