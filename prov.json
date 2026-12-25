@@ -1,10 +1,15 @@
 {
- "sha": "3ba18c188ed9211ace68503e015e259d2a288ad7",
- "shards": 1,
- "typecheck": false,
+ "sha": "31b516279c680faa34b04f57a82b386d2776795f",
+ "shards": 2,
+ "typecheck": true,
  "files": [
-  "__tests__/r4456-new-year-night.test.ts",
-  "__tests__/r4456-new-year-schedule.test.ts"
+  "__tests__/admin-website-application-copy.test.ts",
+  "__tests__/ediel-poll-routing-outcome.test.ts",
+  "__tests__/inbound-mail-page-read-availability.test.ts",
+  "__tests__/manual-request-diagnostics-page.test.ts",
+  "__tests__/proof-ops-ediel-outbox-send-button.test.ts",
+  "__tests__/r4456-readiness-feedback.test.ts",
+  "__tests__/r4456-swedish-feedback.test.ts"
  ],
  "native": []
 }
