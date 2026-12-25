@@ -559,6 +559,11 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
 
+**Codex 2, ÄNDRA 19.4 (31b516279), före 19.4b:**
+- Utkorgen döljer varför ett meddelande är stoppat. `app/admin/ediel/outbox/page.tsx` rad 58 skickar allt som `outboxErrorText` inte känner till vidare till `mailFailure`, som bara ger en allmän text. Släpp igenom de svenska orsaker systemet själv skriver (`edielNewBusinessRefusal`, "Ersatt av en senare Z08H", sändningslåsets orsak). Översätt de kända koderna i `errorText.ts`, bland annat `canonical_production_not_live`, `first_live_send_approval_required`, `receiver_ediel_id_missing`, `…_receiver_not_ready:…` och `receiver_certificate_directory_unavailable` (raden försöker igen själv). Bara okända fel får den allmänna texten. Prov med minst GX168-texten, Z08H, katalogväntan och mottagare ej redo.
+- `certificateFeedback` döljer beskeden från `certificates/actions.ts` (env:, P12 och lösenord, filtyp, mottagarcertifikat). Gör en lista över kända besked som i `manual-mailboxes/feedback.ts`. Testcentret tappar "Bolag, testkund, Ediel-meddelande och fakturamånad krävs" på samma sätt.
+- Gäller även 19.4b–19.4d: ett orsaksbesked som handläggaren behöver får aldrig ersättas av en allmän text.
+
 **Codex 2, efter 19.4b–19.4d:**
 - **19.10 Samma sessionskontroll i resten av energidelningen.** `gridex_energy_sharing_add_point`, `link_service`, `register`, `set_start` och `transition_v1` prövar inte att sessionen fortfarande gäller. Gör samma insnävning som `20270120595000_sharing_current_session.sql` på `claude/r4456-18.4` (8aea6fbe0), och utgå från den grenen. Nummer 20270120596100–20270120596199. Prov: avslutad, utgången och annan användares session nekas, giltig session fungerar i tre bolag.
 - **19.11 Felkodens namn i ärendet från 18.3b.** Vid 42501 sparas bara en allmän text. Spara även felets namn, utan känsliga uppgifter, och visa en svensk förklaring.
