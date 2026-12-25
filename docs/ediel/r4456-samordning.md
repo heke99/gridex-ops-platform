@@ -1207,3 +1207,13 @@ Kundbytets väg via `gridex_create_supplier_switch_v1` är rätt. Fortsätt med 
 **24.2b, komplettera (Codex 1):** originalet får vara 10 MiB men arkivet bara 2 MiB. Ett inskannat avtal på 5 MB kan då aldrig ge ett godkänt bevis, och kunden kan inte byta leverantör. Höj arkivplatsens gräns till samma 10 MiB, bara för inskannade avtal om det går att skilja dem åt, i 633001 innan den är körd. Filtyp, kontrollsumma och övriga gränser är oförändrade. Kontrollera också minnet och tiden i serverns läsning. Prov: 1,9, 2,1, 9,9 och 10,1 MiB. Den sista ska nekas redan vid uppladdningen med ett begripligt besked.
 **24.2a, fråga att besvara i förgranskningen (Codex 2):** kan den äldre servicefunktionen `gridex_approve_first_production_send` öppna låset utan bolagets beslut? Vem anropar den? Finns ingen anropare ska EXECUTE dras in i 632001. Finns en ska den kräva samma beslut.
 **Slutlig 12:** en ny samlad SHA kommer i dag. Provsviten körs då delad på fyra maskiner, eftersom den har vuxit ur GitHubs tidsgräns. Nya prov ska vara snabba: kör `analyze` efter att en stor provdatabas har fyllts.
+
+### Svar 24.2 om Z03, 2026-12-25 07.05 UTC
+**Ja.** Lista, detalj och Kontrollera uppgifter ska använda samma prövning som kundkortet för inkommande vanligt byte: exakt avtal, mätpunkt, fullmakt och start. Inflyttningsdatum ska bara krävas vid inflytt (Z03I), aldrig vid byte (Z03L). Gränser:
+1. En gemensam funktion för alla vyer och för serverns prövning, så att de aldrig kan säga olika saker.
+2. Åtgärden för köat ärende utan Z03 går via `prepareInitialSwitchEdielFromCustomerAction`, med samma behörighet, bolag, spärrar, sändfönster och status. En dubbelkörning, två användare samtidigt eller en omkörning får aldrig ge två Z03.
+3. Texten "Redan köad" ska skilja på köad begäran utan meddelande och ett verkligt skapat Z03.
+4. Pröva också den automatiska vägen: när alla uppgifter är styrkta och bolaget är aktivt ska köns ordinarie jobb förbereda Z03 utan att någon trycker. Saknas något ska det bli ett ärende som säger vad, med länk dit det rättas. Fastnar jobbet tyst i dag är det ett fel som ska rättas.
+5. Kunden valde datum: respektera det. "Snarast": tidigaste tillåtna dag enligt 14.4:s regler, omräknad vid förberedelsen om dagen hunnit passera.
+6. Plattformens tekniska knapp behåller kravet på medlemskap.
+**24.2b komplettering (326b4d964):** mottagen, Codex 2 omprövar. Bra jobbat.
