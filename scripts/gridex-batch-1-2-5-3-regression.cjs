@@ -96,9 +96,11 @@ const intakeGridOwner = actorResolvers.slice(
   actorResolvers.indexOf('export async function resolveOrCreateGridOwnerForIntake('),
   actorResolvers.indexOf('export async function resolveOrCreateCurrentSupplierForIntake('),
 )
-assert(customerIntake.includes('listGridOwners(supabase, { customerFlowOnly: true })') &&
+const intakeOwners = read('lib/grid-owners/intakeGridOwners.ts')
+assert(customerIntake.includes('listIntakeGridOwners(companyId, access.userId)') &&
+  intakeOwners.includes("from('gridex_verified_grid_owners_v')") && intakeOwners.includes('!isCustomerGridOwner(row)') &&
   customerIntake.includes('gridOwners={gridOwners.map(') &&
-  intakeForm.includes("name='gridOwnerId'") && intakeForm.includes('Välj nätägare (eller lämna tomt om du inte vet)'),
+  /name=['"]gridOwnerId['"]/.test(intakeForm) && intakeForm.includes('Välj nätägare (eller lämna tomt om du inte vet)'),
   'Batch 3 customer intake must offer the verified list and a safe no-owner choice')
 assert(intakeAction.includes('await resolveOrCreateGridOwnerForIntake(') &&
   intakeGridOwner.includes('row.is_active === true') && intakeGridOwner.includes("row.lifecycle_status !== 'blocked'") &&
