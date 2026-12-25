@@ -104,7 +104,7 @@ const valueConstraintReplayPin = workspaceReplayPin.replace(
 // The replay script reserves the local database ports, so only the two wrapper digests differ again.
 const reservedPortsReplayPin = valueConstraintReplayPin.replace(
   '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
-  '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
+  '07dfdada1b06641bfdebb4aaa2fd920cc313c8f9e6a3a9a86d8d918cc493789d',
 )
 // Den vanliga provsviten körs i fyra delar. Bara det nya deljobbet, beroendet och provsteget skiljer.
 const unitPartsWorkflowSteps: [string, string][] = [
