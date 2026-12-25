@@ -58,7 +58,7 @@ jobs:
           else
             echo 'pending=true' >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.capture_turn.outputs.pending == 'true'
         with:
           node-version: 22
