@@ -122,14 +122,16 @@ async function replyGridOwnerId(companyId: string, environment: EdielEnvironment
   const ediel = trimOrNull(receiverEdielId)
   if (!ediel) return null
   const { supabaseService } = await import('@/lib/supabase/service')
-  const { data, error } = await supabaseService.from('grid_owners').select('id').eq('company_id', companyId).eq('ediel_id', ediel).eq('is_active', true).limit(2)
+  // The route and its profile still belong to companyId. Sort shared rows last
+  // so two rows suffice to detect ambiguity at the most specific level.
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(companyId)) throw new Error('canonical_route_company_required')
+  const { data, error } = await supabaseService.from('grid_owners').select('id,company_id')
+    .or(`company_id.eq.${companyId},company_id.is.null`)
+    .eq('environment', environment).eq('ediel_id', ediel).eq('is_active', true)
+    .order('company_id', { ascending: true, nullsFirst: false }).limit(2)
   if (error) throw error
-  if (data?.length) return data.length === 1 ? data[0].id : null
-  // Only the owner can be shared. The route and its profile still belong to companyId.
-  const shared = await supabaseService.from('grid_owners').select('id').is('company_id', null)
-    .eq('environment', environment).eq('ediel_id', ediel).eq('is_active', true).limit(2)
-  if (shared.error) throw shared.error
-  return shared.data?.length === 1 ? shared.data[0].id : null
+  if (!data?.length || (data.length > 1 && data[0].company_id === data[1].company_id)) return null
+  return data[0].id
 }
 
 export async function resolveCanonicalRouteContext(params: {
