@@ -338,6 +338,13 @@ export async function getPortalInvoiceDetail(
   }
 
   const [credited] = await withInvoiceCreditTotals(context.companyId, [invoice as CustomerInvoiceRow])
+  if (credited.status === 'credited' && credited.customer_id && (credited.credited_amount ?? 0) > 0 && credited.remaining_amount === 0) {
+    // Older schemas may not yet have evidence. Never infer the cause from a credit alone.
+    const { data, error } = await supabaseService.rpc('gridex_invoice_has_metering_credit_v1', {
+      p_company_id: context.companyId, p_customer_id: credited.customer_id, p_invoice_id: credited.id,
+    })
+    if (!error && data === true) credited.metering_credit = true
+  }
   return {
     providerStatus,
     invoice: (invoiceFileAvailability === 'retired' ? { ...credited, pdf_url: null, pdf_path: null } : credited) as CustomerInvoiceRow,

@@ -96,18 +96,18 @@ export const whole = (kwh: number): Reading[] => [{ from: NOVEMBER[0], until: NO
 /** Dygnsvärden från och med dag a till och med dag b. */
 export const daily = (a: number, b: number, kwh: number, register?: string): Reading[] => Array.from({ length: b - a + 1 }, (_, i) => ({ from: day(a + i), until: day(a + i + 1), kwh, register }))
 
-export type Segment = { from: string; until: string; who?: typeof own; ready?: boolean; direction?: Direction }
+export type Segment = { pricePlanVersionId?: string; from: string; until: string; who?: typeof own; ready?: boolean; direction?: Direction }
 /** Månadskörningens kommandon, byggda av de gällande normaliserade värdena med månadskörningens eget urval. */
 export async function calculate(segments: Segment[]) {
   const commands = []
-  for (const { from, until, who = own, ready = true, direction = 'consumption' } of segments) {
+  for (const { from, until, who = own, ready = true, direction = 'consumption', pricePlanVersionId = VERSION } of segments) {
     const current = await rows<{ id: string; q: string; s: string; e: string; r: string | null; period_start: string; period_end: string }>(`select id, direction, register_code, product_code, metering_point_id, to_char(period_start at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') period_start, to_char(period_end at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') period_end, quantity_kwh::text q, period_start::text s, period_end::text e, register_code r from public.normalized_metering_values
-      where metering_point_id = $1 and customer_id = $2 and revision_status = 'current' and period_start >= $3 and period_end <= $4 and direction = $5 order by normalized_metering_values.period_start`, [who.point, who.id, from, until, direction])
+      where company_id = $6 and metering_point_id = $1 and customer_id = $2 and revision_status = 'current' and period_start >= $3 and period_end <= $4 and direction = $5 order by normalized_metering_values.period_start`, [who.point, who.id, from, until, direction, who.company])
     const values = await newestDeliveries(current, async (ids) => new Map(Object.entries(await service<Record<string, string>>('select public.gridex_read_metering_value_versions_v1($1, $2) r', [who.company, ids]))))
     const total = values.reduce((sum, value) => sum + Number(value.q), 0)
     commands.push({
       underlay: { customer_id: who.id, site_id: who.site, customer_site_id: who.site, metering_point_id: who.point, supply_period_id: who.supply, contract_id: who.contract, customer_contract_id: who.contract,
-        pricing_snapshot_id: who.price, contract_price_snapshot_id: who.price, price_plan_version_id: VERSION, pricing_snapshot: { price_area: 'SE3' }, price_area: 'SE3', energy_direction: direction, settlement_type: direction === 'production' ? 'credit_invoice' : 'invoice',
+        pricing_snapshot_id: who.price, contract_price_snapshot_id: who.price, price_plan_version_id: pricePlanVersionId, pricing_snapshot: { price_area: 'SE3' }, price_area: 'SE3', energy_direction: direction, settlement_type: direction === 'production' ? 'credit_invoice' : 'invoice',
         underlay_year: 2026, underlay_month: 11, billing_period_start: from, billing_period_end: until, status: ready ? 'validated' : 'pending', readiness_status: ready ? 'ready' : 'blocked',
         total_kwh: ready ? total : 0, source_system: 'normalized_metering_values', payload: { energy_direction: direction, settlement_type: direction === 'production' ? 'credit_invoice' : 'invoice' } },
       items: ready ? values.map((value) => ({ source_normalized_metering_value_id: value.id, customer_id: who.id, metering_point_id: who.point, period_start: value.s, period_end: value.e, quantity: Number(value.q), quantity_kwh: Number(value.q),
