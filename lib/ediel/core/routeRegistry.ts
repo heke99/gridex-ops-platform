@@ -130,7 +130,10 @@ async function replyGridOwnerId(companyId: string, environment: EdielEnvironment
     .eq('environment', environment).eq('ediel_id', ediel).eq('is_active', true)
     .order('company_id', { ascending: true, nullsFirst: false }).limit(2)
   if (error) throw error
-  if (!data?.length || (data.length > 1 && data[0].company_id === data[1].company_id)) return null
+  if (!data?.length) return null
+  if (data.length > 1 && data[0].company_id === data[1].company_id) {
+    throw new Error('Flera likvärdiga nätägare för kvittensen. Kontrollera nätägarens koppling innan svar skickas.')
+  }
   return data[0].id
 }
 
