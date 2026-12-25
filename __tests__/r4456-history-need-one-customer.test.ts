@@ -1,4 +1,4 @@
-// r4456: 13.7e, 13.7f, PM.10, NY.54, NY.63
+// r4456: 13.7e, 13.7f, 22.3b, PM.10, NY.54, NY.63
 // Ett historikbehov följer leveransens verkliga gränser, och en kunds fel stoppar aldrig bolagets underlagskörning.
 import { createHash, randomUUID } from 'node:crypto'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -69,7 +69,8 @@ describe.each([
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
     try {
       await chain.start()
-      for (const file of ['20270120596000_planned_move_out_history_need.sql', '20270120596001_history_need_exact_supply_bounds.sql', '20270120596002_history_need_checked_in_parts.sql']) await applyForwardMigration(stack.db(), file)
+      for (const file of ['20270120596000_planned_move_out_history_need.sql', '20270120596001_history_need_exact_supply_bounds.sql', '20270120596002_history_need_checked_in_parts.sql',
+        '20270120629001_history_need_recheck_receipt.sql']) await applyForwardMigration(stack.db(), file)
     } finally { clock.mockRestore() }
     vi.setSystemTime(now)
     await stack.db().exec("insert into permissions(key,name,is_active) values ('billing_underlay.export','billing_underlay.export',true) on conflict do nothing")
@@ -159,7 +160,63 @@ describe.each([
     }, 120000)
   })
 
-  it('ett bevis som prövats i en del gäller bara samma körning, behov och läge, och bara en kort tid', async () => {
+  // 22.3b. En nyckel med en godkänd del måste ge samma besked som en ny
+  // körning mot det aktuella underlaget. Håll allt utom en källa oförändrat.
+  it.each(companies)('$key: läser om den skickade begäran och leveransen när kvittot sparas', async company => {
+    const { missing, period } = accounts.get(company.id)!
+    const civil = need(company, { end: scenario.monthTo })
+    const scope = { billingMonth: scenario.month, customerId: null, meteringPointId: null }
+    const compare = async (label: string, sql: string, id: string, changed: string | boolean, original: string | boolean, reason: string | null) => {
+      const key = `omprov-${scenario.season}-${++serial}`
+      const checked = await supabaseService.rpc('gridex_check_underlay_history_needs_v1' as never, {
+        p_company_id: company.id, p_actor_user_id: company.actor, p_intent_key: key, p_scope: scope,
+        p_results: [{ underlayId: null, status: 'needs_review', historyNeed: civil }],
+      } as never)
+      expect(checked.error, label).toBeNull()
+      expect(checked.data, label).toBe(1)
+      const update = (value: string | boolean) => seed(sql, [company.id, id, value])
+      await update(changed)
+      try {
+        const fresh = await refusal(company, civil)
+        expect(fresh, label).toBe(reason)
+        expect((await store(company, [civil], key))?.message ?? null, label).toBe(fresh)
+        const saved = await rows('select 1 from gridex_underlay_generation.receipts where company_id=$1 and intent_key=$2', [company.id, key])
+        expect(saved, label).toHaveLength(fresh ? 0 : 1)
+      } finally {
+        await update(original)
+        await seed('delete from gridex_underlay_generation.checked_history_needs where company_id=$1 and intent_key=$2', [company.id, key])
+      }
+    }
+    const civilOnly = scenario.season === 'sommar' ? PERIOD : null
+    await compare('leveransläge', 'update customer_supply_periods set status=$3 where company_id=$1 and id=$2',
+      period, 'planned', 'active', SCOPE)
+    await compare('begäran', `update grid_owner_data_requests set request_payload=jsonb_set(request_payload,'{ediel_environment}',to_jsonb($3::text))
+      where company_id=$1 and metering_point_id=$2 and automation_origin='staff_bulk_metering_v1'`,
+      missing.pointId, 'production', 'test', civilOnly)
+    await compare('skickad E73', `update ediel_messages set status=$3 where company_id=$1 and metering_point_id=$2 and message_code='E73'`,
+      missing.pointId, 'cancelled', 'sent', civilOnly)
+    await compare('bytets tillstånd', `update supplier_switch_requests set lifecycle_blocked=$3
+      where company_id=$1 and inbound_z04_message_id=(select source_message_id from customer_supply_periods where company_id=$1 and id=$2)`,
+      period, true, false, civilOnly)
+    await compare('punktens kund', 'update metering_points set customer_id=$3 where company_id=$1 and id=$2',
+      missing.pointId, randomUUID(), missing.customer, civilOnly)
+    // Mätvärden och medlemskap ingår inte i själva månadsbeviset. Kvittot
+    // ska likväl göra samma prövning med som utan en tidigare del.
+    await compare('medlemskap', 'update company_memberships set is_active=$3 where company_id=$1 and user_id=$2',
+      company.actor, false, true, null)
+    const value = randomUUID()
+    await seed(`insert into normalized_metering_values
+      select (jsonb_populate_record(n,jsonb_build_object('id',$1::uuid,'customer_id',$2::uuid,'metering_point_id',$3::uuid,
+        'supply_period_id',$4::uuid,'canonical_dedupe_key',$1::text,'source_line_reference',$1::text,'quantity_kwh',1))).*
+      from normalized_metering_values n where n.company_id=$5 order by n.id limit 1`,
+    [value, missing.customer, missing.pointId, period, company.id])
+    try {
+      expect(await rows('select 1 from normalized_metering_values where company_id=$1 and id=$2', [company.id, value])).toHaveLength(1)
+      await compare('mätvärde', 'update normalized_metering_values set quantity_kwh=$3 where company_id=$1 and id=$2', value, '2', '1', null)
+    } finally { await seed('delete from normalized_metering_values where company_id=$1 and id=$2', [company.id, value]) }
+  }, 120000)
+
+  it('en tidigare del ersätter aldrig nuvarande bevis för den svenska månaden', async () => {
     const [own, other] = companies
     const civil = need(own, { end: scenario.monthTo }), scope = { billingMonth: scenario.month, customerId: null, meteringPointId: null }
     const check = async (key: string, needs: Array<Record<string, unknown>>, actor = own.actor) => (await supabaseService.rpc('gridex_check_underlay_history_needs_v1' as never, {
@@ -174,7 +231,7 @@ describe.each([
     const keys = ['del-prov-ok', 'del-prov-gammal', 'del-prov-begaran', 'del-prov-lage'].map(key => `${key}-${scenario.season}`)
     for (const key of keys) expect(await check(key, [civil])).toBeNull()
     expect(await saved()).toHaveLength(4)
-    // Det fulla beviset stängs av: bara det som redan prövats kan bära den svenska månaden.
+    // Miljön i begäran ändras medan id, status och leveransens versionsnummer består.
     const proof = (enabled: boolean) => seed(`update grid_owner_data_requests set request_payload=jsonb_set(request_payload,'{ediel_environment}',$2) where company_id=$1 and automation_origin='staff_bulk_metering_v1'`, [own.id, JSON.stringify(enabled ? 'test' : 'production')])
     const refused = scenario.season === 'sommar' ? PERIOD : null // Vintermånaden är densamma i normaltid.
     const result = async (value: Record<string, unknown>, key?: string) => (await store(own, [value], key))?.message ?? null
@@ -190,7 +247,9 @@ describe.each([
       try { expect(await result(civil, keys[2])).toBe(refused) } finally { await seed(request, [own.id, 'sent']) }
       await change(own, 'market_state_version=market_state_version+1')
       try { expect(await result(civil, keys[3])).toBe(refused) } finally { await change(own, 'market_state_version=market_state_version-1') }
-      expect(await result(civil, keys[0])).toBeNull()
+      expect(await result(civil, keys[0])).toBe(refused)
+      await proof(true)
+      if (refused) expect(await result(civil, keys[0])).toBeNull()
       expect((await saved()).map(row => row.intent_key)).not.toContain(keys[0])
     } finally { await proof(true); await seed('delete from gridex_underlay_generation.checked_history_needs where company_id=$1', [own.id]) }
     for (const role of ['anon', 'authenticated']) expect(await rows("select has_function_privilege($1,'public.gridex_check_underlay_history_needs_v1(uuid,uuid,text,jsonb,jsonb)','execute') f, has_table_privilege($1,'gridex_underlay_generation.checked_history_needs','select') t", [role])).toEqual([{ f: false, t: false }])
