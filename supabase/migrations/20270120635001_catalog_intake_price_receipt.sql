@@ -154,7 +154,10 @@ BEGIN
   SELECT * INTO offer FROM public.contract_offers WHERE id=c.contract_offer_id AND company_id=c.company_id FOR SHARE;
   IF NOT FOUND OR bound IS NULL OR p_matches IS NOT TRUE OR offer.status IS DISTINCT FROM 'active'
     OR (c.contract_type='fixed' AND c.fixed_price_ore_per_kwh IS DISTINCT FROM p_fixed_ore)
-    OR EXISTS (SELECT FROM unnest(ARRAY['base_components','price_components','price_options',
+    -- Intaget prioriterar snapshot-fälten. Kontrollera båda representationerna
+    -- så att en kvarliggande äldre lista aldrig döljer ett nytt pris.
+    OR EXISTS (SELECT FROM unnest(ARRAY['base_price_components_snapshot','price_components_snapshot',
+       'base_components','price_components','price_options',
        'commercial_components','vat_rate']) k WHERE offer.commercial_snapshot->k IS DISTINCT FROM c.commercial_snapshot->k)
     OR (offer.contract_product_version_id,offer.price_plan_version_id,offer.price_plan_id,offer.price_book_id,
        offer.fixed_price_ore_per_kwh,offer.spot_markup_ore_per_kwh,offer.variable_fee_ore_per_kwh,
