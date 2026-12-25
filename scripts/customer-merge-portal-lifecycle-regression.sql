@@ -100,8 +100,16 @@ BEGIN
   END;
   INSERT INTO public.customer_contracts(id,company_id,customer_id,contract_number,customer_number,contract_name,status,locked_at)
   VALUES(locked_contract,tenant,locked_c,'PM-'||locked_contract::text,'PM-5','Immutable locked draft','draft',now());
+  -- 20270110167000 stops the merge while the locked contract is still pending.
   BEGIN
     PERFORM public.gridex_merge_customers_v1(tenant,primary_c,array[locked_c],actor,'duplicates');
+    RAISE EXCEPTION 'pending customer contract merged';
+  EXCEPTION WHEN check_violation THEN
+    IF SQLERRM <> 'customer_merge_contract_pending' THEN RAISE; END IF;
+  END;
+  -- Without that check the immutable owner still refuses the reassignment.
+  BEGIN
+    UPDATE public.customer_contracts SET customer_id=primary_c WHERE id=locked_contract;
     RAISE EXCEPTION 'locked customer contract reassigned';
   EXCEPTION WHEN object_not_in_prerequisite_state THEN
     IF SQLERRM NOT LIKE 'signed_customer_contract_immutable:%' THEN RAISE; END IF;
