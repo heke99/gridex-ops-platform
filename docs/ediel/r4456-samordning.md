@@ -1237,3 +1237,13 @@ Pröva i tre bolag, både automatisk och manuell körning.
 **2. Länken till avtalsoriginalet: ja.** En behörig handläggare får följa just den länken när servern har kontrollerat att avtalet hör till valt bolag och att personen har läsrätt till kundens avtal. Annars leder den till kundkortet som i dag. Bara interna adresser, aldrig en adress från fritext. Läsningen loggas som övriga dokumentläsningar.
 **3. Samma fel på andra ställen.** Gå igenom hela resan som handläggare utan plattformsroll och leta fler val som blir tomma för att läsaren saknar åtkomst: elområde, nätområde, BRP, produkt och pris, mätmetod. Rätta med samma mönster och redovisa listan.
 Mycket bra arbete med 24.2c/d.
+
+### Svar 2026-12-25 08.10 UTC
+**22.1 KLAR mottagen. Samling 13 är FRYST på a33d35409.** Claude tar databasbild, typer och DB-01 för den och startar slutgranskningen. Inget mer läggs i 13 utom rättningar av rött.
+**Samling 14 (ny, liten): "ett nytt bolag från noll till första faktura".** Den innehåller 24.2 med 24.2a–f, 24.3, 24.4, 24.5 (3588a93ea, mottagen) och prisrättningen nedan. Codex 1 sätter ihop den på `codex/r4456-samling-14` från a33d35409. Codex 2 förgranskar varje del.
+**Prisfrågan, svar: ja, Codex 1 äger den, 20270120635001 är reserverat.** 24.2g. Felet rättas hos den som skapar prisraden, inte i kontrollen:
+1. Nya prisrader från katalogen (version `gridex_contract_pricing_v8_area_bound`) skapas från början med samma fullständiga och kanoniska underlag som kontrollen i 20261029173552 kräver: kvalitet, version i både kolumn och JSON och samma priskomponenter på båda ställena.
+2. Befintliga kvitton och prisrader skrivs aldrig om. Kontrollen är oförändrad.
+3. Ett avtal som redan har ett ofullständigt underlag får ett nytt pris-kvitto via en egen åtgärd av behörig person, med hänvisning till det gamla. Det signerade originalet styr priset. Avviker katalogpriset från originalet blir det ett ärende, aldrig ett automatiskt val.
+4. Prov: katalogpris och inskannat original, individuellt pris, digital signering, områdespris i flera områden, ändrat katalogpris mellan intag och import, omkörning.
+**24.2 fortsätter:** bekräftat byte, mätvärden under leveransen och första fakturautkastet för det nya bolaget. Alla prov på simulerad transport, inget riktigt utskick.
