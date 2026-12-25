@@ -4,6 +4,22 @@ BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
+-- Äldre godkännande saknar koppling till bolagets beslut. Behåll funktionen
+-- för ägaren men låt alla anrop från tjänsten gå via den ordinarie prövningen.
+REVOKE EXECUTE ON FUNCTION public.gridex_approve_first_production_send(uuid,uuid,uuid,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+DO $acl$
+BEGIN
+  IF EXISTS (
+    SELECT FROM pg_catalog.pg_proc p
+    CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) acl
+    WHERE p.oid='public.gridex_approve_first_production_send(uuid,uuid,uuid,text)'::regprocedure
+      AND acl.privilege_type='EXECUTE' AND acl.grantee<>p.proowner
+  ) THEN
+    RAISE EXCEPTION 'legacy_send_approval_unexpected_grant' USING ERRCODE='55000';
+  END IF;
+END $acl$;
+
 DO $check$
 DECLARE r record;
 BEGIN
