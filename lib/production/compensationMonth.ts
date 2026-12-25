@@ -59,6 +59,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     ids.add(row.id)
   }
   const models: CompensationInput['models'][number][] = []
+  // A malformed price list belongs to this period. Don't let .filter throw
+  // a TypeError, which the RPC boundary must treat as a possible lost reply.
+  if (!Array.isArray(b.models)) throw new Error('production_period_models_invalid')
   for (let day = b.firstDay; day <= b.lastDay; day = addCalendarDays(day, 1)) {
     const current = b.models.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]
     if (!current) return stop('model_invalid')
