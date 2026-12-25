@@ -1,5 +1,7 @@
 // r4456: TR.12, TR.15, NY.54 (15.7)
 import { expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { checkRestore, snapshotSql } from '../scripts/ediel-restore-check.mjs'
 import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
@@ -60,6 +62,65 @@ async function claim(db: PGlite) {
   })
 }
 
+const evidence = (n: number, proof: string) => ({
+  companyId: company(n), messageId: message(n), environment: 'test',
+  sha256: createHash('sha256').update(wire(n)).digest('hex'), proof,
+  ...(proof === 'wal_not_sent' ? { through: at(0) } : {}),
+  keys: [
+    { sender: '41001', application: '', kind: 'UNB', value: 'I' + n },
+    { sender: '41001', application: 'I' + n, kind: 'UNH', value: 'H' + n },
+    { sender: '41001', application: '23-DDQ-PRODAT', kind: 'BGM', value: 'B' + n },
+  ],
+})
+async function report(db: PGlite, old: boolean) {
+  const snapshot = (await db.exec(snapshotSql)).flatMap(r => (r.rows as {record: unknown}[]).map(x => x.record))
+  const journal = [evidence(1,'transport_accepted'), evidence(2,'unknown'), evidence(3,'wal_not_sent'), evidence(4,'wal_not_sent')]
+  const check = (entries: unknown[]) => checkRestore(snapshot, { stop: at(0), entries })
+  const result = check(journal)
+  expect(result.summary).toEqual({ sent: 1, unsent: old ? 1 : 2, unclear: old ? 2 : 1 })
+  expect(result.missingNumbers.map(r => r.kind).sort()).toEqual(old ? ['BGM','UNB','UNH'] : [])
+  expect(new Set(result.messages.map(r => r.company)).size).toBe(3)
+  expect(new Set(result.messages.map(r => r.sender)).size).toBe(1)
+  expect(JSON.stringify(result)).not.toMatch(/"41001"|test@example|originalHash|23-DDQ|raw_payload/)
+  expect(result.groups).toHaveLength(3)
+  expect(check([]).summary.unsent).toBe(0)
+  expect(check([evidence(3,'counterparty_reply')]).summary.sent).toBe(1)
+  expect(check([evidence(3,'wal_accepted')]).summary.sent).toBe(1)
+  expect(check([evidence(3,'wal_accepted'), evidence(3,'unknown')]).summary.sent).toBe(0)
+  expect(check([evidence(3,'wal_accepted'), evidence(3,'transport_accepted')]).summary.sent).toBe(1)
+  const transport = { company_id:company(1), environment:'test', message_id:message(1), lane:'dispatch_result', state:'accepted', risk:true }
+  const both = checkRestore([...snapshot, transport, ...(old ? [{...transport, lane:'transport'}] : [])], { stop:at(0), entries:[journal[0]] })
+  expect(both.summary.sent).toBe(0)
+  expect(both.messages).toHaveLength(old ? 3 : 4)
+  const rejected = checkRestore([...snapshot, { ...transport, lane:'transport', state:'all_rejected' }], {stop:at(0), entries:[journal[0]]})
+  expect(rejected.summary.sent).toBe(0)
+  for (const keys of [[], journal[2].keys.slice(0,1), [...journal[2].keys,journal[2].keys[0]]]) {
+    expect(check([{...journal[2], keys}]).summary.unsent).toBe(0)
+  }
+  expect(check([{...journal[0], keys:[]}]).summary.sent).toBe(0)
+  const truncated = snapshot.filter(r => (r as { ref?: {value?:string} }).ref?.value !== 'B3')
+  const incomplete = checkRestore(truncated, { stop: at(0), entries: [{...journal[2], keys:journal[2].keys.slice(0,2)}] })
+  expect(incomplete.summary.unsent).toBe(0)
+  expect(incomplete.missingNumbers.map(r => r.kind)).toEqual(['BGM'])
+  expect(check([{...journal[0], sha256: '0'.repeat(64)}]).summary.sent).toBe(0)
+  expect(check([journal[0], evidence(1, 'wal_not_sent')]).summary.sent).toBe(0)
+  expect(check([journal[0], evidence(1, 'wal_not_sent')]).summary.unsent).toBe(0)
+  expect(check([evidence(2,'wal_not_sent')]).summary.unsent).toBe(0)
+  expect(check([{ ...journal[2], through: at(-1) }]).summary.unsent).toBe(0)
+  expect(check([{...journal[0], companyId: company(3)}]).summary.sent).toBe(0)
+  const taken = check([{...journal[0],messageId:message(99), companyId:company(3)}])
+  expect(taken.missingNumbers.map(r=>r.occupied)).toEqual([true,true,true])
+  expect(() => check([{...journal[0],proof:'199001011234'}])).toThrow('restore_input_invalid')
+  expect(check([{...journal[0], environment: 'production'}]).summary.sent).toBe(0)
+  for (const key of [{...journal[0].keys[0], sender:'42002'}, {...journal[0].keys[1], application:'I99'},
+    {...journal[0].keys[2], application:'other'}, {...journal[0].keys[2], sender:'42002'}]) {
+    expect(check([{...journal[0], keys:[key]}]).missingNumbers).toHaveLength(1)
+  }
+  expect(check([journal[0], journal[0]]).summary.sent).toBe(1)
+  expect(check([{...journal[0], keys:[{...journal[0].keys[2], value:'199001011234'}]}]).missingNumbers).toHaveLength(1)
+  expect(JSON.stringify(check([{...journal[0], keys:[{...journal[0].keys[2], value:'199001011234'}]}]))).not.toContain('199001011234')
+}
+
 it('restores a two-hour-old database and probes the real claim without any transport', async () => {
   let db = await createFullCanonicalDatabase()
   try {
@@ -96,6 +157,7 @@ it('restores a two-hour-old database and probes the real claim without any trans
 
     // A disconnected, disposable copy. The external receipt is kept outside both archives.
     db = new PGlite({ loadDataDir: archive, extensions: { btree_gist } })
+    await report(db, true)
     const elapsed = await db.query(`select extract(epoch from ($1::timestamptz - queued_at))::int seconds
       from ediel_outbox where id=$2`, [at(0),outbox(1)])
     expect(elapsed.rows).toEqual([{ seconds: 7200 }])
@@ -122,6 +184,7 @@ it('restores a two-hour-old database and probes the real claim without any trans
 
     // Safe control: restore a consistent later recovery point before restarting.
     db = new PGlite({ loadDataDir: completeArchive, extensions: { btree_gist } })
+    await report(db, false)
     expect((await db.query(`select a.company_id,a.environment,a.message_id,a.classification,a.binding->>'originalHash' hash
       from gridex_ediel_transport.attempts a join gridex_ediel_transport.reservations r
       on (a.id,a.message_id)=(r.attempt_id,r.message_id) and r.state='observed'`)).rows).toEqual(external)
