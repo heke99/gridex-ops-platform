@@ -10,7 +10,9 @@ import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
 import { DELIVERY_UNCERTAIN_OUTBOX_SECTION, isEdielOutboxArchiveHeld, readEdielOutboxReconciliation } from '@/lib/ediel/outbox/readDeliveryUncertain'
 
 import { readPossiblyDelivered } from '@/lib/ediel/sla/withdrawalWatch'
+import { canRequeueFailedRow } from '@/lib/ediel/outbox/requeueReadiness'
 import ProcessOutboxForm from './queue-form'
+import RequeueForm from './RequeueForm'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +88,7 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
               <button type="submit" className="rounded-2xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Skicka denna</button>
             </form>
           ) : null}
+          {typeof row.id === 'string' && canRequeueFailedRow(row, possiblyDelivered ?? null) ? <RequeueForm outboxId={row.id} /> : null}
         </div>
       </td>
     </tr>

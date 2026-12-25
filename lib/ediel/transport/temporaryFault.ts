@@ -1,4 +1,4 @@
-// r4456: TR.12, TR.15. A fault that can pass by itself: the network, the database or the file store did not answer.
+// r4456: TR-05, TR-10. A fault that can pass by itself: the network, the database or the file store did not answer.
 // Wrong content, a missing route and every refusal stay permanent.
 const databaseCode = /^(?:08[0-9A-Z]{3}|53[0-9A-Z]{3}|57P0[1-5]|57014|58030|40001|40P01|55P03|PGRST00[0-3])$/
 const networkCode = /^(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_[A-Z_]+)$/

@@ -4,14 +4,14 @@ import {createHash,randomUUID} from 'node:crypto'
 import {supabaseService} from '@/lib/supabase/service'
 import {sendEdielEmail,type SendEdielEmailInput} from '@/lib/email/sendEdielEmail'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
-import {assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,sendGenericFencedEdielEmail} from '@/lib/ediel/transport/outboundAttempt'
+import {assertEdielAdmissionDateCurrent,createGenericEdielAttemptGate,sendGenericFencedEdielEmail,SmtpMailboxRefusedError} from '@/lib/ediel/transport/outboundAttempt'
 import type {EdielBusinessExpectationPlan,EdielTechnicalExpectationPlan} from '@/lib/ediel/businessExpectations'
 import type {EdielMeteringMethodExpectationPlan} from '@/lib/ediel/meteringMethodExpectationPolicy'
 import type {ProdatTransportRetryBasis} from '@/lib/ediel/recovery/transportRetry'
 import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
-import {isSmtpConnectFailure,SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError,SmtpUnsentError} from '@/lib/ediel/transport/smtpOutcome'
+import {isMailboxRefusal,isSmtpConnectFailure,SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError,SmtpUnsentError} from '@/lib/ediel/transport/smtpOutcome'
 import {smtpErrorEvidence,smtpResultEvidence} from '@/lib/ediel/transport/smtpEvidence'
 import {isTemporaryFault} from '@/lib/ediel/transport/temporaryFault'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -122,8 +122,9 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    if(!resultCaptured){
     // Failure to capture this observation leaves an entered, unresolved attempt.
     let captured:Receipt|undefined
+    const evidence=smtpErrorEvidence(error)
     try{
-     const observation=await call('result',{result:smtpErrorEvidence(error)})
+     const observation=await call('result',{result:evidence})
      await witness(observation)
      captured=observation
     }catch{/* durable entry remains the no-resend fence */}
@@ -132,6 +133,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
       && typeof captured.observedAt==='string' && Number.isFinite(Date.parse(captured.observedAt)))throw error
     if((error instanceof SmtpUnsentError||isSmtpConnectFailure(error))&&captured?.facts?.classification==='pre_connect_negative')
      throw error instanceof SmtpUnsentError?error:new SmtpUnsentError('before_implicit_tls',error)
+    if(captured?.facts?.classification==='explicit_negative'&&evidence.smtpCode!==null&&isMailboxRefusal(evidence))throw new SmtpMailboxRefusedError(evidence.smtpCode)
    }
    const uncertain=error instanceof SmtpDeliveryUncertainError?error:new SmtpDeliveryUncertainError(error)
    uncertain.smtpNeverCalled=error instanceof SmtpUnsentError&&error.phase==='before_provider_call'
