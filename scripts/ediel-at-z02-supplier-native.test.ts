@@ -1197,7 +1197,15 @@ describe.each(['L', 'LK'] as const)('native whole SUPPLIER Z02%s proposals', var
         await currentMalformedObjectBirthRefusal(f, original, complete, rawPayload)
       } else {
         const staged = await stage(f, rawPayload)
-        if (staged.id) {
+        if (staged.id && field === '311') {
+          // SV.02: an empty field 311 is answered from the protected header rejection with 41/311, never with a confirmation.
+          expect(staged.birthErrors).toEqual([])
+          await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: staged.id })
+          const answers = sql<Row[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('family',message_family,'outcome',ack_outcome,'raw',raw_payload) ORDER BY message_family,id),'[]')
+            FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='outbound' AND related_message_id=${literal(staged.id)}`)
+          expect(answers.filter(row => row.family === 'APERAK').map(row => row.outcome)).toEqual(['negative'])
+          expect([...String(answers.find(row => row.family === 'APERAK')!.raw).matchAll(/ERC\+(\d+)::260'FTX\+AAO\+\+(\d+)::260/g)].map(match => `${match[1]}/${match[2]}`)).toEqual(['41/311'])
+        } else if (staged.id) {
           await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: staged.id })
           const decision = await resolveCanonicalRuntimeDecisionWithRegistry((await getEdielMessageById(staged.id))!, { actorUserId: f.actorUserId })
           expect(decision.issues.some(i => i.severity === 'error' && i.prodatDiagnostic?.kind === 'field'

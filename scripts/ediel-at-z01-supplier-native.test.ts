@@ -1122,6 +1122,8 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', f.actorUserId)
     sql(`UPDATE public.customer_authorization_documents SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
     sql(`UPDATE public.powers_of_attorney SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
+    // The contract was signed for the site only, as the saved authorization. SYNTHETIC upstream state, so the signed-contract guards are off here.
+    sql(`BEGIN; SET LOCAL session_replication_role=replica; UPDATE public.customer_contracts SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND id=${literal(f.contractId)} RETURNING to_jsonb(1); COMMIT;`)
     const points = handlerFirst ? [f.pointId, null] : [null, f.pointId]
     // The first job is the product's own, with its saved address. The second is the same job under another key.
     const first = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
