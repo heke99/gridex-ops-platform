@@ -1,9 +1,13 @@
 {
- "sha": "a505899405b3c06398600f42f2f772f37078a528",
+ "sha": "2f2574ab0d62932c8b8679a432752846b85c7160",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/r4456-inbox-volume.test.ts"
+  "__tests__/customer-sites-business-view.test.ts",
+  "__tests__/ediel-ops-03-code-release-evidence.test.ts",
+  "__tests__/ediel-r4456-serier-visning.test.ts",
+  "__tests__/r4456-self-billing-ui.test.ts",
+  "__tests__/r4456-switch-warning.test.ts"
  ],
  "native": []
 }
