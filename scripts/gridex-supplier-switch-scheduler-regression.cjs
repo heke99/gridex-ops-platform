@@ -32,7 +32,7 @@ assert(scheduler.includes('outbound_z03_message_id') && scheduler.includes("=== 
 
 // Integrated into the Z03 start path as a hard gate with subtype context.
 assert(start.includes('evaluateSupplierSwitchSchedule'), 'startSupplierSwitch evaluates the schedule')
-assert(start.includes('request_type,prodat_variant,prodat_reason'), 'startSupplierSwitch loads Z03 subtype evidence')
+assert(start.includes('request_type,prodat_variant,z03_variant,prodat_reason'), 'startSupplierSwitch loads Z03 subtype evidence')
 assert(start.includes('transactionSubtype: row.prodat_variant ?? row.prodat_reason ?? null'), 'startSupplierSwitch passes subtype evidence to scheduler')
 assert(start.includes('if (!schedule.ok)') && start.includes('return {') && start.includes('schedule'), 'startSupplierSwitch blocks Z03 when schedule is not ok')
 
