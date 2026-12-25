@@ -76,49 +76,57 @@ async function link(own: { tenant?: typeof A, created?: string, environment?: st
 }
 
 describe('uteblivet svar på begäran om energidelning', () => {
-  it('ett dygn efter kvittensen blir det en uppgift, en gång, och den stängs när svaret kommer', async () => {
+  // Handboken 26B: svar inom 21 dagar, även när kunden inte har godkänt (11.3.5). Sänd 2 april, sista dagen är 23 april.
+  it('när 21 dagar har gått blir det en uppgift, en gång, och den stängs när svaret kommer', async () => {
     const own = await request({ acknowledgedAt: '2027-04-02T08:20:00Z' })
-    expect(await watch('2027-04-03T08:19:59Z')).toMatchObject({ ok: true, created: 0 })
-    expect(await watch('2027-04-03T08:20:00Z')).toMatchObject({ created: 1, closed: 0 })
-    expect(await watch('2027-04-04T08:20:00Z')).toMatchObject({ created: 0, closed: 0 })
+    expect(await watch('2027-04-03T08:20:00Z')).toMatchObject({ ok: true, created: 0 })
+    expect(await watch('2027-04-23T21:59:59.999Z')).toMatchObject({ created: 0 })
+    expect(await watch('2027-04-23T22:00:00Z')).toMatchObject({ created: 1, closed: 0 })
+    expect(await watch('2027-04-24T08:20:00Z')).toMatchObject({ created: 0, closed: 0 })
     expect(await tasks()).toEqual([{ company_id: A.company, customer_id: A.customer, task_type: 'energy_sharing_request_unanswered', status: 'open', source: own.request, resolved: false }])
     await answer(own, 'Z14S', { 226: own.reference })
-    expect(await watch('2027-04-04T09:00:00Z')).toMatchObject({ created: 0, closed: 1 })
+    expect(await watch('2027-04-24T09:00:00Z')).toMatchObject({ created: 0, closed: 1 })
     expect(await tasks()).toMatchObject([{ status: 'done', resolved: true }])
-  })
-  it('räknar från sändningen när kvittensen saknas', async () => {
-    await request()
-    expect(await watch('2027-04-03T07:59:59Z')).toMatchObject({ created: 0 })
-    expect(await watch('2027-04-03T08:00:00Z')).toMatchObject({ created: 1 })
   })
   it.each([
     ['nekad kvittens har sin egen uppgift', { ack: 'negative' }], ['inte sänd ännu', { status: 'ready', sentAt: null }],
     ['godkänd', { status: 'approved' }], ['nekad', { status: 'denied' }], ['annan miljö', { environment: 'test' }],
   ] as [string, Own][])('ingen uppgift: %s', async (_name, own) => {
     await request(own)
-    expect(await watch('2027-04-10T08:00:00Z')).toMatchObject({ created: 0 })
+    expect(await watch('2027-05-10T08:00:00Z')).toMatchObject({ created: 0 })
     expect(await tasks()).toEqual([])
   })
   it('två bolag: var sin uppgift, och det ena bolagets svar stänger inte det andras', async () => {
     const a = await request(), b = await request({ tenant: B })
-    expect(await watch('2027-04-05T08:00:00Z')).toMatchObject({ created: 2 })
+    expect(await watch('2027-04-25T08:00:00Z')).toMatchObject({ created: 2 })
     // Svaret i A bär B:s referens. Det får inte räknas som B:s svar.
     await answer({ reference: b.reference, tenant: A }, 'Z14S', { 226: b.reference })
     await answer(a, 'Z14N', { 226: a.reference })
-    expect(await watch('2027-04-05T09:00:00Z')).toMatchObject({ closed: 1 })
+    expect(await watch('2027-04-25T09:00:00Z')).toMatchObject({ closed: 1 })
     expect(await tasks()).toMatchObject([{ company_id: A.company, status: 'done' }, { company_id: B.company, customer_id: B.customer, status: 'open' }])
   })
-  it('eget avslut: uppgift när slutdagen har passerat, stängd när bekräftelsen är registrerad', async () => {
+  it('eget avslut: uppgift när dygnet för slutet har passerat, stängd när bekräftelsen är registrerad', async () => {
     const own = await request({ status: 'approved' }), relation = id(++serial)
     await insert('ediel_energy_sharing_s_relations', { id: relation, company_id: A.company, environment: 'production', request_id: own.request, permission_ref: 'TILLSTAND', metering_point_id: '735999000000000017', grid_area: 'TES',
       relation_start: '202704020000', start_at: '2027-04-01T23:00:00Z', decision_time: '202704020900', approved_at: '2027-04-02T08:00:00Z', end_source: 'Z18S', end_reason: 'B79', end_time: '202705010000',
       end_at: '2027-04-30T23:00:00Z', end_reference: 'SLUT', end_queue_key: `smode-z18s-${'0'.repeat(64)}`, end_requested_at: '2027-04-20T08:00:00Z' })
-    expect(await watch('2027-04-30T22:59:59Z')).toMatchObject({ created: 0 })
-    expect(await watch('2027-04-30T23:00:00Z')).toMatchObject({ created: 1 })
+    expect(await watch('2027-05-01T21:59:59.999Z')).toMatchObject({ created: 0 })
+    expect(await watch('2027-05-01T22:00:00Z')).toMatchObject({ created: 1 })
     expect(await tasks()).toMatchObject([{ task_type: 'energy_sharing_end_unanswered', source: relation, status: 'open' }])
-    await seed(`update ediel_energy_sharing_s_relations set end_confirmed_at='2027-05-01T08:00:00Z' where id='${relation}'`)
-    expect(await watch('2027-05-01T09:00:00Z')).toMatchObject({ created: 0, closed: 1 })
+    await seed(`update ediel_energy_sharing_s_relations set end_confirmed_at='2027-05-02T08:00:00Z' where id='${relation}'`)
+    expect(await watch('2027-05-02T09:00:00Z')).toMatchObject({ created: 0, closed: 1 })
   })
+})
+
+it('en bekräftelse som väntar på en person räknas som svar, bara med rätt tillstånd', async () => {
+  const relation = async (ref: string) => { const own = await request({ status: 'approved' })
+    await insert('ediel_energy_sharing_s_relations', { company_id: A.company, environment: 'production', request_id: own.request, permission_ref: ref, metering_point_id: '735999000000000017', grid_area: 'TES',
+      relation_start: '202704020000', start_at: '2027-04-01T22:00:00Z', decision_time: '202704020900', approved_at: '2027-04-02T08:00:00Z', end_source: 'Z18S', end_reason: 'B79', end_time: '202705010000',
+      end_at: '2027-04-30T22:00:00Z', end_reference: ref, end_queue_key: `smode-z18s-${String(serial).padStart(64, '0')}`, end_requested_at: '2027-04-20T08:00:00Z' })
+    return own }
+  const a = await relation('TILLSTAND-1'); await relation('TILLSTAND-2')
+  await answer(a, 'Z15S', { 325: 'TILLSTAND-1', 260: 'TES' })
+  expect(await watch('2027-05-03T08:00:00Z')).toMatchObject({ created: 1 })
 })
 
 describe('delning från före april som aldrig hann begäras', () => {
