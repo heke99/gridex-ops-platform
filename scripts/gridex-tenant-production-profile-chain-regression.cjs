@@ -123,7 +123,9 @@ assert(
 // ---- New: route profile actor_setting_id deterministically links sender identity ----
 const routeEngineSrc = read('lib/routes/routeDecisionEngine.ts')
 assert(
-  /profile\?\.actor_setting_id/.test(routeEngineSrc) && /findActorSettingByIdScoped/.test(routeEngineSrc),
+  /profile\?\.actor_setting_id/.test(routeEngineSrc) && routeEngineSrc.includes('actorSettingResult.matches.filter(row => row.id === linkedId)') &&
+    routeEngineSrc.includes('actorSetting = linked.length === 1 ? linked[0] : null') &&
+    /else if \(actorSetting\?\.id !== linkedId\) \{\s*actorSetting = null;/.test(routeEngineSrc),
   'routeDecisionEngine.ts: production sender resolved via route profile actor_setting_id (env-scoped)'
 )
 const backfillExists = fs

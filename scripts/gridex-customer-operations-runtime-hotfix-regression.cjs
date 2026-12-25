@@ -19,7 +19,11 @@ function ok(condition, message) {
   }
 }
 
-const automation = read('lib/customer-operations/automation.ts')
+const automation = [
+  'lib/customer-operations/automation.part-1.ts',
+  'lib/customer-operations/automation.part-2.ts',
+  'lib/customer-operations/automation.part-3.ts',
+].map(read).join('\n')
 ok(automation.includes('function safeRunAfter'), 'customer operations has safeRunAfter helper')
 ok(automation.includes('run_after: nowIso()'), 'new customer operation jobs set run_after at enqueue time')
 ok(!automation.includes('run_after: outcome.runAfter ?? null'), 'completed jobs no longer write run_after null')
@@ -41,7 +45,13 @@ ok(
     read('lib/ediel/intent/renderers/facilityLookupZ01.ts').includes("resolveApplicationReferenceForProcess('facility_lookup')"),
   'facility lookup application reference is deterministic',
 )
-ok(dispatch.includes("request.ediel_message_id && request.outbound_request_id"), 'facility request does not short-circuit with only outbound_request_id')
+const priorDispatch = dispatch.replace(/\s+/g, '')
+ok(priorDispatch.includes('constprior=awaitreadZ01OriginalForRequest({') &&
+    priorDispatch.includes('companyId:request.company_id') &&
+    priorDispatch.includes('messageIds:[request.ediel_message_id,') &&
+    priorDispatch.includes('outboundIds:[request.outbound_request_id]') &&
+    /if\(prior\)return\{[^}]*outboundRequestId:prior\.outbound\.id,[^}]*edielMessageId:prior\.message\.id/.test(priorDispatch) &&
+    !/if\(request\.outbound_request_id\)\{?return/.test(priorDispatch), 'facility request does not short-circuit with only outbound_request_id')
 // The repair path evolved: half-created dispatches are repaired in place and
 // flagged with repairedFacilityLookupEdifactDispatch + repaired_and_queued.
 ok(dispatch.includes('repairedFacilityLookupEdifactDispatch: true') && dispatch.includes("'repaired_and_queued'"), 'half-created facility outbounds are repaired')

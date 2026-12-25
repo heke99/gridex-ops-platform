@@ -22,7 +22,11 @@ const page = read("app/teckna-avtal/page.tsx");
 const actions = read("app/teckna-avtal/actions.ts");
 const intake = read("lib/external-contracts/intake.ts");
 const legalRoute = read("app/api/v1/website/legal-bundle/route.ts");
-const publicContracts = read("lib/website/publicContracts.ts");
+const publicContracts = [
+  'lib/website/publicContracts.part-1.ts',
+  'lib/website/publicContracts.part-2.ts',
+  'lib/website/publicContracts.part-3.ts',
+].map(read).join('\n');
 const portalBundle = read("app/api/v1/customer/portal-bundle/route.ts");
 const adminActions = read("app/admin/contracts/actions.ts");
 const adminPage = read("app/admin/contracts/page.tsx");
@@ -41,17 +45,36 @@ const customerContractDb = read("lib/customer-contracts/db.ts");
 const quoteEventMigration = read(
   "supabase/migrations/20260727165000_quote_and_customer_contract_event_integrity.sql",
 );
-const websiteApplications = read("lib/website/customerApplications.ts");
+const websiteApplications = [
+  'lib/website/customerApplications.ts',
+  'lib/website/customerApplicationCore.ts',
+  'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationOnboarding.ts',
+  'lib/website/customerApplicationLegal.ts',
+  'lib/website/customerApplicationSchemas.ts',
+  'lib/website/customerApplicationCommunication.ts',
+  'lib/website/customerApplicationPersistence.ts',
+  'lib/website/customerApplicationCommit.ts',
+  'lib/website/customerApplicationRepair.ts',
+].map(read).join('\n');
 const atomicApplicationMigration = read(
   "supabase/migrations/20260727166000_atomic_quote_application_onboarding_commit.sql",
 );
 const contractStateMigration = read(
   "supabase/migrations/20260727167000_customer_contract_state_machine_and_active_invariant.sql",
 );
-const customerProfileActions = read(
+const customerProfileActions = [
   "app/admin/customers/[id]/profile-actions.ts",
-);
-const customerActions = read("app/admin/customers/[id]/actions.ts");
+  "app/admin/customers/[id]/profile-actions.part-1.ts",
+  "app/admin/customers/[id]/profile-actions.part-2.ts",
+].map(read).join("\n");
+const customerActions = [
+  "app/admin/customers/[id]/actions.ts",
+  "app/admin/customers/[id]/actions.part-1.ts",
+  "app/admin/customers/[id]/actions.part-2.ts",
+  "app/admin/customers/[id]/actions.part-3.ts",
+  "app/admin/customers/[id]/actions.part-4.ts",
+].map(read).join("\n");
 const manifest = JSON.parse(
   read("scripts/migration-history-manifest.json"),
 );
@@ -105,13 +128,15 @@ includesAll(intake, [
 ], "idempotency identity and dates are canonicalized");
 
 includesAll(legalRoute, [
-  "requireIntegrationApiAccess(request, ['website_legal.read'])",
+  "requireIntegrationApiAccess(request, { anyOf: ['website_legal.read', 'website_contracts.read'] })",
   "offer_reference_required",
   "buildWebsiteLegalBundle(auth.client, offerReference)",
-], "legal bundle requires dedicated scope and exact offer");
+], "legal bundle requires published scope and exact offer");
 check(
-  !legalRoute.includes("'website_contracts.read'"),
-  "website contract read scope cannot read legal bundles",
+  (legalRoute.match(/requireIntegrationApiAccess\(/g) || []).length === 1 &&
+    JSON.stringify(JSON.parse(read("docs/openapi/website-integration-v1.json")).paths["/api/v1/website/legal-bundle"].get["x-scope-requirement"]) ===
+      JSON.stringify({ anyOf: ["website_legal.read", "website_contracts.read"] }),
+  "legal bundle scope alternatives match the published contract exactly",
 );
 includesAll(publicContracts, [
   "required_types",
@@ -194,9 +219,13 @@ includesAll(invoiceExportMigration, [
 ], "canonical invoice export is payload-safe and transactionally projected");
 includesAll(websiteQuotes, [
   "fullQuoteIntegrityPayload",
-  "valid_until: input.validUntil",
-  "quote_hash_version: 'v2_full_quote'",
-  "quote.quote_hash_version === 'v2_full_quote'",
+  "valid_until: canonicalQuoteTimestamptz(input.validUntil)",
+  "validUntil: quote.valid_until",
+  "if (version === 'v2_full_quote')",
+  "quote_hash_version: 'v3_commercial_selection'",
+  "quote.quote_hash_version !== 'v1_snapshot_only'",
+  "quoteHash(quoteIntegrityPayloadForVersion(",
+  "quote.quote_hash !== computedQuoteHash",
 ], "quote hash covers expiry and the complete canonical quote identity");
 includesAll(quoteEventMigration, [
   "new.valid_until is distinct from old.valid_until",

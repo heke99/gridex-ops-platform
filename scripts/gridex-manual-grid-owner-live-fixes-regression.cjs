@@ -104,6 +104,14 @@ function makeSupabaseMock(fixtures, recorder) {
         },
         insert(payload) {
           recorder.push({ op: 'insert', table, payload })
+          if (table === 'communication_log_events') {
+            return {
+              select(columns) {
+                if (columns !== 'id') throw new Error('Expected the stored event ID')
+                return { maybeSingle: async () => ({ data: { id: 'event-' + payload.provider_event_id }, error: null }) }
+              },
+            }
+          }
           return thenable({ data: null, error: null })
         },
         update(payload) {
@@ -113,6 +121,24 @@ function makeSupabaseMock(fixtures, recorder) {
             eq(column, value) {
               updateState.filters.push([column, value])
               return updateBuilder
+            },
+            or(condition) {
+              const predecessor = /^delivery_status\.is\.null,delivery_status\.in\.\(([^)]+)\)$/.exec(condition)
+              if (!predecessor) throw new Error('Expected delivery status guard')
+              updateState.allowed = predecessor[1].split(',')
+              return updateBuilder
+            },
+            in(column, values) {
+              if (column !== 'status') throw new Error('Expected request status guard')
+              updateState.statuses = values
+              return updateBuilder
+            },
+            async select(columns) {
+              if (columns !== 'id') throw new Error('Expected changed IDs')
+              const rows = applyFilters(fixtures[table] || [], updateState.filters)
+                .filter(row => !updateState.allowed || row.delivery_status == null || updateState.allowed.includes(row.delivery_status))
+                .filter(row => !updateState.statuses || updateState.statuses.includes(row.status))
+              return { data: rows.map(row => ({ id: row.id })), error: null }
             },
             then(resolve) {
               return Promise.resolve({ data: null, error: null }).then(resolve)
@@ -255,7 +281,7 @@ async function main() {
     communication_logs: [],
     communication_log_events: [],
     manual_email_outbox: [{ id: 'outbox-1', company_id: 'c1', request_id: 'req-1', status: 'sent', provider_message_id: 're_abc' }],
-    grid_owner_information_requests: [{ id: 'req-1', company_id: 'c1', customer_id: 'cust-1', customer_site_id: 'site-1', metadata: {} }],
+    grid_owner_information_requests: [{ id: 'req-1', company_id: 'c1', customer_id: 'cust-1', customer_site_id: 'site-1', status: 'waiting_manual_response', metadata: {} }],
     customer_sites: [{ id: 'site-1', company_id: 'c1' }],
   }
   const webhook = loadModule('lib/email/resendWebhookEvents.ts', {
@@ -318,11 +344,18 @@ async function main() {
   const bouncedResult = await webhook.processResendWebhookEvent(verifiedEvent, headers)
   ok(bouncedResult.ok === true && bouncedResult.matchedManualOutboxId === 'outbox-1', 'webhook matches manual_email_outbox by provider_message_id')
   const outboxUpdate = recorder.find((r) => r.op === 'update' && r.table === 'manual_email_outbox')
-  ok(outboxUpdate && outboxUpdate.payload.delivery_status === 'bounced' && outboxUpdate.payload.last_error_code === 'delivery_failed', 'webhook sets manual_email_outbox delivery_status=bounced + last_error_code')
+  ok(outboxUpdate && outboxUpdate.state.allowed?.join(',') === 'sent,delivery_delayed,delivered,bounced' && outboxUpdate.payload.delivery_status === 'bounced' && outboxUpdate.payload.last_error_code === 'delivery_failed', 'webhook sets manual_email_outbox delivery_status=bounced + last_error_code')
   const requestUpdate = recorder.find((r) => r.op === 'update' && r.table === 'grid_owner_information_requests')
-  ok(requestUpdate && requestUpdate.payload.status === 'needs_review' && requestUpdate.payload.last_error_code === 'delivery_failed', 'webhook flags linked request needs_review + delivery_failed')
+  ok(requestUpdate && requestUpdate.state.statuses?.includes('waiting_manual_response') && requestUpdate.payload.status === 'needs_review' && requestUpdate.payload.last_error_code === 'delivery_failed', 'webhook flags linked request needs_review + delivery_failed')
   const siteUpdate = recorder.find((r) => r.op === 'update' && r.table === 'customer_sites')
   ok(siteUpdate && /kontaktväg/i.test(String(siteUpdate.payload.next_action)), 'webhook sets site next action to check contact path')
+
+  ok(recorder.some(row => row.op === 'insert' && row.table === 'communication_log_events' &&
+    row.payload.company_id === 'c1' && row.payload.provider_event_id === evtId),
+  'the stored bounce belongs to the manual outbox company')
+  ok(recorder.some(row => row.op === 'update' && row.table === 'communication_log_events' &&
+    row.state.filters.some(([column, value]) => column === 'id' && value === 'event-' + evtId)),
+  'the webhook updates the event returned by the insert')
 
   // unknown event type does not crash and is acknowledged
   const unknownEvent = { type: 'domain.created', created_at: new Date().toISOString(), data: {} }
@@ -360,9 +393,13 @@ async function main() {
   // -------------------------------------------------------------------------
   // 7) Orchestrator: PDF (not JSON) externally + customer/POA guards (Task A/B)
   // -------------------------------------------------------------------------
-  const orchestrator = read('lib/customer-operations/requestMissingFacilityInformation.ts')
+  const orchestrator = read('lib/customer-operations/requestMissingFacilityInformationCore.ts')
   ok(orchestrator.includes("contentType: 'application/pdf'") && !/contentType: 'application\/json'/.test(orchestrator), 'orchestrator attaches PDF externally, never application/json')
-  ok(orchestrator.includes('renderFullmaktPdfBase64'), 'orchestrator generates a fullmakt PDF from the locked snapshot')
+  const archive = read('lib/customers/poaDocuments.ts')
+  ok(orchestrator.includes('const archived = await ensurePoaPdfArchive({ companyId: context.companyId, customerId: String(poa.customer_id), powerOfAttorneyId: String(poa.id) })') &&
+    orchestrator.includes("content: archived.pdf.toString('base64')") &&
+    archive.includes('const pdf = renderFullmaktPdf({') && archive.includes('!bundle.locked_at') &&
+    archive.includes('downloadVerifiedArchive(previousPath, scope, sha256)'), 'orchestrator generates a fullmakt PDF from the locked snapshot')
   ok(orchestrator.includes('missing_customer_details') && orchestrator.includes('missing_customer_identity'), 'orchestrator sets missing_customer_details / missing_customer_identity error codes')
   ok(orchestrator.includes('hasExternallySendablePoa') && orchestrator.includes('poa_not_externally_sendable'), 'orchestrator blocks non-externally-sendable POA')
   ok(orchestrator.includes('Kunduppgifter saknas för manuell nätägarbegäran'), 'orchestrator uses the required Swedish missing-customer blocker')
@@ -370,13 +407,20 @@ async function main() {
 
   // JSON snapshot stays internal only (website document snapshot remains JSON,
   // but the EXTERNAL attachment is never JSON).
-  const website = read('lib/website/customerApplications.ts')
+  const website = [
+    'lib/website/customerApplicationCore.ts',
+    'lib/website/customerApplicationSchemas.ts',
+    'lib/website/customerApplicationLegal.ts',
+    'lib/website/customerApplicationOnboarding.ts',
+    'lib/website/customerApplicationProcess.ts',
+    'lib/website/customerApplicationRepair.ts',
+  ].map(read).join('\n')
   ok(website.includes("mime_type: 'application/json'") || website.includes('mime_type: "application/json"'), 'internal POA JSON snapshot is retained for audit (website document)')
 
   // -------------------------------------------------------------------------
   // 8) Customer card: tenant single page, technical gated/collapsed (Task G)
   // -------------------------------------------------------------------------
-  const page = read('app/admin/customers/[id]/page.tsx')
+  const page = read('app/admin/customers/[id]/page.part-4.tsx')
   ok(page.includes('Teknisk diagnostik') && page.includes('<details'), 'customer card has a collapsed Teknisk diagnostik section')
   ok(page.includes('isPlatformAdmin ? (') && page.includes('id="tekniskt"'), 'technical diagnostics are platform-admin gated with #tekniskt anchor')
   // Ediel-heavy data stays platform-admin gated; communication logs are lazily
@@ -403,6 +447,9 @@ async function main() {
   // -------------------------------------------------------------------------
   // Task F: findValidPowerOfAttorney selects every field needed by
   // hasExternallySendablePoa and the PDF generator.
+  const poaSelect = read('lib/customer-operations/manualGridOwnerSendGuards.ts')
+    .split('export const MANUAL_POA_SELECT = [')[1]?.split('].join')[0] ?? ''
+  ok(orchestrator.includes('.select(`${MANUAL_POA_SELECT},created_at`)'), 'the facility lookup uses the shared evidence fields')
   for (const field of [
     'signer_identity_number',
     'method',
@@ -412,7 +459,7 @@ async function main() {
     'scope_summary',
     'document_path',
   ]) {
-    ok(orchestrator.includes(field), `findValidPowerOfAttorney select includes ${field}`)
+    ok(poaSelect.includes("'" + field + "'"), `findValidPowerOfAttorney select includes ${field}`)
   }
 
   // Task G: website POA records snapshot_created (not pdf_generated) for the JSON
@@ -446,21 +493,32 @@ async function main() {
 
   // Task A/B: delete/archive actions return controlled state and manual-flow
   // history blocks permanent delete.
-  const profileActions = read('app/admin/customers/[id]/profile-actions.ts')
+  const profileActions = read('app/admin/customers/[id]/profile-actions.part-2.ts')
   ok(profileActions.includes('CustomerActionState') && profileActions.includes('runCustomerCardAction'), 'customer actions return controlled action state')
   ok(profileActions.includes('Kunden kunde inte raderas. Kunden har historik och ska arkiveras i stället.'), 'protected delete uses the required Swedish message')
-  ok(profileActions.includes('describeProtectedDeleteData'), 'delete uses a protected-history detector')
-  for (const table of [
-    'grid_owner_information_requests',
-    'manual_email_outbox',
-    'manual_inbound_messages',
-    'power_of_attorney_events',
-    'customer_documents',
-  ]) {
-    ok(profileActions.includes(table), `delete graph covers manual-flow table ${table}`)
+  // The card now delegates the entire operation to an atomic SQL command.
+  // Linked messages and evidence are retained through their protected parents.
+  const schema = read('supabase/schema.sql')
+  const deletion = schema.split('CREATE FUNCTION public.gridex_delete_test_customer_v1(')[1]?.split('$$;')[0] ?? ''
+  ok(profileActions.includes('supabaseService.rpc("gridex_delete_test_customer_v1"') &&
+    profileActions.includes('deleteError.message === "customer_delete_protected_history"') &&
+    deletion.includes('where id = p_customer_id and company_id = p_company_id') &&
+    deletion.includes('customer_delete_requires_test_data') &&
+    deletion.includes('if cardinality(v_protected) > 0 then') &&
+    deletion.includes("message = 'customer_delete_protected_history'"), 'customer delete checks test data and protected history in SQL')
+  for (const table of ['grid_owner_information_requests', 'powers_of_attorney', 'customer_documents']) {
+    ok(deletion.includes('if exists (select 1 from public.' + table) &&
+      deletion.includes("array_append(v_protected, '" + table + "')") &&
+      !deletion.includes('delete from public.' + table), 'customer delete protects ' + table)
   }
-  ok(profileActions.includes('gridOwnerInformationRequestIds.length > 0') && profileActions.includes('manualEmailOutboxIds.length > 0'), 'manual grid-owner data blocks hard delete (protected detection)')
-  ok(profileActions.includes('isMissingSchemaError'), 'delete helpers tolerate missing schema/tables')
+  for (const table of ['manual_email_outbox', 'manual_inbound_messages']) {
+    ok(schema.includes(table + '_company_request_fkey FOREIGN KEY (company_id, request_id) REFERENCES public.grid_owner_information_requests(company_id, id)') &&
+      !deletion.includes('delete from public.' + table), 'protected requests retain linked ' + table)
+  }
+  ok(website.includes('.from("power_of_attorney_events")') && website.includes('power_of_attorney_id: powerOfAttorneyId') &&
+    !deletion.includes('delete from public.power_of_attorney_events'), 'website evidence stays linked to the protected POA')
+  ok(/if \(deleteError\) \{[\s\S]*?throw deleteError;\s*\}\s*await deleteStorageObjectsForCustomer/.test(profileActions),
+    'unexpected errors including unavailable schema stop cleanup before storage')
 
   if (failures > 0) {
     console.error(`\nManual grid-owner live fixes regression FAILED (${failures} failures)`)

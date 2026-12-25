@@ -17,7 +17,7 @@ ok(sweep.includes('z01_customer_masterdata') && sweep.includes('supplier_switch'
 ok(sweep.includes('evaluateGridOwnerBusinessApproval') && sweep.includes('evaluateRouteProfileProductionReadiness'), 'sweep reuses existing route readiness engines')
 ok(sweep.includes('needsOutboundSendReadiness') && sweep.includes('PRODAT'), 'sweep treats PRODAT outbound as send-readiness sensitive')
 ok(sweep.includes('grid_owner_missing'), 'sweep fails closed when the grid owner is missing')
-ok(sweep.includes('businessApproval.processRelevant') && sweep.includes("environment: 'production'"), 'production route profile checks run only for relevant actor/process scope')
+ok(/if \(readiness\?\.ediel_route_profile_id && businessApproval\.processRelevant\) \{\s*const profile = await evaluateRouteProfileProductionReadiness\(/.test(sweep) && sweep.includes("environment: input.environment ?? 'production'"), 'production route profile checks run only for relevant actor/process scope')
 ok(sweep.includes("eventType: 'supplier_switch.blocked'") && sweep.includes('idempotencyKey'), 'blocked routes emit an idempotent customer process event')
 ok(engine.includes('evaluateCustomerProcessRouteReadiness'), 'next-step engine consumes route readiness sweep')
 if(process.exitCode) process.exit(1)

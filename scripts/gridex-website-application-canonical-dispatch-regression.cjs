@@ -21,7 +21,18 @@ function expect(condition, message) {
   }
 }
 
-const website = read('lib/website/customerApplications.ts')
+const website = [
+  'lib/website/customerApplications.ts',
+  'lib/website/customerApplicationCore.ts',
+  'lib/website/customerApplicationProcess.ts',
+  'lib/website/customerApplicationOnboarding.ts',
+  'lib/website/customerApplicationLegal.ts',
+  'lib/website/customerApplicationSchemas.ts',
+  'lib/website/customerApplicationCommunication.ts',
+  'lib/website/customerApplicationPersistence.ts',
+  'lib/website/customerApplicationCommit.ts',
+  'lib/website/customerApplicationRepair.ts',
+].map(read).join('\n')
 const manual = read('lib/customer-operations/requestMissingFacilityInformationCore.ts')
 const requests = read('lib/energy/gridOwnerRequests.ts')
 const context = read('lib/energy/meteringPointContext.ts')
@@ -40,7 +51,8 @@ expect(
   'shared helper patches the exact tenant metering point and binds it to the canonical resolution',
 )
 expect(
-  /grid_area_code: input\.resolution\.gridAreaCode/.test(context) &&
+  /const resolutionGridAreaCode = normaliseGridAreaCode\(input\.resolution\.gridAreaCode\)/.test(context) &&
+    /grid_area_code: resolutionGridAreaCode/.test(context) &&
     /price_area: canonicalArea/.test(context) &&
     /price_area_code: canonicalArea/.test(context) &&
     /bidding_zone_code: canonicalArea/.test(context) &&
