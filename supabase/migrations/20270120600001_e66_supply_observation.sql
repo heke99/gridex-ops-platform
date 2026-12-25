@@ -1,6 +1,7 @@
 -- R44.5.6 D-MATVARDE-PERIOD, NY.54. Never rewrite a received contract.
 -- Capture the point at acceptance, distinct from the owner of each measured interval.
 BEGIN;
+SET LOCAL lock_timeout='5s';
 SET LOCAL check_function_bodies=on;
 
 CREATE TABLE gridex_utilts_binding.e66_period_owners (
@@ -9,17 +10,38 @@ CREATE TABLE gridex_utilts_binding.e66_period_owners (
   period_start timestamptz NOT NULL, period_end timestamptz NOT NULL, assignment jsonb NOT NULL,
   PRIMARY KEY(series_id,period_start,period_end)
 );
+ALTER TABLE gridex_utilts_binding.e66_period_owners ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON gridex_utilts_binding.e66_period_owners FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION gridex_utilts_binding.record_period_review_v1(co uuid,source uuid)
+RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ PERFORM pg_advisory_xact_lock(hashtextextended('period-review:'||co::text||':'||source::text,0));
+ INSERT INTO public.ediel_unresolved_items
+   (company_id,source_message_id,issue_type,severity,environment,reason,extracted_identifiers,status)
+ SELECT m.company_id,m.id,'billing_period_missing','warning',m.environment,
+   'Kontrollera kund och leveransperiod innan mätvärdena läses in igen.',
+   jsonb_build_object('reason','metering_ownership_changed'),'open'
+ FROM public.ediel_messages m
+ WHERE m.company_id=co AND m.id=source AND m.message_family='UTILTS' AND m.message_code='E66' AND m.direction='inbound'
+ AND NOT EXISTS (SELECT FROM public.ediel_unresolved_items i WHERE i.company_id=co AND i.source_message_id=source
+   AND i.issue_type='billing_period_missing' AND i.extracted_identifiers->>'reason'='metering_ownership_changed'
+   AND i.status IN ('open','manual_review'));
+END $$;
+REVOKE ALL ON FUNCTION gridex_utilts_binding.record_period_review_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION gridex_utilts_binding.e66_assignment_v1(co uuid,point uuid,a timestamptz,b timestamptz)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
   SELECT coalesce((
     SELECT jsonb_build_object('periodId',s.id,'customerId',s.customer_id,'contractId',c.id,
-      'siteId',coalesce(c.site_id,c.customer_site_id),'customerSiteId',coalesce(c.customer_site_id,c.site_id))
+      'siteId',CASE WHEN s.contract_id IS NULL THEN coalesce(m.site_id,m.customer_site_id) ELSE coalesce(c.site_id,c.customer_site_id) END,
+      'customerSiteId',CASE WHEN s.contract_id IS NULL THEN coalesce(m.customer_site_id,m.site_id) ELSE coalesce(c.customer_site_id,c.site_id) END)
     FROM public.customer_supply_periods s
-    JOIN public.customer_contracts c ON (c.company_id,c.customer_id,c.metering_point_id,c.id)=
+    JOIN public.metering_points m ON (m.company_id,m.id)=(s.company_id,s.metering_point_id)
+    LEFT JOIN public.customer_contracts c ON (c.company_id,c.customer_id,c.metering_point_id,c.id)=
       (s.company_id,s.customer_id,s.metering_point_id,s.contract_id)
     WHERE (s.company_id,s.metering_point_id)=(co,point)
+      AND (c.id IS NOT NULL OR (s.contract_id IS NULL AND s.customer_id=m.customer_id))
       AND s.id=(public.gridex_metering_supply_period_match_v1(co,point,a,b)->>'supplyPeriodId')::uuid
   ),'{}'::jsonb)
 $$;
@@ -80,22 +102,52 @@ DECLARE
   mp public.metering_points;
   chosen jsonb;
   request_owner jsonb;
+  candidate jsonb;
 BEGIN
   SELECT * INTO owner FROM gridex_utilts_binding.e66_period_owners x
     WHERE x.series_id=series AND x.company_id=co AND x.point_id=(original->>'meteringPointId')::uuid
-      AND (x.period_start,x.period_end)=((o->>'periodStart')::timestamptz,(o->>'periodEnd')::timestamptz);
+      AND (x.period_start,x.period_end)=((o->>'periodStart')::timestamptz,(o->>'periodEnd')::timestamptz) FOR UPDATE;
   IF NOT FOUND THEN
     PERFORM gridex_utilts_binding.lock_attribution_v1(co,original,false);
     RETURN original;
   END IF;
   SELECT * INTO mp FROM public.metering_points WHERE company_id=co AND id=owner.point_id FOR SHARE;
   IF NOT FOUND OR owner.live_owner IS DISTINCT FROM jsonb_build_array(mp.customer_id,mp.site_id,mp.customer_site_id,mp.grid_owner_id)
-    OR owner.assignment->>'periodId' IS NULL OR mp.grid_owner_id::text IS DISTINCT FROM original->>'gridOwnerId'
+    OR mp.grid_owner_id::text IS DISTINCT FROM original->>'gridOwnerId'
   THEN RAISE EXCEPTION 'metering_ownership_changed' USING ERRCODE='P0U01'; END IF;
-  PERFORM FROM public.customer_supply_periods s JOIN public.customer_contracts c ON (c.company_id,c.id)=(s.company_id,s.contract_id)
-   WHERE (s.company_id,s.id,s.metering_point_id)=(co,(owner.assignment->>'periodId')::uuid,mp.id) FOR SHARE OF s,c;
-  IF NOT FOUND OR owner.assignment IS DISTINCT FROM gridex_utilts_binding.e66_assignment_v1(co,mp.id,owner.period_start,owner.period_end)
-  THEN RAISE EXCEPTION 'metering_ownership_changed' USING ERRCODE='P0U01'; END IF;
+  -- Freeze the first unambiguous attribution. Replaying a held file must
+  -- never replace a previously verified period, even for the same customer.
+  PERFORM FROM public.customer_supply_periods s
+    WHERE (s.company_id,s.metering_point_id)=(co,mp.id)
+      AND (owner.assignment->>'periodId' IS NULL OR s.id=(owner.assignment->>'periodId')::uuid)
+    ORDER BY s.id FOR SHARE;
+  PERFORM FROM public.customer_contracts c JOIN public.customer_supply_periods s
+    ON (c.company_id,c.id)=(s.company_id,s.contract_id)
+    WHERE (s.company_id,s.metering_point_id)=(co,mp.id)
+      AND (owner.assignment->>'periodId' IS NULL OR s.id=(owner.assignment->>'periodId')::uuid)
+    ORDER BY c.id FOR SHARE OF c;
+  candidate:=gridex_utilts_binding.e66_assignment_v1(co,mp.id,owner.period_start,owner.period_end);
+  IF owner.assignment->>'periodId' IS NULL THEN
+    IF candidate->>'periodId' IS NULL THEN
+      -- E13 owns unresolved intervals. In active mode the insert triggers
+      -- remove the customer and block billing until the period is released.
+      IF public.gridex_metering_supply_period_match_v1(co,mp.id,owner.period_start,owner.period_end)->>'status'
+         IN ('none','ambiguous') THEN
+        PERFORM gridex_utilts_binding.lock_attribution_v1(co,original,false);
+        PERFORM gridex_utilts_binding.record_period_review_v1(co,k.source_message_id)
+          FROM gridex_utilts_binding.contracts k WHERE k.company_id=co AND k.series_id=series;
+        RETURN original;
+      END IF;
+      RAISE EXCEPTION 'metering_ownership_changed' USING ERRCODE='P0U01';
+    END IF;
+    UPDATE gridex_utilts_binding.e66_period_owners x SET assignment=candidate
+      WHERE (x.company_id,x.series_id,x.point_id,x.period_start,x.period_end)=(co,series,mp.id,owner.period_start,owner.period_end)
+        AND x.assignment->>'periodId' IS NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION 'metering_ownership_changed' USING ERRCODE='P0U01'; END IF;
+    owner.assignment:=candidate;
+  ELSIF owner.assignment IS DISTINCT FROM candidate THEN
+    RAISE EXCEPTION 'metering_ownership_changed' USING ERRCODE='P0U01';
+  END IF;
   chosen:=original||owner.assignment;
   IF chosen->>'customerId' IS DISTINCT FROM original->>'customerId' THEN
     -- A file spanning a handover has a single source. Never attach the other
@@ -155,7 +207,27 @@ BEGIN
  $check$||guard);
     EXECUTE replace(pg_get_functiondef(writer_target),src,updated);
   END LOOP;
+  -- A quarantined observation has no customer. Compare all remaining
+  -- fields before and after ingest. Only released rows can seal a receipt.
+  SELECT p.prosrc INTO STRICT src FROM pg_proc p WHERE oid=writer;
+  guard:='gridex_utilts_binding.check_metering_result_v1(v_result,v_payload,v_contract->>''environment'')';
+  IF cardinality(string_to_array(src,guard))<>3 THEN RAISE EXCEPTION 'e66_result_predecessor_changed'; END IF;
+  updated:=replace(src,guard,$result$gridex_utilts_binding.check_metering_result_v1(v_result,
+    CASE WHEN v_result.status='quarantined' AND v_result.customer_id IS NULL AND v_result.supply_period_id IS NULL
+      AND v_result.billing_gate_status='blocked' AND v_result.billing_status='blocked'
+      AND v_result.billing_gate_reasons @> '["supply_period_quarantine"]'::jsonb
+      AND v_contract->>'messageCode'='E66' AND v_observation->>'direction'='consumption'
+      AND public.gridex_metering_period_attribution_mode_v1(p_company_id)='aktiv'
+      AND public.gridex_metering_supply_period_match_v1(p_company_id,v_result.metering_point_id,v_result.period_start,v_result.period_end)->>'status' IN ('none','ambiguous')
+      THEN v_payload||jsonb_build_object('customer_id',NULL) ELSE v_payload END,v_contract->>'environment')$result$);
+  EXECUTE replace(pg_get_functiondef(writer),src,updated);
   FOR spec IN SELECT * FROM (VALUES
+    (writer,$a$PERFORM gridex_utilts_binding.record_metering_application_v1(
+     v_result,v_contract,p_observation_ordinal,p_source_message_id);$a$,
+     $b$IF v_result.status IS DISTINCT FROM 'quarantined' THEN
+   PERFORM gridex_utilts_binding.record_metering_application_v1(
+     v_result,v_contract,p_observation_ordinal,p_source_message_id);
+ END IF;$b$),
     (writer,'PERFORM gridex_utilts_binding.lock_attribution_v1(p_company_id,v_attribution,false);',
        'v_attribution:=gridex_utilts_binding.e66_observation_owner_v1(p_company_id,sc046_own.id,v_attribution,v_observation);'),
     (writer,$a$PERFORM gridex_utilts_binding.lock_attribution_v1(p_company_id,sc046_old_contract->'metering',false);$a$,

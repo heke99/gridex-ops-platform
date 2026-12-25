@@ -143,7 +143,7 @@ export async function ingestBoundUtiltsMetering(input: BoundSinkInput, result: '
           ? 'metering_ownership_changed' : 'metering_not_stored',
       )
       // Equal observations add lineage. Billing remains bound to the stored value's primary source.
-      await updateMeterValueBillingReadiness({ meterValue: stored.meteringValue })
+      if (!stored.quarantined) await updateMeterValueBillingReadiness({ meterValue: stored.meteringValue })
       // The normal workflow only retains the ID. Keep the complete row for
       // callers that explicitly use the existing full-row interface.
       rows.push(result === 'ids' ? { id: stored.meteringValue.id } : stored.meteringValue)
