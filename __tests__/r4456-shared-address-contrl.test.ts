@@ -187,12 +187,17 @@ describe('ett bolag som själv har id:t saknas eller är inte ensamt', () => {
       await s.runJob()
       expect(await s.contrl()).toEqual([])
       expect((await s.inbound()).map(row => row.company_id).sort()).toEqual([A, B].sort())
-      const [held] = (await s.cases()).filter(item => item.cause === 'interchange_file_contrl_held')
+      const failures = (await s.cases()).filter(item => item.cause === 'interchange_file_contrl_held')
+      expect(failures).toHaveLength(1)
+      const [held] = failures
       expect(held).toMatchObject({ company_id: null, status: 'open', issue_type: 'inbound_mail_processing_blocked' })
       expect(held.reason).toContain('Svaret (CONTRL) har ännu inte gått ut')
       expect(held.everything).not.toMatch(/DOK\d|33333|44444|Alfa|Beta|Gamma/)
       const part = (await s.inbound()).find(row => row.company_id === A)!
       expect(await readFileAcknowledgement({ companyId: A, messageId: part.id })).toMatchObject({ status: 'missing', reference: null })
+      expect(await s.rows(`select t.id from customer_operation_tasks t join ediel_messages m
+        on m.company_id=t.company_id and t.metadata->>'edielMessageId'=m.id::text
+        where t.task_type='ediel_answer_review' and t.metadata->'contrlMissing'='true'::jsonb`)).toEqual([])
     } finally {
       await s.seed(restore)
       for (const row of index) await stack.db().exec(row.definition)

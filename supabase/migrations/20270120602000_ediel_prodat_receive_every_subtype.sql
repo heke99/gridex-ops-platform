@@ -286,7 +286,13 @@ BEGIN
  SELECT * INTO own FROM public.customer_operation_tasks t WHERE t.company_id=m.company_id AND t.task_type='ediel_answer_review' AND t.metadata->>'edielMessageId'=m.id::text;
  IF NOT p_create AND own.id IS NULL THEN RETURN NULL;END IF;
  lines:=gridex_received_sources.prodat_open_installations_v1(m.company_id,m.id);received:=coalesce(m.message_received_at,m.created_at);
- contrl_missing:=m.requires_contrl IS TRUE AND NOT EXISTS(SELECT FROM public.ediel_messages a JOIN public.ediel_outbox o ON o.ediel_message_id=a.id AND o.company_id=a.company_id
+ -- NY.54. The file owns its single CONTRL and the case for a missing one.
+ -- Keep each part's application review, just as in isInterchangeFilePart.
+ contrl_missing:=m.requires_contrl IS TRUE
+  AND NOT EXISTS(SELECT FROM public.inbound_email_messages mail
+    WHERE (mail.company_id,mail.id,mail.environment)=(m.company_id,m.inbound_email_message_id,m.environment)
+      AND mail.split_parent_id IS NOT NULL)
+  AND NOT EXISTS(SELECT FROM public.ediel_messages a JOIN public.ediel_outbox o ON o.ediel_message_id=a.id AND o.company_id=a.company_id
   WHERE a.related_message_id=m.id AND a.company_id=m.company_id AND a.direction='outbound' AND a.message_family='CONTRL' AND o.status IN('prepared','queued','sending','sent','delivery_uncertain'));
  IF lines='[]'::jsonb AND NOT contrl_missing THEN
   UPDATE public.customer_operation_tasks t SET status='done',resolved_at=now(),updated_at=now(),metadata=t.metadata||jsonb_build_object('openLines',lines,'contrlMissing',false) WHERE t.id=own.id AND t.status IN('open','in_progress','blocked');
@@ -296,6 +302,17 @@ BEGIN
  due:=received+make_interval(mins=>(gridex_ediel_rules.param('ACK-FRIST-30MIN','langd',received)#>>'{}')::int);
  -- A notice of assigned supply or reception (Z04A, Z04D) has its own task. It is enough when it is due as soon.
  IF own.id IS NULL AND NOT contrl_missing AND EXISTS(SELECT FROM public.customer_operation_tasks t WHERE t.company_id=m.company_id AND t.metadata->>'lastResortTaskKey'='notice:'||m.id AND t.due_at<=due) THEN
+  RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
+ END IF;
+ -- A missing party country blocks APERAK for the entire message. The specific
+ -- instruction already covers these lines, unlike a general deadline alarm.
+ IF own.id IS NULL AND NOT contrl_missing AND EXISTS(
+  SELECT FROM public.customer_operation_tasks t
+  WHERE t.company_id=m.company_id AND t.task_type='ediel_response_risk' AND t.status='open' AND t.due_at<=due
+    AND t.metadata->>'eventKey'=m.id::text||':APERAK' AND t.metadata->>'edielMessageId'=m.id::text
+    AND t.metadata->>'environment'=m.environment AND t.metadata->>'answer'='APERAK'
+    AND t.metadata->>'source'='ediel_ack_deadline' AND t.metadata->>'cause'='missing_party_country'
+ ) THEN
   RETURN jsonb_build_object('version',1,'messageId',m.id,'openLines',lines,'contrlMissing',contrl_missing);
  END IF;
  SELECT r.evidence->>'heldReason' INTO held FROM gridex_ediel_header_negative_birth.receipts r WHERE r.source_message_id=m.id;
