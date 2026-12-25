@@ -12,6 +12,7 @@ it.each([
   ['Z08H senast sista leveransdagen', 'Z08', 'Z25', '93:202612130000', '2026-12-12', '2026-12-13'],
   ['Z09F inte bakåt', 'Z09', 'E64', '157:202612120000', '2026-12-12', '2026-12-13'],
   ['Z09G inte bakåt', 'Z09', 'E32', '157:202612120000', '2026-12-12', '2026-12-13'],
+  ['Z09B en hel kalendermånad i förväg', 'Z09', 'Z27', '157:202702010000', '2026-12-31', '2027-01-01'],
   ['Z09D start senast samma dag', 'Z09', 'Z70', '92:202612120000', '2026-12-12', '2026-12-13'],
   ['Z09D slut senast sista avtalsdagen', 'Z09', 'Z70', '93:202612130000', '2026-12-12', '2026-12-13'],
   ['Z13V högst tre år', 'Z13', 'S17', '90:202312120000', '2026-12-12', '2026-12-13'],
@@ -31,4 +32,10 @@ it('återtagandet Z03C, svar och andra meddelanden stoppas aldrig här', () => {
 it('ett av flera datum räcker, och ett fönster som redan var stängt prövas av sina egna spärrar', () => {
   expect(ownSendDeadlinePassed(message(wire('Z09', 'E32', '157:202701200000', '157:202612120000')), noon('2026-12-14'))).not.toBeNull()
   expect(ownSendDeadlinePassed(message(wire('Z09', 'E32', '157:202612010000')), noon('2026-12-14'))).toBeNull()
+})
+
+it('Z09B för en leverans som tillkommit sent eller startar en annan dag har ingen sista dag', () => {
+  // Skrivet den 10 december för den 1 januari: anmälan är redan sen och skickas snarast.
+  expect(ownSendDeadlinePassed(message(wire('Z09', 'Z27', '157:202701010000')), noon('2026-12-20'))).toBeNull()
+  expect(ownSendDeadlinePassed(message(wire('Z09', 'Z27', '157:202702150000')), noon('2027-02-10'))).toBeNull()
 })

@@ -25,12 +25,20 @@ const agreementWindow = (side: 'start' | 'end') => (value: string, now: Date) =>
   earliest: stockholmDateForInstant(now),
 })
 
+/** Z09B (Elmarknadshandboken 26B avsnitt 4.2.1 och 4.2.3): bytet den första i månaden ska vara anmält en hel kalendermånad i förväg,
+ * till exempel senast den 31 juli för den 1 september. Andra datum följer leveransens start och skickas snarast, utan sista dag. */
+const balanceChangeWindow = (value: string, now: Date) => {
+  const date = value.slice(0, 10), [year, month] = stockholmDateForInstant(now).split('-').map(Number)
+  return { date, earliest: date.endsWith('-01') ? new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10) : null }
+}
+
 const WINDOWS: Readonly<Record<string, Window | readonly Window[]>> = {
   'Z03:Z22': { qualifier: '92', earliest: registryWindow('Z03L-SANDFONSTER'), text: 'Leveransstarten ligger för nära.' },
   'Z03:Z23': { qualifier: '92', earliest: registryWindow('Z03LK-SANDFONSTER'), text: 'Inflyttsdagen har passerat.' },
   'Z08:Z25': { qualifier: '93', earliest: ownWindow('Z08H-SANDFONSTER'), text: 'Hävningsdagen har passerat.' },
   'Z09:E64': { qualifier: '157', earliest: ownWindow('Z09FG-SANDFONSTER'), text: 'Datumet för ändringen har passerat.' },
   'Z09:E32': { qualifier: '157', earliest: ownWindow('Z09FG-SANDFONSTER'), text: 'Datumet för ändringen har passerat.' },
+  'Z09:Z27': { qualifier: '157', earliest: balanceChangeWindow, text: 'Bytet av balansansvarig skulle ha anmälts en hel kalendermånad i förväg.' },
   'Z09:Z70': [
     { qualifier: '92', earliest: agreementWindow('start'), text: 'Avtalets startdag har passerat.' },
     { qualifier: '93', earliest: agreementWindow('end'), text: 'Avtalets sista dag har passerat.' },
