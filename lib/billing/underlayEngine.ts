@@ -1,4 +1,4 @@
-import { leaveBillingReview } from "./monthlyReview";
+import { isSharedBillingFailure, leaveBillingReview } from "./monthlyReview";
 import { paginatedRows, readReconciliationPages } from '@/lib/billing/underlayPages'
 import { withBillingLease } from "./monthLease";
 import {loadBillingCivilMonthAuthority} from './civilMonthAuthority'
@@ -569,8 +569,8 @@ function isFinalPeriodLock(status: unknown): boolean {
 // Database constraints, authority, a lost lease and inconsistent write
 // receipts remain fatal. A manual operation retains its atomic semantics.
 function canReviewRow(error: unknown): boolean {
-  return error instanceof Error && !object(error).code &&
-    !/Månadskörningen avbröts|billing_underlay_batch_result_count_mismatch|lease|forbidden|lock_token/i.test(error.message);
+  return error instanceof Error && !object(error).code && !isSharedBillingFailure(error) &&
+    error.message !== "billing_underlay_batch_result_count_mismatch";
 }
 
 /** A locked estimate can be reviewed after final values arrive. The financial

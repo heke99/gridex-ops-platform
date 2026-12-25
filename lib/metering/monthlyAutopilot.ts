@@ -1,3 +1,4 @@
+import { isSharedBillingFailure } from '@/lib/billing/monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import { createGridOwnerDataRequest } from '@/lib/cis/db'
 import { ensureAndPrepareUtiltsFromDataRequest } from '@/lib/cis/edielAutomation'
@@ -205,6 +206,7 @@ export async function runMeteringMarketDataAutopilot(input: {
         })
         decisions.push({ meteringPointId: point.id, customerId, decision: 'RETRY', issueCodes, dataRequestId: request.id })
       } catch (error) {
+        if (isSharedBillingFailure(error)) throw error
         const message = error instanceof RequestReviewError ? error.message
           : error instanceof Error && error.message === 'utilts_e73_delivery_period_invalid' ? 'utilts_e73_delivery_period_invalid'
           : 'Kontrollera begäran och kommunikationsvägen innan du försöker igen.'
@@ -247,10 +249,8 @@ export async function runMeteringMarketDataAutopilot(input: {
     } catch (error) {
       // A broken page cursor, schema or permission is a shared failure. Never
       // decide on partial pages, nor substitute a market request for a review.
-      const code = String((error as {code?: unknown} | null)?.code ?? '')
       const customerId = text(point.customer_id)
-      if (!customerId || /^(42|XX)/.test(code) ||
-          (error instanceof Error && error.message === 'metering_completeness_cursor_not_advanced')) throw error
+      if (!customerId || isSharedBillingFailure(error)) throw error
       failedCustomers.add(customerId)
       const description = `Kontrollera mätvärden för ${input.billingMonth}. Månadskontrollen kunde inte slutföras för mätpunkten.`
       try {

@@ -193,3 +193,22 @@ it('fortsätter till sista exportkörningen när en antalskontroll kastar mitt i
   expect(check).toMatchObject({count:1,sampleIds:[runs[8].id],error:'invoice_export_run_counts_unavailable'})
   expect(JSON.stringify(check)).not.toContain(detailForCount)
 })
+
+it.each(['mätvärden','produktion','balansansvar'])('anslutningsfel i %s hör till körningen',async kind=>{
+  const offline=()=>{throw new TypeError('fetch failed')}
+  if(kind==='mätvärden'){
+    io.check.mockImplementation(offline)
+    await expect(runMeteringMarketDataAutopilot(input)).rejects.toThrow('fetch failed')
+    expect(io.check).toHaveBeenCalledTimes(1)
+  }else if(kind==='produktion'){
+    io.rpc.mockImplementation(async name=>name==='ediel_production_compensation_periods_v1'?{data:ids}:offline())
+    await expect(prepareProductionMonth({...input,automationRun})).rejects.toThrow('fetch failed')
+    expect(io.rpc).toHaveBeenCalledTimes(2)
+  }else{
+    io.rpc.mockImplementation(offline)
+    await expect(reviewBrpDays(companyId,automationRun.id,automationRun.lockToken,ids.map(underlayId=>
+      ({underlayId,status:'ready_for_pricing',sourceTable:'normalized_metering_values',sourceRows:1,warnings:[]})))).rejects.toThrow('fetch failed')
+    expect(io.rpc).toHaveBeenCalledTimes(1)
+  }
+  expect(io.task).not.toHaveBeenCalled()
+})

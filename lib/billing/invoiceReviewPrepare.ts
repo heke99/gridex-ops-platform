@@ -1,3 +1,5 @@
+import { isUuid } from '@/lib/validation/uuid'
+import { isSharedBillingFailure } from './monthlyReview'
 import { withBillingLease } from "./monthLease"
 import { withAutomationLock } from '@/lib/automation/locks'
 import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
@@ -351,7 +353,16 @@ async function loadFrozenBillingConfiguration(companyId: string, underlayId: str
   return { sha, dueDays, invoiceProfile: configuration.invoice_profile as Row }
 }
 
+class UnconfirmedInvoiceWrite extends Error {}
+
+function requireInvoiceReceipt(data: unknown, key: 'invoiceId' | 'invoice_id') {
+  if (!isRow(data) || !isUuid(data[key]) || typeof data.existing !== 'boolean') {
+    throw new UnconfirmedInvoiceWrite('Fakturautkastets skrivkvitto kunde inte bekräftas.')
+  }
+}
+
 async function createDraft(input: {
+  automated: boolean
   companyId: string
   billingMonth: string
   environment: 'test' | 'production'
@@ -554,6 +565,7 @@ async function createDraft(input: {
     throw new DraftReviewError('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
   }
   if (created.error) throw created.error
+  if (input.automated) requireInvoiceReceipt(created.data, 'invoice_id')
   if (created.data?.existing === true) return 'existing' as const
 
   await emitDomainEvent({
@@ -619,6 +631,7 @@ async function freezeBillingConfigurations(companyId: string, underlayIds: strin
 }
 
 async function createGroupedDraft(input: {
+  automated: boolean
   companyId: string
   customerId: string
   billingMonth: string
@@ -633,6 +646,8 @@ async function createGroupedDraft(input: {
   if (input.underlays.length < 2) throw new GroupedDraftError('invoice_group_distinct_sites_required')
   const profile = await supabaseService.from('customers')
     .select('billing_profile_revision').eq('company_id', input.companyId).eq('id', input.customerId).single()
+  // A scoped single() with no unique profile or site is a customer issue.
+  if (profile.error?.code !== 'PGRST116' && isSharedBillingFailure(profile.error)) throw profile.error
   if (profile.error || !profile.data) throw new DraftReviewError('Kundens aktuella fakturauppgifter kunde inte bekräftas.')
 
   const members = []
@@ -647,6 +662,7 @@ async function createGroupedDraft(input: {
     }
     const site = await supabaseService.from('customer_sites').select('updated_at')
       .eq('company_id', input.companyId).eq('customer_id', input.customerId).eq('id', siteId).single()
+    if (site.error?.code !== 'PGRST116' && isSharedBillingFailure(site.error)) throw site.error
     if (site.error || !site.data) throw new GroupedDraftError('invoice_group_site_mismatch')
     const { delivery } = await loadSharedDraftDelivery({
       companyId: input.companyId, customerId: input.customerId, contractId, underlay, contract,
@@ -691,7 +707,9 @@ async function createGroupedDraft(input: {
     p_actor_user_id: input.actorUserId,
     p_sources: sources,
   })
+  if (isSharedBillingFailure(saved.error)) throw saved.error
   if (saved.error) throw new GroupedDraftError(readInvoiceGroupPreparationCode(saved.error.message) ?? 'invoice_group_prepare_failed')
+  if (input.automated) requireInvoiceReceipt(saved.data, 'invoice_id')
   const receipt = saved.data as { invoice_id?: string; existing?: boolean } | null
   if (!receipt?.invoice_id || typeof receipt.existing !== 'boolean') {
     throw new DraftReviewError('Samlingsfakturans kvitto kunde inte bekräftas. Läs om beredningen.')
@@ -833,6 +851,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
     if (group.some(underlay => invoiceReviewHolds.has(String(underlay.id)))) continue
     try {
       const existing = await createGroupedDraft({
+        automated,
         companyId: input.companyId, customerId, billingMonth: input.billingMonth,
         provider: input.provider ?? 'capway_aptic', environment: input.environment ?? 'test',
         actorUserId: input.actorUserId ?? null, underlays: group, contracts, freezeConfigurations,
@@ -840,6 +859,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
       if (existing) alreadyPrepared += group.filter(underlay => !reservedUnderlays.has(String(underlay.id))).length
       else created += 1
     } catch (error) {
+      if (automated && (error instanceof UnconfirmedInvoiceWrite || isSharedBillingFailure(error))) throw error
       failed += 1
       await review(group[0], 'Samlingsfakturan kunde inte beredas.')
       groupErrorCodes.add(error instanceof GroupedDraftError ? error.code : 'invoice_group_prepare_failed')
@@ -882,20 +902,32 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
               (text(row.customer_site_id) ?? text(row.site_id)) === siteId)) continue
       }
       const members = candidates.map(row => String(row.id))
-      const result = await Promise.resolve().then(() => supabaseService.rpc('gridex_prepare_test_price_series_by_underlays_v1', {
-        p_company_id: input.companyId, p_actor_user_id: input.actorUserId,
-        p_billing_month: input.billingMonth, p_underlay_ids: members,
-      })).catch(() => null)
-      const receipt = result?.data as { invoiceId?: unknown; existing?: unknown } | null
-      if (!result || result.error || typeof receipt?.invoiceId !== 'string' || typeof receipt.existing !== 'boolean') {
+      let receipt: { invoiceId?: unknown; existing?: unknown } | null
+      try {
+        const { data, error } = await supabaseService.rpc('gridex_prepare_test_price_series_by_underlays_v1', {
+          p_company_id: input.companyId, p_actor_user_id: input.actorUserId,
+          p_billing_month: input.billingMonth, p_underlay_ids: members,
+        })
+        if (error) throw error
+        receipt = data as typeof receipt
+      } catch (error) {
+        if (automated && isSharedBillingFailure(error)) throw error
         await review(candidates[0], 'Prisperioderna kunde inte beredas.')
+        errors.push({ billingUnderlayId: members[0], error: 'Testfakturans prisperioder behöver granskas före beredning.' })
+        continue
+      }
+      if (automated) requireInvoiceReceipt(receipt, 'invoiceId')
+      if (!text(receipt?.invoiceId) || typeof receipt?.existing !== 'boolean') {
         errors.push({ billingUnderlayId: members[0], error: 'Testfakturans prisperioder behöver granskas före beredning.' })
         continue
       }
       const { captureTestPriceSeriesBillingConfiguration } = await import('@/lib/billing/invoiceReadiness')
       const configurationCaptured = await captureTestPriceSeriesBillingConfiguration({
         companyId: input.companyId, billingMonth: input.billingMonth, underlayIds: members,
-      }).catch(() => null)
+      }).catch(error => {
+        if (automated && isSharedBillingFailure(error)) throw error
+        return null
+      })
       if (configurationCaptured) {
         for (const id of members) invoiceReviewHolds.delete(id)
       } else {
@@ -918,6 +950,7 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
       const contract = contractId ? contracts.get(contractId) : null
       if (!contract) throw new DraftReviewError('Exakt kundavtal saknas eller ligger utanför tenant.')
       const outcome = await createDraft({
+        automated,
         companyId: input.companyId,
         billingMonth: input.billingMonth,
         environment: input.environment ?? 'test',
@@ -931,13 +964,20 @@ async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
       else if (outcome === 'price-timeline-review') invoiceReviewHolds.add(underlayId)
       else created += 1
     } catch (error) {
+      if (automated && (error instanceof UnconfirmedInvoiceWrite || isSharedBillingFailure(error))) throw error
       failed += 1
       await review(underlay, 'Fakturautkastet kunde inte skapas.')
       errors.push({ billingUnderlayId: underlayId, error: preparationMessage(error, 'Fakturautkastet kunde inte skapas.') })
     }
   })
-  for (let offset = 0; offset < jobs.length; offset += 10) {
-    await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
+  // A lost write acknowledgement ends the automatic run before the next
+  // customer starts. No pending write may outlive the monthly lease.
+  if (automated) {
+    for (const job of jobs) await job()
+  } else {
+    for (let offset = 0; offset < jobs.length; offset += 10) {
+      await Promise.all(jobs.slice(offset, offset + 10).map((run) => run()))
+    }
   }
   const blocked = underlays.filter(row => row.status !== 'validated' || row.readiness_status !== 'ready' ||
     invoiceReviewHolds.has(String(row.id))).length
