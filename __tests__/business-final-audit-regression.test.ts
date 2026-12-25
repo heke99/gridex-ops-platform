@@ -68,6 +68,7 @@ import MeteringView from '@/components/admin/customers/MeteringBusinessView'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import SwitchView from '@/components/admin/customers/SupplierSwitchBusinessView'
 import { getSwitchLifecycle } from '@/lib/operations/controlTower'
+import { switchPreparation } from '@/lib/operations/switchRequestReadiness'
 
 beforeEach(() => { io.platform = false; io.siteCustomerId = 'synthetic-customer'; io.companyStatus = 'active'; io.switchRequests = []; io.switchPage = { coverage: 'complete', hasMore: false, nextCursor: null }; vi.stubGlobal('React', React); io.permissions = ['cases.read']; io.description = 'Ursprunglig fråga om leveransstart'; io.status = 'open' })
 const support = async () => renderToStaticMarkup(await SupportPage({ params: Promise.resolve({ caseId: '00000000-0000-4000-8000-000000000061' }) }))
@@ -129,6 +130,7 @@ it('shows terminal cancellation and offers no further processing in its business
   const html = renderToStaticMarkup(React.createElement(SwitchView, {
     request: cancelled, site: null, gridOwner: null, readiness, outboundRequest: null,
     retrySelection: null, stage: lifecycle.stage, activation, canManage: true, canQueue: true, canActivate: true,
+    preparation: switchPreparation(cancelled, null), recalculatedDate: null,
   }))
   expect(html).toContain('Avbrutet före leveransstart')
   for (const label of ['Kontrollera uppgifter', 'Förbered utskick', 'Slutför leverantörsbyte']) expect(html).not.toContain(label)
