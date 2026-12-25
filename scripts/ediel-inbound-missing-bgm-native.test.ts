@@ -2,7 +2,7 @@
 // SQL-owned syntax-negative receipt and receives exactly one negative CONTRL
 // (UCI action 4) for its own interchange. Parser, intake, SQL owners, triggers,
 // processor and ACK builder are actual; only SMTP/notification sinks are synthetic.
-import {createHash,randomUUID} from 'node:crypto'
+import {createHash,randomInt,randomUUID} from 'node:crypto'
 import {afterEach,expect,it,vi} from 'vitest'
 vi.mock('server-only',()=>({}))
 const delivery=vi.hoisted(()=>({smtp:vi.fn()}))
@@ -47,7 +47,7 @@ async function tenant(){
   WITH available AS (SELECT candidate::text value FROM generate_series(40000,49999) candidate WHERE NOT EXISTS(SELECT FROM public.tenant_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) AND NOT EXISTS(SELECT FROM public.platform_actor_identifiers WHERE identifier_type='EdielId' AND identifier_value=candidate::text) ORDER BY candidate LIMIT 1),
   allocated AS (INSERT INTO public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) SELECT ${literal(companyId)},'test',${literal(actor.id)},'EdielId',value,clock_timestamp()-interval '1 day' FROM available RETURNING identifier_value)
   SELECT to_jsonb(identifier_value) FROM allocated;COMMIT;`)
- return {companyId,actorUserId:actor.id,receiver,sender:'7'+String(Math.floor(Math.random()*9000)+1000)}
+ return {companyId,actorUserId:actor.id,receiver,sender:'7'+String(randomInt(9000)+1000)}
 }
 const reference=()=>randomUUID().replaceAll('-','').slice(0,14).toUpperCase()
 

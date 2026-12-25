@@ -2,7 +2,7 @@
 // Fresh explicitly SYNTHETIC external competence is a disposable mechanism
 // boundary, never real market/issuer authority. Approved declarations, events,
 // supply and originals are created only by their actual public owners.
-import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto'
+import {createHash,createHmac,randomBytes,randomInt,randomUUID} from 'node:crypto'
 import {chmodSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {dirname,resolve,sep} from 'node:path'
 import {createClient} from '@supabase/supabase-js'
@@ -174,7 +174,7 @@ async function network(companyId:string,receiver:string,request:Actor,reviewer:A
 async function foundation():Promise<Stage>{
  stage='FOUNDATION'
  const companyId=randomUUID(),customerId=randomUUID(),siteId=randomUUID(),pointId=randomUUID(),contractId=randomUUID(),gridId=randomUUID(),switchId=randomUUID(),routeId=randomUUID(),routeProfileId=randomUUID(),marketActor=randomUUID(),customerName='SYNTHETIC FG Own Customer',requestedStartDate=futureNativeSupplyDate(),customerIdentity='199001011234',brpEdielId='99876',marker={test_center:{kind:'invoice_test_customer'}}
- const first17='735123456789'+String(Math.floor(Math.random()*100000)).padStart(5,'0'),weighted=[...first17].reduce((sum,digit,index)=>sum+Number(digit)*(index%2===0?3:1),0),external=first17+String((10-weighted%10)%10)
+ const first17='735123456789'+String(randomInt(100000)).padStart(5,'0'),weighted=[...first17].reduce((sum,digit,index)=>sum+Number(digit)*(index%2===0?3:1),0),external=first17+String((10-weighted%10)%10)
  sql(`INSERT INTO public.companies(id,name,status) VALUES(${literal(companyId)},'SYNTHETIC FG disposable source preparation','active')`)
  const request=await actor(companyId),reviewer=await actor(companyId),actorUserId=request.id
  sql(`UPDATE public.company_capabilities SET enabled=true,readiness_status='ready' WHERE company_id=${literal(companyId)} AND capability_code='ediel_test'`)

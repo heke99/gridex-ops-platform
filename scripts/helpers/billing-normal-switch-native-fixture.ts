@@ -8,7 +8,7 @@
 // Only external SMTP is injected by the caller; no private ready/accepted row
 // is seeded. Synthetic contract/POA acceptance is not an external issuer proof.
 import {execFileSync} from 'node:child_process'
-import {createHmac,createHash,randomUUID} from 'node:crypto'
+import {createHmac,createHash,randomInt,randomUUID} from 'node:crypto'
 import {expect} from 'vitest'
 import {supabaseService} from '@/lib/supabase/service'
 import {signInvoiceTestContractCanonically} from '@/lib/ediel/testing/invoiceTestContractLifecycle'
@@ -31,7 +31,7 @@ import type {createBilateralSourceOperator as createBilateralSourceOperatorType}
 // Legacy random Luhn candidate; it does not reserve database uniqueness.
 // Normal-switch fixtures use the atomic company allocation below instead.
 export function fixtureOrganizationNumber(){
- const body='55'+String(Math.floor(Math.random()*1e7)).padStart(7,'0')
+ const body='55'+String(randomInt(1e7)).padStart(7,'0')
  const sum=[...body].reduce((total,digit,index)=>{const value=Number(digit)*(index%2===0?2:1);return total+(value>9?value-9:value)},0)
  return body+String((10-sum%10)%10)
 }
@@ -43,7 +43,7 @@ export function nativeSql<T>(input:string):T{
 }
 const sql=nativeSql
 function fixtureGsrn(){
- const first17=`735123456789${String(Math.floor(Math.random()*100000)).padStart(5,'0')}`
+ const first17=`735123456789${String(randomInt(100000)).padStart(5,'0')}`
  const weighted=[...first17].reduce((sum,digit,index)=>sum+Number(digit)*(index%2===0?3:1),0)
  return `${first17}${(10-weighted%10)%10}`
 }
