@@ -885,6 +885,7 @@
     "20270120603000_portal_z05lk_verified_supply_end.sql": "85230a84cb7f96c9260a70b4e94783c791277e9e7b3a3c01b72c31bba4d3cfa9",
     "20270120609000_ediel_contact_authority.sql": "707874f6bdefff2a37b978c867c0fa39eac5bddbcf1e3a9732813ea9abb3a0e2",
     "20270120618000_pre_stop_aperak_receipt.sql": "7f7a48a9bca8cc376738e61a8870ac310445b3633745b26d02d1bd225a4ad308",
-    "20270120627000_portal_planned_move_out.sql": "d569fbe14bc6e70869fa5bdf9f25cf875f814c386eaf9e1546ef933b65f1af73"
+    "20270120627000_portal_planned_move_out.sql": "d569fbe14bc6e70869fa5bdf9f25cf875f814c386eaf9e1546ef933b65f1af73",
+    "20270120627100_portal_billing_month.sql": "41c07c6f9f0636845304bc931ad25ac1399a601488488b0acf6821901087eccc"
   }
 }

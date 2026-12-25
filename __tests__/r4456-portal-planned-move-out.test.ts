@@ -1,4 +1,4 @@
-// r4456: 20.7, PM.10, NY.63
+// r4456: 20.7, 21.4, PM.10, NY.63
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -39,7 +39,10 @@ async function fixture(sql: string) {
 }
 
 beforeAll(async () => {
-  await stack.start(db => applyForwardMigration(db,'20270120627000_portal_planned_move_out'))
+  await stack.start(async db => {
+    await applyForwardMigration(db,'20270120627000_portal_planned_move_out')
+    await applyForwardMigration(db,'20270120627100_portal_billing_month')
+  })
   await stack.db().exec(`insert into gridex_correction_process.epochs(table_name)
     select distinct c.relname from pg_trigger t join pg_class c on t.tgrelid=c.oid
     where t.tgname='e035_process_after_write' on conflict do nothing`)
@@ -215,5 +218,31 @@ it('även när endast juli efterfrågas ligger sista timmen i juni', async () =>
     const [july] = await range('2027-07-01', '2027-07-01')
     expect(july.data.months).toEqual([])
     expect(july.data.site_months).toEqual([])
+  } finally { await stack.db().exec('rollback') }
+})
+
+it.each(['2027-03','2027-06','2027-10','2027-12'])('21.4 löpande leverans, hela %s enligt fakturans klocka', async month => {
+  const { edielNormalTimeMonth } = await import('@/lib/billing/underlayIntervals')
+  const { start, end } = edielNormalTimeMonth(month)
+  const hours = (Date.parse(end) - Date.parse(start))/3600000
+  const c = companies[0]
+  await stack.db().exec('begin')
+  try {
+    await fixture(`update customer_supply_periods set start_date='2027-01-01',actual_start_date='2027-01-01',
+        market_start_at='2026-12-31 23:00Z',end_date=null,metadata='{}' where id='${c.period}' and company_id='${c.company}';
+      insert into metering_values(company_id,customer_id,site_id,metering_point_id,direction,reading_type,read_at,
+        period_start,period_end,value_kwh,is_current,revision_status)
+      select '${c.company}','${c.old}','${c.oldSite}','${c.point}','consumption','consumption',t,t,t+interval '1h',
+        case when t<'${start}' or t>='${end}' then 999 else 1 end,true,'current'
+      from generate_series('${start}'::timestamptz-interval '1h','${end}'::timestamptz,interval '1h') as t`)
+    const args = [c.company,c.old,month+'-01']
+    const [page] = await asService<{data: Page}>('select gridex_portal_consumption_page_v1($1,array[$2::uuid],$3,$3) data',args)
+    const expected = {month_key:month,total_kwh:hours,value_count:hours,is_complete:true,expected_seconds:hours*3600}
+    expect(page.data.months).toMatchObject([expected])
+    expect(page.data.site_months).toMatchObject([expected])
+    for(const version of ['v1','v2']) {
+      const [result]=await asService(`select to_jsonb(m) data from gridex_portal_monthly_consumption_${version}($1,array[$2::uuid],$3,$3) m`,args)
+      expect(result.data).toMatchObject(expected)
+    }
   } finally { await stack.db().exec('rollback') }
 })

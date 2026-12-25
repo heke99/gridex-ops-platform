@@ -1,4 +1,4 @@
-// r4456: 20.7, PM.10, NY.63
+// r4456: 20.7, 21.4, PM.10, NY.63
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -27,6 +27,7 @@ beforeAll(async () => {
     await chain.start()
     await applyForwardMigration(stack.db(), '20270120596000_planned_move_out_history_need')
     await applyForwardMigration(stack.db(), '20270120627000_portal_planned_move_out')
+    await applyForwardMigration(stack.db(), '20270120627100_portal_billing_month')
   } finally { clock.mockRestore() }
   vi.setSystemTime(now)
   await stack.db().exec("insert into permissions(key,name,is_active) values ('billing_underlay.export','billing_underlay.export',true) on conflict do nothing")
@@ -45,8 +46,8 @@ afterAll(async () => {
 
 it.each(companies)('$key, timmen som börjar 22 UTC den 30 juni hör till juni i både portal och fakturaunderlag', async c => {
   const planned = await chain.switchIn(c)
-  const ordinary = c === companies[0] ? await chain.switchIn(c, 'unplanned') : null
-  for (const account of ordinary ? [planned, ordinary] : [planned]) {
+  const ordinary = await chain.switchIn(c, 'unplanned')
+  for (const account of [planned, ordinary]) {
     await chain.activate(account)
     for (const date of ['2026-06-29','2026-06-30','2026-07-01']) await chain.readings(account, date)
   }
@@ -55,7 +56,7 @@ it.each(companies)('$key, timmen som börjar 22 UTC den 30 juni hör till juni i
   const result = await generateBillingUnderlaysForMonth({
     companyId: c.id, billingMonth: '2026-06', createdBy: c.actor, intentKey: 'portal-juni-' + c.n,
   })
-  expect(result.readyForPricing, JSON.stringify(result)).toBe(ordinary ? 2 : 1)
+  expect(result.readyForPricing, JSON.stringify(result)).toBe(2)
   const bill = async (customer: string) => rows<{ kwh: number; count: number }>(
     `select total_kwh::float8 kwh,source_meter_value_count count from billing_underlays where
        company_id=$1 and customer_id=$2 and underlay_year=2026 and underlay_month=6 and status='validated'`, [c.id,customer])
@@ -66,28 +67,39 @@ it.each(companies)('$key, timmen som börjar 22 UTC den 30 juni hör till juni i
         [c.id,customers]))[0].page
     } finally { await stack.db().exec('reset role') }
   }
-  if (ordinary) {
-    // Mät även den ordinarie leveransen. Dess kalendergräns ingår inte i denna ändring.
-    expect(await bill(ordinary.customer)).toEqual([{ kwh: 48*c.n, count: 48 }])
-    const baseline = await page(ordinary.customer)
-    expect(baseline.months.find(m => m.month_key === '2026-06')).toMatchObject({ total_kwh: 47*c.n, value_count: 47 })
-    expect(baseline.months.find(m => m.month_key === '2026-07')).toMatchObject({ total_kwh: 24*c.n, value_count: 24 })
-  }
+  const regular = await bill(ordinary.customer)
+  expect(regular).toEqual([{ kwh: 48*c.n, count: 48 }])
+  const baseline = await page(ordinary.customer)
+  expect(baseline.months.find(m => m.month_key === '2026-06')).toMatchObject({ total_kwh: regular[0].kwh, value_count: 48, is_complete: true })
+  // E66 för 1 juli slutar kl. 22 UTC. En timme hör till juni, 23 till juli.
+  expect(baseline.values).toHaveLength(71)
+  expect(baseline.months.find(m => m.month_key === '2026-07')).toMatchObject({ total_kwh: 23*c.n, value_count: 23 })
   const bills = await bill(planned.customer)
   expect(bills).toEqual([{ kwh: 48*c.n, count: 48 }])
   const data = await page(planned.customer)
   const june = { month_key: '2026-06', total_kwh: bills[0].kwh, value_count: bills[0].count, is_complete: true }
   expect(data.months).toMatchObject([june])
   expect(data.site_months).toMatchObject([{ ...june, site_id: planned.site }])
-  if (ordinary) {
-    // De båda kunderna har skilda anläggningar och olika månadsgränser i samma läsning.
-    const mixed = await page(ordinary.customer, planned.customer)
-    expect(mixed.months.find(m => m.month_key === '2026-06')).toMatchObject({ total_kwh: 95*c.n, value_count: 95 })
-    expect(mixed.months.find(m => m.month_key === '2026-07')).toMatchObject({ total_kwh: 24*c.n, value_count: 24 })
-    expect(mixed.site_months.find(m => m.site_id === planned.site)).toMatchObject(june)
-    expect(mixed.site_months.filter(m => m.site_id === planned.site)).toHaveLength(1)
-    expect(mixed.site_months.find(m => m.site_id === ordinary.site && m.month_key === '2026-06')).toMatchObject({ total_kwh: 47*c.n })
-  }
+  const mixed = await page(ordinary.customer, planned.customer)
+  expect(mixed.months.find(m => m.month_key === '2026-06')).toMatchObject({ total_kwh: 96*c.n, value_count: 96 })
+  expect(mixed.months.find(m => m.month_key === '2026-07')).toMatchObject({ total_kwh: 23*c.n, value_count: 23 })
+  expect(mixed.site_months.find(m => m.site_id === planned.site)).toMatchObject(june)
+  expect(mixed.site_months.filter(m => m.site_id === planned.site)).toHaveLength(1)
+  expect(mixed.site_months.find(m => m.site_id === ordinary.site && m.month_key === '2026-06')).toMatchObject({ total_kwh: 48*c.n })
   expect(data.values).toHaveLength(48)
   expect(Date.parse(data.values[0].period_start)).toBe(Date.parse('2026-06-30T22:00:00Z'))
+  const { calculatePricingPreviewForBillingMonth } = await import('@/lib/pricing/engine')
+  const { prepareInvoiceDraftsForReview } = await import('@/lib/billing/invoiceReviewPrepare')
+  const input = { companyId: c.id, billingMonth: '2026-06' }
+  expect(await calculatePricingPreviewForBillingMonth({ ...input, persist: true })).toMatchObject({ priced: 2, errors: [] })
+  expect(await prepareInvoiceDraftsForReview({ ...input, environment: 'test', provider: 'file_export', actorUserId: c.actor }))
+    .toMatchObject({ created: 2, errors: [] })
+  for (const customer of [ordinary.customer, planned.customer]) {
+    expect(await rows(`select i.total_kwh::float8 kwh, p.total_kwh::float8 invoice, p.status,
+      i.sent_at is null and i.attempt_count=0 and i.environment='test' as unsent from invoice_export_items i
+      join customer_invoices p on p.company_id=i.company_id and p.invoice_export_item_id=i.id and p.customer_id=i.customer_id
+      join billing_underlays u on u.company_id=i.company_id and u.id=i.billing_underlay_id and u.customer_id=i.customer_id
+      where i.company_id=$1 and i.customer_id=$2 and u.underlay_year=2026 and u.underlay_month=6`, [c.id,customer]))
+      .toEqual([{ kwh: june.total_kwh, invoice: june.total_kwh, status: 'draft', unsent: true }])
+  }
 }, 180_000)
