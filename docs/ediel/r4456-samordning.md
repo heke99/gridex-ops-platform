@@ -1224,3 +1224,6 @@ Kundbytets väg via `gridex_create_supplier_switch_v1` är rätt. Fortsätt med 
 2. När mätpunkten har flyttats till nästa kund ska den tidigare kundens slutfaktura fortfarande gå att skapa, med rätt timmar, pris och ägare.
 Pröva i tre bolag, både automatisk och manuell körning.
 **Låstider:** migreringar i samling 13 ska alla ha `SET lock_timeout='5s'` och antingen egen BEGIN/COMMIT eller fungera som en enda transaktion per fil.
+
+**24.5 (Codex 1, efter 24.2): importerade kundnummer får inte stoppa nästa kund.** I 20270120570001 räknas nästa nummer från siffrorna sist i alla befintliga kundnummer. Ett bolag som importerar nummer med många slutsiffror (till exempel ett långt id från ett annat system) får då ett nästa nummer som spränger gränsen 35 tecken, och nästa nya kund stoppas. Rätta framåt (20270120634001): bara nummer i bolagets egen serie (samma prefix och format) får flytta räknaren. Importerade nummer behålls oförändrade och kan aldrig krocka med ett nytt. Samtidiga nya kunder får olika nummer. Prov: UUID-liknande nummer, 20 siffror, eget prefix, blandat, tomt bolag, tre bolag. Gränsen 35 är kvar.
+**Slutlig 12 är nu 2b855cb63** (tre provfiler ovanpå 9aa318638).
