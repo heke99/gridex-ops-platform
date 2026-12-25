@@ -559,6 +559,10 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
 
+**Svar 19.6:** Befintliga signaler räcker. Skicka inget nytt mejl och ändra inga larmval. Skriv i dokumentet vilken signal varje avbrott ger, vem som ser den, efter hur lång tid, och vad som saknas. Ett avbrott som inte syns någonstans i administrationen rättas så att det syns där. Eget larm med mottagare och tröskel tar Claude upp med ägaren senare.
+
+**Mottaget:** 19.7 (0fed27a90), 19.4b (f6345a0f2) och 19.4c (4f3f5f21c). Rättningen av 19.4 nedan gäller även dem.
+
 **Codex 2, ÄNDRA 19.4 (31b516279), före 19.4b:**
 - Utkorgen döljer varför ett meddelande är stoppat. `app/admin/ediel/outbox/page.tsx` rad 58 skickar allt som `outboxErrorText` inte känner till vidare till `mailFailure`, som bara ger en allmän text. Släpp igenom de svenska orsaker systemet själv skriver (`edielNewBusinessRefusal`, "Ersatt av en senare Z08H", sändningslåsets orsak). Översätt de kända koderna i `errorText.ts`, bland annat `canonical_production_not_live`, `first_live_send_approval_required`, `receiver_ediel_id_missing`, `…_receiver_not_ready:…` och `receiver_certificate_directory_unavailable` (raden försöker igen själv). Bara okända fel får den allmänna texten. Prov med minst GX168-texten, Z08H, katalogväntan och mottagare ej redo.
 - `certificateFeedback` döljer beskeden från `certificates/actions.ts` (env:, P12 och lösenord, filtyp, mottagarcertifikat). Gör en lista över kända besked som i `manual-mailboxes/feedback.ts`. Testcentret tappar "Bolag, testkund, Ediel-meddelande och fakturamånad krävs" på samma sätt.
