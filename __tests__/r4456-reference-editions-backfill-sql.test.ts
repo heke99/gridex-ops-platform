@@ -10,6 +10,7 @@ const read = (file: string) => readFileSync(`supabase/migrations/${file}.sql`, '
 const backfill = read('20270103215000_ediel_reference_editions_backfill')
 const insert = (file: string, table: string) =>
   topLevelStatements(read(file)).map((statement) => statement.slice(Math.max(0, statement.indexOf('INSERT INTO')))).filter((statement) => statement.startsWith(`INSERT INTO ${table}`))
+const literals = (sql: string) => [...sql.matchAll(/SELECT '(\{(?:[^']|'')*\})'::jsonb/g)].map((match) => match[1])
 let db: PGlite
 
 const winners = async () => (await db.query(`SELECT
@@ -25,6 +26,16 @@ beforeAll(async () => {
   for (const statement of [...insert(later, 'gridex_ediel_ack_guide.editions'), ...insert(later, 'gridex_ediel_readiness.source_editions')]) await db.exec(statement)
 }, 240_000)
 afterAll(() => db?.close())
+
+it('har bara innehåll som redan finns ordagrant i de ursprungliga filerna', () => {
+  const originals = ['20260930161907_ediel_readiness_current_source_scope', '20260930170047_ediel_readiness_current_source_provenance',
+    '20260930173632_ediel_immutable_source_legal_context', '20260930204944_ediel_source_generated_native_ack_guide_constraints',
+    '20260930222834_ediel_registered_original_native_response_guides', '20261001002414_ediel_inherited_err_reason_guides',
+    '20261001003657_ediel_received_err_application_response_authority', '20261001034855_ediel_prodat_aperak_unused_document_fields',
+    '20260930205320_ediel_prodat_common_header_rejection_authority'].map((file) => literals(read(file)))
+  expect(literals(backfill)).toHaveLength(9)
+  literals(backfill).forEach((literal, index) => expect(originals[index]).toContain(literal))
+})
 
 it('stoppar om en befintlig utgåva har annat innehåll, och lämnar inget efter sig', async () => {
   await db.exec(`BEGIN; INSERT INTO gridex_contract_source_intake.kinds VALUES ('masterdata_declaration','fel','fel','fel')`)
