@@ -27,7 +27,7 @@ import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGeneration
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
-import { compactE66SourceMetadata, conflictedPriceContract, isPriceTimelineConflict, refusedPriceBasisContract } from "./underlayStoreIssues";
+import { UnderlaySnapshotError, compactE66SourceMetadata, conflictedPriceContract, isPriceTimelineConflict, refusedPriceBasisContract } from "./underlayStoreIssues";
 import {
   addDays,
   clipMeteringRowToSegment,
@@ -221,19 +221,22 @@ async function loadNormalizedValues(
   return newestDeliveries(rows.map(row => qualified.get(String(row.id))!), (ids) => readValueVersions(companyId, ids));
 }
 
-async function loadSupplyPeriods(
+export async function loadSupplyPeriods(
   companyId: string,
   startDate: string,
   endDateInclusive: string,
+  meteringPointId?: string | null,
 ): Promise<JsonRecord[]> {
   return paginatedRows<JsonRecord>(async (from, to) => {
-    const response = await supabaseService
+    let query = supabaseService
       .from("customer_supply_periods")
       .select("*")
       .eq("company_id", companyId)
       .in("status", ["active", "confirmed_by_grid_owner", "ending", "ended"])
       .lte("start_date", endDateInclusive)
-      .or(`end_date.is.null,end_date.gte.${startDate}`)
+      .or(`end_date.is.null,end_date.gte.${startDate}`);
+    if (meteringPointId) query = query.eq("metering_point_id", meteringPointId);
+    const response = await query
       .order("start_date", { ascending: true })
       .order("id", { ascending: true })
       .range(from, to);
@@ -269,6 +272,7 @@ async function loadSnapshotTimeline(
   segmentEnd: string,
   contract: JsonRecord | null,
   expectedCustomerId: string | null,
+  sourceRows: number,
 ): Promise<{ snapshots: JsonRecord[]; controlledRevision: boolean }> {
   if (!contractId) return { snapshots: [], controlledRevision: false };
   const date = stockholmCivilDate(segmentStart);
@@ -299,7 +303,7 @@ async function loadSnapshotTimeline(
         || text(contract?.id) !== contractId || text(contract?.company_id) !== companyId
         || !text(contract?.signed_at) || !text(contract?.locked_at)
         || text(object(contract?.signature_snapshot).pricing_snapshot_sha256) !== hash) {
-      throw new Error("billing_unsigned_revision_snapshot_binding_invalid");
+      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid", sourceRows);
     }
     const exact = await supabaseService.from("contract_price_snapshots").select("*")
       .eq("company_id", companyId).eq("customer_id", customerId).eq("contract_id", contractId)
@@ -317,7 +321,7 @@ async function loadSnapshotTimeline(
         || text(frozen.contract_publication_version_id) !== publicationId
         || text(frozen.legal_bundle_version_id) !== legalId
         || !validFrom || validFrom > date || (validTo !== null && validTo < lastDate)) {
-      throw new Error("billing_unsigned_revision_snapshot_binding_invalid");
+      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid", sourceRows);
     }
     return { snapshots: [row], controlledRevision: true };
   }
@@ -412,8 +416,8 @@ function canonicalFixedBaseRate(components: unknown, area: unknown): number | nu
     typeof rate === "number" && Number.isFinite(rate) && rate >= 0 ? rate : null;
 }
 
-function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean) {
-  const frozen = snapshotPayload(snapshot);
+function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean, sourceRows: number) {
+  const frozen = snapshotPayload(snapshot, sourceRows);
   // Monthly, invoice and event charges need period-wide rules before splitting.
   if (text(frozen.pricing_model) !== "fixed") return false;
   const bases = frozen.base_price_components_snapshot ?? frozen.base_price_components;
@@ -467,7 +471,7 @@ function planPriceWindows(segment: { start: string; end: string }, snapshots: Js
   return cursor === segmentEnd ? windows : null;
 }
 
-function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
+function snapshotPayload(snapshot: JsonRecord | null, sourceRows: number): JsonRecord {
   if (!snapshot) return {};
   const snapshotJson = object(snapshot.snapshot_json);
   const schemaVersion =
@@ -488,8 +492,9 @@ function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
       !Array.isArray(snapshot.price_components_snapshot) ||
       !normalizedPriceArea(snapshotJson.price_area)
     ) {
-      throw new Error(
+      throw new UnderlaySnapshotError(
         "Kundavtalets v6-prissnapshot saknar prisalternativ, områdesrad, faktureringssätt, låst prisområde eller exakta komponenter.",
+        sourceRows,
       );
     }
   }
@@ -783,6 +788,7 @@ async function generateBillingUnderlaysOnce(
     input.companyId,
     bounds.start.slice(0, 10),
     addDays(bounds.endDateExclusive, -1),
+    meteringPointScope,
   );
   // Only periods with a saved production statement (including holds)
   // leave the ordinary billing path. Never suppress a consumption value.
@@ -923,7 +929,7 @@ async function generateBillingUnderlaysOnce(
       let authorityHeld = authority.kind === "held";
       if (authority.kind === "legacy") {
         const { snapshots, controlledRevision } = await loadSnapshotTimeline(
-          input.companyId, contractId, entry.start, entry.end, contract, customerId,
+          input.companyId, contractId, entry.start, entry.end, contract, customerId, values.length,
         );
         // A later raw row might appear between the authority read and this
         // legacy query. Only the effective native receipt may apply it.
@@ -954,7 +960,7 @@ async function generateBillingUnderlaysOnce(
         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
       } else if (windows.length > 1) {
         const verifiedTimeline = authority.kind === "ready";
-        if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
+        if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline, values.length)) ||
             text(contract?.energy_direction) !== "consumption") {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
         } else if (scopedValues.length === 0 ||
@@ -981,7 +987,7 @@ async function generateBillingUnderlaysOnce(
       const { period, contract, snapshot, priceTimeline } = entry;
       const customerId = text(period.customer_id);
       const contractId = text(period.contract_id);
-      const snapshotJson = snapshotPayload(snapshot);
+      const snapshotJson = snapshotPayload(snapshot, values.length);
       const contractAreaContext = resolveBillingUnderlayPriceArea({
         snapshot: snapshotJson,
         contract,

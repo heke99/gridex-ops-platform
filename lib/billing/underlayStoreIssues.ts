@@ -1,6 +1,13 @@
 import { isUuid } from "@/lib/validation/uuid";
 import { object, type JsonRecord } from "./underlayIntervals";
 
+/** Raised only by local contract checks after the point's values were loaded. */
+export class UnderlaySnapshotError extends Error {
+  constructor(message: string, readonly sourceRows: number) {
+    super(message);
+  }
+}
+
 /** What the store receives and what it refused, read for the month run in underlayEngine. */
 export function compactE66SourceMetadata(item: JsonRecord): JsonRecord {
   const metadata = object(item.metadata);
