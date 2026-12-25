@@ -26,6 +26,10 @@ export async function readBusinessAckStatus(input: {
     p_company_id: input.companyId ?? null, p_environment: input.environment ?? null, p_ack_family: input.ackFamily ?? null,
   })
   if (error) throw error
+  return validateStatus(input, data)
+}
+
+function validateStatus(input: Parameters<typeof readBusinessAckStatus>[0], data: unknown): BusinessAckStatus {
   const result = data as { version?: number; companyId?: string; sourceMessageId?: string; environment?: string;
     ackFamily?: string | null; sourceDirection?: string; sourceSnapshot?: EdielMessageRow | null;
     sourceReceipt?: BusinessAckStatus['sourceReceipt']; messages?: EdielMessageRow[]; heldOriginalIds?: string[] } | null
@@ -67,4 +71,32 @@ export function businessAckStatusPresentation(status: BusinessAckDisplayStatus) 
     (name === 'CONTRL' ? snapshot.contrl_status : name === 'APERAK' ? snapshot.aperak_status : snapshot.utilts_err_status) ?? '—' :
     status.messages.some(m => m.message_family === name) ? 'ack_originals_qualified' : 'ack_status_unproven'
   return { state, contrl: family('CONTRL'), aperak: family('APERAK'), utiltsErr: family('UTILTS_ERR') }
+}
+
+// Display only. Keep the same strict proof checks as the single-source
+// reader. A missing, misplaced or denied row never supplies a public status.
+export async function readMessageListStatuses(input: {
+  sourceMessageIds: string[]
+  actorUserId: string
+  companyId?: string | null
+}) {
+  const ids = [...new Set(input.sourceMessageIds.filter(Boolean))].sort()
+  const statuses = new Map<string, BusinessAckDisplayStatus>()
+  for (const id of ids) statuses.set(id, { messages: [], heldOriginalIds: [], holdReason: 'unavailable' })
+  if (!input.actorUserId) return statuses
+  for (let offset = 0; offset < ids.length; offset += 20) {
+    const group = ids.slice(offset, offset + 20)
+    try {
+      const { data, error } = await supabaseService.rpc('gridex_message_list_status_v1', {
+        p_source_ids: group, p_actor_user_id: input.actorUserId, p_company_id: input.companyId ?? null,
+      })
+      if (error || !Array.isArray(data) || data.length !== group.length) continue
+      group.forEach((sourceMessageId, index) => {
+        try {
+          statuses.set(sourceMessageId, validateStatus({ ...input, sourceMessageId }, data[index]))
+        } catch { /* Leave this source held. */ }
+      })
+    } catch { /* All sources in this request stay held. */ }
+  }
+  return statuses
 }

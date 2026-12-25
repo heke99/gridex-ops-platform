@@ -276,37 +276,33 @@ export default async function AdminOperationsTasksPage({
  const canWriteTask = (task: CustomerOperationTaskRow) => Boolean(task.company_id && writableCompanyIds.has(task.company_id))
  const canSweep = Boolean(selectedCompany.companyId && writableCompanyIds.has(selectedCompany.companyId))
 
- let sitesQueryBuilder = supabase
- .from('customer_sites')
- .select('*')
-
- if (companyId) {
- sitesQueryBuilder = sitesQueryBuilder.eq('company_id', companyId)
+ // Bara rader som kan påverka de visade uppgifterna. Behåll sessionsklienten,
+ // radskyddet och samma bolagsfilter även i plattformens bolagsvy.
+ const siteIds = [...new Set(tasks.flatMap(task => task.site_id ? [task.site_id] : []))]
+ const poaCustomers = [...new Set(tasks.flatMap(task =>
+   task.customer_id && ['power_of_attorney_missing', 'power_of_attorney_not_signed'].includes(task.task_type)
+     ? [task.customer_id] : []))]
+ const sites: CustomerSiteRow[] = []
+ const meteringPoints: MeteringPointRow[] = []
+ const powersOfAttorney: PowerOfAttorneyRow[] = []
+ // Håll även långa urval under gränsen för en enskild fråge-URL.
+ for (let offset = 0; offset < siteIds.length; offset += 100) {
+   let query = supabase.from('customer_sites').select('*').in('id', siteIds.slice(offset, offset + 100))
+   if (companyId) query = query.eq('company_id', companyId)
+   const { data, error } = await query.order('created_at', { ascending: false })
+   if (error) throw error
+   const visible = (data ?? []) as CustomerSiteRow[]
+   sites.push(...visible)
+   meteringPoints.push(...await listMeteringPointsBySiteIds(supabase, visible.map(site => site.id), { companyId }))
  }
-
- const sitesQuery = await sitesQueryBuilder.order('created_at', { ascending: false })
-
- if (sitesQuery.error) throw sitesQuery.error
- const sites = (sitesQuery.data ?? []) as CustomerSiteRow[]
-
- const meteringPoints = await listMeteringPointsBySiteIds(
- supabase,
- sites.map((site) => site.id),
- { companyId }
- )
-
- let poaQueryBuilder = supabase
- .from('powers_of_attorney')
- .select('*')
-
- if (companyId) {
- poaQueryBuilder = poaQueryBuilder.eq('company_id', companyId)
+ for (let offset = 0; offset < poaCustomers.length; offset += 100) {
+   let query = supabase.from('powers_of_attorney').select('*')
+     .in('customer_id', poaCustomers.slice(offset, offset + 100)).eq('scope', 'supplier_switch')
+   if (companyId) query = query.eq('company_id', companyId)
+   const { data, error } = await query.order('created_at', { ascending: false })
+   if (error) throw error
+   powersOfAttorney.push(...(data ?? []) as PowerOfAttorneyRow[])
  }
-
- const poaQuery = await poaQueryBuilder.order('created_at', { ascending: false })
-
- if (poaQuery.error) throw poaQuery.error
- const powersOfAttorney = (poaQuery.data ?? []) as PowerOfAttorneyRow[]
 
  const openTasks = tasks.filter((task) =>
  ['open', 'in_progress', 'blocked'].includes(task.status)

@@ -1,5 +1,5 @@
 import { getSupplierAgtUtiltsSetupPackage, matchesSupplierAgtSetupPackage } from '@/lib/ediel/systemTestPackages'
-import { readBusinessAckStatus, readBusinessAckStatusForDisplay } from '@/lib/ediel/inbound/businessAckReadModel'
+import { readBusinessAckStatus, readMessageListStatuses } from '@/lib/ediel/inbound/businessAckReadModel'
 import { prodatDocumentValue } from '@/lib/ediel/prodat/prodatDocumentFields'
 import { prodatReferenceEntries } from '@/lib/ediel/prodat/prodatReferenceFields'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -634,9 +634,7 @@ export async function listBusinessAckStatusForSources(params: {
   actorUserId: string
   companyId?: string | null
 }) {
-  const pairs = await Promise.all(Array.from(new Set(params.sourceMessageIds.filter(Boolean))).map(async sourceMessageId =>
-    [sourceMessageId, await readBusinessAckStatusForDisplay({ sourceMessageId, actorUserId: params.actorUserId, companyId: params.companyId })] as const))
-  return new Map(pairs)
+  return readMessageListStatuses(params)
 }
 
 export async function getEdielMessageAckStateById(
