@@ -1753,7 +1753,13 @@ async function generateBillingUnderlaysOnce(
           priceTimelineReviewContracts.add(basisContractId);
           const refused = eligibleStores.filter(({ underlay }) => underlay.contract_id === basisContractId);
           eligibleStores = eligibleStores.filter(({ underlay }) => underlay.contract_id !== basisContractId);
-          for (const { result } of refused) {
+          for (const { result, underlay } of refused) {
+            const period = periods.find(row => row.id === underlay.supply_period_id);
+            if (period && (period.status === "ending" || period.status === "ended")) {
+              const description = `Kontrollera avtal och pris vid avslut för leveransperiod ${period.id} i ${input.billingMonth}. Fakturaunderlaget kunde inte sparas.`;
+              await leaveBillingReview(input.companyId, { table: "customer_supply_periods", id: String(period.id) },
+                description, input.createdBy);
+            }
             results.push({
               ...result,
               underlayId: null,
