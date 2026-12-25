@@ -43,7 +43,7 @@ vi.mock('@/lib/operations/switchLifecycleBlocks', () => ({ findActiveSwitchLifec
 vi.mock('@/lib/customer-operations/customerProcessRouteReadiness', () => ({ evaluateCustomerProcessRouteReadiness: io.route }))
 vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: async () => ({ verificationStatus: 'verified', canStartSupplierSwitch: true, canUseForProdat: true }) }))
 vi.mock('@/lib/legal/authorizationChain', () => ({ verifyAuthorizationScopeCoverage: async () => ({ covered: true, missing: [], healed: false, schemaAvailable: true }) }))
-vi.mock('@/lib/ediel/rulebook/canonicalEdielFacade', () => ({ canonicalProdatSubtypeForMessage: (_message: string, subtype: string | null) => subtype === 'LK' || subtype === 'C' ? subtype : 'L' }))
+vi.mock('@/lib/ediel/rulebook/canonicalEdielFacade', async original => ({ ...await original<typeof import('@/lib/ediel/rulebook/canonicalEdielFacade')>(), canonicalProdatSubtypeForMessage: (_message: string, subtype: string | null) => subtype === 'LK' || subtype === 'C' ? subtype : 'L' }))
 
 import { notifyCustomerOfCurrentSupplierFacts, reconcileSupplierSwitchAfterCustomerDataChange } from '@/lib/customer-operations/supplierSwitchOrchestration'
 import { evaluateManualSupplierReadiness } from '@/lib/customer-operations/manualSupplierReadiness'

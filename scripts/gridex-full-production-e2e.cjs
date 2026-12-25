@@ -91,7 +91,7 @@ function runnerArtifactPaths(report) {
 // pinned assertion/port source requires reviewing this narrow descriptor again.
 const nativeCaseBindings = [
   { id: 'native_dgi_two_missions', sourceFile: 'scripts/ediel-sc-003-005-service-native.test.ts',
-    sourceSha256: '2989d5d7b6d0ee85ae450dcbaed3204f72ed92fb277d9ec245798c5aa637c0db',
+    sourceSha256: '1f4e3d06602dda70e7bece63db277d1fedbf8485b717bb14b3de5ac8a1707958',
     name: 'SC003/SC005 legal provider DGI uses one permission and one E66 storage/disposition/physical ACK for two independently valid scoped missions',
     sources: [['scripts/fixtures/ediel-service-evidence-native.ts', '136758c6742f4f8896fb5bc81a14eebfaf8902458b0b46f0275af72f8de890b0']],
     classes: ['integration', 'tenant_e2e'],
@@ -198,6 +198,7 @@ const coverageWorkflowDigests = [
   '5c9493b3696d7604b30447a4ef6a74b20e8af88c80e405d4e948c8d0294ae974',
   '7b8a63ef6c7865327e884fa584bf3bb43eaf6943fc1e40062014647f2c4fe192',
   '465563f7000f3239a04d82174eeaed0a0ed650ffc8837836b41d3a28f263ba37',
+  '3ae7c14ba08e473446c011aa8b9104e756b113160fad813f3f90ede6e2f44fa7',
 ]
 const documentBinding = { id: 'coverage_document_integrity', sourceFile: 'scripts/check-ediel-masterplan-v2.cjs',
   sourceSha256: '4ed209736d9aa05ca07e56943bb043b62e36f26069a96771c34d03f90a96591c',

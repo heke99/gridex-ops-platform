@@ -1,0 +1,265 @@
+// r4456: NY.54, R5.20, PROV.A14
+// En CONTRL per fil på en adress som flera bolag delar, även när filen har fel, kommer igen eller innehåller UTILTS,
+// APERAK eller CONTRL. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds och alla uppgifter är påhittade.
+import { NextRequest } from 'next/server'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
+
+const stack = createNativeRestStack()
+const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('@/lib/ediel/automationActor', () => ({ resolveConfiguredEdielAutomationActorId: async () => 'a2210000-0000-4000-8000-000000000013' }))
+vi.mock('@/lib/inbound-mail/normalSwitchBirthProfile', () => ({ resolveNormalSwitchBirthProfile: async () => null }))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
+  return { ...actual, pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
+    const stored: string[] = []
+    for (const { uid, source } of inbox.sources.splice(0)) stored.push((await actual.storeMailboxFetchMessage({ mailbox: box, message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source },
+      transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 } })).id)
+    return { mailboxId: box.id, mailboxName: box.mailbox_name, companyId: box.company_id, environment: box.environment, outcome: 'complete', fetched: stored.length, stored: stored.length, deduped: 0, errors: [], inboundEmailMessageIds: stored, dedupedInboundEmailMessageIds: [] }
+  } }
+})
+
+import { POST } from '@/app/api/internal/inbound-mail/cron/route'
+import { listHeldPackagingContrls, queueHeldFileContrl, releaseHeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
+import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
+
+const s = sharedAddress(stack, inbox, request => POST(request as NextRequest))
+
+const UTILTS_REFERENCE = '23-DDQ-E66-S'
+const count = (segments: string[], n: string) => [...segments, `UNT+${segments.length + 1}+${n}`, ''].join("'")
+const aperak = (n: string, receiver: string) => count([`UNH+${n}+APERAK:D:96A:UN:E2SE6A`, 'BGM+++34', 'DTM+137:202612220900:203', 'DTM+178:202612220800:203', `RFF+ACW:SAKNAS${n}`,
+  `NAD+FR+${SENDER}:160:SVK+++++++SE`, `NAD+DO+${receiver}:160:SVK+++++++SE`, 'ERC+100::260', 'FTX+AAO+++OK', `RFF+LI:ARENDE-${n}`], n)
+const contrl = (n: string) => count([`UNH+${n}+CONTRL:2:2:UN:EDIEL2`, `UCI+FINNS${n}+${ADDRESS}:ZZ+${SENDER}:ZZ+1`], n)
+const e66 = (n: string, receiver: string) => count([`UNH+${n}+UTILTS:D:02B:UN:E5SE5A`, `BGM+E66::260+DOKU${n}+9+AB`, 'DTM+137:202612220800:203', 'DTM+735:?+0100:406', 'MKS+23+E02::260', `NAD+MS+${SENDER}::260`,
+  `NAD+MR+${receiver}::260`, 'NAD+DDQ', `IDE+24+SERIE${n}`, 'LOC+172+735999100000000014::9', 'LOC+239+TES::SVK', 'PIA+5+8716867000030::9', 'DTM+324:202612010000202612020000:Z13', 'DTM+597:202612020000:203', 'STS+7++E88::260',
+  'MEA+AAZ++KWH', 'SEQ++1', 'DTM+597:202612010000:203', 'QTY+220:10'], n)
+const wrongCount = (message: string) => message.replace(/UNT\+\d+/, 'UNT+99')
+const utiltsFile = (messages: string[], reference = 'FIL1') => file(messages, reference).replace('23-DDQ-PRODAT', UTILTS_REFERENCE)
+
+/** Varje CONTRL i den ordning den skapades: avsändande bolag, det enda UCI-svaret och kön. */
+const answers = async () => (await s.rows<{ company_id: string; raw_payload: string; status: string }>(`select m.company_id,m.raw_payload,o.status from ediel_messages m join ediel_outbox o on o.ediel_message_id=m.id
+  where m.direction='outbound' and m.message_family='CONTRL' order by m.created_at,m.id`)).map(row => [row.company_id, row.raw_payload.split("'").filter(segment => segment.startsWith('UCI+')).join(), row.status])
+const uci = (outcome: '1' | '4', reference = 'FIL1', owner = AGENT) => [owner, `UCI+${reference}+${SENDER}:ZZ+${ADDRESS}:ZZ+${outcome}`, 'queued']
+const files = async () => (await s.mails()).filter(row => !row.split_parent_id)
+const open = async () => (await s.cases()).filter(item => item.status === 'open')
+const BUSINESS = ['customers', 'metering_values', 'supplier_switch_requests']
+const business = async () => Object.fromEntries(await Promise.all(BUSINESS.map(async table => [table, (await s.rows<{ n: number }>(`select count(*)::int n from ${table}`))[0].n])))
+/** Kör om varje mejl och varje original en gång till, som ett omtag i drift. */
+async function again() {
+  for (const mail of await files()) await processInboundEmailMessage({ inboundEmailMessageId: mail.id, actorUserId: ACTOR })
+  const { processInboundEdielMessage } = await import('@/lib/ediel/flows/inboundProcessing')
+  for (const row of (await s.inbound()).filter(row => row.company_id === null)) await processInboundEdielMessage({ actorUserId: ACTOR, edielMessageId: row.id })
+  await s.runJob()
+}
+/** Två bolag äger adressen under provet. */
+async function twoOwners(run: () => Promise<void>) {
+  const index = await s.rows<{ definition: string; name: string }>(`select indexdef definition, indexname name from pg_indexes where tablename = 'ediel_actor_settings' and indexdef like '%UNIQUE%' and indexname <> 'ediel_actor_settings_pkey'`)
+  for (const row of index) await stack.db().exec(`drop index ${row.name}`)
+  await s.seed(`insert into companies(id,name,status,lifecycle_status,is_active) values ('${id(4)}','Bolag Gamma','active','active',true);
+    insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values ('${id(4)}','production','${id(43)}','EdielId','${ADDRESS}',now()-interval '1 day');
+    insert into ediel_actor_settings(company_id,actor_name,actor_ediel_id,ediel_id,environment,is_active) values ('${id(4)}','Bolag Gamma','${ADDRESS}','${ADDRESS}','production',true)`)
+  try { await run() } finally {
+    await s.seed(`delete from ediel_actor_settings where company_id = '${id(4)}'; delete from tenant_actor_identifiers where company_id = '${id(4)}'; delete from companies where id = '${id(4)}'`)
+    for (const row of index) await stack.db().exec(row.definition)
+  }
+}
+
+beforeAll(async () => {
+  for (const [key, value] of Object.entries(SMTP_ENV)) vi.stubEnv(key, value)
+  await stack.start(prepareSharedAddress)
+  // Ombudets svarsrutt för filer med UTILTS.
+  await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(110)}','${AGENT}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
+    insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
+      values ('${id(160)}','${AGENT}','${id(110)}','production',true,true,'${ADDRESS}','${SENDER}','${UTILTS_REFERENCE}','ediel@example.invalid','smtp.example.invalid',465)`)
+}, 600_000)
+afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
+beforeEach(async () => { await s.clear(); await s.seed('delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files') }, 60_000)
+
+describe('en fil som hålls får ändå sitt svar', () => {
+  it('med ett fel i ett av meddelandena: en negativ CONTRL från adressens ägare, och inget meddelande behandlas', async () => {
+    s.deliver(file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('4')])
+    expect((await s.inbound()).map(row => row.company_id)).toEqual([null])
+    expect((await files())[0]).toMatchObject({ company_id: null, processing_status: 'manual_review', match_status: 'interchange_file_rejected' })
+    const [item, ...others] = await open()
+    expect(others).toEqual([])
+    expect(item).toMatchObject({ company_id: null, cause: 'interchange_file_rejected' })
+    expect(item.reason).toContain('Filens svar är köat och sänds automatiskt: negativ CONTRL.')
+    expect(item.reason).not.toMatch(/ännu inte gått ut|Processa om|Ediel-id/)
+    expect(await listHeldPackagingContrls()).toEqual([])
+    await again()
+    await Promise.all([1, 2].map(() => queueHeldFileContrl({ inboundEmailMessageId: item.everything.match(/"inbound_email_message_id": ?"([^"]+)"/)![1], actorUserId: ACTOR })))
+    expect(await answers()).toEqual([uci('4')])
+    expect(await open()).toHaveLength(1)
+  }, 240_000)
+
+  it('med UTILTS till A och B: en CONTRL, och innehållet väntar på en person', async () => {
+    const before = await business()
+    s.deliver(utiltsFile([e66('1', ID_A), e66('2', ID_B)]))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('1')])
+    expect((await s.inbound()).map(row => row.company_id)).toEqual([null])
+    expect(await s.outbound()).toHaveLength(1)
+    const [item, ...others] = await open()
+    expect(others).toEqual([])
+    expect(item).toMatchObject({ company_id: null, cause: 'interchange_file_content_held' })
+    expect(item.reason).toContain('minst ett av dem är UTILTS')
+    expect(item.reason).toContain('CONTRL med godkänd syntax')
+    expect(item.everything).not.toMatch(/DOKU|33333|44444/)
+    expect(await listHeldPackagingContrls()).toEqual([expect.objectContaining({ released: false, queued: expect.objectContaining({ outboxStatus: 'queued' }) })])
+    await again()
+    expect(await answers()).toEqual([uci('1')])
+    expect(await business()).toEqual(before)
+  }, 240_000)
+
+  it('med UTILTS och ett fel: en negativ CONTRL', async () => {
+    s.deliver(utiltsFile([e66('1', ID_A), wrongCount(e66('2', ID_B))]))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('4')])
+    expect((await open()).map(item => item.cause)).toEqual(['interchange_file_rejected'])
+  }, 180_000)
+
+  it('utan en entydig ägare: inget svar, ett ärende med rätt orsak, och handläggaren kan köa svaret när felet är rättat', async () => {
+    await twoOwners(async () => {
+      s.deliver(file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]))
+      await s.runJob()
+      expect(await answers()).toEqual([])
+      expect(await s.inbound()).toEqual([])
+      const [item] = await open()
+      expect(item.reason).toContain('Mottagaradressen har inget eller flera bolag som själva har dess Ediel-id')
+      expect(item.reason).toContain('Hållna utbyten med planerad CONTRL')
+      const [held] = await listHeldPackagingContrls()
+      await expect(releaseHeldPackagingContrl({ inboundEmailMessageId: held.inboundEmailMessageId, expectedPlanSha256: held.planSha256, decisionNote: 'Prov av svaret', actorUserId: OPERATOR })).rejects.toThrow('packaging_release_endpoint_not_unique')
+      expect(await answers()).toEqual([])
+    })
+    const [held] = await listHeldPackagingContrls()
+    expect(held).toMatchObject({ outcome: 'negative', queued: null })
+    const release = () => releaseHeldPackagingContrl({ inboundEmailMessageId: held.inboundEmailMessageId, expectedPlanSha256: held.planSha256, decisionNote: 'Ägaren är rättad', actorUserId: OPERATOR })
+    // Handläggaren och mottagningen samtidigt ger ändå ett svar.
+    await Promise.all([release(), queueHeldFileContrl({ inboundEmailMessageId: held.inboundEmailMessageId, actorUserId: ACTOR })])
+    expect((await release()).result).toBe('already_queued')
+    expect(await answers()).toEqual([uci('4')])
+    expect(await listHeldPackagingContrls()).toEqual([])
+  }, 240_000)
+})
+
+describe('en fil som kommer igen', () => {
+  const both = () => [prodat('1', ID_A), prodat('2', ID_B)]
+  it('får ett eget negativt svar, och det första svaret och delarna står kvar', async () => {
+    s.deliver(file(both()))
+    await s.runJob()
+    const first = await s.inbound()
+    s.deliver(file(both()))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('1'), uci('4')])
+    expect((await s.inbound()).filter(row => row.company_id !== null)).toEqual(first.filter(row => row.company_id !== null))
+    expect((await open()).find(item => item.cause === 'interchange_file_rejected')?.reason).toContain('negativ CONTRL')
+    // Varje svar hör till sin egen mottagning. Båda är giltiga i databasens sista prövning före utskick.
+    const sent = (await s.outbound()).filter(row => row.message_family === 'CONTRL')
+    expect(new Set(sent.map(row => row.related_message_id)).size).toBe(2)
+    for (const row of sent) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
+    await again()
+    expect(await answers()).toEqual([uci('1'), uci('4')])
+  }, 240_000)
+
+  it('två gånger till ger ett svar per mottagning, även när allt kommer samtidigt', async () => {
+    s.deliver(file(both())); s.deliver(file(both())); s.deliver(file(both()))
+    await s.runJob()
+    expect((await answers()).map(row => row[1]).sort()).toEqual([uci('1')[1], uci('4')[1], uci('4')[1]])
+    for (const row of (await s.outbound()).filter(row => row.message_family === 'CONTRL')) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
+    expect((await s.inbound()).filter(row => row.company_id !== null)).toHaveLength(2)
+    await again()
+    expect(await answers()).toHaveLength(3)
+  }, 240_000)
+
+  it('efter en avvisad fil med samma referens nekas också, och ingen del skapas', async () => {
+    s.deliver(file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]))
+    await s.runJob()
+    s.deliver(file(both()))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('4'), uci('4')])
+    for (const row of await s.outbound()) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
+    expect((await s.inbound()).every(row => row.company_id === null)).toBe(true)
+  }, 240_000)
+
+  it('och besvaras före den första filen tar inte dess referens, och "Processa om" ger den första dess svar', async () => {
+    await twoOwners(async () => {
+      s.deliver(file(both()))
+      await s.runJob()
+      s.deliver(file(both()))
+      await s.runJob()
+      expect(await answers()).toEqual([])
+      expect((await open()).find(item => item.cause === 'interchange_file_contrl_held')?.reason).toMatch(/inget eller flera bolag.*Välj sedan "Processa om" på mejlet/)
+    })
+    const [first, repeated] = await files()
+    await queueHeldFileContrl({ inboundEmailMessageId: repeated.id, actorUserId: ACTOR })
+    expect(await answers()).toEqual([uci('4')])
+    await processInboundEmailMessage({ inboundEmailMessageId: first.id, actorUserId: ACTOR })
+    await again()
+    expect(await answers()).toEqual([uci('4'), uci('1')])
+    expect((await open()).map(item => item.cause)).not.toContain('interchange_file_contrl_held')
+    for (const row of (await s.outbound()).filter(row => row.message_family === 'CONTRL')) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
+  }, 240_000)
+
+  it('med samma referens som ett ensamt meddelande nekas, och det ensamma meddelandets svar står kvar', async () => {
+    s.deliver(file([prodat('1', ID_A)]))
+    await s.runJob()
+    const before = await answers()
+    expect(before).toHaveLength(1)
+    s.deliver(file(both()))
+    await s.runJob()
+    expect(await answers()).toEqual([...before, uci('4')])
+    for (const row of (await s.outbound()).filter(row => row.message_family === 'CONTRL')) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
+  }, 240_000)
+})
+
+describe('filer med kvittenser', () => {
+  it('två APERAK till A och B ger en CONTRL för filen', async () => {
+    s.deliver(file([aperak('1', ID_A), aperak('2', ID_B)]))
+    await s.runJob()
+    expect(await answers(), JSON.stringify([await s.cases(), await s.blocked()])).toEqual([uci('1')])
+    expect((await s.cases()).map(item => item.cause)).not.toContain('interchange_file_contrl_held')
+    await again()
+    expect(await answers()).toEqual([uci('1')])
+  }, 240_000)
+
+  it.each([['CONTRL först', () => [contrl('1'), prodat('2', ID_A), aperak('3', ID_B)]], ['PRODAT först', () => [prodat('1', ID_A), contrl('2'), aperak('3', ID_B)]], ['APERAK först', () => [aperak('1', ID_B), prodat('2', ID_A)]]])
+  ('en blandad fil med %s får en CONTRL, och A:s PRODAT behandlas en gång', async (_name, messages) => {
+    s.deliver(file(messages()))
+    await s.runJob()
+    expect(await answers(), JSON.stringify([await s.cases(), await s.blocked()])).toEqual([uci('1')])
+    expect((await s.inbound()).filter(row => row.company_id === A && row.message_family === 'PRODAT')).toHaveLength(1)
+    expect((await s.inbound()).filter(row => row.company_id === B && row.message_family === 'PRODAT')).toEqual([])
+    await again()
+    expect(await answers()).toEqual([uci('1')])
+  }, 240_000)
+
+  it('en fil med PRODAT och UTILTS delas inte men besvaras en gång', async () => {
+    s.deliver(file([prodat('1', ID_A), e66('2', ID_B)]))
+    await s.runJob()
+    expect(await answers()).toEqual([uci('1')])
+    expect((await s.inbound()).map(row => row.company_id)).toEqual([null])
+    expect((await open()).map(item => item.cause)).toEqual(['interchange_file_content_held'])
+  }, 180_000)
+
+  it('en fil med bara CONTRL besvaras aldrig', async () => {
+    s.deliver(file([contrl('1'), contrl('2')]))
+    await s.runJob()
+    await again()
+    expect(await s.outbound()).toEqual([])
+  }, 180_000)
+
+  it('de nya databasfunktionerna är stängda för inloggade användare', async () => {
+    expect(await s.rows(`select r, has_function_privilege(r,'ediel_admit_held_file_v1(uuid,text,jsonb,uuid)','execute') ok from unnest(array['anon','authenticated','service_role']) r`))
+      .toEqual([{ r: 'anon', ok: false }, { r: 'authenticated', ok: false }, { r: 'service_role', ok: true }])
+    expect(await s.rows(`select relrowsecurity, relforcerowsecurity, has_table_privilege('service_role',oid,'select') readable from pg_class where oid='gridex_unattributed_intake.repeated_files'::regclass`))
+      .toEqual([{ relrowsecurity: true, relforcerowsecurity: true, readable: false }])
+  })
+})

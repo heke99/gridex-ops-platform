@@ -1,3 +1,4 @@
+import { readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   findCustomerSiteById,
@@ -17,7 +18,11 @@ import type { EdielEnvironment } from '@/lib/ediel/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { isUuid } from '@/lib/validation/uuid'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { assessSwitchWithdrawal, withdrawalWarningsForAssessment, type SwitchWithdrawalContract } from './switchWithdrawal'
 import { customerIdentityChecksumValid } from '@/lib/ediel/prodat/customerIdentity'
+
+// NY.12: ångerrätten ska varna handläggaren utan att stoppa bytet.
+const WITHDRAWAL_REVIEW_BLOCKS: boolean = false
 
 /**
  * Unified supplier switch readiness.
@@ -237,12 +242,15 @@ export async function checkSupplierSwitchReadiness(
   // gridex_supplier_switch_power_of_attorney_v1 (the Z03 is sent for the
   // contract). Without a readable contract the selected switch's point is used.
   let targetMeteringPointId: string | null | undefined = selectedSwitch?.metering_point_id ?? undefined
+  let withdrawalContract: SwitchWithdrawalContract | null = null
   if (effectiveContractId) {
-    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', 'id,metering_point_id')
+    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', 'id,metering_point_id,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at')
+      .eq('customer_id', input.customerId)
       .eq('id', effectiveContractId)
       .maybeSingle()
-    const contractRow = contractPoint.data as { id?: unknown; metering_point_id?: unknown } | null
+    const contractRow = contractPoint.data as SwitchWithdrawalContract & { id?: unknown; metering_point_id?: unknown } | null
     if (!contractPoint.error && contractRow?.id) {
+      withdrawalContract = contractRow
       targetMeteringPointId = typeof contractRow.metering_point_id === 'string' ? contractRow.metering_point_id : null
     }
   }
@@ -336,10 +344,12 @@ export async function checkSupplierSwitchReadiness(
   // format is valid; a wrong check digit is a warning, not a blocker, until the
   // identity backfill corrects stored data. The read is advisory: on failure no
   // warning is added and the PRODAT build still enforces the format.
+  let customerType: string | undefined
   try {
-    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number')
+    const { data: customerIdentity } = await tenantSelect(input.companyId, 'customers', 'org_number,personal_number,customer_type')
       .eq('id', input.customerId)
       .maybeSingle()
+    customerType = (customerIdentity as { customer_type?: string } | null)?.customer_type
     if (customerIdentityChecksumValid(customerIdentity as Record<string, unknown> | null, input.now) === false) {
       warnings.push({
         code: 'customer_identity_checksum_invalid',
@@ -412,6 +422,16 @@ export async function checkSupplierSwitchReadiness(
         })
       }
     }
+  }
+
+  const start = selectedSwitch ? selectedSwitch.requested_start_date : input.requestedStartDate ?? null
+  const withdrawal = effectiveContractId && manualSupplierReadiness.snapshot?.applies !== false
+    ? assessSwitchWithdrawal(withdrawalContract, start, customerType)
+    : null
+  if (withdrawal?.blocked) {
+    const recorded = effectiveContractId && start && withdrawal.lastWithdrawalDay && start <= withdrawal.lastWithdrawalDay
+      ? (await readEarlyStartContracts(input.companyId, [effectiveContractId])).has(effectiveContractId) : false
+    ;(WITHDRAWAL_REVIEW_BLOCKS ? blockers : warnings).push(...withdrawalWarningsForAssessment(withdrawal, start, recorded))
   }
 
   // 4. Lifecycle blocks ---------------------------------------------------------
@@ -573,6 +593,8 @@ export async function checkSupplierSwitchReadiness(
     authorization_scope: authorizationScopeSnapshot,
     manual_supplier_commercial: manualSupplierReadiness.snapshot,
     contract: contractSnapshot,
+    requested_start_date: start,
+    switch_withdrawal: withdrawal,
     legal_acceptance_count: legalAcceptanceCount,
     lifecycle_block: lifecycleBlock
       ? { source: lifecycleBlock.source, id: lifecycleBlock.id, decision_type: lifecycleBlock.decisionType }

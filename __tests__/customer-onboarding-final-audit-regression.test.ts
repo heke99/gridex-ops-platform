@@ -83,6 +83,7 @@ function load(file: string) {
     if (name === '@/app/admin/customers/[id]/actions') return { createCustomerDataRequestPackageAction: inertAction }
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }
     if (name === './actions') return { sendContractSignatureLinkAction: inertAction }
+    if (name === '@/lib/customer-legal/earlyStartRequest') return { getEarlyStartOffer: async () => null }
     if (name === './policy') return load('app/admin/customers/[id]/contracts/[contractId]/signature/policy.ts')
     if (name === '@/lib/customers/protectedIdentity') return { protectedCustomerAccess: async () => 'none', customerFileAccess: async () => 'none', protectedCustomerIds: async () => new Set(), RESTRICTED_CUSTOMER_MESSAGE: '' }
     if (name === '@/components/admin/customers/RestrictedCustomerNotice') return { default: () => null }

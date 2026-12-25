@@ -1,3 +1,5 @@
+import { getEarlyStartOffer, hasWithdrawalInformation, recordEarlyStartRequest } from "@/lib/customer-legal/earlyStartRequest";
+import { getNewBusinessWait } from "./waitingNewBusiness";
 import { ensureDynamicPriceConsentForSigning } from "@/lib/customer-legal/dynamicPriceConsent";
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
@@ -17,6 +19,7 @@ import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
+import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
 import { companyEmailContext } from "@/lib/website/customerApplicationCommunication";
@@ -163,7 +166,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid'];
+  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -322,6 +325,7 @@ export async function sendOnlineContractSignatureRequest(input: {
     if (error?.message === 'signature_command_stale' || error?.message === 'signature_command_scope_conflict') {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
+    if (isProductionOffersClosed(error)) throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }
@@ -753,6 +757,20 @@ export async function deliverSignedContractReceipt(receipt: OnlineSignatureRecei
   return { documentSha256, confirmationQueued: true };
 }
 
+// NY.12: the signing link determines the full scope. Recheck the version
+// before signing while the contract is still eligible for an offer.
+async function requestedEarlyStart(pending: OnlineSignatureReceipt, version?: number | null) {
+  if (!version || !Number.isSafeInteger(version) || version < 1 ||
+      !pending.legal_versions.some(row => hasWithdrawalInformation(row.module_key ?? row.type)) ||
+      pending.signed_at || pending.used_at || pending.already_signed) return null;
+  const scope = { companyId: pending.company_id, customerId: pending.customer_id, contractId: pending.contract_id };
+  const wait = await getNewBusinessWait({ ...scope, action: "contract_sign" });
+  if (wait.waiting?.requestKey === pending.request_id) return null;
+  const offer = await getEarlyStartOffer(scope);
+  if (!offer?.text.trim() || offer.version !== version) return null;
+  return { ...scope, source: "signing" as const, reference: pending.request_id, version };
+}
+
 export async function finalizeOnlineContractSignature(input: {
   token: string;
   ipAddress?: string | null;
@@ -761,6 +779,7 @@ export async function finalizeOnlineContractSignature(input: {
   powerOfAttorneyTermsVersion?: string | null;
   dynamicPriceConsentAccepted?: boolean;
   dynamicPriceRiskVersion?: string | null;
+  earlyStartVersion?: number | null;
 }) {
   // G2-DYNPRIS-SAMTYCKE: avtal med dynamiskt pris signeras bara efter särskilt
   // samtycke; samtycket sparas före signaturen.
@@ -773,6 +792,7 @@ export async function finalizeOnlineContractSignature(input: {
       today: new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Stockholm" }).format(new Date()),
     });
   }
+  const earlyStart = await requestedEarlyStart(pending, input.earlyStartVersion).catch(() => null);
   const { data, error } = await supabaseService.rpc(
     "gridex_finalize_customer_contract_signature_v2",
     {
@@ -787,10 +807,24 @@ export async function finalizeOnlineContractSignature(input: {
   );
   if (error) throw error;
   // NY.68: the approval is saved, but the agreement waits for the company's actor test.
-  if (asObject(data).waiting === true) return { waiting: true as const };
-  const receipt = parseReceipt(data);
+  const result = asObject(data);
+  const waiting = result.waiting === true;
+  const receipt = waiting ? null : parseReceipt(data);
+  if (receipt) await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
+  // A replay of a signed contract is explicit. Concurrent approvals that
+  // both observed no wait can share a waiting_id. Database uniqueness per
+  // contract keeps only the first saved request in that case.
+  const accepted = waiting
+    ? result.action === "contract_sign" && typeof result.waiting_id === "string" && result.waiting_id.length > 0 &&
+      typeof result.requested_at === "string" && Number.isFinite(Date.parse(result.requested_at))
+    : result.already_signed === false && receipt?.signed_at && receipt.used_at === receipt.signed_at;
+  if (earlyStart && accepted && result.request_id === pending.request_id &&
+      result.company_id === pending.company_id && result.customer_id === pending.customer_id &&
+      result.contract_id === pending.contract_id) {
+    await recordEarlyStartRequest(earlyStart).catch(() => false);
+  }
+  if (!receipt) return { waiting: true as const };
 
-  await requireContractRecordsAvailable({ companyId: receipt.company_id, contractId: receipt.contract_id });
   // The signing transaction already created a pending delivery continuation
   // (F27). Attempt it now; a failure stays pending for the retry worker and
   // never undoes or repeats the signature.

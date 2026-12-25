@@ -9,7 +9,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDate } from '@/lib/ui/format'
 import { openLastResortCaseAction } from './actions'
 import { BASIS_SOURCES, LAST_RESORT_PATH, readFeedback } from './feedback'
-import { Feedback, field, ForecastFields } from './parts'
+import { Feedback, field, ForecastFields, RequestFields } from './parts'
 
 export const dynamic = 'force-dynamic'
 
@@ -100,7 +100,15 @@ export default async function LastResortPage({ searchParams }: { searchParams: P
             <input name="basis_reference" required maxLength={500} autoComplete="off" defaultValue={message} aria-describedby="basis-help" className={field.control} />
             <span id="basis-help" className="mt-1 block font-normal">Ange meddelandets id för Ediel, annars dokument eller ärendenummer. Skriv inga personnummer.</span>
           </label>
+          <p className="text-sm sm:col-span-2">
+            För övertagande krävs skriftlig anmälan från nätföretaget eller Z04A med Z26. För produktion kan även Z04D användas.
+            Ange anmälningsdagen, även om meddelandet kom in senare. Kontrollera meddelandets datum (205) mot startdagen (210).
+          </p>
+          <label className={field.wide}>Om datumen skiljer sig, motivera valet av anmälningsdag
+            <textarea name="date_decision" maxLength={500} autoComplete="off" className={field.control} />
+          </label>
           <ForecastFields value={null} />
+          <RequestFields />
           <label className={field.wide}>Underlag för betalningen, vid begäran
             <input name="compensation_reference" maxLength={500} autoComplete="off" className={field.control} />
           </label>

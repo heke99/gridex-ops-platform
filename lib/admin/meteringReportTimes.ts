@@ -2,6 +2,7 @@
 // skilt från mättid, mottagningstid, DTM+597 och skapelsetid. Källa: r443/fallprov.jsonl:29
 // (K06, K07). Tidsstämpeln sparas och visas som ursprunglig text och konverteras en gång
 // till Stockholm i vy och export. Varje läsning och skrivning är bolagsbunden.
+import { instantMicros } from '@/lib/billing/underlayIntervals'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import { meteringTimeLabel } from '@/lib/admin/meteringTime'
 import { tenantInsert, tenantSelect } from '@/lib/supabase/tenantQuery'
@@ -78,7 +79,7 @@ export async function readReceivedQuarterReports(companyId: string, sourceEdielM
   if (!series.length) return []
   const ids = series.map(row => row.id)
   const [valuesRead, reportsRead] = await Promise.all([
-    tenantSelect(companyId, 'meter_reading_values', 'series_id,reading_at,quantity,source_order').in('series_id', ids).order('source_order', { ascending: true }),
+    tenantSelect(companyId, 'meter_reading_values_readable_v1', 'series_id,reading_at,quantity,source_order').in('series_id', ids).order('source_order', { ascending: true }),
     tenantSelect(companyId, 'metering_value_report_times', 'meter_reading_series_id,source_ediel_message_id,source_transaction_reference,reported_at,source,source_reference')
       .in('meter_reading_series_id', ids),
   ])
@@ -128,13 +129,29 @@ export async function attachMeteringReportTimes(companyId: string, values: Meter
 export async function listCompanyMeteringValuesForExport(companyId: string, pageSize = 1000): Promise<MeteringValueRow[]> {
   if (!companyId) throw new Error('company_required_for_metering_export')
   const rows: MeteringValueRow[] = []
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await tenantSelect(companyId, 'metering_values', '*')
-      .order('read_at', { ascending: false }).order('id', { ascending: true }).range(from, from + pageSize - 1)
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new Error('metering_export_page_size_invalid')
+  let cursor: { time: string; micros: bigint; id: string } | undefined
+  for (;;) {
+    const query = tenantSelect(companyId, 'metering_values_list_readable_v1', '*')
+      .order('read_at', { ascending: false }).order('id', { ascending: true })
+    if (cursor) {
+      // The inclusive bound seeks directly into the descending time index.
+      // Keep all six fractional digits and continue ascending within a tie.
+      query.lte('read_at', cursor.time).or(`read_at.lt.${cursor.time},and(read_at.eq.${cursor.time},id.gt.${cursor.id})`)
+    }
+    const { data, error } = await query.range(0, pageSize - 1)
     if (error) throw error
     const page = (data ?? []) as unknown as MeteringValueRow[]
+    if (!page.length) return rows
+    for (const { read_at: time, id } of page) {
+      const micros = ORIGINAL.test(time) ? instantMicros(time) : null
+      if (micros === null || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+        || (cursor && (micros > cursor.micros || (micros === cursor.micros && id <= cursor.id)))) {
+        throw new Error('metering_export_cursor_invalid')
+      }
+      cursor = { time, micros, id }
+    }
     rows.push(...page)
-    if (page.length < pageSize) return rows
   }
 }
 

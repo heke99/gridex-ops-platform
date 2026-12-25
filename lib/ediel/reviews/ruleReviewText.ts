@@ -2,20 +2,27 @@
 import { SWITCH_T24_LABEL, SWITCH_T24_REVIEW_RESULTS } from '@/lib/ediel/operations/switchT24Text'
 
 export const RULE_REVIEW_LABELS: Readonly<Record<string, string>> = {
+  Q2: 'Nätavtalets start vid begäran om mätvärden',
   T24: SWITCH_T24_LABEL, T25: 'Z04L inom 24 timmar från mottagen Z03L', T05: 'Besked senast tredje dagen efter mottagen anmälan', KQ7: 'APERAK inom 30 minuter',
   'B.Q20': 'Uppdrag från elproducent', J13: 'Löptid för eget systemcertifikat', J12: 'Mätföreskriften EIFS 2025:1 efter årsskiftet', 'Sak.S07': 'Energidelning med start före anmälan',
+  'PM.14': 'Ofullständig mätning av inmatad el',
   M01: 'Mätvärden för produktion senast kl. 09.00 nästa dag', M02: 'Mätvärden för uttag senast kl. 09.00 nästa dag',
   M03: 'Månadsvärde senast femte vardagen', M04: 'Saknat värde rapporterat inom en vardag', M05: 'Slutvärde efter preliminärt värde',
   M07: 'Åtgärd vid nästa rapporttillfälle', M08: 'Fel i ett tidigare mätvärde', M09: 'Prognos före övertagande', M10: 'Prognos efter leveransstart',
   M11: 'Preliminära andelstal', M12: 'Slutliga andelstal', M13: 'Rättade slutliga andelstal',
+  'NY.46': 'Mätperiod vid avslutat tillstånd',
   'NY.44': 'Återtaget avslut av tillstånd (Z15C)',
 }
 /** Rubrik för ett ämne som skiljer sig från regelns vanliga. */
-export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
+export const RULE_REVIEW_SUBJECT_LABELS: Readonly<Record<string, string>> = { utilts_code_review: 'Kontrollera UTILTS-meddelandet', permission_ending: 'Avslut av tillstånd (Z15)', held_reply: 'Svar till nätföretaget saknas' }
 
 /** Varför prövningen behöver en person. Okända koder visas aldrig. */
 export const RULE_REVIEW_RESULTS: Readonly<Record<string, string>> = {
+  network_contract_start_missing: 'Kontrollera nätavtalets startdatum med nätföretaget. Den här uppgiften stoppar inte begäran om mätvärden.',
   ...SWITCH_T24_REVIEW_RESULTS,
+  metering_period_review: 'Kontrollera mätperioden mot kundens återkallelse och nätföretagets slutdatum. Inga mätvärden har sparats från meddelandet.',
+  production_response_partial: 'Svaret täcker bara en del av den begärda inmatningen. Kontrollera vilka kvartsvärden som saknas med nätföretaget.',
+  production_day_withdrawn: 'Efter återtaget saknas mätvärden för ett tidigare komplett dygn. Kontrollera inmatningen med nätföretaget.',
   regulation_recheck_due: 'Enligt Ei gäller föreskriften oförändrad när föreskriftsrätten övergår den 1 januari 2027. Kontrollera hos Ei om den har ändrats och registrera kontrollen. Mätreglerna gäller under tiden.',
   regulation_not_proven: 'Det är inte styrkt att föreskriften gäller oförändrad. Mätperioder från och med den 1 januari 2027 bedöms inte förrän en ny kontroll är registrerad.', regulation_rechecked: 'Föreskriften är kontrollerad hos Ei och gäller oförändrad.',
   regulation_source_held: 'Fristen bedöms inte eftersom det inte är styrkt att EIFS 2025:1 gäller oförändrad. Se prövningen av föreskriften.',
@@ -84,6 +91,8 @@ export const RULE_REVIEW_ERRORS: Readonly<Record<string, string>> = {
   ediel_rule_review_responsible_invalid: 'Den ansvariga personen måste ha behörighet i bolaget.',
   ediel_rule_review_resolved: 'Prövningen är redan avgjord.',
   ediel_rule_review_stopped: 'Ärendet är stoppat eftersom mandatet inte gäller. Det kan bara avslutas.',
+  producer_mandate_handlers_required: 'Välj minst en handläggare. Välj en ersättare innan du tar bort den sista.',
+  producer_mandate_handler_forbidden: 'Välj en handläggare med behörighet i bolaget.',
   producer_mandate_exists: 'Det finns redan ett gällande mandat med samma dokument för mätpunkten.',
   producer_mandate_not_in_company: 'Producenten eller mätpunkten hör inte till valt bolag.',
   producer_mandate_not_found: 'Mandatet hittades inte i valt bolag. Ladda om sidan.',

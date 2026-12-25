@@ -77,12 +77,19 @@ async function installForward() {
     const marker = /\bAS (\$[\w]*\$)/.exec(current)!
     const body = current.slice(marker.index + marker[0].length, current.lastIndexOf(marker[1]))
     const actual = (await db.query<{ prosrc: string }>('select prosrc from pg_proc where oid=$1::regprocedure', [identity])).rows[0].prosrc
-    expect(actual).toBe(body)
+    expect(actual).toBe(body.replace(repeatedFileKey[1], () => repeatedFileKey[0]))
   }
   if (!capturedUpgrade) await db.exec(profileValidity)
   expect(createHash('sha256').update(await readSelector()).digest('hex')).toBe(capturedReplyRoutes
     ? '654649931541896cf86ef8409c97a3b8a10ff1164fea90642fd2ef1cd3f51820' : '82b1477014b1a01c476f132f44765d611b15bf616c0ea1f0dec304c9857616d2')
 }
+// 2.6: ett upprepat original har en egen nyckel. Här finns inga upprepningar, och bara den ändringen backas.
+const repeatedFileKey = (() => {
+  const match = /select_configured_reply_route_v2\([^']*',\s*'(claim\.physical_key=[^']*)','(claim\.physical_key=[^']*)',1\);/.exec(
+    readFileSync('supabase/migrations/20270103150000_ediel_file_contrl_every_family.sql', 'utf8'))
+  if (!match || definition('FUNCTION', forwardFunctions[0][0]).split(match[2]).length !== 2) throw Error('Missing actual repeated file key upgrade')
+  return [match[1], match[2]] as const
+})()
 async function installReplyRoutes() {
   const helpersStart = replyRoutes.indexOf('CREATE FUNCTION gridex_ediel_technical_ack.reply_family_v1(')
   const upgradeStart = replyRoutes.indexOf('DO $migration$')
@@ -179,6 +186,15 @@ beforeEach(async () => {
   await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
   await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
   await db.exec('grant usage on schema public,gridex_ediel_technical_ack to service_role; grant select,insert,update,delete on all tables in schema public to service_role;')
+  await db.exec('create schema gridex_ediel_responses')
+  await db.exec(definition('TABLE', 'public.company_capabilities ('))
+  await db.exec(definition('FUNCTION', 'public.canonical_tenant_operation_decision('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.company_may_respond_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.address_owner_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.file_mail_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.require_response_actor_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.receipt_instant_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.agent_at_receipt_v1('))
   await db.query('insert into companies(id,name) values($1,$2)', [company, 'Synthetic technical owner'])
   await db.query('insert into user_profiles(id) values($1)', [actor])
   await db.query('insert into company_memberships(company_id,user_id,accepted_at) values($1,$2,$3)', [company, actor, '2026-01-01T00:00:00Z'])

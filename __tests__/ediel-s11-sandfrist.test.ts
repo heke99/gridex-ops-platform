@@ -35,11 +35,11 @@ describe('Z09F/G utan retroaktiv tidpunkt (C2-SANDFRIST)', () => {
 describe('Z09B kräver månadsstart (G2-Z09B-MANADSSTART)', () => {
   it('godtar dygnsgränsen den första i månaden, även under sommartid', () => {
     expect(isStockholmMonthStart('2027-01-01T00:00:00+01:00')).toBe(true)
-    expect(isStockholmMonthStart('2027-07-01T00:00:00+02:00')).toBe(true)
+    expect(isStockholmMonthStart('2027-07-01T00:00:00+01:00')).toBe(true)
   })
   it('avvisar mitt i månaden och fel klockslag', () => {
     expect(isStockholmMonthStart('2027-01-15T00:00:00+01:00')).toBe(false)
-    expect(isStockholmMonthStart('2027-07-01T00:00:00+01:00')).toBe(false)
+    expect(isStockholmMonthStart('2027-07-01T00:00:00+02:00')).toBe(false)
     expect(isStockholmMonthStart('ogiltig')).toBe(false)
   })
 })

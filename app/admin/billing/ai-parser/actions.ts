@@ -54,6 +54,7 @@ export async function reviewDocumentAiExtractionAction(formData: FormData) {
     companyId,
     actorUserId: user.id,
     extractionId,
+    recipientConfirmed: status === 'approved_for_manual_create' && text(formData, 'recipient_confirmed') === 'yes',
     status: status as 'needs_review' | 'approved_for_manual_create' | 'rejected',
     reviewNotes: text(formData, 'review_notes') || null,
   })

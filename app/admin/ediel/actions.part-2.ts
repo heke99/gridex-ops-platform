@@ -1,3 +1,4 @@
+import { checkTestStart, requiresTestSetup } from '@/lib/ediel/testing/testStart'
 import { prepareDurableE66Work } from "@/lib/inbound-mail/runDurableE66"
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 import { unstable_rethrow } from 'next/navigation'
@@ -557,6 +558,12 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
     );
   }
 
+  const startNote = await checkTestStart(definition.testCaseCode, companyId, formData)
+  if (startNote === null || (requiresTestSetup(definition.testCaseCode) && (isAgtRuntime || environmentType !== "tgt_test"))) {
+    const query = new URLSearchParams({ companyId, startStatus: "setup_required" })
+    redirect(`/admin/ediel/system-tests/cases/${encodeURIComponent(definition.testCaseCode)}?${query}`)
+  }
+
   const testRun = await createEdielTestRun({
     actorUserId: context.userId,
     companyId,
@@ -567,6 +574,7 @@ export async function createEdielTgtRunFromTemplateAction(formData: FormData) {
     approvalVersion: definition.approvalVersion,
     notes: [
       definition.purpose,
+      ...(startNote ? [startNote] : []),
       `Testdata: ${definition.testDataHint}`,
       ...definition.notes,
       `Runtime suite: ${runtimeSuite}. Environment type: ${environmentType}.`,

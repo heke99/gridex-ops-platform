@@ -62,6 +62,15 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
     expect(state.envelope?.segments).toEqual(expect.arrayContaining([expect.stringContaining("NAD+UD+5566778899:SE1:260++Legal A?+B?'s AB")]))
     expect(state.envelope?.segments).not.toEqual(expect.arrayContaining([expect.stringContaining('198112189876')]))
   })
+  // r4456: NY.61
+  it('Z01 asks about the own id of the point, never about the facility it refers to',async()=>{
+    state.customer={personal_number:'198112189876',full_name:'Test Person'}
+    const context=await getCustomerExportContext({} as never),own='735999100000000016',other='735999100000000023'
+    vi.mocked(getCustomerExportContext).mockResolvedValueOnce({...context,meteringPoint:{meter_point_id:own,ediel_reference:other}} as never)
+    await buildCustomerMasterdataZ01Draft(masterdataInput)
+    const wire=(state.envelope?.segments as string[]).join()
+    expect(wire).toContain(own);expect(wire).not.toContain(other)
+  })
   it('ordinary Z01 projects source-owned address facts from the same server customer/object context',async()=>{
     state.customer={personal_number:'198112189876',full_name:'Test Person'}
     const draft=await buildCustomerMasterdataZ01Draft(masterdataInput)
@@ -76,11 +85,11 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   it.each(['facility','masterdata'] as const)('preserves both own 35-character name components and all own address positions through %s Z01',async kind=>{
     const name=['A'.repeat(35),'B'.repeat(35)]
     state.customer={personal_number:'198112189876',full_name:name.join(' ')}
-    state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{name,street:['End User Street','','Box 12'],postCode:'00123',city:'End User City',country:'FI'}}
+    state.customerLifeEvent={effectiveVersionCount:1,endUserMasterdata:{name,street:['End User Street','Box 12','c/o End Holder'],postCode:'00123',city:'End User City',country:'FI'}}
     if(kind==='facility')await buildFacilityLookupZ01Draft(input)
     else await buildCustomerMasterdataZ01Draft(masterdataInput)
     const ud=(state.envelope?.segments as string[]).find(segment=>segment.startsWith('NAD+UD'))
-    expect(ud).toBe(`NAD+UD+198112189876:SE2:260++${name.join(':')}+End User Street::Box 12+End User City++00123+FI`)
+    expect(ud).toBe(`NAD+UD+198112189876:SE2:260++${name.join(':')}+End User Street:Box 12:c/o End Holder+End User City++00123+FI`)
     expect(ud).not.toContain('Installation')
     expect(getCustomerExportContext).toHaveBeenCalledWith(expect.objectContaining({companyId:'COMPANY',actorUserId:'ACTOR'}))
   })
@@ -167,11 +176,11 @@ describe('facility lookup uses the shared source-owned customer identity',()=>{
   it.each(['facility','masterdata'] as const)('uses the qualified original legal receiver independently of its transport endpoint through %s Z01',async kind=>{
     state.realEnvelope=true
     state.customerMasterdata=await qualifiedMasterdata({customerIdentity:{id:'198112189876',qualifier:'SE2',agency:'260'},endUserMasterdata:{nameParts:['Test Person'],streetParts:['Street'],postalCode:'12345',city:'City',country:'FI'}})
-    state.receiverSource.mockResolvedValue({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:'23-DDQ-PRODAT',market:'EL',legalEdielId:'54321',countryCode:'DK',wire:{interchangePartyId:'88888',subaddress:null,family:'PRODAT',environment:'test'}})
+    state.receiverSource.mockResolvedValue({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',selectedApplicationReference:'23-DDQ-PRODAT',market:'EL',legalEdielId:'54321',countryCode:'SE',wire:{interchangePartyId:'88888',subaddress:null,family:'PRODAT',environment:'test'}})
     const route={...input.routeContext,receiverEdielId:'88888'}
     const draft=kind==='facility'?(await buildFacilityLookupZ01Draft({...input,routeContext:route})).draft:await buildCustomerMasterdataZ01Draft({...masterdataInput,routeContext:route})
     const wire=tokenizeEdifact(draft.rawPayload!),unb=wire.segments.find(s=>s.tag==='UNB')!,legal=wire.segments.find(s=>s.tag==='NAD'&&segmentComposite(s,1)[0]==='DO')!
-    expect(segmentComposite(unb,3)[0]).toBe('88888');expect(segmentComposite(legal,2)).toEqual(['54321','160','SVK']);expect(segmentComposite(legal,9)).toEqual(['DK'])
+    expect(segmentComposite(unb,3)[0]).toBe('88888');expect(segmentComposite(legal,2)).toEqual(['54321','160','SVK']);expect(segmentComposite(legal,9)).toEqual(['SE'])
     expect(state.receiverSource).toHaveBeenCalledWith({companyId:'COMPANY',communicationRouteId:'ROUTE',routeProfileId:'PROFILE',environment:'test',messageFamily:'PRODAT',applicationReference:'23-DDQ-PRODAT'})
   })
   it.each(['facility','masterdata'] as const)('holds missing or different source receiver instead of guessing NADDO from UNB through %s Z01',async kind=>{

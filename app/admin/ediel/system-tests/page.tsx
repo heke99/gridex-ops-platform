@@ -1,3 +1,4 @@
+import TestStartFields from '@/app/admin/ediel/system-tests/TestStartFields'
 import { tenantDb } from "@/lib/supabase/tenantDb";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -669,6 +670,7 @@ function StartRunForm({
       <input type="hidden" name="testSuite" value={testCase.suite} />
       <input type="hidden" name="roleCode" value={testCase.roleCode} />
       <input type="hidden" name="testCaseCode" value={testCase.testCaseCode} />
+      <TestStartFields code={testCase.testCaseCode} />
       <input type="hidden" name="setupPackage" value={setupPackage} />
       <input
         type="hidden"

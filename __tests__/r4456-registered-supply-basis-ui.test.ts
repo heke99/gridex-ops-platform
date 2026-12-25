@@ -153,6 +153,14 @@ describe('uppgifter ur avtalet', () => {
   const contractForm = (values: Record<string, string>) => form({ contractId: id(6), environment: 'test', sourceReference: 'Punkt 3', sourceVersion: '1', agreement: new File([agreement], 'avtal.pdf', { type: 'application/pdf' }), ...values })
   const packet = () => JSON.parse(Buffer.from(io.archive.mock.calls[0][0].sourceBase64, 'base64').toString())
 
+  it('NY.41 registrerar namn och en gles adress före granskning', async () => {
+    io.archive.mockResolvedValue({ artifactId: id(7) })
+    await expect(registerContractSourceAction(contractForm({ kind: 'masterdata_declaration', identityType: 'person',
+      identity: '199001011234', name: 'Kund', firstName: 'Test', street: '', box: 'Box 123', careOf: 'c/o Test',
+      postalCode: '12345', city: 'Provstad', country: 'SE', validFrom: '2027-01-01' }))).rejects.toThrow(`artifactId=${id(7)}`)
+    expect(packet().claims.endUserMasterdata).toMatchObject({ nameParts: ['Kund','Test'], streetParts: ['','Box 123','c/o Test'] })
+  })
+
   it('mätmetoden binds till avtalets PDF och skickas utan kvitto', async () => {
     io.archive.mockResolvedValue({ artifactId: id(7) })
     await expect(registerContractSourceAction(contractForm({ kind: 'contract_requested_method', requestedMethod: 'Z04' }))).rejects.toThrow(`artifactId=${id(7)}`)

@@ -197,7 +197,7 @@ async function firstPositive(p:PendingZ14,options:{change?:Record<string,unknown
  const before=z14Market(p),source=await receiveZ14(p,raw)
  const assignment=before.assignments.find(a=>a.id===p.f.assignment)!
  expect(assignment).toMatchObject({object_ids:['735999260731000007'],product_ids:[p.f.product],mode:'V'})
- expect(Date.parse(String(assignment.data_start))).toBe(Date.parse('2026-06-01T00:00:00Z'))
+ expect(Date.parse(String(assignment.data_start))).toBe(Date.parse('2026-05-31T23:00:00Z'))
  expect(z14Market(p)).toEqual(before);expect(replies(p,source)).toEqual({acks:[],outbox:[]})
  options.afterBirth?.()
  // This is the FIRST domain/validation invocation. No fixture prefix applies
@@ -322,13 +322,13 @@ it('fresh bounded V omits required 321 and cannot mutate the still-pending permi
 
 it('R15 holds an expanded May start on the June request without any grant and still answers the object once in time',async()=>{
  const p=await pendingZ14(),before=z14Market(p)
- const reportStartDate='2026-05-01T00:00:00Z'
+ const reportStartDate='2026-04-30T23:00:00Z'
  const raw=z14Wire(p,{reportStartDate})
  const f302=(payload:string)=>{
   const wire=tokenizeEdifact(payload)
   return segmentComposite(wire.segments.find(s=>s.tag==='DTM'&&segmentComposite(s,1,wire.una)[0]==='90'),1,wire.una)
  }
- expect(f302(p.z13.raw_payload!)).toEqual(['90',prodatDate203('2026-06-01T00:00:00Z'),'203'])
+ expect(f302(p.z13.raw_payload!)).toEqual(['90',prodatDate203('2026-05-31T23:00:00Z'),'203'])
  expect(f302(raw)).toEqual(['90',prodatDate203(reportStartDate),'203'])
  const source=await receiveZ14(p,raw)
  await process(p,source)
@@ -393,7 +393,7 @@ it.each([
  expect(z14Market(outsider)).toEqual(foreignBefore)
  if(name==='object'||name==='grant before request'){
   const unchanged=z14Market(p)
-  await expect(createGrant(p,name==='object'?{object_ids:[expectedPoint]}:{data_start:'2026-05-01T00:00:00Z'}))
+  await expect(createGrant(p,name==='object'?{object_ids:[expectedPoint]}:{data_start:'2026-04-30T23:00:00Z'}))
    .rejects.toMatchObject({message:'ediel_grant_scope_exceeds_assignment'})
   expect(z14Market(p)).toEqual(unchanged);expect(z14Market(outsider)).toEqual(foreignBefore)
   currentScope(p,source)
@@ -424,7 +424,7 @@ it.each([
 })
 
 it('fresh bounded V cannot expand its reporting end beyond the exact sent request',async()=>{
- const p=await pendingZ14(true),before=z14Market(p),source=await receiveZ14(p,z14Wire(p,{reportEndDate:'2027-07-01T00:00:00Z'}))
+ const p=await pendingZ14(true),before=z14Market(p),source=await receiveZ14(p,z14Wire(p,{reportEndDate:'2027-06-30T23:00:00Z'}))
  await process(p,source);expect(z14Market(p)).toEqual(before);noPositiveObjectAck(p,source)
 })
 
@@ -535,7 +535,7 @@ async function proveConsumer(p:PendingZ14,source:EdielMessageRow,outsider:Pendin
  if(options.preJune){
   // Actual fixture measurements are July; the live grant starts in June.
   expect(Date.parse(series.start)).toBeGreaterThanOrEqual(Date.parse(f.fields.data_start))
-  await expect(projectEdielSeriesToBeneficiary({...request,startInclusive:'2026-05-01T00:00:00Z'}))
+  await expect(projectEdielSeriesToBeneficiary({...request,startInclusive:'2026-04-30T23:00:00Z'}))
    .rejects.toMatchObject({message:'ediel_projection_outside_grant'})
   expect(stable()).toEqual(upstream)
  }
@@ -545,7 +545,10 @@ async function proveConsumer(p:PendingZ14,source:EdielMessageRow,outsider:Pendin
  expect(await projectEdielSeriesToBeneficiary(request)).toEqual(page)
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:(await currentAssignment(f)).version,grantId:grant.grantId,expectedGrantVersion:request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  await expect(projectEdielSeriesToBeneficiary({...request,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(grant.grantId)}`)})).rejects.toBeDefined()
- await expect(incoming.persist()).rejects.toBeDefined();await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toBeDefined()
+ // NY.46, NY.42: values for days before the stop are still stored, and only stored. The replay
+ // changes nothing, the beneficiary stays refused above, and a new send is not authorised.
+ expect(await incoming.persist()).toMatchObject([{disposition:'accepted',persistenceStatus:'persisted'}])
+ await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toBeDefined()
  expect(stable()).toEqual(upstream);expect(z14Market(outsider)).toEqual(foreignBefore)
  await committedReplies(p,source)
 }

@@ -1,3 +1,4 @@
+import { isSwedishWeekday } from '@/lib/time/withdrawalDeadline'
 import type { ProductionContractBasis } from '@/lib/ediel/production/contractSource'
 import { prodatDate203, prodatDateToIsoDate } from '@/lib/ediel/prodat/render/dates'
 import { isStockholmMonthStart } from '@/lib/ediel/rulebook/brpMonthStart'
@@ -23,7 +24,8 @@ export type SwitchCase =
       dayBasis: 'calendar' | null, calendarProof: string }
   | { rule: 'T12', basis: Basis, withdrawn: SwitchEvent & { kind: 'takeoverWithdrawn' } }
   | { rule: 'T13', trigger: SwitchEvent & { kind: 'completeNotice10_5' | 'userRequest' } }
-  | { rule: 'T15', state: 'closed' | 'active', registered: SwitchEvent }
+  | { rule: 'T15', state: 'closed' | 'active', registered: SwitchEvent,
+      supplierBreach?: { evidence: SwitchEvent, systemSupport: boolean | null, reconnected?: SwitchEvent } }
   | { rule: 'T16', changed: SwitchEvent, change: 'ordinary' | 'meter' | 'method', reading: boolean,
       dayBasis: 'calendar' | null, calendarProof: string }
   | { rule: 'T23', request: 'Z03L' | 'Z03LK', inquiry: 'Z01L' | 'Z01LK', asked: SwitchEvent, submitted: SwitchEvent }
@@ -33,7 +35,7 @@ export type SwitchCase =
 type Observation = {
   rule: SwitchCase['rule'], status: 'investigate' | 'excluded' | 'watch' | 'ordered' | 'within' | 'late',
   date: string | null, window?: [string, string], simultaneous?: boolean, message?: 'Z06F' | 'Z06G' | 'Z05L' | 'Z05C',
-  advice?: 'asSoonAsPossible', immediate?: true,
+  advice?: 'asSoonAsPossible', immediate?: true, registrationDue?: string,
   canSend: false, grantAccess: false, externalCode: null
 }
 const present = (v: string) => typeof v === 'string' && v.trim().length > 0
@@ -125,9 +127,31 @@ export function observeSwitch(scope: SwitchScope, input: SwitchCase): Observatio
         if (anchor < '2025-06-01') return held
         return { ...due(anchor, 40), message: 'Z06F', immediate: true }
       }
-      case 'T15':
-        return ['closed', 'active'].includes(input.state)
-          ? { ...due(day(input.registered), 0), message: 'Z06F' } : held
+      case 'T15': {
+        if (!['closed', 'active'].includes(input.state)) return held
+        const date = day(input.registered)
+        const message = { ...due(date, 0), message: 'Z06F' as const }
+        const breach = input.supplierBreach
+        if (breach === undefined) return message
+        const basisAt = time(breach.evidence)
+        if (basisAt > time(input.registered)) return held
+        const secondWeekday = (from: string) => {
+          let count = 0
+          let current = from
+          while (count < 2) {
+            current = addCalendarDays(current, 1)
+            if (isSwedishWeekday(current)) count++
+          }
+          return current
+        }
+        if (input.state === 'active') {
+          const restored = breach.reconnected
+          if (!restored || time(restored) < basisAt || time(restored) > time(input.registered)) return held
+          return { ...message, registrationDue: secondWeekday(day(restored)) }
+        }
+        if (breach.reconnected || typeof breach.systemSupport !== 'boolean') return held
+        return { ...message, immediate: true, date: breach.systemSupport ? date : secondWeekday(date) }
+      }
       case 'T16':
         // H 194 requires a qualified day type before deriving an end date.
         if (input.dayBasis !== 'calendar' || !present(input.calendarProof)) return held
@@ -244,7 +268,9 @@ function previousBrpMonth(effectiveAt: string) {
   if (!isStockholmMonthStart(effectiveAt) || micros(effectiveAt) % BigInt(1000) !== BigInt(0)) {
     throw new Error('Unqualified month start')
   }
-  return addCalendarDays(stockholmDatum(effectiveAt), -1).slice(0, 7)
+  const day = prodatDateToIsoDate(effectiveAt)
+  if (!day) throw new Error('Unqualified month start')
+  return addCalendarDays(day, -1).slice(0, 7)
 }
 
 function beforeInterveningMonth(previousMonth: string) {

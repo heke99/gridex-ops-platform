@@ -19,7 +19,7 @@ export async function submitPortalWithdrawalAction(formData: FormData): Promise<
     // Withdrawing is a legal act for the customer: only an active owner
     // account may do it, as for move-out and other requests (F005).
     const receipt = await submitPortalWithdrawal({
-      companyId: context.companyId, customerIds: context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
+      companyId: context.companyId, customerIds: context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? [], contractId, actorUserId: user.id,
     })
     target = `/portal/avtal?anger=${receipt.withinDeadline ? 'mottagen' : 'sen'}&kvitto=${encodeURIComponent(receipt.reference)}`
   } catch (error) {

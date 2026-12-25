@@ -1,5 +1,7 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { expiredNormalStart } from '@/lib/operations/retrySwitchStart'
+import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { supabaseService } from '@/lib/supabase/service'
 
 
@@ -42,7 +44,10 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     listMeteringPointsForSite(supabaseService, siteId),
     listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),
   ])
-  const readiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  const siteReadiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
+  const readiness = await resolveSwitchReadinessDate(supabaseService, {
+    readiness: siteReadiness, companyId: job.company_id, customerId: job.customer_id, siteId, contractId: clean(record(job.payload).contract_id), normalSwitch: !site.move_in_date,
+  })
   await syncOperationTasksFromReadiness(supabaseService, readiness)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
@@ -109,10 +114,23 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     return { status: 'needs_review', result: { readiness, grid_owner_verification: verification, blockers: labels } }
   }
 
-  const existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
+  let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
   const jobPayload = record(job.payload)
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
   const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
+  if (existing && expiredNormalStart(existing)) {
+    const {ensureSupplierSwitchRequestForReadySite} = await import('./supplierSwitchOrchestration')
+    const checked = await ensureSupplierSwitchRequestForReadySite({
+      companyId:job.company_id,customerId:job.customer_id,siteId,meteringPointId:candidate.id,actorUserId,
+      expectedRequestId:existing.id,requestedStartDate:existing.requested_start_date,
+      automationOrigin:'customer_operation_job',automationKey:job.id,source:'customer_operation_job',
+      context:{contractId:existing.contract_id ?? existing.customer_contract_id},
+    })
+    if (!checked.request || checked.blockers.length) {
+      return {status:'needs_review',result:{supplier_switch_request_id:existing.id,blockers:checked.blockers}}
+    }
+    existing = checked.request
+  }
   const request = existing ?? await createSupplierSwitchRequest(supabaseService, {
     readiness,
     site,
@@ -120,6 +138,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     requestType,
     requestedStartDate,
     companyId: job.company_id,
+    contractId: clean(jobPayload.contract_id),
     automationOrigin: 'customer_operation_job',
     automationKey: `customer-operation:${job.customer_id}:${siteId}:${candidate.id}`,
   })
@@ -130,6 +149,9 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     supplierSwitchRequestId: String(request.id),
   })
 
+  if (request.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
+    return {status:'needs_review',result:{supplier_switch_request_id:request.id,blockers:request.metadata.supplier_switch_blockers}}
+  }
   const started = await startSupplierSwitchForWorker({
     actorUserId,
     customerId: job.customer_id,

@@ -11,7 +11,7 @@ import {
   runInboundEdielMailEngine,
   syncActiveInboundProcessingJobForMessageWithReason,
 } from "@/lib/inbound-mail/edielMailboxPoller";
-import { closeUnreadableMailCase, concludedUnreadable } from "@/lib/inbound-mail/unreadableMailCase";
+import { closeUnreadableMailCase, concludedFileReview, concludedUnreadable } from "@/lib/inbound-mail/unreadableMailCase";
 import { supabaseService } from "@/lib/supabase/service";
 import { resolveImapSecureForSave } from "@/lib/inbound-mail/imapTls";
 
@@ -377,7 +377,7 @@ export async function resolveInboundManualReviewAction(formData: FormData) {
   const mail = [jobLookup.data.inbound_email_messages].flat()[0];
   if (nextStatus !== "queued" && jobLookup.data.status === "manual_review" && !jobLookup.data.review_resolved_at) {
     await closeUnreadableMailCase({
-      mailId: inboundEmailMessageId, companyId: mail?.company_id ?? null, includeNotice: concludedUnreadable(mail?.match_status),
+      mailId: inboundEmailMessageId, companyId: mail?.company_id ?? null, includeNotice: concludedUnreadable(mail?.match_status) || concludedFileReview(mail?.match_status),
       resolution: "manual_review_resolved", actorUserId: admin.userId,
     });
   }

@@ -65,15 +65,15 @@ async function configureAckProfile(companyId:string,raw:string){
 }
 async function receivedEnd(variant:typeof variants[number],candidate:ReceivedEndCandidate={},independent=false){
  candidate={...candidate,retainOriginalMailbox:true}
- if(variant==='L'){
+ if(variant==='L'||independent){
   const f=await receivedNationalRescissionEnd(true,false,candidate,
-   independent?sibling=>prepareIndependentNationalEndTarget(sibling,provider):undefined)
+   independent?sibling=>prepareIndependentNationalEndTarget(sibling,provider):undefined,variant)
   await configureAckProfile(f.companyId,f.endWire)
   return{...f,endPlan:f.nationalEndPlan,sourceId:f.endSourceId,wire:f.endWire,startSourceId:f.sourceId,effects:()=>nationalEndEffects(f)}
  }
  const f=await receivedLkEnd(true,candidate)
  await configureAckProfile(f.companyId,f.wire)
- return{...f,endPlan:{effectiveAt:'2026-10-16T12:30:00Z',endDate:'2026-10-16',endWireMinute:'202610161330'},effects:()=>lkEffects(f)}
+ return{...f,endPlan:{effectiveAt:'2026-10-16T23:00:00Z',endDate:'2026-10-17',endWireMinute:'202610170000'},effects:()=>lkEffects(f)}
 }
 const immutable=(id:string)=>sql(`SELECT jsonb_build_object('raw',raw_payload,
  'direction',direction,'company',company_id,'hash',immutable_payload_hash,'renderedAt',immutable_rendered_at,'receivedAt',message_received_at,
@@ -152,6 +152,9 @@ function expectedContractFollowup(input:{before:DurableGraph;after:DurableGraph;
   contractEvents:ordered([...before.contractEvents,event]),contractDomainEvents:ordered([...before.contractDomainEvents,...domainEvents]),
   operationTasks:ordered([...before.operationTasks,...tasks])}
 }
+// NY.25: a linked national end lies at the coming 00.00 market time. The final-reading and
+// final-invoice tasks and the contract end come from the period's own transition to ended.
+const hasEnded=(effectiveAt:string)=>Date.parse(effectiveAt)<=Date.parse(processingClock())
 const acknowledgements=(sourceId:string)=>sql<EdielMessageRow[]>(`SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY message_family),'[]')
  FROM public.ediel_messages m WHERE related_message_id=${literal(sourceId)} AND direction='outbound'`)
 async function ackDiagnostics(f:{sourceId:string;companyId:string;actorUserId:string}){
@@ -340,7 +343,7 @@ it('C1 grid-owner name relationship preserves complete actual L/LK candidate and
  }finally{sqlObserver.mockRestore();rpcObserver.mockRestore()}
 },120000)
 
-it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linked:false}] as const)(
+it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linked:false},{variant:'LK',linked:false}] as const)(
  'actual Z05$variant (request linkage $linked) commits its own end, physical acknowledgements and scoped final-value task while preserving history and every unrelated graph',async({variant,linked})=>{
  const f=await receivedEnd(variant,linked?{}:{lineItemReference:'L-INDEPENDENT-OWN-NOTICE'},!linked),before=f.effects() as {period:Record<string,unknown>;watches?:unknown}
  const preserveSibling=()=>{
@@ -355,18 +358,19 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
  const startedAt=processingClock()
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
  const finishedAt=processingClock()
- const after=f.effects()
+ const after=f.effects(),ended=Date.parse(f.endPlan.effectiveAt)<=Date.parse(startedAt)
  preserveSibling()
  expect(after).toMatchObject({period:{id:f.periodId,company_id:f.companyId,customer_id:f.customerId,
   metering_point_id:f.pointId,source_message_id:f.startSourceId,start_date:before.period.start_date,
   market_start_at:before.period.market_start_at,market_state_version:Number(before.period.market_state_version)+1,
-  end_date:f.endPlan.endDate,market_end_at:f.endPlan.effectiveAt.replace(/(?:\.000)?Z$/,'+00:00'),source_end_message_id:f.sourceId,status:Date.parse(f.endPlan.effectiveAt)<=Date.parse(startedAt)?'ended':'ending'},
-  ends:linked?1:0,transitions:1,positive:1,followups:1,audits:linked?1:0})
+  end_date:f.endPlan.endDate,market_end_at:f.endPlan.effectiveAt.replace(/(?:\.000)?Z$/,'+00:00'),source_end_message_id:f.sourceId,status:ended?'ended':'ending'},
+  ends:linked?1:0,transitions:1,positive:1,followups:ended?1:0,audits:linked?1:0})
  const ordinaryReceiptState=()=>sql(`SELECT jsonb_build_object(
   'effects',(SELECT jsonb_agg(to_jsonb(r) ORDER BY id) FROM gridex_received_sources.supply_object_effect_receipts r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}),
   'followups',(SELECT jsonb_agg(to_jsonb(r) ORDER BY effect_receipt_id) FROM gridex_received_sources.supply_end_followups r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}))`)
  const ordinaryAfter=linked?null:ordinaryReceiptState()
  if(!linked){
+  expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_bilateral_prodat.closure_end_receipts WHERE source_message_id=${literal(f.sourceId)}`)).toBe(0)
   expect(before.watches).toMatchObject([{source:f.original.id,code:'Z05',subtype:'L',status:'pending',fulfilledBy:null,dueAt:null}])
   expect(after).toMatchObject({watches:before.watches})
   const receipts=sql<Record<string,unknown>[]>(`SELECT jsonb_agg(jsonb_build_object('id',r.id,'company',r.company_id,'environment',r.environment,'source',r.source_message_id,
@@ -374,7 +378,7 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
    'effect',r.effect_text::jsonb)) FROM gridex_received_sources.supply_object_effect_receipts r WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(f.sourceId)}`)
   expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({company:f.companyId,environment:'test',source:f.sourceId,hashesValid:true,
    effect:{owner:'inbound-supply-object-v1',sourceMessageId:f.sourceId,companyId:f.companyId,environment:'test',
-    wire:{reason:'Z22',li:'L-INDEPENDENT-OWN-NOTICE',point:f.external,customerIdentity:f.customerIdentity.id,end:f.endPlan.endWireMinute},
+    wire:{reason:variant==='LK'?'Z23':'Z22',li:'L-INDEPENDENT-OWN-NOTICE',point:f.external,customerIdentity:f.customerIdentity.id,end:f.endPlan.endWireMinute},
     plan:{kind:'end',periodId:f.periodId},resultingStates:[{id:f.periodId,source_end_message_id:f.sourceId}]}})
  }
  const source=(await getEdielMessageById(f.sourceId))!,acks=acknowledgements(f.sourceId)
@@ -403,6 +407,8 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
  }
  const tasks=sql<Record<string,unknown>[]>(`SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM public.customer_cases c
   WHERE company_id=${literal(f.companyId)} AND reason_category='final_metering_and_billing' AND metadata->>'source_ediel_message_id'=${literal(f.sourceId)}`)
+ if(!ended)expect(tasks??[]).toEqual([])
+ else{
  expect(tasks).toHaveLength(1);expect(tasks[0]).toMatchObject({company_id:f.companyId,customer_id:f.customerId,
   metering_point_id:f.pointId,reason_category:'final_metering_and_billing',status:'open',metadata:{source_ediel_message_id:f.sourceId,review_intent:'final_metering_and_billing'}})
  if(!linked){
@@ -412,8 +418,9 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
   expect(projected).toHaveLength(1);expect(projected[0]).toMatchObject({company_id:f.companyId,source_message_id:f.sourceId,
    case_id:tasks[0].id,customer_id:f.customerId,metering_point_id:f.pointId,supply_period_id:f.periodId})
  }
+ }
  expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND direction='outbound' AND message_family='PRODAT'`)).toBe(businessBefore)
- const expectedGraph=expectedContractFollowup({before:unrelatedBefore,after:unrelated(f.periodId,f.sourceId),period:before.period,f,startedAt,finishedAt})
+ const expectedGraph=ended?expectedContractFollowup({before:unrelatedBefore,after:unrelated(f.periodId,f.sourceId),period:before.period,f,startedAt,finishedAt}):unrelatedBefore
  expect(unrelated(f.periodId,f.sourceId)).toEqual(expectedGraph)
  expect(immutable(f.original.id)).toEqual(originalBefore);expect(immutable(f.startSourceId)).toEqual(startBefore);expect(immutable(f.sourceId)).toEqual(sourceBefore)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
@@ -430,14 +437,14 @@ it.each([{variant:'L',linked:true},{variant:'LK',linked:true},{variant:'L',linke
 it.each(variants)('actual Z05%s ends the supply with a complete IV and also without its grey name field251, which is only noted (GR.12)',async variant=>{
  const valid=await receivedEnd(variant,{transformParts:withInvoicee('Synthetic Invoicee')})
  expect([valid.decision.syntaxDecision,valid.decision.applicationDecision,valid.decision.functionalDecision]).toEqual(['accepted','accepted','accepted'])
- await processInboundEdielMessage({actorUserId:valid.actorUserId,edielMessageId:valid.sourceId});expect(valid.effects()).toMatchObject({ends:1,positive:1,followups:1})
+ await processInboundEdielMessage({actorUserId:valid.actorUserId,edielMessageId:valid.sourceId});expect(valid.effects()).toMatchObject({ends:1,positive:1,followups:hasEnded(valid.endPlan.effectiveAt)?1:0})
  // The refused counterpart is the missing mandatory end date (211) in the next test.
  const f=await receivedEnd(variant,{transformParts:withInvoicee('')}),raw=immutable(f.sourceId)
  expect([f.decision.syntaxDecision,f.decision.applicationDecision,f.decision.functionalDecision],JSON.stringify(f.decision.issues)).toEqual(['accepted','accepted','accepted'])
  expectGreyNote(f.decision.issues,'251',{prodatDiagnostic:expect.objectContaining({errorKind:'missing'})})
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
  const acks=acknowledgements(f.sourceId),effects=f.effects()
- expect(effects).toMatchObject({ends:1,positive:1,followups:1})
+ expect(effects).toMatchObject({ends:1,positive:1,followups:hasEnded(f.endPlan.effectiveAt)?1:0})
  expect(acks.map(m=>[m.message_family,m.ack_outcome])).toEqual([['APERAK','positive'],['CONTRL','positive']])
  expectStoredGreyNote((await getEdielMessageById(f.sourceId))!.validation_report,'251')
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})

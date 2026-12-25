@@ -226,6 +226,9 @@ async function installUnattributedTechnicalIntake() {
   }
   if (!intakeMigrationSql.trim()) throw Error('Forward technical intake migration is not implemented')
   await db.exec(intakeMigrationSql)
+  // 2.6: a repeated file has its own key. The genuine table is empty here.
+  await db.exec(definition('TABLE', 'gridex_unattributed_intake.repeated_files ('))
+  for (const name of ['is_repeated_v1', 'claim_key_v1']) await db.exec(definition('FUNCTION', `gridex_unattributed_intake.${name}(`))
   await db.exec(definition('TABLE', 'gridex_unattributed_intake.wrong_recipient_erasures ('))
   await db.exec(definition('FUNCTION', 'gridex_unattributed_intake.is_wrong_recipient_erasure_v1('))
   // The current reply basis asks this reader whether the source was answered before its erasure.
@@ -285,7 +288,7 @@ $$;`)
   await db.exec(z02ReadingSql(schema))
   for (const name of [...locks, 'gridex_prodat_object_batch.require_service_v1', 'gridex_ack_authority.wire_v1', 'gridex_ediel_duplicate_responses.is_duplicate_ack_v1', 'gridex_ediel_duplicate_responses.allows_message_v1',
     'gridex_ediel_technical_ack.retained_source_v1', 'gridex_ediel_technical_ack.require_contrl_v1', 'gridex_ack_authority.read_outbound_originals_v1', 'gridex_ediel_common_header.require_ack_v1', 'gridex_ediel_source_rules.require_v1',
-    'gridex_ediel_duplicate_responses.require_business_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_binding_v1', 'gridex_ediel_duplicate_responses.require_business_creation_outcome_v1',
+    'gridex_ediel_duplicate_responses.require_response_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_read_actor_v1', 'gridex_ediel_duplicate_responses.require_business_binding_v1', 'gridex_ediel_duplicate_responses.require_business_creation_outcome_v1',
     'gridex_ediel_ack_guide.tail_populated_v1', 'gridex_ediel_ack_guide.validate_before_registered_responses_v1', 'gridex_ediel_ack_guide.validate_v1', 'gridex_ediel_ack_guide.validate_response_for_message_v1',
     'gridex_ediel_ack_guide.qualify_err_reason_projection_v1', 'gridex_ediel_ack_guide.require_before_mixed_object_results_v1', 'gridex_ediel_ack_guide.require_before_prodat_scope_v1',
     'gridex_ediel_ack_replay.require_readonly_prodat_ledger_v2', 'gridex_ediel_ack_replay.require_readonly_guide_v2', 'gridex_ediel_duplicate_responses.read_business_original_v1',
@@ -368,7 +371,8 @@ beforeEach(async () => {
   await db.exec(`set check_function_bodies=off;${definition('FUNCTION', 'public.ediel_is_qualified_retention_transition_v1(')};reset check_function_bodies`)
   // 1.16f: the selector also reads the reply routes from the verified registry.
   await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
-  for (const name of ['reply_family_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  // 2.6: the test system has its own reply route, read by the same selector.
+  for (const name of ['reply_family_v1', 'test_system_reply_route_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
   for (const name of ['gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',
     'public.gridex_validate_ediel_message_contract(', 'gridex_ediel_technical_ack.record_syntax_v1(',
@@ -388,6 +392,16 @@ beforeEach(async () => {
   // A foreign public queue row is a finite transport fixture, never ACK
   // custody. Its complete retry/transport state must survive own preparation.
   await db.query(`insert into public.ediel_outbox(id,company_id,ediel_message_id,message_family,message_code,environment,status,lock_key,payload) values($1,$2,$3,'CONTRL','CONTRL','production','queued','SC014-foreign-transport',$4)`, [ownerId(997), ownerId(999), ownerId(996), JSON.stringify({ foreignRetry: 'unchanged' })])
+  await db.exec('create schema gridex_ediel_responses')
+  await db.exec(definition('TABLE', 'public.company_capabilities ('))
+  await db.exec(definition('FUNCTION', 'public.canonical_tenant_operation_decision('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.company_may_respond_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.address_owner_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.file_mail_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.require_response_actor_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.response_original_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.receipt_instant_v1('))
+  await db.exec(definition('FUNCTION', 'gridex_ediel_responses.agent_at_receipt_v1('))
   await db.query('insert into companies(id,name) values($1,$2)', [OWNER.company, 'Synthetic technical mailbox owner'])
   await db.query('insert into user_profiles(id) values($1)', [actor])
   await db.query('insert into company_memberships(company_id,user_id,accepted_at) values($1,$2,$3)', [OWNER.company, actor, '2026-01-01T00:00:00Z'])

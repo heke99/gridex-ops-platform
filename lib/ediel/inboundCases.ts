@@ -4,6 +4,7 @@ import {bindReceivedProdatApplicationObjects} from '@/lib/ediel/prodat/prodatApp
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import { parseProdatMessage, parsedProdatObjects } from '@/lib/ediel/prodat/parser'
+import { registerCodeReview, requireRegisterInvestigations, type RegisterInvestigation } from '@/lib/ediel/prodat/registerCodes'
 import { prodatRegisterFieldValue } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { greyFindingsAsInternalNotes } from '@/lib/ediel/prodat/prodatGreyFields'
 import { prodatRegisterFaultLines } from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -25,6 +26,7 @@ import { parseUna } from '@/lib/ediel/core/una'
 import { supabaseService } from '@/lib/supabase/service'
 import { selectTenantGridOwnerIdForGridArea } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage } from '@/lib/ediel/db'
 import {readReceivedProdatApplicationObjects} from '@/lib/ediel/core/receivedProdatApplicationObjects'
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
@@ -34,6 +36,8 @@ import {createReceivedProdatStructuralAcks} from '@/lib/ediel/flows/receivedProd
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { describeProdatCaseType, edielCodeLabel } from '@/lib/ediel/codeLabels'
+import { legacyPlanDirection, legacyProdatCaseType, legacyProductCodeLabel } from '@/lib/ediel/prodat/legacyObjectPlanShape'
+import { PRODAT_DIRECTION_ERRORS, pointsWithOwnId, resolveProdatDirection, storedPointDirection, type ProductDirection } from '@/lib/ediel/prodat/productDirection'
 import { canonicalIdempotencyKey, onboardCustomerGraph, type CanonicalOnboardingCommand, type CanonicalOnboardingSuccess } from '@/lib/customers/canonicalOnboarding'
 import { createTenantContext } from '@/lib/tenant/context'
 
@@ -129,12 +133,12 @@ function valueFromParsed(payload: JsonRecord, ...keys: string[]): string | null 
   return null
 }
 
-function buildInternalNotes(parsed: ParsedInboundProdat): string {
+function buildInternalNotes(parsed: ParsedInboundProdat, productCodeLabel = (code: string): string => edielCodeLabel('product_code', code)): string {
   const rows = [
     'Skapad via Ediel inbound staging efter admin-godkännande.',
     `Case: ${parsed.caseType}`,
     parsed.production.productCode
-      ? `Produkt: ${edielCodeLabel('product_code', String(parsed.production.productCode))}`
+      ? `Produkt: ${productCodeLabel(String(parsed.production.productCode))}`
       : null,
     parsed.production.referenceToMeteringPoint
       ? `Referens till mätpunkt: ${String(parsed.production.referenceToMeteringPoint)}`
@@ -207,6 +211,10 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     ignoredCanonicalField('217') ? null : characteristic('217', 'meteringMethod', 'metering_method')
   const productCode =
     ignoredCanonicalField('242') ? null : characteristic('242', 'productCode', 'product_code')
+  // 513 belongs to Z14 and is only read from the original.
+  const installationType = hasWireSource && messageCode === 'Z14' && resolveProdatSourceSubtypeRequirement({ messageCode, subtype: sourceSubtype, fieldNumber: '513' }) !== 'forbidden'
+    ? prodatCharacteristicValue('513', sourceSegments, una) : null
+  const { direction, issue: directionIssue } = resolveProdatDirection({ productCode, reasonForTransaction: transactionType, installationType })
   const settlementMethod =
     ignoredCanonicalField('254') ? null : characteristic('254', 'settlementMethod', 'settlement_method')
   const installationStatus =
@@ -246,7 +254,7 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
   const site = {
     facilityId: meterPointId,
     siteName: meterPointId ? `Ediel ${meterPointId}` : 'Ediel inbound-anläggning',
-    siteType: messageCode === 'Z04' && productCode === 'L641Q' ? 'production' : 'consumption',
+    siteType: direction,
     street: partyValue(it.address, 'siteAddress', 'facilityAddress', 'installationAddress'),
     postalCode: partyValue(it.postalCode, 'sitePostalCode', 'facilityPostalCode'),
     city: partyValue(it.city, 'siteCity', 'facilityCity'),
@@ -273,7 +281,8 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     meterInterval: ignoredCanonicalField('259') ? null : hasWireSource ? prodatRegisterFieldValue('259',sourceSegments,una) : valueFromParsed(payload,'meterInterval'),
     resolution: numberOrNull(valueFromParsed(payload, 'resolution')),
     readingFrequency: ignoredCanonicalField('222') ? null : characteristic('222', 'readingFrequency'),
-    measurementType: messageCode === 'Z04' && productCode === 'L641Q' ? 'production' : 'consumption',
+    measurementType: direction,
+    gridOwnerEdielId: hasWireSource ? readProdatParty('FR', facts.rawSegments, una).id : valueFromParsed(payload, 'gridOwnerEdielId'),
   }
 
   const contract = {
@@ -284,7 +293,10 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
   }
 
   const production = {
-    isMicroProduction: messageCode === 'Z04' && productCode === 'L641Q',
+    isMicroProduction: messageCode === 'Z04' && direction === 'production',
+    direction,
+    directionIssue,
+    installationType,
     productCode,
     productCodeLabel: edielCodeLabel('product_code', productCode),
     settlementMethod,
@@ -325,6 +337,49 @@ export function parseInboundProdatBusinessData(message: EdielMessageRow, object?
     },
   }
 }
+type InboundPointCandidate = { id: string; site_id?: string | null; meter_point_id?: string | null; metering_point_id?: string | null; site_facility_id?: string | null; product_direction?: string | null; measurement_type?: string | null }
+
+/** NY.61: the point's own id wins. A row found only through a reference column is another facility when it
+ * measures fed-in energy, so a consumption id never resolves to the production point that refers to it. */
+async function findPointForInboundId(companyId: string, meterPointId: string, direction: ProductDirection | null): Promise<{
+  point: InboundPointCandidate | null
+  opposite: InboundPointCandidate | null
+}> {
+  const { data, error } = await (tenantDb(companyId).from('metering_points')
+    .select('id,site_id,meter_point_id,metering_point_id,site_facility_id,product_direction,measurement_type') as ScopedSelect)
+    .or(postgrestEqAny(['meter_point_id', 'metering_point_id', 'ediel_reference', 'site_facility_id'], [], [meterPointId]))
+    .limit(50)
+  if (error) throw error
+  const rows = (Array.isArray(data) ? data : []) as unknown as InboundPointCandidate[]
+  const isOpposite = (row: InboundPointCandidate) => {
+    const stored = storedPointDirection(row)
+    return direction !== null && stored !== null && stored !== direction
+  }
+  const own = rows.find(row => row.meter_point_id === meterPointId) ?? rows.find(row => row.metering_point_id === meterPointId)
+  if (own) return isOpposite(own) ? { point: null, opposite: own } : { point: own, opposite: null }
+  const usable = pointsWithOwnId(rows, [meterPointId])
+  return { point: usable.find(row => storedPointDirection(row) !== 'production' && !isOpposite(row)) ?? null, opposite: null }
+}
+
+const resolvedDirection = (production: JsonRecord): ProductDirection | null =>
+  production.direction === 'production' || production.direction === 'consumption' ? production.direction : null
+
+/** Every object whose own metering point is stored with the opposite direction. The point is never changed here. */
+async function oppositeDirectionPointIds(message: EdielMessageRow, parsed: ParsedInboundProdat, companyId: string | null): Promise<string[]> {
+  if (!companyId) return []
+  const objects = parsed.proposedAction.objects as Array<{ meteringPointId: string | null; identityAgency: string | null; validRegisterChain: boolean }>
+  const result: string[] = []
+  for (const object of objects) {
+    if (!object.meteringPointId) continue
+    const own = objects.length === 1 ? parsed
+      : object.identityAgency && object.validRegisterChain
+        ? parseInboundProdatBusinessData(message, { meteringPointId: object.meteringPointId, identityAgency: object.identityAgency }) : null
+    const direction = own ? resolvedDirection(own.production) : null
+    if (direction && (await findPointForInboundId(companyId, object.meteringPointId, direction)).opposite) result.push(object.meteringPointId)
+  }
+  return result
+}
+
 async function maybeFindExistingCustomer(parsed: ParsedInboundProdat, companyId?: string | null): Promise<{
   customerId: string | null
   siteId: string | null
@@ -342,30 +397,24 @@ async function maybeFindExistingCustomer(parsed: ParsedInboundProdat, companyId?
   const personalNumber = trimOrNull(parsed.customer.personalNumber)
   const meterPointId = trimOrNull(parsed.meteringPoint.meterPointId)
 
+  let customerSiteId: string | null = null
   if (meterPointId) {
-    const meteringPointQuery = supabaseService
-      .from('metering_points')
-      .select('id,site_id,meter_point_id,ediel_reference')
-      .or(postgrestEqAny(['meter_point_id', 'ediel_reference', 'site_facility_id'], [], [meterPointId]))
-      .eq('company_id', companyId)
-
-    const { data, error } = await meteringPointQuery
-      .limit(1)
-      .maybeSingle()
-
-    if (error) throw error
-    if (data) {
-      meteringPointId = (data as { id: string }).id
-      siteId = (data as { site_id?: string | null }).site_id ?? null
+    const found = await findPointForInboundId(companyId, meterPointId, resolvedDirection(parsed.production))
+    if (found.point) {
+      meteringPointId = found.point.id
+      siteId = found.point.site_id ?? null
       confidence = 95
     }
+    // An opposite point is never proposed, but its customer still is.
+    customerSiteId = siteId ?? found.opposite?.site_id ?? null
+    if (found.opposite) confidence = 80
   }
 
-  if (siteId) {
+  if (customerSiteId) {
     const siteQuery = supabaseService
       .from('customer_sites')
       .select('id,customer_id')
-      .eq('id', siteId)
+      .eq('id', customerSiteId)
       .eq('company_id', companyId)
 
     const { data, error } = await siteQuery.maybeSingle()
@@ -437,6 +486,7 @@ export async function createOrUpdateInboundProdatCase(params: {
   const parsed = parseInboundProdatBusinessData(params.message)
   const match = structural||Number(parsed.proposedAction.objectCount) > 1 ? {customerId:null,siteId:null,meteringPointId:null,confidence:0}
     : await maybeFindExistingCustomer(parsed, companyId)
+  const oppositePoints = await oppositeDirectionPointIds(params.message, parsed, companyId)
 
   const payload = {
     company_id: companyId,
@@ -455,7 +505,7 @@ export async function createOrUpdateInboundProdatCase(params: {
     parsed_metering_point: parsed.meteringPoint,
     parsed_contract: parsed.contract,
     parsed_production: parsed.production,
-    proposed_action: {...parsed.proposedAction,...(application?{structuralSourceReview:{version:1,assessmentId:application.assessmentId,
+    proposed_action: {...parsed.proposedAction,registerCodeReview:registerCodeReview(params.message),...(oppositePoints.length ? {directionConflicts:oppositePoints} : {}),...(application?{structuralSourceReview:{version:1,assessmentId:application.assessmentId,
       objects:application.objects.map(object=>({objectId:object.objectId,identityAgency:object.identityAgency,lineIndex:object.registers[0].segmentIndex,applicationDecision:object.applicationDecision}))}}:{})},
     updated_by: params.actorUserId,
   }
@@ -604,10 +654,15 @@ export async function getEdielInboundCaseForMessage(companyId: string, messageId
   const { data, error } = await (tenantDb(companyId).from('ediel_inbound_cases').select('*') as ScopedSelect)
     .eq('ediel_message_id', messageId).maybeSingle()
   if (error) throw error
-  const row=(data as EdielInboundCaseRow|null)??null
-  if(!row||row.message_family!=='PRODAT'||!['Z06','Z10'].includes(row.message_code))return row
+  const saved=(data as EdielInboundCaseRow|null)??null
+  if(!saved||saved.message_family!=='PRODAT')return saved
+  const structural=['Z06','Z10'].includes(saved.message_code)
+  if(!structural&&!['pending_review','failed','approved'].includes(saved.status))return saved
   const source=await getEdielMessageById(messageId)
-  if(!source?.raw_payload||source.company_id!==companyId)throw new Error('TENANT_CONTEXT_MISMATCH')
+  if(!source?.raw_payload&&!structural)return saved
+  if(!source?.raw_payload||source.id!==messageId||source.company_id!==companyId)throw new Error('TENANT_CONTEXT_MISMATCH')
+  const row={...saved,proposed_action:{...saved.proposed_action,registerCodeReview:registerCodeReview(source)}}
+  if(!structural)return row
   const application=await readReceivedProdatApplicationObjects({companyId,sourceMessageId:messageId,rawPayload:source.raw_payload})
   let final:Awaited<ReturnType<typeof readReceivedProdatFinalResponsePlan>>=null
   if(application)try{final=await readReceivedProdatFinalResponsePlan({companyId,sourceMessageId:messageId,rawPayload:source.raw_payload})}catch{/* No protected effect proof is displayed as applied. */}
@@ -660,19 +715,30 @@ async function insertAuditLog(params: {
 function inboundCustomerCommand(params: {
   inboundCase: EdielInboundCaseRow; actorUserId:string; mode:EdielInboundCaseActionMode;
   selectedCustomerId:string|null; selectedSiteId?:string|null; selectedMeteringPointId?:string|null;
-  gridOwnerId:string|null; sourceId?:string;
+  gridOwnerId:string|null; sourceId?:string; direction:ProductDirection|null; gridOwnerEdielId:string|null;
+  /** Exact shape of object plans locked before NY.61/PM.14, only used to recognise and resume them. */
+  legacyPlanShape?:boolean;
 }): CanonicalOnboardingCommand {
-  const {inboundCase,mode,selectedCustomerId,gridOwnerId}=params
+  const {inboundCase,mode,selectedCustomerId,gridOwnerId,legacyPlanShape:legacy}=params
   if (!inboundCase.company_id) throw new Error('TENANT_CONTEXT_REQUIRED')
     const parsedCustomer = inboundCase.parsed_customer
     const parsedSite = inboundCase.parsed_site
     const parsedMeter = inboundCase.parsed_metering_point
-    const production = inboundCase.parsed_production
     const customerType = trimOrNull(parsedCustomer.customerType) === 'business' ? 'business' : 'private'
     const fullName = trimOrNull(parsedCustomer.fullName) ?? trimOrNull(parsedCustomer.companyName) ?? 'Ediel inbound-kund'
-    const meterPointId = trimOrNull(parsedMeter.meterPointId) ?? trimOrNull(parsedMeter.referenceToMeteringPoint)
+    const meterPointId = trimOrNull(parsedMeter.meterPointId)
     if (!meterPointId) throw new Error('Mätpunkt/anläggnings-id saknas i inbound-caset.')
-    const siteType = production.isMicroProduction === true ? 'production' : trimOrNull(parsedSite.siteType) ?? 'consumption'
+    const consumptionReference = trimOrNull(parsedMeter.referenceToMeteringPoint)
+    const direction = params.direction
+    // Direction, own identity, area and link describe a point being created. They never reach an existing point.
+    const directionColumns: JsonRecord = legacy ? { ediel_reference: consumptionReference, measurement_type: direction } : {
+      ...(direction ? { measurement_type: direction, metering_type: direction, product_direction: direction } : {}),
+      ediel_metering_point_id: meterPointId,
+      grid_area_code: trimOrNull(parsedSite.gridAreaCode),
+      grid_owner_ediel_id: params.gridOwnerEdielId,
+      ...(direction === 'production' ? { consumption_point_reference: consumptionReference } : {}),
+    }
+    const caseType = legacy ? legacyProdatCaseType(inboundCase) : inboundCase.case_type
 
     const command:CanonicalOnboardingCommand = {
       company_id: inboundCase.company_id,
@@ -701,7 +767,7 @@ function inboundCustomerCommand(params: {
         metadata: {
           inboundCaseId: inboundCase.id,
           edielMessageId: inboundCase.ediel_message_id,
-          caseType: inboundCase.case_type,
+          caseType,
         },
         created_by: params.actorUserId,
         updated_by: params.actorUserId,
@@ -709,7 +775,7 @@ function inboundCustomerCommand(params: {
       site: {
         site_name: trimOrNull(parsedSite.siteName) ?? trimOrNull(parsedSite.facilityId) ?? 'Ediel inbound-anläggning',
         facility_id: trimOrNull(parsedSite.facilityId),
-        site_type: siteType,
+        ...(direction ? { site_type: direction } : {}),
         status: 'draft',
         grid_owner_id: gridOwnerId,
         move_in_date: edifactDateToIsoDate(parsedSite.contractStartDate),
@@ -719,7 +785,7 @@ function inboundCustomerCommand(params: {
         city: trimOrNull(parsedSite.city),
         country: normalizeUpper(parsedSite.country) ?? 'SE',
         internal_notes: buildInternalNotes({
-          caseType: inboundCase.case_type,
+          caseType,
           transactionType: inboundCase.transaction_type,
           customer: inboundCase.parsed_customer,
           site: inboundCase.parsed_site,
@@ -727,7 +793,7 @@ function inboundCustomerCommand(params: {
           contract: inboundCase.parsed_contract,
           production: inboundCase.parsed_production,
           proposedAction: inboundCase.proposed_action,
-        }),
+        }, legacy ? legacyProductCodeLabel : undefined),
         created_by: params.actorUserId,
         updated_by: params.actorUserId,
       },
@@ -735,11 +801,8 @@ function inboundCustomerCommand(params: {
         meter_point_id: meterPointId,
         metering_point_id: meterPointId,
         site_facility_id: trimOrNull(parsedSite.facilityId) ?? meterPointId,
-        ediel_reference: trimOrNull(parsedMeter.referenceToMeteringPoint),
+        ...directionColumns,
         status: 'draft',
-        measurement_type: production.isMicroProduction === true
-          ? 'production'
-          : trimOrNull(parsedMeter.measurementType) ?? 'consumption',
         reading_frequency: trimOrNull(parsedMeter.readingFrequency) === 'D'
           ? 'daily'
           : trimOrNull(parsedMeter.readingFrequency) === 'M'
@@ -757,7 +820,7 @@ function inboundCustomerCommand(params: {
         status: 'committed',
         payload_snapshot: {
           edielMessageId: inboundCase.ediel_message_id,
-          caseType: inboundCase.case_type,
+          caseType,
           transactionType: inboundCase.transaction_type,
           prodatObjects: inboundCase.proposed_action.objects ?? [],
           prodatRegisters: parsedMeter.registers ?? [],
@@ -779,7 +842,12 @@ function inboundCustomerCommand(params: {
     // update_existing flag is false, so link-only carries identity fields only.
     if (mode==='link_existing_only') return {...command,update_existing:false,customer:{},
       site:{facility_id:meterPointId},metering_point:{meter_point_id:meterPointId}}
-    const {customer,site,meter}=wireCarriedGraphUpdate(command,inboundCase)
+    const {customer,site,meter}=wireCarriedGraphUpdate(command,inboundCase,legacy)
+    // Without a selected row this command may create one, and then its direction must be explicit.
+    if (!legacy && !command.existing_site_id && direction) site.site_type=direction
+    if (!legacy && !command.existing_metering_point_id) {
+      for (const [key,value] of Object.entries(directionColumns)) if (value!==null) meter[key]=value
+    }
     return {...command,customer,site,metering_point:meter}
 
 }
@@ -789,7 +857,8 @@ type InboundGraphRecords = { customer: JsonRecord; site: JsonRecord; meter: Json
  * creator, source, metadata) and the fallbacks that only stand in for an absent wire value are removed. The object
  * batch sends exactly this (its replay-hashed command shape); the single-object path uses it to know which keys
  * the message carries (FINDINGS F114). */
-function wireCarriedGraphUpdate(command: CanonicalOnboardingCommand, inboundCase: EdielInboundCaseRow): InboundGraphRecords {
+const NEW_POINT_ONLY_COLUMNS = ['product_direction','metering_type','ediel_metering_point_id','grid_area_code','grid_owner_ediel_id','consumption_point_reference'] as const
+function wireCarriedGraphUpdate(command: CanonicalOnboardingCommand, inboundCase: EdielInboundCaseRow, legacy = false): InboundGraphRecords {
     const parsedCustomer = inboundCase.parsed_customer, parsedSite = inboundCase.parsed_site, parsedMeter = inboundCase.parsed_metering_point
     const withoutNulls=(value:Record<string,unknown>):Record<string,unknown>=>Object.fromEntries(Object.entries(value).filter(([,v])=>v!==null && v!==undefined))
     const customer=withoutNulls(command.customer), site=withoutNulls(command.site ?? {}), meter=withoutNulls(command.metering_point ?? {})
@@ -800,8 +869,31 @@ function wireCarriedGraphUpdate(command: CanonicalOnboardingCommand, inboundCase
     for(const key of ['site_name','site_type','internal_notes']) delete site[key]
     if (!trimOrNull(parsedSite.country)) delete site.country
     delete meter.measurement_type;delete meter.is_settlement_relevant
+    if (!legacy) for(const key of NEW_POINT_ONLY_COLUMNS) delete meter[key]
     if (!['D','M'].includes(trimOrNull(parsedMeter.readingFrequency) ?? '')) delete meter.reading_frequency
     return {customer,site,meter}
+}
+
+type InboundDirection = { direction: ProductDirection | null; contradiction: boolean; meterPointId: string | null; consumptionReference: string | null; gridOwnerEdielId: string | null }
+/** The database compares an object batch with fields 242 and 223 only, so field 513 decides nothing there. */
+function inboundDirection(parsed: Pick<ParsedInboundProdat, 'production' | 'meteringPoint' | 'transactionType'>, objectBatch = false): InboundDirection {
+  const { direction, issue } = resolveProdatDirection({ productCode: trimOrNull(parsed.production.productCode), reasonForTransaction: parsed.transactionType,
+    installationType: objectBatch ? null : trimOrNull(parsed.production.installationType) })
+  return { direction, contradiction: issue === 'contradiction', meterPointId: trimOrNull(parsed.meteringPoint.meterPointId),
+    consumptionReference: trimOrNull(parsed.meteringPoint.referenceToMeteringPoint), gridOwnerEdielId: trimOrNull(parsed.meteringPoint.gridOwnerEdielId) }
+}
+
+/** NY.61/PM.14: a point or site is only created with a known direction, production never lands on the
+ * consumption id, and an existing row with the opposite direction is never used. */
+function assertDirectionForGraph(own: InboundDirection, existing: { site: JsonRecord | null; meter: JsonRecord | null }): void {
+  if (own.direction === 'production' && own.consumptionReference
+    && normalizeGraphIdentifier(own.consumptionReference) === normalizeGraphIdentifier(own.meterPointId)) throw new Error(PRODAT_DIRECTION_ERRORS.sameFacility)
+  if (!own.direction) {
+    if (existing.meter && existing.site) return
+    throw new Error(own.contradiction ? PRODAT_DIRECTION_ERRORS.contradiction : PRODAT_DIRECTION_ERRORS.unknown)
+  }
+  const stored = [storedPointDirection(existing.meter), storedPointDirection({ measurement_type: existing.site?.site_type })]
+  if (stored.some(value => value !== null && value !== own.direction)) throw new Error(PRODAT_DIRECTION_ERRORS.opposite)
 }
 
 type ExistingInboundGraph = { customer: JsonRecord | null; site: JsonRecord | null; meter: JsonRecord | null }
@@ -867,8 +959,9 @@ async function readExistingInboundGraph(command: CanonicalOnboardingCommand): Pr
  * rows are represented by opaque PostgreSQL JSON strings. SQL locks and compares
  * them, then preserves non-wire fields and merges metadata from its exact row.
  * Existing JSONB metadata is never copied through JavaScript numeric values. */
-async function preserveExistingInboundGraph(command: CanonicalOnboardingCommand, inboundCase: EdielInboundCaseRow): Promise<CanonicalOnboardingCommand> {
+async function preserveExistingInboundGraph(command: CanonicalOnboardingCommand, inboundCase: EdielInboundCaseRow, projection: InboundDirection): Promise<CanonicalOnboardingCommand> {
   const existing = await readExistingInboundGraph(command)
+  assertDirectionForGraph(projection, existing)
   const carried = wireCarriedGraphUpdate(command, inboundCase)
   const merge = (section: JsonRecord, row: JsonRecord, wire: JsonRecord): JsonRecord => {
     const merged: JsonRecord = {}
@@ -942,7 +1035,14 @@ function assertCurrentIgnoredBusinessProjection(inboundCase: EdielInboundCaseRow
   }
 }
 
-export async function approveEdielInboundCase(params: {
+function addInvestigations(row: EdielInboundCaseRow, entries?: RegisterInvestigation[]) {
+  if (!entries?.length) return {}
+  const previous = row.review_decision?.registerCodeInvestigations
+  return { registerCodeInvestigations: [...(Array.isArray(previous) ? previous : []), ...entries] }
+}
+
+type ApproveInboundCaseInput = {
+  registerMeanings?: Record<string, string>
   companyId?: string
   objectDecisions?: readonly EdielInboundObjectDecision[]
   structuralObjectLineIndices?: readonly number[]
@@ -953,7 +1053,16 @@ export async function approveEdielInboundCase(params: {
   selectedSiteId?: string | null
   selectedMeteringPointId?: string | null
   note?: string | null
-}): Promise<EdielInboundCaseRow> {
+}
+
+export async function approveEdielInboundCase(params: ApproveInboundCaseInput): Promise<EdielInboundCaseRow> {
+  const approved = await approveInboundCase(params)
+  // NY.62: the approval can have added what a received Z04D was waiting for.
+  if (approved.status === 'applied' && approved.message_code === 'Z04') await receiveProductionAfterApproval({ actorUserId: params.actorUserId, messageId: approved.ediel_message_id })
+  return approved
+}
+
+async function approveInboundCase(params: ApproveInboundCaseInput): Promise<EdielInboundCaseRow> {
   const inboundCase = await getEdielInboundCaseById(params.caseId)
   if (!inboundCase) throw new Error('Inbound-caset hittades inte.')
   if (params.companyId && params.companyId !== inboundCase.company_id) throw new Error('TENANT_CONTEXT_MISMATCH')
@@ -979,7 +1088,8 @@ export async function approveEdielInboundCase(params: {
     if(!['pending_review','failed','applied'].includes(inboundCase.status))throw new Error('structural_apply_case_not_reviewable')
     let result:Awaited<ReturnType<typeof approveSafeMasterdataChanges>>
     try{
-      result=await approveSafeMasterdataChanges({actorUserId:params.actorUserId,edielMessageId:sourceMessage.id,objectLineIndices})
+      result=await approveSafeMasterdataChanges({actorUserId:params.actorUserId,edielMessageId:sourceMessage.id,objectLineIndices,
+        ...(params.note != null ? {note:params.note} : {}), ...(params.registerMeanings ? {registerMeanings:params.registerMeanings} : {})})
     }catch(error){
       if(!isReceivedProdatMeterExchangeRefusal(error))throw error
       const {data, error:updateError}=await (tenantDb(params.companyId).from('ediel_inbound_cases').update({status:'pending_review',
@@ -994,7 +1104,7 @@ export async function approveEdielInboundCase(params: {
     if(!final)throw new Error('prodat_structural_response_own_effect_unavailable')
     const reviewedAt=new Date().toISOString()
     const {data,error}=await (tenantDb(params.companyId).from('ediel_inbound_cases').update({status:final.plans.length===final.totalObjectCount?'applied':'pending_review',
-      review_decision:{...inboundCase.review_decision,structuralApplication:{version:1,sourceMessageId:sourceMessage.id,
+      review_decision:{...inboundCase.review_decision,...addInvestigations(inboundCase,result.registerCodeInvestigations),structuralApplication:{version:1,sourceMessageId:sourceMessage.id,
         objectLineIndices:objectLineIndices??null,appliedCount:result.appliedCount,skippedCount:result.skippedCount,appliedObjectCount:final.plans.length,totalObjectCount:final.totalObjectCount,ackIds},note:trimOrNull(params.note)},
       reviewed_by:params.actorUserId,reviewed_at:reviewedAt,applied_at:reviewedAt,failure_reason:null,updated_by:params.actorUserId}) as ScopedUpdate)
       .eq('id',inboundCase.id).eq('updated_at',inboundCase.updated_at).eq('status',inboundCase.status).select('*').maybeSingle()
@@ -1021,6 +1131,27 @@ export async function approveEdielInboundCase(params: {
   }
 
   assertCurrentIgnoredBusinessProjection(inboundCase, sourceMessage)
+  // NY.31: the staged register list is a display snapshot. Both the review
+  // and the graph payload must refer to the same received LINs.
+  const original = sourceMessage?.raw_payload?.trim() && sourceMessage.direction === 'inbound' && sourceMessage.message_family === 'PRODAT'
+    ? parseInboundProdatBusinessData(sourceMessage) : null
+  const registerSnapshots = [inboundCase.parsed_metering_point.registers, inboundCase.proposed_action.objects,
+    inboundCase.proposed_action.registerCodeReview]
+  if (!original && registerSnapshots.some(value => value != null && (!Array.isArray(value) || value.length > 0))) {
+    if (!trimOrNull(inboundCase.parsed_metering_point.meterPointId)) throw new Error('Mätpunkt/anläggnings-id saknas i inbound-caset.')
+    throw new Error('PRODAT_OBJECT_APPLICATION_SOURCE_REQUIRED')
+  }
+  if (Number(original?.proposedAction.objectCount) > 1) throw new Error('PRODAT_MULTIPLE_OBJECTS_REQUIRE_OBJECT_SCOPED_APPLICATION')
+  const rows = sourceMessage ? registerCodeReview(sourceMessage) : []
+  if (rows.some(row => row.status !== 'known')) {
+    if (!params.companyId) throw new Error('TENANT_CONTEXT_REQUIRED')
+    await assertEdielTenantActor({ companyId: params.companyId, actorUserId: params.actorUserId, permission: 'communication.write' })
+  }
+  const investigations = requireRegisterInvestigations(rows, params)
+  const reviewedCase = original ? { ...inboundCase,
+    parsed_metering_point: { ...inboundCase.parsed_metering_point, registers: original.meteringPoint.registers },
+    proposed_action: { ...inboundCase.proposed_action, objects: original.proposedAction.objects },
+  } : inboundCase
 
   try {
     const mode = params.mode ?? (inboundCase.customer_id ? 'update_existing_customer' : 'create_new_customer')
@@ -1038,16 +1169,33 @@ export async function approveEdielInboundCase(params: {
       sourceChannel: 'ediel_inbound',
     })
 
-    const command = inboundCustomerCommand({
-      ...params,inboundCase,mode,selectedCustomerId,gridOwnerId,
+    // A case staged earlier can hold a guessed direction, so the original decides whenever it exists.
+    const own = inboundDirection(original ?? {
+      production: inboundCase.parsed_production, meteringPoint: inboundCase.parsed_metering_point, transactionType: inboundCase.transaction_type,
     })
-    const result = await onboardCustomerGraph(mode === 'create_new_customer' ? command : await preserveExistingInboundGraph(command, inboundCase),tenantContext)
+    const command = inboundCustomerCommand({
+      ...params,inboundCase:reviewedCase,mode,selectedCustomerId,gridOwnerId,direction:own.direction,gridOwnerEdielId:own.gridOwnerEdielId,
+    })
+    if (mode === 'create_new_customer') assertDirectionForGraph(own, { site: null, meter: null })
+    const graph = mode === 'create_new_customer' ? command : await preserveExistingInboundGraph(command, inboundCase, own)
+    if (investigations.length) {
+      // The graph and the review row are separate commits. Retain the evidence
+      // even if the graph succeeds but its response or the case update fails.
+      await createEdielMessageEvent({
+        actorUserId: params.actorUserId, eventCompanyId: inboundCase.company_id, edielMessageId: inboundCase.ediel_message_id,
+        eventType: 'manual_note', eventStatus: 'info',
+        message: 'Handläggaren har utrett räkneverkskoder inför ändring av kundunderlaget.',
+        payload: { registerCodeInvestigations: investigations },
+      })
+    }
+    const result = await onboardCustomerGraph(graph,tenantContext)
 
     if (!result.ok) {
       throw new Error(`Tvetydig kundmatchning blockerade Ediel-caset. Referens: ${result.correlation_id}.`)
     }
 
     const reviewDecision = {
+      ...addInvestigations(inboundCase, investigations),
       mode,
       note: trimOrNull(params.note),
       appliedCustomerId: result.customer_id,
@@ -1129,6 +1277,25 @@ export async function approveEdielInboundCase(params: {
   }
 }
 
+const createsWrongDirection=(commands:readonly CanonicalOnboardingCommand[],decisions:readonly EdielInboundObjectDecision[],directions:readonly InboundDirection[]):boolean =>
+  commands.some((command,index)=>decisions[index].mode!=='link_existing_only'
+    && ((!command.existing_site_id && (command.site?.site_type ?? 'consumption') !== directions[index].direction)
+      || (!command.existing_metering_point_id && (command.metering_point?.measurement_type ?? 'consumption') !== directions[index].direction)))
+
+/** A locked plan can be rejected only when it can never be resumed and has saved nothing yet. */
+async function isObsoleteUnusedPlan(row: EdielInboundCaseRow): Promise<boolean> {
+  const plan=objectApplication(row)
+  if (!plan || plan.receipts.length) return false
+  const message=await getEdielMessageById(row.ediel_message_id)
+  if (!message?.raw_payload || message.company_id!==row.company_id) return false
+  // A graph write can have succeeded although its receipt was lost.
+  const {data,error}=await supabaseService.from('customer_onboarding_operations').select('id').eq('company_id',row.company_id).eq('channel','ediel_inbound')
+    .eq('status','completed').in('idempotency_key',plan.commands.map(command=>command.idempotency_key)).limit(1).maybeSingle()
+  if (error) throw error
+  if (data) return false
+  return createsWrongDirection(plan.commands,plan.decisions,plan.decisions.map(decision=>inboundDirection(parseInboundProdatBusinessData(message,decision),true)))
+}
+
 export async function rejectEdielInboundCase(params: {
   actorUserId: string
   caseId: string
@@ -1138,8 +1305,9 @@ export async function rejectEdielInboundCase(params: {
   const existing = await getEdielInboundCaseById(params.caseId)
   if (!existing) throw new Error('Inbound-caset hittades inte.')
   if (params.companyId && params.companyId !== existing.company_id) throw new Error('TENANT_CONTEXT_MISMATCH')
-  if (existing.review_decision?.objectApplication) throw new Error('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
-  if (!['pending_review','failed'].includes(existing.status)) throw new Error('PRODAT_INBOUND_CASE_CHANGED')
+  const locked = existing.review_decision?.objectApplication
+  if (locked && !await isObsoleteUnusedPlan(existing)) throw new Error('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
+  if (!['pending_review','failed',...(locked ? ['approved'] : [])].includes(existing.status)) throw new Error('PRODAT_INBOUND_CASE_CHANGED')
   let update = supabaseService
     .from('ediel_inbound_cases')
     .update({
@@ -1147,6 +1315,9 @@ export async function rejectEdielInboundCase(params: {
       review_decision: {
         note: trimOrNull(params.note),
         decision: 'rejected',
+        ...(Array.isArray(existing.review_decision?.registerCodeInvestigations)
+          ? { registerCodeInvestigations: existing.review_decision.registerCodeInvestigations } : {}),
+        ...(locked ? { obsoleteObjectApplication: locked } : {}),
       },
       reviewed_by: params.actorUserId,
       reviewed_at: new Date().toISOString(),
@@ -1254,9 +1425,12 @@ async function mutateObjectPlan(input:{caseId:string;companyId:string;fingerprin
 
 /** Selection must name the same source object, not merely some graph owned by
  * the customer. The existing RPC remains the transactional tenant authority. */
-async function validateSelectedObjectGraphs(companyId: string, decisions: readonly EdielInboundObjectDecision[]): Promise<void> {
+async function validateSelectedObjectGraphs(companyId: string, decisions: readonly EdielInboundObjectDecision[]): Promise<Map<string, { site: JsonRecord | null; meter: JsonRecord | null }>> {
+  const selected = new Map<string, { site: JsonRecord | null; meter: JsonRecord | null }>()
   const sites = new Set<string>(), meters = new Set<string>()
   for (const decision of decisions) {
+    const own: { site: JsonRecord | null; meter: JsonRecord | null } = { site: null, meter: null }
+    selected.set(objectKey(decision), own)
     for (const [id, seen] of [[decision.selectedSiteId, sites], [decision.selectedMeteringPointId, meters]] as const) {
       if (id && seen.has(id)) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
       if (id) seen.add(id)
@@ -1268,25 +1442,46 @@ async function validateSelectedObjectGraphs(companyId: string, decisions: readon
       if (!data) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
     }
     if (decision.selectedSiteId) {
-      const { data, error } = await (tenantDb(companyId).from('customer_sites').select('id') as ScopedSelect)
+      const { data, error } = await (tenantDb(companyId).from('customer_sites').select('id,site_type') as ScopedSelect)
         .eq('id', decision.selectedSiteId).eq('customer_id', decision.selectedCustomerId)
         .eq('facility_id', decision.meteringPointId).maybeSingle()
       if (error) throw error
       if (!data) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
+      own.site = data as unknown as JsonRecord
     }
     if (decision.selectedMeteringPointId) {
-      let query = (tenantDb(companyId).from('metering_points').select('id') as ScopedSelect)
+      let query = (tenantDb(companyId).from('metering_points').select('id,product_direction,measurement_type') as ScopedSelect)
         .eq('id', decision.selectedMeteringPointId).eq('customer_id', decision.selectedCustomerId)
         .eq('meter_point_id', decision.meteringPointId)
       if (decision.selectedSiteId) query = query.eq('site_id', decision.selectedSiteId)
       const { data, error } = await query.maybeSingle()
       if (error) throw error
       if (!data) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
+      own.meter = data as unknown as JsonRecord
     }
   }
+  return selected
 }
 
-async function applyInboundObjects(params:{actorUserId:string;caseId:string;companyId:string;inboundCase:EdielInboundCaseRow;objectDecisions:readonly EdielInboundObjectDecision[];note?:string|null}):Promise<EdielInboundCaseRow> {
+/** An unselected row the RPC would match by its own id must already have the direction of the original. */
+async function matchedObjectGraph(companyId: string, decision: EdielInboundObjectDecision, selected: { site: JsonRecord | null; meter: JsonRecord | null }): Promise<{ site: JsonRecord | null; meter: JsonRecord | null }> {
+  if (decision.mode === 'create_new_customer') return { site: null, meter: null }
+  const matched = async (table: 'customer_sites' | 'metering_points', columns: string, idColumn: string): Promise<JsonRecord | null> => {
+    const { data, error } = await (tenantDb(companyId).from(table).select(columns) as ScopedSelect)
+      .eq('customer_id', decision.selectedCustomerId).eq(idColumn, decision.meteringPointId).maybeSingle()
+    if (error) throw error
+    return data as unknown as JsonRecord | null
+  }
+  const site = selected.site ?? await matched('customer_sites', 'id,site_type', 'normalized_facility_id')
+  const meter = selected.meter ?? await matched('metering_points', 'id,product_direction,measurement_type', 'normalized_metering_point_id')
+  // The command states a direction for a row nobody selected, so a mixed row may not be narrowed by it either.
+  if ((!selected.site && site?.site_type === 'mixed') || (!selected.meter && (meter?.product_direction ?? meter?.measurement_type) === 'mixed')) {
+    throw new Error(PRODAT_DIRECTION_ERRORS.opposite)
+  }
+  return { site, meter }
+}
+
+async function applyInboundObjects(params:{actorUserId:string;caseId:string;companyId:string;inboundCase:EdielInboundCaseRow;objectDecisions:readonly EdielInboundObjectDecision[];note?:string|null;registerMeanings?:Record<string,string>}):Promise<EdielInboundCaseRow> {
   if(params.inboundCase.status==='applied'){
     const saved=objectApplication(params.inboundCase)
     if(!saved||saved.originalActorId!==params.actorUserId)throw new Error('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
@@ -1358,12 +1553,22 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
   let plan=objectApplication(current)
   if (plan && plan.originalActorId!==params.actorUserId) throw new Error('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
   if (plan && (plan.fingerprint !== fingerprint || plan.sourceHash!==sourceHash || stableObjectJson(plan.decisions)!==stableObjectJson(decisions))) throw new Error('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH')
+  // Only pending graph commands can still write a register on retry.
+  const completedKeys = new Set(savedPlan?.receipts.map(receipt => receipt.key))
+  const pending = registerCodeReview(message).filter(row => {
+    const index = application.objects.findIndex(object => object.objectId === row.objectId && object.identityAgency === row.identityAgency
+      && object.registers.some(register => register.segmentIndex === row.registerLineIndex))
+    if (index < 0) throw new Error('PRODAT_OBJECT_APPLICATION_CURRENT_SOURCE_REQUIRED')
+    return !completedKeys.has(objectKey(decisions[index]))
+  })
+  const investigations = requireRegisterInvestigations(pending, params)
   for (const decision of decisions) {
     if (decision.selectedMeteringPointId && !decision.selectedSiteId) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
     if (decision.mode==='link_existing_only' && (!decision.selectedSiteId || !decision.selectedMeteringPointId)) throw new Error('PRODAT_OBJECT_GRAPH_SELECTION_INVALID')
   }
-    await validateSelectedObjectGraphs(params.companyId, decisions)
-    const commands:CanonicalOnboardingCommand[]=[]
+    const selectedGraphs=await validateSelectedObjectGraphs(params.companyId, decisions)
+    let commands:CanonicalOnboardingCommand[]=[]
+    const legacyCommands:CanonicalOnboardingCommand[]=[], directions:InboundDirection[]=[]
     for (const decision of decisions) {
       const projection=parseInboundProdatBusinessData(message,decision)
       const scopedCase:EdielInboundCaseRow={...current,customer_id:null,site_id:null,metering_point_id:null,
@@ -1373,22 +1578,42 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
       // Object identity, not register index or array position, owns replay and
       // application identity. Changing a later decision cannot create a new key.
       const sourceId=`${current.id}:object:${digestObject([decision.meteringPointId,decision.identityAgency])}`
-      commands.push(inboundCustomerCommand({...decision,inboundCase:scopedCase,actorUserId:plan?.originalActorId ?? params.actorUserId,
-        selectedCustomerId:decision.selectedCustomerId ?? null,gridOwnerId,sourceId}))
+      const own=inboundDirection(projection,true)
+      const selectedGraph=selectedGraphs.get(objectKey(decision))!, graph=await matchedObjectGraph(params.companyId,decision,selectedGraph)
+      assertDirectionForGraph(own,graph)
+      // The command states every new-point column for a row nobody selected, so it would overwrite a registered one.
+      // A resumed plan is exempt: its own earlier attempt can have created the row.
+      if (!plan && ((graph.site && !selectedGraph.site) || (graph.meter && !selectedGraph.meter))) throw new Error(PRODAT_DIRECTION_ERRORS.selectionRequired)
+      directions.push(own)
+      const shared={...decision,inboundCase:scopedCase,actorUserId:plan?.originalActorId ?? params.actorUserId,
+        selectedCustomerId:decision.selectedCustomerId ?? null,gridOwnerId,sourceId,gridOwnerEdielId:own.gridOwnerEdielId}
+      commands.push(inboundCustomerCommand({...shared,direction:own.direction}))
+      if (plan) legacyCommands.push(inboundCustomerCommand({...shared,direction:legacyPlanDirection(projection,facts.messageCode),legacyPlanShape:true}))
     }
+  // A plan locked before the direction rule keeps its exact commands, because receipts and replay keys are bound
+  // to them. It may only continue when every row it can create gets the direction the original states.
+  if (plan && digestObject(commands) !== plan.commandHash && digestObject(legacyCommands) === plan.commandHash) {
+    if (createsWrongDirection(legacyCommands,decisions,directions)) throw new Error(PRODAT_DIRECTION_ERRORS.obsoletePlan)
+    commands=legacyCommands
+  }
   // Checksums detect accidental drift, not authority. Rebuild the only allowed
   // command shape from the wire and choices, even when stored commands are present.
   if (plan && (plan.originalActorId !== current.reviewed_by || digestObject(commands) !== plan.commandHash)) throw new Error('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH')
   if (!plan) {
     if (!['pending_review','failed'].includes(current.status)) throw new Error('PRODAT_OBJECT_APPLICATION_CASE_CHANGED')
     plan={version:1,revision:1,fingerprint,sourceHash,originalActorId:params.actorUserId,decisions,commands,commandHash:digestObject(commands),receipts:[]}
-    const saved=await compareAndSetObjectCase(current,{status:'approved',review_decision:{objectApplication:plan,note:trimOrNull(params.note)},
+    const saved=await compareAndSetObjectCase(current,{status:'approved',review_decision:{objectApplication:plan,note:trimOrNull(params.note),...addInvestigations(current,investigations)},
       reviewed_by:params.actorUserId,reviewed_at:new Date().toISOString(),failure_reason:null,updated_by:params.actorUserId})
     current=saved ?? await readObjectCase(params.caseId,params.companyId)
     plan=objectApplication(current)
     if (!plan || plan.fingerprint !== fingerprint) throw new Error('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH')
   }
   const mutation={caseId:params.caseId,companyId:params.companyId,fingerprint,actorUserId:params.actorUserId}
+  if (savedPlan && investigations.length) {
+    await mutateObjectPlan(mutation, row => ({ status: 'approved', review_decision: {
+      ...row.review_decision, ...addInvestigations(row, investigations),
+    } }))
+  }
   try {
     for (const [index,command] of commands.entries()) {
       current=await readObjectCase(params.caseId,params.companyId)

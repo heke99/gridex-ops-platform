@@ -10,12 +10,12 @@ import { assertE73RequestAgreement, reviewE73AgreementTerms, reviewE73Locations 
 const binding = {
   companyId: 'company', environment: 'test' as const, transactionId: 'T1', legalSender: '12345',
   legalReceiver: '54321', mandateId: 'mandate', routeId: 'route', certificateId: 'cert', agreementId: 'agreement',
-  seriesId: 'series', periodStart: '2026-11-01T00:00:00Z', periodEnd: '2026-11-02T00:00:00Z',
+  seriesId: 'series', periodStart: '2026-10-31T23:00:00Z', periodEnd: '2026-11-01T23:00:00Z',
   role: 'DDQ' as const, requested: 'E66' as const, installation: 'E17' as const,
 }
 const scope = { ...binding, now: new Date('2026-11-10T00:00:00Z') }
 const source: E73LocationSource = {
-  ...binding, validFrom: new Date('2026-11-01T00:00:00Z'), validUntil: new Date('2026-12-01T00:00:00Z'),
+  ...binding, validFrom: new Date('2026-10-31T23:00:00Z'), validUntil: new Date('2026-12-01T00:00:00Z'),
   queryRight: true, receiveRight: true, routeVerified: true, networkRole: 'MDR',
   objectKind: 'point', objectId: '735999260731000007', agency: '9', area: 'TES',
 }
@@ -31,7 +31,7 @@ function wire(s: E73LocationScope, locations: readonly string[]) {
     'UNH+1+UTILTS:D:02B:UN:E5SE5A', 'BGM+E73::260+DOC+9',
     'NAD+MS+12345:SVK:260','NAD+MR+54321:SVK:260','NAD+' + s.role,
     'IDE+24+T1', ...locations, 'LIN+++8716867000030:::9',
-    'DTM+324:202611010100202611020100:719', 'RFF+' + s.requested,
+    'DTM+324:202611010000202611020000:719', 'RFF+' + s.requested,
     'CCI+++E12::260', 'CAV+' + s.installation + '::260', 'UNT+' + (12 + locations.length) + '+1', '',
   ].join("'")
 }
@@ -86,7 +86,7 @@ it.each([
 })
 it.each([
   ['MS+12345','MS+54321'], ['MR+54321','MR+12345'], ['IDE+24+T1','IDE+24+T2'],
-  ['RFF+E66','RFF+S02'], ['202611010100','202611010200'], ['CAV+E17','CAV+E20'],
+  ['RFF+E66','RFF+S02'], ['202611010000','202611010100'], ['CAV+E17','CAV+E20'],
   ['NAD+DDQ','NAD+DGI'], ['E73::260','E74::260'], ['RFF+E66',"RFF+S02'RFF+E66"],
 ])('holds a different message component %s', (before,after) => {
   const raw = wire(scope, [point,single])
@@ -113,7 +113,7 @@ it.each(['DDQ','DGI'] as const)('compares the real %s E66 point builder and an a
   expect(compare({ ...scope, role }, { ...source, role }, raw.replace(single,'LOC+239+ZZZ:SVK:260'))).toEqual(held)
 })
 it('does not silently round the separately authorized period', () => {
-  const periodStart = '2026-11-01T00:00:15Z'
+  const periodStart = '2026-10-31T23:00:15Z'
   expect(reviewE73Locations({ ...scope, periodStart }, { ...source, periodStart }, [point,single])).toEqual(held)
 })
 it('holds repeated direction data or migrated legal parties', () => {
@@ -776,7 +776,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
       report.mockResolvedValue({data:{status:'qualified',companyId,actorUserId,environment,sourceMessageId:id(74),
         sourcePayloadHash:digest,sourceReceivedAt:received,sourceReceivedContext:birth,sourceContextHash:"d".repeat(64),evaluationUtcMs:Date.now(),
         objects:[{scope:{...selection,reason},classification:'private',
-          term:{kind:'bounded',endMinute:'202611020100'},purpose:{kind:'present',code:'B72'},original:{...original}}],heldObjects:[]},error:null})
+          term:{kind:'bounded',endMinute:'202611020000'},purpose:{kind:'present',code:'B72'},original:{...original}}],heldObjects:[]},error:null})
     }
     const rpc = vi.fn()
     const verify = () => assertE73RequestAgreement({ ...input, stage:'draft',
@@ -861,7 +861,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
       rows.ediel_route_profiles[0].application_reference=wrong
       await expect(assertE73RequestAgreement({...input,stage:'prepare',expected:{...expected,applicationReference:wrong}})).rejects.toThrow()
     })
-    it.each([{term:{kind:'bounded',endMinute:'202611020059'}},{purpose:{kind:'present',code:'B71'}},
+    it.each([{term:{kind:'bounded',endMinute:'202611012359'}},{purpose:{kind:'present',code:'B71'}},
       {purpose:{kind:'absent'}},{classification:null}])('holds inconsistent Z13 facts %j',async patch=>{
       Object.assign((await report()).data.objects[0],patch)
       await expect(verify()).rejects.toThrow()
@@ -919,7 +919,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
       await expect(assertE73RequestAgreement({...input,stage:'draft',raw,dgiSource,
         expected:{...expected,applicationReference:ref}})).rejects.toThrow()
     })
-    it.each([['202611010100','202611010101'],['202611020100','202611020059']])(
+    it.each([['202611010000','202611010001'],['202611020000','202611012359']])(
       'holds when the wire validity bound %s excludes a requested minute',async(from,to)=>{
         const wire=renderWire('V')
         expect(wire).toContain(from)
@@ -982,12 +982,12 @@ describe('AV07 live source selection with synthetic database ports', () => {
       ['ediel_data_access_grants',{ company_id:id(77) }], ['ediel_data_access_grants',{ revoked_at:scope.now.toISOString() }],
       ['ediel_data_access_grants',{ fields:['quality'] }], ['ediel_data_access_grants',{ object_ids:['other'] }],
       ['ediel_data_access_grants',{ product_ids:['other'] }], ['ediel_data_access_grants',{ valid_to:scope.now.toISOString() }],
-      ['ediel_data_access_grants',{ data_end:'2026-11-01T23:59:59.999999Z' }],
+      ['ediel_data_access_grants',{ data_end:'2026-11-01T22:59:59.999999Z' }],
       ['ediel_assignment_permission_links',{ assignment_id:id(77) }], ['metering_permissions',{ status:'revoked' }],
       ['metering_permissions',{ site_id:id(77) }], ['metering_permissions',{ grid_owner_id:id(77) }],
       ['metering_permissions',{ metering_point_id:id(77) }], ['metering_permissions',{ customer_id:id(77) }],
       ['metering_permissions',{ source_z14_message_id:id(77) }], ['metering_permission_sites',{ facility_id:'other' }], ['metering_permission_sites',{grid_area_code:'ANN'}],
-      ['metering_permission_sites',{ start_at:'2026-11-01T00:00:00.000001Z' }],
+      ['metering_permission_sites',{ start_at:'2026-10-31T23:00:00.000001Z' }],
       ['metering_permission_sites',{ metadata:{ source:'inbound_prodat_z14', edielMessageId:id(74), mode:'S18', product } }],
       ['tenant_actor_identifiers',{ identifier_value:'77777' }],
     ] as const)('holds altered %s %j', async (table, patch) => {

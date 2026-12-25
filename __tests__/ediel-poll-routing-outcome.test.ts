@@ -57,6 +57,7 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
   processQueuedInboundProcessingJobs: async () => ({ processed: 0, failed: 0 }),
   pollEdielMailbox: ports.poll,
   ensureDiagnosticEdielMessagesForInboundEmails: ports.diagnosticMessageIds,
+  listSplitPartEdielMessageIds: async () => [],
 }))
 vi.mock('@/lib/ediel/flows/inboundProcessing', () => ({ processInboundEdielMessage: ports.processMessage }))
 vi.mock('@/lib/inbound-mail/inboundOverdueMonitor', () => ({ createInboundOverdueTasks: async () => 0 }))

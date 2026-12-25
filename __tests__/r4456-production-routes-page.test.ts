@@ -19,7 +19,7 @@ const press = async (companyId = COMPANY) => {
   return openCompanyProductionRoutesAction(form).then(() => '', (error: Error) => error.message)
 }
 const REPLIES = { opened: [] as string[], closed: [] as unknown[], remaining: 0, problem: null as string | null }
-const outcome = (opened: boolean[], remaining = 0, replies: object = {}) => ({ remaining, replies: { ...REPLIES, ...replies }, results: opened.map((value, index) => ({ routeProfileId: `route-${index}`, opened: value, reasons: [] })) })
+const outcome = (opened: boolean[], remaining = 0, replies: object = {}) => ({ remaining, testSystem: { opened: [] as string[], problems: [] as string[] }, replies: { ...REPLIES, ...replies }, results: opened.map((value, index) => ({ routeProfileId: `route-${index}`, opened: value, reasons: [] })) })
 beforeEach(() => { Object.assign(io, { admin: true, failLog: false, logs: [] }); io.open.mockReset() })
 
 it('tries the chosen company only, logs it and tells the result', async () => {
@@ -31,6 +31,8 @@ it('tries the chosen company only, logs it and tells the result', async () => {
   io.open.mockResolvedValue(outcome([true], 0, { closed: [{}] })); expect(await press()).toContain('code=production_routes_some_closed')
   io.open.mockResolvedValue(outcome([true], 0, { problem: 'x' })); expect(await press()).toContain('code=production_routes_some_closed')
   io.open.mockResolvedValue(outcome([], 0, { opened: ['reply'], remaining: 2 })); expect(await press()).toContain('code=production_routes_remaining')
+  io.open.mockResolvedValue({ ...outcome([true]), testSystem: { opened: ['prov'], problems: ['Hinder.'] } }); expect(await press()).toContain('code=production_routes_some_closed')
+  expect(io.logs.at(-1)).toMatchObject({ metadata: { testSystemOpened: ['prov'], testSystemProblems: ['Hinder.'] } }); io.logs.pop()
   expect(io.logs.at(-1)).toMatchObject({ metadata: { repliesOpened: ['reply'], repliesClosed: 0, repliesRemaining: 2 } })
   io.open.mockRejectedValue(new Error('down')); vi.spyOn(console, 'error').mockImplementation(() => undefined); expect(await press()).toContain('code=production_routes_failed')
 })
@@ -41,11 +43,11 @@ it('needs a platform administrator, a company and a log', async () => {
 })
 it('shows each company with its routes, reasons and receivers without a certificate', () => {
   const html = renderToStaticMarkup(createElement(ProductionRoutes, { companies: [
-    { companyId: COMPANY, name: 'Bolag A', replies: { open: 3, missing: 4, closed: 5, unclear: ['91109'], problems: ['Hinder.'], reasons: [{ text: 'Skäl', routes: 5 }] }, closed: 2, quarantined: 1, reasons: [{ text: 'Orsak', routes: 1 }], withoutCertificate: [{ receiverEdielId: '91101', receiverName: 'Nät', families: ['PRODAT', 'UTILTS'], reason: 'Certifikatet är spärrat.' }] },
-    { companyId: 'b', name: 'Bolag B', replies: { open: 0, missing: 0, closed: 0, unclear: [], problems: [], reasons: [] }, closed: 0, quarantined: 0, reasons: [], withoutCertificate: [{ receiverEdielId: '91102', receiverName: null, families: ['PRODAT'], reason: 'Saknas.' }] },
+    { companyId: COMPANY, name: 'Bolag A', replies: { open: 3, missing: 4, closed: 5, unclear: ['91109'], problems: ['Hinder.'], reasons: [{ text: 'Skäl', routes: 5 }] }, testSystemMissing: 1, closed: 2, quarantined: 1, reasons: [{ text: 'Orsak', routes: 1 }], withoutCertificate: [{ receiverEdielId: '91101', receiverName: 'Nät', families: ['PRODAT', 'UTILTS'], reason: 'Certifikatet är spärrat.' }] },
+    { companyId: 'b', name: 'Bolag B', replies: { open: 0, missing: 0, closed: 0, unclear: [], problems: [], reasons: [] }, testSystemMissing: 0, closed: 0, quarantined: 0, reasons: [], withoutCertificate: [{ receiverEdielId: '91102', receiverName: null, families: ['PRODAT'], reason: 'Saknas.' }] },
   ] }))
   const [first, second] = [html.slice(0, html.indexOf('Bolag B')), html.slice(html.indexOf('Bolag B'))]
-  for (const text of ['3 öppna · 5 stängda · 4 saknas', 'Kvittensrutter kan inte skapas: Hinder.', '5 kvittensrutter: Skäl', 'oklar adress eller tillåter inte automatisk sändning för 91109', 'Bolag A', '2 stängda rutter', '1 avstängda UTILTS-rutter', '1 UTILTS-rutter: Orsak', 'Nät (91101) · PRODAT och UTILTS · Certifikatet är spärrat.', `value="${COMPANY}"`]) expect(first).toContain(text)
+  for (const text of ['3 öppna · 5 stängda · 4 saknas', 'Kvittensrutter kan inte skapas: Hinder.', '5 kvittensrutter: Skäl', 'Svar till testsystemet 91100: rutt saknas', 'oklar adress eller tillåter inte automatisk sändning för 91109', 'Bolag A', '2 stängda rutter', '1 avstängda UTILTS-rutter', '1 UTILTS-rutter: Orsak', 'Nät (91101) · PRODAT och UTILTS · Certifikatet är spärrat.', `value="${COMPANY}"`]) expect(first).toContain(text)
   expect(second).toContain('91102 · PRODAT · Saknas.'); expect(second).not.toContain('<form'); expect(second).not.toContain('91101')
   expect(renderToStaticMarkup(createElement(ProductionRoutes, { companies: [] }))).toBe('')
   expect(renderToStaticMarkup(createElement(ProductionRoutes, { companies: null }))).toContain('kunde inte läsas')

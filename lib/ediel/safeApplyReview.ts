@@ -9,6 +9,7 @@ import {applyConfirmedCustomerSource,isConfirmedCustomerSourceCandidate} from '@
 import {readReceivedProdatApplicationObjects} from '@/lib/ediel/core/receivedProdatApplicationObjects'
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan'
 import {guardReceivedProdatMeterExchangeApply} from '@/lib/ediel/sources/receivedProdatMeterExchangeApplyGuard'
+import { registerCodeReview, requireRegisterInvestigations, type RegisterInvestigation } from '@/lib/ediel/prodat/registerCodes'
 
 export type EdielSafeApplyReviewStatus = 'pending' | 'partially_applied' | 'applied' | 'rejected' | 'no_changes'
 
@@ -27,6 +28,7 @@ export type EdielSafeApplyDecisionResult = {
   status: 'applied' | 'rejected' | 'skipped'
   appliedCount: number
   skippedCount: number
+  registerCodeInvestigations?: RegisterInvestigation[]
   summary: string
 }
 
@@ -149,14 +151,53 @@ export async function listSafeApplyReviewItems(messages: EdielMessageRow[]): Pro
   return items
 }
 
+type StructuralApproval = {
+  actorUserId: string
+  edielMessageId: string
+  objectLineIndices?: number[]
+  note?: string | null
+  registerMeanings?: Record<string, string>
+}
+
+// NY.31. An investigation documents a manual check, never an applied effect.
+// Only the native receipt can exempt an already committed object on replay.
+async function reviewStructuralRegisters(message: EdielMessageRow, params: StructuralApproval): Promise<RegisterInvestigation[]> {
+  const rows = registerCodeReview(message).filter(row => row.status !== 'known'
+    && (!params.objectLineIndices || params.objectLineIndices.includes(row.lineIndex)))
+  if (!rows.length) return []
+  if (!message.company_id || !message.raw_payload) throw new Error('structural_apply_source_required')
+  const source = { companyId: message.company_id, sourceMessageId: message.id, rawPayload: message.raw_payload }
+  const committed = await readReceivedProdatFinalResponsePlan(source)
+  const applied = new Set(committed?.plans.filter(plan => plan.effectKind === 'structural')
+    .flatMap(plan => plan.objectLineIndices))
+  const pending = rows.filter(row => !applied.has(row.lineIndex))
+  if (!pending.length) return []
+  const application = await readReceivedProdatApplicationObjects(source)
+  if (!application) throw new Error('structural_apply_complete_own_application_required')
+  const selected = pending.filter(row => {
+    const object = application.objects.find(item => item.registers[0].segmentIndex === row.lineIndex)
+    if (!object || object.objectId !== row.objectId || object.identityAgency !== row.identityAgency
+      || !object.registers.some(register => register.segmentIndex === row.registerLineIndex)) {
+      throw new Error('structural_apply_requested_scope_invalid')
+    }
+    return object.applicationDecision === 'accepted'
+  })
+  const investigations = requireRegisterInvestigations(selected, params)
+  if (investigations.length) {
+    await createEdielMessageEvent({
+      actorUserId: params.actorUserId, eventCompanyId: message.company_id, edielMessageId: message.id,
+      eventType: 'manual_note', eventStatus: 'info',
+      message: 'Handläggaren har utrett räkneverkskoder inför prövning av registerändringar.',
+      payload: { registerCodeInvestigations: investigations },
+    })
+  }
+  return investigations
+}
+
 /** Approval consumes the original source owner, never mutable proposal labels
  * or parsed values. The native boundary keeps the complete original partition, atomically commits
  * qualified own scopes, and preserves each original scope receipt on retry. */
-export async function approveSafeMasterdataChanges(params: {
-  actorUserId: string
-  edielMessageId: string
-  objectLineIndices?:number[]
-}): Promise<EdielSafeApplyDecisionResult> {
+export async function approveSafeMasterdataChanges(params: StructuralApproval): Promise<EdielSafeApplyDecisionResult> {
   const { getEdielMessageById } = await import('@/lib/ediel/db')
   const message = await getEdielMessageById(params.edielMessageId)
   if (!message?.company_id || !isSafeApplyCandidate(message)) throw new Error('structural_apply_source_required')
@@ -167,7 +208,11 @@ export async function approveSafeMasterdataChanges(params: {
     return {messageId:message.id,status:'applied',appliedCount:receipt.appliedCount,skippedCount:0,summary:'En daterad kundversion har källbunden livshändelsehistorik.'}
   }
   await assertEdielTenantActor({ companyId: message.company_id, actorUserId: params.actorUserId, permission: 'metering.write' })
+  const indices = params.objectLineIndices
+  if (indices && (!indices.length || indices.some(index => !Number.isSafeInteger(index) || index < 0)
+    || new Set(indices).size !== indices.length)) throw new Error('structural_apply_requested_scope_invalid')
   await guardReceivedProdatMeterExchangeApply(message,params.objectLineIndices)
+  const investigations = await reviewStructuralRegisters(message, params)
   const { data, error } = await supabaseService.rpc('ediel_apply_reviewed_structure_objects_v2', {
     p_company_id: message.company_id, p_source_message_id: message.id, p_actor_user_id: params.actorUserId,p_object_line_indices:params.objectLineIndices??null,
   })
@@ -179,6 +224,7 @@ export async function approveSafeMasterdataChanges(params: {
   if (data.sourceMessageId !== message.id || !Number.isSafeInteger(data.appliedCount) || Number(data.appliedCount) < 1
     || !Array.isArray(data.objects) || !data.objects.length) throw new Error('structural_apply_receipt_invalid')
   return { messageId: message.id, status: 'applied', appliedCount: Number(data.appliedCount), skippedCount: Number.isSafeInteger(data.skippedCount)?Number(data.skippedCount):0,
+    ...(investigations.length ? { registerCodeInvestigations: investigations } : {}),
     summary: `${data.appliedCount} registerversioner har källbunden strukturhistorik.` }
 }
 

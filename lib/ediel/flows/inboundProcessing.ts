@@ -21,12 +21,15 @@ import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft';
 import {readRetainedProdatDocumentHold} from '@/lib/ediel/ack/retainedProdatDocumentHold';
+import { isInterchangeFile, isInterchangeFilePart } from '@/lib/ediel/ack/interchangeFile';
 import {readUnattributedTechnicalIntake} from '@/lib/ediel/inbound/receptions';
 import {createReceivedErrApplicationAcks} from '@/lib/ediel/flows/receivedErrApplicationAcks';
 import {loadCustomerLifeEventValidationContext} from '@/lib/ediel/production/lifeEventSource';
 import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLifeEvent';
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
+import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
+import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
 import {tenantSelect} from '@/lib/supabase/tenantQuery';
 import {recordHeldSupplyReplies} from '@/lib/ediel/flows/heldSupplyReplyReview';
@@ -74,7 +77,7 @@ import { answerWrongRecipient } from '@/lib/ediel/ack/wrongRecipientAck'
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
-import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
+import { syncActorTestingGlobally } from "./inboundActorTestingSync";
 import {
   resolveCanonicalRuntimeDecisionWithRegistry,
   hasReceivedCanonicalProdatPartialOwner,
@@ -94,7 +97,7 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
-import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
@@ -176,7 +179,7 @@ async function createAckBlockedEvent(params: {
   });
 }
 
-async function createAckIfMissing(params: {
+type CreateAckInput = {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -187,7 +190,13 @@ async function createAckIfMissing(params: {
   relatedTransactionReference?:string;
   onProtectedExisting?:()=>void;
   onCreated?:(id:string)=>void;
-}) {
+};
+/** Bara en CONTRL kan utebli: när originalet är en del av en fil. */
+async function createAckIfMissing(params: CreateAckInput & { ackFamily: "APERAK" | "UTILTS_ERR" }): Promise<EdielMessageRow>;
+async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageRow|null>;
+async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageRow|null> {
+  // NY.54, R5.20: filen besvaras med en enda CONTRL, från filens eget original. En del får ingen egen.
+  if(params.ackFamily==='CONTRL'&&await isInterchangeFilePart(params.sourceMessage))return null;
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,
@@ -293,68 +302,6 @@ function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
   );
 }
 
-async function syncActorTestingGlobally(params: {
-  actorUserId: string;
-  message: EdielMessageRow;
-  phase:
-    | "pre_business_processing"
-    | "post_ack_processing"
-    | "post_generic_processing";
-  autoRespond?: boolean;
-  autoSend?: boolean;
-}): Promise<boolean> {
-  if (!isActorTestingInboundCandidate(params.message)) return false;
-
-  try {
-    const synced = await syncActorTestingForMessage({
-      actorUserId: params.actorUserId,
-      edielMessage: params.message,
-      autoRespond: params.autoRespond,
-      autoSend: params.autoSend,
-    });
-
-    if (!synced) return false;
-
-    await createEdielMessageEvent({
-      actorUserId: params.actorUserId,
-      edielMessageId: params.message.id,
-      eventType: "linked",
-      eventStatus: "success",
-      message:
-        "Meddelandet synkades automatiskt till Aktörstest & Produktionssättning.",
-      payload: {
-        actorTestingGlobalHook: true,
-        phase: params.phase,
-        companyId: synced.companyId,
-        testKey: synced.testKey,
-        status: synced.status,
-        // The AGT engine can also return earlier responses that it reattached.
-        linkedAckMessageIds: synced.createdAckMessages.map(
-          (message) => message.id,
-        ),
-      },
-    });
-
-    return true;
-  } catch (error) {
-    await createEdielMessageEvent({
-      actorUserId: params.actorUserId,
-      edielMessageId: params.message.id,
-      eventType: "manual_note",
-      eventStatus: "warning",
-      message:
-        "Aktörstest-synk kunde inte köras automatiskt för inbound-meddelandet.",
-      payload: {
-        actorTestingGlobalHook: true,
-        phase: params.phase,
-        error: formatErrorMessage(error, "Aktörstest-synk misslyckades."),
-      },
-    }).catch(() => null);
-
-    return false;
-  }
-}
-
 function canonicalResponsePlanFromMessage(
   message: EdielMessageRow,
 ): CanonicalResponsePlanItem[] {
@@ -407,7 +354,7 @@ async function applyCanonicalRuntimeDecision(params: {
     try{deathStatusContext=await loadCustomerLifeEventValidationContext(params.message,params.actorUserId)}
     catch(error){lifeEventSourceReadFailure=formatErrorMessage(error,'Kundhändelsens skyddade källa kunde inte läsas.')}
   }
-  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId});
+  const decision = await resolveCanonicalRuntimeDecisionWithRegistry(params.message,{deathStatusContext,actorUserId:params.actorUserId},{commitZ04DReference:true});
   // Registrets PRODAT-regler i läget logg sparas per bolag. Kastar aldrig och ändrar varken beslut eller kvittens.
   await recordCanonicalProdatRuleLog({...params.message,company_id:params.resolvedCompanyId},decision);
   // Only the opaque result of this exact rule invocation may keep independent
@@ -552,13 +499,15 @@ async function recordBackendAutomationPipelineTrace(params: {
 }
 
 async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
+  const testSystem = params.message.environment === "production";
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: "validated",
     eventStatus: "info",
-    message: "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
-    payload: { inboundEnvironmentGate: TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
+    message: testSystem ? "Testsystemet 91100: originalet är lagrat och besvarat som ett aktörstest. Inga affärseffekter."
+      : "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
+    payload: { inboundEnvironmentGate: testSystem ? TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY : TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
       authorizesBusinessEffects: false },
   });
 }
@@ -745,9 +694,27 @@ async function readSupplyAnswer(companyId:string,messageId:string):Promise<Suppl
  * supply knows only the answer, so an already settled task keeps its text there. */
 async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReceptionState,unrouted=false):Promise<void>{
   if(message.message_family!=='PRODAT'||message.message_code!=='Z04'||message.direction!=='inbound'||!message.company_id||!message.raw_payload
-    ||inboundBusinessEffectsSuppressed(message)||!readSupplyReceptionNotice(message.raw_payload))return;
-  const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
-  if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+    ||inboundBusinessEffectsSuppressed(message))return;
+  const notice=readSupplyReceptionNotice(message.raw_payload);
+  if(!notice)return;
+  try{
+    const stored=await readSupplyAnswer(message.company_id,message.id),answer=stored==='missing'&&unrouted?'unrouted':stored;
+    if(answer!=='rejected')await receiveSupplyNotice(message,state??'ground_missing',answer,state!==undefined||(answer!=='positive'&&answer!=='partial'));
+  }finally{
+    // PM.13: an unknown or missing field 319 has its own task, also when everything
+    // was refused. It reads the saved decision only, never the answer. A failure is
+    // thrown and the next run tries again.
+    if(notice.subtype!=='A')await ensureZ04DReferenceTask(message);
+  }
+}
+
+/** PM.13: the saved decision about field 319 is missing or belongs to other bytes.
+ * Nothing is answered. The message says why, and the error itself is unchanged. */
+async function noteReferenceHold(actorUserId:string,message:EdielMessageRow,error:unknown):Promise<void>{
+  if(!(error instanceof Z04DReferenceDecisionHold))return;
+  await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'error',
+    message:'Behandlingen är stoppad. Det sparade beslutet om fält 319 saknas eller hör inte till originalet. En handläggare måste granska meddelandet. Inget nytt svar skapas.',
+    payload:{productionReferenceDecision:'held',authorizesBusinessEffects:false}}).catch(()=>null);
 }
 
 /** KQ7, NY.44: a permission notice held for review is still answered in time when
@@ -1056,12 +1023,13 @@ export async function processInboundEdielMessage(params: {
   // The private born disposition is permanent and precedes any legal patch.
   // Its read failure cannot be treated as an ordinary source or an ACK basis.
   const protectedIntake = message.direction==='inbound' && message.company_id===null
-    && message.message_standard==='edifact' && ['PRODAT','UTILTS'].includes(message.message_family)
+    && message.message_standard==='edifact' && (['PRODAT','UTILTS'].includes(message.message_family) || isInterchangeFile(message.raw_payload))
     ? await readUnattributedTechnicalIntake({actorUserId,sourceMessageId:message.id,
       sourcePayloadHash:createHash('sha256').update(message.raw_payload ?? '', 'utf8').digest('hex'),environment:message.environment})
     : null;
 
-  if(message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
+  // NY.54: en fils original bär bara filens CONTRL. Kvittenserna i filen behandlas på sina egna delar.
+  if(!protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
     // A protected old own receipt is read before current route/guide/runtime
     // loaders and public projection writes. Legacy summaries stay unknown.
     const committed=await readCommittedInboundAck({actorUserId,message});
@@ -1155,7 +1123,7 @@ export async function processInboundEdielMessage(params: {
         // Automatic test communication needs both the protected syntax owner
         // and the actual freshly persisted or protected retained CONTRL. This
         // local result never authorizes the separate business-source owner.
-        if(syntax.ok && qualifiedSyntax?.syntaxDecision==='accepted' && qualifiedSyntax.sourceHash===endpoint.sourceHash
+        if(technicalAck && syntax.ok && qualifiedSyntax?.syntaxDecision==='accepted' && qualifiedSyntax.sourceHash===endpoint.sourceHash
           && technicalAck.company_id===endpoint.companyId && technicalAck.environment===endpoint.environment
           && technicalAck.direction==='outbound' && technicalAck.message_family==='CONTRL'
           && technicalAck.related_message_id===message.id && typeof technicalAck.raw_payload==='string' && technicalAck.raw_payload.length>0) {
@@ -1182,14 +1150,21 @@ export async function processInboundEdielMessage(params: {
   // freshly created first reply keeps the ordinary tenant/validation path.
   // Actor/source refusals propagate outside the technical diagnostic catch.
   if(retainedAcceptedTechnicalAcknowledgement
-    &&await readRetainedProdatDocumentHold({actorUserId,sourceMessage:message,syntax:selectedSyntax}))return message;
+    &&await readRetainedProdatDocumentHold({actorUserId,sourceMessage:message,syntax:selectedSyntax}).catch(async(error:unknown)=>{
+      await noteReferenceHold(actorUserId,message,error);throw error;
+    })){
+    // The first run may have stopped before its task about field 319 was saved.
+    if(isReceivedProduction(message)&&!inboundBusinessEffectsSuppressed(message))await ensureZ04DReferenceTask(message);
+    return message;
+  }
 
   if(protectedIntake) {
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
-      message:'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
+      message:isInterchangeFile(message.raw_payload)?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
+        :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
     // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
-    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT')
+    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload))
       await answerWrongRecipient({actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
     return message;
   }
@@ -1238,7 +1213,9 @@ export async function processInboundEdielMessage(params: {
 
   // S-läge (R44.3 D43.2–D43.5): S-svar hålls för en person före affärsbedömning, svar och
   // verkställande. Personens beslut är beviset; ingenting tillämpas automatiskt.
-  const sModeHold = await holdInboundSModeTransactions(async (fn, args) => {
+  // Testsystemets svar blir aldrig ett ärende som en person kan verkställa.
+  const sModeHold = tenantResolvedMessage.environment === "production" && inboundBusinessEffectsSuppressed(tenantResolvedMessage)
+    ? { held: false as const, results: [] } : await holdInboundSModeTransactions(async (fn, args) => {
     const { data, error } = await supabaseService.rpc(fn, args);
     return { data, error: error ? { message: error.message } : null };
   }, { actorUserId, message: tenantResolvedMessage });
@@ -1260,6 +1237,7 @@ export async function processInboundEdielMessage(params: {
     originalMessage: message,
     resolvedCompanyId: tenantResolution.companyId,
   }).catch(async (error: unknown) => {
+    await noteReferenceHold(actorUserId,tenantResolvedMessage,error);
     // A Z04A/Z04D that could not be examined at all still gets its task. A
     // security refusal writes nothing. The failure itself is unchanged. A
     // task that cannot be created is reported on the message.
@@ -1418,7 +1396,7 @@ export async function processInboundEdielMessage(params: {
     try {
       const handled = acceptedTechnicalAcknowledgementCompanyId !== null &&
         acceptedTechnicalAcknowledgementCompanyId === runtimeMessage.company_id &&
-        await syncActorTestingGlobally({
+        isActorTestingInboundCandidate(runtimeMessage) && await syncActorTestingGlobally({
           actorUserId, message: runtimeMessage, phase: "pre_business_processing",
           autoRespond: true, autoSend: true,
         });
@@ -1468,7 +1446,7 @@ export async function processInboundEdielMessage(params: {
   ) {
     await processInboundAckMessage({ actorUserId, message: runtimeMessage });
     if(runtimeMessage.message_family==='UTILTS_ERR')await acknowledgeCommittedReceivedErr(actorUserId,runtimeMessage);
-    await syncActorTestingGlobally({
+    if (isActorTestingInboundCandidate(runtimeMessage)) await syncActorTestingGlobally({
       actorUserId,
       message: runtimeMessage,
       phase: "post_ack_processing",
@@ -1569,6 +1547,7 @@ export async function processInboundEdielMessage(params: {
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
         if(received)await settleSupplyNotice(runtimeMessage,supplyState);
+        if(supply&&!supply.fullyApplied&&isReceivedProduction(runtimeMessage))await noteWaitingProduction(runtimeMessage,supply);
         // Preserve the established single-supply projections through an exact
         // native replay only after every scope is committed. Multipart and
         // permission responses never select a first parsed target here.

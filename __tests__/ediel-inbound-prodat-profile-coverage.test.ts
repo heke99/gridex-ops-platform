@@ -205,8 +205,6 @@ describe('inbound PRODAT profile coverage', () => {
     ['Z15V with a register index but no installation', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'", "LIN+1+++1:1'")],
     ['Z15V and Z15VH objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'S18'])],
     ['Z15V and Z15C objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'Z24'])],
-    ['Z15V with the supplier application reference', inboundProdatWire(kind('Z15', 'V'), ['S17'], { application: '23-DDQ-PRODAT' })],
-    ['Z15VH with the supplier application reference', inboundProdatWire(kind('Z15', 'VH'), ['S18'], { application: '23-DDQ-PRODAT' })],
     ['Z15 with the refusal reason of Z14', inboundProdatWire(kind('Z15', 'V'), ['Z96'])],
     ['Z15V with two references', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: ['OWN-1', 'OTHER'] })],
     ['Z15V with the reason in the header', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'CCI++Z13'CAV+S17'", "CCI++Z13'CAV+S17'LIN+1++735999000000000001:::9'")],
@@ -216,6 +214,14 @@ describe('inbound PRODAT profile coverage', () => {
     expect(result.id).toBeNull()
     expect(result.stored).toEqual([])
     expect(result.refusal).toBe('23514:canonical_inbound_rule_profile_resolution_failed:PRODAT:Z15:2026-09-21:3')
+  })
+  // SV.02: a wrong field 311 goes to the protected rejection and still gets no ordinary profile or row.
+  it.each([['V', 'S17'], ['VH', 'S18']])('rejects Z15%s with the supplier application reference and gives it no profile', async (subtype, reason) => {
+    const raw = inboundProdatWire(kind('Z15', subtype), [reason], { application: '23-DDQ-PRODAT' })
+    await expect(receive(raw)).rejects.toThrow('undeclared_inbound_fixture_rpc:ediel_create_assigned_prodat_header_negative_v1')
+    expect(io.rpc.mock.calls.filter(([called]) => called === RESOLVER)).toEqual([])
+    expect(io.rpc.mock.calls.find(([called]) => called === 'ediel_create_assigned_prodat_header_negative_v1')?.[1]).toMatchObject({ p_company_id: company, p_expected_raw_payload: raw })
+    expect((await db.query('SELECT id FROM public.ediel_messages')).rows).toEqual([])
   })
   it('stops a Z15V in another message version than the profile it would get', async () => {
     await expect(receive(inboundProdatWire(kind('Z15', 'V'), ['S17'], { association: 'E2SE5A' }))).rejects.toThrow('permission_reporting_birth_association_mismatch')

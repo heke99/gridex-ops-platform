@@ -34,6 +34,7 @@ function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) 
         <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
           <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
           <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+          {item.mailId ? <p className="mt-3"><Link className="font-bold underline" href={`/admin/inbound-mail/${item.mailId}`}>Öppna mejlet</Link></p> : null}
         </article>
       ))}
     </section>
@@ -75,12 +76,12 @@ function CaseLink({ issueType, mailId, messageId }: { issueType: unknown; mailId
   return typeof messageId === 'string' && messageId ? <Link className={className} href={`/admin/ediel/messages/${messageId}`}>Öppna meddelande</Link> : null
 }
 
-/** PROV.A14: flera meddelanden i samma utbyte hålls, men den tekniska kvittensen är planerad. */
+/** NY.54, PROV.A14: en fil med flera meddelanden hålls. Listan visar filens tekniska kvittens. */
 function HeldPackaging({ items, feedback, ok }: { items: HeldPackagingContrl[] | null; feedback: string | null; ok: boolean }) {
   return (
     <section id="hallna-utbyten" aria-labelledby="hallna-utbyten-rubrik" className="space-y-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <h2 id="hallna-utbyten-rubrik" className="text-lg font-black text-slate-950">Hållna utbyten med planerad CONTRL</h2>
-      <p className="text-sm text-slate-700">Utbytet innehåller flera meddelanden och fördelas inte. Beslutet köar bara den tekniska kvittensen. Det ger ingen affärseffekt och tilldelar inget bolag.</p>
+      <p className="text-sm text-slate-700">Filen innehåller flera meddelanden och hålls. Kvittensen köas automatiskt när exakt ett bolag äger mottagaradressen. Annars köar du den här när felet är rättat. Beslutet köar bara den tekniska kvittensen. Det ger ingen affärseffekt och tilldelar inget bolag.</p>
       {feedback ? <p role={ok ? 'status' : 'alert'} className={`rounded-2xl border p-3 text-sm font-semibold ${ok ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-red-200 bg-red-50 text-red-950'}`}>{feedback}</p> : null}
       {items === null ? <p role="alert">De hållna utbytena kunde inte läsas.</p> : items.length === 0 ? <p>Inga hållna utbyten.</p> : items.map((item) => (
         <article key={item.inboundEmailMessageId} className="space-y-2 rounded-2xl border border-slate-200 p-4 text-sm">

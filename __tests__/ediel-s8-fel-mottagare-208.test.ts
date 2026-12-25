@@ -10,6 +10,8 @@ import { periodAt } from '@/lib/ediel/rules/registry'
 
 const io = vi.hoisted(() => ({ raw: '', extra: {} as Record<string,unknown>, write:vi.fn(), guard:vi.fn(), stale:false }))
 const mocks = vi.hoisted(() => ({ tenant: vi.fn(), status: vi.fn(), parse: vi.fn(async () => 'parse1'), task: vi.fn(), link: vi.fn(), unresolved: vi.fn(), safe: vi.fn() }))
+// Ärendet om filen har egna prov med riktig databas (r4456-file-contrl-every-family).
+vi.mock('@/lib/inbound-mail/unreadableMailCase', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/inbound-mail/unreadableMailCase')>(), recordRejectedInterchangeCase: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
     const result = () => table === 'inbound_email_messages'

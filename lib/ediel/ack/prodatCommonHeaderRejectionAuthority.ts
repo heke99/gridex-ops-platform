@@ -1,4 +1,6 @@
 import {prodatCommonHeaderNegativeAckRouteQualification,type ProdatCommonHeaderNegativeAckRoute} from './prodatCommonHeaderNegativeAckRoute'
+import {observeAssignedProdatHeaderNegative} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import type {ProdatApplicationReference} from '@/lib/ediel/rulebook/prodatApplicationReference'
 import {supabaseService} from '@/lib/supabase/service'
 import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 import {evidenceHash} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -14,8 +16,8 @@ export type ProdatCommonHeaderRejectionEvidence=Readonly<{
  negativeField?:{fieldCode:'202'|'311'|'223'|'208';ercCode:'41'|'42';text:string}
  replyApplicationReference?:string|null
  applicationReferenceCorrection?:Readonly<{sourceEdition:string;sourceSha256:string;tableIndex:105;page:120;fieldCode:'311';
-  originalApplicationReference:null;expectedApplicationReference:'23-DDQ-PRODAT';processEdition:string;canonicalProjection:Record<string,unknown>;
-  actorRole:'electricity_supplier';market:'electricity'}>
+  originalApplicationReference:string|null;expectedApplicationReference:ProdatApplicationReference;processEdition:string;canonicalProjection:Record<string,unknown>;
+  actorRole:'electricity_supplier'|'energy_service_company';market:'electricity'}>
  /** SV.11: den juridiska mottagaren finns inte hos något bolag. Originalet har då inget bolag. */
  basis?:'legal_receiver_unknown'
  guide:AuthoritativeEdielGuide
@@ -30,20 +32,23 @@ export function commonHeaderRejectionField(e:ProdatCommonHeaderRejectionEvidence
  return field
 }
 /** Only the frozen private source READ can qualify the P page120 field311
- * exception. The original APP stays physically absent. Ordinary replies copy it. */
+ * exception (SV.02). The original APP stays as received, absent or wrong.
+ * The expected code follows the source's own message code and reason. Ordinary replies copy it. */
 export function commonHeaderReplyApplicationReference(e:ProdatCommonHeaderRejectionEvidence):string|null {
  const qualified=evidenceSources.has(e),field=commonHeaderRejectionField(e)
  if(!qualified||!field)throw Error('ediel_common_header_rejection_basis_required')
  const actual=e.identities.applicationReference,reply=e.replyApplicationReference??actual
  if(reply===actual)return actual
  const p=e.applicationReferenceCorrection,projection=p?.canonicalProjection
- if(field.fieldCode!=='311'||field.ercCode!=='41'||actual!==null||reply!=='23-DDQ-PRODAT'||!p
+ const observed=observeAssignedProdatHeaderNegative(evidenceSources.get(e)?.raw_payload),process=observed?.field==='311'?observed.process:null
+ if(field.fieldCode!=='311'||!process||observed?.field!=='311'||observed.originalApplicationReference!==actual
+  ||field.ercCode!==(actual===null?'41':'42')||reply!==process.applicationReference||!p
   ||p.sourceSha256!=='83c2f1d2915851d2e670731f6ab404ef06c9b9def282afbafdfa0eda836a6e95'
-  ||p.tableIndex!==105||p.page!==120||p.fieldCode!=='311'||p.originalApplicationReference!==null
-  ||p.expectedApplicationReference!==reply||p.actorRole!=='electricity_supplier'||p.market!=='electricity'
+  ||p.tableIndex!==105||p.page!==120||p.fieldCode!=='311'||p.originalApplicationReference!==actual
+  ||p.expectedApplicationReference!==reply||p.actorRole!==process.actorRole||p.market!=='electricity'
   ||p.processEdition!=='111385d7f0a83dd865de369ccee9aae3dc52098a5d3105cb3bacb4070ff7579b'
-  ||p.sourceEdition!=='362242319584246d24507e2a3c7aa6530dfda17a5aa7b0ed4f8f7d7390f66dd0'||projection?.family!=='PRODAT'||projection.code!=='Z04'||projection.subtype!=='H'
-  ||projection.transactionReasonCode!=='Z25'||!Array.isArray(projection.receiverRoles)||projection.receiverRoles.length!==1||projection.receiverRoles[0]!=='supplier'
+  ||p.sourceEdition!=='362242319584246d24507e2a3c7aa6530dfda17a5aa7b0ed4f8f7d7390f66dd0'||projection?.family!=='PRODAT'||projection.code!==process.code||projection.subtype!==process.subtype
+  ||projection.transactionReasonCode!==process.transactionReasonCode||!Array.isArray(projection.receiverRoles)||projection.receiverRoles.length!==1||projection.receiverRoles[0]!==process.receiverRole
   ||!Array.isArray(projection.applicationReferences)||projection.applicationReferences.length!==1||projection.applicationReferences[0]!==reply)
   throw Error('ediel_common_header_application_correction_required')
  return reply

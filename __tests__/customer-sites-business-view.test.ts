@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { CustomerSiteRow, GridOwnerRow, MeteringPointRow } from '@/lib/masterdata/types'
 import SitesView from '@/components/admin/customers/CustomerSitesBusinessView'
+
+// Static rendering does not wait for forms that load on demand.
+vi.mock('@/components/admin/customers/lazyCustomerForms', async () => ({ ProductionProposal: (await import('@/components/admin/production/ProductionProposal')).default }))
 const site = (id: string, extra = {}) => ({ id, company_id: 'company-a', customer_id: 'customer', site_name: `Anläggning ${id}`, facility_id: `735999${id}`, site_type: 'consumption', status: 'active', grid_owner_id: 'owner', price_area_code: 'SE3', move_in_date: '2026-12-01', move_out_date: '2027-06-30', street: 'Testvägen 1', postal_code: '11122', city: 'Teststad', ...extra }) as CustomerSiteRow
 const point = (id: string, siteId: string, extra = {}) => ({ id, site_id: siteId, customer_id: 'customer', company_id: 'company-a', meter_point_id: `735888${id}`, status: 'active', measurement_type: 'consumption', grid_owner_id: 'owner', price_area_code: 'SE3', ...extra }) as MeteringPointRow
 const owners = [{ id: 'owner', name: 'Syntetisk nätägare' }, { id: 'different-owner', name: 'Annan nätägare' }] as GridOwnerRow[]
@@ -93,4 +96,13 @@ it('gives same-name sites distinct accessible metering region names', () => {
   const html = render([site('one', { site_name: 'Bostad' }), site('two', { site_name: 'Bostad' })])
   expect(html).toContain('aria-label="Mätpunkter för anläggning 1: Bostad"')
   expect(html).toContain('aria-label="Mätpunkter för anläggning 2: Bostad"')
+})
+
+// r4456: NY.63
+it('offers a proposal only for an authorized production point of this customer',()=>{
+  const props={companyId:'company-a',customerId:'customer',primarySiteId:'one',sites:[site('one')],gridOwners:owners,
+    meteringPoints:[point('only','one',{measurement_type:'production'}),point('other','one',{measurement_type:'production',customer_id:'elsewhere'}),point('normal','one')]}
+  const label='Meddelandeförslag för produktion'
+  expect(renderToStaticMarkup(React.createElement(SitesView,props))).not.toContain(label)
+  expect(renderToStaticMarkup(React.createElement(SitesView,{...props,canPlanProduction:true})).split(label)).toHaveLength(2)
 })

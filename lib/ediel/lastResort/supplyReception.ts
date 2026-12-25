@@ -29,7 +29,7 @@ export type SupplyReceptionNotice = Readonly<{
 }>
 
 /** Tiden i PRODAT är svensk normaltid (UTC+1) hela året. Dagen är den svenska kalenderdagen. */
-function swedishDay(value: string | undefined): string | null {
+export function swedishDay(value: string | undefined): string | null {
   const parts = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(value ?? '')
   const at = parts ? new Date(`${parts[1]}-${parts[2]}-${parts[3]}T${parts[4]}:${parts[5]}:00+01:00`) : null
   if (!at || !Number.isFinite(at.getTime())) return null
@@ -107,10 +107,15 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
     'Nätföretaget har anmält leverans (Z04A) och mottagning av el (Z04D) i samma meddelande.', facts, answer,
     steps(['Fråga nätföretaget i dag vad som gäller för varje anläggning.', ...customer])].join('\n') }
 
+  // NY.59, NY.62: ett mottaget Z04D är sin egen grund. Inget underlag eller avtal behöver registreras.
+  const receive = state === 'supply_started' ? customer : ['Hitta kunden och anläggningen i fält 319, eller lägg upp dem.',
+    'Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds. Alla anläggningar som svaret godtar registreras samtidigt.',
+    answered === 'partial' ? 'Kontrollera de avvisade anläggningarna med nätföretaget. Stäng sedan uppgiften själv.' : 'Uppgiften stängs när alla är registrerade och svaret är på väg.']
+
   if (subtype === 'D') return { dueAt, title: 'Ta hand om anmälan om mottagning av el (Z04D)', description: [
     'Nätföretaget har anmält att bolaget ska ta emot el från en anläggning.', facts, answer,
     'Mottagningsplikten gäller alltid. Svara inte nej för att bolaget saknar öppna produktionsavtal eller för att anläggningens storlek är ovanlig.',
-    steps(['Kontrollera att uttagspunkten i fält 319 hör till samma kund.', ...customer, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
+    steps(['Kontrollera att uttagspunkten i fält 319 hör till samma kund.', ...receive, 'Fråga nätföretaget i dag om något i anmälan är oklart.'])].join('\n') }
 
   if (periods.has('crosses_2027_07_01') || periods.has('undetermined')) return { dueAt, title: 'Avgör vilken regel som gäller för Z04A', description: [
     'Nätföretaget har anmält bolaget som elleverantör. Datumen avgör inte ensamma om det gäller anvisning (före den 1 juli 2027) eller sistahandsleverans (från den 1 juli 2027).',
@@ -118,8 +123,8 @@ export function supplyReceptionTask(notice: SupplyReceptionNotice, state: Supply
 
   if (periods.has('last_resort')) return { dueAt, title: 'Registrera anmälan om sistahandsleverans', description: [
     'Nätföretaget har skickat ett Z04A. Övertagandet och informationen till kunden följs i ärendet.', facts, answer,
-    'Systemet har inte kontrollerat att bolaget är sistahandsleverantör i nätområdet.',
-    steps([`Kontrollera i dag med nätföretaget att bolaget är sistahandsleverantör i nätområdet.`,
+    'Ett positivt svar betyder inte att rollen är på. Kontrollera offentliggörandet och beslutet för området.',
+    steps([`Kontakta nätföretaget i dag om uppgift eller orsak saknas. Om bolaget är utsett och rollen är av ska ansvarig genast pröva aktivering.`,
       ...(notice.startDays.some(start => start !== notice.documentDay) ? ['Anmälningsdagen och startdagen skiljer sig. Avgör vilken dag som gäller.'] : []),
       'Registrera ärendet. Då stängs uppgiften.'])].join('\n') }
 

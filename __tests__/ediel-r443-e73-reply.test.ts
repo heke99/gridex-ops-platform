@@ -1,3 +1,4 @@
+import { tableDdl } from './helpers/canonicalPgliteSchema'
 import { firstIde, secondIde, rejectedIde, mixedResult, installMixed, mixedWire } from './helpers/e66MixedEvidenceFixture'
 import { incoming, installSync, routine, otherSource, runSync, seedReply } from './helpers/e66RequestSyncFixture'
 import { createHash } from 'node:crypto'
@@ -278,6 +279,10 @@ let syncInstalled = false
 async function setupSync() {
   if (syncInstalled) return
   await installSync(db,actor,company)
+  await db.exec(`CREATE SCHEMA gridex_ediel_responses;
+    ALTER TABLE metering_points ADD product_direction text, ADD measurement_type text;
+    ${routine('gridex_ediel_responses.agent_at_receipt_v1')}
+    ${routine('gridex_utilts_binding.e66_business_coverage_v1')}`)
   await db.exec(sql('20261216000715_ediel_e66_sync_party_binding'))
   expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(1)
   syncInstalled = true
@@ -464,10 +469,17 @@ describe('request status and acknowledgement',()=>{
     expect(await requestState()).toEqual(received)
   }))
 
-  it('E66 SQL sync holds an endpoint assigned to two companies pending separate authority',async()=>withSync('DDQ','DDQ',async()=>{
+  // 20270103110000: an endpoint may be shared, but the principal must own a relation.
+  it.each([true,false])('E66 SQL sync at a shared endpoint with own authority %s',async own=>withSync('DDQ','DDQ',async()=>{
     await db.exec(`INSERT INTO tenant_counterparty_relations
       SELECT id,'${otherSource}',environment,relation_type,is_enabled,valid_from,valid_to,counterparty_actor_id FROM tenant_counterparty_relations`)
-    await bindingHeld()
+    if (own) {
+      await expect(sync()).resolves.toMatchObject({status:'received'})
+      expect(await requestState()).toEqual(received)
+    } else {
+      await db.query('DELETE FROM tenant_counterparty_relations WHERE company_id=$1',[company])
+      await bindingHeld()
+    }
   }))
 
   it('E66 SQL sync rechecks DGI authority on replay even after a valid first result',async()=>withSync('DGI','DGI',async()=>{
@@ -480,9 +492,22 @@ describe('request status and acknowledgement',()=>{
 
 // Compare each accepted IDE with its own E73 evidence and grant, including
 // the re-read of a basis already sealed when the grant was still current.
+const grantHistory = [
+  'public.ediel_grant_revocation_bases', 'public.ediel_service_history',
+  'gridex_service_administration.commands', 'gridex_service_administration.scope_versions',
+].map(tableDdl).join('\n')
 async function withMixed(requested:string,reply:string,check:()=>Promise<void>,reverse=false) {
   return withSync(requested,reply,async()=>{
     await installMixed(db,actor,reverse)
+    await db.exec(`ALTER TABLE ediel_service_assignments ADD status text DEFAULT 'active';
+      ALTER TABLE ediel_service_evidence ADD kind text, ADD permission_termination_at timestamptz, ADD permission_termination_reason text;
+      ALTER TABLE ediel_assignment_permission_links ADD created_at timestamptz DEFAULT now();
+      ALTER TABLE metering_permissions ADD data_erased_at timestamptz;
+      ALTER TABLE metering_permission_sites ADD id uuid DEFAULT gen_random_uuid(), ADD permission_end_at timestamptz;
+      ${grantHistory}
+      ${routine('gridex_service_administration.scope_v1')}
+      ${routine('gridex_ediel_services.local_stop_v1')}
+      ${routine('gridex_ediel_services.late_value_scope_v1')}`)
     await check()
   }, {reverse})
 }
@@ -517,6 +542,97 @@ describe('mixed E66 per IDE',()=>{
     await db.exec(migration)
     expect((await db.query('SELECT * FROM gridex_ediel_wire_namespace.calls')).rows).toHaveLength(2)
   })
+
+  // PM.14. A business coverage change must not authorize an extra response.
+  // Local ports for E50 and persisted replies. No transport or mailbox writes.
+  it.each([false,true])('keeps mixed production reply and Seen decisions stable on replay, missing quarter %s',missing=>withMixed('DGI','DGI',async()=>{
+    await db.exec(sql('20261229700000_ediel_production_mixed_reply'))
+    await db.exec(`
+      UPDATE metering_points SET product_direction='production',measurement_type='production';
+      UPDATE metering_values SET reading_type='production',direction='production';
+      UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v) FROM metering_values v WHERE v.id=r.value_id;
+      ALTER TABLE ediel_ack_transaction_results ADD finalized_at timestamptz, ADD response_message_id uuid;
+      ALTER TABLE ediel_messages ADD ack_outcome text, ADD related_message_id uuid;
+      CREATE TABLE gridex_e66_intake.mixed_prelinked_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.sg11_format_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.sg11_compatibility_holds(source_id uuid);
+      CREATE TABLE gridex_e66_intake.registration_rejections(source_id uuid);
+      CREATE TABLE gridex_e66_intake.mixed_worker_attempts(source_id uuid,lease_expires_at timestamptz);
+      CREATE FUNCTION gridex_e66_intake.require_mixed_e50_original_v1(gridex_e66_intake.work,uuid,text) RETURNS void LANGUAGE sql AS 'SELECT';
+      CREATE FUNCTION gridex_e66_intake.require_mixed_e50_wire_v1(text,text) RETURNS void LANGUAGE sql AS 'SELECT';
+      ${routine('gridex_e66_intake.mixed_e66_seen_proof_v1')}
+    `)
+    if (missing) await db.exec(`UPDATE ediel_messages SET raw_payload=replace(raw_payload,'202607010030:719','202607010045:719') WHERE message_code='E73';
+        UPDATE ediel_messages SET immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') WHERE message_code='E73'`)
+    const sealed = [await seal(),await seal(secondIde)]
+    expect(await seal()).toEqual({...Object(sealed[0]),replayed:true})
+    expect(await seal(secondIde)).toEqual({...Object(sealed[1]),replayed:true})
+    const before = await coverage()
+    expect(before).toMatchObject({combinedObservedComplete:!missing,combinedObservedCoveredSeconds:1800})
+    for (const ide of [firstIde,secondIde]) {
+      const first = await ready(ide)
+      expect(first).toMatchObject({transactionId:ide,responseType:'positive_aperak',dispatchAuthorized:false,
+        status:missing?'hold_partial_coverage':'ready_for_reply_evaluation'})
+      expect(await ready(ide)).toEqual(first)
+    }
+    // Even pre-existing finalized ACK receipts cannot make partial coverage
+    // sufficient for Seen. These synthetic replies are not a dispatch decision.
+    await db.exec(`
+      UPDATE ediel_ack_transaction_results SET finalized_at=now(), final_response_type=planned_response_type,response_message_id=gen_random_uuid();
+      INSERT INTO ediel_messages(id,company_id,environment,direction,message_family,message_standard,ack_outcome,related_message_id,raw_payload)
+      SELECT response_message_id,company_id,environment,'outbound',case when disposition='accepted' then 'APERAK' else 'UTILTS_ERR' end,
+      'edifact',case when disposition='accepted' then 'positive' else 'negative' end,source_message_id,
+      'UNB+UNOC:3+11111:ZZ+22222:ZZ+260701:1234+1++UTILTS''UNH+1+APERAK:D:96A:UN''RFF+ACW:' || source_transaction_id || '''UNT+3+1''UNZ+1+1'''
+      FROM ediel_ack_transaction_results;
+      UPDATE ediel_messages SET immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') WHERE related_message_id IS NOT NULL;
+      CREATE TABLE gridex_ediel_ack_replay.creation_receipts AS
+        SELECT m.id AS ack_message_id,m.related_message_id AS source_message_id,m.company_id,m.environment,'${actor}'::uuid as actor_user_id,
+          w.payload_sha256 AS source_payload_hash,m.message_family AS family,'relatedTransactionReference'::text AS sequence_field,
+          a.source_transaction_id AS sequence_value,m.ack_outcome AS outcome,m.immutable_payload_hash AS ack_payload_hash
+        FROM ediel_messages m JOIN ediel_ack_transaction_results a ON a.response_message_id=m.id JOIN gridex_e66_intake.work w ON w.source_id=m.related_message_id;
+      CREATE TABLE gridex_e66_intake.mixed_e73_ide_completions AS
+        SELECT b.source_id,b.transaction_id,b.actor_id,c.source_payload_hash AS source_sha256,b.evidence_sha256 AS basis_sha256,c.ack_payload_hash AS wire_sha256
+        FROM gridex_e66_intake.mixed_e73_request_basis b JOIN gridex_ediel_ack_replay.creation_receipts c ON b.transaction_id=c.sequence_value;
+      CREATE TABLE gridex_e66_intake.mixed_e50_attempts AS
+        SELECT source_message_id as source_id,sequence_value AS transaction_id,ack_message_id AS response_id,null::uuid AS lease_token,
+          now() AS completed_at,ack_payload_hash AS response_sha256,null::timestamptz AS lease_expires_at
+        FROM gridex_ediel_ack_replay.creation_receipts WHERE family='UTILTS_ERR';
+    `)
+    const responses = async () => (await db.query(`select a.source_transaction_id, a.response_message_id,
+      a.final_response_type, a.finalized_at, m.raw_payload, m.immutable_payload_hash
+      from ediel_ack_transaction_results a join ediel_messages m on m.id=a.response_message_id
+      order by a.source_transaction_id`)).rows
+    const saved=await responses()
+    expect(saved).toHaveLength(3)
+    // Exercise the real mailbox disposition RPC with a synthetic claim and
+    // the same mailbox UID and canonical reception on both local polls.
+    await db.exec(`
+      CREATE TABLE ediel_mailboxes AS SELECT mailbox_id id,company_id,environment,false is_shared_platform_mailbox,
+        'worker'::text locked_by,now() locked_at FROM gridex_e66_intake.work;
+      CREATE TABLE inbound_email_messages AS SELECT source_id id,mailbox_id,company_id,environment,'account'::text imap_account_scope,
+        'INBOX'::text imap_folder,1::bigint imap_uid_validity,2::bigint imap_uid,repeat('a',64) raw_mailbox_bytes_sha256
+        FROM gridex_e66_intake.work;
+      CREATE TABLE gridex_ediel_transport.legacy_imap_job_recoveries(inbound_email_message_id uuid,mailbox_id uuid,
+        account_scope text,folder text,uid_validity bigint,uid bigint,physical_sha256 text);
+      CREATE TABLE gridex_ack_authority.source_correlations(ack_message_id uuid,company_id uuid,environment text,ack_payload_hash text);
+      CREATE TABLE gridex_ack_authority.applied_receipts(ack_message_id uuid);
+      ALTER TABLE ediel_messages ADD inbound_email_message_id uuid;
+      ALTER TABLE gridex_ediel_inbound_receptions.receptions ADD inbound_email_message_id uuid, ADD environment text,
+        ADD classification text, ADD received_payload_hash text, ADD canonical_payload_hash text;
+      INSERT INTO gridex_ediel_inbound_receptions.receptions(company_id,source_message_id,inbound_email_message_id,
+          environment,classification,received_payload_hash,canonical_payload_hash)
+        SELECT company_id,source_id,source_id,environment,'first_reception',payload_sha256,payload_sha256
+        FROM gridex_e66_intake.work;
+      ${routine('public.gridex_can_acknowledge_verified_imap_source_v1')}
+      SET LOCAL ROLE service_role;
+    `)
+    const seen=async()=> (await db.query<{ok:boolean}>(`select public.gridex_can_acknowledge_verified_imap_source_v1(
+      $1,'worker',now(),$1,'account','INBOX',1,2,repeat('a',64)) as ok`,[incoming])).rows[0].ok
+    expect([await seen(),await seen()]).toEqual([!missing,!missing])
+    await db.exec('reset role')
+    expect(await responses()).toEqual(saved)
+    expect(await coverage()).toEqual(before)
+  }))
 
   it('preserves the private reader and refuses a changed predecessor',async()=>{
     await expect(db.exec(migration)).rejects.toThrow('mixed_e73_reader_predecessor_changed')
@@ -582,6 +698,92 @@ describe('mixed E66 per IDE',()=>{
     await expect(seal()).rejects.toMatchObject({code:'P0U01',message:'fixture_unavailable'})
     expect((await db.query('SELECT * FROM gridex_e66_intake.mixed_e73_request_basis')).rows).toHaveLength(0)
     expect(await requestState()).toEqual(untouched)
+  }))
+  // r4456: NY.61, PM.14
+  // r4456: PM.14, NY.61. Use the actual actor permission and evidence readers.
+  it('keeps sealed quarters when the original operator changes roles or leaves',()=>withMixed('DDQ','DDQ',async()=>{
+    const coverageSql=sql('20270120312001_production_request_coverage')
+    const partial=sql('20270120312003_production_partial_review')
+    await db.exec(sql('20261229700000_ediel_production_mixed_reply'))
+    await db.exec(`
+      CREATE SCHEMA auth;
+      CREATE TABLE auth.users(id uuid,deleted_at timestamptz,banned_until timestamptz);
+      ALTER TABLE auth.users ADD email_confirmed_at timestamptz DEFAULT now(); CREATE TABLE user_profiles(id uuid,user_status text); INSERT INTO user_profiles VALUES ('${actor}','active');
+      CREATE TABLE companies(id uuid,status text,is_active boolean);
+      CREATE TABLE company_memberships(company_id uuid,user_id uuid,status text,is_active boolean);
+      CREATE TABLE permissions(id int,key text,name text,is_active boolean);
+      CREATE TABLE admin_users(user_id uuid,role text,is_active boolean);
+      CREATE TABLE user_roles(user_id uuid,company_id uuid,role_id int,role text,is_active boolean,status text);
+      CREATE TABLE roles(id int,key text,name text,is_active boolean);
+      CREATE TABLE role_permissions(role_id int,permission_id int,effect text);
+      CREATE TABLE user_permissions(user_id uuid,company_id uuid,permission_key text,permission_id int,is_active boolean,status text,effect text);
+      CREATE TABLE user_permission_overrides(user_id uuid,company_id uuid,permission_key text,is_active boolean,effect text,valid_from timestamptz,valid_to timestamptz);
+      INSERT INTO auth.users VALUES ('${actor}');
+      INSERT INTO companies VALUES ('${company}','active',true),('${otherSource}','active',true);
+      INSERT INTO company_memberships SELECT id,'${actor}','active',true FROM companies;
+      INSERT INTO permissions VALUES (1,'metering.write',null,true);
+      INSERT INTO roles VALUES (1,'operator',null,true),(2,'reader',null,true);
+      INSERT INTO user_roles SELECT '${actor}',id,1,null,true,'active' FROM companies;
+      INSERT INTO role_permissions VALUES (1,1,'allow');
+      DROP FUNCTION gridex_actor_has_company_permission(uuid,uuid,text);
+      ${routine('public.gridex_normalize_platform_role')}
+      ${routine('public.gridex_get_user_permissions_in_company')}
+      ${routine('public.gridex_actor_has_company_permission')}
+      UPDATE metering_points SET product_direction='production';
+      ALTER TABLE metering_values ADD quality_code text, ADD value_kwh numeric DEFAULT 1;
+      ALTER TABLE normalized_metering_values ADD quality_status text,ADD quantity_kwh numeric DEFAULT 1,
+        ADD period_start timestamptz,ADD period_end timestamptz,ADD IF NOT EXISTS direction text,ADD IF NOT EXISTS status text;
+      UPDATE metering_values SET reading_type='production',direction='production';
+      UPDATE normalized_metering_values n SET period_start=v.period_start,period_end=v.period_end,direction='production' FROM metering_values v WHERE n.id=v.id;
+      UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v),
+        normalized_hash=gridex_e66_intake.mixed_e73_normalized_fingerprint_v1(n) FROM metering_values v join normalized_metering_values n on n.id=v.id WHERE v.id=r.value_id;
+      ${coverageSql.slice(coverageSql.indexOf('CREATE FUNCTION'),coverageSql.indexOf('-- Copy'))}
+      ${coverageSql.slice(coverageSql.indexOf('CREATE FUNCTION gridex_utilts_binding.e66_mixed'),coverageSql.indexOf('CREATE FUNCTION gridex_utilts_binding.e66_business'))}
+      ${partial.slice(partial.indexOf('CREATE FUNCTION'),partial.indexOf('FROM PUBLIC')+ 'FROM PUBLIC,anon,authenticated,service_role;'.length)}
+      CREATE FUNCTION fixture_business(c uuid) RETURNS boolean LANGUAGE sql SECURITY DEFINER AS $$
+        SELECT gridex_utilts_binding.e66_mixed_business_coverage_v1(c,'${request}','test',tstzrange('2026-06-30 23:00Z','2026-06-30 23:30Z'))
+          = '{["2026-06-30 23:00Z","2026-06-30 23:30Z")}'::tstzmultirange
+      $$;
+    `)
+    await seal(); await seal(secondIde)
+    await db.exec(sql('20270120312004_production_sealed_reader').split('BEGIN;')[1].split('COMMIT;')[0])
+    const verify = async(active:boolean)=>{
+      await db.exec('SET LOCAL ROLE service_role')
+      expect((await db.query(`select fixture_business('${company}') covered,fixture_business('${otherSource}') foreign_coverage,
+        gridex_actor_has_company_permission('${actor}','${company}','metering.write') authorized,
+        gridex_actor_has_company_permission('${actor}','${otherSource}','metering.write') other_authorized`)).rows)
+        .toEqual([{covered:true,foreign_coverage:false,authorized:active,other_authorized:true}])
+      await db.exec('RESET ROLE')
+      if(!active) await expect(evidence()).rejects.toMatchObject({code:'42501'})
+    }
+    await verify(true)
+    await db.exec(`update user_roles set role_id=2 where company_id='${company}'`)
+    await verify(false)
+    await db.exec(`update user_roles set role_id=1;delete from company_memberships where company_id='${company}'`)
+    await verify(false)
+    await db.exec("update gridex_e66_intake.mixed_e73_request_basis set evidence_sha256='changed'")
+    await db.exec('SET LOCAL ROLE service_role')
+    expect((await db.query(`select fixture_business('${company}') covered`)).rows).toEqual([{covered:false}])
+    await db.exec('RESET ROLE')
+  }))
+
+  it('counts fed-in energy for a production point only, and withdrawn energy as before',()=>withMixed('DGI','DGI',async()=>{
+    const production = sql('20261229700000_ediel_production_mixed_reply')
+    const store = (direction:string) => db.exec(`UPDATE metering_values SET reading_type='${direction}',direction='${direction}';
+      UPDATE gridex_utilts_binding.metering_application_receipts r SET value_hash=gridex_e66_intake.mixed_e73_value_fingerprint_v1(v) FROM metering_values v WHERE v.id=r.value_id`)
+    const point = (direction:string|null) => db.query('UPDATE metering_points SET product_direction=$1',[direction])
+    await db.exec('ALTER TABLE metering_points ADD IF NOT EXISTS product_direction text, ADD IF NOT EXISTS measurement_type text')
+    await point('production'); await store('production')
+    await expect(evidence()).resolves.toBeNull()
+    const before = (await db.query('SELECT oid,proowner,proacl::text FROM pg_proc WHERE oid=$1::regprocedure',[signature])).rows
+    await db.exec(production); await db.exec(production)
+    expect((await db.query('SELECT oid,proowner,proacl::text FROM pg_proc WHERE oid=$1::regprocedure',[signature])).rows).toEqual(before)
+    await expect(evidence()).resolves.toMatchObject({transactionId:firstIde,requestId:request})
+    await seal(); await seal(secondIde)
+    await expect(coverage()).resolves.toMatchObject(entire)
+    await point(null); await expect(evidence()).resolves.toBeNull()
+    await store('consumption'); await expect(evidence()).resolves.toMatchObject({transactionId:firstIde})
+    await point('production'); await expect(evidence()).resolves.toBeNull()
   }))
   for (const requested of ['DDQ','DGI']) for (const reply of ['DDQ','DGI']) {
     it('checks '+requested+' to '+reply,()=>withMixed(requested,reply,async()=>{

@@ -314,6 +314,7 @@ vi.mock('@/lib/supabase/service', () => ({
     supabaseService: {
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: DraftRpcArgs) {
+            if (['gridex_acquire_automation_lock', 'gridex_release_automation_lock', 'gridex_billing_month_ready_v1'].includes(name)) return { data: true, error: null }
             if (name !== 'gridex_create_invoice_review_draft_v1' && name !== 'gridex_create_capway_invoice_review_draft_v1')
                 throw new Error('Unexpected RPC');
             state.calls.push({

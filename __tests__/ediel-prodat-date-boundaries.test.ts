@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 // masterplan: P-08, AT-P-08
 // masterplan: P-07, AT-P-07
 // masterplan: SC-029
@@ -24,7 +25,7 @@ import type { EdielTgtExpectedStep } from '@/lib/ediel/testing/tgtRegistry'
 const message = (body: string[]) => ["UNA:+.? 'UNB+UNOC:3+12345:14+54321:14+260917:1200+I++23-DGI-PRODAT",'UNH+M+PRODAT:D:97A:UN:E2SE6A','BGM+Z04+DOC+9+AB','DTM+137:202609171200:203','DTM+ZZZ:1:805','LIN+1',...body,'UNT+1+M','UNZ+1+I'].join("'")+"'"
 const context: ProdatEngineProductionContext = {code:'Z13',bgmReference:'DOC',transactionReference:'CASE',senderEdielId:'12345',legalSenderId:'12345',receiverEdielId:'54321',meterPointId:'735999999999999999',customerId:'USR',customerName:'Synthetic User',customerIdAgency:'89',customerCountry:'SE',reasonForTransaction:'S18',permissionId:'PERMIT',permissionEndReason:'1'}
 const params = {actorUserId:'user',testSuite:'PRODAT',roleCode:'supplier',testCaseCode:'SYNTHETIC-DTM',stepNo:1,systemTestContext:{companyId:'tenant-A',actorEdielId:'12345',testPortalEdielId:'54321'}} as EdielTgtDraftBuildParams
-const portal = {source:'missing_test_data',testCustomerLabel:'synthetic',meteringPointId:'735999999999999999',agreementStartDateTime:'202610011230',agreementEndDateTime:'202612011245',annualEnergyUnit:'KWH',meteringMethod:'Z12',customerId:'USR',customerName:'Synthetic User',gridAreaId:'TES',registers:[]} as TgtPortalCustomerData
+const portal = {source:'missing_test_data',testCustomerLabel:'synthetic',meteringPointId:'735999999999999999',agreementStartDateTime:'202610010000',agreementEndDateTime:'202612010000',annualEnergyUnit:'KWH',meteringMethod:'Z12',customerId:'USR',customerName:'Synthetic User',gridAreaId:'TES',registers:[]} as TgtPortalCustomerData
 const step = (code:string) => ({code,family:'PRODAT',stepNo:1,actor:'gridex',direction:'outbound',outcome:'positive',title:'Synthetic'}) as EdielTgtExpectedStep
 const build = (code: string, fields: Record<string,unknown>, variant='V') => buildProdatLineSegments({portalData:{...portal,...fields},step:step(code),refs:nowRefs('SYNTHETIC',1),transactionType:code+variant,mutation:{},lineNo:1,testSuite:'PRODAT',roleCode:'supplier',testCaseCode:'SYNTHETIC-DTM',systemTestContext:params.systemTestContext})
 afterEach(()=>vi.useRealTimers())
@@ -51,18 +52,23 @@ describe('DTM final consumer boundaries use the same source identities', () => {
     expect(validateProdatContext({...context,code:'Z18',startDate:'2026-10-01'}).some(i=>i.code==='prodat_z18_end_date_missing')).toBe(true)
   })
   it('profile validates the actual snapshot report dates instead of stale context aliases',()=>{
-    const result=buildProfiledProdatSegments({context:{...context,startDate:'invalid',permissionEndDate:'invalid'},portalSnapshot:{reportStartDate:'202608011230',reportEndDate:'202608021230'},variant:'VH'})
-    expect(result.segments).toContain('DTM+90:202608011230:203')
+    const result=buildProfiledProdatSegments({context:{...context,startDate:'invalid',permissionEndDate:'invalid'},portalSnapshot:{reportStartDate:'202608010000',reportEndDate:'202608021230'},variant:'VH'})
+    expect(result.segments).toContain('DTM+90:202608010000:203')
     expect(result.issues.filter(i=>i.code.startsWith('prodat_z13vh_report_'))).toEqual([])
   })
 })
 
 describe('legacy TGT renderer does not reintroduce discarded DTM aliases', () => {
-  it('preserves contract clock in the actual TGT line builder',()=>expect(build('Z03',{})).toContain('DTM+92:202610011230:203'))
+  it('rejects a non-midnight TGT contract without silently changing the value',()=>{
+    expect(()=>build('Z03',{agreementStartDateTime:'202610011230'})).toThrow('210')
+    expect(()=>build('Z06',{validityDateTime:'202609301245'},'F')).toThrow('216')
+    expect(()=>build('Z13',{reportStartDate:'202508011245',reportEndDate:'202509011330'},'VH')).toThrow('302')
+  })
+  it('requires midnight in the actual TGT line builder',()=>expect(build('Z03',{})).toContain('DTM+92:202610010000:203'))
   it('uses validity157 for Z06 instead of contract92 and preserves a distinct supplied contract date',()=>{
-    const result=build('Z06',{validityDateTime:'202609301245'},'F')
-    expect(result).toContain('DTM+157:202609301245:203')
-    expect(result).toContain('DTM+92:202610011230:203')
+    const result=build('Z06',{validityDateTime:'202609300000'},'F')
+    expect(result).toContain('DTM+157:202609300000:203')
+    expect(result).toContain('DTM+92:202610010000:203')
   })
   it('Z15 emits permission end164 and creation693, never contract93 or invented265',()=>{
     const result=build('Z15',{permissionEndDate:'202611151330',permissionTimestamp:'202609171230'})
@@ -79,8 +85,8 @@ describe('legacy TGT renderer does not reintroduce discarded DTM aliases', () =>
     expect(result.some(s=>/^DTM\+(90|91|693|265):/.test(s))).toBe(false)
   })
   it('TGT historical values provided by source are not overwritten by generated dates',()=>{
-    const result=build('Z13',{reportStartDate:'202508011245',reportEndDate:'202509011330'},'VH')
-    expect(result).toEqual(expect.arrayContaining(['DTM+90:202508011245:203','DTM+91:202509011330:203']))
+    const result=build('Z13',{reportStartDate:'202508010000',reportEndDate:'202509011330'},'VH')
+    expect(result).toEqual(expect.arrayContaining(['DTM+90:202508010000:203','DTM+91:202509011330:203']))
   })
   it('Z09D rejects simultaneous contract start and stop',()=>{
     expect(()=>buildZ09DLineDateSegments({...portal,prodatTransactionType:'Z09D'},nowRefs('SYNTHETIC',1))).toThrow()
@@ -111,12 +117,12 @@ describe('DTM subtype aliases use existing canonical subtype authority',()=>{
     expect(rendered.line).toEqual([])
   })
   for(const alias of ['D','Z09D']) it(`production-contract ${alias} uses92 not157 and preserves XOR`,()=>{
-    const fields=resolveProdatDateInputs('Z09',alias,{startDate:'202610011230'})
-    expect(buildProdatDateSegments('Z09',alias,fields).line).toEqual(['DTM+92:202610011230:203'])
-    expect(()=>buildProdatDateSegments('Z09',alias,{contractStartDate:'202610011230',contractEndDate:'202611011230'})).toThrow()
+    const fields=resolveProdatDateInputs('Z09',alias,{startDate:'202610010000'})
+    expect(buildProdatDateSegments('Z09',alias,fields).line).toEqual(['DTM+92:202610010000:203'])
+    expect(()=>buildProdatDateSegments('Z09',alias,{contractStartDate:'202610010000',contractEndDate:'202611010000'})).toThrow()
   })
   it('Z04 requires its own observation length354 in addition to contract92',()=>{
-    const result=buildProfiledProdatSegments({context:{...context,code:'Z04',reasonForTransaction:'Z22',contractStartDate:'202610011230'},variant:'L'})
+    const result=buildProfiledProdatSegments({context:{...context,code:'Z04',reasonForTransaction:'Z22',contractStartDate:'202610010000'},variant:'L'})
     expect(result.issues.some(i=>i.severity==='error'&&i.description?.includes('354'))).toBe(true)
   })
 })
@@ -244,7 +250,7 @@ describe('DTM review: explicit snapshot null is authoritative, not an absent ali
     expect(result.issues.some(issue => issue.code === 'prodat_z18_end_date_missing')).toBe(true)
   })
   it('the actual Z04 builder keeps cleared required observation354 missing', () => {
-    const result = buildProfiledProdatSegments({ context: { ...context, code: 'Z04', reasonForTransaction: 'Z22', contractStartDate: '202610011230', observationLength: '15', observationLengthFormat: '806' },
+    const result = buildProfiledProdatSegments({ context: { ...context, code: 'Z04', reasonForTransaction: 'Z22', contractStartDate: '202610010000', observationLength: '15', observationLengthFormat: '806' },
       portalSnapshot: { observationLength: null }, variant: 'L' })
     expect(result.segments.some(segment => segment.startsWith('DTM+354:'))).toBe(false)
     expect(result.issues.some(issue => issue.severity === 'error' && issue.description?.includes('354'))).toBe(true)
@@ -260,7 +266,7 @@ describe('PRODAT test customer dates', () => {
   } as const
   it('retains the manual E34 reason from test customer through Z06', () => {
     const data = buildPortalTestData({ ...input, customerBirthDate: '2000-02-29', reasonForTransaction: 'E34' })
-    const row = build('Z06', { reasonForTransaction: data.reasonForTransaction, birthDate: data.birthDate, validityDateTime: '202609301245' }, 'E')
+    const row = build('Z06', { reasonForTransaction: data.reasonForTransaction, birthDate: data.birthDate, validityDateTime: '202609300000' }, 'E')
     expect(row).toContain('CAV+E34')
     expect(row).toContain('DTM+329:20000229:102')
   })
@@ -272,7 +278,7 @@ describe('PRODAT test customer dates', () => {
   })
   it.each([['E34', 'F', true], ['E64', 'E', false], ['E32', 'E', false], ['E', 'E', false], ['Z06E', 'E', false]] as const)(
     'selects F249 using the emitted reason %s even with variant %s', (reasonForTransaction, variant, expected) => {
-      const row = build('Z06', { reasonForTransaction, birthDate: '20000229', validityDateTime: '202609301245' }, variant)
+      const row = build('Z06', { reasonForTransaction, birthDate: '20000229', validityDateTime: '202609300000' }, variant)
       expect(row).toContain('CAV+' + reasonForTransaction)
       expect(row.includes('DTM+329:20000229:102')).toBe(expected)
     },

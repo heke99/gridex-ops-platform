@@ -1,3 +1,4 @@
+import { reviseExpiredSwitchStart } from '@/lib/operations/retrySwitchStart'
 import { estateGate } from '@/lib/customer-legal/gates'
 import { supabaseService } from '@/lib/supabase/service'
 import {
@@ -77,6 +78,7 @@ function missingSchema(error: unknown): boolean {
  * recognised as managed and released on the next reconcile.
  */
 const MANAGED_SWITCH_REVIEW_BLOCKER_CODES = new Set<string>([
+  'supplier_switch_send_window_expired',
   'current_supplier_missing',
   'move_in_date_missing',
   'current_supplier_response_pending',
@@ -341,6 +343,7 @@ function contextMetadata(input: {
 }
 
 export type EnsureSupplierSwitchRequestInput = {
+  expectedRequestId?: string
   companyId: string
   customerId: string
   siteId: string
@@ -464,7 +467,19 @@ export async function ensureSupplierSwitchRequestForReadySite(
   const foundExisting = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
   // EU 2026/855 III.1 steg 1.2–1.4: a date from the current supplier no longer
   // raises an existing request's start date.
-  const existing = foundExisting
+  if (input.expectedRequestId && foundExisting?.id !== input.expectedRequestId) throw new Error('supplier_switch_reconcile_changed')
+  let existing = foundExisting
+  if (existing && existing.metering_point_id === candidate.id &&
+      (!context.contractId || context.contractId === (existing.contract_id ?? existing.customer_contract_id)) &&
+      await reviseExpiredSwitchStart(supabaseService,existing)) {
+    existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId, customerId, siteId })
+    if (!existing || existing.id !== foundExisting?.id) throw new Error('supplier_switch_reconcile_changed')
+  }
+  if (existing?.request_type === 'switch' && existing.requested_start_date) {
+    requestedStartDate = existing.requested_start_date
+    const missing = reviewBlockers.findIndex(blocker => blocker.code === 'move_in_date_missing')
+    if (missing >= 0) reviewBlockers.splice(missing,1)
+  }
   const canonicalReadiness = await checkSupplierSwitchReadiness({
     companyId,
     customerId,
@@ -475,13 +490,7 @@ export async function ensureSupplierSwitchRequestForReadySite(
     treatNormalIssuesAsBlockers: false,
   })
   const exactContractId = clean(canonicalReadiness.readinessSnapshot.contract_id)
-  const commercial = canonicalReadiness.readinessSnapshot.manual_supplier_commercial
-  if (!existing && !requestedStartDate && !site.move_in_date
-    && commercial && typeof commercial === 'object' && !Array.isArray(commercial)
-    && 'applies' in commercial && commercial.applies === true
-    // The customer's own signed start intent is Gridex's floor; whether the
-    // current supplier's reply is verified no longer matters (EU 2026/855).
-    && 'manualTermsPresent' in commercial && commercial.manualTermsPresent === true) {
+  if (!existing && !requestedStartDate && !site.move_in_date && exactContractId) {
     requestedStartDate = await readCanonicalNormalStartDate({ companyId, customerId, siteId, contractId: exactContractId })
     if (!requestedStartDate) {
       return {
@@ -718,6 +727,15 @@ export async function ensureSupplierSwitchRequestForReadySite(
       supplier_switch_information: currentSupplierInformation,
     },
   })
+
+  requestedStartDate = request.requested_start_date ?? requestedStartDate
+  const createdBlockers = request.metadata?.supplier_switch_blockers
+  if (Array.isArray(createdBlockers)) {
+    for (const blocker of createdBlockers) {
+      if (blocker?.code === 'supplier_switch_send_window_expired' && typeof blocker.message === 'string'
+        && !reviewBlockers.some(item => item.code === blocker.code)) reviewBlockers.push(blocker)
+    }
+  }
 
   const operationId = normalizeUuidOrNull(input.operationId, 'operation_id')
   if (operationId) {

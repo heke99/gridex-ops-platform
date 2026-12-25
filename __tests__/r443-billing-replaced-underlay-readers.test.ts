@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/service', () => {
     query.then = (resolve: (value: unknown) => unknown) => { if (update) store.updates.push({ table, ids }); return Promise.resolve(result()).then(resolve) }
     return query
   }
-  return { supabaseService: { from, rpc: async (name: string) => { store.rpc.push(name); return { data: [], error: null } } } }
+  return { supabaseService: { from, rpc: async (name: string) => { if (['gridex_acquire_automation_lock', 'gridex_release_automation_lock', 'gridex_billing_month_ready_v1'].includes(name)) return { data: true, error: null }; store.rpc.push(name); return { data: [], error: null } } } }
 })
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: async () => undefined }))

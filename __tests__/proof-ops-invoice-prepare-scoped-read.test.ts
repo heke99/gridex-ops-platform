@@ -10,7 +10,7 @@ vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: vi.fn() }))
 vi.mock('@/lib/pricing/engine', () => ({ lockPricingPreview: vi.fn() }))
 vi.mock('@/lib/pricing/underlayPricingAdapter', () => ({ calculateUnderlayPricingWithCore: vi.fn(), loadLockedUnderlayPricingWithCore: vi.fn() }))
 vi.mock('@/lib/tenant/governance', () => ({ requireCompanyOperationalForWrites: vi.fn(async () => undefined) }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from(table: string) {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { async rpc(name: string) { if (['gridex_acquire_automation_lock', 'gridex_release_automation_lock', 'gridex_billing_month_ready_v1'].includes(name)) return { data: true, error: null }; throw new Error(name) }, from(table: string) {
   const filters: Array<[string, unknown]> = []
   let after: string | null = null
   const q: Record<string, unknown> = {}

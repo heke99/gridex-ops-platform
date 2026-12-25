@@ -47,7 +47,7 @@ async function alarmUnavailable(companyId: string, rpc: string): Promise<never> 
       alertType: 'metering_daily_control_unavailable',
       severity: 'critical',
       title: 'Daglig mätvärdeskontroll kunde inte köras',
-      message: `Databasfunktionen ${rpc} saknas. Migreringarna för steg 9 är inte tillämpade; kontrollen av saknade serier och tillståndens dygnsskifte körs inte.`,
+      message: `Databasfunktionen ${rpc} saknas. Kontrollera att rätt migreringar är installerade och kör om kontrollen för bolaget.`,
       source: 'metering_daily_control',
     })
   } catch (error) {
@@ -117,4 +117,20 @@ export async function runPermissionDayBoundarySweep(input: { companyId: string; 
   if (error) throw error
   const count = checkedReceipt(data, input.companyId)
   return { companyId: input.companyId, closedSites: count('closedSites'), closedPermissions: count('closedPermissions') }
+}
+
+// Databasens klocka avgör vilka lås som behöver registreras.
+// Läsningen prövar tidsgränserna även mellan körningarna.
+export async function refreshMeteringPermissionLocks(companyId: string) {
+  if (!companyId?.trim() || companyId !== companyId.trim()) throw new Error('Ogiltigt bolag')
+  const rpc = 'gridex_refresh_metering_permission_locks_v1'
+  const { data, error } = await supabaseService.rpc(rpc, { p_company_id: companyId })
+    .then(result => result, () => { throw new Error('Kontrollen av tillstånd kunde inte köras.') })
+  if (isMissingRpc(error)) return alarmUnavailable(companyId, rpc)
+  if (error) {
+    throw Object.assign(new Error('Kontrollen av tillstånd misslyckades.'), {
+      code: /^[A-Z0-9]{5}$/.test(error.code) ? error.code : 'metering_permission_lock_failed',
+    })
+  }
+  return { companyId, changed: checkedReceipt(data, companyId)('changed') }
 }

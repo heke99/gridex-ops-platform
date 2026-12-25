@@ -48,7 +48,8 @@ export type DisconnectionReviewInput = {
   unpaid?: boolean
   disputed?: boolean
   lastDayRule?: 'shift' | 'unchanged' | 'unknown'
-  municipalResponse?: 'no_undertaking' | 'written_undertaking' | 'unknown'
+  municipalResponse?: 'no_undertaking' | 'no_response_in_time' | 'written_undertaking' | 'unknown'
+  municipalResponseOn?: string
   /** The assessor's explicit decision. Only 'proceed' after manual review opens the queue. */
   decision?: 'proceed' | 'hold'
   actorUserId: string
@@ -60,7 +61,7 @@ export async function recordDisconnectionReview(input: DisconnectionReviewInput)
   const { companyId, actorUserId, ...review } = input
   strictIsoDate(review.actionOn, 'actionOn')
   strictIsoDate(review.assessedOn, 'assessedOn')
-  for (const key of ['requestedOn', 'remedyBy'] as const) if (review[key] !== undefined) strictIsoDate(review[key], key)
+  for (const key of ['requestedOn', 'remedyBy', 'municipalResponseOn'] as const) if (review[key] !== undefined) strictIsoDate(review[key], key)
   const { data, error } = await rpc('gridex_record_customer_disconnection_review_v1', {
     p_company_id: companyId, p_review: review, p_actor_user_id: actorUserId,
   })
@@ -104,14 +105,14 @@ type ReviewRow = {
   cause: ConsumerReview['cause'] | null; material: boolean | null; requested_on: string | null; remedy_by: string | null
   individual_period_verified: boolean | null; remedied: boolean | null; serious_harm_risk: boolean | null
   harm_exception_established: boolean; first_warning: boolean | null; unpaid: boolean | null; disputed: boolean | null
-  last_day_rule: string | null; municipal_response: string | null; decision: string | null; created_by: string | null
+  last_day_rule: string | null; municipal_response: string | null; municipal_response_on: string | null; decision: string | null; created_by: string | null
   created_at: string
 }
 const columns = ['id', 'customer_id', 'contract_id', 'metering_point_id', 'matter', 'municipality_code', 'action_on', 'action_rule',
   'assessed_on', 'source', 'applicable_law_reviewed', 'complaint', 'resolution', 'complaint_abuse_established',
   'resolution_abuse_established', 'cause', 'material', 'requested_on', 'remedy_by', 'individual_period_verified', 'remedied',
   'serious_harm_risk', 'harm_exception_established', 'first_warning', 'unpaid', 'disputed', 'last_day_rule',
-  'municipal_response', 'decision', 'created_by', 'created_at'].join(',')
+  'municipal_response', 'municipal_response_on', 'decision', 'created_by', 'created_at'].join(',')
 // PostgreSQL DATE may be serialized at UTC midnight by the local driver.
 const day = (value: unknown) => typeof value === 'string' ? value.replace(/T00:00:00(\.000)?Z$/, '') : ''
 
@@ -199,7 +200,8 @@ export async function disconnectionReviewGaps(companyId: string, scope: {
       servedOn: demand.served_on ?? '', alternativesInTime: demand.includes_alternatives_information === true,
       warning: demand.includes_disconnection_information === true, unpaid: row.unpaid === true, disputed: row.disputed !== false,
       lastDayRule: (row.last_day_rule as 'shift' | 'unchanged' | 'unknown' | null) ?? 'unknown',
-      municipalResponse: (row.municipal_response as 'no_undertaking' | 'written_undertaking' | 'unknown' | null) ?? 'unknown',
+      municipalResponseOn: day(row.municipal_response_on) || undefined,
+      municipalResponse: (row.municipal_response as 'no_undertaking' | 'no_response_in_time' | 'written_undertaking' | 'unknown' | null) ?? 'unknown',
     }
   } else if (row.first_warning !== true) {
     // Other cause: the request must inform about a possible disconnection.

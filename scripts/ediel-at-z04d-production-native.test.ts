@@ -1,5 +1,5 @@
 // masterplan: AT-Z04D-SUPPLIER
-// r4456: NY.60
+// r4456: NY.59, NY.60, NY.62, PM.13
 // Whole code-contract evidence is recorded in
 // quality/audits/ediel-masterplan-v2/z04ad-supplier-95bc00df11da/contract-proof.json.
 // Current-head mandatory checks and external market activation remain separate.
@@ -11,6 +11,7 @@ import { createProductionReceiptNativeFixture, createConsumptionPrecondition, pr
 import { nativeSql as sql, literal } from './helpers/ediel-normal-switch-native-fixture'
 import { seedOriginalMailboxNative } from './helpers/originalMailboxNative'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
+import { ensureZ04DReferenceTask } from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
 import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { EdielExecutionFailure, classifyEdielFailure } from '@/lib/ediel/core/failureDisposition'
 import { resolveCanonicalRuntimeDecisionWithRegistry, readReceivedCanonicalProdatResponseValidation } from '@/lib/ediel/core/runtimeDecision'
@@ -135,6 +136,23 @@ function assertOwnedAckOutputs(f: Awaited<ReturnType<typeof source>>, result: Re
 const receptionTasks = (f: Awaited<ReturnType<typeof source>>) => sql<{ company: string; type: string; status: string; periods: string[] }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
   'company',company_id,'type',task_type,'status',status,'periods',metadata->'receptionPeriods')),'[]') FROM public.customer_operation_tasks WHERE metadata->>'lastResortMessageId'=${literal(f.sourceId)}`)
 
+/** NY.61: the reception fills in the missing link from the production point to its consumption, and nothing else. */
+function linkedGraph(f: Fixture, before: unknown) {
+  const own = before as { productionPoint: Record<string, unknown> }
+  expect(own.productionPoint).toMatchObject({ consumption_point_reference: null, consumption_metering_point_id: null })
+  return { ...own, productionPoint: { ...own.productionPoint, consumption_point_reference: f.external, consumption_metering_point_id: f.pointId,
+    updated_at: expect.any(String), updated_by: f.actorUserId } }
+}
+
+/** NY.59, NY.62: the received Z04D is its own ground. No reviewed original is used, not even an existing one. */
+function receivedGround(f: Awaited<ReturnType<typeof source>>) {
+  const grounds = sql<{ id: string; kind: string; company: string; agreement: string | null; approver: string | null }[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'id',id,'kind',ground_kind,'company',company_id,'agreement',bilateral_agreement_id,'approver',approved_by)),'[]')
+    FROM gridex_received_sources.regulated_supply_ground_versions WHERE source_message_id=${literal(f.sourceId)}`)
+  expect(grounds).toEqual([{ id: expect.any(String), kind: 'received_z04d', company: f.companyId, agreement: null, approver: null }])
+  return grounds[0].id
+}
+
 /** NY.60: a valid D that cannot be executed is still answered in time and left to a person. */
 function receivedWithoutEffects(f: Awaited<ReturnType<typeof source>>) {
   const result = noEffects(f, true), answers = result.acks.filter(ack => ack.family === 'APERAK')
@@ -174,29 +192,31 @@ async function assertProductionEffects(f: Fixture) {
   expect(first.companyPeriodCount).toBe(input.companyPeriodCountBeforeBirth + 1)
   if (!f.sameCompanyContrast) expect(first.companyPeriodCount).toBe(2)
   expect(first.periods[0]).toMatchObject({ company: f.companyId, customer: f.customerId, point: f.productionPointId,
-    process: 'production_receipt_obligation', status: 'confirmed_by_grid_owner', ground: f.authorized.groundId, consumptionPoint: f.external })
+    process: 'production_receipt_obligation', status: 'confirmed_by_grid_owner', ground: receivedGround(input), consumptionPoint: f.external })
   expect(first.periods[0].id).not.toBe(f.periodId)
   expect(productionZ03Count()).toBe(0)
   expect(Date.parse(first.periods[0].start)).toBe(Date.parse(f.selector.startAt))
   expect(first.acks.map(ack => ack.family)).toEqual(['APERAK', 'CONTRL'])
-  expect(receptionTasks(input)).toHaveLength(1)
+  // NY.62: the reception is registered and answered, so nothing is left for a person.
+  expect(receptionTasks(input)).toEqual([expect.objectContaining({ company: f.companyId, status: 'done' })])
   expect(first.acks.every(ack => ack.company === f.companyId && ack.route === f.ackRoute && ack.profile === f.ackProfile)).toBe(true)
   expect(first.acks[0].wire).toContain('ERC+100::260')
   expect(first.acks[0].wire).toContain(`RFF+LI:${input.reference}`)
   expect(first.acks[0].wire).toContain(`RFF+Z07:${f.productionExternal}`)
   expect(first.outbox).toHaveLength(2)
   expect(first.outbox.every(item => item.company === f.companyId && item.source === input.sourceId && item.status === 'queued' && /^[a-f0-9]{64}$/.test(item.hash))).toBe(true)
-  expect(graph(f, f)).toEqual(before)
+  const after = graph(f, f)
+  expect(after).toEqual(linkedGraph(f, before))
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   expect(effects(input)).toEqual(first)
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
   expect(productionZ03Count()).toBe(0)
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(after)
   return { input, first }
 }
 
-it('actual D intake commits a distinct production relation through its reviewed ground and own319, preserving consumption on retry', async () => {
+it('actual D intake commits a distinct production relation through its received ground and own319, preserving consumption on retry', async () => {
   const f = await createProductionReceiptNativeFixture(externalTransport())
   const { first } = await assertProductionEffects(f)
   expect(first.companyPeriodCount).toBe(2)
@@ -253,13 +273,25 @@ it('actual D intake cannot borrow another customer and company consumption319; i
     'created',created_at,'document',message_created_at,'context',execution_context_snapshot)
     FROM public.ediel_messages WHERE id=${literal(input.sourceId)} AND company_id=${literal(f.companyId)}`)
   const originalBefore = original()
-  // The borrowed 319 leaves this source without a ground. NY.60 still requires its answer and task.
+  // PM.13: an id held only by a different company is unknown at this receiver.
   expect(await readSourceQualifiedProdatBilateralCapability(input.original)).toBeNull()
   expect(input.decision.policy).toMatchObject({ family: 'PRODAT', code: 'Z04', subtype: 'D', semantics: { direction: 'inbound' } })
   expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision])
-    .toEqual(['accepted', 'accepted', 'accepted'])
+    .toEqual(['accepted', 'rejected', 'accepted'])
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = receivedWithoutEffects(input)
+  const first = noEffects(input)
+  const task = await ensureZ04DReferenceTask(input.original)
+  expect(task).toBeTruthy()
+  expect(await ensureZ04DReferenceTask(input.original)).toBe(task)
+  expect(sql(`SELECT count(*) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)}
+    AND metadata->>'edielMessageId'=${literal(input.sourceId)} AND task_type='ediel_production_reference' AND status='open'`)).toBe(1)
+  const answers = first.acks.filter(ack => ack.family === 'APERAK')
+  expect(answers).toHaveLength(1)
+  expect(answers[0]).toMatchObject({ company: f.companyId, route: f.ackRoute, profile: f.ackProfile })
+  expect(answers[0].wire).toContain('ERC+42::260')
+  expect(answers[0].wire).toContain('FTX+AAO++319::260')
+  expect(answers[0].wire).toContain(`RFF+LI:${input.reference}`)
+  expect(answers[0].wire).toContain(`RFF+Z07:${f.productionExternal}`)
   expect(graph(f, f)).toEqual(before)
   expect(graph(other)).toEqual(otherBefore)
   expect(original()).toEqual(originalBefore)
@@ -311,8 +343,7 @@ it('actual D intake cannot borrow another customer and company consumption319; i
   expect(original()).toEqual(originalBefore)
   expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
   console.info('D_FOREIGN_SOURCE_OBSERVATION', JSON.stringify({ stage: 'public_apply_and_retry_effects_and_both_graphs_preserved' }))
-  // The accepted reception grants no execution: the real source owner holds
-  // the object because its own reviewed ground is missing.
+  // The application rejection also prevents a direct execution.
   expect(applied.data).toMatchObject({ applied: false, reason: 'no_qualified_supply_objects', partition: [{ disposition: 'held' }] })
 }, 120000)
 
@@ -346,23 +377,14 @@ it('dated supplier role loss before actual D birth holds its genuine ground with
   expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
 }, 120000)
 
-it('revoked separate D reviewer permission answers the genuine source without consumption or production effects', async () => {
-  const f = await createProductionReceiptNativeFixture(externalTransport()), before = graph(f, f), input = await source(f)
-  expect([input.decision.syntaxDecision, input.decision.applicationDecision, input.decision.functionalDecision]).toEqual(['accepted', 'accepted', 'accepted'])
-  const providerCalls = smtp.provider.mock.calls.length
+// r4456: NY.59, NY.62, PM.01. This case used to hold the reception when the reviewer of an archived ground had lost
+// the permission. The rules let nobody's review decide a mandatory reception, so it is now registered all the same.
+it('a revoked D reviewer permission never stops the mandatory reception, which needs no reviewed ground', async () => {
+  const f = await createProductionReceiptNativeFixture(externalTransport())
   sql(`UPDATE public.user_permissions SET effect='deny' WHERE user_id=${literal(f.reviewer)}
     AND company_id=${literal(f.companyId)} AND permission_key='ediel.regulated_supply.review'`)
   expect(sql(`SELECT to_jsonb(gridex_regulated_supply.ground_current_v1(${literal(f.authorized.groundId)},${literal(f.companyId)},${literal(f.productionPointId)},${literal(f.selector.startAt)}))`)).toBe(false)
-  await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  const first = receivedWithoutEffects(input)
-  expect(graph(f, f)).toEqual(before)
-  expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(input.sourceId)}`)).toBe(input.wire)
-  await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
-  expect(effects(input)).toEqual(first)
-  assertSourceGuard(input)
-  assertOwnedAckOutputs(input, effects(input))
-  expect(graph(f, f)).toEqual(before)
-  expect(smtp.provider).toHaveBeenCalledTimes(providerCalls)
+  await assertProductionEffects(f)
 }, 120000)
 
 it('actual D processor rejects a foreign company actor while preserving both genuine graphs and its source', async () => {
@@ -506,18 +528,20 @@ it('actual healthy D intake without259 declares that no readings follow and comm
   const first = effects(input)
   expect(first).toMatchObject({ effects: 1, partitions: 1, transitions: 1, normalConfirmations: 0 })
   expect(first.periods).toHaveLength(1)
-  expect(first.periods[0]).toMatchObject({ company: f.companyId, customer: f.customerId, point: f.productionPointId, ground: f.authorized.groundId })
+  expect(first.periods[0]).toMatchObject({ company: f.companyId, customer: f.customerId, point: f.productionPointId, ground: receivedGround(input) })
   expect(first.acks.map(ack => ack.family)).toEqual(['APERAK', 'CONTRL'])
   expect(first.acks.every(ack => ack.company === f.companyId && ack.route === f.ackRoute && ack.profile === f.ackProfile)).toBe(true)
   expect(first.acks[0].wire).toContain('ERC+100::260')
   expect(first.outbox).toHaveLength(2)
-  expect(receptionTasks(input)).toHaveLength(1)
-  expect(graph(f, f)).toEqual(before)
+  // NY.62: the reception is registered and answered, so nothing is left for a person.
+  expect(receptionTasks(input)).toEqual([expect.objectContaining({ company: f.companyId, status: 'done' })])
+  const after = graph(f, f)
+  expect(after).toEqual(linkedGraph(f, before))
   await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId })
   expect(effects(input)).toEqual(first)
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(after)
 }, 120000)
 
 it('actual D final partition failure rolls back production and preserves consumption, and the source is answered and left to a person', async () => {
@@ -539,6 +563,23 @@ it('actual D final partition failure rolls back production and preserves consump
     assertOwnedAckOutputs(input, effects(input))
     expect(graph(f, f)).toEqual(before)
   } finally { sql(`ALTER TABLE gridex_received_sources.supply_object_partitions DROP CONSTRAINT ${constraint}`) }
+}, 120000)
+
+it('two handlers at the same time, and one more later, give one registration from the start day and no new answer', async () => {
+  const f = await createProductionReceiptNativeFixture(externalTransport())
+  const input = await source(f), constraint = `synthetic_production_wait_${randomUUID().replaceAll('-', '')}`
+  sql(`ALTER TABLE gridex_received_sources.supply_object_partitions ADD CONSTRAINT ${constraint} CHECK(source_message_id<>${literal(input.sourceId)}::uuid) NOT VALID`)
+  try { await processInboundEdielMessage({ actorUserId: f.actorUserId, edielMessageId: input.sourceId }) }
+  finally { sql(`ALTER TABLE gridex_received_sources.supply_object_partitions DROP CONSTRAINT ${constraint}`) }
+  const answered = receivedWithoutEffects(input)
+  const register = () => supabaseService.rpc('ediel_apply_supply_source_v1', { p_company_id: f.companyId, p_source_message_id: input.sourceId, p_actor_user_id: f.actorUserId })
+  const results = [...await Promise.all([register(), register()]), await register()]
+  expect(results.map(result => [result.error, (result.data as { applied?: boolean } | null)?.applied])).toEqual([[null, true], [null, true], [null, true]])
+  const after = effects(input)
+  expect(after).toMatchObject({ effects: 1, partitions: 1, transitions: 1, periods: [{ process: 'production_receipt_obligation' }] })
+  expect(after.periods).toHaveLength(1)
+  expect(new Date(after.periods[0].start).getTime()).toBe(new Date(f.selector.startAt).getTime())
+  expect([after.acks, after.outbox]).toEqual([answered.acks, answered.outbox])
 }, 120000)
 
 it('actual D intake cannot borrow another customer consumption319 within the same company and still accepts its own healthy319', async () => {
@@ -598,8 +639,9 @@ it('actual D intake cannot borrow another customer consumption319 within the sam
   expect(effects(input)).toEqual({ ...first, companyPeriodCount: 3 })
   assertSourceGuard(input)
   assertOwnedAckOutputs(input, effects(input))
-  expect(graph(f, f)).toEqual(before)
+  expect(graph(f, f)).toEqual(linkedGraph(f, before))
   expect(graph(other)).toEqual(otherBefore)
   expect(consumptionSources()).toEqual(sourcesBefore)
-  expect(ground()).toBe(true)
+  // NY.59: the reviewed original was not used. It binds the exact point row, which now carries the link to the consumption.
+  expect(ground()).toBe(false)
 }, 120000)

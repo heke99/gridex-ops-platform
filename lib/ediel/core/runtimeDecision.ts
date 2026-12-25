@@ -1,3 +1,7 @@
+import {decideZ04DReferences} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup'
+import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
+import { receivedAreaIssues } from '@/lib/ediel/lastResort/receivedArea'
+type AreaIssues = Awaited<ReturnType<typeof receivedAreaIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
 import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
@@ -196,7 +200,9 @@ function prodatLoggRegelMatning(utfall: readonly RegelUtfall[]): ProdatRegelMatn
 }
 
 function applyProdatPolicyDecision(params: {
+  areaIssues?: AreaIssues
   sourceMessage:EdielMessageRow
+  receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[]
   receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext
   rawPayload?:string|null
   receivedReportingContext?:ReceivedZ14ReportingContext
@@ -214,7 +220,9 @@ function applyProdatPolicyDecision(params: {
   let prodatRegisterValidation: ProdatRegisterValidationEvidence | undefined
   const prodatIgnoredFields: ProdatIgnoredField[] = []
   const fieldIssues = validateCanonicalPolicyFields({
+    areaIssues: params.areaIssues,
     sourceMessage:params.sourceMessage,
+    receivedZ04DReferenceIssues:params.receivedZ04DReferenceIssues,
     receivedZ02EndUserAddressContext:params.receivedZ02EndUserAddressContext,
     policy: params.policy,
     rawPayload:params.rawPayload,
@@ -487,7 +495,7 @@ export function resolveCanonicalRuntimeDecision(message:EdielMessageRow,facts:Ca
 /** Registry admission freezes the whole guide before consuming its actual
  * issuer owner. Explicit observed time and opaque source capabilities survive
  * that selection without caller-provided success facts. */
-function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts,options?:{inboundServiceModes?:typeof INBOUND_SERVICE_CHECK_MODES;receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext;deferUtiltsRuntime?:boolean;receivedReportingContext?:ReceivedZ14ReportingContext;receivedReportingActorUserId?:string;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string}):CanonicalRuntimeDecision {
+function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts,options?:{areaIssues?:AreaIssues;inboundServiceModes?:typeof INBOUND_SERVICE_CHECK_MODES;receivedZ04DReferenceIssues?: readonly EdielRulebookIssue[];receivedZ02EndUserAddressContext?:ReceivedZ02EndUserAddressContext;deferUtiltsRuntime?:boolean;receivedReportingContext?:ReceivedZ14ReportingContext;receivedReportingActorUserId?:string;ownSourceReadingContext?:ProdatOwnSourceReadingContext|null;ownSourceReadingActorUserId?:string;ownZ10SourceReadingContext?:ProdatZ10OwnSourceReadingContext|null;ownZ10SourceReadingActorUserId?:string;receivedZ04HAddressContext?:ReceivedZ04HAddressContext|null;receivedZ04HAddressActorUserId?:string}):CanonicalRuntimeDecision {
   const validated = message.message_standard === 'edifact'
     ? validateEdifactSyntax({ ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null })
     : { ok: true, issues: [], declaredUntCount: null, actualMessageSegmentCount: null }
@@ -682,7 +690,7 @@ function resolveCanonicalRuntimeDecisionCore(message:EdielMessageRow,facts:Canon
     utiltsHeaderValidation = utilts.utiltsHeaderValidation
     utiltsTransactionValidation = utilts.utiltsTransactionValidation
   } else if (canonical.family === 'PRODAT' && policy) {
-    const prodat = applyProdatPolicyDecision({ regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
+    const prodat = applyProdatPolicyDecision({ areaIssues:options?.areaIssues, regelMatning: prodatRegelMatningRef, sourceMessage:message,receivedZ04DReferenceIssues:options?.receivedZ04DReferenceIssues,receivedZ02EndUserAddressContext:options?.receivedZ02EndUserAddressContext,rawPayload:message.raw_payload,receivedReportingContext:receivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId)??heldReceivedZ14ReportingContextForMessage(options?.receivedReportingContext,message,options?.receivedReportingActorUserId),sourceFunctionContext:facts.deathStatusContext,policy, canonical, responsePlan, issues, sourceRules, decisionTrace })
     prodatSourceFunctionValidation=prodat.prodatSourceFunctionValidation
     prodatApplicationValidation=prodat.prodatApplicationValidation
     prodatRegisterValidation = prodat.prodatRegisterValidation
@@ -892,10 +900,16 @@ function sameReceivedZ02HeldHistoryScope(scope:readonly unknown[],message:EdielM
  * the caller evaluates once, where the projected (and matched) facts exist,
  * and finalizes this decision with that evaluation in the same invocation.
  * The deferred decision is never persisted for reuse in another invocation. */
-export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean}
+export type CanonicalRuntimeDecisionOptions={deferInitialUtiltsRuntime?:boolean;
+  /** For an original that was decided earlier: field 319 comes from the saved decision or the original is held. */
+  savedZ04DReferenceOnly?:boolean;
+  /** Only the inbound assessment may commit a first field 319 lookup. */
+  commitZ04DReference?:boolean}
 
 export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielMessageRow,facts:CanonicalRuntimeSourceFacts={},decisionOptions:CanonicalRuntimeDecisionOptions={}):Promise<CanonicalRuntimeDecision> {
+  let receivedZ04DReferenceIssues: readonly EdielRulebookIssue[]|undefined
   let receivedReportingContext:ReceivedZ14ReportingContext|undefined
+  let areaIssues: AreaIssues | undefined
   let receivedReportingActorUserId:string|undefined
   let ownSourceReadingContext:ProdatOwnSourceReadingContext|null|undefined
   let ownSourceReadingActorUserId:string|undefined
@@ -905,9 +919,18 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   // fresh READ and captured actor can enter the private reporting-context port.
   if(!(message.direction==='inbound'&&message.message_standard==='edifact'&&message.message_family==='PRODAT'&&message.message_code==='Z02')
     &&validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}).ok){
+    // Resolve PM.13 only for the original inbound D notice. A failed read
+    // must stop the assessment before an application response can be chosen.
+    // A repeated assessment keeps the saved decision and never looks again.
+    if(message.direction==='inbound'&&message.message_family==='PRODAT'&&message.message_code==='Z04'){
+      const canonical=parseCanonicalMessageRow(message)
+      if(canonical.family==='PRODAT'&&canonical.messageCode==='Z04'&&['D','Z70'].includes(canonical.subtype??''))
+        receivedZ04DReferenceIssues=(await decideZ04DReferences(message,decisionOptions.savedZ04DReferenceOnly,decisionOptions.commitZ04DReference)).issues
+    }
     receivedReportingActorUserId=facts.actorUserId
     if(receivedReportingActorUserId)receivedReportingContext=await loadReceivedZ14ReportingContext(message,receivedReportingActorUserId)
     if(receivedReportingActorUserId&&message.direction==='inbound'&&message.message_family==='PRODAT'&&message.message_code==='Z04'){
+      areaIssues = await receivedAreaIssues(message)
       const canonical=parseCanonicalMessageRow(message)
       if(canonical.family==='PRODAT'&&canonical.messageCode==='Z04'&&['L','LK','C','Z22','Z23','Z24'].includes(canonical.subtype??'')){
         ownSourceReadingActorUserId=receivedReportingActorUserId
@@ -925,7 +948,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       }
     }
   }
-  const options={inboundServiceModes:await inboundServiceModesForSource(message),receivedZ02EndUserAddressContext:undefined as ReceivedZ02EndUserAddressContext|undefined,deferUtiltsRuntime:message.direction==='inbound',receivedReportingContext,receivedReportingActorUserId,
+  const options={areaIssues,receivedZ04DReferenceIssues,inboundServiceModes:await inboundServiceModesForSource(message),receivedZ02EndUserAddressContext:undefined as ReceivedZ02EndUserAddressContext|undefined,deferUtiltsRuntime:message.direction==='inbound',receivedReportingContext,receivedReportingActorUserId,
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
@@ -997,7 +1020,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       if(token&&errors){
         const responsePlan=base.responsePlan.filter(plan=>plan.family==='CONTRL')
         addNegativeAperakIfAllowed({family:'PRODAT',code:base.canonical.messageCode,responsePlan,
-          reason:'Eget obligatoriskt PRODAT-fält saknas.',applicationErrors:errors})
+          reason:errors[0].ercCode==='42'?'Eget PRODAT-fält har fel värde.':'Eget obligatoriskt PRODAT-fält saknas.',applicationErrors:errors})
         const sourceRule=errors[0].prodatFieldDiagnostic!.sourceRule
         const result=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',
           applicationDecision:'rejected',functionalDecision:'not_applicable',responsePlan,issues:base.issues,

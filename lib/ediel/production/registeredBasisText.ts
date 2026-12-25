@@ -52,6 +52,8 @@ const TEXT: Record<string, string> = {
   registered_masterdata_revoked: 'Kunduppgifterna ur avtalet är återkallade. Registrera rätt uppgifter på nytt och låt en annan person godkänna.',
   same_authentic_signed_masterdata_customer_contract: 'De godkända kunduppgifterna gäller ett avtal som har ändrats eller upphört. Registrera kundens uppgifter ur det avtal som gäller och låt en annan person godkänna.',
   current_unpurged_signed_masterdata_originals: 'De godkända kunduppgifterna gäller inte nu. Kontrollera avtalet, nätägaren, balansansvarig och granskarens behörighet, eller registrera uppgifterna på nytt.',
+  registered_address_parts_invalid: 'Kontrollera kundens adress. Ange namn efter c/o och förbered sedan Z01 eller Z03 på nytt.',
+  registered_address_parts_ambiguous: 'Dela upp kundens adress i gata, box och c/o. Rätta dubbla uppgifter och förbered sedan Z01 eller Z03 på nytt.',
   unique_owned_registered_customer_address: 'Kunden har flera registrerade adresser som gäller samtidigt. Avsluta den som är fel.',
   source_qualified_customer_identity_registered_address_at_requested_time: 'Kundens namn, person- eller organisationsnummer eller adress är inte styrkt för datumet. Registrera kundens uppgifter ur avtalet och låt en annan person godkänna.',
 }
@@ -69,5 +71,8 @@ export function heldBasisMessage(prefix: string, missing: readonly string[]): st
 
 /** Bara det handläggaren behöver göra, ur ett meddelande som heldBasisMessage har skrivit. Tom för andra fel. */
 export function heldBasisText(message: string): string {
+  if (['customer_masterdata_prepared_source_changed', 'customer_masterdata_current_source_changed'].includes(message)) {
+    return 'Kunduppgifterna har ändrats. Kontrollera adressen och förbered det osända Z01 eller Z03 på nytt.'
+  }
   return registeredBasisText(/(?:^|\s)[a-z0-9_]+_held:([a-z0-9_,]+)/.exec(message)?.[1].split(',') ?? [])
 }

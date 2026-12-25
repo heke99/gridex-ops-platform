@@ -15,6 +15,7 @@ import {smtpErrorEvidence,smtpResultEvidence} from '@/lib/ediel/transport/smtpEv
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {transportExceptionBinding,type TransportExceptionAuthorization} from '@/lib/ediel/transport/exception/source'
 import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
+import {isKnownZ08LkProfileKey,prodatEditionExpired} from '@/lib/ediel/rulebook/prodatRulePackEdition'
 
 export type OutboundDispatchOwner={kind:'direct'}|{kind:'worker';outboxId:string;sendAttemptId:string;workerId:string}
 type Receipt={scoped:boolean;unscopedReason?:string;proceed?:boolean;eventId?:string;witnessed?:boolean;facts?:{classification?:string};acceptedReceipt?:unknown;observedAt?:string;observationClock?:string}
@@ -73,7 +74,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    const reservation=await call('prepare',{owner:context.owner ?? {kind:'direct'},binding})
    scoped=reservation.scoped
    if(!scoped){
-    if(potential && !(reservation.unscopedReason==='canonical_lk_exemption' && message.rule_profile_key==='PRODAT:Z08:LK:26.A:r3'))
+    if(potential && !(reservation.unscopedReason==='canonical_lk_exemption' && isKnownZ08LkProfileKey(message.rule_profile_key)))
      throw Error('outbound_dispatch_scope_mismatch')
     // Select the generic owner inside this same archived-MIME/provider call.
     // Starting another helper would archive/recompile the bytes a second time.
@@ -94,8 +95,8 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    entryAttempted=true
    let entered:Receipt
    try{entered=await call('enter')}
-   // NY.68: spärrens nej rullar tillbaka anropet. Försöket är bara reserverat och släpps.
-   catch(error){if(edielNewBusinessRefusal(error))entryAttempted=false;throw error}
+   // NY.68, J10: spärrens nej, eller en PRODAT-utgåva som gick ut vid midnatt, rullar tillbaka anropet. Försöket är bara reserverat och släpps.
+   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error))entryAttempted=false;throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)

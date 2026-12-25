@@ -20,7 +20,7 @@ export function qualifyAssignedProdatHeaderNegativeAck(input:RulebookValidationI
   description:'Negativ 311/223/208 kräver sitt privata faktiska original, frysta P-anvisning och exakta fysiska fel.'}]})
  const evidence=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:input.companyId??'',environment:supplied.environment}):null
  if(!evidence||input.environment!==evidence.environment||input.direction!=='outbound'||input.mode!=='send'||result.family!=='APERAK'
-  ||!input.rawPayload||!result.parsed||(field.fieldCode==='208'?evidence.basis!=='legal_receiver_unknown':field.ercCode!=='41'))return unavailable()
+  ||!input.rawPayload||!result.parsed||(field.fieldCode==='208'?evidence.basis!=='legal_receiver_unknown':field.fieldCode!=='311'&&field.ercCode!=='41'))return unavailable()
  const source=commonHeaderOriginalSource(evidence)
  if(!source?.raw_payload||source.company_id!==(field.fieldCode==='208'?null:evidence.companyId))return unavailable()
  const referenceDate=stockholmBusinessDate(new Date(evidence.sourceReceivedAt))

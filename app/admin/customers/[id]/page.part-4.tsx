@@ -1,7 +1,11 @@
+import { withEarlyStartEvidence, readEarlyStartContracts } from '@/lib/customer-legal/earlyStartRequest'
+import { switchWithdrawalBySite } from "@/lib/customer-operations/switchWithdrawalPreview";
 import { includeRequestedCaseSite } from "@/lib/customer-portal/caseProjection";
 import { CustomerNewContractLink } from "@/components/admin/customers/CustomerContractCreatePanel";
 // Extracted from page.tsx; keep public imports on the facade module.
 import { platformWorkspaceGroups, tenantWorkspaceGroups } from "./workspaceGroups";
+import CustomerVatStatusSection from "@/components/admin/customers/CustomerVatStatusSection";
+import SelfBillingSection from "@/components/admin/customers/SelfBillingSection";
 import CustomerWorkspaceNav from "@/components/admin/customers/CustomerWorkspaceNav";
 import { CUSTOMER_DETAIL_PAGE_READ, CUSTOMER_EMAIL_RESEND, getAdminPageRequirement, hasPermissionRequirement } from "@/lib/admin/accessModel";
 import Link from "next/link"
@@ -34,6 +38,7 @@ import type { CustomerAddressRow, CustomerContactRow } from "@/types/customers"
 import { readCustomerMeterImportOutcomes } from "@/lib/billing/readCustomerMeterImportOutcomes"
 import CustomerBillingMeteringCard from "@/components/admin/customers/CustomerBillingMeteringCard"
 import CustomerSwitchOperationsCard from "@/components/admin/customers/CustomerSwitchOperationsCard"
+import { MergedCardContracts } from "@/components/admin/customers/contracts/MergedCardContracts"
 import CustomerContractsCard from "@/components/admin/customers/CustomerContractsCard"
 import CustomerContactsAddressesCard from "@/components/admin/customers/CustomerContactsAddressesCard"
 import CustomerProfileEditLink from "@/components/admin/customers/CustomerProfileEditLink"
@@ -184,7 +189,7 @@ export async function CustomerAdminDetailPage({
     meteringValues,
     billingUnderlays,
     outboundRequests,
-    switchRequests,
+    savedSwitchRequests,
     contactsResponse,
     addressesResponse,
     contractOffers,
@@ -325,6 +330,10 @@ export async function CustomerAdminDetailPage({
     throw powerScopeError;
   const poaScopeRows = (powerScopeRows ?? []) as PowerOfAttorneyScopeRow[];
 
+  const [switchRequests, earlyStartContracts] = await Promise.all([
+    withEarlyStartEvidence(savedSwitchRequests),
+    readEarlyStartContracts(customerCompanyId, (customerContracts as CustomerContractRow[]).map(c => c.id)),
+  ])
   const [
     meteringPoints,
     switchEvents,
@@ -676,6 +685,7 @@ export async function CustomerAdminDetailPage({
   const displayEmail = getBestContactEmail(customer, contacts);
   const displayPhone = getBestContactPhone(customer, contacts);
   const normalizedCustomerType = normalizeCustomerType(customer.customer_type);
+  const withdrawalBySite = switchWithdrawalBySite(customerContracts as CustomerContractRow[], customerCompanyId, id, normalizedCustomerType, earlyStartContracts);
   const customerTypeUiLabel = customerTypeLabel(customer.customer_type);
   const primaryIdentityLabel = identityPrimaryLabel(normalizedCustomerType);
   const primaryIdentityValue = identityPrimaryValue(
@@ -876,6 +886,7 @@ export async function CustomerAdminDetailPage({
           </section>
 
           <CustomerBusinessActionsCard
+            withdrawalBySite={withdrawalBySite}
             customerId={id}
             companyId={customerCompanyId ?? undefined}
             sites={sites}
@@ -959,6 +970,8 @@ export async function CustomerAdminDetailPage({
                 <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Uppgifter om ändringar av personnummer och organisationsnummer kunde inte hämtas. Försök igen.</p>
               )}
               {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
+              {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
+              {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
               {isPlatformAdmin ? (
                 <CustomerContractOfferEligibilityCard
                   customerId={id}
@@ -1058,6 +1071,7 @@ export async function CustomerAdminDetailPage({
           description="Här startar du nytt leverantörsbyte och följer kundens switchflöde."
         >
           <CustomerSwitchOperationsCard
+            withdrawalBySite={withdrawalBySite}
             customerId={id}
             activationByRequestId={switchActivation.byRequestId}
             sites={sites}
@@ -1216,6 +1230,7 @@ export async function CustomerAdminDetailPage({
           title="Avtal"
           description={canWriteContracts ? "Visa, hantera och uppdatera kundens avtal." : "Visa kundens tecknade avtal och signeringsunderlag."}
         >
+          <MergedCardContracts companyId={customerCompanyId} customerId={id} actorUserId={access.userId} />
           <CustomerContractsCard
             customerId={id}
             companyId={customerCompanyId}
@@ -1250,6 +1265,7 @@ export async function CustomerAdminDetailPage({
           description="Kundens anläggning, mätpunkt, nätägare och vad som eventuellt saknas."
         >
           {!isPlatformAdmin ? <CustomerSitesBusinessView
+            canPlanProduction={access.companyId === customerCompanyId && ["cases.write","communication.write","customers.read"].every(key => access.permissions.includes(key))}
             companyId={customerCompanyId}
             customerId={id}
             primarySiteId={customerCardSnapshot.primarySite?.id ?? null}
@@ -1415,6 +1431,7 @@ export async function CustomerAdminDetailPage({
                 endast affärsstatus och handläggaråtgärder.
               </p>
               <CustomerBusinessActionsCard
+                withdrawalBySite={withdrawalBySite}
                 customerId={id}
                 companyId={customerCompanyId ?? undefined}
                 sites={sites}

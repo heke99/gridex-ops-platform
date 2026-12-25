@@ -70,6 +70,12 @@ function seed(requested: string | null = '2027-03-10'){
 function installFiniteSqlPort(){
  io.rpc.mockImplementation(async(name:string,args:Row)=>{
   io.rpcCalls.push({name,args:structuredClone(args)})
+  if (name==='gridex_retry_switch_start_v1') {
+   expect(args).toMatchObject({p_company:CO,p_customer:CU,p_site:SI,p_point:MP,p_contract:CT,p_request:SW,p_confirmed_by:null})
+   const move=row('customer_contracts').requested_start_mode==='earliest_possible'
+   if(move) Object.assign(row('supplier_switch_requests'),{requested_start_date:args.p_new})
+   return {data:move,error:null}
+  }
   expect(args.p_company_id).toBe(CO)
   if(name==='gridex_create_supplier_switch_v1'){
    // Finite SQL transaction/result port models established normal L/Z22 defaults;
@@ -283,5 +289,56 @@ describe('first normal switch after verified commercial reply',()=>{
   expectFirstReview()
   expect(creationCalls()).toHaveLength(0)
   expect(continuation().reviewReasons).toContain('customer_requested_start_intent_invalid')
+ })
+})
+
+describe('NY.12, tecknat startval vid nytt byte',()=>{
+ it('räknar om snarast när ansökan har väntat och loggar båda dagarna',async()=>{
+  seedFirst({requested:'2027-03-11'})
+  await apply()
+  expectScopedJob('2027-03-16')
+  expect(creationCalls()[0]).toMatchObject({args:{p_event:{
+   message:expect.stringMatching(/2027-03-11.*2027-03-16/),
+   payload:{requestedStartDate:'2027-03-11',effectiveStartDate:'2027-03-16'}
+  }}})
+  expect(row('customer_contracts').requested_start_date).toBe('2027-03-11')
+ })
+ it('behåller för nära valt datum och ger handläggaren första möjliga dag',async()=>{
+  seedFirst({mode:'specific_date',requested:'2027-03-15'})
+  await apply()
+  expect(jobs()).toHaveLength(0)
+  expect(row('supplier_switch_requests')).toMatchObject({requested_start_date:'2027-03-15',status:'manual_followup_required'})
+  expect(io.db.tables.customer_operation_tasks).toContainEqual(expect.objectContaining({
+   company_id:CO,customer_id:CU,site_id:SI,metering_point_id:MP,status:'open',
+   description:expect.stringMatching(/2027-03-15.*2027-03-16/),
+  }))
+ })
+ it.each(['2027-03-16','2027-04-02'])('köar valt datum %s genast',async requested=>{
+  seedFirst({mode:'specific_date',requested})
+  await apply()
+  expectScopedJob(requested)
+ })
+})
+
+describe('NY.12, redan skapat byte efter svensk midnatt',()=>{
+ it.each(['earliest_possible','specific_date'])('prövar %s på nytt',async mode=>{
+  seedFirst({mode,requested:'2027-03-16'})
+  await apply()
+  vi.setSystemTime(new Date('2027-03-02T23:01:00Z'))
+  const {ensureSupplierSwitchRequestForReadySite}=await import('@/lib/customer-operations/supplierSwitchOrchestration')
+  const check=()=>ensureSupplierSwitchRequestForReadySite({companyId:CO,customerId:CU,siteId:SI,meteringPointId:MP,
+    automationOrigin:'test',automationKey:SW,source:'test',expectedRequestId:SW,context:{contractId:CT}})
+  const result=await check()
+  if(mode==='earliest_possible'){
+    expect(result.request).toMatchObject({status:'queued',requested_start_date:'2027-03-17'})
+  }else{
+    expect(result.request).toMatchObject({status:'manual_followup_required',requested_start_date:'2027-03-16'})
+    expect(result.blockers.map(b=>b.code)).toContain('supplier_switch_send_window_expired')
+    // State committed by the date-confirmation transaction before readiness runs.
+    Object.assign(row('supplier_switch_requests'),{requested_start_date:'2027-03-18',lifecycle_blocked:false,lifecycle_block_source:null})
+    row('customer_contracts').requested_start_date='2027-03-18'
+    expect((await check()).request).toMatchObject({status:'queued',requested_start_date:'2027-03-18'})
+  }
+  expect(creationCalls()).toHaveLength(1)
  })
 })

@@ -301,6 +301,11 @@ async function createProductionContract(f: Awaited<ReturnType<typeof createConsu
     price_areas: ['SE3'], production: { enabled: true, settlement_mode: 'credit_invoice', compensation_ore_per_kwh: 1 },
     base_components: [{ source_type: 'spot', label: 'Spotpris', weight_percent: 100, price_area: 'SE3' }],
     price_components: [{ component_code: 'spot_markup', component_type: 'markup', name: 'Påslag', calculation_type: 'per_kwh', amount: 1, unit: 'ore_per_kwh', website_card_visible: true }] }
+  // PB.01: production contracts are off by default. They are on only while this contract is made and signed, and off
+  // again before any Z04D arrives: the setting stops new contracts and never the reception.
+  const offers = (enabled: boolean) => sql(`INSERT INTO gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by,shutdown_snapshot)
+    VALUES(${literal(f.companyId)},${enabled},current_date-1,'Synthetic native decision',${literal(f.actorUserId)},${enabled ? 'NULL' : `'{}'`})`)
+  offers(true)
   // Offer availability is today; the customer's supply start remains future.
   // Use public draft creation and readiness-gated publication, not the legacy
   // one-off producer whose draft save cannot yield a locked publication.
@@ -386,6 +391,7 @@ async function createProductionContract(f: Awaited<ReturnType<typeof createConsu
   const signed = sql<Record<string, unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(productionContractId)} AND company_id=${literal(f.companyId)}`)
   expect(signed).toMatchObject({ status: 'signed', energy_direction: 'production', metering_point_id: productionPointId,
     commercial_snapshot: { production: { enabled: true, settlement_mode: 'credit_invoice', compensation_ore_per_kwh: 1 } } })
+  offers(false)
   const legalVersions = sql<AgreementPdfLegalVersion[]>(`SELECT jsonb_agg(jsonb_build_object('type',module_key,'title',title,'version',coalesce(template_version,left(content_sha256,12)),'id',id,'body',rendered_body)) FROM public.legal_bundle_version_documents WHERE legal_bundle_version_id=${literal(signed.legal_bundle_version_id)}`)
   // The published production body applies to activated production and inmatad
   // el generally. No fixture capacity threshold or micro-eligibility is added.

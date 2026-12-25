@@ -1,3 +1,4 @@
+// r4456: NY.31. Use identified registers when testing approval without an investigation.
 // AT-Z10M-SUPPLIER native proposal: actual received source -> review -> first
 // structural effect -> physical ACK. No whole tag until all clauses are proved.
 // External issuer/contract/SMTP fixtures are synthetic; no live acceptance.
@@ -78,10 +79,10 @@ function changeWire(f:Fixture,oldMeter='METER-1'){
     line('1',f.external,'1','9'),['DTM',['157',minute,'203']],['DTM',['354','15','806']],
     ...characteristic('Z13','E58'),...characteristic('Z04','Z04'),
     ...characteristic('Z12','D',3),...characteristic('Z15','Z32'),...characteristic('Z14','L639Q',3),
-    ...characteristic('Z16','101',3),...characteristic('Z02','1',3),...characteristic('Z05','6',3),
+    ...characteristic('Z16','201',3),...characteristic('Z02','1',3),...characteristic('Z05','6',3),
     ['RFF',['MG','NEW-METER']],['RFF',['Z02',oldMeter]],['RFF',['Z05',f.gridAreaCode]],['RFF',['LI',reference]],
     ['NAD','Z02',[f.brpEdielId,'160','SVK']],
-    line('2',f.external,'2','9'),...characteristic('Z16','102',3),
+    line('2',f.external,'2','9'),...characteristic('Z16','202',3),
     ...characteristic('Z02','1',3),...characteristic('Z05','6',3),
   ]
   let wire=raw(body,'Z10').replace('+S+R+',`+${f.receiver}:14+${f.sender}:14+`)
@@ -223,7 +224,7 @@ it('first genuine two-register Z10 is staged, reviewed, applied and physically a
   const snapshot=await supabaseService.rpc('gridex_source_object_snapshot_v1',{p_company_id:f.companyId,p_environment:'test',p_cutoff:cutoff})
   expect(snapshot.error).toBeNull()
   const version=inspectStructuralReadset({companyId:f.companyId,environment:'test',cutoffAt:cutoff},snapshot.data).versions.find(v=>v.sourceMessageId===source.sourceId)
-  expect(version?.wire).toMatchObject({meterNumber:'NEW-METER',oldMeterNumber:'METER-1',registers:[{registerId:'101'},{registerId:'102'}]})
+  expect(version?.wire).toMatchObject({meterNumber:'NEW-METER',oldMeterNumber:'METER-1',registers:[{registerId:'201'},{registerId:'202'}]})
   await approve()
   expect(effects(f,source.sourceId)).toEqual(committed)
   expect(await readReceivedProdatFinalResponsePlan({companyId:f.companyId,sourceMessageId:source.sourceId,rawPayload:change.wire})).toEqual(final)
@@ -270,7 +271,7 @@ it('Z10 adds its own effective-boundary version, preserves the accepted Z04 base
   const z10=after.versions.filter(v=>v.sourceMessageId===source.sourceId)
   expect(z10).toHaveLength(1)
   expect(z10[0]).toMatchObject({disposition:'accepted',wire:{messageCode:'Z10',businessCase:'meter_exchange',meterNumber:'NEW-METER',oldMeterNumber:'METER-1',
-    effectiveFrom:{marketMinute:change.minute},registers:[{registerId:'101'},{registerId:'102'}]}})
+    effectiveFrom:{marketMinute:change.minute},registers:[{registerId:'201'},{registerId:'202'}]}})
   expect(z10[0].payloadHash).not.toBe(baselineBefore!.payloadHash)
   const committed=effects(f,source.sourceId)
   // Replay: second approval and second review of the same original change nothing.
@@ -461,8 +462,8 @@ it('UTILTS readings bind the old meter to the Z04 baseline and the new meter to 
   // (1) Old meter: interval ending exactly at the Z10 change minute; its final
   // reading is the old meter's last stand and binds to the Z04 baseline version.
   const old=readingWire(f,change.minute,'old','METER-1',['101'])
-  const fresh=readingWire(f,change.minute,'new','NEW-METER',['101','102'])
-  const early=readingWire(f,change.minute,'old','NEW-METER',['101','102'])
+  const fresh=readingWire(f,change.minute,'new','NEW-METER',['201','202'])
+  const early=readingWire(f,change.minute,'old','NEW-METER',['201','202'])
   const finishPhase=await enterCompletedReadingHostedPhase('z10m',{
     supply:f,structuralSourceId:z10.sourceId,structureEffectiveAt,actor:f.reviewer,wires:[old.wire,fresh.wire,early.wire],
   })
@@ -476,7 +477,7 @@ it('UTILTS readings bind the old meter to the Z04 baseline and the new meter to 
   // (2) New meter: interval starting at the change minute, both new registers;
   // its start readings bind to the Z10 version, never to the baseline.
   const newSource=await receiveUtilts(f,fresh.wire),newState=readingState(f,newSource)
-  expect(bound(newState)).toEqual([{status:'matched',codes:[],selected:[{source:z10.sourceId,meter:'NEW-METER',registers:['101','102']}]}])
+  expect(bound(newState)).toEqual([{status:'matched',codes:[],selected:[{source:z10.sourceId,meter:'NEW-METER',registers:['201','202']}]}])
   expect(newState.dispositions).toMatchObject([{source_transaction_id:fresh.transaction,disposition:'accepted',persistence_status:'persisted',final_response_type:'positive_aperak'}])
   expect(readings(newState)).toEqual([['1','20'],['2','520'],['3','21'],['4','521']])
   expect(positive(newState)).toHaveLength(1)

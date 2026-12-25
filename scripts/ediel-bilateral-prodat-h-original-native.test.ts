@@ -47,36 +47,21 @@ it('actual H operation without authenticated archived profile holds before the f
  expect(counts(f)).toEqual(before)
  expect(sql(`SELECT jsonb_build_object('variant',prodat_variant,'reason',prodat_reason,'original',outbound_z03_message_id) FROM public.supplier_switch_requests WHERE id=${literal(f.switchId)}`)).toEqual({variant:'H',reason:'Z25',original:null})
 },120000)
-// R44.3 AV05. A qualified bilateral profile is still evidence, but can no
-// longer authorize a new Z03H. The independent historic SQL registration and
-// rollback cases live in ediel-bilateral-prodat-outbound-sql-regression.mjs.
-async function assertInactiveH(f:Awaited<ReturnType<typeof authorized>>){
- const scope={companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test' as const}
- const qualified=await qualifyBilateralProdatSwitchPreparation(scope)
- expect(qualified).toMatchObject({...scope,profileVersionId:f.profileVersionId,objectId:f.external,
-  contractId:f.contractId,customerId:f.customerId,siteId:f.siteId})
- const state=()=>sql(`SELECT to_jsonb(s) FROM public.supplier_switch_requests s
-  WHERE s.company_id=${literal(f.companyId)} AND s.id=${literal(f.switchId)}`)
- const before=state(),beforeCounts=counts(f)
- expect(before).toMatchObject({prodat_variant:'H',prodat_reason:'Z25',outbound_z03_message_id:null})
- expect(beforeCounts).toMatchObject({originals:0,operations:0,receipts:0,witnesses:0,consumptions:0,
-  switchOriginals:0,requests:0,intents:0,periods:0,acks:0,mixedReplies:0,outbox:0})
- provider.mockClear()
- for(let attempt=0;attempt<2;attempt++){
-  await expect(originate(f)).rejects.toMatchObject({message:'AV05 är inte aktiverad för Z03 med Z25.'})
-  expect(provider).not.toHaveBeenCalled()
-  expect(counts(f)).toEqual(beforeCounts)
-  expect(state()).toEqual(before)
- }
- expect(await qualifyBilateralProdatSwitchPreparation(scope)).toEqual(qualified)
-}
-it('AV05 blocks new and repeated Z03H before intent, original, witness or provider despite a qualified profile',async()=>{
- await assertInactiveH(await authorized())
+// r4456: AV05. A current reviewed agreement authorizes exactly one own Z03H. A failure in the last write leaves nothing behind.
+const switchState=(f:{companyId:string;switchId:string})=>sql(`SELECT jsonb_build_object('variant',prodat_variant,'reason',prodat_reason,'original',outbound_z03_message_id) FROM public.supplier_switch_requests WHERE company_id=${literal(f.companyId)} AND id=${literal(f.switchId)}`)
+it('AV05 a qualified profile queues one own Z03H and a repeated preparation creates nothing more; no provider call or supply',async()=>{
+ const f=await authorized();provider.mockClear()
+ expect(await qualifyBilateralProdatSwitchPreparation({companyId:f.companyId,actorUserId:f.actorUserId,switchId:f.switchId,environment:'test'})).toMatchObject({profileVersionId:f.profileVersionId})
+ const first=await originate(f),after=counts(f)
+ expect(after).toMatchObject({originals:1,operations:1,receipts:1,requests:1,intents:1,periods:0})
+ expect(switchState(f)).toEqual({variant:'H',reason:'Z25',original:first.id})
+ expect((await originate(f)).id).toBe(first.id);expect(counts(f)).toEqual(after)
+ expect(provider).not.toHaveBeenCalled()
 },120000)
-it('AV05 stops before the last original audit even when that write would fail',async()=>{
+it('AV05 a failed last original audit leaves no bound original, operation or receipt',async()=>{
  const f=await authorized(),constraint=`bilateral_h_lastwrite_${randomUUID().replaceAll('-','')}`
  sql(`ALTER TABLE public.audit_logs ADD CONSTRAINT ${constraint} CHECK(NOT(company_id=${literal(f.companyId)}::uuid AND action='ediel.bilateral_profile.original_registered')) NOT VALID`)
- try{await assertInactiveH(f)}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
+ try{await expect(originate(f)).rejects.toThrow();expect(counts(f)).toMatchObject({originals:0,operations:0,receipts:0,periods:0});expect(switchState(f)).toEqual({variant:'H',reason:'Z25',original:null})}finally{sql(`ALTER TABLE public.audit_logs DROP CONSTRAINT ${constraint}`)}
 },120000)
 it('current reviewer DENY blocks H preparation even with active uploader, reviewer and memberships; no first intent or market effects',async()=>{
  const f=await authorized(),before=counts(f)
@@ -136,14 +121,20 @@ it('last H end audit failure rolls back period end/version, full source transiti
 it('genuine LK operation, validated intent and atomic original remain a request until private accepted transport and the matching whole Z05 end; immutable replay and current reviewer revocation bind the captured original',async()=>{
  const f=await receivedLkEnd(true);expect(lkEffects(f)).toMatchObject({period:{source_end_message_id:null},ends:0,transitions:0,positive:0,audits:0})
  const observedBefore=sql<string>('SELECT to_jsonb(clock_timestamp())')
- await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});const after=lkEffects(f);expect(after).toMatchObject({period:{source_end_message_id:f.sourceId,market_state_version:2,status:Date.parse('2026-10-16T12:30:00Z')<=Date.parse(observedBefore)?'ended':'ending'},ends:1,transitions:1,positive:1,followups:1,audits:1});heldP16b(f.sourceId)
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});const after=lkEffects(f);expect(after).toMatchObject({period:{source_end_message_id:f.sourceId,market_state_version:2,status:Date.parse('2026-10-16T23:00:00Z')<=Date.parse(observedBefore)?'ended':'ending'},ends:1,transitions:1,positive:1,followups:1,audits:1});heldP16b(f.sourceId)
  expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(f.sourceId)}`)).toBe(f.wire)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(after)
  sql(`UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(f.reviewer)} AND permission_key='ediel.bilateral_profile.review'`);expect(sql(`SELECT to_jsonb(gridex_bilateral_prodat.recorded_closure_end_current_v1(${literal(f.companyId)},${literal(f.sourceId)}))`)).toBe(false)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(after)
 },120000)
-it('unsent LK original does not authorize period end, own source transition, ERC100 or closure audit',async()=>{
- const f=await receivedLkEnd(false),before=lkEffects(f);await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(before)
+// NY.63, PM.10: a Z05LK without a sent request of ours is an independent end. It ends the period on its own source and is never credited to the unsent request.
+it('unsent LK original is never credited: the Z05LK ends supply independently without a closure receipt or closure audit',async()=>{
+ const f=await receivedLkEnd(false),original=()=>sql(`SELECT jsonb_build_object('status',status,'sentAt',message_sent_at) FROM public.ediel_messages WHERE id=${literal(f.original.id)}`),unsent=original()
+ expect(unsent).toMatchObject({sentAt:null})
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
+ const after=lkEffects(f);expect(after).toMatchObject({period:{source_end_message_id:f.sourceId,market_end_at:'2026-10-16T23:00:00+00:00'},ends:0,transitions:1,positive:1,audits:0})
+ expect(original()).toEqual(unsent)
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(after)
 },120000)
 it('last LK audit failure rolls back matched period end/version, captured original/profile receipt, full source transition and false positive',async()=>{
  const f=await receivedLkEnd(true),before=lkEffects(f),constraint=`lk_last_${randomUUID().replaceAll('-','')}`
@@ -219,7 +210,7 @@ it('national Z05L requires its actually accepted own H original; unsent H never 
 it('national Z05L commits exact H original/end receipt/history before positive ACK and final-metering followup; replay is immutable and deny disables current evidence',async()=>{
  const f=await receivedNationalRescissionEnd(true),observedBefore=sql<string>('SELECT to_jsonb(clock_timestamp())')
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.endSourceId})
- const after=nationalEndEffects(f);expect(after).toMatchObject({period:{id:f.periodId,source_end_message_id:f.endSourceId,market_end_at:f.nationalEndPlan.effectiveAt.replace('.000Z','+00:00'),status:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?'ended':'ending'},transitions:1,ends:1,positive:1,followups:1,audits:1});heldP16b(f.endSourceId)
+ const after=nationalEndEffects(f);expect(after).toMatchObject({period:{id:f.periodId,source_end_message_id:f.endSourceId,market_end_at:f.nationalEndPlan.effectiveAt.replace('.000Z','+00:00'),status:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?'ended':'ending'},transitions:1,ends:1,positive:1,followups:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?1:0,audits:1});heldP16b(f.endSourceId)
  expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(f.endSourceId)}`)).toBe(f.endWire)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.endSourceId});expect(nationalEndEffects(f)).toEqual(after)
  sql(`UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(f.reviewer)} AND permission_key='ediel.supply_rescission.review'`)

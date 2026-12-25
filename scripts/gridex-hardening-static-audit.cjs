@@ -41,9 +41,17 @@ assert(monthlyRoute.includes('await runMonthlyBillingAutomation({') &&
 const monthlyAutomation = read('lib/billing/monthlyAutomation.ts')
 assert(monthlyAutomation.includes('await generateBillingUnderlaysForMonth({') &&
   monthlyAutomation.includes('await prepareInvoiceDraftsForReview({') &&
-  monthlyAutomation.includes('export_requested: false') &&
-  monthlyAutomation.includes('export_confirmed: false'),
+  monthlyAutomation.includes('gridex_begin_monthly_billing_run_v1') &&
+  !monthlyAutomation.includes('billing_automation_runs'),
   'Monthly automation must prepare drafts and record neither requested nor confirmed export.')
+// The claim now inserts the run inside the database. Verify the values in
+// that INSERT and reject a second write path through the TypeScript worker.
+const monthlyClaim = read('supabase/migrations/20270120000003_monthly_billing_lease.sql')
+  .split('CREATE FUNCTION public.gridex_renew_monthly_billing_run_v1(')[0]
+assert(monthlyClaim.includes('CREATE FUNCTION public.gridex_begin_monthly_billing_run_v1(') &&
+  /INSERT INTO public\.billing_automation_runs\([^)]*lock_token,export_requested,export_confirmed,metadata\)\s*VALUES\([^;]*key,p_lock_token,false,false,\s*jsonb_build_object\(/.test(monthlyClaim) &&
+  !/export_(requested|confirmed)\s*[:=]/.test(monthlyAutomation),
+  'Monthly run creation must explicitly disable both export flags.')
 const monthlyDispatchOptions = [
   'send_to_partner',
   'sendInvoiceExportRun',

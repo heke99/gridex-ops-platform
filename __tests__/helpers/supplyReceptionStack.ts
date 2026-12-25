@@ -108,7 +108,7 @@ export function noticeWire(c: Company, n: Notice): string {
 }
 
 /** Lägger originalet i bolagets inkorg. Bolagets egna spärrar vid insättning körs. */
-export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A'): Promise<string> {
+export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'C' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A'): Promise<string> {
   const messageId = randomUUID(), mail = randomUUID(), parsed = randomUUID()
   const reference = /UNB\+UNOC:3\+[^+]*\+[^+]*\+[^+]*\+([^+]+)/.exec(wire)![1]
   await quietly(db, `insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)

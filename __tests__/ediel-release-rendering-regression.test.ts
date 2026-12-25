@@ -1,3 +1,4 @@
+// r4456: NY.20, NY.25
 import { describe, expect, it } from 'vitest'
 import { buildProfiledProdatSegments } from '@/lib/ediel/prodat/builders/profileRenderer'
 import { prodatInstallationNadSegment } from '@/lib/ediel/prodat/render/segments'
@@ -73,7 +74,7 @@ describe('installation identity release rendering contract', () => {
       .toBe('NAD+IT+735999999999999999::9+++++++')
   })
   it('actual Z01 profile omits optional IT when its own identity is missing', () => {
-    const result = buildProfiledProdatSegments({ context: { ...context, code: 'Z01', meterPointId: '', reasonForTransaction: 'E03' }, variant: 'L' })
+    const result = buildProfiledProdatSegments({ context: { ...context, code: 'Z01', contractStartDate: '202610010000', meterPointId: '', reasonForTransaction: 'E03' }, variant: 'L' })
     expect(result.segments).toContain('LIN+1')
     expect(result.segments.filter(s => s.startsWith('NAD+IT'))).toEqual([])
     expect(result.segments.some(s => /UNKNOWN|MISSING|PLACEHOLDER/.test(s))).toBe(false)

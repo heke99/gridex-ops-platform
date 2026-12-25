@@ -1,7 +1,9 @@
+import { hasWithdrawalInformation } from '@/lib/customer-legal/earlyStartRequest'
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
 //lib/website/customerApplications.ts
 import { contractStartDateForEmail } from "@/lib/email/contractStartDate";
 import { createHash } from "node:crypto";
+import { verifiedWebsiteEarlyStartRequest, type WebsiteEarlyStartRequest } from "./earlyStart";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
@@ -10,6 +12,7 @@ import { triggerEmailEvent } from "@/lib/email/emailEvents";
 import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { buildAgreementPdfAttachment } from "@/lib/customer-contracts/agreementPdf";
 import { frozenPriceLines, frozenPriceSummary } from "@/lib/customer-contracts/frozenPriceDisplay";
+import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { requireContractRecordsAvailable } from "@/lib/ediel/retention/customerRecordClasses";
 import {
   archiveSignedCustomerContractPdf,
@@ -882,6 +885,7 @@ export function websiteLegalVersionsSnapshot(
 }
 
 function websiteSignatureSnapshot(input: {
+  earlyStartRequest?: WebsiteEarlyStartRequest;
   companyId: string;
   customerId: string;
   contractId: string;
@@ -913,6 +917,7 @@ function websiteSignatureSnapshot(input: {
     price_book_id: input.publicOffer.price_book_id ?? null,
     contract_price_snapshot_id: input.contractPriceSnapshotId ?? null,
     accepted_at: input.acceptedAt,
+    ...(input.earlyStartRequest ? { early_start_request: input.earlyStartRequest } : {}),
     agreement_channel: WEBSITE_APPLICATION_CONTRACT_CHANNEL,
     legal_versions: websiteLegalVersionsSnapshot(input.legalVersions),
     request_evidence: {
@@ -933,11 +938,13 @@ export async function finalizeWebsiteContractSignature(input: {
   offerReference: string;
   acceptedAt: string;
   legalVersions: WebsiteLegalAcceptanceVersion[];
+  customerType?: string;
   consents?: Record<string, unknown>;
   rawPayload: unknown;
   requestAudit?: RequestAuditMetadata;
 }): Promise<{
   contract: WebsiteContractCreateResult;
+  earlyStartRequest?: WebsiteEarlyStartRequest;
   acceptanceIds: Record<string, string>;
   /** Satt när avtalet väntar på bolagets aktörstest (NY.68). Då är avtalet inte tecknat. */
   waitingId: string | null;
@@ -963,7 +970,12 @@ export async function finalizeWebsiteContractSignature(input: {
       details: schemaErrorDetail(retryError),
     });
   }
+  const earlyStartRequest = await verifiedWebsiteEarlyStartRequest(
+    input.legalVersions.some(row => hasWithdrawalInformation(row.module_key ?? row.type))
+      ? input.consents?.early_start_request : undefined, input.customerType, input.contract.starts_at,
+  );
   const snapshot = websiteSignatureSnapshot({
+    earlyStartRequest,
     companyId: input.companyId,
     customerId: input.customerId,
     contractId: input.contract.id,
@@ -1007,6 +1019,15 @@ export async function finalizeWebsiteContractSignature(input: {
     },
   );
 
+  if (isProductionOffersClosed(error)) {
+    throw new WebsiteApplicationError({
+      message: PRODUCTION_OFFERS_CLOSED_MESSAGE,
+      status: 409,
+      code: PRODUCTION_OFFERS_CLOSED,
+      field: "contract",
+      stage: "legal_acceptance",
+    });
+  }
   if (error) {
     throw new WebsiteApplicationError({
       message:
@@ -1024,7 +1045,7 @@ export async function finalizeWebsiteContractSignature(input: {
   if (result.waiting === true) {
     if (typeof result.waiting_id !== "string")
       throw new Error("contract_signature_waiting_id_missing");
-    return { contract: input.contract, acceptanceIds: {}, waitingId: result.waiting_id };
+    return { earlyStartRequest, contract: input.contract, acceptanceIds: {}, waitingId: result.waiting_id };
   }
   const acceptanceIds = websiteAcceptanceIds(result.acceptance_ids, input.legalVersions);
   return {
@@ -1038,6 +1059,7 @@ export async function finalizeWebsiteContractSignature(input: {
     signature_snapshot_sha256:
       clean(result.signature_snapshot_sha256) ?? snapshotHash,
     },
+    earlyStartRequest,
     acceptanceIds,
     waitingId: null,
   };

@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { revalidatePath } from "next/cache"
 import { randomUUID } from "node:crypto"
 import { after } from "next/server"
@@ -300,10 +301,13 @@ export async function createSupplierSwitchRequestAction(
     listPowersOfAttorneyByCustomerId(supabase, customerId),
   ]);
 
-  const readiness = evaluateSiteSwitchReadiness({
+  const siteReadiness = evaluateSiteSwitchReadiness({
     site,
     meteringPoints,
     powersOfAttorney,
+  })
+  const readiness = await resolveSwitchReadinessDate(supabase, {
+    readiness: siteReadiness, companyId, customerId, siteId, normalSwitch: requestType === "switch",
   });
 
   await syncOperationTasksFromReadiness(supabase, readiness);
@@ -497,6 +501,11 @@ export async function createSupplierSwitchRequestAction(
     },
   });
 
+  if (savedRequest.metadata?.pending_review_reason === "supplier_switch_send_window_expired") {
+    revalidatePath(`/admin/customers/${customerId}`);
+    revalidatePath("/admin/operations/tasks");
+    return;
+  }
   await startSupplierSwitch({
     actorUserId: actor.id,
     customerId,
@@ -717,6 +726,7 @@ export async function startAutomaticOnboardingAction(
       siteId,
       meteringPointId,
       actorUserId: guard.userId,
+      requestedByHandler: true,
     });
 
     // Cron fortsätter idempotent om den omedelbara körningen inte hinner slutföra steget.

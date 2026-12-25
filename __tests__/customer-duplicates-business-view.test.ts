@@ -1,3 +1,4 @@
+// r4456: KUND-1
 import fs from 'node:fs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -48,6 +49,7 @@ it('retains writer selections and reason field in a collapsed merge form', async
   io.permissions.push('customers.write')
   const html = await render()
   expect(html).toContain('Slå ihop kunder')
+  expect(html).toContain('Tecknade avtal ligger kvar på det ursprungliga kundkortet')
   expect(html).toMatch(/<input(?=[^>]*name="primaryCustomerId")(?=[^>]*value="one")[^>]*>/)
   expect(html).toMatch(/<input(?=[^>]*name="sourceCustomerIds")(?=[^>]*value="two")[^>]*>/)
   expect(html).toContain('name="reason"')

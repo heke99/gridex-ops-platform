@@ -1,4 +1,4 @@
-import {createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import {assignedProdat311Unanswerable,createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
@@ -129,7 +129,7 @@ function isUnsafeBatch7aTransactionConflict(error: unknown): boolean {
 }
 
 async function findExistingInboundEdielMessageByCanonicalIdentity(input: {
-  companyId: string; environment: 'test' | 'production'; inboundEmailMessageId?: string | null; parsed: ParsedEdifactEnvelope
+  companyId: string; environment: 'test' | 'production'; inboundEmailMessageId?: string | null; parsed: ParsedEdifactEnvelope; oneOfSeveral?: boolean
 }): Promise<EdielMessageRow | null> {
   if (input.inboundEmailMessageId) {
     let query=supabaseService.from('ediel_messages').select('*').eq('company_id',input.companyId).eq('direction','inbound').eq('environment',input.environment).eq('inbound_email_message_id',input.inboundEmailMessageId)
@@ -142,7 +142,7 @@ async function findExistingInboundEdielMessageByCanonicalIdentity(input: {
     if((data??[]).length>1)throw new Error('ediel_inbound_duplicate_identity_ambiguous')
     if(data?.[0])return data[0] as EdielMessageRow
   }
-  return findInboundDuplicateByCanonicalIdentity(buildInboundCanonicalIdentity({companyId:input.companyId,environment:input.environment,senderEdielId:input.parsed.senderEdielId,receiverEdielId:input.parsed.receiverEdielId,applicationReference:input.parsed.applicationReference,interchangeReference:input.parsed.interchangeReference,transactionReference:input.parsed.transactionReference,externalReference:input.parsed.bgmReference}))
+  return findInboundDuplicateByCanonicalIdentity(buildInboundCanonicalIdentity({companyId:input.companyId,environment:input.environment,senderEdielId:input.parsed.senderEdielId,receiverEdielId:input.parsed.receiverEdielId,applicationReference:input.parsed.applicationReference,interchangeReference:input.parsed.interchangeReference,transactionReference:input.parsed.transactionReference,externalReference:input.parsed.bgmReference}),...(input.oneOfSeveral?[{oneOfSeveral:true}]:[]))
 }
 function assertSameInboundSource(row:EdielMessageRow,input:{companyId:string;environment:'test'|'production';parsed:ParsedEdifactEnvelope}):void {
   if(row.company_id!==input.companyId||row.environment!==input.environment||row.direction!=='inbound'||row.message_standard!=='edifact'
@@ -366,8 +366,10 @@ function physicalReceiptUtc(value: string): string {
 
 type DuplicateReception = Readonly<{ receivedAt: string | null; verifiedOrder: boolean }>
 
-export async function createInboundEdielMessage(input: {
+type InboundEdielMessageInput = {
   duplicateReception?: DuplicateReception
+  /** NY.54: filen hade flera meddelanden. Ett annat meddelande i samma fil är aldrig en tidigare mottagning av detta. */
+  oneOfSeveral?: boolean
   companyId: string
   actorUserId?: string | null
   environment?: string | null
@@ -379,7 +381,13 @@ export async function createInboundEdielMessage(input: {
   tenantResolution?: InboundTenantResolution | null
   /** S1 environment gate: stored on the original, suppresses S2 business effects. */
   inboundEnvironmentGate?: InboundEnvironmentGate | null
-}): Promise<string | null> {
+}
+
+export async function createInboundEdielMessage(input: InboundEdielMessageInput): Promise<string | null> {
+  return persistInboundEdielMessage(input, true)
+}
+
+async function persistInboundEdielMessage(input: InboundEdielMessageInput, answerHeader: boolean): Promise<string | null> {
   const actorUserId = input.actorUserId
   const parseResultId = actorUserId ? input.parseResultId : undefined
   if (!actorUserId || !parseResultId) throw new Error('ediel_real_reception_actor_and_parse_required')
@@ -398,10 +406,20 @@ export async function createInboundEdielMessage(input: {
   if (!sourcePrincipal.ok) throw sourcePrincipal.error
   const { inboundEmailMessageId, environment } = sourcePrincipal
   const duplicate = input.duplicateReception
-  if(duplicate === undefined && input.parsed.messageFamily==='PRODAT'&&observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload)){
+  if(answerHeader && duplicate === undefined && input.parsed.messageFamily==='PRODAT'&&observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload)){
     if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
-    return createAssignedProdatHeaderNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
-      parseResultId,rawPayload:input.parsed.rawPayload})
+    try{
+      return await createAssignedProdatHeaderNegativeSource({companyId,actorUserId,environment,inboundEmailMessageId,
+        parseResultId,rawPayload:input.parsed.rawPayload})
+    }catch(error){
+      if(!assignedProdat311Unanswerable(input.parsed.rawPayload,error))throw error
+      const edielMessageId=await persistInboundEdielMessage(input,false)
+      if(edielMessageId)await createInboundMailTask({companyId,taskType:'ediel_prodat_311_unanswered',
+        title:'Fält 311 är fel eller saknas i en mottagen PRODAT',
+        description:'Rätt kod kan inte styrkas, för att bolaget saknar rollen som meddelandet är till för eller för att anvisningen för dagen saknas. Inget svar har skapats. Kontrollera bolagets roll och svara avsändaren.',
+        metadata:{edielMessageId,inboundEmailMessageId,parseResultId},actorUserId})
+      return edielMessageId
+    }
   }
   if(observeUtiltsMissingBgmSyntaxNegative(input.parsed)){
     if(environment!=='test'&&environment!=='production')throw new Error('ediel_inbound_duplicate_scope_required')
@@ -509,7 +527,7 @@ export async function createInboundEdielMessage(input: {
     const r=await recordInboundReception({companyId:companyId,messageId,actorUserId:actorUserId,inboundEmailMessageId:inboundEmailMessageId,parseResultId:parseResultId})
     requireFirstReception(r)
   }
-  const existing = await findExistingInboundEdielMessageByCanonicalIdentity({companyId:companyId,environment:normalizedEnvironment,inboundEmailMessageId:inboundEmailMessageId,parsed:input.parsed})
+  const existing = await findExistingInboundEdielMessageByCanonicalIdentity({companyId:companyId,environment:normalizedEnvironment,inboundEmailMessageId:inboundEmailMessageId,parsed:input.parsed,oneOfSeveral:input.oneOfSeveral})
   if (duplicate !== undefined) {
     // A held technical original may have no legal company. Only proven IMAP
     // order supports waiting for an earlier business original. Never insert a copy.
@@ -609,6 +627,7 @@ export async function createInboundEdielMessage(input: {
         environment: normalizedEnvironment,
         inboundEmailMessageId: inboundEmailMessageId,
         parsed: input.parsed,
+        oneOfSeveral: input.oneOfSeveral,
       })
 
       if (existingAfterConflict) {
@@ -899,6 +918,7 @@ async function holdUtiltsWithoutCanonicalMeteringWriter(input: {
 
 export async function applySafeInboundStatusUpdate(input: {
   duplicateReception?: DuplicateReception
+  oneOfSeveral?: boolean
   companyId: string
   environment?: string | null
   parsed: ParsedEdifactEnvelope
@@ -916,6 +936,7 @@ export async function applySafeInboundStatusUpdate(input: {
 
   const inboundEdielMessageId = await createInboundEdielMessage({
     duplicateReception: input.duplicateReception,
+    oneOfSeveral: input.oneOfSeveral,
     companyId: input.companyId,
     actorUserId: input.actorUserId,
     environment: input.environment,
@@ -928,6 +949,9 @@ export async function applySafeInboundStatusUpdate(input: {
   })
 
   if(!inboundEdielMessageId)throw new Error('ediel_inbound_original_persistence_required')
+
+  // SV.02: en PRODAT med fel eller tomt fält 311 avvisas eller går till handläggare. Den bekräftar ingen begäran.
+  if (input.parsed.messageFamily === 'PRODAT' && observeAssignedProdatHeaderNegativeField(input.parsed.rawPayload) === '311') return
 
   // E66 business effects belong to the canonical processor after storage.
   // The mail stage records the original and leaves request/outbound state intact.

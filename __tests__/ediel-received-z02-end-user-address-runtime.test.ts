@@ -3,7 +3,7 @@
 // Component integration only. Readonly RPC/catalog rows are finite ports;
 // parser, policy, field diagnostics, rulebook and canonical runtime stay real.
 import {createHash} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {applyForwardMigration} from './helpers/forwardMigration'
 import {beforeEach,expect,it,vi} from 'vitest'
 import {Z02_COUNTRY_ENDINGS} from './fixtures/z02-country-endings'
 import {createFullCanonicalDatabase} from './helpers/fullCanonicalSchemaDatabase'
@@ -169,7 +169,7 @@ it.each((['UD','IT'] as const).flatMap(party=>[['missing',''],['empty','+'],['bl
 it('every country the decision accepts is also accepted by the database, with the decision that was made',async()=>{
  const db=await createFullCanonicalDatabase()
  try{
-  await db.exec(readFileSync('supabase/migrations/20261226300000_z02_country_never_stops_application.sql','utf8'))
+  await applyForwardMigration(db,'20261226300000_z02_country_never_stops_application')
   const stored=async(f:ReturnType<typeof fixture>)=>{
    const decision=await resolveCanonicalRuntimeDecisionWithRegistry(f.message,{actorUserId:id(10)}),raw=f.message.raw_payload!
    const row=(await db.query<{core:{objects:unknown[]}|null;wire:object|null;answers:boolean}>(`select gridex_received_sources.z02_core_wire_v1($1) core,gridex_ack_authority.wire_v1($1) wire,

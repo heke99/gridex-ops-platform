@@ -40,6 +40,10 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
   await applyForwardMigration(db, '20261231885000_ediel_message_own_sender')
   await applyForwardMigration(db, '20261231886000_ediel_tenant_tables_forced_row_security')
   await applyForwardMigration(db, '20261231887000_ediel_energy_service_only_production')
+  // Spärrarna ovan prövas med undantaget för kvittenser på mottagna original (NY.53, NY.58, NY.68).
+  await applyForwardMigration(db, '20270103100000_ediel_responses_any_company_status')
+  await applyForwardMigration(db, '20270103110000_ediel_shared_address_file_contrl')
+  await applyForwardMigration(db, '20270103120000_ediel_answers_after_agent_end')
   // Regelutgåvans riktiga förteckning över koder och roller.
   await db.exec(topLevelStatements(readFileSync('supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql', 'utf8'))
     .find(statement => statement.startsWith('INSERT INTO gridex_ediel_readiness.source_editions'))!)
@@ -66,6 +70,8 @@ export async function createProductionActivationDatabase(): Promise<PGlite> {
       values ('${'c'.repeat(40)}','1','1','production','20261231887000','verified',now(),'${FINGERPRINT}','{"editionHash":"${EDIEL_RULE_EDITION_PUBLISHED.dataHash}","migrationHead":"${BUILD.EDIEL_CAPABILITY_MIGRATION_HEAD}","bundleHash":"${BUILD.EDIEL_CAPABILITY_BUNDLE_HASH}"}');
     insert into platform_runtime_readiness(id,schema_version,schema_fingerprint,is_ready,verified_at,migration_version) values (true,'1','${'d'.repeat(64)}',true,now(),'20261231887000') on conflict (id) do update set is_ready=true;
     ${platformEvidence('TGT')};${platformEvidence('RESTORE_REPLAY')};
+    insert into gridex_production_settings.term_versions(company_id,kind,terms_text,price_model,valid_from,created_by)
+      select id,'receipt_terms','Påhittade villkor','{"model":"prov"}','2026-01-01','${APPROVER}' from companies where id in ('${GRIDEX}','${CLIENT_A}','${CLIENT_B}');
     insert into ediel_production_state(company_id,state,state_version,blocked_reason,approved_at) values ('${GRIDEX}','blocked',7,'configuration_changed','2026-09-01');
     insert into ediel_send_locks(company_id,environment,lock_key,locked,locked_reason) values ('${GRIDEX}','production','a',true,'configuration_changed')`)
   return db

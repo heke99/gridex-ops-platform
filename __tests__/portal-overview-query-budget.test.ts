@@ -47,6 +47,10 @@ vi.mock('@/lib/supabase/service', async () => {
           if (io.failures[resource]) return reply(io.failures[resource], 500)
           if (url.pathname.includes('/rpc/')) {
             read.args = JSON.parse(String(init?.body)) as Row
+            if (resource === 'gridex_merged_read_ids_v1') {
+              expect(read.args).toEqual({ p_company_id: company, p_root_ids: [customer] })
+              return reply([customer])
+            }
             if (resource === 'ediel_require_portal_retention_access_v1') {
               expect(read.args).toEqual({ p_company_id: company, p_customer_id: customer })
               return reply(null)
@@ -242,6 +246,8 @@ describe('actual portal overview query budget and preserved detail consumers', (
   it('reads no raw detail on overview while retaining native monthly totals and status basis', async () => {
     const data = await overview()
     observe(data)
+    expect(io.authCalls).toBe(1)
+    expect(io.reads.filter(read => read.resource === 'gridex_merged_read_ids_v1')).toHaveLength(1)
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
     expect(data.consumptionMonths).toEqual([{ monthKey: '2026-10', label: '2026-10', totalKwh: 700, valueCount: 2500, complete: false }])
     expect(data.customerStatus).toMatchObject({
@@ -265,6 +271,8 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(html).toContain('700 kWh')
     expect(html).toContain('Vi förbereder bytet till oss')
     expect(html).toContain('Faktura TEST-1')
+    expect(io.authCalls).toBe(1)
+    expect(io.reads.filter(read => read.resource === 'gridex_merged_read_ids_v1')).toHaveLength(1)
     expect(io.reads.filter(read => read.resource === 'metering_values')).toEqual([])
   })
 
@@ -369,6 +377,14 @@ describe('actual portal overview query budget and preserved detail consumers', (
     expect(data.context.customerIds).toEqual([customer])
     expect(data.invoices.map(invoice => invoice.id)).toEqual([uuid(10)])
     expect(io.reads.find(read => read.resource === 'gridex_portal_monthly_consumption_v2')?.args).toMatchObject({ p_company_id: company, p_customer_ids: [customer] })
+  })
+
+  it('stops before any downstream reads if merged customer scope cannot be resolved', async () => {
+    io.failures.gridex_merged_read_ids_v1 = { code: '08006', message: 'Synthetic scope unavailable' }
+    await expect(overview()).rejects.toMatchObject({ code: '08006' })
+    expect(io.reads.map(read => read.resource)).toEqual([
+      'customer_portal_accounts', 'customers', 'gridex_merged_read_ids_v1',
+    ])
   })
 
   it('keeps the unlinked empty page and skips downstream customer reads', async () => {

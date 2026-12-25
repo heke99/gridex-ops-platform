@@ -312,9 +312,9 @@
    "table": "customer_contracts",
    "expected": "own_only",
    "evidence": [
-    "app/api/v1/contracts/route.ts:92#const auth = await requireIntegrationApiAccess(request, ['ap",
-    "app/api/v1/contracts/route.ts:140#const { data, error } = await supabaseService.rpc('gridex_li",
-    "app/api/v1/contracts/route.ts:141#p_company_id: auth.context.companyId,"
+    "app/api/v1/contracts/route.ts:93#const auth = await requireIntegrationApiAccess(request, ['ap",
+    "app/api/v1/contracts/route.ts:145#const { data, error } = await supabaseService.rpc('gridex_li",
+    "app/api/v1/contracts/route.ts:146#p_company_id: auth.context.companyId,"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -2896,7 +2896,7 @@
    "evidence": [
     "app/portal/fakturor/[id]/pdf/route.ts:25#const context = await getCustomerPortalContext()",
     "app/portal/fakturor/[id]/underlag/route.ts:12#const result = await readIssuedInvoiceUnderlay(context, id)",
-    "lib/customer-portal/db.ts:233#.eq('company_id', context.companyId)"
+    "lib/customer-portal/db.ts:245#.eq('company_id', context.companyId)"
    ],
    "coverage": "COVERED",
    "tests": [

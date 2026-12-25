@@ -24,6 +24,7 @@ import { selectTenantInvoiceProvider, saveNordfinClientId, setTenantInvoiceDispa
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from '@/lib/pricing/engine'
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare'
+import { MonthIncompleteError } from '@/lib/billing/monthIncomplete'
 import { seedCompanyBillingSettingsNative } from '@/scripts/helpers/billing-settings-native'
 import { approveAndSendReadyInvoicesForMonth as approveMonth } from '@/lib/billing/invoiceApprovedDispatch'
 import { readInvoiceApprovalSelection } from '@/lib/billing/invoiceApprovalSelection'
@@ -163,12 +164,15 @@ describe.sequential('invoice chain on the owned native stack', () => {
   it('BILLNEG01.01: two concurrent prepares give exactly one draft and no false "missing draft" outcome', async () => {
     const { f } = chain
     const prepare = () => prepareInvoiceDraftsForReview({ companyId: f.companyId, billingMonth: MONTH, environment: 'test', provider: 'nordfin', actorUserId: f.actorUserId })
-    const { value: results, observedWaiters } = await withHeldCompanyRow(f.companyId, 2, () => Promise.all([prepare(), prepare()]))
-    // Both preparations were inside the database at the same time, waiting (directly or behind each other) on the held row.
-    expect(observedWaiters).toBe(2)
-    expect(results.flatMap(result => result.errors)).toEqual([])
-    expect(results.map(result => result.created).sort()).toEqual([0, 1])
-    expect(results.reduce((sum, result) => sum + result.created + result.alreadyPrepared, 0)).toBe(2)
+    const { value: results, observedWaiters } = await withHeldCompanyRow(f.companyId, 1, () => Promise.allSettled([prepare(), prepare()]))
+    // The month's lease lets one preparation in at a time. The other is told that the month is busy, or finds the draft.
+    expect(observedWaiters).toBeGreaterThanOrEqual(1)
+    const prepared = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    const refused = results.flatMap(result => result.status === 'rejected' ? [result.reason] : [])
+    expect(prepared.flatMap(result => result.errors)).toEqual([])
+    expect(prepared.map(result => result.created).sort()).toEqual(refused.length ? [1] : [0, 1])
+    expect(prepared.reduce((sum, result) => sum + result.created + result.alreadyPrepared, 0)).toBe(prepared.length)
+    for (const reason of refused) expect(reason).toBeInstanceOf(MonthIncompleteError)
     expect(items(f.companyId)).toHaveLength(1)
     expect(invoices(f.companyId)).toHaveLength(1)
     // Sequential replay finds the same draft.

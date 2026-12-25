@@ -13,6 +13,7 @@ import {
   ENERGY_SHARING_PERMISSION,
   energySharingNoteRequired,
   isEnergySharingStatus,
+  validateEnergySharingEnd,
   validateEnergySharingPoint,
   validateEnergySharingRegistration,
 } from '@/lib/ediel/energySharing/manualCases'
@@ -90,6 +91,23 @@ export async function transitionEnergySharingCaseAction(formData: FormData) {
   const toStatus = text(formData, 'to_status')
   const note = text(formData, 'note')
   if (!caseId || !isEnergySharingStatus(toStatus)) done('energy_sharing_invalid_command')
+  if (toStatus === 'avslutad') {
+    if (text(formData, 'company_id') !== companyId) done('energy_sharing_forbidden')
+    if (!isUuid(caseId)) done('energy_sharing_invalid_command')
+    const lastDay = text(formData, 'last_day')
+    const invalid = validateEnergySharingEnd(lastDay, note)
+    if (invalid) done(invalid)
+    const { data, error } = await supabase.rpc('gridex_energy_sharing_end_v1' as never, {
+      p_company_id: companyId, p_case_id: caseId, p_last_day: lastDay, p_note: note,
+    } as never)
+    if (error) done(rpcErrorCode(error.message))
+    const receipt = data as { caseId?: string; from?: string; to?: string; lastDay?: string } | null
+    if (receipt?.caseId !== caseId || receipt.from !== 'bekraftad' || receipt.to !== toStatus || receipt.lastDay !== lastDay) {
+      done('energy_sharing_failed')
+    }
+    await registerStartQuestion(companyId, caseId, actorUserId)
+    done(null)
+  }
   if (energySharingNoteRequired(toStatus) && !note) done('energy_sharing_note_required')
   const { error } = await supabase.rpc('gridex_energy_sharing_transition_v1' as never, {
     p_company_id: companyId,
@@ -103,7 +121,11 @@ export async function transitionEnergySharingCaseAction(formData: FormData) {
 
 export async function addEnergySharingPointAction(formData: FormData) {
   const { supabase, companyId } = await actor()
+  const externalSupplier = formData.has('external_supplier')
+  if (externalSupplier && text(formData, 'external_supplier') !== 'yes') done('energy_sharing_external_invalid')
+  if (externalSupplier && text(formData, 'company_id') !== companyId) done('energy_sharing_forbidden')
   const input = {
+    externalSupplier,
     caseId: text(formData, 'case_id') ?? '',
     meteringPointId: text(formData, 'metering_point_id') ?? '',
     pointType: text(formData, 'point_type') ?? '',
@@ -114,15 +136,22 @@ export async function addEnergySharingPointAction(formData: FormData) {
   }
   const invalid = validateEnergySharingPoint(input)
   if (invalid) done(invalid)
-  const { error } = await supabase.rpc('gridex_energy_sharing_add_point_v1' as never, {
+  const args = {
     p_company_id: companyId,
     p_case_id: input.caseId,
     p_metering_point_id: input.meteringPointId,
-    p_point_type: input.pointType,
     p_share: input.share,
     p_valid_from: input.validFrom,
     p_valid_to: input.validTo,
     p_note: input.note,
+  }
+  if (externalSupplier) {
+    const { data, error } = await supabase.rpc('gridex_energy_sharing_add_external_v1' as never, args as never)
+    if (error) done(rpcErrorCode(error.message))
+    done(typeof data === 'string' && isUuid(data) ? null : 'energy_sharing_failed')
+  }
+  const { error } = await supabase.rpc('gridex_energy_sharing_add_point_v1' as never, {
+    ...args, p_point_type: input.pointType,
   } as never)
   done(error ? rpcErrorCode(error.message) : null)
 }

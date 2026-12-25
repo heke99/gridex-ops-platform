@@ -7,6 +7,7 @@ import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { buildUtiltsTransactionPersistencePayload, persistUtiltsTransactionResults } from '@/lib/ediel/utilts/transactionPersistence'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
+import { seedTwoTenants } from './helpers/twoTenantNativeSql'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 const captured = vi.hoisted(() => ({ transactions: null as unknown }))
@@ -21,6 +22,7 @@ vi.mock('@/lib/supabase/service', () => ({supabaseService:{rpc:vi.fn((_name: str
 const schema = readFileSync('supabase/schema.sql', 'utf8')
 const migrationPath = 'supabase/migrations/20261023201053_ediel_s01_area_aggregate_identity.sql'
 const company = '10000000-0000-4000-8000-000000000001'
+const admin = '30000000-0000-4000-8000-000000000001'
 const source = '20000000-0000-4000-8000-000000000001'
 const guideHash = 'b76a61b9aa6f136771e5db4948296d1b632b8d775314eb6c93783595ae419db2'
 let db: PGlite
@@ -133,7 +135,7 @@ function migrationStatements(sql: string) {
 async function forward() { await db.exec('begin'); await db.exec(migrationBody()) }
 async function publicPersist(raw = wire(), transactions: unknown[] = [item()], sid = source, code = 'S01') {
   await db.exec('set local role service_role')
-  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,'test',$2,$3,$4,$5::jsonb,null) result`,[company,sid,code,raw,JSON.stringify(transactions)])).rows[0].result
+  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,'test',$2,$3,$4,$5::jsonb,$6) result`,[company,sid,code,raw,JSON.stringify(transactions),admin])).rows[0].result
   await db.exec('reset role')
   return answer
 }
@@ -163,12 +165,33 @@ async function boot() {
   await db.exec(`create role service_role;create role anon;create role authenticated;
     create schema gridex_received_sources;create schema gridex_ediel_inbound_context;create schema gridex_received_reading_expectations;
     create function gridex_utilts_binding.lock_storage_graph_v1() returns void language sql as $$select$$;
-    create function gridex_utilts_binding.require_execution_actor_v1(uuid,uuid) returns void language plpgsql as $$begin
-      if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select '{"actorRole":"balance_responsible"}'::jsonb$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
+  // 20270103100000 checks the response actor on both public and internal entry.
+  await db.exec(`create schema auth; create table auth.users(id uuid, email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz);
+    create schema gridex_ediel_responses; create schema gridex_ediel_ack_replay; create schema gridex_service_administration;
+    create schema gridex_bilateral_customer_sources; create schema gridex_ediel_technical_ack;`)
+  await db.exec('create schema gridex_metering_method_changes')
+  await db.exec(definition('gridex_metering_method_changes.canonical_tuple_projection_v1'))
+  await db.exec(definition('gridex_metering_method_changes.requested_method_supported_v1'))
+  await db.exec(definition('public.gridex_normalize_org_number'))
+  await db.exec(definition('public.gridex_new_external_tenant_reference'))
+  for (const name of [
+    'public.user_profiles','public.companies','public.company_capabilities','public.company_memberships','public.admin_users','public.user_roles','public.roles',
+    'public.role_permissions','public.permissions','public.user_permissions','public.user_permission_overrides','public.tenant_actor_identifiers',
+    'public.tenant_actor_roles','public.tenant_ediel_profiles','public.tenant_counterparty_relations','public.platform_actor_identifiers',
+    'public.ediel_service_assignments','public.ediel_service_evidence','public.ediel_data_access_grants','public.ediel_assignment_permission_links',
+    'public.metering_permissions','public.metering_permission_sites','gridex_service_administration.scope_versions',
+    'gridex_received_sources.permission_transitions','gridex_received_sources.validation_assessments','gridex_ediel_technical_ack.sources',
+  ]) await db.exec(table(name))
+  for (const routine of [
+    'public.canonical_tenant_operation_decision','gridex_ediel_responses.company_may_respond_v1','gridex_ediel_ack_replay.lock_current_graph_v2',
+    'gridex_bilateral_customer_sources.classified_scoped_permission_wallclock_v1','gridex_utilts_binding.require_response_execution_actor_v1',
+  ]) await db.exec(definition(routine))
+  await seedTwoTenants(db, { companyA: company, adminA: admin, companyB: '10000000-0000-4000-8000-000000000002',
+    adminB: '30000000-0000-4000-8000-000000000002' }, ['metering.write'])
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
   await db.exec(`revoke all on function gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)
@@ -260,8 +283,8 @@ describe('actual SQL source-only L359 area persistence', () => {
     expect(await effects()).toEqual({receipts:3,acks:3,series:3,values:3,contracts:3})
   })
   it('keeps the current execution actor boundary on the unchanged public entry point', async () => {
-    await forward();await seed();await db.exec("select set_config('fixture.actor','deny',true)")
-    await denied(() => publicPersist(), 'fixture_actor_denied')
+    await forward();await seed();await db.query("update public.user_permissions set effect='deny' where user_id=$1 and company_id=$2",[admin,company])
+    await denied(() => publicPersist(), 'utilts_execution_actor_forbidden')
   })
   it('preserves an exact committed historical point replay but refuses a fresh point S01', async () => {
     await db.exec('begin')

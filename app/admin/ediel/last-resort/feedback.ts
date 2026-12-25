@@ -4,7 +4,31 @@ export const BASIS_SOURCES: Record<string, string> = {
   ediel: 'Ediel-meddelande', email: 'E-post', letter: 'Brev', phone: 'Telefon', portal: 'Mina sidor eller webb', other: 'Annan källa',
 }
 
+export const CREDIT_CONDITIONS = {
+  none: 'Inget krav på säkerhet eller förskott',
+  security: 'Säkerhet',
+  advance: 'Förskott',
+}
+
 const ERRORS: Record<string, string> = {
+  last_resort_role_too_early: 'Rollen kan gälla tidigast 1 juli 2027.',
+  last_resort_role_invalid: 'Kontrollera nätföretag, nätområdes-id, giltighet, beslut och källa.',
+  last_resort_role_publication: 'Välj ett granskat offentliggörande som gäller för bolaget och området under perioden.',
+  last_resort_role_brp: 'Kontrollera att det finns en godkänd balansansvarig i varje nätområde.',
+  last_resort_role_mandate: 'Kontrollera att ombudets uppdrag omfattar sistahandsleverans och ange en referens till avtalet.',
+  last_resort_role_overlap: 'Det finns redan ett beslut för samma nätområde under den här perioden.',
+  last_resort_role_confirmation: 'Bekräfta bolagets uppgift om att det aldrig har levererat i området.',
+  last_resort_role_channel: 'Välj hur anmälan tas emot. För Z04A med Z26 behöver du bekräfta överenskommelsen med nätföretaget.',
+  last_resort_notice_source: 'Välj Ediel, e-post, brev eller portal för nätföretagets skriftliga anmälan.',
+  last_resort_notice_invalid: 'Kontrollera nätföretagets anmälan, anläggningen och meddelandetypen. För Z04A krävs Z26. Z04D gäller produktion.',
+  last_resort_notice_day: 'Kontrollera anmälningsdagen mot meddelandets datum i fält 205.',
+  last_resort_date_decision: 'Meddelandets datum och startdagen skiljer sig. Kontrollera fält 205 och 210 och motivera ditt val av dag.',
+  last_resort_role_inactive: 'Kontrollera bolagets roll i området på anmälningsdagen eller dagen för kundens begäran. En senare avstängning påverkar inte ett pågående övertagande.',
+  last_resort_brp_reference: 'Ange referensen till meddelandet till den balansansvariga.',
+  last_resort_credit_condition_invalid: 'Kontrollera betalningsvillkoret. En negativ kreditprövning får aldrig leda till avslag.',
+  last_resort_offers_invalid: 'Kontrollera att kunden har fått välja bland alla avtal som bolaget marknadsförde på valdagen. Registrera valet på nytt.',
+  last_resort_contract_offer_mismatch: 'Det tecknade avtalet måste motsvara kundens registrerade val.',
+  last_resort_grid_agreement_required: 'Ange en referens till nätavtalet för uttagspunkten.',
   last_resort_basis_invalid: 'Ange hur begäran eller anmälan kom in och en referens till originalet.',
   last_resort_case_closed: 'Ärendet är avslutat och kan inte ändras.',
   last_resort_case_not_found: 'Ärendet hittades inte i valt bolag.',
@@ -58,6 +82,7 @@ const MESSAGES: Record<string, string> = {
   choice: 'Valet är registrerat.',
   step: 'Steget är registrerat.',
   closed: 'Ärendet är avslutat.',
+  role_saved: 'Beslutet om sistahandsleverans är sparat.',
   source_created: 'Uppgiften är registrerad. En annan person behöver granska den.',
   source_existing: 'Uppgiften fanns redan.',
   source_reviewed: 'Uppgiften är sparad och berörda ärenden är prövade på nytt.',

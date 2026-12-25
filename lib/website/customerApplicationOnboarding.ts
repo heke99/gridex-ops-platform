@@ -184,11 +184,9 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
     normalizeMeteringPointId(meterInput?.ediel_metering_point_id) ??
     normalizeMeteringPointId(meterInput?.anlage_id) ??
     null;
-  const requestedStartDate =
-    input.readiness.requestedStartDate ??
-    clean(input.body.contract?.requested_start_date) ??
-    clean(input.body.contract?.starts_at) ??
-    clean(siteInput?.move_in_date);
+  const requestedStartDate = input.readiness.requestedStartMode === "earliest_possible"
+    ? clean(siteInput?.move_in_date) ?? input.readiness.calculatedEarliestStartDate
+    : input.readiness.requestedStartDate ?? clean(input.body.contract?.requested_start_date);
   const contractStatus = WEBSITE_APPLICATION_READY_CONTRACT_STATUS;
   const now = new Date().toISOString();
   // The website's POA claim is stored as pending_verification and cannot
@@ -287,6 +285,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           site_facility_id: normalizeFacilityId(meterInput?.site_facility_id) ?? normalizedFacilityId,
           status: "active",
           metering_type: selected.energyDirection,
+          product_direction: selected.energyDirection,
           measurement_type: clean(meterInput?.measurement_type) ?? selected.energyDirection,
           // Meter capability is the grid owner's fact (Z02/PRODAT corrects it). Until then use the
           // schema default (interval meter) so contract-driven metering requests are not capped to monthly.

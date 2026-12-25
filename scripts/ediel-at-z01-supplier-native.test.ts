@@ -4,6 +4,7 @@
 // consumers. These cases do not approve source intake, issuers or whole P-01.
 // SMTP and counterparties are explicitly synthetic external ports.
 // masterplan: AT-Z01L-SUPPLIER, AT-Z01LK-SUPPLIER
+import {spawn} from 'node:child_process'
 import {createHash, randomUUID} from 'node:crypto'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -781,6 +782,74 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
       .toEqual([{ack: received.id, family: 'APERAK', scope: 'object', reference: original.wire.lineReference, outcome: 'negative'}])
     expect(coreApplications(f, original.requestId)).toBe(0); expect(ownRequest(f, original).response_ediel_message_id).toBeNull()
     expect(customerState(f)).toEqual(before)
+    // F02: the refusal is the answer to the Z01. The watch ends without an alarm and the request goes back for correction.
+    expect((await watches(f, original))[0].status).toBe('rejected')
+    expect(ownRequest(f, original).status).toBe('negative_aperak')
+  })
+
+  // The Z02 owner locks the request before the watch. The refusal must not wait for that lock.
+  it('leaves the watch for the next run when another transaction holds the request', async () => {
+    const {f, original} = await sent(variant)
+    await receiveZ01SupplierReply(f, externalZ01Aperak({source: source(original), ...references(), outcome: 'negative',
+      documentMinute: minute(), error: {ercCode: '40', fieldCode: '107', text: PRODAT_APERAK_APPLICATION_TEXTS['107']}}))
+    const reconcile = () => sql<string>(`BEGIN; SET LOCAL lock_timeout='1s';
+      UPDATE public.ediel_business_expectations SET status='pending',fulfilled_by_message_id=NULL WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02';
+      DO $$ BEGIN PERFORM gridex_business_expectations.reconcile_v1(id) FROM public.ediel_business_expectations WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02'; END $$;
+      SELECT to_jsonb(status) FROM public.ediel_business_expectations WHERE company_id=${literal(f.companyId)} AND source_message_id=${literal(original.originalZ01.id)} AND expected_code='Z02'; ROLLBACK;`)
+    const holder = spawn('psql', ['postgresql://postgres:postgres@127.0.0.1:54322/postgres', '-XAtq', '-v', 'ON_ERROR_STOP=1'])
+    const closed = new Promise(resolve => holder.once('close', resolve))
+    try {
+      const locked = new Promise<void>((resolve, reject) => {
+        holder.stdout.on('data', data => {if (String(data).includes('held')) resolve()}); holder.once('error', reject)
+        holder.once('close', () => reject(Error('lock_holder_closed')))
+      })
+      holder.stdin.write(`BEGIN; SELECT 'held' FROM public.customer_info_requests WHERE id=${literal(original.requestId)} AND company_id=${literal(f.companyId)} FOR UPDATE;\n`)
+      await locked
+      expect(reconcile()).toBe('pending')
+    } finally {
+      holder.stdin.end('ROLLBACK;\n'); await closed
+    }
+    expect(reconcile()).toBe('rejected')
+  })
+
+  // F02: a late Z02 never revives a refused Z01, neither when it is valid nor when a later gate would refuse it.
+  it.each([['valid', false], ['wrong grid area', true]] as const)('a late Z02 (%s) after the refusal applies nothing and leaves the corrected Z01 waiting', async (_label, wrongArea) => {
+    const {f, original} = await sent(variant)
+    const wrong = wrongArea ? await ensureZ01SupplierKnownWrongGridArea(f) : null
+    await receiveZ01SupplierReply(f, externalZ01Aperak({source: source(original), ...references(), outcome: 'negative',
+      documentMinute: minute(), error: {ercCode: '40', fieldCode: '107', text: PRODAT_APERAK_APPLICATION_TEXTS['107']}}))
+    expect(ownRequest(f, original).status).toBe('negative_aperak')
+    const before = customerState(f), refused = ownRequest(f, original)
+    const late = (own: Original) => receiveZ01SupplierReply(f, z02(f, own, wrong ? {gridAreaCode: wrong.gridAreaCode} : {}))
+    const tasks = () => sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_tasks WHERE company_id=${literal(f.companyId)}
+      AND customer_id=${literal(f.customerId)} AND status='open' AND metadata->>'customerInfoRequestId'=${literal(original.requestId)} AND metadata->>'sourceId' LIKE 'z02-after-refusal:%'`)
+    const switchJobs = () => sql<number>(`SELECT to_jsonb(count(*)) FROM public.customer_operation_jobs WHERE company_id=${literal(f.companyId)} AND job_type='start_supplier_switch'`)
+    const jobs = switchJobs()
+    const first = await late(original)
+    expect(ownRequest(f, original)).toEqual(refused); expect(coreApplications(f, original.requestId)).toBe(0)
+    expect(customerState(f)).toEqual(before); expect(tasks()).toBe(1); expect(switchJobs()).toBe(jobs)
+    await processInboundEdielMessage({actorUserId: f.actorUserId, edielMessageId: first.id}); expect(tasks()).toBe(1)
+
+    // The address was saved just before, so an automatic job already waits. It sends nothing and does not take over the handler's request.
+    const automatic = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
+      siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_saved_site'})
+    // The handler's corrected Z01 is a new request with new references. The old answer does not touch it.
+    const corrected = await originateZ01SupplierRequest(f, undefined, true)
+    expect(corrected.requestId).not.toBe(original.requestId)
+    expect(corrected.wire.lineReference).not.toBe(original.wire.lineReference)
+    expect(corrected.wire.documentReference).not.toBe(original.wire.documentReference)
+    expect(corrected.originalZ01.interchange_reference).not.toBe(original.originalZ01.interchange_reference)
+    expect(sql(`SELECT jsonb_build_object('status',status,'reason',result->>'reason') FROM public.customer_operation_jobs WHERE id=${literal(automatic.id)} AND company_id=${literal(f.companyId)}`))
+      .toEqual({status: 'needs_review', reason: 'negative_aperak'})
+    expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(2)
+    const waiting = ownRequest(f, corrected)
+    await late(original)
+    expect(ownRequest(f, corrected)).toEqual(waiting); expect((await watches(f, corrected))[0].status).toBe('pending')
+    expect(ownRequest(f, original)).toEqual(refused); expect(coreApplications(f, original.requestId)).toBe(0); expect(tasks()).toBe(2)
+    if (!wrongArea) {
+      await receiveZ01SupplierReply(f, z02(f, corrected))
+      expect(ownRequest(f, corrected).status).toBe('ready_for_switch'); expect(ownRequest(f, original)).toEqual(refused)
+    }
   })
 
   it.each([
@@ -1045,6 +1114,43 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(1)
     expect(external.send.mock.calls.length).toBe(calls); expect(customerState(f)).toEqual(before)
     expect(sealedSource(original.originalZ01.id)).toEqual(sealed)
+  })
+
+  // Two jobs with different keys. The site was saved without a metering point, the handler named it.
+  it.each([['handler first', true], ['saved site first', false]] as const)('two simultaneous jobs for the same site prepare one Z01 (%s)', async (_label, handlerFirst) => {
+    const f = await createZ01SupplierNativeFixture(variant, provider)
+    vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', f.actorUserId)
+    sql(`UPDATE public.customer_authorization_documents SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
+    sql(`UPDATE public.powers_of_attorney SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
+    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId]
+    // The first job is the product's own, with its saved address. The second is the same job under another key.
+    const first = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
+      siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_two_jobs'})
+    const operations = [first.operationId, randomUUID()]
+    sql(`UPDATE public.customer_operation_jobs SET metering_point_id=${points[0] ? literal(points[0]) : 'NULL'} WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
+    sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by,payload,request_snapshot,priority)
+      SELECT company_id,customer_id,customer_site_id,${points[1] ? literal(points[1]) : 'NULL'},${literal(operations[1])},job_type,'queued',idempotency_key||':second',created_by,payload,request_snapshot,priority
+      FROM public.customer_operation_jobs WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
+    const results = () => sql<Array<{status: string; reason: string | null}>>(`SELECT jsonb_agg(jsonb_build_object('status',status,'reason',result->>'reason') ORDER BY status) FROM public.customer_operation_jobs
+      WHERE company_id=${literal(f.companyId)} AND operation_id IN (${operations.map(literal).join(',')})`)
+    const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)
+    // The queue is shared and oldest first. Due retries of earlier cases would otherwise occupy both workers.
+    sql(`WITH parked AS (UPDATE public.customer_operation_jobs SET run_after=now()+interval '1 day' WHERE company_id<>${literal(f.companyId)} AND status='queued' RETURNING 1) SELECT to_jsonb(count(*)) FROM parked`)
+    await Promise.all([processCustomerOperationJobs({workerId: 'z01-native-a', limit: 1}), processCustomerOperationJobs({workerId: 'z01-native-b', limit: 1})])
+    // The signed contract names the metering point, so the job without one has no authorization of its own.
+    // Reaching the request first it stops there, and the other job takes over the same request when it runs again.
+    // The two workers race, so either may come first. There is never a second request.
+    expect(requests()).toHaveLength(1)
+    sql(`UPDATE public.customer_operation_jobs SET run_after=now() WHERE company_id=${literal(f.companyId)} AND status='queued' RETURNING to_jsonb(1)`)
+    await processCustomerOperationJobs({workerId: 'z01-native-c', limit: 100})
+    expect(requests()).toEqual(['z01_prepared'])
+    const finished = results()
+    expect(finished).toHaveLength(2)
+    expect(finished.filter(row => row.reason === 'z01_prepared_pending_send_guard')).toEqual([{status: 'needs_review', reason: 'z01_prepared_pending_send_guard'}])
+    const other = finished.find(row => row.reason !== 'z01_prepared_pending_send_guard')!
+    expect([{status: 'skipped', reason: 'z01_already_open'}, {status: 'needs_review', reason: 'missing_power_of_attorney'}]).toContainEqual(other)
+    expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(1)
+    expect(external.send).not.toHaveBeenCalled()
   })
 
   it('actual foreign tenant selection and actor cannot read or process the own immutable original', async () => {

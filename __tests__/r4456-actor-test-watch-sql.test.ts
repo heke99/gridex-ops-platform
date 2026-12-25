@@ -164,7 +164,7 @@ describe('fristerna', () => {
     const c = await deadline(920, GRIDEX, 'Z09', 'B', { 157: `${change.replaceAll('-', '')}0000` })
     expect(c.metadata).toMatchObject({ rules: ['T18'], legalDay: day })
     expect(c.due).toBe(`${day} 23:59:59`)
-    expect(provisionalBrpNotice(`${change}T00:00:00+0${/-0[4-9]-/.test(change) ? 2 : 1}:00`)).toMatchObject({ brpNoticeWatch: { nominalDate: day } })
+    expect(provisionalBrpNotice(`${change}T00:00:00+01:00`)).toMatchObject({ brpNoticeWatch: { nominalDate: day } })
   })
 
   it('lokal midnatt i sommartid ger rätt dag, även när filen anger föregående dygn', async () => {

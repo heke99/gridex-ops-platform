@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { switchGridArea, switchLegalReceiver } from './legalReceiver'
 import {switchPointIdentifier} from './bilateralSwitchScope'
+import {statedPointId} from './productDirection'
 import {qualifyBilateralProdatSwitchPreparation,bilateralProdatSwitchPreparationQualified,type QualifiedBilateralProdatSwitchPreparation} from '@/lib/ediel/production/bilateralProdatSwitchPreparation'
 import {rememberCustomerMasterdataDraft} from '@/lib/ediel/prodat/customerMasterdataDraft'
 import {canonicalProdatSubtypeAlias} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
@@ -154,7 +155,7 @@ function extractDateFromDtm(segment: EdifactTokenizedSegment | null | undefined,
 }
 
 function inferMeterPointIdentifier(meteringPoint: MeteringPointRow): string {
-  return String(meteringPoint.ediel_reference || meteringPoint.meter_point_id || '').trim()
+  return statedPointId(meteringPoint)
 }
 
 
@@ -542,7 +543,8 @@ function renderProdatSegments(params: {
 
   const switchSubtype=params.switchRequest as SupplierSwitchRequestRow&{prodat_variant?:string|null;prodat_reason?:string|null}
   const isH=params.code==='Z03'&&(switchSubtype.prodat_variant==='H'||switchSubtype.prodat_reason==='Z25')
-  const bilateralQualified=isH&&switchSubtype.prodat_variant==='H'&&switchSubtype.prodat_reason==='Z25'&&bilateralProdatSwitchPreparationQualified(params.bilateralPreparation,{companyId,actorUserId:params.actorUserId,environment:params.environment,switchId:params.switchRequest.id,pointId:params.meteringPoint.id,customerId:params.switchRequest.customer_id,siteId:params.site.id,contractId:params.switchRequest.customer_contract_id??params.switchRequest.contract_id??'',requestedStartDate:params.switchRequest.requested_start_date??'',senderEdielId:params.senderEdielId,receiverEdielId:params.receiverEdielId})
+  // Överenskommelsen binder de juridiska parterna. Adressen i UNB kan vara ett ombuds.
+  const bilateralQualified=isH&&switchSubtype.prodat_variant==='H'&&switchSubtype.prodat_reason==='Z25'&&bilateralProdatSwitchPreparationQualified(params.bilateralPreparation,{companyId,actorUserId:params.actorUserId,environment:params.environment,switchId:params.switchRequest.id,pointId:params.meteringPoint.id,customerId:params.switchRequest.customer_id,siteId:params.site.id,contractId:params.switchRequest.customer_contract_id??params.switchRequest.contract_id??'',requestedStartDate:params.switchRequest.requested_start_date??'',senderEdielId:params.requestedMethodSource?.legalSenderId??'',receiverEdielId:params.requestedMethodSource?.legalReceiverId??''})
   if(isH&&!bilateralQualified)throw Error('prodat_switch_current_bilateral_render_source_required')
   const rendered = renderProdat({
     code:params.code,mode:'production',actor:{senderEdielId:params.senderEdielId,receiverEdielId:params.receiverEdielId},
@@ -797,7 +799,7 @@ function buildProdatSwitchOutboundDraft(
       siteType: input.site.site_type ?? null,
       facilityId: input.site.facility_id ?? null,
       meterPointId: input.meteringPoint.meter_point_id ?? null,
-      edielReference: input.meteringPoint.ediel_reference ?? null,
+      edielReference: statedPointId(input.meteringPoint) || null,
       gridOwnerEdielId: input.gridOwner?.ediel_id ?? null,
       gridOwnerOwnerCode: input.gridOwner?.owner_code ?? null,
       validation: buildValidationReport(validation),

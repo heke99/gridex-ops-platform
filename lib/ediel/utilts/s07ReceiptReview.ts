@@ -121,11 +121,12 @@ function s07Register(
   period: S07Period,
 ): S07ObservationReview['registerStatus'] {
   if (!registerId && obs.references.some(ref => ref.qualifier === 'AES')) return 'invalid'
+  // F05. The reading in this SEQ determines whether its register is required.
+  const reading = obs.quantities.some(q => q.qualifier === '220')
+  if (reading && !registerId) return 'missing'
   if (period === 'unresolved') return 'unresolved'
-  if (period === 'quarter' && !obs.quantities.some(q => q.qualifier === '220')) {
-    return registerId ? 'unexpected' : 'omitted'
-  }
-  if (!registerId) return 'missing'
+  if (!reading && !registerId) return 'omitted'
+  if (!reading && period === 'quarter') return 'unexpected'
   return period === 'quarter' && registerId !== '901' ? 'agreement_review' : 'present'
 }
 

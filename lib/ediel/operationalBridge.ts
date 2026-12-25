@@ -7,6 +7,7 @@ import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest'
 import { recordInboundBusinessDecision } from '@/lib/ediel/inboundBusinessDecision'
 import { passUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
+import { isReceivedProductReason, receivedProductText } from '@/lib/ediel/utilts/receivedProductReview'
 
 type SimpleSwitchLike = {
   id: string
@@ -128,7 +129,7 @@ export async function processEdielOperationalMessage(params: {
   if (!message) throw new Error('Ediel-meddelandet hittades inte')
 
   const settlement = message.message_family === 'UTILTS' &&
-    (message.message_code === 'E31' || (message.message_code === 'S01' && message.environment === 'production'))
+    ['E31', 'S01', 'S03', 'S04', 'S05', 'S08'].includes(message.message_code ?? '')
   // Wait for the dated S02 review before a point match can mark the request ready.
   const forecast = message.message_family === 'UTILTS' && message.message_code === 'S02'
   const energy = message.message_family === 'UTILTS' && message.message_code === 'E66'
@@ -147,7 +148,8 @@ export async function processEdielOperationalMessage(params: {
     })
   }
 
-  if (message.direction === 'inbound' && !settlement && !forecast && !energy) await recordDecision()
+  // An area series and a technical receipt have no individual point to match.
+  if (message.direction === 'inbound' && message.message_family !== 'CONTRL' && !settlement && !forecast && !energy) await recordDecision()
 
   if (message.direction !== 'inbound') {
     await createEdielMessageEvent({
@@ -201,12 +203,14 @@ export async function processEdielOperationalMessage(params: {
           : 'S02 väntar på manuell granskning av strukturunderlaget.',
       })
     }
-    if (settlement && utilts.internalReviewRequired) {
+    if ((settlement || isReceivedProductReason(utilts.manualReviewReason)) && utilts.internalReviewRequired) {
       return passUtiltsFinalDecision(utilts, {
         messageId: message.id, kind: 'inbound_utilts' as const, processed: false,
         summary: utilts.manualReviewReason === 'E31_BPI' ? 'Kontrollera processkoden i fält 311 och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E16' ? 'Kontrollera mottagarrollen för E31-T och bevaka kvittensfristen.'
           : utilts.manualReviewReason === 'E33' ? 'Egen mottagning som balansansvarig är spärrad. Bevaka kvittensfristen.'
+          : isReceivedProductReason(utilts.manualReviewReason)
+          ? receivedProductText[utilts.manualReviewReason]
           : `${message.message_code} väntar på manuell granskning.`,
       })
     }
@@ -223,7 +227,7 @@ export async function processEdielOperationalMessage(params: {
           : 'Kontrollera tilläggsavtalet för separat maxeffekt innan uppgiften används.',
       })
     }
-    if (settlement || forecast || (energy && !utilts.internalReviewRequired)) await recordDecision()
+    if (forecast || (energy && !utilts.internalReviewRequired)) await recordDecision()
     // Steg 8 (PR-F): the operator caller reads this invocation's final decision.
     return passUtiltsFinalDecision(utilts, {
       messageId: message.id,

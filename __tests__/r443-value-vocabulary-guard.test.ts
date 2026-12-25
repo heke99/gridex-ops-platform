@@ -21,8 +21,16 @@ beforeAll(async () => {
   await db.exec(ALIGNMENT)
   // Senare migreringar som ändrar en av spärrarna räknas in, så att vakten följer utvecklingen.
   const later = readdirSync('supabase/migrations').filter((file) => file > '20261222050000_prod_value_constraints_alignment.sql').sort()
-  const changes = later.flatMap((file) => [...readFileSync(join('supabase/migrations', file), 'utf8')
-    .matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:DROP|ADD) CONSTRAINT[^;]*;/gi)].map((match) => match[0]))
+  const changes = later.flatMap((file) => {
+    const source = readFileSync(join('supabase/migrations', file), 'utf8')
+    const statements = [...source.matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:DROP|ADD) CONSTRAINT[^;]*;/gi)].map(match => match[0])
+    if (file !== '20270120330000_ediel_match_production_reference.sql') return statements
+    // DROP and the dynamically constructed multi-column CHECK are one operation.
+    const drop = 'ALTER TABLE public.customer_operation_tasks DROP CONSTRAINT customer_operation_tasks_customer_id_state_check;'
+    expect(source).toContain(drop + '\n  EXECUTE format($sql$ALTER TABLE public.customer_operation_tasks ADD CONSTRAINT customer_operation_tasks_customer_id_state_check\n    CHECK ((%s) OR')
+    expect(statements.filter(sql => sql === drop)).toHaveLength(1)
+    return statements.filter(sql => sql !== drop)
+  })
     // Satser inbäddade i en migrerings objektlista ($q$…$q$) speglar produktionens befintliga objekt och kan inte köras som egen sats här.
     // Detsamma gäller en sats som migreringen bygger med format(): villkoret (%s) finns först när den körs.
     .filter((sql) => !sql.includes('$') && !sql.includes('%s'))

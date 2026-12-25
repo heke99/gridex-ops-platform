@@ -188,6 +188,7 @@ it.each([
 
 it.each([
   ['legacy dates', 360, 'hour', false, 'ready'],
+  ['last hour hidden', 360, 'hour', false, 'blocked'],
   ['last hour missing', 359, 'hour', false, 'blocked'],
   ['later preliminary values', 361, 'hour', false, 'ready'],
   ['other customer', 360, 'hour', false, 'blocked'],
@@ -208,14 +209,19 @@ it.each([
     payload: exact ? { billing_period_start_instant: instant(0), billing_period_end_instant: instant(hours) } : {},
   })
   Object.assign(store.tables.contract_price_snapshots[0], { snapshot_json: { price_area: 'SE3', interval_resolution: interval } })
-  store.tables.normalized_metering_values = Array.from({ length: count }, (_, index) => ({
+  store.tables.normalized_metering_values_readable_v1 = Array.from({ length: count }, (_, index) => ({
     id: String(index).padStart(4, '0'), revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
     period_start: instant(index), period_end: instant(index + 1), quantity_kwh: '1',
     status: 'stored', customer_id: 'customer-a', supply_period_id: 'supply-a', direction: 'consumption',
     billing_status: 'billable', billing_gate_status: 'eligible',
     quality_status: index >= hours ? 'preliminary' : null,
   }))
-  const last = store.tables.normalized_metering_values[count - 1]
+  const last = store.tables.normalized_metering_values_readable_v1[count - 1]
+  if (scenario === 'last hour hidden') {
+    // A withdrawn reading can still exist in storage. Only the protected view counts.
+    store.tables.normalized_metering_values = [...store.tables.normalized_metering_values_readable_v1]
+    store.tables.normalized_metering_values_readable_v1.pop()
+  }
   if (scenario === 'other customer') last.customer_id = 'customer-b'
   if (scenario === 'other supply') last.supply_period_id = 'supply-b'
   if (scenario === 'quarantined') last.status = 'quarantined'
@@ -231,7 +237,7 @@ it.each([
 it('retains the last microsecond of a quarter-hour delivery obligation', async () => {
   const actual = await vi.importActual<typeof import('@/lib/metering/validation')>('@/lib/metering/validation')
   const start = '2026-11-02T00:00:00.000Z'
-  store.tables.normalized_metering_values = [{
+  store.tables.normalized_metering_values_readable_v1 = [{
     id: 'value', revision_status: 'current', metering_point_id: 'point-a', company_id: companyId,
     period_start: start, period_end: '2026-11-02T00:15:00.000Z', quantity_kwh: '1',
   }]

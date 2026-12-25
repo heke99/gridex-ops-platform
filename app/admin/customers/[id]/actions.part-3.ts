@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { supplierReplyForOperator } from "@/lib/customer-operations/supplierReplyForOperator"
 import { revalidatePath } from "next/cache"
 
 
@@ -1063,13 +1064,8 @@ export async function registerCurrentSupplierResponseAction(
       siteId,
       meteringPointId: null,
       taskType: "current_supplier_contract_risk",
-      title: "Kontrollera nuvarande leverantör före byte",
-      description:
-        responseStatus === "blocked"
-          ? "Nuvarande leverantör har markerat att bytet kräver manuell kontroll."
-          : responseStatus === "termination_fee"
-            ? "Brytavgift finns. Säkerställ kundens godkännande innan leverantörsbyte skickas."
-            : "Bindningstid finns. Kontrollera bytesdatum innan leverantörsbyte skickas.",
+      title: "Information om kundens nuvarande avtal",
+      description: supplierReplyForOperator([{ code: `current_supplier_${responseStatus}` }]),
       metadata: responsePayload,
     });
   }

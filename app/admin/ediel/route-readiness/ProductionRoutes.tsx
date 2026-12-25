@@ -19,6 +19,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
               {company.closed} stängda rutter · {company.quarantined} avstängda UTILTS-rutter · {company.withoutCertificate.length} motparter utan giltigt certifikat
             </div>
             <div className="mt-1 text-xs text-slate-600">Kvittensrutter: {company.replies.open} öppna · {company.replies.closed} stängda · {company.replies.missing} saknas</div>
+            {company.testSystemMissing > 0 ? <div className="mt-1 text-xs text-slate-600">Svar till testsystemet 91100: rutt saknas. Den behövs under bolagets aktörstest och bär bara kvittenser.</div> : null}
             {company.replies.reasons.length + company.replies.problems.length + company.replies.unclear.length > 0 ? (
               <ul className="mt-2 text-xs text-slate-600">
                 {company.replies.problems.map(problem => <li key={problem}>Kvittensrutter kan inte skapas: {problem}</li>)}
@@ -29,7 +30,7 @@ export function ProductionRoutes({ companies }: { companies: CompanyProductionRo
             {company.reasons.length > 0 ? (
               <ul className="mt-2 text-xs text-slate-600">{company.reasons.map(reason => <li key={reason.text}>{reason.routes} UTILTS-rutter: {reason.text}</li>)}</ul>
             ) : null}
-            {company.closed + company.quarantined + company.replies.closed + company.replies.missing > 0 ? (
+            {company.closed + company.quarantined + company.replies.closed + company.replies.missing + company.testSystemMissing > 0 ? (
               <form action={openCompanyProductionRoutesAction} className="mt-3">
                 <input type="hidden" name="companyId" value={company.companyId} />
                 <button className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-medium text-amber-900 hover:bg-amber-100">Pröva och öppna bolagets rutter</button>

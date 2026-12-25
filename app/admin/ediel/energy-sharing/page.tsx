@@ -9,16 +9,29 @@ import {
   energySharingNextStatuses,
   isEnergySharingStatus,
 } from '@/lib/ediel/energySharing/manualCases'
+import { PointTests } from './PointTests'
+import type { PointTest } from '@/lib/ediel/energySharing/pointTest'
+import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { PairReview, type Review } from './PairReview'
 import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
-import { addEnergySharingPointAction, registerEnergySharingCaseAction, setEnergySharingStartAction, transitionEnergySharingCaseAction } from './actions'
+import { PointRegistration } from './PointRegistration'
+import { registerEnergySharingCaseAction, setEnergySharingStartAction, transitionEnergySharingCaseAction } from './actions'
 import { SModeActivationForm } from './SModeActivationForm'
 import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
 import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SModeRequestList'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
+  ediel_smode_new_reference_required: 'Ange en ny referens. Den förra gäller ett tidigare beslut.',
+  sharing_test_invalid: 'Kontrollera miljö och deltagarbeslut. Ange rapportreferens, besked och bekräfta provets omfattning endast när rapport finns.',
+  energy_sharing_end_date_required: 'Ange sista delningsdagen. Den får inte ligga före delningens start.',
+  energy_sharing_external_invalid: 'Kontrollera uttagspunktens id, andel, giltighetstid och referens till anmälan.',
+  energy_sharing_external_conflict: 'Kontrollera vilken elhandlare som ansvarar för uttagspunkten under perioden.',
+  energy_sharing_review_invalid: 'Kontrollera valda punkter, andel, underlag och samtliga villkor.',
+  energy_sharing_review_missing: 'Det finns ingen aktuell prövning att återkalla. Läs in sidan igen.',
+  energy_sharing_review_dates: 'Kontrollera giltighetstiden, nätavtalets start, begärans datum och delningens startdag.',
   energy_sharing_customer_invalid: 'Kunden hittades inte i valt bolag.',
-  energy_sharing_metering_point_invalid: 'Anläggnings-id måste vara 18 siffror och tillhöra bolaget.',
+  energy_sharing_metering_point_invalid: 'Anläggnings-id ska bestå av 18 siffror.',
   energy_sharing_note_required: 'Skriv en anteckning om varför ärendet ändras.',
   energy_sharing_note_too_long: 'Anteckningen får vara högst 1 000 tecken.',
   energy_sharing_notified_at_invalid: 'Kontrollera datum och klockslag. Om tiden inträffar två gånger behöver du välja sommartid eller vintertid.',
@@ -59,6 +72,7 @@ type CaseRow = {
   status: string
   notified_at: string
   sharing_start_date: string | null
+  sharing_end_date: string | null
   handler_note: string | null
   confirmed_at: string | null
   retain_until: string | null
@@ -69,6 +83,7 @@ type PointRow = {
   case_id: string
   metering_point_id: string
   point_type: string
+  external_supplier: boolean
   share: string | number
   valid_from: string
   valid_to: string | null
@@ -87,7 +102,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
   const supabase = await createSupabaseServerClient()
   const { data, error } = await supabase
     .from('energy_sharing_cases' as never)
-    .select('id,customer_id,metering_point_id,status,notified_at,sharing_start_date,handler_note,confirmed_at,retain_until')
+    .select('id,customer_id,metering_point_id,status,notified_at,sharing_start_date,sharing_end_date,handler_note,confirmed_at,retain_until')
     .eq('company_id', guard.companyId)
     .order('notified_at', { ascending: false })
     .limit(200)
@@ -97,11 +112,19 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     ? { data: [], error: null }
     : await supabase
       .from('energy_sharing_case_points' as never)
-      .select('id,case_id,metering_point_id,point_type,share,valid_from,valid_to')
+      .select('id,case_id,metering_point_id,point_type,external_supplier,share,valid_from,valid_to')
       .eq('company_id', guard.companyId)
       .in('case_id', caseIds)
       .order('point_type')
       .order('metering_point_id')
+  const confirmedIds = rows.filter(row => row.status === 'bekraftad').map(row => row.id)
+  const today = stockholmDateForInstant(new Date())
+  const { data: pointTests, error: testError } = pointError || !confirmedIds.length
+    ? { data: [], error: null }
+    : await supabase.rpc('gridex_sharing_point_tests_v1' as never, { p_company_id: guard.companyId, p_case_ids: confirmedIds } as never)
+  const { data: reviews, error: reviewError } = pointError || !confirmedIds.length
+    ? { data: [], error: null }
+    : await supabase.rpc('gridex_energy_sharing_pair_overview_v1' as never, { p_company_id: guard.companyId, p_case_ids: confirmedIds } as never)
   const { data: inboundData, error: inboundError } = await supabase
     .from('ediel_energy_sharing_s_inbound' as never)
     .select('id,environment,profile,hold_reason,fields,created_at')
@@ -164,7 +187,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
           {rows.map((row) => (
             <li key={row.id} className="space-y-2 p-3">
               <p className="font-medium">{row.metering_point_id} · {isEnergySharingStatus(row.status) ? ENERGY_SHARING_STATUS_LABELS[row.status] : row.status}</p>
-              <p className="text-sm">Anmäld {formatAdminDateTime(row.notified_at)}{row.sharing_start_date ? ` · delning från ${formatAdminDate(row.sharing_start_date)}` : ''}{row.confirmed_at ? ` · bekräftad ${formatAdminDateTime(row.confirmed_at)}` : ''}{row.retain_until ? ` · gallras efter ${formatAdminDate(row.retain_until)}` : ''}{row.customer_id ? ' · kopplad till kund' : ''}</p>
+              <p className="text-sm">Anmäld {formatAdminDateTime(row.notified_at)}{row.sharing_start_date ? ` · delning från ${formatAdminDate(row.sharing_start_date)}` : ''}{row.sharing_end_date ? ` · sista delningsdag ${formatAdminDate(row.sharing_end_date)}` : ''}{row.confirmed_at ? ` · bekräftad ${formatAdminDateTime(row.confirmed_at)}` : ''}{row.retain_until ? ` · gallras efter ${formatAdminDate(row.retain_until)}` : ''}{row.customer_id ? ' · kopplad till kund' : ''}</p>
               {row.handler_note ? <p className="text-sm">{row.handler_note}</p> : null}
               {pointError ? (
                 <p role="alert" className="text-sm">Ingående punkter kunde inte läsas.</p>
@@ -177,7 +200,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                     {(pointsByCase.get(row.id) ?? []).map((point) => (
                       <tr key={point.id}>
                         <td>{point.metering_point_id}</td>
-                        <td>{pointTypeLabel(point.point_type)}</td>
+                        <td>{pointTypeLabel(point.point_type)}{point.external_supplier ? ' · annan elhandlare' : ''}</td>
                         <td>{(Number(point.share) * 100).toLocaleString('sv-SE', { maximumFractionDigits: 4 })} %</td>
                         <td>{point.valid_from}{point.valid_to ? ` – ${point.valid_to}` : ' –'}</td>
                       </tr>
@@ -186,19 +209,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                 </table>
               )}
               {closed(row.status) ? null : (
-                <form action={addEnergySharingPointAction} className="flex flex-wrap items-end gap-2">
-                  <input type="hidden" name="case_id" value={row.id} />
-                  <label className="text-sm">Mätpunkts-id (18 siffror)<input name="metering_point_id" required pattern="[0-9]{18}" className="block rounded border px-2 py-1" /></label>
-                  <label className="text-sm">Typ
-                    <select name="point_type" className="block rounded border px-2 py-1">
-                      {ENERGY_SHARING_POINT_TYPES.map((type) => <option key={type} value={type}>{ENERGY_SHARING_POINT_TYPE_LABELS[type]}</option>)}
-                    </select>
-                  </label>
-                  <label className="text-sm">Andel (0–1)<input name="share" required inputMode="decimal" className="block w-24 rounded border px-2 py-1" /></label>
-                  <label className="text-sm">Giltig från<input name="valid_from" type="date" required className="block rounded border px-2 py-1" /></label>
-                  <label className="text-sm">Giltig till (valfritt)<input name="valid_to" type="date" className="block rounded border px-2 py-1" /></label>
-                  <button type="submit" className="rounded border px-3 py-1">Lägg till punkt</button>
-                </form>
+                <PointRegistration companyId={guard.companyId!} caseId={row.id} />
               )}
               {closed(row.status) ? null : (
                 <form action={setEnergySharingStartAction} className="flex flex-wrap items-end gap-2">
@@ -207,17 +218,29 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                   <button type="submit" className="rounded border px-3 py-1">Spara startdatum</button>
                 </form>
               )}
+              {row.status === 'bekraftad' && !pointError && (testError || !Array.isArray(pointTests)
+                ? <p role="alert">Provrapporterna kunde inte läsas. Läs in sidan igen.</p>
+                : <PointTests companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
+                    today={today} tests={pointTests as PointTest[]}/>)}
+              {row.status === 'bekraftad' && !pointError && (reviewError
+                ? <p role="alert">Prövningarna kunde inte läsas. Läs in sidan igen.</p>
+                : <PairReview companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
+                    reviews={((reviews ?? []) as Review[]).filter(review => review.caseId === row.id)}/>)}
               {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} />}
               {isEnergySharingStatus(row.status) && energySharingNextStatuses(row.status).length > 0 ? (
                 <form action={transitionEnergySharingCaseAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="case_id" value={row.id} />
-                  <label className="text-sm">Ny status
+                  {row.status === 'bekraftad' ? <>
+                    <input type="hidden" name="company_id" value={guard.companyId!} />
+                    <input type="hidden" name="to_status" value="avslutad" />
+                    <label className="text-sm">Sista delningsdag (inklusive)<input name="last_day" type="date" required min={row.sharing_start_date ?? undefined} className="block rounded border px-2 py-1" /></label>
+                  </> : <label className="text-sm">Ny status
                     <select name="to_status" className="block rounded border px-2 py-1">
                       {energySharingNextStatuses(row.status).map((next) => <option key={next} value={next}>{ENERGY_SHARING_STATUS_LABELS[next]}</option>)}
                     </select>
-                  </label>
-                  <label className="text-sm">Anteckning (krävs vid komplettering och avvisning)<input name="note" maxLength={1000} className="block rounded border px-2 py-1" /></label>
-                  <button type="submit" className="rounded border px-3 py-1">Spara</button>
+                  </label>}
+                  <label className="text-sm">{row.status === 'bekraftad' ? 'Anteckning (valfritt)' : 'Anteckning (krävs vid komplettering och avvisning)'}<input name="note" maxLength={1000} className="block rounded border px-2 py-1" /></label>
+                  <button type="submit" className="rounded border px-3 py-1">{row.status === 'bekraftad' ? 'Avsluta delningen' : 'Spara'}</button>
                 </form>
               ) : null}
             </li>

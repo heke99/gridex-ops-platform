@@ -1,3 +1,4 @@
+import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { readPortalWithdrawalReceipt } from "@/lib/customer-legal/portalWithdrawal";
 import Link from "next/link";
 import { contractCommitment, isVariableOrSpotContractType } from "@/lib/customer-contracts/commitment";
@@ -189,16 +190,16 @@ export default async function PortalContractsPage({
               <ContractStatusBadge status={contract.status} />
             </div>
 
-            {contract.withdrawal_deadline_at && !(context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+            {contract.withdrawal_deadline_at && !(context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <p className="mt-4 text-sm text-slate-600">
-                Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}. Bara kontots ägare kan ångra avtalet.
+                Ångerrätt till och med {withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}. Bara kontots ägare kan ångra avtalet.
               </p>
             ) : null}
-            {contract.withdrawal_deadline_at && (context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+            {contract.withdrawal_deadline_at && (context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                 <input type="hidden" name="contract_id" value={contract.id} />
                 <span className="text-slate-600">
-                  Ångerrätt till och med {contractCalendarDate(contract.withdrawal_deadline_at) ?? "—"}.
+                  Ångerrätt till och med {withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}.
                 </span>
                 <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
                   Ångra avtalet

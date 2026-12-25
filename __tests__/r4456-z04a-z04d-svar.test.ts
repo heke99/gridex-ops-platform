@@ -1,8 +1,10 @@
-// r4456: NY.19, NY.35, NY.51, NY.60, SV.08
+// r4456: NY.19, NY.35, NY.51, NY.60, SV.08, NY.48, NY.49, J04
 // Mottagen Z04A och Z04D genom det riktiga inkommande flödet mot hela databasschemat i PGlite. Tre bolag:
 // Gridex egen elhandel och två uppdragsbolag. Inget sänds; försändelsen stannar i den egna utkorgen.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { pendingConsumption } from './helpers/productionReference'
+import { seed } from './helpers/newBusinessGateDatabase'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { clientA, clientB, companies, gridex, noticeWire, ownPoint, ownReference, productionProduct, receive, smtpEnvironment, startSupplyReceptionStack, type Company, type Notice } from './helpers/supplyReceptionStack'
@@ -63,7 +65,14 @@ async function counts() {
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startSupplyReceptionStack(async db => { await applyForwardMigration(db, MIGRATION) })
+  io.db = await startSupplyReceptionStack(async db => {
+    await applyForwardMigration(db, MIGRATION)
+    await applyForwardMigration(db, '20270110120000_last_resort_role.sql')
+    await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
+    await applyForwardMigration(db, '20270120335000_ediel_saved_production_reference')
+    await applyForwardMigration(db, '20270120433001_ediel_first_production_reference')
+  })
+  for (const c of companies) await pendingConsumption(io.db, c, '735123456789012352')
 }, 300_000)
 afterEach(() => { io.replies = {} })
 afterAll(async () => { vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled(); await io.db?.close() })
@@ -115,8 +124,10 @@ describe('regeln väljs av leveransens startdatum', () => {
     expect(unanswered.description).toContain('inte besvarat')
     const production = supplyReceptionTask(read({ subtype: 'D' }), 'ground_missing', 'positive', at).description
     expect(production).toContain('Svara inte nej för att bolaget saknar öppna produktionsavtal')
-    expect(production).toContain('Leveransen startar inte av sig själv')
-    expect(production).toContain('Lämna i så fall över till en plattformsadministratör, som avgör nästa steg.')
+    // NY.59, NY.62: grunden för Z04A gäller inte Z04D. Handläggaren slutför mottagningen från uppgiften.
+    expect(production).toContain('Välj Registrera mottagningen här på uppgiften. Inget nytt svar sänds.')
+    expect(production).not.toContain('Registrera underlaget')
+    expect(unanswered.description).toContain('Leveransen startar inte av sig själv')
     expect(production).not.toContain('nytt Z04')
     expect(supplyReceptionTask(read({ subtype: 'D' }), 'supply_started', 'positive', at).description).toContain('Leveransen är registrerad.')
     // Ett sparat svar som inte är köat är inte besvarat, och många olika dagar ryms i uppgiften.
@@ -498,3 +509,55 @@ describe('bolag och behörighet', () => {
     expect(await definition()).toEqual(before)
   }, T)
 })
+
+describe('NY.48 beslut per nätområde och mottagare', () => {
+  const future = { document: '202707011000', start: '202707020000', subtype: 'A' } as const
+  function lookup(decision: string, c = clientA) {
+    io.replies.gridex_last_resort_lookup_v1 = { data: { companyId: c.id, environment: 'test',
+      gridArea: 'TES', day: '2027-07-01', decision, enabled: false }, error: null }
+  }
+  it.each(['other','never'])('avvisar bara styrkt hinder %s med 42/260', async decision => {
+    lookup(decision)
+    const reference = decision.toUpperCase()
+    const id = await arrive(clientA, noticeWire(clientA, { ...future, reference }))
+    expect(await summary(id)).toEqual(['APERAK:negative:queued','CONTRL:positive:queued'])
+    expect(groups((await answers(id))[0].wire)).toEqual([`42 260 ${ownPoint(0)} ${ownReference(0, reference)}`])
+    lookup('own')
+    await again(clientA, id)
+    expect(await summary(id)).toEqual(['APERAK:negative:queued','CONTRL:positive:queued'])
+  }, T)
+  it('avvisar bara rätt anläggning när ett annat område saknar beslut', async () => {
+    lookup('other')
+    const reference = 'OMRADEN'
+    const wire = changedOwn(noticeWire(clientA, { ...future, reference, count: 2 }), 1, /RFF\+Z05:TES/, 'RFF+Z05:ABC')
+    const id = await arrive(clientA, wire)
+    expect(groups((await answers(id))[0].wire).sort()).toEqual([accepted(1, reference), `42 260 ${ownPoint(0)} ${ownReference(0, reference)}`])
+  }, T)
+  it('håller isär bolag, roll, regelbyte och Z04D', async () => {
+    lookup('other')
+    for (const c of [gridex, clientB]) expect(await summary(await arrive(c, noticeWire(c, future)))).toEqual(bothPositive)
+    for (const n of [{ ...future, subtype: 'D' as const }, { ...future, document: '202706301000' }]) {
+      expect(await summary(await arrive(clientA, noticeWire(clientA, n)))).toEqual(bothPositive)
+    }
+    for (const state of ['own', 'unknown']) {
+      lookup(state)
+      const id = await arrive(clientA, noticeWire(clientA, future))
+      expect(await summary(id)).toEqual(bothPositive)
+      expect(await tasks(id)).toMatchObject([{ priority: 'critical' }])
+    }
+  }, T)
+})
+
+it('NY.48 läser nätföretag och bolag från meddelandet och kontrollerar verkligt områdesbeslut', async () => {
+  const c = clientA
+  await seed(io.db, `update companies set test_ediel_id='${c.ediel}', organization_number='5560000001' where id='${c.id}'`)
+  await io.db.query(`insert into last_resort_roles(company_id,environment,grid_owner_id,grid_areas,valid_from,source_reference,mode,actor_user_id)
+    values ($1,'test',$2,array['TES'],'2027-07-01','Bekräftat av bolaget','never',$3)`, [c.id, c.grid, c.actor])
+  for (const company of companies) {
+    const id = await arrive(company, noticeWire(company, { subtype: 'A', document: '202707011000', start: '202707020000' }))
+    const [answer] = await answers(id)
+    expect(answer.company).toBe(company.id)
+    if (company === c) expect(groups(answer.wire)[0]).toMatch(/^42 260 /)
+    else expect(answer.outcome).toBe('positive')
+  }
+}, T)

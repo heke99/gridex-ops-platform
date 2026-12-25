@@ -1,3 +1,5 @@
+import { canonicalSupplierSwitchSendPolicyProjection } from "@/lib/ediel/rulebook/canonicalEdielFacade";
+
 // Earliest valid supplier-switch / move-in start date calculation.
 //
 // Swedish electricity market rules in practice:
@@ -133,13 +135,14 @@ export function calculateEarliestSwitchStartDate(
   input: SwitchStartDateInput,
 ): SwitchStartDateResult {
   const today = marketToday(input.today ?? new Date()) ?? marketToday(new Date())!;
-  const marketLeadDays = Number.isFinite(input.marketLeadDays as number)
+  const isMove = input.requestType === "move_in" || input.requestType === "move_out_takeover";
+  const marketLeadDays = isMove ? 0 : Number.isFinite(input.marketLeadDays as number)
     ? Math.max(0, Number(input.marketLeadDays))
-    : 14;
+    : canonicalSupplierSwitchSendPolicyProjection({ subtype: "L" }).minimumLeadCalendarDays;
+  if (marketLeadDays === null) throw new Error("Sändfönstret för Z03L saknar tidigaste dag.");
 
   const floors: Array<{ source: string; date: Date }> = [];
-  const isMove =
-    input.requestType === "move_in" || input.requestType === "move_out_takeover";
+
 
   // Z03L has a canonical lead-time floor. Z03LK does not: the handbook allows
   // the move-in notification through the move-in day, so a generic 14-day

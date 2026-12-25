@@ -81,13 +81,15 @@ export const CORRECTION_MIGRATION = '20261230000000_correct_customer_sources.sql
 export const FUTURE_START_MIGRATION = '20261230500000_future_customer_declaration_start.sql'
 
 /** Fyra användare: en som registrerar och en som granskar i vardera bolaget. */
-export async function createRegisteredSupplyDatabase(withMigration = true): Promise<PGlite> {
-  const db = await createFullCanonicalDatabase()
+export async function createRegisteredSupplyDatabase(withMigration = true, captureRef?: string): Promise<PGlite> {
+  const db = await createFullCanonicalDatabase(captureRef)
   if (withMigration) {
     await applyForwardMigration(db, MIGRATION)
     await applyForwardMigration(db, SWITCH_ALARM_MIGRATION)
     await applyForwardMigration(db, SAME_DAY_MIGRATION)
     await applyForwardMigration(db, CLIENT_ORIGIN_MIGRATION)
+    await applyForwardMigration(db, '20270120280000_customer_disconnection_response_day.sql')
+    await applyForwardMigration(db, '20270120280001_customer_disconnection_silence.sql')
   }
   await seedTwoTenants(db, { companyA: A.company, companyB: B.company, adminA: A.registrar, adminB: B.registrar }, PERMISSIONS)
   await db.exec('set session_replication_role = replica')

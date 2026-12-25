@@ -1,0 +1,47 @@
+import {supabaseService} from '@/lib/supabase/service'
+import {completeHandoverAction,saveEvidenceAction,saveStartNoticeAction} from './actions'
+
+const shared = {
+  agent_edi_reference:'Ombudets EDI-avtal',agent_edi_signed_on:'Avtalsdatum',
+  svk_approval_reference:'Svenska kraftnäts godkännande',svk_approved_on:'Godkänt den',
+}
+const local = {
+  notice_reference:'Anmälan av ombud och ansvarsområde',assignment_reference:'Uppdragsavtal',
+  assignment_signed_on:'Uppdragsavtal undertecknat',processing_signed_on:'Biträdesavtal undertecknat',
+}
+const input = 'mt-1 block w-full rounded border p-2'
+export async function Evidence({company,relation,start,enabled}:{company:string;relation:string;start:string;enabled:boolean}) {
+  const {data,error} = await supabaseService.rpc('gridex_admin_agent_evidence_v1',{p_company_id:company,p_relation_id:relation})
+  if (error || !Array.isArray(data?.gaps)) return <p role="alert">Det gick inte att läsa bevisen för uppdraget.</p>
+  const task = await supabaseService.rpc('gridex_current_agent_handover_v1',{p_company_id:company,p_relation_id:relation})
+  const keys = <><input type="hidden" name="company_id" value={company}/><input type="hidden" name="relation_id" value={relation}/></>
+  return <>
+    {task.error && <p role="alert">Överlämningsuppgiften kunde inte läsas.</p>}
+    {task.data && <form action={completeHandoverAction} className="space-y-2 rounded border p-3">
+      {keys}<h3>Överlämning · öppna ärenden</h3>
+      <ul>{task.data.open_case_ids.map((id:string)=><li key={id}><input type="hidden" name="case_id" value={id}/>{id}</li>)}</ul>
+      {!task.data.open_case_ids.length && <p>Inga öppna ärenden.</p>}
+      {task.data.can_complete ? <button className="rounded border p-2">Bekräfta genomförd överlämning</button>
+        : <p>Kontrollera listan på nytt när uppdraget har upphört. Då kan du kvittera överlämningen.</p>}
+    </form>}
+    <p>{data.gaps.length ? 'Saknas för uppdraget · '+data.gaps.join(', ') : 'Bevisen är registrerade.'}</p>
+    <p>Kontrollera även bolagets eget aktörstest för varje meddelandetyp.</p>
+    <form action={saveStartNoticeAction} className="grid gap-3 sm:grid-cols-2">
+      {keys}
+      <label>Start anmäld den<input required className={input} name="notice_on" type="date" defaultValue={data.notice_on??''}/></label>
+      <label>Bytesdag<input disabled={enabled} className={input} name="start_on" type="date" defaultValue={start}/></label>
+      <button className="rounded border p-2">Spara startanmälan</button>
+    </form>
+    {[shared,local].map(fields=><details key={fields===shared?'agent':'company'}>
+      <summary>{fields===shared?'Gemensamma bevis för ombudet · gäller alla dess uppdrag':'Bolagets egna bevis'}</summary>
+      <form action={saveEvidenceAction} className="grid gap-3 p-3 sm:grid-cols-2">
+        {keys}
+        <input type="hidden" name="scope" value={fields===shared?'agent':'company'}/>
+        {Object.entries(fields).map(([field,label])=><label key={field}>{label}
+          <input name={field} type={field.endsWith('_on')?'date':'text'} className={input} defaultValue={data[field]??''}/>
+        </label>)}
+        <button className="rounded border p-2">{fields===shared?'Spara för alla ombudets uppdrag':'Spara för bolaget'}</button>
+      </form>
+    </details>)}
+  </>
+}

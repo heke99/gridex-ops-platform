@@ -10,7 +10,8 @@ import {
   assertContractTenant,
   loadCustomerTenantContext,
 } from '@/lib/tenant/entityGuards'
-import { sendContractSignatureLinkAction } from './actions'
+import { getEarlyStartOffer } from '@/lib/customer-legal/earlyStartRequest'
+import { registerEarlyStartAction, sendContractSignatureLinkAction } from './actions'
 import { contractHasValidSigningSite, SIGNING_LINK_SITE_REQUIRED_MESSAGE } from '@/lib/customer-contracts/autoSendSigningLink'
 import { formatStatusLabel } from '@/lib/ui/format'
 import { canPresentAdminAction } from '@/lib/admin/actionPresentation'
@@ -201,6 +202,8 @@ export default async function ContractSignatureAdminPage({
   const canSend = canPrepare && !previous?.error && Boolean(previous?.data && previous.data.length <= 1)
   const expectedRequestId = previous?.data?.[0]?.id
 
+  const earlyStart = companyId && contract.signed_at && await canPresentAdminAction({ allOf: ['contracts.write', 'customers.read'] })
+    ? await getEarlyStartOffer({ companyId, customerId, contractId }, 'operator') : null
   const customerName = customer.full_name ?? customer.company_name ?? customer.email ?? customer.customer_number
 
   return (
@@ -296,6 +299,25 @@ export default async function ContractSignatureAdminPage({
                 : 'Avtalet kan inte skickas för signering i nuvarande livscykelstatus.'}
           </p>
         </section>
+      ) : null}
+
+      {earlyStart ? (
+        <form action={registerEarlyStartAction} className="space-y-4 rounded-3xl border border-slate-200 bg-white p-6">
+          <h2 className="text-lg font-semibold">Kundens begäran om tidig start</h2>
+          <p>Registrera bara om kunden uttryckligen har begärt tidig start för detta avtal. Uppgiften kan inte ändras i efterhand.</p>
+          <blockquote className="border-l-4 pl-4">{earlyStart.text}</blockquote>
+          <input type="hidden" name="version" value={earlyStart.version} />
+          <input type="hidden" name="customer_id" value={customerId} />
+          <input type="hidden" name="customer_contract_id" value={contractId} />
+          <label className="block">Datum för kundens begäran
+            <input className="ml-3 rounded border p-2" name="requested_on" type="date" required />
+          </label>
+          <label className="block">Hänvisning till underlaget
+            <input className="mt-1 block w-full rounded border p-2" name="reference" required maxLength={500} />
+            <span className="mt-1 block text-xs text-slate-600">Uppgiften kan inte ändras eller tas bort. Skriv inte personnummer eller andra känsliga uppgifter här.</span>
+          </label>
+          <button type="submit" className="rounded-xl bg-slate-900 px-4 py-2 text-white">Registrera begäran</button>
+        </form>
       ) : null}
 
       <section id="signeringshistorik" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">

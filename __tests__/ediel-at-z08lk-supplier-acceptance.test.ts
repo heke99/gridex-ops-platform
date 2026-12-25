@@ -54,7 +54,7 @@ function basis() {
     periodId: id(4), profileId: id(5), customerId: id(6), siteId: id(7), pointId: id(8), contractId: id(9), contractHash: 'a'.repeat(64),
     externalPoint: '735123456789012345', identityAgency: '9', gridArea: 'TES', legalActorId: id(10), legalSenderId: '12345',
     legalReceiverId: '54321', balanceResponsibleId: '7300000000001', sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64),
-    effectiveAt: '2026-10-16T12:30:00Z', lineItemReference: reference, documentReference: reference,
+    effectiveAt: '2026-10-15T23:00:00Z', lineItemReference: reference, documentReference: reference,
     customerIdentity: { id: '199001011234', qualifier: 'SE2', agency: '260' } }
 }
 const gateway = () => renderAndQueueBilateralClosure({ ...input, intentId: intent.id, outboundRequestId: id(12), routeContext: route })
@@ -99,7 +99,7 @@ beforeEach(() => {
       objects: [{ objectId: '735123456789012345', identityAgency: '9', firstLineIndex: 0, lineItemReference: reference,
         process: 'closure_request_lk', profileVersionId: id(5), rulePackId: id(20), messageProfileId: id(21),
         pointId: id(8), customerId: id(6), siteId: id(7), contractId: id(9), contractHash: 'a'.repeat(64),
-        sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64), eventAt: '2026-10-16T12:30:00Z' }],
+        sourceHash: 'b'.repeat(64), sourceGrammarHash: 'c'.repeat(64), eventAt: '2026-10-15T23:00:00Z' }],
     }, error: null }
     throw Error(`undeclared_z08lk_rpc:${name}`)
   })
@@ -152,7 +152,7 @@ describe('AT-Z08LK protected closure flow and actual queue gateway', () => {
       applicationReference: '23-DDQ-PRODAT', operationId: input.operationId, transactionReference: reference,
       idempotencyKey: `bilateral-closure:${input.operationId}`, payload: { transactionSubtype: 'LK', actorRole: 'supplier', bilateralClosureOperationId: input.operationId } }))
     expect(io.render).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ basis: expect.objectContaining({ operationId: input.operationId,
-      periodId: id(4), lineItemReference: reference, effectiveAt: '2026-10-16T12:30:00Z' }), intent, routeContext: route }))
+      periodId: id(4), lineItemReference: reference, effectiveAt: '2026-10-15T23:00:00Z' }), intent, routeContext: route }))
     const draft = io.finalize.mock.calls[0][0].draft
     const tokens = tokenizeEdifact(draft.rawPayload)
     const unb = tokens.segments.find(segment => segment.tag === 'UNB')!
@@ -163,7 +163,7 @@ describe('AT-Z08LK protected closure flow and actual queue gateway', () => {
     expect(objects[0]).toMatchObject({ meteringPointId: '735123456789012345', identityAgency: '9' })
     expect(objects[0].registers).toHaveLength(1)
     expect(objects[0].registers[0]).toMatchObject({ reasonForTransaction: 'Z23', lineItemReference: reference,
-      contractEndDate: '202610161330', balanceResponsibleId: '7300000000001', customerId: '199001011234' })
+      contractEndDate: '202610160000', balanceResponsibleId: '7300000000001', customerId: '199001011234' })
     expect(draft).toMatchObject({ direction: 'outbound', messageCode: 'Z08', sourceOperationId: input.operationId,
       intentId: intent.id, outboundRequestId: id(12), customerId: id(6), siteId: id(7), meteringPointId: id(8) })
     expect(io.queue).toHaveBeenCalledExactlyOnceWith({ actorUserId: input.actorUserId, messageId: original.id,

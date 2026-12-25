@@ -111,6 +111,14 @@ describe('committed review presentation',()=>{
 describe('actual customer graph postcommit boundary with finite ports',()=>{
  const receipt={ok:true,code:'customer_onboarding_committed',operation_id:'operation-a',correlation_id:'correlation-a',customer_id:'customer-a',customer_number:'SYNTHETIC',created_new_customer:true,site_id:'site-a',metering_point_id:'point-a',contract_id:'contract-a',power_of_attorney_id:null,authorization_document_id:null}
  beforeEach(()=>{io.onboard.mockReset().mockResolvedValue(receipt);io.shared.mockReset();io.send.mockReset()})
+ it.each(['principal-a','principal-b','21660'])('NY.41 keeps care-of with the selected company %s',async companyId=>{
+  const actual=await vi.importActual<typeof import('@/app/admin/customers/actions.part-2')>('@/app/admin/customers/actions.part-2')
+  const params={companyId,actorUserId:'staff-a',customerType:'private',country:'SE',optionalFeeLines:[],contractStatus:'draft',
+   street:'Testväg 1',careOf:'Test Person'} as unknown as Parameters<typeof actual.createCustomerGraph>[0]
+  await expect(actual.createCustomerGraph(params,{onCoreCommitted:async()=>{throw Error('stop')}})).rejects.toMatchObject({name:'CustomerGraphCommittedReviewError'})
+  expect(io.onboard.mock.calls[0][0]).toMatchObject({company_id:companyId,channel:'admin',application:{source_record_type:'admin_customer_intake'},
+   address:{type:'registered',street_1:'Testväg 1',street_2:'c/o Test Person'}})
+ })
  it('stops before document orchestration/send if recording known core IDs is uncertain',async()=>{
   const actual=await vi.importActual<typeof import('@/app/admin/customers/actions.part-2')>('@/app/admin/customers/actions.part-2')
   const record=vi.fn().mockRejectedValue(new TypeError('lost receipt response'))

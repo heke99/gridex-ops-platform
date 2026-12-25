@@ -1,5 +1,7 @@
 'use client'
 
+import { WithdrawalPreview } from './SwitchWithdrawalWarning'
+import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import { useEffect, useMemo, useState } from 'react'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import { createDynamicSupplierSwitchRequestAction } from '@/app/admin/customers/[id]/switch-create-actions'
@@ -30,6 +32,7 @@ type CustomerOptionPayload = {
 }
 
 type Props = {
+ withdrawalBySite?: WithdrawalBySite
  customerId: string
  sites: CustomerSiteRow[]
 }
@@ -55,6 +58,7 @@ function customerTypeLabel(value: string | null | undefined) {
 }
 
 export default function CustomerSwitchCreatePanel({
+ withdrawalBySite,
  customerId,
  sites,
 }: Props) {
@@ -110,7 +114,7 @@ export default function CustomerSwitchCreatePanel({
  Starta leverantörsbyte
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Välj anläggning, startdatum och de uppgifter som behövs för att starta kundens leverantörsbyte.
+ Välj anläggning och kontrollera startdatumet enligt kundens avtal.
  </p>
  </div>
 
@@ -190,25 +194,7 @@ export default function CustomerSwitchCreatePanel({
  <input type="hidden" name="current_supplier_name" value={site.current_supplier_name ?? ''} />
  <input type="hidden" name="current_supplier_org_number" value={site.current_supplier_org_number ?? ''} />
 
- <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
- <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
- <div className="font-semibold text-slate-950">Kontrollera uppgifterna</div>
- <p className="mt-1">
- Bytet startas för vald anläggning. Nuvarande leverantör och tekniska uppgifter hämtas från kundkortet när de finns.
- </p>
- </div>
- <label className="grid gap-2">
- <span className="text-sm font-medium text-slate-700 ">
- Önskat startdatum
- </span>
- <input
- type="date"
- name="requested_start_date"
- defaultValue={site.move_in_date ?? ''}
- className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
- />
- </label>
- </div>
+ <SwitchStartPreview preview={withdrawalBySite?.[site.id]} />
 
  <details className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
  <summary className="cursor-pointer font-semibold text-slate-900">Visa uppgifter som används</summary>
@@ -233,4 +219,29 @@ export default function CustomerSwitchCreatePanel({
  </div>
  </div>
  )
+}
+export function SwitchStartPreview({ preview }: { preview?: WithdrawalBySite[string] }) {
+ return <>
+ <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
+ <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+ <div className="font-semibold text-slate-950">Kontrollera uppgifterna</div>
+ <p className="mt-1">
+ Bytet startas för vald anläggning. Nuvarande leverantör och tekniska uppgifter hämtas från kundkortet när de finns.
+ </p>
+ </div>
+ <label className="grid gap-2">
+ <span className="text-sm font-medium text-slate-700 ">
+ Startdatum enligt avtal
+ </span>
+ <input
+ type="date"
+ name="requested_start_date"
+ readOnly
+ value={preview?.start ?? ''}
+ className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 "
+ />
+ </label>
+ </div>
+ <WithdrawalPreview preview={preview} />
+ </>
 }

@@ -4,6 +4,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess, isPlatformAdminContext } from '@/lib/admin/guards'
 import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { getEdielMessageById } from '@/lib/ediel/db'
+import { fileAcknowledgementText, readFileAcknowledgement } from '@/lib/ediel/ack/interchangeFile'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { gridexBusinessMessageLabel } from '@/lib/ediel/businessLabels'
@@ -56,6 +57,9 @@ export default async function MessageDetailPage({ params }: Props) {
 
   const message = await getEdielMessageById(id, { companyId: scope.companyId ?? undefined })
   if (!message || (!isPlatformAdmin && message.company_id !== scope.companyId)) notFound()
+
+  const fileAcknowledgement = message.company_id && message.direction === 'inbound'
+    ? await readFileAcknowledgement({ companyId: message.company_id, messageId: message.id }) : null
 
   // Fetch related customer if available
   type CustomerRow = { id: string; full_name?: string | null; customer_number?: string | null; first_name?: string | null; last_name?: string | null; company_name?: string | null }
@@ -142,6 +146,7 @@ export default async function MessageDetailPage({ params }: Props) {
           <InfoRow label="Datum" value={formatAdminDateTime(message.message_sent_at ?? message.message_received_at ?? message.created_at)} />
           <InfoRow label="Kund" value={customerLabel ?? '—'} />
           <InfoRow label="Motpart (nätägare)" value={gridOwner?.name ?? 'Nätägaruppgifter saknas'} />
+          {fileAcknowledgement ? <InfoRow label="Filens kvittens" value={fileAcknowledgementText(fileAcknowledgement)} /> : null}
           {isPlatformAdmin && message.failure_reason ? (
             <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               <span className="font-semibold">Felorsak: </span>{message.failure_reason}

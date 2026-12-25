@@ -2,6 +2,7 @@
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service"
+import { productionSupplyStartIssues } from "@/lib/production/supplyStartRequirements"
 import { getEdielCertificationEvidenceReadiness } from '@/lib/ediel/certificationEvidence'
 
 
@@ -176,7 +177,8 @@ export async function getCompanyProductionReadiness(
     text(company.ediel_primary_test_route_profile_id),
   );
   const activeProductionRoutes = routes.filter(
-    (row) => activeProductionProfile(companyId, row),
+    // The answer routes to the test system say nothing about whether the company can do business.
+    (row) => activeProductionProfile(companyId, row) && !(upper(row.message_family) === "EDIEL_ACK" && text(row.receiver_ediel_id) === "91100"),
   );
   const productionProdatRoute = pickPrimary(
     activeProductionRoutes.filter((row) =>
@@ -586,6 +588,11 @@ export async function getCompanyProductionReadiness(
       "Production-BRP saknas",
       "BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.",
     );
+  if (supplierRequired) {
+    const supplyStart = await productionSupplyStartIssues(companyId, productionEnabled);
+    for (const issue of supplyStart.blocking) block("operations", issue.code, issue.label, issue.message);
+    for (const issue of supplyStart.warnings) warn("operations", issue.code, issue.label, issue.message);
+  }
   if (!supplierRequired) {
     // Covered above.
   } else if (String(company.esett_status ?? "").toLowerCase() === "ready")

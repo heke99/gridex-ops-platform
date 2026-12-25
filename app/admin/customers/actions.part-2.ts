@@ -1,3 +1,4 @@
+import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
 
@@ -30,9 +31,11 @@ import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
 import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
+import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { buildIntakePriceSnapshot } from '@/lib/customers/intakePriceSnapshot'
 import { confirmStaffDynamicPriceConsentForImport, STAFF_DYNAMIC_PRICE_CONSENT_REQUIRED_MESSAGE } from '@/lib/customer-legal/dynamicPriceConsent'
 import { isDynamicPriceContract } from '@/lib/customer-legal/obligations'
+import { PRODUCTION_OFFERS_CLOSED_MESSAGE, productionOffersOpen } from '@/lib/production/offerGate'
 
 export async function uploadCustomerIntakeDocuments(params: {
   companyId: string;
@@ -795,6 +798,18 @@ export async function createCustomerGraph(
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
   }
+  // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
+  const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;
+  // The point of a "mixed" site is saved as consumption, so a production offer needs a site of its own type.
+  if (offerDirection && (offerDirection === "production") !== (params.siteType === "production")) {
+    throw new Error("Anläggningens typ stämmer inte med det valda avtalet. Välj ett avtal för samma typ av el.");
+  }
+  // Without an offer the facility type is the only thing that tells the direction.
+  const productionContract = Boolean(params.contractOfferId || params.contractTypeOverride)
+    && (offer?.energy_direction === "production" || params.siteType === "production");
+  if (productionContract && !(await productionOffersOpen(params.companyId))) {
+    throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
+  }
   if (params.contractOfferId || params.contractTypeOverride) {
     const pricingErrors = validateContractPricing({
       contractType: params.contractTypeOverride ?? offer?.contract_type ?? "variable_hourly",
@@ -865,7 +880,11 @@ export async function createCustomerGraph(
     sourceChannel: "admin",
   });
 
-  const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot(params, offer, contractType) : null;
+  // Calculate once on the server. Keep the date out of the replay key for "earliest possible".
+  const switchMode = hasContract && params.intakeFlowType === "switch" ? params.requestedStartMode : null;
+  const calculatedStart = switchMode === "earliest_possible" ? calculatedEarliestStartDate() : null;
+  const contractStartDate = calculatedStart ?? normalizeOptionalString(params.contractStartDate);
+  const intakePriceSnapshot = hasContract ? buildIntakePriceSnapshot({ ...params, contractStartDate }, offer, contractType) : null;
   // A simple manual PDF contract has no prior canonical customer selection.
   // Keep its exact prices on the unsigned contract; the real import creates its
   // first immutable receipt. Catalog/complex selections are never inferred.
@@ -918,7 +937,7 @@ export async function createCustomerGraph(
       ? {
           type: "registered",
           street_1: normalizedStreet,
-          street_2: normalizedCareOf,
+          street_2: registeredCareOf(normalizedCareOf),
           postal_code: normalizedPostalCode,
           city: normalizedCity,
           country: normalizedCountry,
@@ -983,6 +1002,7 @@ export async function createCustomerGraph(
     contract: hasContract
       ? {
           contract_offer_id: offer?.id ?? null,
+          ...(productionContract ? { energy_direction: "production" } : {}),
           source_type: params.contractOfferId && !params.overrideReason ? "catalog" : "manual_override",
           price_snapshot: deferManualPdfReceipt ? intakePriceSnapshot?.snapshot_json : undefined,
           status: contractStatus,
@@ -1009,8 +1029,13 @@ export async function createCustomerGraph(
           binding_months: params.bindingMonths ?? offer?.default_binding_months ?? null,
           notice_months: params.noticeMonths ?? offer?.default_notice_months ?? null,
           optional_fee_lines: params.optionalFeeLines.length > 0 ? params.optionalFeeLines : (offer?.optional_fee_lines ?? []),
-          starts_at: normalizeOptionalString(params.contractStartDate) ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
-          expected_start_at: normalizeOptionalString(params.expectedStartDate),
+          ...(switchMode ? {
+            requested_start_mode: switchMode,
+            requested_start_date: contractStartDate,
+            calculated_earliest_start_date: calculatedStart,
+          } : {}),
+          starts_at: contractStartDate ?? normalizeOptionalString(params.confirmedStartDate) ?? normalizeOptionalString(params.expectedStartDate),
+          expected_start_at: normalizeOptionalString(params.expectedStartDate) ?? (switchMode ? contractStartDate : null),
           confirmed_start_at: normalizeOptionalString(params.confirmedStartDate),
           actual_start_at: normalizeOptionalString(params.actualStartDate),
           start_date_source: normalizeOptionalString(params.startDateSource),

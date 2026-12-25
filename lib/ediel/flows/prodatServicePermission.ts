@@ -11,6 +11,7 @@ import { createEdielMessageIntent } from '@/lib/ediel/intent/intentEngine'
 import { renderAndQueueServicePermission } from '@/lib/ediel/intent/renderGateway'
 import { cancelledPermissionRequestNotice } from '@/lib/ediel/services/cancelledPermissionRequest'
 import { Z13_ANSWERED_STATUSES, Z13_UNAPPROVED_STATUSES, z13RepeatEarliestDate } from '@/lib/ediel/services/z13Repeat'
+import { reviewMissingNetworkStart } from '@/lib/ediel/operations/missingNetworkStart'
 import { sharingStartQuestionOpen } from '@/lib/ediel/operations/sharingStartReviews'
 import { reviewEnergySharingRequest, type EnergySharingRequest } from '@/lib/ediel/energySharing/serviceRequest'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -22,11 +23,11 @@ export type PrepareServicePermissionParams = {
 
 /**
  * V2-Z13-21D, NY.45: tidigare ej godkända Z13 till samma kund och nätföretag spärrar i 21 dagar.
- * Bara samma undertyp räknas, så Z13V och Z13VH prövas var för sig. En anläggning som ingen av de
- * tidigare begärandena omfattade får begäras direkt. Godkändes bara en del av begäran gäller
- * spärren de anläggningar som inte godkändes.
+ * VH prövas separat. För V skiljer ett styrkt delningsärende delning från övriga uppdrag.
+ * En ny anläggning får begäras direkt. Vid delvis godkännande gäller spärren bara
+ * de anläggningar som inte godkändes.
  */
-export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; assignmentId: string; mode: 'V' | 'VH'; environment: 'test' | 'production'; receiverEdielId: string }, now = new Date()): Promise<string | null> {
+export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string; customerId: string; permissionId: string; assignmentId: string; mode: 'V' | 'VH'; sharing?: boolean; environment: 'test' | 'production'; receiverEdielId: string }, now = new Date()): Promise<string | null> {
   const { data: previous, error } = await supabaseService.from('metering_permissions').select('id,status,outbound_z13_message_id,permission_scope')
     .eq('company_id', input.companyId).eq('customer_id', input.customerId).neq('id', input.permissionId)
     .in('status', [...Z13_UNAPPROVED_STATUSES, ...Z13_ANSWERED_STATUSES]).not('outbound_z13_message_id', 'is', null)
@@ -41,11 +42,34 @@ export async function unapprovedZ13RepeatEarliestDate(input: { companyId: string
     .eq('direction', 'outbound').eq('message_family', 'PRODAT').eq('message_code', 'Z13').in('id', same.map(row => row.outbound_z13_message_id as string))
   if (sentError) throw sentError
   const sentAt = new Map((sent ?? []).filter(row => row.receiver_ediel_id === input.receiverEdielId && row.message_sent_at).map(row => [row.id as string, String(row.message_sent_at)]))
-  const blocking = same.flatMap(row => {
+  const candidates = same.flatMap(row => {
     const from = z13RepeatEarliestDate([sentAt.get(row.outbound_z13_message_id as string)].filter(value => value !== undefined), now)
     // Är omfattningen okänd spärrar en begäran alla anläggningar, om den inte är godkänd.
-    return from ? [{ permissionId: row.id as string, from, answered: isAnswered(row.status), unknownBlocks: !isAnswered(row.status) || row.status === 'partially_approved' }] : []
+    return from ? [{ permissionId: row.id as string, messageId: row.outbound_z13_message_id as string,
+      scope: row.permission_scope, from, answered: isAnswered(row.status), unknownBlocks: !isAnswered(row.status) || row.status === 'partially_approved' }] : []
   })
+  // S17 förekommer i båda V-flödena. Utgå från det sända originalets uppdrag,
+  // aldrig från en annan länk som tillkommit när tillståndet återanvänts.
+  let blocking = candidates
+  const ids = candidates.filter(prior => prior.scope === 'V').map(prior => prior.messageId)
+  if (input.mode === 'V' && typeof input.sharing === 'boolean' && ids.length) {
+    const { data, error: proofError } = await supabaseService.rpc('gridex_z13_prior_purposes_v1', {
+      p_company_id: input.companyId, p_customer_id: input.customerId, p_environment: input.environment,
+      p_receiver_ediel_id: input.receiverEdielId, p_message_ids: [...new Set(ids)],
+    })
+    // Saknade eller tvetydiga bevis lämnar den tidigare spärren oförändrad.
+    if (!proofError && Array.isArray(data)) {
+      const byMessage = new Map<string, { permission_id: string; sharing: boolean } | null>()
+      for (const proof of data) {
+        if (typeof proof?.message_id === 'string') byMessage.set(proof.message_id, byMessage.has(proof.message_id) ? null : proof)
+      }
+      blocking = candidates.filter(prior => {
+        const proof = byMessage.get(prior.messageId)
+        if (prior.scope !== 'V' || !proof || proof.permission_id !== prior.permissionId) return true
+        return typeof proof.sharing !== 'boolean' || proof.sharing === input.sharing
+      })
+    }
+  }
   if (!blocking.length) return null
   const latest = (dates: string[]) => dates.sort().at(-1) ?? null
   const { wanted, covered } = await requestedSites(input, blocking)
@@ -122,8 +146,9 @@ async function prepare(input: PrepareServicePermissionParams, code: 'Z13' | 'Z18
     sharing = reviewed.request
   }
   if (code === 'Z13') {
+    if (basis.mode === 'V' && !sharing && basis.requestTiming?.networkStart === null) await reviewMissingNetworkStart(basis)
     const repeatFrom = await unapprovedZ13RepeatEarliestDate({ companyId: basis.companyId, customerId: basis.customerId,
-      permissionId: basis.permissionId, assignmentId: basis.assignmentId, mode: basis.mode, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
+      permissionId: basis.permissionId, assignmentId: basis.assignmentId, mode: basis.mode, sharing: sharing !== null, environment: basis.environment, receiverEdielId: basis.legalReceiverId })
     if (repeatFrom) return { status: 'held' as const, missing: ['z13_repeat_within_21_days'], earliestRepeatDate: repeatFrom }
     // Sak.S07: samma kund och samma startdatum har en oavgjord fråga. Begäran väntar på beslutet.
     for (const start of new Set(basis.objects.map(object => object.reportStart).filter(value => value !== undefined))) {

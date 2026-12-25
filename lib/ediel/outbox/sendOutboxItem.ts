@@ -11,6 +11,7 @@ import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
+import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
@@ -191,7 +192,6 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'blocked', messageId: null, error: 'missing_company_scope' }
   }
-  const operation = environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
   let missingCanonicalMessage = false
   let providerAccepted = false
   let attemptedMessage: Awaited<ReturnType<typeof getEdielMessageById>> | null = null
@@ -245,6 +245,9 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: 'ediel_historical_transport_receipt_unavailable' }
     }
 
+    // NY.53, NY.58, NY.68: ett svar till motparten stoppas varken av bolagets status eller av sändningslåset.
+    const isResponse = isPrescribedEdielResponse(message)
+    const operation = isResponse ? 'ediel.response.send' : environment === 'production' ? 'ediel.production.send' : 'ediel.test.process'
     const tenantDecision = await getTenantOperationDecision(companyId, operation)
     if (!tenantDecision.allowed) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
@@ -253,7 +256,7 @@ export async function sendOutboxItem(params: {
           locked_at: null, locked_by: null, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: tenantDecision.reason_code }
     }
-    const sendLockReason = await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId })
+    const sendLockReason = isResponse ? null : await assertNoActiveSendLock({ companyId, environment, outboxItemId: params.outboxItemId })
     if (sendLockReason) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: sendLockReason, locked_at: null, locked_by: null,
@@ -268,7 +271,7 @@ export async function sendOutboxItem(params: {
     let throttleReason: string | null = null
     // A prescribed response never reaches the bucket, so a missing receiver or
     // an RPC failure can never requeue a receipt past its 30-minute deadline.
-    if (!isPrescribedEdielResponse(message)) try {
+    if (!isResponse) try {
       const throttle = await takeEdielSmtpToken(message, { outboxId: params.outboxItemId })
       if (!throttle.allowed) throttleReason = throttle.reason
     } catch (error) {
@@ -405,7 +408,9 @@ export async function sendOutboxItem(params: {
           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: newBusinessRefusal }
     }
-    const errorMessage = describeOutboxError(error)
+    // J10, J11: originalet skrivs inte om. Handläggaren får ett ärende och gör ett nytt underlag.
+    const editionExpired = providerAccepted ? null : prodatEditionExpired(error)
+    const errorMessage = editionExpired ?? describeOutboxError(error)
     // The directory failed in the transport's own check, before anything was sent: wait and try again as above.
     const directoryWait = !providerAccepted && !isSmtpDeliveryUncertain(error) && errorMessage === DIRECTORY_UNAVAILABLE && attemptedMessage
       ? await waitForCertificateDirectory(attemptedMessage, params.outboxItemId) : false
@@ -515,6 +520,15 @@ export async function sendOutboxItem(params: {
       // The existing lease and any prior send evidence remain untouched.
       if (missingCanonicalMessage && rowConstraint) throw new EdielOutboxPreTransportProjectionError()
       throw projectionError
+    }
+    if (editionExpired) {
+      await createInboundMailTask({
+        companyId, customerId: reconciliationCustomerId, taskType: 'ediel_prodat_edition_expired', priority: 'urgent',
+        title: 'Meddelandet sändes inte: PRODAT-utgåvan gäller inte längre',
+        description: editionExpired,
+        metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+        actorUserId: params.actorUserId,
+      }).catch((taskError) => console.error('[ediel] Ärendet om utgången PRODAT-utgåva kunde inte skapas.', { outboxItemId: params.outboxItemId, message: describeOutboxError(taskError) }))
     }
     return { status: directoryWait ? 'blocked' : 'failed', messageId: null, error: errorMessage }
   }

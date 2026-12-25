@@ -2,6 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
+import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -19,12 +20,17 @@ export async function signContractAction(formData: FormData) {
     null
   const userAgent = requestHeaders.get('user-agent')
 
+  // The unchecked box submits nothing. Ignore malformed or duplicate choices.
+  const choices = formData.getAll('early_start_request')
+  const version = choices.length === 1 && typeof choices[0] === 'string' && /^[1-9][0-9]*$/.test(choices[0])
+    ? Number(choices[0]) : null
   let waiting = false
   try {
     const result = await finalizeOnlineContractSignature({
       token,
       ipAddress,
       userAgent,
+      earlyStartVersion: Number.isSafeInteger(version) ? version : null,
       powerOfAttorneyAccepted: formData.get('power_of_attorney_accepted') === 'yes',
       powerOfAttorneyTermsVersion: String(formData.get('power_of_attorney_terms_version') ?? ''),
       dynamicPriceConsentAccepted: formData.get('dynamic_price_consent') === 'yes',
@@ -43,11 +49,12 @@ export async function signContractAction(formData: FormData) {
       () => ({ read: false as const, value: null }),
     )
     if (!receipt.value?.signed_at) {
+      const code = onlineSignatureFailureCode(error)
       console.error('[contract-signing] finalize_failed', {
-        code: onlineSignatureFailureCode(error),
+        code,
         receiptRead: receipt.read,
       })
-      redirect(`/sign/contract/${token}?error=${receipt.read ? 'not_signed' : 'outcome_unknown'}`)
+      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : 'not_signed'}`)
     }
   }
 

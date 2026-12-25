@@ -1,6 +1,8 @@
+// r4456: NY.42
 // G03. Adapted from G05 at d6d112c84. Gridex is source owner. BETA holds a distinct grant, ALFA does not. In-memory evidence only. Real export route, adapter, RPC, grant,
 // assignment review loop and market permission filter. Synthetic membership,
 // locks, native evidence review, inbound context and signature record.
+import { installBeneficiaryExports, installBeneficiaryPermissions, installSiteHistory } from './helpers/beneficiaryPermissions'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { NextRequest } from 'next/server'
@@ -103,8 +105,8 @@ async function setup(db: PGlite) {
     ${routine('gridex_ediel_ack_replay.beneficiary_series_page_filtered_v2')}
     ${routine('public.ediel_beneficiary_series_page_v1')}
   `)
-  await db.exec(readFileSync('supabase/migrations/20261005101500_ediel_beneficiary_export_jobs.sql', 'utf8'))
-  await db.exec(routine('public.ediel_read_beneficiary_export_v1').replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
+  await installBeneficiaryExports(db)
+  await installBeneficiaryPermissions(db)
 }
 
 it('G03 one owner series never grants a second tenant read or export via a shared operator', async () => {
@@ -159,6 +161,7 @@ it('G03 one owner series never grants a second tenant read or export via a share
         NULL::timestamptz end_at,NULL::timestamptz permission_end_at,'{"source":"inbound_prodat_z14","edielMessageId":"${uid(17)}","mode":"S17","product":"product"}'::jsonb metadata
         FROM metering_permissions;
     `)
+    await installSiteHistory(db)
     async function read(companyId:string,start='2026-01-01T00:00:00Z',end='2026-02-01T00:00:00Z') {
       ports.auth.mockResolvedValue({ guard: { companyId, userId } })
       const query = new URLSearchParams({ grantId:grant,grantVersion:'2',purpose:'analysis',fields:'quantity',start,end })
@@ -200,5 +203,31 @@ it('G03 one owner series never grants a second tenant read or export via a share
     expect((await db.query('SELECT id FROM gridex_ediel_services.projection_receipts')).rows).toEqual(before)
     expect((await db.query('SELECT id,beneficiary_company_id FROM gridex_ediel_exports.jobs')).rows).toEqual([{id:jobId,beneficiary_company_id:beneficiary}])
     expect((await db.query('SELECT job_id,beneficiary_company_id FROM gridex_ediel_exports.results')).rows).toEqual([{job_id:jobId,beneficiary_company_id:beneficiary}])
+    expect((await enqueue(beneficiary,uid(44))).status).toBe(202)
+    await db.exec('update gridex_ediel_ack_replay.metering_permission_limits set received_data_until=clock_timestamp()')
+    expect(await runBeneficiaryExports({beneficiaryCompanyId:beneficiary,actorUserId:userId})).toEqual({claimed:1,completed:0,blocked:1})
+    expect((await read(beneficiary)).status).toBe(403)
+    expect((await enqueue(beneficiary,uid(45))).status).toBe(403)
+    ports.auth.mockResolvedValue({ guard: { companyId:beneficiary,userId } })
+    const blocked=await exportGET(new NextRequest('https://example.invalid/export'),
+      {params:Promise.resolve({jobId})})
+    expect(blocked.status).toBe(403)
+    expect(JSON.stringify(await blocked.json())).not.toContain('17.250')
+    expect(errors.splice(0)).toEqual(Array(3).fill('ediel_permission_object_not_approved'))
+    await db.exec('update gridex_ediel_ack_replay.metering_permission_limits set received_data_until=null')
+    expect((await read(beneficiary)).status).toBe(200)
+    await db.exec(`insert into gridex_ediel_ack_replay.metering_permission_data_locks
+      (company_id,permission_id,permission_site_id,reason,locked_from)
+      select company_id,metering_permission_id,id,'test',now() from metering_permission_sites`)
+    expect((await read(beneficiary)).status).toBe(403)
+    await db.exec('update gridex_ediel_ack_replay.metering_permission_data_locks set unlocked_at=clock_timestamp(),unlock_reason=$$test$$')
+    expect((await read(beneficiary)).status).toBe(200)
+    // The site can stay open for a different assignment after this one ends.
+    await db.exec(`update ediel_service_evidence set permission_termination_reason='B80',
+      permission_termination_at=clock_timestamp(),approved_assignment_version=2 where kind='service_contract'`)
+    expect((await read(beneficiary)).status).toBe(200)
+    await db.exec('update ediel_service_assignments set scope_basis_version=2')
+    expect((await read(beneficiary)).status).toBe(403)
+    expect((await enqueue(beneficiary,uid(46))).status).toBe(403)
   } finally { await db.close() }
 },30000)

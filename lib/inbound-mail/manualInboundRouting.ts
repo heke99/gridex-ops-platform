@@ -4,6 +4,7 @@ import { findCustomersByIdentifierValues } from '@/lib/customers/matchingService
 import { extractManualCustomerIdentityHints, manualCustomerIdentityMatches } from '@/lib/inbound-mail/manualCustomerIdentity'
 import { findCurrentSupplierManualContact, isManualSupplierInformationRequest } from '@/lib/customer-operations/manualGridOwnerSendGuards'
 import { findRequestByCaseReference, findRequestByOutboundReferences, findSitesByFacility, resolveManualInboundCorrelation } from '@/lib/inbound-mail/manualInboundCorrelation'
+import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
 import { MANUAL_MAIL_DOCUMENT_LIMITS } from '@/lib/inbound-mail/manualMailDocumentParser'
 
 type Row = Record<string, unknown>
@@ -24,6 +25,13 @@ export type ManualDocumentRoutingResult = {
 const clean = (value: unknown): string | null => typeof value === 'string' && value.trim() ? value.trim() : null
 const emailAddress = (value: unknown): string | null => clean(value)?.toLowerCase() ?? null
 const unique = <T>(values: T[]): T[] => [...new Set(values)]
+const METER_COLUMNS = ['meter_point_id', 'metering_point_id', 'ediel_reference', 'ediel_metering_point_id']
+/** NY.61: ediel_reference on a fed-in point can name the consumption facility. Judged per company, so a company whose
+ * point only refers to the id stays a conflict instead of giving way to another company. Null means: a person decides. */
+const ownMeters = (points: Row[], id: string): Row[] | null => {
+  const own = unique(points.map(point => point.company_id)).map(company => pointsWithOwnId(points.filter(point => point.company_id === company), [id]))
+  return own.some(rows => !rows.length) ? null : own.flat()
+}
 const escapeLike = (value: string): string => value.replace(/([\\%_])/g, '\\$1')
 const OPEN_STATUSES = ['manual_email_queued', 'manual_email_sent', 'waiting_manual_response', 'manual_response_received', 'needs_review', 'ready_to_send_manual_email']
 const LIMIT = 100
@@ -43,7 +51,9 @@ type SenderRegistry = { gridContacts: Row[]; actorContacts: Row[]; gridOwners: R
 /** Registry eligibility permits bounded reading only. It never selects a tenant. */
 async function senderRegistry(from: string | null): Promise<SenderRegistry> {
   const empty: SenderRegistry = { gridContacts: [], actorContacts: [], gridOwners: [], actors: [], roles: [] }
-  if (!from || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)) return empty
+  if (!from || !/^[^\s@<>]+@[^\s@<>]+$/.test(from)) return empty
+  const domain = from.slice(from.indexOf('@') + 1)
+  if (!domain.slice(1, -1).includes('.')) return empty
   const [gridResult, contactResult] = await Promise.all([
     supabaseService.from('grid_owner_contact_channels').select('*').eq('is_enabled', true).eq('is_verified', true).ilike('email', escapeLike(from)).limit(LIMIT + 1),
     supabaseService.from('platform_actor_contacts').select('*').eq('channel', 'email').eq('is_verified', true).ilike('email', escapeLike(from)).limit(LIMIT + 1),
@@ -327,12 +337,13 @@ export async function resolveManualDocumentRouting(input: ManualDocumentRoutingI
       if (identifier.kind === 'facility_id') sites = await findSitesByFacility(identifier.value, LIMIT + 1)
       else {
         const pointResult = await supabaseService.from('metering_points').select('*')
-          .or(['meter_point_id', 'metering_point_id', 'ediel_reference', 'ediel_metering_point_id'].map(column => `${column}.eq.${identifier.value}`).join(',')).limit(LIMIT + 1)
+          .or(METER_COLUMNS.map(column => `${column}.eq.${identifier.value}`).join(',')).limit(LIMIT + 1)
         if (pointResult.error) throw pointResult.error
         const points = (pointResult.data ?? []) as Row[]
         canonicalSiteIdentityFound ||= points.length > 0
         if (points.length > LIMIT) return noMatch(['document_site_candidate_limit'], evidence, true)
-        const activePoints = points.filter(active)
+        const activePoints = ownMeters(points.filter(active), identifier.value)
+        if (!activePoints) return noMatch(['document_metering_reference_only'], evidence, true)
         if (activePoints.some(point => point.site_id && point.customer_site_id && point.site_id !== point.customer_site_id)) return noMatch(['document_metering_ownership_conflict'], evidence, true)
         const loaded = await Promise.all(activePoints.map(point => point.company_id && (point.customer_site_id ?? point.site_id)
           ? readSite(String(point.company_id), String(point.customer_site_id ?? point.site_id)) : null))
@@ -451,7 +462,8 @@ export async function resolveManualDocumentRouting(input: ManualDocumentRoutingI
         .or(`site_id.eq.${groups[0].customerSiteId},customer_site_id.eq.${groups[0].customerSiteId}`).limit(LIMIT + 1)
       if (pointResult.error) throw pointResult.error
       const points = ((pointResult.data ?? []) as Row[]).filter(active)
-      const known = unique(points.flatMap(point => ['meter_point_id', 'metering_point_id', 'ediel_reference', 'ediel_metering_point_id'].map(column => clean(point[column]))).filter((id): id is string => Boolean(id)))
+      // A meter that a stored point only refers to has already gone to a person above.
+      const known = unique(points.flatMap(point => METER_COLUMNS.map(column => clean(point[column]))).filter((id): id is string => Boolean(id)))
       if (points.length > LIMIT || known.length && !known.includes(unknownMeters[0].value)) return noMatch(['document_metering_conflict'], evidence, true)
       siteIds.add(groups[0].customerSiteId!)
     }

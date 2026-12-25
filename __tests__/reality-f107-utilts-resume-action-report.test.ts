@@ -202,9 +202,24 @@ it('reports pending S02 review to the caller without marking the forecast proces
   expect(io.revalidateRelated).toHaveBeenCalledWith(SOURCE)
 })
 
+// r4456: SV.05, SV.06
+it.each(['S01','S03','S04','S05','S08','E31'])('reports held %s to the caller as review, and an approved one as processed',async code=>{
+  db.state.messages[0].message_code=code
+  io.process.mockResolvedValueOnce({processed:false}).mockResolvedValueOnce({processed:true})
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({status:'manual_review_required'})
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({status:'processed'})
+})
+
 it('R04 reports E66 peak review without claiming the operation is complete', async () => {
   io.process.mockResolvedValueOnce({ messageId: SOURCE, kind: 'inbound_utilts', processed: false, summary: 'Kontrollera maxeffekt.' })
   await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'manual_review_required' })
   expect(io.revalidate).toHaveBeenCalledWith(SOURCE)
   expect(io.revalidateRelated).toHaveBeenCalledWith(SOURCE)
+})
+
+// r4456: SV.05, SV.06
+it.each([['UTILTS','S05','unsupported'], ['CONTRL','CONTRL','inbound_ack']])('creates no manual review for %s %s', async (family,code,kind) => {
+  Object.assign(db.state.messages[0], { message_family: family, message_code: code })
+  io.process.mockResolvedValueOnce({ messageId: SOURCE, kind, processed: false })
+  await expect(runEdielOperationalMessageAction(form())).resolves.toEqual({ status: 'processed' })
 })

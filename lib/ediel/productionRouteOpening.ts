@@ -1,10 +1,10 @@
 import { approveRouteProfileForProduction, findRecipientCertificate } from '@/lib/ediel/routeProfileProductionReadiness'
-import { openCompanyReplyRoutes, type ReplyRouteOpening } from '@/lib/ediel/replyRoutes'
+import { openCompanyReplyRoutes, openTestSystemReplyRoutes, type ReplyRouteOpening, type TestSystemRouteOpening } from '@/lib/ediel/replyRoutes'
 import { UTILTS_ROUTE_QUARANTINE, utiltsRouteBlockerText } from '@/lib/ediel/utiltsRouteQuarantine'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 
 export type OpenedRoute = { routeProfileId: string; messageFamily: string; receiverEdielId: string | null; opened: boolean; reasons: string[] }
-export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number; replies: ReplyRouteOpening }
+export type ProductionRouteOpening = { results: OpenedRoute[]; remaining: number; replies: ReplyRouteOpening; testSystem: TestSystemRouteOpening }
 
 type Row = { id: string; message_family: string | null; receiver_ediel_id: string | null; route_version: number; is_enabled: boolean | null; metadata: unknown }
 const COLUMNS = 'id,message_family,receiver_ediel_id,route_version,is_enabled,metadata'
@@ -54,6 +54,7 @@ export async function openCompanyProductionRoutes(input: { companyId: string; ac
   const timeMs = input.timeMs ?? 45_000, started = Date.now(), deadline = started + timeMs
   // Receipt routes are checked in the database alone. They get at most half of the time, so that both kinds move on.
   const replies = await openCompanyReplyRoutes({ companyId: input.companyId, actorUserId: input.actorUserId, deadline: started + timeMs / 2 })
+  const testSystem = await openTestSystemReplyRoutes(input)
   const rows = await closedRoutes(input.companyId), limit = input.limit ?? 200
   const results: OpenedRoute[] = []
   for (const row of rows) {
@@ -72,5 +73,5 @@ export async function openCompanyProductionRoutes(input: { companyId: string; ac
     }
     results.push(result)
   }
-  return { results, remaining: rows.length - results.length, replies }
+  return { results, remaining: rows.length - results.length, replies, testSystem }
 }

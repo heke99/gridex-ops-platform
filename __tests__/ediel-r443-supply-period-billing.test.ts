@@ -1,4 +1,6 @@
+// r4456: F1
 // R44.3 M03 / PROV.A10. Synthetic data, service ports adapted from billing-ready-underlay-stores-contract-snapshot-json.test.ts. Actual billingGate and underlayEngine.
+// r4456: NY.64
 import { expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
@@ -192,6 +194,28 @@ it.each([false,true])('binds billing readiness to each customer at the Stockholm
   if (crossing) for (const row of result.results) expect(row.warnings).toContainEqual(expect.stringContaining('source_interval_requires_finer_data'))
 })
 
+it('en redan särredovisad inmatningsperiod ger inget andra underlag', async () => {
+  seedEngine(false)
+  tables.normalized_metering_values = [{ ...reading(false, meteringValue.period_start, meteringValue.period_end, '100'), direction: 'production' }]
+  tables.customer_supply_periods[0].source_process = 'production_receipt_obligation'
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({
+    companyId: C, billingMonth: '2026-09', separateProductionPeriodIds: [SP], automationRun: { id: uuid(51), lockToken: uuid(52) },
+  })
+  expect(result.underlays).toBe(0)
+  expect(rpcCalls.some(call => call.fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+})
+
+it.each(['production','consumption'])('manuell körning med %s får inte spara inmatning i förbrukningens flöde', async direction => {
+  seedEngine(false)
+  tables.normalized_metering_values = [{ ...reading(false, meteringValue.period_start, meteringValue.period_end, '100'), direction: 'production' }]
+  tables.customer_contracts[0].energy_direction = direction
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const result = await generateBillingUnderlaysForMonth({ companyId: C, billingMonth: '2026-09', createdBy: uuid(51) })
+  expect(result.results[0].warnings).toContainEqual(expect.stringContaining('production_settled_separately'))
+  expect(rpcCalls.some(call => call.fn === 'gridex_store_billing_underlay_batch')).toBe(false)
+})
+
 it('rejects overlapping civil supply dates before creating either underlay', async () => {
   seedEngine(true)
   tables.customer_supply_periods.push({...tables.customer_supply_periods[0],id:SPB,customer_id:B,contract_id:CTB,start_date:'2026-09-16'})
@@ -201,4 +225,51 @@ it('rejects overlapping civil supply dates before creating either underlay', asy
   expect(result.readyForPricing).toBe(0)
   expect(result.results[0].warnings).toContainEqual(expect.stringContaining('Överlappande leveransperioder'))
   expect(rpcCalls.some(call=>call.fn==='gridex_store_billing_underlay_batch')).toBe(false)
+})
+
+it('håller Gridex och två uppdragsbolags underlag isär under samtidiga körningar', async () => {
+  seedEngine(false)
+  const companies = [C, uuid(101), uuid(102)]
+  for (const name of ['customer_supply_periods', 'customer_contracts', 'contract_price_snapshots']) {
+    const [template] = tables[name]
+    tables[name] = companies.map(company_id => ({ ...template, company_id }))
+  }
+  tables.normalized_metering_values = companies.map((company_id, i) => {
+    const row = reading(false, meteringValue.period_start, meteringValue.period_end, String(100 + i))
+    const id = uuid(110 + i)
+    return { ...row, company_id, id, billing_source_message: { ...row.billing_source_message, company_id },
+      billing_source_basis: { ...row.billing_source_basis, normalizedValueId: id } }
+  })
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  const runs = await Promise.all(companies.map((companyId, i) => generateBillingUnderlaysForMonth({
+    companyId, billingMonth: '2026-09', automationRun: { id: uuid(120 + i), lockToken: uuid(130 + i) },
+  })))
+  expect(runs.map(run => run.readyForPricing)).toEqual([1, 1, 1])
+  const calls = rpcCalls.filter(call => call.fn === 'gridex_store_billing_underlay_batch')
+  expect(calls).toHaveLength(3)
+  companies.forEach((id, i) => {
+    expect(calls.find(call => call.args.p_company_id === id)?.args.p_commands).toMatchObject([{
+      underlay: { metering_point_id: MP, total_kwh: String(100 + i) },
+      items: [{ source_normalized_metering_value_id: uuid(110 + i) }],
+    }])
+  })
+})
+
+it('stoppar körningen om två mätpunkter får samma underlags-id', async () => {
+  seedEngine(false)
+  const point = uuid(31)
+  tables.customer_supply_periods.push({ ...tables.customer_supply_periods[0], id: SPB, metering_point_id: point, customer_id: B, contract_id: CTB })
+  tables.customer_contracts.push({ ...tables.customer_contracts[0], id: CTB, metering_point_id: point, customer_id: B })
+  tables.contract_price_snapshots.push({ ...tables.contract_price_snapshots[0], id: uuid(26), contract_id: CTB })
+  const { period_start, period_end } = meteringValue
+  tables.normalized_metering_values = [
+    reading(false, period_start, period_end, '100'),
+    { ...reading(true, period_start, period_end, '200'), metering_point_id: point },
+  ]
+  // Provets RPC räknar från noll vid varje anrop och ger därför båda samma id.
+  const { generateBillingUnderlaysForMonth } = await import('@/lib/billing/underlayEngine')
+  await expect(generateBillingUnderlaysForMonth({
+    companyId: C, billingMonth: '2026-09', automationRun: { id: uuid(32), lockToken: uuid(33) },
+  })).rejects.toThrow('billing_underlay_batch_result_count_mismatch')
+  expect(rpcCalls.filter(call => call.fn === 'gridex_store_billing_underlay_batch')).toHaveLength(2)
 })

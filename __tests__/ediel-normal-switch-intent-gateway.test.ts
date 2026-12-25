@@ -80,8 +80,9 @@ describe('normal switch intent-before-render and original binding',()=>{
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('binding_conflict');expect(io.rpc).not.toHaveBeenCalled();expect(io.queue).not.toHaveBeenCalled()
  })
 })
+// r4456: AV05. En avsikt med H räcker inte: bytet själv måste också vara valt som H, annars stoppas allt.
 it.each([{transactionSubtype:'H',reasonForTransaction:'Z25'}, {transactionSubtype:'LK',reasonForTransaction:'Z25'}])(
- 'AV05 stops a validated H intent or stale Z25 before rendering %j', async patch => {
+ 'AV05 stops an H intent or stale Z25 that the switch itself does not carry before rendering %j', async patch => {
   io.intent.mockResolvedValue({...intent,payload:{...intent.payload,...patch}})
   await expect(renderAndQueueNormalSwitch(await input())).rejects.toThrow('AV05')
   expect(io.render).not.toHaveBeenCalled()

@@ -1,3 +1,4 @@
+import { registerMeaningsFromForm } from '@/lib/ediel/prodat/registerCodeForm'
 import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages'
 // Extracted from actions.ts; keep public imports on the facade module.
 import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPolicy'
@@ -1124,6 +1125,8 @@ export async function approveEdielSafeApplyAction(formData: FormData) {
   await approveSafeMasterdataChanges({
     actorUserId: context.userId,
     edielMessageId,
+    note: formString(formData.get('note')),
+    registerMeanings: registerMeaningsFromForm(formData),
     objectLineIndices,
   });
   await createReceivedProdatStructuralAcks({actorUserId:context.userId,companyId:source.company_id,sourceMessageId:source.id,objectLineIndices});

@@ -120,7 +120,8 @@ describe('r443 prod-objekt kund: portalkonton och dokumenttolkning', () => {
     expect(created).toMatchObject({ company_id: COMPANY_A, ocr_status: 'staged', parser_vendor: 'synthetic', parser_version: 'v9', storage_path: 'a/fullmakt.pdf', mime_type: 'application/pdf', conflict_reasons: [], bounding_boxes: {} })
     expect(created.source_file_sha256).toMatch(/^[0-9a-f]{64}$/)
     await expect(reviewDocumentAiExtraction({ companyId: COMPANY_B, actorUserId: ADMIN, extractionId: String(created.id), status: 'approved_for_apply' })).rejects.toBeTruthy()
-    const approved = await reviewDocumentAiExtraction({ companyId: COMPANY_A, actorUserId: ADMIN, extractionId: String(created.id), status: 'approved_for_apply' }) as Record<string, unknown>
+    await expect(reviewDocumentAiExtraction({ companyId: COMPANY_A, actorUserId: ADMIN, extractionId: String(created.id), status: 'approved_for_apply' })).rejects.toThrow('Bekräfta fullmaktens mottagare')
+    const approved = await reviewDocumentAiExtraction({ companyId: COMPANY_A, actorUserId: ADMIN, extractionId: String(created.id), status: 'approved_for_apply', recipientConfirmed: true, reviewNotes: 'Mottagaren står i originalet.' }) as Record<string, unknown>
     expect(approved).toMatchObject({ status: 'approved_for_apply', approved_by: ADMIN })
     expect(approved.approved_at).toBeTruthy()
   })

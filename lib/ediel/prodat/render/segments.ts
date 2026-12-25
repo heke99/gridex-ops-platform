@@ -1,3 +1,5 @@
+import { ProdatCorrectionRequired } from './outboundCorrection'
+import { checkedAddress } from '../addressSlots'
 import { isProdatCalendarDate } from './dates'
 
 // F249 is optional. Neither a preview nor an arbitrary caller date proves
@@ -50,7 +52,8 @@ function partyLines(value: string | null | undefined, lines: readonly string[] |
 
 export function prodatPartySegment(role: 'FR' | 'DO', edielId: string, country = 'SE'): string {
   const id = partyText(edielId, 35)
-  if (!id || !/^[A-Z]{2}$/.test(country)) throw new Error('prodat_legal_party_invalid')
+  if (country !== 'SE') throw new ProdatCorrectionRequired(role === 'FR' ? '207' : '208')
+  if (!id) throw new Error('prodat_legal_party_invalid')
   return `NAD+${role}+${escapeEdifactValue(id)}:160:SVK+++++++${country}`
 }
 
@@ -88,7 +91,8 @@ function customerParty(role: 'UD' | 'IV', params: CustomerPartyInput): string {
   const id = customerId && qualifier ? `${escapeEdifactValue(customerId)}:${qualifier}:260`
     : customerId && params.idAgency === '89' ? `${escapeEdifactValue(customerId)}::89` : ''
   const name = partyLines(params.customerName, params.nameLines, 2, role==='UD')
-  const address = partyLines(params.address, params.addressLines, 3, role==='UD')
+  const lines = checkedAddress(params.addressLines, params.address)
+  const address = partyLines(params.address, lines && prodatEndUserAddressWireLines(lines), 3, role==='UD')
   const city = escapeEdifactValue((role==='UD'?partyLiteralText:partyText)(params.city, 35))
   const postalCode = escapeEdifactValue((role==='UD'?partyLiteralText:partyText)(params.postalCode, 9))
   const country = partyText(params.country ?? 'SE', 3)
@@ -97,11 +101,11 @@ function customerParty(role: 'UD' | 'IV', params: CustomerPartyInput): string {
 }
 
 export function prodatCustomerNadSegment(params: CustomerPartyInput): string {
-  return customerParty('UD', {...params,addressLines:params.addressLines ? prodatEndUserAddressWireLines(params.addressLines) : undefined})
+  return customerParty('UD', params)
 }
 
 export function prodatInvoiceeNadSegment(params: CustomerPartyInput): string {
-  return customerParty('IV', {...params,country:params.country ?? '',addressLines:params.addressLines ? prodatEndUserAddressWireLines(params.addressLines) : undefined})
+  return customerParty('IV', {...params,country:params.country ?? ''})
 }
 
 export function prodatInstallationNadSegment(params: {
@@ -115,7 +119,7 @@ export function prodatInstallationNadSegment(params: {
 }): string {
   const id = partyText(params.meterPointId, 25)
   // P26/P27 appendix 3. Format only the wire copy after validating all source slots.
-  const lines = params.addressLines?.map(line => partyText(line, 35))
+  const lines = checkedAddress(params.addressLines, params.address)?.map(line => partyText(line, 35))
   const address = partyLines(params.address, lines && prodatEndUserAddressWireLines(lines), 3)
   const city = escapeEdifactValue(partyText(params.city, 35))
   const postalCode = escapeEdifactValue(partyText(params.postalCode?.replace(/\p{Zs}/gu, ''), 9))

@@ -4,6 +4,7 @@
 // metering_value_report_times med bolagets källmeddelande och transaktionsreferens och läses
 // åter per kvart med measurementQuarter. Registrering och mottagning hålls skilda. Omspelning,
 // annat bolag och årsskiftet provas. Migreringarna 20261222200300 och 200600 körs i PGlite.
+import { installResponseActor, responseActor } from './helpers/r443ResponseActor'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
@@ -99,6 +100,7 @@ function table(name: string) {
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
 const routines = [
+  'area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1',
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',
@@ -114,7 +116,7 @@ async function effects() {
 }
 async function publicPersist(raw: string, transactions: unknown[], sid: string, code = 'E66') {
   await db.exec('set local role service_role')
-  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,null) result`,[company,sid,code,raw,JSON.stringify(transactions),environment])).rows[0].result
+  const answer = (await db.query<{result: Record<string, unknown>[]}>(`select public.gridex_persist_utilts_consumption_v1($1,$6,$2,$3,$4,$5::jsonb,$7) result`,[company,sid,code,raw,JSON.stringify(transactions),environment,responseActor])).rows[0].result
   await db.exec('reset role')
   return answer
 }
@@ -145,12 +147,11 @@ async function boot() {
   await db.exec(`create role service_role;create role anon;create role authenticated;
     create schema gridex_received_sources;create schema gridex_ediel_inbound_context;create schema gridex_received_reading_expectations;
     create function gridex_utilts_binding.lock_storage_graph_v1() returns void language sql as $$select$$;
-    create function gridex_utilts_binding.require_execution_actor_v1(uuid,uuid) returns void language plpgsql as $$begin
-      if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select '{"actorRole":"electricity_supplier"}'::jsonb$$;
     create function gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid) returns void language sql as $$select$$;`)
+  await installResponseActor(db, company)
   // The current public wrapper delegates to the actual owner retained by the E66 cutover.
   await db.exec(definition('gridex_e66_intake.persist_owned_utilts_v1'))
   await db.exec(`revoke all on function gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)
@@ -184,7 +185,7 @@ async function receive(sid: string, date: string, swaps: [string, string][], rec
   const contracts = await prepareUtiltsConsumptionContracts({ message, runtime, policy, matches: [], dataRequest: null,
     fallback: { customerId: null, siteId: null, meteringPointId: null, gridOwnerId: null }, allowConsumption: true })
   const args = prepareUtiltsPersistenceRpcArguments({ companyId: company, environment, sourceMessageId: sid, messageCode: 'E66', rawPayload: raw,
-    transactions, contracts, actorUserId: company })
+    transactions, contracts, actorUserId: responseActor })
   expect((await publicPersist(raw, args.p_transactions, sid))[0]).toMatchObject({ persistenceStatus: 'persisted' })
   return { raw, transactions: args.p_transactions }
 }
@@ -201,9 +202,9 @@ const as = (companyId: string, userId: string) => { guard.value = { companyId, u
 describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppling', () => {
   beforeAll(async () => {
     await boot()
-    await db.exec(`create table public.companies (id uuid primary key, archived_at timestamptz);
-      create table public.platform_table_classification (table_name text primary key, kind text not null, rationale text not null, null_company_meaning text, classified_by text);
+    await db.exec(`create table public.platform_table_classification (table_name text primary key, kind text not null, rationale text not null, null_company_meaning text, classified_by text);
       create table public.metering_values (id uuid primary key, company_id uuid);
+      create view public.meter_reading_values_readable_v1 as select * from public.meter_reading_values where current_setting('test.locked',true) is distinct from 'yes';
       create table public.audit_logs (id uuid primary key default gen_random_uuid(), company_id uuid, actor_user_id uuid, entity_type text not null,
         entity_id text not null, action text not null, old_values jsonb, new_values jsonb, metadata jsonb);
       create function public.gridex_can_read_company(uuid) returns boolean language sql stable as $$ select $1::text = current_setting('test.company', true) $$;
@@ -212,7 +213,7 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     await db.exec('CREATE TRIGGER gridex_seal_received_utilts_source BEFORE INSERT OR UPDATE ON public.ediel_messages FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.seal_utilts_insert_v1()')
     for (const file of ['20261222200300_metering_value_report_times', '20261222200600_metering_report_time_transaction_link'])
       await db.exec(readFileSync(`supabase/migrations/${file}.sql`, 'utf8'))
-    await db.query('insert into public.companies values ($1, null), ($2, null)', [company, other])
+    await db.query("insert into public.companies(id,name) values ($1, 'Other test company')", [other])
   }, 60_000)
   afterAll(async () => { await db?.close() })
   afterEach(async () => { await db.exec('rollback') })
@@ -248,6 +249,8 @@ describe('R18 rapporttid för mottagna kvartar med bolags- och transaktionskoppl
     expect((await publicPersist(raw, transactions, sid))[0]).toMatchObject({ idempotentReplay: true })
     expect(await effects()).toMatchObject({ series: 1, values: 2 })
     expect(await readReceivedQuarterReports(company, sid)).toEqual(read)
+    await db.exec("set local test.locked = 'yes'")
+    expect(await readReceivedQuarterReports(company, sid)).toEqual([])
     await expect(report(company, { transaction_reference: transaction.reference, reported_at: '2027-03-28T03:46:00+02:00',
       source: 'nätägarens rapportlogg', source_reference: 'RAPP-2' })).rejects.toThrow(/series_once/)
     // Mottagningstid och DTM+597 godtas inte som källa.

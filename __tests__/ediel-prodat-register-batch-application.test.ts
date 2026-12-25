@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { approveEdielInboundCase, createOrUpdateInboundProdatCase, parseInboundProdatBusinessData, rejectEdielInboundCase, type EdielInboundCaseRow } from '@/lib/ediel/inboundCases'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { line, qty, common, characteristic, type Parts } from './fixtures/prodat-register'
@@ -23,9 +23,12 @@ const boundary=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn(),read:vi.fn(),graph:vi.f
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:boundary.from,rpc:boundary.rpc}}))
 vi.mock('@/lib/customers/canonicalOnboarding',async importOriginal=>({...await importOriginal<typeof import('@/lib/customers/canonicalOnboarding')>(),onboardCustomerGraph:boundary.graph}))
 vi.mock('@/lib/ediel/db',()=>({createEdielMessageEvent:boundary.event,linkEdielMessage:boundary.link,getEdielMessageById:boundary.read}))
+// Field 242 of object A and B, in wire order.
+let products:string[]=['L917','L917']
+let secondRegisterCode = '222'
 const raw=(body:readonly Parts[],code='Z04')=>{
  const enhanced:Parts[]=[]
- for(let i=0;i<body.length;i++){const p=body[i];enhanced.push(p);if(p[0]==='CAV'&&body[i-1]?.[0]==='CCI'&&body[i-1]?.[2]==='Z04')enhanced.push(...characteristic('Z07','Z12'),...characteristic('Z12','W',3),...characteristic('Z15','Z32'),['CCI','','Z14'],['CAV',['','','','L917','8716867000030']]);if(p[0]==='NAD'&&p[1]==='UD'){const id=(p[2] as readonly string[])[0].replace('CUSTOMER-','');enhanced.push(['NAD','IT',[id,'','89'],'','','Street','City','','12345','SE'],['NAD','Z02',['11111','160','SVK']])}}
+ for(let i=0;i<body.length;i++){const p=body[i];enhanced.push(p);if(p[0]==='CAV'&&body[i-1]?.[0]==='CCI'&&body[i-1]?.[2]==='Z04')enhanced.push(...characteristic('Z07','Z12'),...characteristic('Z12','W',3),...characteristic('Z15','Z32'),['CCI','','Z14'],['CAV',['','','',products[enhanced.filter(x=>x[0]==='CCI'&&x[2]==='Z14').length]??'L917','8716867000030']]);if(p[0]==='NAD'&&p[1]==='UD'){const id=(p[2] as readonly string[])[0].replace('CUSTOMER-','');enhanced.push(['NAD','IT',[id,'','89'],'','','Street','City','','12345','SE'],['NAD','Z02',['11111','160','SVK']])}}
  return guideOrderedFixtureRaw([...head(),...enhanced],code).replace('+S+R+','+12345:14+54321:14+')
 }
 type Decision={meteringPointId:string;identityAgency:string;mode:'create_new_customer'|'update_existing_customer'|'link_existing_only';selectedCustomerId?:string;selectedSiteId?:string;selectedMeteringPointId?:string}
@@ -38,8 +41,9 @@ const keyValue=(row:Record<string,unknown>,key:string)=>{
 }
 const reads=createProdatOwnSourceReadingSdk()
 beforeEach(async()=>{
- vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[]}
- message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16','222',3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
+ vi.clearAllMocks();boundary.event.mockResolvedValue(undefined);clock=0;failB=false;loseAResponse=false;committed=new Map();writes=[];graphRows={customers:[],customer_sites:[],metering_points:[],customer_onboarding_operations:[]}
+ // NY.31: use a listed code for the first register of each approved point.
+ message=withProdatFixtureInsertContext({...source(withProdatOwnSourceReadings(raw([line('1','A','1'),qty('10'),...common('A','Customer A'),line('2','A','2'),qty('20'),...characteristic('Z02','1',3),...characteristic('Z05','6',3),...characteristic('Z16',secondRegisterCode,3),line('3','B'),qty('30'),...common('B','Customer B')],'Z04')).replaceAll("CCI++Z16'CAV+:::111'", "CCI++Z16'CAV+:::201'"),'Z04'),inbound_email_message_id:ownerId(60),parsed_payload:{subtype:'L',prodatDependentFacts:{market:'electricity',meterReadingsSentInUtilts:false}}})
  resetProdatOwnSourceReadingSdk(reads)
  installProdatOwnSourceReadingFixture(reads,message,'L',{actorUserId:ownerId(2),receivedAt:message.message_received_at!,mailId:message.inbound_email_message_id!,parseId:ownerId(61),receptionId:ownerId(62),legalActorId:ownerId(9)})
  const original=structuredClone(message)
@@ -334,3 +338,160 @@ it('missing native original after partial completion cannot borrow the saved che
 
 it('reads the actual completed native result after source bytes become unavailable without new writes',async()=>{await approve(params());const before=structuredClone(stored);message.raw_payload=null;await boundary.rpc('batch_fixture_remove_source',{});boundary.graph.mockClear();boundary.event.mockClear();writes=[];expect(await approve(params())).toEqual(before);expect(writes).toEqual([]);expect(boundary.graph).not.toHaveBeenCalled();expect(boundary.event).not.toHaveBeenCalled()})
 it('current actor revoke still holds completed retained result without mutations',async()=>{await approve(params());const before=structuredClone(stored);message.raw_payload=null;await boundary.rpc('batch_fixture_revoke_actor',{});boundary.graph.mockClear();boundary.event.mockClear();writes=[];await expect(approve(params())).rejects.toThrow('current_read_actor');expect(stored).toEqual(before);expect(writes).toEqual([]);expect(boundary.graph).not.toHaveBeenCalled()})
+
+// r4456: NY.61, PM.14
+type Plan={commands:Record<string,Record<string,unknown>>[];commandHash:string}
+const storedPlan=()=>stored.review_decision!.objectApplication as unknown as Plan
+/** The exact plan shape that was locked before field 242 decided the direction, written out independently of the code. */
+function lockInOldShape(directions:string[],labels:string[],caseTypes?:string[]){
+ const plan=storedPlan(),canonical=(value:unknown):unknown=>Array.isArray(value)?value.map(canonical):value && typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical((value as Record<string,unknown>)[key])])):value
+ plan.commands.forEach((command,index)=>{
+  const point={...command.metering_point}
+  for(const key of ['metering_type','product_direction','ediel_metering_point_id','grid_area_code','grid_owner_ediel_id','consumption_point_reference'])delete point[key]
+  command.metering_point={...point,ediel_reference:null,measurement_type:directions[index]}
+  command.site={...command.site,site_type:directions[index],internal_notes:String(command.site.internal_notes).replace(/^Produkt: .*$/m,`Produkt: ${labels[index]}`)}
+  if(caseTypes){
+   const before=(command.application.payload_snapshot as Record<string,unknown>).caseType as string
+   command.site.internal_notes=String(command.site.internal_notes).replace(`Case: ${before}`,`Case: ${caseTypes[index]}`)
+   ;(command.application.payload_snapshot as Record<string,unknown>).caseType=caseTypes[index];(command.customer.metadata as Record<string,unknown>).caseType=caseTypes[index]
+  }
+ })
+ plan.commandHash=createHash('sha256').update(JSON.stringify(canonical(plan.commands))).digest('hex')
+}
+const oldLabel:Record<string,string>={L917:'L917 – månadsavräknad förbrukning/andelstal enligt äldre testdata',L641Q:'L641Q – mikroproduktion/produktion enligt PRODAT-testdata'}
+describe.each([['L635Q','L639Q'],['L641Q','L917']])('one fed-in and one withdrawn object in the same message: %s and %s',(fedIn,withdrawn)=>{
+ beforeAll(()=>{products=[fedIn,withdrawn]});afterAll(()=>{products=['L917','L917']})
+ it('gives each object its own direction from its own code',async()=>{
+  expect((await approve(params())).status).toBe('applied')
+  const commands=boundary.graph.mock.calls.map(c=>c[0])
+  expect(commands.map(c=>[c.site.site_type,c.metering_point.product_direction,c.metering_point.measurement_type,c.metering_point.metering_type])).toEqual([Array(4).fill('production'),Array(4).fill('consumption')])
+  expect(commands.map(c=>[c.metering_point.ediel_metering_point_id,c.metering_point.grid_area_code,c.metering_point.grid_owner_ediel_id])).toEqual([['A','NET-A','12345'],['B','NET-B','12345']])
+  expect(commands.every(c=>!('ediel_reference' in c.metering_point))).toBe(true)
+ })
+ it('states the direction when an update may create the point, and never for a selected one',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  graphRows.customer_sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',site_type:'consumption'}]
+  graphRows.metering_points=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',measurement_type:'consumption'}]
+  const p=params();p.objectDecisions=p.objectDecisions.map((d,i)=>({...d,mode:'update_existing_customer' as const,selectedCustomerId:customer,...(i?{selectedSiteId:site,selectedMeteringPointId:meter}:{})}))
+  await approve(p);const [created,selected]=boundary.graph.mock.calls.map(c=>c[0])
+  expect(created.site.site_type).toBe('production');expect(created.metering_point).toMatchObject({product_direction:'production',measurement_type:'production'})
+  expect(selected.site).not.toHaveProperty('site_type')
+  for(const key of ['product_direction','measurement_type','metering_type','ediel_metering_point_id','grid_area_code'])expect(selected.metering_point).not.toHaveProperty(key)
+ })
+ it('stops before any plan when a selected or matched point has the opposite direction',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  graphRows.customer_sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B'}]
+  graphRows.metering_points=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',normalized_metering_point_id:'B',measurement_type:'production'}]
+  for(const selection of [{},{selectedSiteId:site,selectedMeteringPointId:meter}]){
+   const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer,...selection}
+   await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  }
+  graphRows.metering_points[0].measurement_type='mixed'
+  const mixedPoint=params();mixedPoint.objectDecisions[1]={...mixedPoint.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  await expect(approve(mixedPoint)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  graphRows.metering_points[0].measurement_type='consumption';(graphRows.customer_sites[0] as Record<string,unknown>).site_type='mixed'
+  const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  await expect(approve(p)).rejects.toThrow('PRODAT_DIRECTION_OPPOSITE')
+  expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+ it('a registered row nobody selected is never overwritten: the handler must choose it',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111',site='22222222-2222-4222-8222-222222222222',meter='33333333-3333-4333-8333-333333333333',direction='consumption'
+  graphRows.customers=[{id:customer,company_id:ownerId(2)}]
+  const sites=[{id:site,company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B',site_type:direction}]
+  const meters=[{id:meter,company_id:ownerId(2),customer_id:customer,site_id:site,meter_point_id:'B',normalized_metering_point_id:'B',measurement_type:direction,consumption_point_reference:null}]
+  const choose=(selection:Partial<Decision>)=>{const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer,...selection};return p}
+  for(const [rows,selection] of [[[sites,meters],{}],[[sites,[]],{}],[[[],meters],{}],[[sites,meters],{selectedSiteId:site}]] as const){
+   graphRows.customer_sites=structuredClone(rows[0]) as never;graphRows.metering_points=structuredClone(rows[1]) as never
+   await expect(approve(choose(selection))).rejects.toThrow('PRODAT_OBJECT_GRAPH_SELECTION_REQUIRED')
+  }
+  expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+  graphRows.customer_sites=structuredClone(sites) as never;graphRows.metering_points=structuredClone(meters) as never
+  expect((await approve(choose({selectedSiteId:site,selectedMeteringPointId:meter}))).status).toBe('applied')
+  expect(boundary.graph.mock.calls[1][0].metering_point).not.toHaveProperty('product_direction')
+ })
+ it('a resumed plan accepts the row its own earlier attempt created',async()=>{
+  const customer='11111111-1111-4111-8111-111111111111';graphRows.customers=[{id:customer,company_id:ownerId(2)}];graphRows.customer_sites=[];graphRows.metering_points=[]
+  const p=params();p.objectDecisions[1]={...p.objectDecisions[1],mode:'update_existing_customer',selectedCustomerId:customer}
+  failB=true;await expect(approve(p)).rejects.toThrow('B deliberately failed');failB=false
+  graphRows.customer_sites=[{id:'s',company_id:ownerId(2),customer_id:customer,facility_id:'B',normalized_facility_id:'B',site_type:'consumption'}] as never
+  graphRows.metering_points=[{id:'m',company_id:ownerId(2),customer_id:customer,meter_point_id:'B',normalized_metering_point_id:'B',product_direction:'consumption'}] as never
+  expect((await approve(p)).status).toBe('applied')
+ })
+ it('resumes a plan locked in the old shape only when its directions match the original',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')
+  const label=(code:string)=>oldLabel[code]??`${code} – okänd/ej mappad kod i Gridex`,caseB=(storedPlan().commands[1].application.payload_snapshot as Record<string,unknown>).caseType as string
+  const right=fedIn==='L641Q'
+  lockInOldShape([right?'production':'consumption','consumption'],[label(fedIn),label(withdrawn)],right?['Mottagningspliktig mikroproduktion / Z04D',caseB]:undefined)
+  const plan=structuredClone(storedPlan());failB=false;boundary.graph.mockClear()
+  if(right){
+   expect((await approve(params())).status).toBe('applied')
+   expect(boundary.graph.mock.calls.map(c=>c[0])).toEqual([plan.commands[1]])
+  }else{
+   await expect(approve(params())).rejects.toThrow('PRODAT_OBJECT_APPLICATION_PLAN_DIRECTION_OBSOLETE')
+   expect(boundary.graph).not.toHaveBeenCalled();expect(storedPlan()).toEqual(plan)
+  }
+ })
+ // r4456: NY.61, PM.14
+ it('an obsolete plan can be rejected only when nothing is saved, and keeps the plan as evidence',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow('B deliberately failed')
+  const reject=()=>rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:ownerId(2),note:'manual review'})
+  const saved=()=>storedPlan() as unknown as {receipts:unknown[]},forget=()=>{saved().receipts=[]}
+  const real=structuredClone(saved().receipts)
+  forget();await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS')
+  lockInOldShape(['consumption','consumption'],[oldLabel[fedIn]??fedIn,oldLabel[withdrawn]??withdrawn]);forget()
+  const plan=structuredClone(storedPlan());expect(real).toHaveLength(1);saved().receipts=real
+  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS');forget()
+  await expect(rejectEdielInboundCase({actorUserId:ownerId(2),caseId:'00000000-0000-4000-8000-000000000003',companyId:'other-company'})).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
+  graphRows.customer_onboarding_operations=[{id:'op',company_id:ownerId(2),channel:'ediel_inbound',status:'completed',idempotency_key:(plan.commands[0] as unknown as {idempotency_key:string}).idempotency_key}]
+  await expect(reject()).rejects.toThrow('PRODAT_OBJECT_APPLICATION_IN_PROGRESS');graphRows.customer_onboarding_operations[0].company_id='other-company'
+  expect(await reject()).toMatchObject({status:'rejected',review_decision:{decision:'rejected',obsoleteObjectApplication:plan}})
+ })
+ it('does not accept an old-shape plan that was changed afterwards',async()=>{
+  failB=true;await expect(approve(params())).rejects.toThrow()
+  lockInOldShape(['production','production'],[oldLabel.L641Q,oldLabel.L917]);failB=false;boundary.graph.mockClear()
+  await expect(approve(params())).rejects.toThrow('PRODAT_OBJECT_APPLICATION_PLAN_MISMATCH');expect(boundary.graph).not.toHaveBeenCalled()
+ })
+})
+describe('an object without a direction',()=>{
+ beforeAll(()=>{products=['L917','6109']});afterAll(()=>{products=['L917','L917']})
+ it('stops the whole message before a plan is saved',async()=>{
+  await expect(approve(params())).rejects.toThrow('Riktningen måste avgöras');expect(boundary.graph).not.toHaveBeenCalled();expect(writes).toEqual([])
+ })
+})
+
+
+// r4456: NY.31. Both objects passed the ordinary source validation in beforeEach.
+describe('register review in a resumable batch', () => {
+ beforeAll(() => { secondRegisterCode = '999' })
+ afterAll(() => { secondRegisterCode = '222' })
+
+ it('keeps A’s own investigation when B fails and the same actor resumes only B', async () => {
+  const request = params()
+  const reviewed = { ...request, note: 'Kontroll med nätägare, ärende 549', registerMeanings: { '999': 'Lokal mätserie' } }
+  await expect(approve(request)).rejects.toThrow('PRODAT_REGISTER_INVESTIGATION_REQUIRED')
+  await expect(approve({ ...reviewed, companyId: ownerId(71) })).rejects.toThrow('TENANT_CONTEXT_MISMATCH')
+  await expect(approve({ ...reviewed, actorUserId: ownerId(72) })).rejects.toThrow('current_actor')
+  expect(writes).toEqual([])
+  expect(boundary.graph).not.toHaveBeenCalled()
+
+  failB = true
+  await expect(approve(reviewed)).rejects.toThrow('B deliberately failed')
+  expect(stored.company_id).toBe(request.companyId)
+  expect(stored.ediel_message_id).toBe(message.id)
+  const evidence = structuredClone(stored.review_decision?.registerCodeInvestigations)
+  expect(evidence).toMatchObject([{ objectId: 'A', identityAgency: '89', registerIndex: '2', code: '999',
+   actorUserId: request.actorUserId, reviewedAt: expect.any(String), reason: reviewed.note, meaning: reviewed.registerMeanings['999'] }])
+  expect(batch()?.receipts).toMatchObject([{ result: { customer_id: 'customer-A', metering_point_id: 'meter-A' } }])
+  await expect(approve({ ...request, actorUserId: ownerId(72) })).rejects.toThrow('PRODAT_OBJECT_APPLICATION_ACTOR_MISMATCH')
+
+  failB = false
+  const completed = await approve(request)
+  expect(completed.status).toBe('applied')
+  expect(completed.review_decision?.registerCodeInvestigations).toEqual(evidence)
+  expect(boundary.graph.mock.calls.map(([command]) => command.metering_point.meter_point_id)).toEqual(['A', 'B', 'B'])
+  expect((await approve(request)).review_decision?.registerCodeInvestigations).toEqual(evidence)
+  expect(boundary.graph).toHaveBeenCalledTimes(3)
+ })
+})

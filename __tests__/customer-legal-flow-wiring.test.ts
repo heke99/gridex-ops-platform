@@ -132,6 +132,7 @@ beforeAll(async () => {
   await db().exec(readFileSync('supabase/migrations/20261223800000_complaint_block_review_all_users.sql', 'utf8'))
   await db().exec('ALTER TABLE customer_supply_periods ADD actual_start_date date, ADD actual_end_date date, ADD market_start_at timestamptz, ADD market_end_at timestamptz')
   await db().exec(readFileSync('supabase/migrations/20261220000300_preliminary_billing_watch_binding.sql', 'utf8'))
+  await db().exec(readFileSync('supabase/migrations/20270120280000_customer_disconnection_response_day.sql', 'utf8'))
   await db().query(`INSERT INTO companies VALUES ($1, NULL), ($2, NULL)`, [A, B])
   await db().query(`INSERT INTO customers VALUES ($1,$2,'private'),($3,$2,'business'),($4,$5,'private')`, [cust, A, biz, custB, B])
 }, 60_000)
@@ -283,7 +284,8 @@ describe('ångerfunktionen i kundportalen', () => {
     const receipt = await submitPortalWithdrawal({ companyId: A, customerIds: [biz], contractId: own, actorUserId: portalOwner, now: new Date('2027-03-10T10:00:00Z') })
     expect(receipt).toMatchObject({ contractId: own, receivedOn: '2027-03-10', withinDeadline: true })
     const row = (await db().query<{ details: Row }>(`SELECT details FROM customer_legal_records WHERE kind = 'withdrawal_request'`)).rows[0]
-    expect(row.details).toMatchObject({ receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: true, withinDeadline: true })
+    // Leveransen har startat, men kunden har inte begärt det. Startdagen är inget bevis för en begäran.
+    expect(row.details).toMatchObject({ receiptReference: receipt.reference, channel: 'portal', earlyStartRequested: false, withinDeadline: true })
     await expect(submitPortalWithdrawal({ companyId: A, customerIds: [cust], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
     await expect(submitPortalWithdrawal({ companyId: B, customerIds: [biz], contractId: own, actorUserId: portalOwner })).rejects.toThrow('portal_withdrawal_contract_not_found')
   })

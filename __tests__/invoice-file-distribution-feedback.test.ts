@@ -41,7 +41,11 @@ vi.mock('@/lib/auth/requirePermissionServer', () => ({
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: vi.fn(async () => ({ companyId: 'company-delivery' })) }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc: async (name: string, parameters: { p_company_id: string; p_billing_month: string }) => {
+    rpc: async (name: string, parameters: { p_company_id: string; p_billing_month: string; p_period_month?: string }) => {
+      if (name === 'gridex_monthly_billing_state_v1') {
+        expect(parameters).toEqual({ p_company_id: 'company-delivery', p_period_month: '2026-02' })
+        return { data: null, error: null }
+      }
       expect(name).toBe('gridex_list_consolidated_invoice_reviews_v1')
       expect(parameters.p_company_id).toBe('company-delivery')
       expect(parameters.p_billing_month).toBe('2026-02')
@@ -98,7 +102,7 @@ import { signInvoiceFileIntent } from '@/lib/billing/invoiceFileIntentToken'
 async function renderBillingFeedback(searchParams: Record<string, string>) {
   const stream = await renderToReadableStream(await Page({ searchParams: Promise.resolve({ month: '2026-02', ...searchParams }) }))
   await stream.allReady
-  return (await new Response(stream).text()).replace(/<!--.*?-->/g, '')
+  return (await new Response(stream).text()).split('<!--').map((part, index) => index ? part.slice(part.indexOf('-->') + 3) : part).join('')
 }
 
 async function alertFor(code: string) {

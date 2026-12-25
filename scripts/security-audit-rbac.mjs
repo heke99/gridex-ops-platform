@@ -181,12 +181,38 @@ mustContain(
 );
 
 const reviewedServiceClientFiles = new Set([
+  // Reviewed 2026-12-24 (R44.5.6, agent onboarding and last resort):
+  //  - kontaktprofil, ny-elhandlare: every page and action starts with requirePlatformAdminAccess or
+  //    requirePlatformAdminActionAccess. customer.tsx and areas.tsx are rendered only by those pages
+  //    and read the one chosen company. Writes go through RPCs that get the signed-in actor.
+  //  - ombud/evidence.tsx and publication.tsx are rendered only by the ombud page, after its platform guard.
+  //  - anslutningsstatus: communication.read, and a non-platform reader needs an active membership in
+  //    the company of the session. The service reads only cover the companies that passed.
+  //  - last-resort: requireAdminActionAccess or requireAdminPageAccess with the last resort permissions.
+  //    The company comes from the session, and the RPCs check the actor again.
+  "app/admin/ediel/anslutningsstatus/page.tsx",
+  "app/admin/ediel/kontaktprofil/actions.ts",
+  "app/admin/ediel/kontaktprofil/customer.tsx",
+  "app/admin/ediel/kontaktprofil/page.tsx",
+  "app/admin/ediel/last-resort/actions.ts",
+  "app/admin/ediel/last-resort/areas/roles.tsx",
+  "app/admin/ediel/ny-elhandlare/actions.ts",
+  "app/admin/ediel/ny-elhandlare/area-actions.ts",
+  "app/admin/ediel/ny-elhandlare/areas.tsx",
+  "app/admin/ediel/ny-elhandlare/transfer-action.ts",
+  "app/admin/ediel/ombud/evidence.tsx",
+  "app/admin/ediel/ombud/publication.tsx",
   // Reviewed 2026-12-22 (R44.3): energy-sharing/s-mode-actions. Activation evidence requires
   //    requirePlatformAdminActionAccess, every other action requireAdminActionAccess with the
   //    energy sharing permission. The company comes from the session (requireOperationalCompanyId)
   //    and must equal the access company. The service client only calls gridex_ediel_smode_* RPCs
   //    with that company and actor, and each function checks the actor again.
   "app/admin/ediel/energy-sharing/s-mode-actions.ts",
+  // Reviewed 2026-12-23 (R44.5.6): production-actions requires requirePlatformAdminActionAccess in every
+  //    action. vat-status-actions requires assertUserCanOperateCompany for the stated company and the
+  //    protected customer check. Both only call RPCs that check the actor again.
+  "app/admin/companies/[id]/production-actions.ts",
+  "app/admin/customers/[id]/vat-status-actions.ts",
   // Reviewed 2026-12-08 (step-3 train PR #1354):
   //  - ediel/ombud page + actions: requirePlatformAdminAccess / requirePlatformAdminActionAccess
   //    before any service read or audit insert; reads filter by the chosen company_id, writes go
@@ -223,6 +249,10 @@ const reviewedServiceClientFiles = new Set([
   "app/admin/customers/[id]/business-actions.ts",
   "app/admin/ediel/auto-readiness/actions.ts",
   "app/admin/ediel/auto-readiness/page.tsx",
+  // Reviewed 2026-12-24: every action calls requireAdminActionAccess first and
+  // reads and writes inside guard.companyId. Approval needs a platform admin,
+  // checked here and again in the database function.
+  "app/admin/ediel/bilateral-prodat-sources/actions.ts",
   "app/admin/ediel/bilateral-prodat-sources/page.tsx",
   "app/admin/facility-requests/actions.ts",
   "app/admin/manual-mailboxes/actions.ts",
@@ -243,11 +273,10 @@ const reviewedServiceClientFiles = new Set([
   // certification writes are current-engine scoped, evidence-validated and
   // audit logged. No ordinary tenant-admin path can invoke these mutations.
   "app/admin/platform/go-live/actions.ts",
-  // Reviewed 2026-09-02: one-click production approval calls
-  // requirePlatformAdminActionAccess before every service-role read/RPC. It
-  // operates on the submitted company only after canonical readiness + dry-run
-  // evidence has passed and uses canonical audited transition RPCs.
-  "app/admin/platform/go-live/approval-actions.ts",
+  // Reviewed 2026-12-24: the switch is read with the session client and its
+  // company passes assertCompanyAccessForGuard before the service client runs.
+  // The database function checks the handler's two permissions again.
+  "app/admin/operations/switches/[id]/start-actions.ts",
   // Reviewed 2026-07-27: contracts/page obtains contracts.read and resolves an
   // operational company scope before its tenant-scoped readiness RPC.
   "app/admin/contracts/page.tsx",

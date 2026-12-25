@@ -49,9 +49,10 @@ export type NationalRescissionFixturePlan=Readonly<{
 export function nationalRescissionFixturePlan(databaseClock:string):NationalRescissionFixturePlan{
  const observed=Date.parse(databaseClock)
  if(!Number.isFinite(observed))throw Error('national_native_database_clock_required')
- const effective=Math.floor(observed/60000)*60000,market=new Date(effective+3600000).toISOString()
+ // NY.25, T17: the supply ends at 00.00 market time on the day after the rescission day.
+ const effective=Date.parse(`${stockholmDateForInstant(new Date(observed))}T23:00:00.000Z`),market=new Date(effective+3600000).toISOString()
  return Object.freeze({observedAt:new Date(observed).toISOString(),effectiveAt:new Date(effective).toISOString(),
-  issuedAt:new Date(observed).toISOString(),completedAt:new Date(effective-1000).toISOString(),
+  issuedAt:new Date(observed).toISOString(),completedAt:new Date(Math.floor(observed/60000)*60000-1000).toISOString(),
   endWireMinute:market.slice(0,16).replace(/[-T:]/g,''),endDate:market.slice(0,10)})
 }
 
@@ -111,30 +112,30 @@ export function seedSupplyAckRoute(
 }
 
 type TestSmtp={send:Mock;createTransport:()=>{sendMail:Mock}}
-export function historicalHFixture(smtp:TestSmtp) {
+// r4456: AV05. H-originalet skrivs och sänds av dagens kod, med en granskad syntetisk överenskommelse.
+export function currentHFixture(smtp:TestSmtp) {
   type HScope = Pick<NormalSwitchStageNativeFixture,'companyId'|'actorUserId'|'routeId'|'switchId'>
-  async function historicalOriginal(f:HScope) {
+  async function queuedOriginal(f:HScope) {
     expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
-    const prior = await vi.importActual<typeof import('@/lib/ediel/flows/prodatSwitch')>('@historical-h/lib/ediel/flows/prodatSwitch')
-    const original = await prior.prepareAndQueueEdielZ03({actorUserId:f.actorUserId, switchRequestId:f.switchId,
+    const original = await prepareAndQueueEdielZ03({actorUserId:f.actorUserId, switchRequestId:f.switchId,
       communicationRouteId:f.routeId, environment:'test'})
     assertHistoricalHScope(f,original)
     return original
   }
 
-  async function historicalAcceptance(f:HScope,original:Awaited<ReturnType<typeof historicalOriginal>>) {
+  async function acceptedOriginal(f:HScope,original:Awaited<ReturnType<typeof queuedOriginal>>) {
     assertHistoricalHScope(f,original)
     expect(process.env.NEXT_PUBLIC_SUPABASE_URL).toBe('http://127.0.0.1:54321')
-    const prior = await vi.importActual<typeof import('@/lib/ediel/transport')>('@historical-h/lib/ediel/transport')
+    const transport = await import('@/lib/ediel/transport')
     expect(process.env.EDIEL_SMTP_HOST).toBe('smtp.example.invalid')
     expect((await import('nodemailer')).default.createTransport).toBe(smtp.createTransport)
     const calls=smtp.send.mock.calls.length
-    const result=await prior.sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
+    const result=await transport.sendEdielMessageViaSmtp(original,{actorUserId:f.actorUserId,smtpMimeMode:'nodemailer-attachment'})
     expect(smtp.send).toHaveBeenCalledTimes(calls+1)
     expect(result.accepted).toEqual(['recipient@example.invalid'])
     expect(result.rejected).toEqual([])
     expect(result.messageId).toMatch(/^<synthetic-/)
-    // Re-read through current, tenant-scoped ports. No current transport call.
+    // Re-read through current, tenant-scoped ports.
     const current=await getEdielMessageById(original.id,{companyId:f.companyId})
     const accepted=await readAcceptedEdielTransportProjection({companyId:f.companyId,actorUserId:f.actorUserId,
       messageId:original.id,environment:'test'})
@@ -145,14 +146,14 @@ export function historicalHFixture(smtp:TestSmtp) {
       objects:[expect.objectContaining({process:'normal_start_h'})]})
     return result
   }
-  return {historicalOriginal,historicalAcceptance}
+  return {queuedOriginal,acceptedOriginal}
 }
 
 export function nationalRescissionNativeChain(deps:{provider:Mock;createTransport?:TestSmtp['createTransport'];sourceSession:{client:SupabaseClient|null};customerName?:string}){
  const {provider,sourceSession}=deps
 async function stage(requestedStartDate='2026-10-15',customerType:'private'|'business'='private'){const f=await seedNormalSwitchNativeFixture({requestedStartDate,deferOriginal:true,initialSubtype:'H',customerName:deps.customerName,customerType});sql(`INSERT INTO public.user_permissions(user_id,company_id,permission_id,permission_key,effect,is_active,status) SELECT ${literal(f.actorUserId)},${literal(f.companyId)},id,key,'allow',true,'active' FROM public.permissions WHERE key IN('communication.read','communication.write','communication.send','contracts.read','metering.read','metering.write');`);return f}
 async function authorized(customerType:'private'|'business'='private'){
- const f=await createBilateralProdatGroundNativeFixture(await stage(undefined,customerType)),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent review of synthetic original; mechanism only'})
+ const f=await createBilateralProdatGroundNativeFixture(await stage(undefined,customerType),'normal_start_h'),artifact=await archiveBilateralProdatGround({companyId:f.companyId,actorUserId:f.actorUserId,...f.signed()}),review=await reviewBilateralProdatGround({companyId:f.companyId,actorUserId:f.reviewer,artifactId:String(artifact.artifactId),sourceHash:String(artifact.sourceHash),scopeHash:String(artifact.scopeHash),decision:'approve',reason:'Independent review of synthetic original; mechanism only'})
  expect(review.status,JSON.stringify(review)).toBe('authorized');return {...f,profileVersionId:String(review.profileVersionId)}
 }
 const originate=(f:{actorUserId:string;switchId:string;routeId:string})=>prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test'})
@@ -161,13 +162,13 @@ function configureStartMail(){
 }
 async function receivedHStart(customerType:'private'|'business'='private'){
  if(!deps.createTransport || deps.createTransport().sendMail!==provider || !vi.isMockFunction(provider)) throw Error('historical_h_mock_required')
- const {historicalOriginal,historicalAcceptance}=historicalHFixture({send:provider,createTransport:deps.createTransport})
+ const {queuedOriginal,acceptedOriginal}=currentHFixture({send:provider,createTransport:deps.createTransport})
  configureStartMail()
  vi.stubEnv('EDIEL_SMTP_HOST','smtp.example.invalid')
- const f=await authorized(customerType),original=await historicalOriginal(f)
+ const f=await authorized(customerType),original=await queuedOriginal(f)
  provider.mockReset()
  provider.mockResolvedValue({accepted:['recipient@example.invalid'],rejected:[],messageId:`<synthetic-${randomUUID()}@example.invalid>`,response:'250 synthetic accepted'})
- await historicalAcceptance(f,original)
+ await acceptedOriginal(f,original)
  expect(sql(`SELECT to_jsonb(gridex_received_sources.sent_source_is_current_v1(m))
   FROM public.ediel_messages m WHERE m.company_id=${literal(f.companyId)} AND m.id=${literal(original.id)}`)).toBe(true)
  const qualification=await qualifyPersistedBilateralProdatOutboundOriginal(original,f.actorUserId)
