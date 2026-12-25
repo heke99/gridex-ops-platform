@@ -104,6 +104,11 @@ const valueConstraintReplayPin = workspaceReplayPin.replace(
 // The replay script reserves the local database ports, so only the two wrapper digests differ again.
 const reservedPortsReplayPin = valueConstraintReplayPin.replace(
   '5fbfb6719c260e9f73e48c84169bf8f3caff4ca0423043fd737c0c4a51f58c4f',
+  '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
+)
+// 20270120633001 changes the replay's expected fingerprint, so only the two wrapper digests differ again.
+const importedPdfReplayPin = reservedPortsReplayPin.replace(
+  '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
   '07dfdada1b06641bfdebb4aaa2fd920cc313c8f9e6a3a9a86d8d918cc493789d',
 )
 // Den vanliga provsviten körs i fyra delar. Bara det nya deljobbet, beroendet och provsteget skiljer.
@@ -113,7 +118,16 @@ const unitPartsWorkflowSteps: [string, string][] = [
   ["      - name: Download the ordinary unit parts\n        uses: actions/download-artifact@v4\n        with:\n          pattern: gridex-ordinary-unit-part-${{ github.run_id }}-*\n          path: e2e-artifacts/ordinary-unit-parts\n      - name: Require every ordinary unit part and the complete file list\n        id: ordinary-unit-tests\n        env:\n          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}\n        run: |\n          node scripts/gridex-ci-ordinary-unit-receipt.cjs --merge=e2e-artifacts/ordinary-unit-parts\n          [[ \"$PARTS_RESULT\" == success ]] || { echo \"Ordinary unit parts ended as: $PARTS_RESULT\" >&2; exit 1; }\n",
     "      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n"],
 ]
+function reviewedImportedPdfReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== 'e5e1a8f90e8e50a8ef04763c86283188a587c864ce7b2766b85056a41bc1b393') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(importedPdfReplayPin).length !== 3) throw Error('fixture_imported_pdf_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(importedPdfReplayPin, reservedPortsReplayPin))
+  if (sha256(restored) !== '4839ac8df6706817ffca523597829b7b7ce9d924551edc1710d34dfaf0a0ba7a') throw Error('fixture_imported_pdf_replay_pin_digest')
+  return restored
+}
 function reviewedUnitPartsWorkflow(bytes: Buffer) {
+  bytes = reviewedImportedPdfReplayWorkflow(bytes)
   if (sha256(bytes) !== '4839ac8df6706817ffca523597829b7b7ce9d924551edc1710d34dfaf0a0ba7a') return bytes
   let source = bytes.toString('utf8')
   for (const [current, previous] of unitPartsWorkflowSteps) {
@@ -1189,10 +1203,12 @@ it.each([
   ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(reservedPortsReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(importedPdfReplayPin)
+    ? source.replace(importedPdfReplayPin, reservedPortsReplayPin)
+    : source.includes(reservedPortsReplayPin)
     ? source.replace(reservedPortsReplayPin, valueConstraintReplayPin)
     : source.includes(valueConstraintReplayPin)
     ? source.replace(valueConstraintReplayPin, workspaceReplayPin)
