@@ -29,6 +29,9 @@ beforeAll(async()=>{
       invoice_export_target_system,billing_provider_environment) values($1,$2,'active',true,true,true,'file_export','test')`,[c.id,c.key])
     await db.query('insert into auth.users(id,email) values($1,$2)',[c.actor,c.actor+'@example.invalid'])
     await db.query("insert into user_profiles(id,email,user_status) values($1,$2,'active')",[c.actor,c.actor+'@example.invalid'])
+    await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[c.id,c.actor])
+    // Körningen för alla bolag görs av samma handläggare, som därför är aktiv medlem i vart och ett.
+    if(c!==gridex)await db.query("insert into company_memberships(company_id,user_id,status,is_active) values($1,$2,'active',true)",[c.id,gridex.actor])
   }
   await db.exec('set session_replication_role=origin; set role service_role')
 },180_000)

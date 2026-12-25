@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { getCompanyProductionReadiness, runProductionDryRun } from '@/lib/ediel/productionReadiness'
 import { activateCompanyProduction, readProductionActivationOptions, readProductionSelection, readProductionState, selectionProblem, type ProductionActivationOptions } from '@/lib/ediel/productionActivation'
+import { attestProduction, withdrawProductionAttestation } from '@/lib/ediel/productionAttestation'
 
 function required(formData: FormData, key: string): string {
   const value = String(formData.get(key) ?? '').trim()
@@ -126,4 +127,57 @@ export async function resumeCompanyProductionAction(formData: FormData) {
 /** Tidigare godkända bolag behöver samma fulla prövning för avsändarprofilerna. */
 export async function completeCompanyProductionApprovalAction(formData: FormData) {
   await activate(formData, 'complete')
+}
+
+const ATTESTATION: Readonly<Record<string, string>> = {
+  ediel_attestation_requires_super_admin: 'Bara en superadmin får godkänna för produktion.',
+  ediel_attestation_identity_changed: 'Bolagets uppgifter ändrades medan sidan var öppen. Kontrollera dem och godkänn igen.',
+  ediel_attestation_ediel_id_missing: 'Bolaget saknar ett entydigt Ediel-id i produktion. Registrera det först.',
+  ediel_attestation_role_missing: 'Rollen är inte registrerad för bolaget i produktion.',
+  ediel_attestation_role_required: 'Välj minst en roll.',
+  ediel_attestation_belongs_to_other_company: 'Ediel-id:t används redan av ett annat bolag.',
+  ediel_attestation_input_invalid: 'Kontrollera testdatum och text. Datumet får inte ligga i framtiden.',
+  ediel_attestation_reason_required: 'Skriv varför godkännandet tas tillbaka.',
+  ediel_attestation_missing: 'Det finns inget godkännande att ta tillbaka. Ladda om sidan.',
+}
+const attestationText = (error: unknown) => ATTESTATION[String((error as { message?: unknown } | null)?.message ?? '')] ?? failureText(error)
+
+/** Knappen Godkänn för produktion. Superadmin intygar aktörstesterna, och bolaget aktiveras om allt annat är klart. */
+export async function attestCompanyProductionAction(formData: FormData) {
+  const companyId = required(formData, 'company_id')
+  const admin = await requirePlatformAdminActionAccess()
+  const target = `/admin/platform/go-live/${companyId}`
+  const value = (key: string) => String(formData.get(key) ?? '').trim() || null
+  let status: string, message: string
+  try {
+    if (value('attest') !== 'yes') throw new Refusal('Kryssa i att alla aktörstester är godkända.')
+    const outcome = await attestProduction({
+      companyId, actorUserId: admin.userId, selection: formData.getAll('selection').map(String), shownDigest: value('digest') ?? '', platform: formData.getAll('platform').map(String),
+      heldDigest: value('confirm_held_messages'), reference: value('reference'), note: value('note'), testedOn: value('tested_on'),
+    })
+    if (outcome.status === 'live') { status = 'live'; message = `Bolaget är godkänt för produktion${outcome.included ? `: ${outcome.included}` : ''}. Godkännandet skickade inget.` }
+    else {
+      status = 'prepared'
+      message = `Godkännandet är sparat. ${outcome.gaps.length === 1 ? 'En sak återstår' : `${outcome.gaps.length} saker återstår`}, se listan. Bolaget blir aktivt automatiskt när allt är klart.`
+    }
+  } catch (error) {
+    status = 'blocked'
+    message = attestationText(error)
+    if (!/[.!?]$/.test(message)) message += '.'
+    // Intyget kan vara sparat även om aktiveringen föll. Sidan visar vad som gäller.
+    console.error('[production-attestation] approval failed', { companyId, error })
+  }
+  revalidate(companyId)
+  redirect(`${target}?status=${status}&message=${encodeURIComponent(message)}`)
+}
+
+/** Tar tillbaka intyget. Affärsmeddelanden stoppas direkt. */
+export async function withdrawProductionAttestationAction(formData: FormData) {
+  const companyId = required(formData, 'company_id')
+  const admin = await requirePlatformAdminActionAccess()
+  let status = 'prepared', message = 'Godkännandet är återtaget. Nya affärer och affärsmeddelanden stoppas.'
+  try { await withdrawProductionAttestation({ actorUserId: admin.userId, companyId, reason: String(formData.get('reason') ?? '') }) }
+  catch (error) { status = 'blocked'; message = attestationText(error) }
+  revalidate(companyId)
+  redirect(`/admin/platform/go-live/${companyId}?status=${status}&message=${encodeURIComponent(message)}`)
 }

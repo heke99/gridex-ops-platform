@@ -104,6 +104,7 @@ export async function platform(db: PGlite, everyMigration = false) {
     '20270120637001_ack_shared_grid_owner',
     '20270120639001_imported_contract_price_hash',
     '20270120640001_shared_grid_owner_scope',
+    '20270120655001_production_attestation',
   ]
   const later = everyMigration ? readdirSync('supabase/migrations')
     .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []

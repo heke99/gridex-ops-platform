@@ -79,11 +79,11 @@ export async function onboardEdielSupplier(input: SupplierOnboardingInput): Prom
   return data as SupplierOnboardingResult
 }
 
-export type AgtApprovalRow = { portal_status: string | null; evidence_approved_at: string | null; needs_retest: boolean }
+export type AgtApprovalRow = { portal_status: string | null; evidence_approved_at: string | null; needs_retest: boolean; attested?: boolean }
 
-/** NY.68: portalen visar Godkänd, en superadmin har godkänt beviset och inget har ändrats sedan dess. */
+/** NY.68: portalen visar Godkänd, en superadmin har godkänt beviset och inget har ändrats sedan dess. Eller ett gällande intyg från en superadmin. */
 export function agtRowApproved(row: AgtApprovalRow): boolean {
-  return row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
+  return row.attested === true || row.portal_status === 'approved' && Boolean(row.evidence_approved_at) && !row.needs_retest
 }
 
 export type OnboardingState = {
@@ -131,6 +131,13 @@ export function onboardingChecklist(state: OnboardingState): ChecklistItem[] {
 /** Nästa ej klara punkt; go-live får inte begäras innan alla tidigare är klara. */
 export function onboardingNextStep(items: ChecklistItem[]): ChecklistItem | null {
   return items.find((item) => !item.done) ?? null
+}
+
+/** Lägger superadmins gällande intyg till portalens rader. De visas alltid som intyg, aldrig som bevis. */
+export function withAttestedTests<T extends AgtApprovalRow & { actor_role: string; message_family: string }>(rows: T[], attested: Array<{ actor_role: string; message_family: string }>) {
+  const role = (value: string) => ['supplier', 'electricity_supplier', 'ddq'].includes(value.trim().toLowerCase()) ? 'supplier' : 'esco'
+  const same = (a: { actor_role: string; message_family: string }, b: typeof a) => role(a.actor_role) === role(b.actor_role) && a.message_family === b.message_family
+  return [...rows.filter((row) => !attested.some((item) => same(item, row))), ...attested.map((item) => ({ ...item, portal_status: null, evidence_approved_at: null, needs_retest: false, attested: true }))]
 }
 
 // NY.68. Ett prov i en annan roll kan inte fylla en lucka hos elleverantören.

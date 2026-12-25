@@ -95,9 +95,32 @@ done
 
 Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
 
+## Godkänn för produktion utan bilaga
+
+Använd den här vägen när aktörstesterna är godkända men skärmbild, fil eller testdatum saknas. Har du bevisen kan du i stället följa stegen om aktörstesten längre ned. Båda vägarna ger samma rätt att sända.
+
+1. Logga in som **superadmin** och öppna bolaget från **/admin/platform/go-live**. En vanlig plattformsadministratör eller bolagsadministratör ser läget men kan inte godkänna.
+2. Läs uppgifterna under **Godkänn för produktion**. Ediel-id, id i UNB, adress, system och version hämtas från bolagets uppgifter. Är något fel rättar du det där uppgiften hör hemma och läser om sidan.
+3. Kontrollera rollerna. Bolagets registrerade roller är förvalda. Ta bort krysset för en roll eller meddelandetyp som inte är testad.
+4. Saknas plattformens gemensamma prov (TGT eller RESTORE_REPLAY) finns de som egna kryss. De gäller sedan alla bolag.
+5. Kryssa i att alla valda aktörstester är godkända och välj **Godkänn för produktion**. Hänvisning, testdatum och anteckning är frivilliga.
+
+Systemet gör därefter de tekniska kontrollerna och en provkörning utan utskick. Är allt klart blir bolaget aktivt direkt. Annars sparas godkännandet och sidan visar vad som återstår, med en länk till varje sak. När det sista finns blir bolaget aktivt av sig självt, efter att du har sparat eller vid nästa schemalagda körning. Du behöver inte trycka igen.
+
+| Fråga | Svar |
+| --- | --- |
+| Hur visas godkännandet? | Som **intygat av superadmin utan bilaga**, med namn, tid, roller och uppgifter. Det visas aldrig som ett portalbevis. |
+| Vad måste finnas innan jag kan godkänna? | Ett Ediel-id och minst en registrerad roll för produktion. Adress, system och version kan fyllas i senare. Det första värdet knyts då till godkännandet. |
+| När krävs ett nytt godkännande? | När Ediel-id, id i UNB, ombud, Ediel-adress, roll, system eller version ändras. Systemuppdateringar och nya regelversioner påverkar det inte. |
+| Vad händer om jag ändrar system eller version? | **/admin/ediel/readiness** visar hur många intyg som avslutas innan du sparar. De bolagen behöver godkännas på nytt. |
+| Skickas något? | Själva godkännandet skickar inget. Finns stoppade meddelanden måste du först läsa och bekräfta just dem, eftersom de köas när bolaget blir aktivt. |
+| Kan jag ångra? | Ja. Välj **Ta tillbaka godkännandet** och skriv varför. Bolaget får då inte sända nya affärsmeddelanden förrän det finns ett nytt godkännande eller ett godkänt bevis. |
+
+Pausas eller spärras ett bolag efter att det varit i drift startar det inte av sig självt. Använd **Återuppta** eller följ avsnittet nedan.
+
 ## Återaktivering efter ändrade uppgifter
 
-Använd den här vägen när bolaget tidigare varit i drift och har spärrats efter en ändring (`configuration_changed`). Börja med att öppna bolaget från **/admin/platform/go-live**. Läs vad som har ändrats under **Godkänn bolaget för produktion**. Kontrollera bolag och miljö före varje steg.
+Använd den här vägen när bolaget tidigare varit i drift och har spärrats efter en ändring (`configuration_changed`). Börja med att öppna bolaget från **/admin/platform/go-live**. Läs vad som har ändrats under **Godkänn med bevis från Edielportalen**. Kontrollera bolag och miljö före varje steg.
 
 Bolaget i exemplet är elhandlare och transportombud åt andra elhandlare. Samma Ediel-id används för den egna elhandeln och för transporten. För egna leveranser väljer du **elhandlare**. Uppdragsbolagen behåller sina egna juridiska id, testresultat och godkännanden. Att köra transporten ger ingen rätt att aktivera dem.
 
@@ -146,7 +169,7 @@ Kontrollera kvarvarande stängda rutter och listan över motparter utan giltigt 
 
 ## 5. Häv spärren och verifiera resultatet
 
-Superadmin återvänder till **Godkänn bolaget för produktion**. Läs vilka roller som omfattas. Välj **Roll, meddelandetyp och kod** samt **Produktionsrutt** igen. Valet används för kontrollen. Godkännandet omfattar samtliga godkända kombinationer i listan. Avbryt om listan inte stämmer.
+Superadmin återvänder till **Godkänn med bevis från Edielportalen**. Läs vilka roller som omfattas. Välj **Roll, meddelandetyp och kod** samt **Produktionsrutt** igen. Valet används för kontrollen. Godkännandet omfattar samtliga godkända kombinationer i listan. Avbryt om listan inte stämmer.
 
 Finns tidigare stoppade meddelanden måste superadmin först kontrollera dem och uttryckligen bekräfta omköningen. Om listan ändras måste den granskas på nytt. En omköning kan leda till verkliga utskick. I det lokala provet var kön tom.
 

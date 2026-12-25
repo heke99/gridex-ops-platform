@@ -1,4 +1,5 @@
 import { getCompanyProductionReadiness } from '@/lib/ediel/productionReadiness'
+import { retryPendingProductionApprovals } from '@/lib/ediel/productionAttestation'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { processCompanyProvisioningJobs } from '@/lib/tenant/provisioningWorker'
@@ -38,7 +39,12 @@ async function run(request: NextRequest) {
       workerId: `tenant-provisioning:${randomUUID()}`,
       limit: Number.isFinite(requested) ? requested : 20,
     })
-    return NextResponse.json({ ok: true, result })
+    // Bolag som en superadmin har godkänt och som väntade på en uppgift aktiveras när den finns.
+    const productionApprovals = await retryPendingProductionApprovals().catch((error: unknown) => {
+      console.error('[tenant-provisioning-cron] production approvals failed', { error })
+      return null
+    })
+    return NextResponse.json({ ok: true, result, productionApprovals })
   } catch (error) {
     const traceId = randomUUID()
     console.error('[tenant-provisioning-cron] failed', { traceId, error })
