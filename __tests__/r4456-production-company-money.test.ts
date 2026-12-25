@@ -70,6 +70,10 @@ describe('the company administrator saves the other production settings', () => 
     const mandate = Object.fromEntries(MANDATE_STEPS.map(([step]) => [step, { included: true }]))
     expect(await refused(() => saveTerms({ mandate }, 'production_contract'))).toBe('production_mandate_platform_only')
   })
+  it('takes the self-billing text from its one place, whatever the form sends', async () => {
+    await agreement(1); await saveTerms({ selfBillingTerms: 'En annan text' })
+    expect(await value(`select self_billing_terms from gridex_production_settings.term_versions where company_id=$1 order by sequence_number desc limit 1`, [id(1)])).toBe('Avtalad rutin')
+  })
   it('still can not switch production contracts on', async () => {
     expect(await refused(() => value('select public.ediel_set_production_offer_v1($1,$2,true,$3,null,$4,null)', [id(1), admin(1), today, 'Prov']))).toBe('production_settings_forbidden')
   })

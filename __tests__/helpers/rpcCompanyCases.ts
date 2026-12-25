@@ -106,7 +106,19 @@ const kinds = "insert into gridex_contract_source_intake.kinds(kind,source_schem
 const archive = `${both('public.company_memberships', "membership_role='owner'")}; update gridex_ediel_ack_replay.metering_archive_decisions d set enabled=true,user_id=m.user_id,membership_id=m.id,accepted_at=m.accepted_at from public.company_memberships m where m.company_id=d.company_id and m.user_id in ('${MEMBER.A}','${MEMBER.B}')`
 const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
 
+/** Saldo och utbetalning för kundens produktion. Varje bokning har ett eget nytt begärans-id. */
+const REQUEST = '60000000-0000-4000-8000-000000000025'
+const credit = `delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.production_payouts;
+  insert into gridex_production_settings.credit_ledger(company_id,customer_id,kind,amount_ore,reason,created_by)
+  select company_id,id,'opening',50000,'PROV ingående',company_id from public.customers where company_id in ('${COMPANY.A}','${COMPANY.B}')`
+const proposed = `${credit.replace(' delete from gridex_production_settings.production_payouts;', '')}; ${both('gridex_production_settings.production_payouts', "status='proposed',amount_ore=100,reason='manual',due_on=null,account_last_digits=null,approved_by=null,approved_at=null,completed_by=null,completed_at=null,reference=null")}`
+
 export const CASES: Record<string, Case | Case[]> = {
+  ediel_book_production_balance_v1: { args: () => ({ p_request_id: REQUEST, p_kind: 'correction', p_amount_ore: 100 }), prepare: () => credit },
+  ediel_propose_production_payout_v1: { args: () => ({ p_request_id: REQUEST, p_reason: 'manual', p_amount_ore: 100 }), prepare: () => credit },
+  ediel_production_customer_balance_v1: { prepare: () => credit },
+  ediel_approve_production_payout_v1: { args: pick => ({ p_payout_id: pick('gridex_production_settings.production_payouts'), p_account_last_digits: '1234' }), prepare: () => proposed },
+  ediel_complete_production_payout_v1: { args: pick => ({ p_payout_id: pick('gridex_production_settings.production_payouts'), p_outcome: 'cancelled' }), prepare: () => proposed },
   canonical_approve_first_live_send: platform({ args: pick => ({ p_readiness_check_id: pick('ediel_production_readiness_checks') }) }),
   claim_ediel_outbox_item: { prepare: () => both('public.ediel_outbox', "status='queued',locked_at=null,locked_by=null,attempts=0,send_attempt_count=0,current_send_attempt_id=null,blocked_reason=null,blocked_at=null") },
   ediel_activate_company_production_v1: platform({ args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events') }) }),

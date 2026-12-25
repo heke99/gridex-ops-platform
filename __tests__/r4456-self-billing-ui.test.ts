@@ -43,7 +43,7 @@ it('sparar antal dagar från bolaget utan standardfrist', async () => {
   expect(io.rpc).not.toHaveBeenCalled()
   io.rpc.mockResolvedValue({data:'saved'})
   await expect(saveSelfBillingSettingsAction(form({...data,objectionDays:'23',objectionFrom:'issuedOn'}))).rejects.toThrow('success=')
-  expect(io.rpc).toHaveBeenCalledWith('ediel_save_self_billing_settings_v1', expect.objectContaining({p_company_id:company,p_settings:expect.objectContaining({objectionDays:23,objectionFrom:'issuedOn'})}))
+  expect(io.rpc).toHaveBeenCalledWith('ediel_save_self_billing_terms_v1', expect.objectContaining({p_company_id:company,p_settings:expect.objectContaining({objectionDays:23,objectionFrom:'issuedOn'})}))
 })
 
 it('kräver besked om elektronisk faktura och bevarar säljarens egen serie', async () => {

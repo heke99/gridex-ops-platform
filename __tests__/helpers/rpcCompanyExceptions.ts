@@ -87,6 +87,7 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  canonical_actor_is_platform_admin: 'Svarar bara om en person är plattformens administratör. En vanlig handläggare får nej, oavsett bolag.',
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
     'ediel_apply_permission_source_v1', 'ediel_permission_source_is_current_v1', 'ediel_create_assigned_prodat_header_negative_v1',
     'ediel_create_bilateral_prodat_original_v1', 'ediel_create_outbound_ack_atomic_v1', 'ediel_create_outbound_ack_scope_atomic_v2',
@@ -119,6 +120,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   ...each('Läser eller räknar bara för det angivna bolaget.',
+    'ediel_production_payout_overview_v1', 'ediel_production_settlement_history_v1', 'ediel_read_production_settlement_settings_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
     'ediel_production_compensation_periods_v1', 'ediel_production_offer_open_v1', 'ediel_production_supply_start_gaps_v1',
     'ediel_read_compensation_settings_v1', 'ediel_read_production_settings_v1', 'ediel_test_system_reply_routes_v1',
@@ -130,7 +132,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_metering_archive_members_v1', 'gridex_missing_metering_points_v1', 'gridex_monthly_billing_state_v1',
     'gridex_producer_candidates_v1', 'gridex_producer_handlers_v1', 'gridex_transport_reviews_v1',
     'public_contract_feed_fingerprint_v1'),
-  ...each('Skriver bara för det angivna bolaget.',
+  ...each('Skriver bara för det angivna bolaget.', 'ediel_propose_production_payouts_v1',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',
@@ -138,7 +140,7 @@ export const WITHOUT_ID: Record<string, string> = {
   ...each('Plattformens egna uppgifter eller jobb. Tar varken bolag eller id från en kund.',
     'gridex_admin_agent_activation_actor_v1', 'gridex_admin_operations_contacts_v1', 'gridex_claim_area_replies_v1',
     'gridex_early_start_text_v1', 'gridex_internal_job_watch_v1'),
-  ...each('!Skriver bara för det angivna bolaget. Provets värden stannar på formkontrollen.',
+  ...each('!Skriver bara för det angivna bolaget. Provets värden stannar på formkontrollen.', 'ediel_save_production_settlement_settings_v1', 'ediel_save_self_billing_terms_v1',
     'ediel_open_test_system_reply_routes_v1', 'ediel_register_company_brp_v1', 'ediel_save_production_terms_v1',
     'ediel_save_self_billing_settings_v1', 'ediel_set_production_offer_v1', 'gridex_admin_save_ediel_contact_v2',
     'gridex_admin_set_supplier_areas_v1', 'gridex_admin_transfer_agent_v1', 'gridex_internal_job_claim_v1'),

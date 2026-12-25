@@ -20,21 +20,21 @@ $$;
 -- What a company may send in. The mandate belongs to the platform, and the self-billing text has one single source.
 CREATE FUNCTION gridex_production_settings.terms_by_writer_v1(p_company_id uuid, p_actor_user_id uuid, p_kind text, p_terms jsonb) RETURNS jsonb
 LANGUAGE plpgsql SET search_path TO pg_catalog AS $$
-DECLARE starts date; own jsonb; shared text; result jsonb := p_terms;
+DECLARE starts date; now_valid gridex_production_settings.term_versions; shared text;
 BEGIN
- SELECT s.terms->>'termsText' INTO shared FROM gridex_production_settings.self_billing_settings s WHERE s.company_id = p_company_id ORDER BY s.seq DESC LIMIT 1;
- IF shared IS NOT NULL THEN result := result || jsonb_build_object('selfBillingTerms', shared); END IF;
- IF coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id), false) THEN RETURN result; END IF;
  IF (p_terms->>'validFrom' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') IS NOT TRUE THEN RAISE EXCEPTION 'production_settings_invalid' USING ERRCODE = '22023'; END IF;
  BEGIN starts := (p_terms->>'validFrom')::date; EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'production_settings_invalid' USING ERRCODE = '22023'; END;
- own := (gridex_production_settings.current_terms_v1(p_company_id, p_kind, starts)).mandate;
+ now_valid := gridex_production_settings.current_terms_v1(p_company_id, p_kind, starts);
+ SELECT s.terms->>'termsText' INTO shared FROM gridex_production_settings.self_billing_settings s WHERE s.company_id = p_company_id ORDER BY s.seq DESC LIMIT 1;
+ -- A text that is planned for a later day is not brought forward by a new price.
+ IF shared IS NOT NULL THEN p_terms := p_terms || jsonb_build_object('selfBillingTerms', coalesce(now_valid.self_billing_terms, shared)); END IF;
  -- A later version with another mandate would be hidden by this one.
- IF nullif(p_terms->'mandate', 'null'::jsonb) IS DISTINCT FROM own OR EXISTS (SELECT FROM gridex_production_settings.term_versions t
-   WHERE t.company_id = p_company_id AND t.kind = p_kind AND t.valid_from > starts AND t.mandate IS DISTINCT FROM own
-    AND (gridex_production_settings.current_terms_v1(p_company_id, p_kind, t.valid_from)).id = t.id) THEN
+ IF NOT coalesce(public.canonical_actor_is_platform_admin(p_actor_user_id), false) AND (nullif(p_terms->'mandate', 'null'::jsonb) IS DISTINCT FROM now_valid.mandate
+  OR EXISTS (SELECT FROM gridex_production_settings.term_versions t WHERE t.company_id = p_company_id AND t.kind = p_kind AND t.valid_from > starts AND t.mandate IS DISTINCT FROM now_valid.mandate
+    AND (gridex_production_settings.current_terms_v1(p_company_id, p_kind, t.valid_from)).id = t.id)) THEN
   RAISE EXCEPTION 'production_mandate_platform_only' USING ERRCODE = '42501';
  END IF;
- RETURN result;
+ RETURN p_terms;
 END $$;
 
 DO $migration$
