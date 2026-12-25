@@ -14,6 +14,9 @@ it.each(jobs)(
   '$path',
   async ({ path }) => {
     const name = path.split('?')[0].split('/').at(-1)!
+    const job = path.replace('/api/cron/', '')
+    const internal = cron.tracked && ['analytics/daily', 'analytics/monthly', 'forecast/run', 'data-quality/scan', 'metering/deadline'].includes(job)
+    if (internal) vi.setSystemTime(new Date(job === 'forecast/run' ? '2026-12-07T04:05:00Z' : '2026-12-01T05:00:00Z'))
     if (name === 'deadline') vi.setSystemTime(new Date('2026-12-01T08:00:00Z'))
     if (name === 'alarm-mail') {
       await cron.db().exec(`set session_replication_role=replica;
@@ -52,6 +55,13 @@ it.each(jobs)(
           ? 11
           : 1
     vi.setSystemTime(Date.now() + minutes * 60000)
+    if (internal) {
+      // Only the lease of the interrupted job ages. The original claim must still exist.
+      const lost = await cron.db().query(`update automation_locks
+        set locked_at=locked_at-interval '61 minutes', expires_at=expires_at-interval '61 minutes'
+        where lock_key like 'internal-job:%:' || $1 returning company_id`, [job])
+      expect(lost.rows.length).toBeGreaterThan(0)
+    }
     const pair = await Promise.all([cron.run(path), cron.run(path)])
     const replay = await cron.run(path)
     const exclusive =
@@ -74,6 +84,11 @@ it.each(jobs)(
     if (monthly) expect(replay.body).toMatchObject({ completed: 3, busy: 0 })
     if (name === 'deadline') expect(replay.body.checked).toBe(3)
     if (path.endsWith('mode=gates')) expect(replay.body.result.capability_gates.selfTest.result).toBe('failed')
+    if (internal) {
+      const receipts = await cron.db().query(`select company_id, succeeded_at is not null as done, token is null as released
+        from gridex_internal_jobs.periods where job=$1 order by company_id`, [job])
+      expect(receipts.rows).toEqual([A, B, C].map(company_id => ({ company_id, done: true, released: true })))
+    }
     expect(cron.errors).toEqual([])
     expect(cron.unsupported).toEqual([])
   },
