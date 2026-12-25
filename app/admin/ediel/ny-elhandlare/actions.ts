@@ -4,6 +4,7 @@ import {isPlatformSuperAdminRole} from '@/lib/rbac/roleKeys'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { DEFAULT_SUPPLIER_CAPABILITIES } from '@/lib/ediel/tenant/supplierOnboarding'
 import { supabaseService as db } from '@/lib/supabase/service'
 import { stockholmLocalToUtc, strictIsoDate } from '@/lib/time/stockholm'
@@ -19,6 +20,7 @@ export async function onboardSupplierAction(form: FormData) {
   const url = PAGE+'?company='+company+'&environment='+environment
   const day = String(form.get('valid_from') ?? '')
   try { if (day) strictIsoDate(day) } catch { redirect(url+'&error=identity') }
+  if (environment === 'production') retryProductionApprovalAfterSave(company)
   const draft = {
     path: String(form.get('path') ?? ''),
     validFrom: day,

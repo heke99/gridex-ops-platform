@@ -511,7 +511,7 @@ def restore_blocking_output(before, boundary):
 # own last error is a download, an occupied port or a health check. The replay
 # has applied nothing yet. A failed SQL statement never matches.
 START_FAILURES = (
-    ('sql_failed', False, r'SQLSTATE|At statement:'),
+    ('sql_failed', False, r'^psql:|SQLSTATE|At statement:'),
     ('image_pull', True, r'^failed to (?:pull docker image|display json stream): '),
     ('port_in_use', True, r'^failed to start docker container .*(?:port is already allocated|address already in use)'),
     ('container_start', False, r'^failed to (?:start|create) docker container'),
@@ -523,15 +523,24 @@ START_FAILURES = (
 )
 RETRY_WAITS = (5, 15)
 
+# Lines that belong to the error above them. Any other line is an error of its own.
+START_ERROR_DETAILS = re.compile(r'^(?:$|\^+$|(?:LINE \d+|DETAIL|HINT|CONTEXT|QUERY): |Try (?:rerunning|configuring) )')
+
 def start_failure(output):
     text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output.decode('utf-8', 'replace'))
-    # The CLI prints its final error last. Container logs and its own download
-    # retries come before it and must not decide the cause.
-    for line in reversed(text.splitlines()):
-        line = re.sub(r'^\W*error:\s+', '', line.strip(), flags=re.I)
-        for cause, retry, pattern in START_FAILURES:
-            if re.search(pattern, line):
-                return cause, retry
+    # Only the final error decides. An earlier failure, such as a download that
+    # was tried again and succeeded, says nothing about why the start stopped.
+    lines = [line.strip() for line in text.splitlines()]
+    last = next((i for i in reversed(range(len(lines))) if not START_ERROR_DETAILS.search(lines[i])), None)
+    if last is None:
+        return 'unknown', False
+    line = re.sub(r'^\W*error:\s+', '', lines[last], flags=re.I)
+    for cause, retry, pattern in START_FAILURES:
+        if re.search(pattern, line):
+            return cause, retry
+    # The failed statement itself may be printed after its position.
+    if any(re.match(r'At statement: \d+', line) for line in lines):
+        return 'sql_failed', False
     return 'unknown', False
 
 def start_once():

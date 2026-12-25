@@ -31,6 +31,9 @@ SENSITIVE_NAME = re.compile(rb'(?i)' + CREDENTIAL_NAME)
 KEY_VALUE = re.compile(rb'(?i)((?:^|(?<=[^A-Za-z0-9_]))(?:export\s+)?["\']?' + CREDENTIAL_NAME
                        + rb'["\']?[ \t]*(?::(?![:=])|=)[ \t]*)(' + re.escape(REDACTED.encode())
                        + rb'|"(?:[^"\\\r\n]|\\.)*"|\'[^\'\r\n]*\'|[^\s,;}\]\r\n]+)')
+# A plain request header, as curl and debug output print it.
+AUTHORIZATION = re.compile(rb'(?i)(?<![A-Za-z0-9])authorization["\']?[ \t]*[:=][ \t]*["\']?(?:bearer|basic)[ \t]+(?!'
+                           + re.escape(REDACTED.encode()) + rb')([^\s"\'<>,;}\]\\]+)')
 URL_SCHEME = re.compile(rb'(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*://')
 URL_USER = re.compile(rb'[^\s/:@?#]+:')
 URL_AUTHORITY_END = re.compile(rb'[/\s?#]')
@@ -238,6 +241,7 @@ def _scrub_named_values(data, preserve_quotes=False, xml_entities=False):
                 quote = match[2][:1] if preserve_quotes else b'"'
                 replacement = quote + replacement + quote
             yield match.start(2), match.end(2), replacement
+    data = _apply_clean_spans(data, lambda clean: ((*match.span(1), REDACTED.encode()) for match in AUTHORIZATION.finditer(clean)), xml_entities=xml_entities)
     return scrub_url_passwords(_apply_clean_spans(data, spans, xml_entities=xml_entities), xml_entities=xml_entities)
 
 
