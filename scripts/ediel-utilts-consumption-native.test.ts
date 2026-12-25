@@ -23,7 +23,7 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import { processInboundUtiltsMessage } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
 import { recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, seedUtiltsConsumptionParties, setUtiltsReceiverRole, seedUtiltsIssuerHistoryGround, receiveUtiltsRetry, receiveObservedUtilts, seedSentE73ForUtiltsConsumption } from './helpers/utiltsConsumptionParties'
-import { assertUtiltsConsumptionNativeCatalog } from './helpers/utiltsConsumptionNativeCatalog'
+import { assertUtiltsConsumptionNativeCatalog, expectEmptyMeteringRow } from './helpers/utiltsConsumptionNativeCatalog'
 const forgedRefusal /* canonical transaction owner refuses a forged payload first */ = (specific: string) => new RegExp(`utilts_(${specific}|transaction_owner_(evidence_required|outcome_mismatch))`), ownIdentity /* a derived source is a new original: own field 505 per issuer */ = (raw: string) => raw.replaceAll('GRIDEX2607E66001', `D${randomUUID().replaceAll('-', '').slice(0, 15)}`)
 
 // Use real parsing, policy, preparation, RPC, SQL and both sink adapters. Observe final
@@ -867,7 +867,7 @@ it.each(['metering', 'billing'] as const)('atomic %s writer waits for concurrent
     else {
       // 19.0 (20270120600001, 20270120600002): an E66 value whose ownership changed is refused without a value
       // and leaves one open review for this company and message. An error would also have undone the review.
-      expect(result).toMatchObject({ data: null, error: null })
+      expectEmptyMeteringRow(result)
       expect(sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'type',issue_type,'status',status,'reason',extracted_identifiers->>'reason')),'[]') FROM public.ediel_unresolved_items WHERE source_message_id=${lit(f.original.id)}`))
         .toEqual([{ company: f.ids.company, type: 'billing_period_missing', status: 'open', reason: 'metering_ownership_changed' }])
     }

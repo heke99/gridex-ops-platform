@@ -449,11 +449,12 @@ SELECT pg_temp.swap_v1('gridex_received_sources.wire_tokens_bounded_v1(text,inte
 -- The envelope reader only uses the first segment, the UNB and UNH segments and an unfinished end. The rest is left out before it reads.
 CREATE FUNCTION gridex_ediel_technical_ack.envelope_segments_v1(p_body text, release_char text, terminator text) RETURNS text
     LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
- SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE (
+ -- An empty text has no segments and stays empty.
+ SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE coalesce((
   SELECT replace(replace(string_agg(s,terminator ORDER BY i),chr(4),release_char||terminator),chr(1),release_char||release_char)
   FROM (SELECT s,i,count(*) OVER() last,min(i) FILTER(WHERE btrim(s,E' \t')<>'') OVER() first
    FROM unnest(string_to_array(replace(replace(p_body,release_char||release_char,chr(1)),release_char||terminator,chr(4)),terminator))WITH ORDINALITY x(s,i))own
-  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')) END
+  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')),p_body) END
 $$;
 REVOKE ALL ON FUNCTION gridex_ediel_technical_ack.envelope_segments_v1(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 SELECT pg_temp.swap_v1('gridex_ediel_technical_ack.envelope(text)'::regprocedure,
@@ -1077,7 +1078,8 @@ CREATE FUNCTION gridex_utilts_binding.readings_key_v1(VARIADIC p_parts text[]) R
 $key$;
 -- What an answer check uses of the installations: their line and their two references.
 CREATE FUNCTION gridex_ediel_ack_guide.object_names_v1(objects jsonb) RETURNS text LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $names$
- SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)
+ -- Anything but a list is refused by the check itself, with its own error.
+ SELECT CASE WHEN jsonb_typeof(objects)='array' THEN (SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)) ELSE objects::text END
 $names$;
 CREATE FUNCTION gridex_utilts_binding.remember_reading_v1(p_reader text,p_key text,p_reading jsonb) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $remember$
  INSERT INTO gridex_utilts_binding.prepared_readings(reader,content_sha256,reading) VALUES(p_reader,sha256(convert_to(p_key,'UTF8')),coalesce(p_reading,'null')) ON CONFLICT DO NOTHING

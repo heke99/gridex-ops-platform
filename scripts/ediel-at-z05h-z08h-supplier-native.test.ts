@@ -646,18 +646,30 @@ function oldRowsPreserved(before:unknown,after:unknown){
 // NY.02, KQ7 (20270120602000): the single installation of a received PRODAT has
 // either an answer or exactly one open task for a person, never both and never
 // neither. No other row of any company may differ from the state before.
-function expectOnlyAnswerReview(before:ReturnType<typeof graph>,companyId:string,sourceId:string){
- const after=graph(),added=newRows(before.tasks,after.tasks)
- const answers=sql<{family:string;outcome:string}[]>(`SELECT coalesce(jsonb_agg(jsonb_build_object('family',message_family,'outcome',ack_outcome) ORDER BY message_family),'[]') FROM public.ediel_messages WHERE company_id=${literal(companyId)} AND related_message_id=${literal(sourceId)} AND direction='outbound'`)
- const context=JSON.stringify({answers,added})
- expect(answers.filter(a=>a.family==='APERAK'&&a.outcome!=='negative'),context).toEqual([])
- // A negative CONTRL answers the whole interchange, so no line is left open then.
- if(answers.some(a=>a.family==='APERAK'||a.family==='CONTRL'&&a.outcome==='negative'))expect(added,context).toEqual([])
- else{
-  expect(added,context).toHaveLength(1)
-  expect(added[0]).toMatchObject({company_id:companyId,task_type:'ediel_answer_review',status:'open',customer_id:null,site_id:null,metering_point_id:null,resolved_at:null,
-   metadata:{createdBy:'ediel_answer_review',edielMessageId:sourceId,openLines:[1],contrlMissing:false}})
- }
+// The four possible outcomes, with every answer to the original and what the task says is left:
+const answered={
+ // The own line is rejected in a negative APERAK. Nothing is left for a person.
+ rejected:{answers:['APERAK negative','CONTRL positive'],task:null},
+ // A negative CONTRL answers the whole interchange. Nothing is left for a person.
+ syntax:{answers:['CONTRL negative'],task:null},
+ // The file is received but its line is neither accepted nor rejected: a person decides.
+ open:{answers:['CONTRL positive'],task:{openLines:[1],contrlMissing:false}},
+ // 22.1: without its application reference (311) the reply route of the CONTRL cannot be selected. The line is
+ // answered by the negative APERAK, and the task tells a person that the CONTRL is not sent.
+ contrlMissing:{answers:['APERAK negative'],task:{openLines:[],contrlMissing:true}},
+} as const
+// Expected outcome for each required field omitted from H05. 312 is never born as a message.
+const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','207country':'open','208country':'open',
+ '207':'syntax','208':'syntax','227':'syntax','233':'syntax','262':'syntax','250':'syntax',
+ ...Object.fromEntries(['202','205','206','314','209','211','223','260','226','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
+function expectOnlyAnswerReview(before:ReturnType<typeof graph>,companyId:string,sourceId:string,outcome:keyof typeof answered='open'){
+ const after=graph(),added=newRows(before.tasks,after.tasks),expected=answered[outcome]
+ const answers=sql<string[]>(`SELECT coalesce(jsonb_agg(message_family||' '||ack_outcome ORDER BY message_family),'[]') FROM public.ediel_messages WHERE company_id=${literal(companyId)} AND related_message_id=${literal(sourceId)} AND direction='outbound'`)
+ const context=JSON.stringify({outcome,answers,added})
+ expect(answers,context).toEqual(expected.answers)
+ expect(added,context).toHaveLength(expected.task?1:0)
+ if(expected.task)expect(added[0]).toMatchObject({company_id:companyId,task_type:'ediel_answer_review',status:'open',customer_id:null,site_id:null,metering_point_id:null,resolved_at:null,
+  metadata:{createdBy:'ediel_answer_review',edielMessageId:sourceId,...expected.task}})
  expect({...after,tasks:after.tasks.filter(row=>!added.includes(row))},context).toEqual(before)
  return after
 }
@@ -735,7 +747,8 @@ async function rejectPhysicalEnd(f:Awaited<ReturnType<typeof hEndGround>>,raw:st
    expect(answers[0].raw).toContain('BGM+++27');expect(answers[0].raw).toContain("ERC+41::260'FTX+AAO++314::260")
   }
  }else expect(birthError).toBeInstanceOf(ExpectedPhysicalBirthRefusal)
- const reviewed=m?expectOnlyAnswerReview(before,f.companyId,m.sourceId):before
+ if(m)expect(Object.keys(omittedOutcome),field).toContain(field)
+ const reviewed=m?expectOnlyAnswerReview(before,f.companyId,m.sourceId,omittedOutcome[field]):before
  if(!m)expect(graph()).toEqual(before)
  // Genuine technical/negative responses can be created; all business receipts
  // and the old outbox/ACK rows must remain unchanged.

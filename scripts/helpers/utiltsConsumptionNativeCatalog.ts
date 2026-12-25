@@ -220,3 +220,10 @@ export function assertUtiltsConsumptionNativeCatalog() {
     expect(receipt.oidPreservationCompared).toBe(true)
   }
 }
+
+/** The metering writer returns one metering_values row. PostgREST sends no value as that row with every field empty. */
+export function expectEmptyMeteringRow(result: { data: unknown; error: unknown }) {
+  expect(result.error).toBeNull()
+  expect(result.data).toMatchObject({ id: null, company_id: null, quantity: null })
+  expect(Object.values(result.data as Record<string, unknown>).filter(value => value !== null)).toEqual([])
+}
