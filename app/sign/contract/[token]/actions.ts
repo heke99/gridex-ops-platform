@@ -3,6 +3,7 @@
 import { headers } from 'next/headers'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { PRODUCTION_OFFERS_CLOSED } from '@/lib/production/offerGate'
+import { CONSUMER_INVOICE_FEE_REFUSAL_CODE } from '@/lib/customer-contracts/consumerInvoiceFee'
 import { finalizeOnlineContractSignature, loadOnlineSignatureReceipt, onlineSignatureFailureCode } from '@/lib/customer-contracts/onlineSigning'
 
 function firstForwardedIp(value: string | null): string | null {
@@ -64,7 +65,7 @@ export async function signContractAction(formData: FormData) {
           console.error('[contract-signing] failure_record_unavailable')
         }
       }
-      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : 'not_signed'}`)
+      redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : code === CONSUMER_INVOICE_FEE_REFUSAL_CODE ? 'new_agreement_needed' : 'not_signed'}`)
     }
   }
 

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { resolvePublicContractOffer } from "@/lib/website/publicContracts";
@@ -98,6 +98,9 @@ function offer(amount: number): PublicContractOffer {
   };
 }
 
+// Priset i provet har en fakturaavgift. En konsument kan teckna ett sådant avtal till och med 2026.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T12:00:00Z") }) });
+afterEach(() => { vi.useRealTimers() });
 beforeEach(() => {
   vi.mocked(resolvePublicContractOffer).mockReset();
   vi.mocked(resolvePricingConfiguration).mockReset();

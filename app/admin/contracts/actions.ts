@@ -16,6 +16,7 @@ import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
 import { buildCanonicalContractPricingCommand } from "@/lib/pricing/canonicalInvoiceFee";
 import { commercialComponentAsPriceComponent } from "@/lib/pricing/commercialModel";
 import { toSafeContractErrorPersisted } from "@/lib/errors/safeActionErrors";
+import { CONSUMER_INVOICE_FEE_REFUSED_MESSAGE, consumerInvoiceFeeRefused } from "@/lib/customer-contracts/consumerInvoiceFee";
 import { parseAdminContractForm } from "@/lib/contracts/adminContractSchema";
 import { requireContractPermissionAction } from "@/lib/contracts/permissions";
 import { contractLifecycleError, type ContractLifecycleRpcResult } from "@/lib/contracts/lifecycleErrors";
@@ -337,6 +338,10 @@ async function saveContractOfferActionImpl(
       input.priceOptions.find((option) => option.default)
         ?.price_option_reference ?? null,
   };
+
+  if (consumerInvoiceFeeRefused({ customerType: input.customerType, energyDirection: normalizedPricing.snapshot.energy_direction, invoiceFeeSek: input.invoiceFeeSek })) {
+    throw new Error(CONSUMER_INVOICE_FEE_REFUSED_MESSAGE);
+  }
 
   const payload = {
     name: input.name,

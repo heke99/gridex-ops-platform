@@ -22,6 +22,7 @@ import {
   resolvePublicContractOffer,
   type PublicContractOffer,
 } from "@/lib/website/publicContracts";
+import { CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE, consumerInvoiceFeeRefused } from "@/lib/customer-contracts/consumerInvoiceFee";
 import { fixedPriceOreForArea } from "@/lib/pricing/fixedAreaPricing";
 import { resolveQuotePublicContractOffer } from "@/lib/website/quotePublicOfferRead";
 import { websiteSettlementForContract } from "@/lib/pricing/websiteSettlement";
@@ -507,6 +508,14 @@ export async function calculateOfferQuote(input: {
     throw new OfferQuoteError(
       messages[invoiceFeeReadiness.code],
       invoiceFeeReadiness.code,
+      422,
+      "offer_reference",
+    );
+  }
+  if (consumerInvoiceFeeRefused({ customerType, energyDirection: offer.energy_direction, invoiceFeeSek: invoiceFeeReadiness.amount })) {
+    throw new OfferQuoteError(
+      CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE,
+      "invoice_fee_not_allowed_for_consumer",
       422,
       "offer_reference",
     );

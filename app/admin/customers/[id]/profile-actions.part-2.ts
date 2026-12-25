@@ -9,9 +9,10 @@ import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 
 import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
 import { endCustomerOnRequest } from "@/lib/customer-contracts/waitingNewBusiness"
+import { endCustomerKeepingSwitch } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { logUsageEvent } from "@/lib/audit/actionLogger"
 import type { CustomerActionState } from "./customer-action-state"
-import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, requireCompanyMayEndCustomer, runCustomerCardAction } from './profile-actions.part-1'
+import { CustomerActionError, getActorUserId, getNullableString, getString, insertAuditLog, readConfirmedSwitchReason, requireCompanyMayEndCustomer, runCustomerCardAction, throwIfConfirmedSwitch } from './profile-actions.part-1'
 
 export async function deleteStorageObjectsForCustomer(
   customerId: string,
@@ -201,7 +202,10 @@ export async function archiveCustomerImpl(
   // Customer, sites, metering points, contracts, switch requests and the
   // audit row are written in one transaction; any failure rolls back all.
   const endedBy = parseContractEndedBy(formData.get("ended_by"));
-  const { data, error } = endedBy === "customer" || endedBy === "switch"
+  const switchReason = readConfirmedSwitchReason(formData);
+  const { data, error } = switchReason
+    ? await endCustomerKeepingSwitch({ companyId, customerId, actorUserId, switchReason, endedBy, mode: "archive", reason: archiveReason })
+    : endedBy === "customer" || endedBy === "switch"
     ? await endCustomerOnRequest({ companyId, customerId, actorUserId, endedBy, mode: "archive", reason: archiveReason })
     : await supabaseService.rpc("gridex_archive_customer_v1", {
       p_company_id: companyId,
@@ -210,7 +214,10 @@ export async function archiveCustomerImpl(
       p_reason: archiveReason,
     });
 
-  if (error) throw error;
+  if (error) {
+    throwIfConfirmedSwitch(error, customerId);
+    throw error;
+  }
 
   const result = (data ?? {}) as ArchiveCustomerRpcResult;
   const switchIds = result.failed_switch_request_ids ?? [];

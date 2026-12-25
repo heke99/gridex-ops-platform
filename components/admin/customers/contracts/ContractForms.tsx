@@ -1,5 +1,7 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
+import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
+import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/consumerInvoiceFee";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";
@@ -828,8 +830,9 @@ function ManualPriceFields() {
         </Field>
 
         <Field label="Fakturaavgift (SEK/faktura)">
-          <input name="invoice_fee_sek" className={inputClassName()} />
+          <input name="invoice_fee_sek" defaultValue="0" className={inputClassName()} />
         </Field>
+        <InvoiceFeeNotice field="invoice_fee_sek" />
       </div>
     </SectionCard>
   );
@@ -1096,6 +1099,7 @@ export function CreateFromOfferForm({
         <div>Villkor: {offer.terms_version ?? "—"}</div>
         <div>Månadsavgift: {offer.monthly_fee_sek ?? "—"} SEK</div>
         <div>Fakturaavgift: {offer.invoice_fee_sek ?? "—"} SEK/faktura</div>
+        {Number(offer.invoice_fee_sek ?? 0) > 0 ? <p className="sm:col-span-2 text-amber-900">{INVOICE_FEE_NOTICE}</p> : null}
         <div>Fast pris: {offer.fixed_price_ore_per_kwh ?? "—"} öre/kWh</div>
         <div>Påslag: {offer.spot_markup_ore_per_kwh ?? "—"} öre/kWh</div>
         <div>
