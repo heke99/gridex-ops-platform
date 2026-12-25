@@ -1,7 +1,7 @@
 # Samtidighetsprov i PostgreSQL
 
 Kör som vanlig användare på Linux med projektets utvecklingsberoenden installerade.
-Lägg PostgreSQL 16 eller senare med `initdb`, `postgres` och `pg_ctl` i PATH.
+Lägg PostgreSQL 17 eller senare med `initdb`, `postgres` och `pg_ctl` i PATH.
 Vitest behöver också Node-modulen `pg` i version 8. Den kan ligga utanför repot.
 
 ```sh

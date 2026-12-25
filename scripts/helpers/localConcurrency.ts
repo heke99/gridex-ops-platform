@@ -53,7 +53,8 @@ export class LocalCluster {
     this.started = true
     const db = await this.connect()
     const { rows } = await db.query<{ version: number }>("select current_setting('server_version_num')::int as version")
-    if (rows[0].version < 160000) throw Error('PostgreSQL 16 eller senare krävs.')
+    // Schemabilden använder rättigheten MAINTAIN, som kom i version 17.
+    if (rows[0].version < 170000) throw Error('PostgreSQL 17 eller senare krävs.')
     console.log('PostgreSQL', rows[0].version)
     return db
   }
