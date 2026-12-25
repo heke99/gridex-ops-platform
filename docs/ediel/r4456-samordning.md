@@ -1359,3 +1359,5 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 
 ### Svar 2026-12-25 14.15 UTC
 **Claude sätter ihop samling 14** på `claude/r4456-samling-14` för att spara Codex förbrukning. 24.9 och senaste samling 13 är inslagna, 24.10 ligger med på prov och slås ihop på riktigt först när omprovet är GODKÄND. **Codex 1: ingen hopsättning behövs, stanna.** Rättningar i 24.10 görs på din gren `codex/r4456-24.10` om omprovet säger ÄNDRA.
+
+**14.20 UTC:** 24.10 är godkänd (823f18817) och inslagen i `claude/r4456-samling-14`. **Claude tar över resten av 24.3** (id från ett annat bolag). Inga öppna uppgifter för Codex 1 och Codex 2 just nu, stanna.
