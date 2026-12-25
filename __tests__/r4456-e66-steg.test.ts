@@ -1063,6 +1063,123 @@ it.each([
     .toEqual([{ resolution_notes: 'Punkten är såld', resolved_by: c.actor }])
 }, 300000)
 
+/** Alla värden är lagrade när punkten ändras. Svaret på begäran kan då inte räknas av. */
+const heldRequest = async (kind: 'customer' | 'company') => {
+  const a = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261116')
+  const payload = reply(request.reference, wire(a.external), wire(a.external, 4, 15))
+  const [before] = await rows<{ value: string }>(`select ${kind}_id value from metering_points where id=$1`, [a.id])
+  const other = kind === 'company' ? principals[1].id : randomUUID()
+  const move = (value: string) => stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    if (kind === 'customer') await tx.query(`insert into customers(id,company_id,customer_type,full_name) values ($1,$2,'private','Annan Kund') on conflict do nothing`, [other, c.id])
+    await tx.query(`update metering_points set ${kind}_id=$2 where id=$1`, [a.id, value])
+  })
+  // Före svaren, eller efter svaren och före begäran.
+  const resume = await (kind === 'customer'
+    ? interruptWhen('ediel_messages', 'insert', "new.direction='outbound' and new.message_family='APERAK'")
+    : interruptWhen('gridex_e66_intake.point_request_basis', 'update', 'true'))
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours: 48 })
+  await resume()
+  await move(other)
+  await release(payload)
+  await run(2)
+  return { a, request, payload, source: await sourceOf(payload), restore: () => move(before.value) }
+}
+const notUpdated = async (payload: string) => (await allCases(payload)).filter(item => item.reason === 'e66_request_not_updated').map(item => item.status)
+
+it.each([
+  ['kund', 'customer', 'timme'], ['kund', 'customer', 'prova'], ['bolag', 'company', 'timme'],
+] as const)('25.9: punkten byter %s efter lagringen: begäran uppdateras när felet är rättat (%s, %s)', async (_name, kind, way) => {
+  const { request, payload, source, restore } = await heldRequest(kind)
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  expect(await notUpdated(payload)).toEqual(['open'])
+  expect(await status(payload)).toMatchObject({ phase: 'qualification', lease_token: null, hourly: true })
+  expect((await stuck()).find(item => item.sourceId === source)).toMatchObject({ transactionId: null, cause: 'e66_request_not_updated', canRetry: true, canClose: true })
+  // Ett nytt försök utan rättning ger samma ärende, inte ett till.
+  await release(payload)
+  await run()
+  expect(await notUpdated(payload)).toEqual(['open'])
+  await restore()
+  if (way === 'prova') expect(await decide(source, null, 'retry')).toBe('ok')
+  else await release(payload)
+  expect(await run(2)).toBe('[]')
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 48 })
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await notUpdated(payload)).toEqual(['resolved'])
+  expect((await stuck()).filter(item => item.sourceId === source)).toEqual([])
+}, 300000)
+
+it('25.9: punkten är hos ett annat bolag en stund under lagringen: begäran blir ändå klar', async () => {
+  const a = await register(newId())
+  const request = await ownRequest(a, '20261114', '20261116')
+  const payload = reply(request.reference, wire(a.external), wire(a.external, 4, 15))
+  const move = (company: string) => stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query('update metering_points set company_id=$2 where id=$1', [a.id, company])
+  })
+  const resume = await step(8)
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await resume()
+  await move(principals[1].id)
+  await release(payload)
+  await run()
+  expect(await held(a.external)).toEqual([{ status: 'open' }, { status: 'open' }])
+  await move(c.id)
+  await release(payload)
+  expect(await run(2)).toBe('[]')
+  expect(await requestState(request.id)).toEqual({ ...full, hours: 48 })
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await openCases(payload)).toEqual([])
+}, 300000)
+
+it('25.9: begäran kan inte uppdateras och handläggaren avslutar: värden och svar står kvar', async () => {
+  const { a, request, payload, source } = await heldRequest('customer')
+  expect(await decide(source, null, 'close', 'Kunden har flyttat')).toBe('ok')
+  expect(await run(2)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 7 }])
+  expect(await notUpdated(payload)).toEqual(['resolved'])
+}, 300000)
+
+it.each([['utan begäran', false], ['som svar på begäran', true]])('25.9: en nyare fil har ersatt det ena av två dygn, %s: det andra dygnet lagras', async (_name, requested) => {
+  const a = await register(newId()), b = await register(newId())
+  const request = requested ? await ownRequest(a, '20261114', '20261116') : null
+  const wires = [wire(a.external, 3, 14, 4), wire(b.external)]
+  const older = request ? reply(request.reference, ...wires) : file(...wires)
+  later()
+  const newer = file(wire(a.external, 9), wire(b.external, 5)).replace(/(IDE\+24\+)H/g, '$1N')
+  send(newer)
+  expect(await run(3)).toBe('[]')
+  expect(await values(a.id)).toEqual(day(9))
+  send(older)
+  expect(await run(5)).toBe('[]')
+  expect(await status(older)).toMatchObject({ phase: 'points_complete', replies: [APERAK, APERAK, CONTRL] })
+  expect((await openCases(older)).map(item => item.reason)).toEqual(requested ? ['e66_series_not_requested'] : [])
+  expect(await replaced(older)).toEqual([{ n: 48, hours: 48 }])
+  // Det nyare dygnet står kvar. Det andra kommer från den äldre filen.
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 9 + 24 * 4 }])
+  expect(await values(b.id)).toEqual(day(5))
+  if (request) expect(await requestState(request.id)).toEqual({ status: 'sent', received: false, coverage: 'partial', missing: 24, hours: 24 })
+}, 300000)
+
+it('25.9: en äldre fil för en annan period ersätter inte en nyare serie', async () => {
+  const a = await register(newId()), b = await register(newId())
+  const first = file(wire(a.external, 9), wire(b.external))
+  later()
+  const newer = file(wire(a.external, 3, 14, 4), wire(b.external, 5)).replace(/(IDE\+24\+)H/g, '$1N')
+  send(first)
+  expect(await run(3)).toBe('[]')
+  send(newer)
+  await run(3)
+  expect(await values(a.id)).toEqual(day(9))
+  expect((await openCases(newer)).map(item => item.reason)).toEqual(['utilts_consumption_correction_binding_invalid'])
+}, 300000)
+
 it('25.9: timmar som redan ligger på förra kunden flyttas aldrig', async () => {
   const { a, owner, source } = await changedOwner(false, 8)
   await owner.supplied()

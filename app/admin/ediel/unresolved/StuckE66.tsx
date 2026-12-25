@@ -1,0 +1,43 @@
+import Link from 'next/link'
+import type { listStuckE66 } from '@/lib/ediel/operations/stuckE66'
+import { formatAdminDateTime } from '@/lib/ui/format'
+import { decideStuckE66Action } from './actions'
+
+export default function StuckE66({ items, companyId, notice }: {
+  items: Awaited<ReturnType<typeof listStuckE66>> | null; companyId: string; notice: { text: string; ok: boolean } | null
+}) {
+  if (items?.length === 0 && !notice) return null
+  return <section id="stannade" aria-labelledby="stannade-rubrik" className="space-y-3 rounded-2xl border bg-white p-4">
+    <h2 id="stannade-rubrik" className="font-bold">Stannade mätvärdesfiler i valt bolag</h2>
+    {notice ? <p role={notice.ok ? 'status' : 'alert'} className="font-semibold">{notice.text}</p> : null}
+    {items === null ? <p role="alert">Stannade mätvärdesfiler kunde inte läsas.</p> : null}
+    {items?.map(item => <article key={item.sourceId + (item.transactionId ?? '')} className="space-y-2 border-t pt-3">
+      <h3 className="font-medium">Mätpunkt {item.externalPoint ?? 'saknas'}{item.environment === 'production' ? '' : ' · Test'}</h3>
+      <p>{item.label}</p>
+      {item.since ? <p className="text-sm">{item.waiting ? 'Väntar' : 'Stannade'} sedan {formatAdminDateTime(item.since)}</p> : null}
+      <Link href={'/admin/ediel/messages/' + item.sourceId} className="underline">Öppna meddelandet</Link>
+      {item.canRetry ? <Decision item={item} companyId={companyId} decision="retry" button="Pröva om filen"
+        text="Filen prövas från originalet mot dagens uppgifter. Varje timme får kunden i sin leveransperiod. Sparade värden ändras inte." /> : null}
+      {item.canClose ? <Decision item={item} companyId={companyId} decision="close" button="Avsluta med skäl"
+        text={(item.cause === 'e66_request_not_updated' ? 'Mätvärdena och svaren står kvar.' : 'Inga fler mätvärden läses in och inget positivt svar skickas.')
+          + ' En begäran som filen svarar på är fortfarande öppen. Beslutet kan inte ångras.'} /> : null}
+    </article>)}
+  </section>
+}
+
+function Decision({ item, companyId, decision, button, text }: {
+  item: { sourceId: string; transactionId: string | null }; companyId: string; decision: 'retry' | 'close'; button: string; text: string
+}) {
+  return <details>
+    <summary className="cursor-pointer">{button}</summary>
+    <form action={decideStuckE66Action} className="mt-2 space-y-2">
+      <input type="hidden" name="companyId" value={companyId} />
+      <input type="hidden" name="sourceId" value={item.sourceId} />
+      <input type="hidden" name="transactionId" value={item.transactionId ?? ''} />
+      <input type="hidden" name="decision" value={decision} />
+      <p>{text}</p>
+      {decision === 'close' ? <label>Skäl utan personuppgifter<textarea className="block w-full rounded border p-2" name="note" required maxLength={1000} /></label> : null}
+      <button type="submit" className="rounded border px-3 py-2">{button}</button>
+    </form>
+  </details>
+}

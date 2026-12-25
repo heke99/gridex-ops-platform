@@ -224,10 +224,12 @@ BEGIN
     WHERE (r.company_id,r.environment,r.value_id)=(p_company,p_environment,current_value.id)
       AND r.source_message_id<>p_source
       AND r.value_hash=gridex_utilts_binding.application_value_hash_v1(current_value)
-      AND ((h.version_no>1 AND h.supersedes_series_id IS NOT NULL)
+      -- A newer file for another period has its own version chain.
+      AND ((h.period_start,h.period_end) IS DISTINCT FROM (own.period_start,own.period_end)
+        OR (h.version_no>1 AND h.supersedes_series_id IS NOT NULL)
         OR (own.version_no>1 AND own.supersedes_series_id IS NULL AND NOT own.is_current))
-      AND (h.series_kind,h.message_code,h.external_metering_point_id,h.period_start,h.period_end,h.resolution)
-        =(own.series_kind,own.message_code,own.external_metering_point_id,own.period_start,own.period_end,own.resolution)
+      AND (h.series_kind,h.message_code,h.external_metering_point_id,h.resolution)
+        =(own.series_kind,own.message_code,own.external_metering_point_id,own.resolution)
       AND (h.grid_area_id,h.product_id) IS NOT DISTINCT FROM (own.grid_area_id,own.product_id)
       AND coalesce(h.latest_update_date,h.registration_date)>coalesce(own.latest_update_date,own.registration_date))
   THEN
@@ -440,6 +442,105 @@ BEGIN
   END IF;
 END $$;
 
+CREATE OR REPLACE FUNCTION gridex_e66_intake.store_point_chunk_v1(
+  p_company uuid,p_environment text,p_mailbox uuid,p_source uuid,p_actor uuid,p_ide text
+) RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE
+  c gridex_utilts_binding.contracts;
+  total integer;
+  cursor_before integer;
+  cursor_now integer;
+  saved integer;
+  item integer;
+  effects jsonb;
+  cause text;
+BEGIN
+  SELECT k.* INTO STRICT c FROM gridex_e66_intake.mixed_accepted_transactions t
+    JOIN gridex_utilts_binding.contracts k ON
+      (k.source_message_id,k.company_id,k.environment,k.transaction_id,k.series_id,k.contract_hash)
+      =(t.source_id,p_company,p_environment,t.transaction_id,t.series_id,t.contract_hash)
+    WHERE (t.source_id,t.transaction_id)=(p_source,p_ide);
+  total:=jsonb_array_length(c.contract->'observations');
+  SELECT j.next_ordinal INTO cursor_before FROM gridex_e66_metering_stage.mixed_jobs j
+    WHERE (j.source_id,j.transaction_id)=(p_source,p_ide);
+  cursor_before:=coalesce(cursor_before,0);
+  cursor_now:=cursor_before;
+  -- An earlier step may have stored every hour before the seal was refused.
+  IF cursor_before<total THEN
+    BEGIN
+      cursor_now:=(gridex_e66_metering_stage.consume_mixed_chunk_v1(
+        p_company,p_environment,p_mailbox,p_source,p_actor,p_ide,cursor_before,8)->>'nextOrdinal')::integer;
+    EXCEPTION WHEN SQLSTATE 'P0U01' THEN
+      IF SQLERRM NOT IN ('utilts_consumption_stale_version','utilts_consumption_late_history','utilts_consumption_correction_binding_invalid') THEN RAISE; END IF;
+      -- A newer file owns at least one of these hours. Take them one by one.
+      WHILE cursor_now<least(cursor_before+8,total) LOOP
+        BEGIN
+          PERFORM gridex_e66_metering_stage.consume_mixed_chunk_v1(
+            p_company,p_environment,p_mailbox,p_source,p_actor,p_ide,cursor_now,1);
+        EXCEPTION WHEN SQLSTATE 'P0U01' THEN
+          IF SQLERRM NOT IN ('utilts_consumption_stale_version','utilts_consumption_late_history','utilts_consumption_correction_binding_invalid') THEN RAISE; END IF;
+          cause:=SQLERRM;
+          BEGIN
+            PERFORM gridex_e66_intake.record_point_replaced_hour_v1(
+              p_company,p_environment,p_source,p_ide,cursor_now,c.contract,p_actor);
+          EXCEPTION WHEN SQLSTATE 'P0U01' THEN
+            -- Keep the hours before this one. The next step meets it first.
+            IF cursor_now=cursor_before THEN
+              -- The stored value belongs to another period but not to a newer file.
+              IF cause='utilts_consumption_correction_binding_invalid' AND SQLERRM='e66_newer_value_missing'
+              THEN RAISE EXCEPTION '%',cause USING ERRCODE='P0U01'; END IF;
+              RAISE;
+            END IF;
+            EXIT;
+          END;
+          INSERT INTO gridex_e66_metering_stage.mixed_jobs(source_id,transaction_id,observation_count,next_ordinal)
+            VALUES(p_source,p_ide,total,cursor_now+1)
+            ON CONFLICT (source_id,transaction_id) DO UPDATE SET next_ordinal=excluded.next_ordinal;
+          INSERT INTO gridex_e66_metering_stage.mixed_chunk_receipts
+            (source_id,transaction_id,start_ordinal,actor_id,requested_limit,next_ordinal)
+            VALUES(p_source,p_ide,cursor_now,p_actor,1,cursor_now+1);
+        END;
+        cursor_now:=cursor_now+1;
+      END LOOP;
+    END;
+    IF cursor_now IS NULL OR cursor_now<=cursor_before OR cursor_now>least(cursor_before+8,total)
+    THEN RAISE EXCEPTION 'e66_point_cursor_invalid'; END IF;
+  END IF;
+  SELECT j.next_ordinal INTO STRICT saved FROM gridex_e66_metering_stage.mixed_jobs j
+    WHERE (j.source_id,j.transaction_id,j.observation_count)=(p_source,p_ide,total);
+  IF saved IS DISTINCT FROM cursor_now THEN RAISE EXCEPTION 'e66_point_cursor_invalid'; END IF;
+  IF cursor_now<total THEN RETURN; END IF;
+
+  FOR item IN SELECT e.ordinal FROM gridex_e66_metering_stage.mixed_effects e
+    JOIN public.metering_values m ON (m.company_id,m.id)=(p_company,e.metering_id)
+    WHERE (e.source_id,e.transaction_id)=(p_source,p_ide) AND NOT (m.is_current AND m.revision_status='current')
+    ORDER BY e.ordinal LOOP
+    PERFORM gridex_e66_intake.record_point_replaced_hour_v1(p_company,p_environment,p_source,p_ide,item,c.contract,p_actor);
+  END LOOP;
+  IF NOT EXISTS(SELECT FROM gridex_e66_intake.point_replaced_hours x WHERE (x.source_id,x.transaction_id)=(p_source,p_ide)) THEN
+    PERFORM gridex_e66_metering_stage.seal_mixed_normalization_v1(
+      p_company,p_environment,p_mailbox,p_source,p_actor,p_ide);
+    RETURN;
+  END IF;
+  IF gridex_utilts_binding.stored_contract_v1(p_company,p_source,p_ide) IS DISTINCT FROM c.contract
+  THEN RAISE EXCEPTION 'mixed_normalization_child_unavailable' USING ERRCODE='55000'; END IF;
+  SELECT jsonb_agg(CASE WHEN x.source_id IS NOT NULL
+      THEN jsonb_build_object('ordinal',i,'replaced',true,'meteringId',x.current_value_id)
+      ELSE jsonb_build_object('ordinal',i,'meteringId',e.metering_id,'normalizedId',e.normalized_id) END ORDER BY i)
+    INTO effects
+    FROM generate_series(0,total-1) i
+    LEFT JOIN gridex_e66_intake.point_replaced_hours x
+      ON (x.source_id,x.transaction_id,x.ordinal,x.contract_hash)=(p_source,p_ide,i,c.contract_hash)
+    LEFT JOIN gridex_e66_metering_stage.mixed_effects e ON (e.source_id,e.transaction_id,e.ordinal)=(p_source,p_ide,i)
+    WHERE x.source_id IS NOT NULL OR gridex_e66_metering_stage.current_mixed_application_v1(
+      p_company,p_environment,p_source,p_ide,i,e.metering_id,c.contract)=e.normalized_id;
+  IF jsonb_array_length(effects) IS DISTINCT FROM total
+  THEN RAISE EXCEPTION 'mixed_normalization_effect_unavailable' USING ERRCODE='55000'; END IF;
+  INSERT INTO gridex_e66_metering_stage.mixed_normalization_receipts
+    (source_id,transaction_id,actor_id,contract_hash,ordered_effects)
+    VALUES(p_source,p_ide,p_actor,c.contract_hash,effects);
+END $$;
+
 CREATE OR REPLACE FUNCTION public.gridex_step_e66_point_delivery_v1(
   p_company uuid,p_environment text,p_mailbox uuid,p_source uuid,p_actor uuid,p_lease uuid
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
@@ -582,7 +683,18 @@ BEGIN
     THEN RAISE EXCEPTION 'e66_point_delivery_e10_reply_required'; END IF;
   END LOOP;
   -- Also when an unrequested IDE is set aside: it says nothing about the request.
-  PERFORM gridex_e66_intake.sync_point_request_v1(w,p_actor);
+  -- A request that cannot be updated now is tried again every hour, until it
+  -- succeeds or a person closes it with a reason.
+  -- The link is taken away while the point belongs to another company.
+  UPDATE public.ediel_messages x SET metering_point_id=p.id
+    FROM public.grid_owner_data_requests r JOIN public.metering_points p ON (p.company_id,p.id)=(r.company_id,r.metering_point_id)
+    WHERE (x.company_id,x.id)=(p_company,p_source) AND x.metering_point_id IS NULL
+      AND (r.company_id,r.id)=(p_company,gridex_e66_intake.point_request_v1(p_source));
+  IF NOT EXISTS(SELECT FROM gridex_e66_intake.delivery_decisions n
+      WHERE n.source_id=p_source AND n.transaction_id IS NULL AND n.decision='close') THEN
+    PERFORM gridex_e66_intake.sync_point_request_v1(w,p_actor);
+    held:=held OR EXISTS(SELECT FROM gridex_e66_intake.point_request_basis b WHERE b.source_id=p_source AND b.outcome='held');
+  END IF;
   IF held THEN
     UPDATE gridex_e66_intake.work SET lease_actor=NULL,lease_token=NULL,lease_until=NULL,
         ready_at=clock_timestamp()+CASE WHEN EXISTS(SELECT FROM gridex_e66_intake.point_delivery_holds h
@@ -619,15 +731,18 @@ BEGIN
     UNION ALL
     SELECT w.source_id,NULL,w.environment,coalesce(i.cause,f.reason),coalesce(i.created_at,f.first_at),
       coalesce(f.reason='e66_newer_file_pending',false),w.phase<>'complete',
-      NOT EXISTS(SELECT FROM gridex_e66_intake.point_deliveries d WHERE d.source_id=w.source_id AND d.completed_at IS NULL),c.contract#>>'{observations,0,externalPoint}'
+      NOT EXISTS(SELECT FROM gridex_e66_intake.point_deliveries d WHERE d.source_id=w.source_id AND d.completed_at IS NULL)
+        OR EXISTS(SELECT FROM gridex_e66_intake.point_request_basis b WHERE b.source_id=w.source_id AND b.outcome='held'),
+      c.contract#>>'{observations,0,externalPoint}'
     FROM gridex_e66_intake.work w
     LEFT JOIN gridex_e66_intake.delivery_failures f ON f.source_id=w.source_id
     LEFT JOIN gridex_e66_intake.qualified q ON q.source_id=w.source_id
     LEFT JOIN gridex_utilts_binding.contracts c ON (c.company_id,c.series_id)=(w.company_id,q.series_id)
-    LEFT JOIN LATERAL (SELECT coalesce(x.extracted_identifiers->>'cause',x.extracted_identifiers->>'reason') cause,x.created_at
+    LEFT JOIN LATERAL (SELECT coalesce(CASE WHEN x.extracted_identifiers->>'reason'='e66_delivery_failed' THEN x.extracted_identifiers->>'cause' END,
+        x.extracted_identifiers->>'reason') cause,x.created_at
       FROM public.ediel_unresolved_items x
       WHERE (x.company_id,x.environment,x.source_message_id)=(w.company_id,w.environment,w.source_id)
-        AND x.extracted_identifiers->>'reason' IN ('e66_delivery_failed','metering_ownership_changed')
+        AND x.extracted_identifiers->>'reason' IN ('e66_delivery_failed','metering_ownership_changed','e66_request_not_updated')
         AND x.extracted_identifiers->>'transactionId' IS NULL AND x.status IN ('open','manual_review','in_review')
       ORDER BY x.created_at,x.id LIMIT 1) i ON true
     WHERE w.company_id=p_company AND w.phase IN ('qualification','normalization','readiness','complete')
@@ -653,6 +768,7 @@ DECLARE
   previous jsonb;
   hour record;
   stepwise boolean;
+  request_only boolean;
   changed boolean:=false;
   decision_note text:=nullif(btrim(p_note),'');
 BEGIN
@@ -667,6 +783,9 @@ BEGIN
   IF NOT FOUND THEN RETURN 'not_found'; END IF;
   IF w.lease_until>clock_timestamp() THEN RETURN 'busy'; END IF;
   stepwise:=EXISTS(SELECT FROM gridex_e66_intake.point_deliveries d WHERE d.source_id=p_source AND d.completed_at IS NULL);
+  -- Every value is stored. Only the update of our own request remains.
+  request_only:=stepwise AND p_transaction IS NULL AND EXISTS(SELECT FROM gridex_e66_intake.point_request_basis b
+    WHERE b.source_id=p_source AND b.outcome='held');
   IF p_transaction IS NOT NULL THEN
     PERFORM FROM gridex_e66_intake.point_delivery_holds h WHERE (h.source_id,h.transaction_id)=(p_source,p_transaction)
       AND h.resolved_at IS NULL AND h.closed_at IS NULL FOR UPDATE;
@@ -685,7 +804,7 @@ BEGIN
         resolved_by=p_actor,resolution_status='closed_with_reason',resolution_notes=decision_note
       WHERE (i.company_id,i.environment,i.source_message_id)=(p_company,w.environment,p_source)
         AND i.extracted_identifiers->>'transactionId' IS NOT DISTINCT FROM p_transaction
-        AND (p_transaction IS NOT NULL OR i.extracted_identifiers->>'reason' IN ('e66_delivery_failed','metering_ownership_changed'))
+        AND (p_transaction IS NOT NULL OR i.extracted_identifiers->>'reason' IN ('e66_delivery_failed','metering_ownership_changed','e66_request_not_updated'))
         AND i.status IN ('open','manual_review','in_review');
     IF p_transaction IS NOT NULL THEN
       UPDATE gridex_e66_intake.point_delivery_holds h SET closed_at=clock_timestamp() WHERE (h.source_id,h.transaction_id)=(p_source,p_transaction);
@@ -696,6 +815,9 @@ BEGIN
           LEFT JOIN gridex_e66_intake.point_delivery_holds h USING(source_id,transaction_id)
           WHERE a.source_id=p_source AND n.source_id IS NULL AND h.closed_at IS NULL);
       UPDATE gridex_e66_intake.work SET ready_at=clock_timestamp(),lease_actor=NULL,lease_token=NULL,lease_until=NULL WHERE source_id=p_source;
+    ELSIF request_only THEN
+      -- The worker finishes the source without the request.
+      UPDATE gridex_e66_intake.work SET ready_at=clock_timestamp(),lease_actor=NULL,lease_token=NULL,lease_until=NULL WHERE source_id=p_source;
     ELSE
       -- Stored values keep their completion. Only the reply is given up.
       UPDATE gridex_e66_intake.work SET phase=CASE phase WHEN 'complete' THEN phase ELSE 'closed' END,
@@ -703,7 +825,9 @@ BEGIN
       DELETE FROM gridex_e66_intake.delivery_failures f WHERE f.source_id=p_source;
     END IF;
     INSERT INTO public.ediel_message_events(company_id,ediel_message_id,event_type,event_status,message,payload,created_by)
-      VALUES(p_company,p_source,'validated','warning','Filen avslutades av en handläggare. Inga fler mätvärden läses in och inget positivt svar skickas.',
+      VALUES(p_company,p_source,'validated','warning',CASE WHEN request_only
+          THEN 'En handläggare avslutade väntan på begäran. Mätvärdena och svaren står kvar. Begäran uppdateras inte av filen.'
+          ELSE 'Filen avslutades av en handläggare. Inga fler mätvärden läses in och inget positivt svar skickas.' END,
         jsonb_strip_nulls(jsonb_build_object('reason','e66_closed_with_reason','transactionId',p_transaction)),p_actor);
     RETURN 'ok';
   END IF;
@@ -819,6 +943,16 @@ BEGIN
        WHERE (n.company_id,n.source_id,n.decision)=(work.company_id,work.source_id,''close''));
    END IF;
    IF work.phase=''mixed_qualified'' THEN'),
+    -- An hour that a newer file owns is accounted for by its own receipt.
+    ('public.gridex_sync_current_e66_request_v1(uuid,uuid,uuid,uuid,uuid[],jsonb)','e696c5f9d9780e6b91d06ed673ac93ba',
+     'AND r.value_id=ANY(p_meter_value_ids)
+      )
+  ) THEN',
+     'AND r.value_id=ANY(p_meter_value_ids)
+      )
+      AND NOT EXISTS (SELECT FROM gridex_e66_intake.point_replaced_hours x
+        WHERE (x.source_id,x.transaction_id,x.ordinal,x.contract_hash)=(c.source_message_id,c.transaction_id,expected.slot-1,c.contract_hash))
+  ) THEN'),
     -- The alias had the name of the variable, so the hold failed and rolled
     -- back its own case.
     ('public.gridex_normalize_e66_with_customer_outcome_v1(uuid,text,uuid,uuid,uuid,uuid,integer,integer)','e76342ca2fc995cce66ed5b7ee8d2945',

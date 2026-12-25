@@ -125,7 +125,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_actor_has_company_permission', 'gridex_admin_dashboard_summary', 'gridex_admin_supplier_areas_v1',
     'gridex_agent_publication_v1', 'gridex_analytics_point_month_internal', 'gridex_bi_reconciliation_role_v2',
     'gridex_contract_platform_readiness_internal_v1', 'gridex_customer_portfolio_forecast_accuracy', 'gridex_customer_portfolio_point_forecast_internal',
-    'gridex_ediel_rule_review_open_v1', 'gridex_last_resort_lookup_v1', 'gridex_last_resort_roles_v1',
+    'gridex_ediel_rule_review_open_v1', 'gridex_list_stuck_e66_v1', 'gridex_last_resort_lookup_v1', 'gridex_last_resort_roles_v1',
     'gridex_list_bilateral_prodat_agreements_v1', 'gridex_match_e66_to_sent_e73_reference_v1', 'gridex_metering_archive_access_v1',
     'gridex_metering_archive_members_v1', 'gridex_missing_metering_points_v1', 'gridex_monthly_billing_state_v1',
     'gridex_producer_candidates_v1', 'gridex_producer_handlers_v1', 'gridex_transport_reviews_v1',
