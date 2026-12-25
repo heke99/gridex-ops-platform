@@ -1179,8 +1179,9 @@ if (useNativeTransportProof) {
       startDate,
     )
     acceptIncoming(mailboxSource(wire, SHARED_ADDRESS))
-    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
-    for (let i = 0; i < (simulated ? 22 : 4) && !sealedValues; i++) {
+    // Nätföretaget är antingen registrerat i förväg (R4456_SIMULATED_ISSUER 1) eller styrkt av brevets egna kontroller (0).
+    // Båda vägarna ska nå hela fakturaunderlaget.
+    for (let i = 0; i < 22 && !sealedValues; i++) {
       const run = await runInboundEdielMailEngine({
         environment,
         actorUserId: users[2].id,
@@ -1208,9 +1209,7 @@ if (useNativeTransportProof) {
     const policy = resolveCanonicalMessagePolicy(message)!
     const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
     const issuer = utiltsIssuerIdentityFacts({ authority, message, policy })
-    if (simulated) expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
-    else
-      expect(issuer).toMatchObject({ status: 'held', holdReason: 'ediel_utilts_identity_history_coverage_unavailable' })
+    expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
     const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
     const { NextRequest } = await import('next/server')
     const res = await POST(
@@ -1231,18 +1230,12 @@ if (useNativeTransportProof) {
     const { data } = await res.json()
     expect(res.ok).toBe(true)
     expect(normalizationErrors).toEqual([])
-    expect(sealedValues).toBe(simulated ? 96 : 0)
-    if (simulated) expect(data).toMatchObject({
+    expect(sealedValues).toBe(96)
+    expect(data).toMatchObject({
       sourceRows: 96,
       needsReview: 0,
       readyForPricing: 1,
       results: [{ status: 'ready_for_pricing', sourceRows: 96, underlayId: expect.any(String) }],
-    })
-    else expect(data).toMatchObject({
-      sourceRows: 0,
-      needsReview: 1,
-      readyForPricing: 0,
-      results: [{ status: 'needs_review', underlayId: null, historyNeed: { customerId, meteringPointId: pointId } }],
     })
     stack.signIn(REGISTRAR, company)
     await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
@@ -1265,26 +1258,21 @@ if (useNativeTransportProof) {
       billingMonth: month,
       activePath: { provider: 'file_export', environment },
     })
-    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(!simulated)
-    if (simulated) {
-      expect(drafts).toMatchObject([{
-        customerId, billingMonth: month, underlayId: data.results[0].underlayId,
-        totalKwh: 96, status: 'ready_for_review', blocker: null,
-        customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
-      }])
-      // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
-      expect(drafts[0].amountIncVat).toBe(120)
-      const invoiceExportItemId = drafts[0].invoiceExportItemId!
-      expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
-      expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
-        lifecycleStage: 'invoice_projected',
-        customer: { id: customerId },
-        invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
-      })
-    } else {
-      expect(drafts).toEqual([])
-      expect(after.includes('name="approval_selection_sha256"')).toBe(false)
-    }
+    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(false)
+    expect(drafts).toMatchObject([{
+      customerId, billingMonth: month, underlayId: data.results[0].underlayId,
+      totalKwh: 96, status: 'ready_for_review', blocker: null,
+      customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
+    }])
+    // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
+    expect(drafts[0].amountIncVat).toBe(120)
+    const invoiceExportItemId = drafts[0].invoiceExportItemId!
+    expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
+    expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
+      lifecycleStage: 'invoice_projected',
+      customer: { id: customerId },
+      invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
+    })
     expect(boundary.deliveries).toHaveLength(1)
   }, 300000)
 }

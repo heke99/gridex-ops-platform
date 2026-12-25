@@ -41,7 +41,7 @@ async function connection(database: string) {
   const host = directory()
   if (!lstatSync(join(host, '.s.PGSQL.' + port)).isSocket()) throw Error('Missing local PostgreSQL socket')
   const pg = createRequire(import.meta.url)('pg') as { Client: new (options: Record<string, unknown>) => Client }
-  const db = new pg.Client({ database, user: 'agent', host, port, ssl: false, password: 'local-test-only' })
+  const db = new pg.Client({ database, user: 'postgres', host, port, ssl: false, password: 'local-test-only' })
   await db.connect()
   await db.query("set role postgres; set search_path=public,extensions; set statement_timeout='60s'")
   return db
