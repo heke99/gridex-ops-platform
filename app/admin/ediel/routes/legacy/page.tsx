@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -225,10 +226,11 @@ export default async function AdminEdielRoutesPage() {
  routesQuery = routesQuery.eq('company_id', '00000000-0000-0000-0000-000000000000')
  }
 
+ const owners = supabase.from('grid_owners').select('id,name,ediel_id,owner_code').order('name')
  const [routesResult, gridOwnersResult, testActor, prodActor] = await Promise.all([
  routesQuery
  .order('updated_at', { ascending: false }),
- supabase.from('grid_owners').select('id,name,ediel_id,owner_code').order('name'),
+ companyScope.companyId ? owners.or(`company_id.is.null,${postgrestEq('company_id', companyScope.companyId)}`) : owners,
  resolveCanonicalActorContext('test', companyScope.companyId).catch(() => null),
  resolveCanonicalActorContext('production', companyScope.companyId).catch(() => null),
  ])

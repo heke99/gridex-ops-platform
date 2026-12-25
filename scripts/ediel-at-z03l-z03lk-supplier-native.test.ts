@@ -4,6 +4,7 @@
 // agreement/mail inputs and one external SMTP double; all owners and consumers
 // are production code. Future activation and market certification are separate.
 import { createHash, randomUUID } from 'node:crypto'
+import { calculateEarliestSwitchStartDate } from '../lib/operations/switchStartDate'
 import { execFileSync } from 'node:child_process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const smtp = vi.hoisted(() => vi.fn())
@@ -623,9 +624,9 @@ async function createPublicCase(input: NormalSwitchNativeRequestInput,variant: V
     .toEqual({requests:1,createdEvents:1,messages:0,originals:0,periods:0})
   return created.id
 }
-async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false) {
+async function stage(variant: Variant, date=days(today(),14), invoicee=false,publicCase=false,requestedStartMode?:'earliest_possible'|'specific_date') {
   configureSmtp()
-  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,
+  const f=await seedNormalSwitchNativeFixture({ deferOriginal:true,requestedStartDate:date,requestedStartMode,
     ...(publicCase?{createSwitchRequest:(input:NormalSwitchNativeRequestInput)=>createPublicCase(input,variant)}:{}),
   })
   if (variant==='LK'&&!publicCase) sql(`UPDATE public.supplier_switch_requests SET request_type='move_in',prodat_variant='LK',prodat_reason='Z23' WHERE id=${literal(f.switchId)} AND company_id=${literal(f.companyId)};`)
@@ -1620,7 +1621,8 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
         expect(months(date,-14)>calendar,'first forbidden start opens after today').toBe(true)
         expect(months(days(date,-1),-14)<=calendar,'preceding start is still inside advance window').toBe(true)
       }
-      const f=await stage(variant,date)
+      // A date the customer chose is never moved. An expired "as soon as possible" start is revised, see the next test.
+      const f=await stage(variant,date,false,false,boundary==='one day late'?'specific_date':'earliest_possible')
       if (expected==='open') await materializeWindowRoute(f)
       const before=business(f)
       expect(today(),'no boundary crossed while constructing this prospective agreement').toBe(calendar)
@@ -1643,4 +1645,23 @@ describe.each(['L','LK'] as const)('ordinary supplier Z03%s native proposals',va
       expect(smtp).not.toHaveBeenCalled(); noActivation(f)
     })
   }
+
+  if (variant==='L') it('revises an expired start only for an agreement with the earliest possible start',async()=>{
+    const calendar=today(),date=days(calendar,13),f=await stage(variant,date,false,false,'earliest_possible'),before=business(f) as Record<string,unknown>
+    const result=await ensureInitialSwitchEdielAutomation({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test'})
+    expect(today(),'no boundary crossed during the revision').toBe(calendar)
+    // No route is materialized, so nothing may be queued; the expired date itself is no longer the reason.
+    expect(result).toMatchObject({blocked:true,message:null,outboundRequestId:null,blockers:expect.arrayContaining([expect.objectContaining({code:'route_readiness_missing'})])})
+    expect(result.blockers.map(blocker=>blocker.code)).not.toContain('supplier_switch_send_window_expired')
+    const first=calculateEarliestSwitchStartDate({requestType:'switch'}).earliestValidStartDate
+    expect(first>date).toBe(true)
+    expect(sql(`SELECT jsonb_build_object('date',s.requested_start_date,
+      'events',(SELECT jsonb_agg(e.payload) FROM public.supplier_switch_events e WHERE e.company_id=s.company_id AND e.switch_request_id=s.id AND e.event_type='switch_start_revised'),
+      'messages',(SELECT count(*) FROM public.ediel_messages WHERE company_id=s.company_id))
+      FROM public.supplier_switch_requests s WHERE s.id=${literal(f.switchId)} AND s.company_id=${literal(f.companyId)}`))
+      .toEqual({date:first,events:[{previous:date,date:first,contract_id:f.contractId,mode:'earliest_possible'}],messages:0})
+    const after=business(f) as Record<string,unknown>
+    for (const key of ['periods','contracts','sites','points','permissions']) expect(after[key],key).toEqual(before[key])
+    expect(smtp).not.toHaveBeenCalled(); noActivation(f)
+  })
 })

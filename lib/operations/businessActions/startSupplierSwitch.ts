@@ -13,6 +13,8 @@ import {
 } from '@/lib/customer-operations/switchReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { readSupplierSwitchDispatchReceipt } from './supplierSwitchDispatchReceipt'
+import { isNormalSwitchRequest } from '@/lib/operations/switchRequestReadiness'
+import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 
 type StartInput = {
   actorUserId: string
@@ -30,10 +32,10 @@ export async function startSupplierSwitch(input: StartInput) {
 
 export async function startSupplierSwitchForWorker(input: StartInput, authority: SupplierSwitchWorkerAuthority) {
   const preflight = await actionPreflightForSupplierSwitchWorker({ ...input, actionType: 'start_supplier_switch' }, authority)
-  return startWithPreflight(input, preflight)
+  return startWithPreflight(input, preflight, true)
 }
 
-async function startWithPreflight(input: StartInput, preflight: BusinessActionPreflightResult) {
+async function startWithPreflight(input: StartInput, preflight: BusinessActionPreflightResult, worker = false) {
   const decision = decideBusinessAction('start_supplier_switch')
   if (!preflight.ok) return { ok: false, preflight, decision, message: 'Kan inte starta leverantörsbyte' }
 
@@ -42,7 +44,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
   // knowing another tenant's UUID must never be enough to dispatch it.
   const { data: switchRow, error: switchError } = await supabaseService
     .from('supplier_switch_requests')
-    .select('id,company_id,customer_id,requested_start_date,status,request_type,prodat_variant,prodat_reason,site_id,metering_point_id')
+    .select('id,company_id,customer_id,requested_start_date,status,request_type,prodat_variant,z03_variant,prodat_reason,site_id,metering_point_id')
     .eq('id', input.switchRequestId)
     .eq('company_id', preflight.companyId)
     .eq('customer_id', input.customerId)
@@ -57,17 +59,9 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
     }
   }
 
-  const row = switchRow as {
-    company_id?: string | null
-    customer_id?: string | null
-    requested_start_date?: string | null
-    status?: string | null
-    request_type?: string | null
-    prodat_variant?: string | null
-    prodat_reason?: string | null
-    site_id?: string | null
-    metering_point_id?: string | null
-  }
+  const row = switchRow as Pick<SupplierSwitchRequestRow,
+    'company_id' | 'customer_id' | 'requested_start_date' | 'status' | 'request_type' |
+    'prodat_variant' | 'z03_variant' | 'prodat_reason' | 'site_id' | 'metering_point_id'>
 
   if (preflight.siteId && row.site_id && row.site_id !== preflight.siteId) {
     return {
@@ -132,6 +126,7 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
     // Manual/admin dispatch: normal-priority data gaps (current supplier,
     // move-in date) warn instead of block; critical gaps still block.
     treatNormalIssuesAsBlockers: false,
+    dispatchQueuedSwitch: true,
   })
   await persistSwitchReadinessSnapshot({
     switchRequestId: input.switchRequestId,
@@ -148,6 +143,23 @@ async function startWithPreflight(input: StartInput, preflight: BusinessActionPr
       message:
         readiness.blockers[0]?.message ?? 'Leverantörsbytet är inte redo att skickas.',
     }
+  }
+
+  if (worker && row.status === 'queued' && isNormalSwitchRequest(row)) {
+    // Missing signed evidence is a reviewable business outcome. Check it
+    // before consuming the permanent key. The producer still rechecks its
+    // own authority and evidence when rendering, and owns the transaction.
+    const contractId = readiness.readinessSnapshot.contract_id
+    if (typeof contractId !== 'string' || !row.metering_point_id) {
+      return { ok: false, preflight, decision, message: 'Kontrollera bytets avtal och mätpunkt.' }
+    }
+    const { resolveSwitchRuntimeEnvironment } = await import('@/lib/ediel/flows/switchEnvironment')
+    const { assertSwitchBasisAvailable } = await import('@/lib/ediel/production/switchBasisPreflight')
+    const environment = await resolveSwitchRuntimeEnvironment({ companyId: readinessCompanyId })
+    await assertSwitchBasisAvailable({
+      companyId: readinessCompanyId, customerId: input.customerId, contractId, actorUserId: input.actorUserId,
+      siteId: readinessSiteId, meteringPointId: row.metering_point_id, requestedStartDate: row.requested_start_date, environment,
+    })
   }
 
   const idempotency = await acquireBusinessActionIdempotencyKey({

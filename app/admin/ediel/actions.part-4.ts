@@ -5,8 +5,8 @@ import { resolveCertifiedUtiltsAckPlan } from '@/lib/ediel/rulebook/utiltsAckPol
 import { revalidatePath } from "next/cache"
 
 import { isPlatformAdminContext, requireAdminActionAccess, type GuardResult } from "@/lib/admin/guards"
-import { EDIEL_PERMISSION_KEYS, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
-import { assertUserCanOperateCompany, getOperationalCompanyScope } from "@/lib/tenant/scope"
+import { EDIEL_PERMISSION_KEYS, requireEdielCompanyWriteActionAccess, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
+import { assertUserCanOperateCompany } from "@/lib/tenant/scope"
 import { createAckDraftForMessage, createNegativeUtiltsResponse, prepareAndQueueAiList, prepareAndQueueEdielZ03, prepareAndQueueEdielZ04, prepareAndQueueEdielZ05, prepareAndQueueEdielZ06, prepareAndQueueEdielZ09, prepareAndQueueEdielZ10, prepareAndQueueEdielZ13, prepareAndQueueEdielZ14, prepareAndQueueEdielZ15, prepareAndQueueEdielZ18, prepareAndQueueUtiltsE66, prepareAndQueueUtiltsE73, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 import type { AckFamily, EdielAperakApplicationError } from "@/lib/ediel/ack"
 
@@ -426,7 +426,7 @@ export async function createProdatDraftAction(formData: FormData) {
   if (!meteringPoint) throw new Error("Mätpunkt saknas för switchärendet");
 
   const gridOwner = switchRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id)
+    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, companyId)
     : null;
 
   const routeContext = await resolveCanonicalOutboundContext({
@@ -1101,9 +1101,7 @@ export async function runEdielSelfTestAction(formData: FormData) {
 }
 
 export async function createEdielTestRunAction(formData: FormData) {
-  const context = await requireEdielWriteActionAccess();
-  const companyId = formString(formData.get("companyId")) ??
-    (await getOperationalCompanyScope(context.userId)).companyId;
+  const { context, companyId } = await requireEdielCompanyWriteActionAccess(formString(formData.get("companyId")));
   if (!companyId) throw new Error("Välj bolag innan testkörningen skapas");
 
   await createEdielTestRun({

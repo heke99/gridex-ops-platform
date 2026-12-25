@@ -1,4 +1,5 @@
-import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyOperationalActionAccess } from '@/lib/admin/guards'
+import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 
 export const EDIEL_PERMISSION_KEYS = {
   read: 'communication.read',
@@ -26,6 +27,25 @@ export function requireEdielWriteActionAccess() {
   return requireAdminActionAccess({
     anyOf: [EDIEL_PERMISSION_KEYS.testingWrite, EDIEL_PERMISSION_KEYS.write],
   })
+}
+
+/**
+ * Samma rättigheter som requireEdielWriteActionAccess, men för ett bestämt bolag. Ett bolag ur ett
+ * formulär prövas mot handläggaren innan något läses. Utan bolag i formuläret gäller det valda bolaget.
+ * companyId är null bara för plattformens administratör utan valt bolag.
+ */
+export async function requireEdielCompanyWriteActionAccess(requestedCompanyId: string | null) {
+  let companyId = requestedCompanyId
+  if (!companyId) {
+    const context = await requireEdielWriteActionAccess()
+    companyId = (await getOperationalCompanyScope(context.userId)).companyId
+    if (!companyId && isPlatformAdminContext(context)) return { context, companyId: null }
+    if (!companyId) throw new Error('Välj bolag innan åtgärden körs.')
+  }
+  const context = await requireCompanyOperationalActionAccess(companyId, {
+    anyOf: [EDIEL_PERMISSION_KEYS.testingWrite, EDIEL_PERMISSION_KEYS.write],
+  })
+  return { context, companyId }
 }
 
 /** External transport requires a send-level permission, never generic write/read. */

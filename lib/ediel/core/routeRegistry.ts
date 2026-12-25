@@ -1,3 +1,4 @@
+import { AmbiguousAckOwner } from './ackOwnerReview'
 // lib/ediel/core/routeRegistry.ts
 
 import { isUtiltsReference, processActorRole } from '@/lib/ediel/core/marketRole'
@@ -116,15 +117,25 @@ async function resolveCommunicationRoute(params: {
 }
 
 /** An ACK replies to the source's sender. When that sender is exactly one
- * active grid owner of this tenant, its own ACK route is tried before the
+ * active grid owner of this tenant or a shared one, its own ACK route is tried before the
  * tenant's generic ACK route (findBestCommunicationRoute falls back). */
-async function replyGridOwnerId(companyId: string, receiverEdielId?: string | null): Promise<string | null> {
+async function replyGridOwnerId(companyId: string, environment: EdielEnvironment, receiverEdielId?: string | null): Promise<string | null> {
   const ediel = trimOrNull(receiverEdielId)
   if (!ediel) return null
   const { supabaseService } = await import('@/lib/supabase/service')
-  const { data, error } = await supabaseService.from('grid_owners').select('id').eq('company_id', companyId).eq('ediel_id', ediel).eq('is_active', true).limit(2)
+  // The route and its profile still belong to companyId. Sort shared rows last
+  // so two rows suffice to detect ambiguity at the most specific level.
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(companyId)) throw new Error('canonical_route_company_required')
+  const { data, error } = await supabaseService.from('grid_owners').select('id,company_id')
+    .or(`company_id.eq.${companyId},company_id.is.null`)
+    .eq('environment', environment).eq('ediel_id', ediel).eq('is_active', true)
+    .order('company_id', { ascending: true, nullsFirst: false }).limit(2)
   if (error) throw error
-  return data?.length === 1 ? (data[0] as { id: string }).id : null
+  if (!data?.length) return null
+  if (data.length > 1 && data[0].company_id === data[1].company_id) {
+    throw new AmbiguousAckOwner()
+  }
+  return data[0].id
 }
 
 export async function resolveCanonicalRouteContext(params: {
@@ -160,7 +171,7 @@ export async function resolveCanonicalRouteContext(params: {
       ...(params.receiverSubAddress !== undefined ? { receiverSubAddress: params.receiverSubAddress } : {}) }) : null
   const resolvedRoute = await resolveCommunicationRoute({
     requestType: params.requestType,
-    gridOwnerId: params.gridOwner?.id ?? (params.requestType === 'ediel_ack' ? await replyGridOwnerId(companyId, params.receiverEdielId) : null),
+    gridOwnerId: params.gridOwner?.id ?? (params.requestType === 'ediel_ack' ? await replyGridOwnerId(companyId, environment, params.receiverEdielId) : null),
     preferredRouteId: params.preferredRouteId ?? replyRouteId,
     companyId,
     environment,

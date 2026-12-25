@@ -323,7 +323,7 @@ async function runProdatInboundScenario(
   if (!meteringPoint) throw new Error('Kunde inte hitta mätpunkt för switch request')
 
   const gridOwner = switchRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id)
+    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, companyId)
     : null
 
   const receiverEdielId = await resolveSelfTestReceiverEdielId({
@@ -560,7 +560,7 @@ async function runUtiltsInboundScenario(
     ? await getMeteringPointById(supabase, request.metering_point_id)
     : null
   const gridOwner = request.grid_owner_id
-    ? await getGridOwnerById(supabase, request.grid_owner_id)
+    ? await getGridOwnerById(supabase, request.grid_owner_id, companyId)
     : null
 
   const externalReference = `SELFTEST-${code}-${request.id}-${nowCompact()}`

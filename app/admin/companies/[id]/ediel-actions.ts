@@ -1,6 +1,7 @@
 'use server'
 
 import { redirect } from 'next/navigation'
+import { firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
@@ -412,7 +413,11 @@ export async function approveFirstProductionSendAction(formData: FormData) {
     p_actor_user_id: admin.userId,
     p_idempotency_key: `first-live-send:${companyId}:${crypto.randomUUID()}`,
   })
-  if (error) throw error
+  if (error) {
+    const completion = firstSendCompletionPath(companyId, error)
+    if (completion) redirect(completion)
+    throw error
+  }
 
   await audit({
     companyId,

@@ -1,4 +1,6 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isCustomerGridOwner } from "@/lib/grid-owners/customerGridOwner";
 import { supabaseService } from "@/lib/supabase/service";
 import { mintPublicResourceReference } from "@/lib/supabase/publicResourceReference";
 import type {
@@ -130,13 +132,14 @@ function missingSchema(error: unknown): boolean {
 
 export async function listGridOwners(
   supabase: SupabaseClient,
-  options: { customerFlowOnly?: boolean } = {},
+  options: { customerFlowOnly?: boolean; companyId?: string | null } = {},
 ): Promise<GridOwnerRow[]> {
-  const verifiedView = await supabase
+  const verifiedQuery = supabase
     .from("gridex_verified_grid_owners_v")
     .select("*")
     .order("name", { ascending: true });
 
+  const verifiedView = await (options.companyId ? verifiedQuery.or(`company_id.is.null,${postgrestEq('company_id', options.companyId)}`) : verifiedQuery);
   if (!verifiedView.error) {
     const rows = ((verifiedView.data ?? []) as Array<Record<string, unknown>>).map((row) => ({
       id: String(row.grid_owner_id ?? row.id),
@@ -220,15 +223,13 @@ export async function listGridOwners(
     );
 
     if (!options.customerFlowOnly) return deduped;
-    return deduped.filter((row) => row.is_active && row.lifecycle_status !== "blocked" && row.excluded_from_electricity_scope !== true && row.is_electricity_grid_owner_scope === true && row.can_start_supplier_switch === true && Boolean(row.ediel_id));
+    return deduped.filter(isCustomerGridOwner);
   }
 
   if (!missingSchema(verifiedView.error)) throw verifiedView.error;
 
-  const { data, error } = await supabase
-    .from("grid_owners")
-    .select("*")
-    .order("name", { ascending: true });
+  const query = supabase.from("grid_owners").select("*").order("name", { ascending: true });
+  const { data, error } = await (options.companyId ? query.or(`company_id.is.null,${postgrestEq('company_id', options.companyId)}`) : query);
 
   if (error) throw error;
   const rows = (data ?? []) as GridOwnerRow[];
@@ -244,12 +245,10 @@ export async function listGridOwners(
 export async function getGridOwnerById(
   supabase: SupabaseClient,
   id: string,
+  companyId?: string | null,
 ): Promise<GridOwnerRow | null> {
-  const { data, error } = await supabase
-    .from("grid_owners")
-    .select("*")
-    .eq("id", id)
-    .maybeSingle();
+  const query = supabase.from("grid_owners").select("*").eq("id", id);
+  const { data, error } = await (companyId ? query.or(`company_id.is.null,${postgrestEq('company_id', companyId)}`) : query).maybeSingle();
 
   if (error) throw error;
   return (data as GridOwnerRow | null) ?? null;

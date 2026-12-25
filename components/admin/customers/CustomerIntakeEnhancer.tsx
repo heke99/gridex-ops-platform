@@ -15,6 +15,7 @@ type IntakeOffer = {
     | "portfolio"
     | "mixed";
   fixed_price_ore_per_kwh: number | null;
+  areaPrices?: Record<string, number | null> | null;
   spot_markup_ore_per_kwh: number | null;
   variable_fee_ore_per_kwh: number | null;
   monthly_fee_sek: number | null;
@@ -319,12 +320,13 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
 
     setFieldValue("contractTypeOverride", selectedOffer.contract_type);
     setFieldValue("greenFeeMode", selectedOffer.green_fee_mode);
-    setFieldValue(
-      "fixedPriceOrePerKwh",
-      selectedOffer.fixed_price_ore_per_kwh !== null
-        ? String(selectedOffer.fixed_price_ore_per_kwh)
-        : "",
-    );
+    const area = document.querySelector<HTMLSelectElement>('[name="priceAreaCode"]')
+    const syncArea = () => {
+      const price = selectedOffer.areaPrices ? selectedOffer.areaPrices[area?.value ?? ''] : selectedOffer.fixed_price_ore_per_kwh
+      setFieldValue("fixedPriceOrePerKwh", price == null ? "" : String(price))
+    }
+    syncArea()
+    if (selectedOffer.areaPrices) area?.addEventListener('change', syncArea)
     setFieldValue(
       "spotMarkupOrePerKwh",
       selectedOffer.spot_markup_ore_per_kwh !== null
@@ -389,6 +391,7 @@ export default function CustomerIntakeEnhancer({ offers, values = {} }: Props) {
       "optionalFeeLines",
       formatOptionalFeeLines(selectedOffer.optional_fee_lines),
     );
+    return () => area?.removeEventListener('change', syncArea)
   }, [selectedOffer]);
 
   useEffect(() => {

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
+import { archiveImportedContractPdf } from '@/lib/customer-contracts/importedContractArchive'
 import { redirect } from 'next/navigation'
 import { toInternalContractCreateError } from '@/lib/customer-contracts/internalPublicationRpcError'
 import { autoSendSigningLinkAfterCreate } from '@/lib/customer-contracts/autoSendSigningLink'
@@ -352,6 +353,14 @@ async function completeContractSigningChoice(input: {
       })
       const { waiting } = await getNewBusinessWait({ companyId: input.companyId, customerId: input.customerId, contractId: input.contractId, action: 'contract_sign' })
       if (waiting) message = SIGNED_AGREEMENT_WAITING_MESSAGE
+      else {
+        try {
+          await archiveImportedContractPdf(input)
+        } catch {
+          param = 'warning'
+          message = 'Originalet är sparat men arkivkopian saknas. Öppna Avtal på kundkortet och välj Skapa arkivkopia.'
+        }
+      }
     } catch (error) {
       console.error('[contracts] signed agreement import failed', {
         companyId: input.companyId,

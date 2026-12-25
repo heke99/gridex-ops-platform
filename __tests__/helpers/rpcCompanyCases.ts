@@ -1,0 +1,254 @@
+// Fallen för provet av bolagsgränsen. Argument med samma namn betyder samma sak i nästan alla
+// funktioner och får sitt värde ur ARGUMENTS. Avvikelser och JSON-kommandon står i CASES.
+import { COLLEAGUE, COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './twoCompanySeedGraph'
+import { ACTOR_ARGUMENT, type Case, type Pick, type Signature } from './companyIsolationProbe'
+
+type Value = (pick: Pick, graph: SeedGraph) => unknown
+const row = (table: string, column?: string): Value => pick => pick(table, column)
+const rows = (table: string, column?: string): Value => pick => [pick(table, column)]
+const fixed = (value: unknown): Value => () => value
+
+export const ARGUMENTS: Record<string, Value> = {
+  p_company_id: fixed(COMPANY.A), p_company: fixed(COMPANY.A), c: fixed(COMPANY.A), p_provider_company_id: fixed(COMPANY.A), p_outbox_company_id: fixed(COMPANY.A),
+  p_customer_id: row('customers'), p_customer: row('customers'), customer: row('customers'), p_primary_customer_id: row('customers'), p_new_customer_id: row('customers'),
+  p_customer_ids: rows('customers'), p_root_ids: rows('customers'), p_source_customer_ids: rows('customers'),
+  p_source_message_id: row('ediel_messages'), p_message_id: row('ediel_messages'), p_message: row('ediel_messages'), p_answer: row('ediel_messages'), p_original: row('ediel_messages'),
+  p_source_id: row('ediel_messages'), p_source_z14_message_id: row('ediel_messages'), p_message_ids: rows('ediel_messages'), p_source_ids: rows('ediel_messages'),
+  p_metering_point_id: row('metering_points'), p_point: row('metering_points'),
+  p_site_id: row('customer_sites'), p_site: row('customer_sites'), p_site_ids: rows('customer_sites'), p_new_customer_site_id: row('customer_sites'), p_after_site_id: row('customer_sites'),
+  p_contract_id: row('customer_contracts'), p_contract: row('customer_contracts'), p_contract_ids: rows('customer_contracts'), p_contracts: rows('customer_contracts'),
+  p_supply_period_id: row('customer_supply_periods'), p_period_id: row('customer_supply_periods'), p_period: row('customer_supply_periods'), p_period_ids: rows('customer_supply_periods'),
+  p_inbound_email_message_id: row('inbound_email_messages'), p_parent_id: row('inbound_email_messages'), p_file_mail_ids: rows('inbound_email_messages'),
+  p_parse_result_id: row('inbound_ediel_parse_results'), p_outbox_item_id: row('ediel_outbox'),
+  p_grid_owner_id: row('grid_owners'), p_relation_id: row('tenant_counterparty_relations'), p_agreement_id: row('tenant_bilateral_agreements'),
+  p_case_id: row('energy_sharing_cases'), p_case_ids: rows('energy_sharing_cases'), p_point_id: row('energy_sharing_case_points'),
+  p_input_point_id: row('energy_sharing_case_points'), p_output_point_id: row('energy_sharing_case_points'), p_assignment_id: row('ediel_service_assignments'),
+  p_switch_id: row('supplier_switch_requests'), p_request: row('supplier_switch_requests'),
+  p_permission_id: row('metering_permissions'), p_expected_permission_id: row('metering_permissions'), p_mandate_id: row('ediel_producer_mandates'),
+  p_task: row('customer_operation_tasks'), p_task_id: row('customer_operation_tasks'), p_item: row('ediel_unresolved_items'), p_review_id: row('ediel_rule_reviews'),
+  p_underlay_id: row('billing_underlays'), p_underlay_ids: rows('billing_underlays'), p_billing_underlay_id: row('billing_underlays'),
+  p_run_id: row('billing_automation_runs'), p_retry_id: row('billing_automation_runs'), p_invoice_id: row('customer_invoices'), p_original_invoice_id: row('customer_invoices'),
+  p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'),
+  p_snapshot_id: row('contract_price_snapshots'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
+  p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
+  p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
+  p_user_id: row('company_memberships', 'user_id'), p_contact_user_id: row('company_memberships', 'user_id'), p_handlers: rows('company_memberships', 'user_id'),
+}
+
+const PLAIN: Record<string, unknown> = {
+  p_environment: 'test', env: 'test', p_period_month: '2026-12', p_reason: 'Syntetiskt skäl för provet', p_note: 'Syntetisk anteckning för provet', p_idempotency_key: 'prov'.repeat(4), p_intent_key: 'prov-avsikt-0001',
+  p_decision_ref: 'PROV-BESLUT', p_evidence_reference: 'PROV-UNDERLAG', p_source_reference: 'PROV-UNDERLAG', p_reference: 'PROV-UNDERLAG', p_limit: 10, p_ack_family: 'CONTRL', p_phase: 'read',
+}
+const LATER = /_to$|_end$|until|last_day/
+function plain(name: string, type: string): unknown {
+  if (name in PLAIN) return PLAIN[name]
+  if (type === 'uuid') return null
+  if (type.endsWith('[]')) return []
+  if (type === 'jsonb' || type === 'json') return {}
+  if (type === 'boolean') return false
+  if (type === 'date') return LATER.test(name) ? '2026-12-31' : '2026-12-01'
+  if (type.startsWith('timestamp')) return LATER.test(name) ? '2026-12-31T00:00:00Z' : '2026-12-01T00:00:00Z'
+  if (type === 'interval') return '10 minutes'
+  if (/^(integer|bigint|smallint|numeric)/.test(type)) return 1
+  return 'PROV'
+}
+const ACTORS = { member: MEMBER.A, colleague: COLLEAGUE.A, platform: PLATFORM_ADMIN }
+/** Tillfälliga lås som inte pekar ut någon rad. */
+const TOKEN_ARGUMENT = /^(p_lock_token|p_lease|p_token|p_worker_lease|p_draft_lease)$/
+
+/** Alla argument för ett fall. Ett okänt id-argument är ett fel, aldrig ett tyst null. */
+export function argumentsFor(signature: Signature, entry: Case) {
+  return (pick: Pick, graph: SeedGraph): Row => {
+    const chosen = entry.args?.(pick, graph) ?? {}
+    return Object.fromEntries(signature.names.map((name, index) => {
+      const type = signature.types[index]
+      if (name in chosen) return [name, chosen[name]]
+      if (ACTOR_ARGUMENT.test(name)) return [name, ACTORS[entry.actor ?? 'member']]
+      if (type === 'text' && name === 'p_metering_point_id') return [name, pick('metering_points', 'metering_point_id')]
+      if (name in ARGUMENTS && type.startsWith('uuid')) return [name, ARGUMENTS[name](pick, graph)]
+      if (TOKEN_ARGUMENT.test(name)) return [name, '70000000-0000-4000-8000-000000000001']
+      if (type.startsWith('uuid')) throw new Error(`${signature.name}: ${name} saknar provvärde`)
+      return [name, plain(name, type)]
+    }))
+  }
+}
+
+const LOCK = '70000000-0000-4000-8000-000000000001'
+/** Samma ändring på A:s och B:s rad, så att B:s rad hade gått att använda om gränsen brast. */
+const both = (table: string, assignments: string) => `update ${table} set ${assignments}`
+const message = (family: string, code: string, direction = 'inbound', more = '') =>
+  both('public.ediel_messages', `message_family='${family}',message_code='${code}',direction='${direction}',environment='test',message_standard='edifact'${more ? ',' + more : ''}`)
+const agent = both('public.tenant_counterparty_relations', "valid_to=null,agent_closed_at=null,is_enabled=false,mandate_roles='{}'")
+const statement: Case = { args: pick => ({ p_statement_id: pick('gridex_production_settings.compensation_statements') }) }
+const platform = (more: Case = {}): Case => ({ actor: 'platform', ...more })
+const run = (key = 'billing-monthly-prepare:') => `delete from public.automation_locks;
+  insert into public.automation_locks(lock_key,company_id,lock_token,expires_at) select '${key}'||id||':2026-12',id,'${LOCK}',now()+interval '1 hour' from public.companies;
+  update public.billing_automation_runs set period_month='2026-12',status='running',lock_token='${LOCK}',lock_key='${key}'||company_id||':2026-12'`
+const e66 = `${message('UTILTS', 'E66')}; update gridex_e66_intake.work set environment='test',phase='persistence',lease_actor='${MEMBER.A}',lease_token='${LOCK}',lease_until=now()+interval '1 hour'`
+
+const HASH = "encode(sha256(convert_to('PROV','UTF8')),'hex')"
+const qualification = `${e66.replace("phase='persistence'", "phase='qualification'")}; update public.ediel_messages set raw_payload='PROV';
+  update gridex_e66_intake.work set payload_sha256=${HASH}; update public.ediel_messages m set inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.source_id=m.id;
+  update gridex_ediel_inbound_receptions.receptions r set classification='first_reception',canonical_payload_hash=${HASH},received_payload_hash=${HASH},environment='test',source_message_id=w.source_id,inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.reception_id=r.id`
+/** Lagen om energidelning träder i kraft senare. Klockan och versionsprovet ställs fram så att bolagskontrollen efter datumspärren prövas. */
+const smode = `create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable set search_path to '' as $$ select timestamptz '2027-05-03 10:00:00+02' $$;
+  create or replace function public.gridex_ediel_smode_version_tested_v1(p_code text, p_at timestamptz) returns boolean language sql stable set search_path to '' as $$ select true $$`
+const smodeDecision = (decision: string): Case => ({ args: pick => ({ p_request_id: pick('ediel_energy_sharing_s_requests'), p_decision: decision }), prepare: () => smode })
+/** En avslagen tidigare begäran hos samma motpart i båda bolagen. */
+const prior = both('public.ediel_energy_sharing_s_requests', "environment='test',counterpart='PROV',status='denied',request_points=array['735999000000000101'],sent_at='2026-12-01T00:00:00Z',decided_at='2026-12-02T00:00:00Z',outbox_item_id=gen_random_uuid(),outbox_message_id=gen_random_uuid(),handed_off_at='2026-12-01T00:00:00Z',reserved_at='2026-12-01T00:00:00Z',hold_reason=null,hold_until=null,measurement_method='Z04',product='8716867000030',direction='E17',frequency='D',requested_start='202705010000',fixed_end=null,reference='PROV',queue_key='smode-z13s-'||repeat('a',64),retro_decision=null,retro_decision_ref=null,retro_decided_by=null,retro_decided_at=null,repeat_decision=null,repeat_decision_ref=null,repeat_decided_by=null,repeat_decided_at=null")
+const priorRow = (pick: Pick) => ({ company_id: COMPANY.A, environment: 'test', counterpart: 'PROV', customer_id: pick('customers'), request_points: ['735999000000000101'] })
+const smodeRequest: Case = { args: pick => ({ p_request_id: pick('ediel_energy_sharing_s_requests') }), prepare: () => smode }
+/** En andra kund i bolag A, för funktioner som tar två olika kunder. */
+const SECOND = 'a2222222-2222-4222-8222-222222222222'
+const secondCustomer = `insert into public.customers(id,company_id,customer_number,customer_type,name,status) values ('${SECOND}','${COMPANY.A}','ALFA-1002','private','ALFA Andra','active')`
+const month = { billingMonth: '2026-12', customerId: null, meteringPointId: null }
+const kinds = "insert into gridex_contract_source_intake.kinds(kind,source_schema,source_table,purpose) values ('contract_requested_method','PROV','PROV','PROV') on conflict do nothing"
+const archive = `${both('public.company_memberships', "membership_role='owner'")}; update gridex_ediel_ack_replay.metering_archive_decisions d set enabled=true,user_id=m.user_id,membership_id=m.id,accepted_at=m.accepted_at from public.company_memberships m where m.company_id=d.company_id and m.user_id in ('${MEMBER.A}','${MEMBER.B}')`
+const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
+
+export const CASES: Record<string, Case | Case[]> = {
+  canonical_approve_first_live_send: platform({ args: pick => ({ p_readiness_check_id: pick('ediel_production_readiness_checks') }) }),
+  claim_ediel_outbox_item: { prepare: () => both('public.ediel_outbox', "status='queued',locked_at=null,locked_by=null,attempts=0,send_attempt_count=0,current_send_attempt_id=null,blocked_reason=null,blocked_at=null") },
+  ediel_activate_company_production_v1: platform({ args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events') }) }),
+  ediel_correct_production_self_billing_v1: statement,
+  ediel_issue_production_self_billing_v1: statement,
+  ediel_read_production_self_billing_v1: statement,
+  ediel_ensure_production_reference_task_v1: { prepare: () => message('PRODAT', 'Z04') },
+  ediel_first_production_reference_v1: { prepare: () => message('PRODAT', 'Z04') },
+  ediel_match_production_reference_v1: { prepare: () => message('PRODAT', 'Z04') },
+  ediel_read_production_reference_decision_v1: { prepare: () => message('PRODAT', 'Z04') },
+  ediel_note_waiting_production_v1: { args: () => ({ p_waiting: [{ facility: null, reason: 'prov' }] }), prepare: () => both('public.customer_operation_tasks', `status='open',metadata=jsonb_build_object('lastResortTaskKey','notice:'||(select m.id from public.ediel_messages m where m.company_id=customer_operation_tasks.company_id limit 1))`) + '; delete from gridex_received_sources.supply_object_partitions' },
+  ediel_read_bi_network_registry_source_v1: { args: pick => ({ p_artifact_id: pick('gridex_network_registry_sources.artifacts'), p_include_bytes: true }), prepare: () => both('gridex_network_registry_sources.artifacts', `claims='{"purpose":"BI"}'`) },
+  ediel_review_bi_network_registry_source_v1: { args: pick => ({ p_artifact_id: pick('gridex_network_registry_sources.artifacts') }) },
+  ediel_review_contract_original_source_v1: { args: pick => ({ p_artifact_id: pick('gridex_contract_source_intake.artifacts') }), prepare: () => kinds },
+  ediel_record_self_billing_response_v1: { args: pick => ({ p_document_id: pick('gridex_production_settings.self_billing_documents'), p_response: 'accepted', p_received_on: '2026-12-10' }) },
+  ediel_record_supply_reception_v1: { prepare: () => message('PRODAT', 'Z04') },
+  ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
+  ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),
+  ediel_save_production_terms_v1: platform(), ediel_save_self_billing_settings_v1: platform(), ediel_set_production_offer_v1: platform(), ediel_test_system_reply_routes_v1: platform(),
+  gridex_admin_save_network_contact_v1: platform(), gridex_admin_set_agent_publication_v1: platform(), gridex_admin_set_platform_agent_v1: platform(),
+  gridex_admin_set_supplier_areas_v1: platform({ args: () => ({ p_codes: [] }) }), gridex_admin_transfer_agent_v1: platform(),
+  gridex_admin_set_agent_evidence_v1: platform({ prepare: () => agent, args: () => ({ p_evidence: { notice_reference: 'PROV' } }) }),
+  gridex_admin_agent_evidence_v1: { prepare: () => agent },
+  gridex_admin_close_agent_mandate_v1: { prepare: () => agent }, gridex_admin_set_agent_mandate_v1: { prepare: () => agent }, gridex_admin_set_agent_start_notice_v1: { prepare: () => agent },
+  gridex_admin_set_ediel_transport_agent_agreement_v1: { prepare: () => agent }, gridex_admin_set_ediel_transport_agent_status_v1: { prepare: () => agent.replace('is_enabled=false', 'is_enabled=true') },
+  gridex_admin_set_ediel_transport_agent_agreement_v2: platform({ prepare: () => agent }),
+  gridex_admin_set_operations_contact_v1: platform(),
+  gridex_admin_internal_job_status_v1: platform(), gridex_admin_operations_contacts_v1: platform(),
+  gridex_agent_handover_followup_v1: platform({ prepare: () => `${agent.replace('valid_to=null', "valid_to='2026-12-02'")}; ${both('public.ediel_agent_handover_tasks', "environment='test',valid_to='2026-12-02'")}` }),
+  gridex_prepare_onboarding_routes_v1: platform(),
+  gridex_complete_agent_handover_v2: platform({ args: pick => ({ p_open_case_ids: [pick('customer_cases')] }), prepare: () => `${agent.replace('valid_to=null', "valid_to='2026-12-02'")}; ${both('public.ediel_agent_handover_tasks', "status='open',environment='test',valid_to='2026-12-02',completed_at=null")}; ${both('public.customer_cases', "status='open',source_ediel_message_id=null")}` }),
+  gridex_current_agent_handover_v1: { prepare: () => `${agent.replace('valid_to=null', "valid_to='2026-12-02'")}; ${both('public.ediel_agent_handover_tasks', "status='open',environment='test',valid_to='2026-12-02',completed_at=null")}; ${both('public.customer_cases', "status='open',source_ediel_message_id=null")}` },
+  gridex_approve_bilateral_prodat_agreement_v1: platform({ prepare: () => both('public.tenant_bilateral_agreements', "capability_code='PRODAT:BILATERAL:normal_start_h'") + '; delete from gridex_bilateral_prodat.start_h_decisions' }),
+  gridex_withdraw_bilateral_prodat_agreement_v1: { prepare: () => both('public.tenant_bilateral_agreements', "capability_code='PRODAT:BILATERAL:normal_start_h'") + '; delete from gridex_bilateral_prodat.start_h_decisions' },
+  gridex_approve_utilts_area_series_v1: { prepare: () => message('UTILTS', 'S05') + '; delete from gridex_utilts_binding.area_series_approvals' },
+  gridex_read_utilts_area_series_v1: { prepare: () => message('UTILTS', 'S05') },
+  gridex_apply_exact_z02_core: { args: pick => ({ p_request_id: pick('customer_info_requests'), p_operation_id: null }) },
+  gridex_hold_z02_after_refusal_v1: { args: pick => ({ p_request_id: pick('customer_info_requests') }), prepare: () => message('PRODAT', 'Z02') },
+  gridex_billing_month_ready_v1: { args: () => ({ p_lock_token: LOCK }), prepare: () => run() },
+  gridex_renew_monthly_billing_run_v1: { prepare: () => run() },
+  gridex_choose_bilateral_switch_h_v1: { prepare: () => both('public.supplier_switch_requests', "request_type='switch',outbound_z03_message_id=null,inbound_z04_message_id=null,status='draft',lifecycle_blocked=false,paused_at=null") },
+  gridex_claim_ops_alarm_mail_v1: { args: pick => ({ p_outbox_id: pick('tenant_email_outbox'), p_expected_status: 'queued' }), prepare: () => both('public.tenant_email_outbox', "email_type='ops.alarm',status='queued',provider_message_id=null,sent_at=null,delivery_uncertain_at=null,lock_token=null,locked_at=null") },
+  gridex_commit_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_commit_e66_registration_rejection_v1: { prepare: () => qualification },
+  gridex_finish_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_registration_rejection_v1: { prepare: () => qualification }, gridex_review_e66_points_v1: { prepare: () => qualification },
+  gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
+  gridex_persist_utilts_consumption_v1: { args: () => ({ p_message_code: 'E31', p_raw_payload: 'PROV' }), prepare: () => message('UTILTS', 'E31', 'inbound', "raw_payload='PROV'") },
+  gridex_consume_utilts_metering_v1: { prepare: () => e66 },
+  gridex_decide_billing_underlay_correction_v1: { args: () => ({ p_decision: 'invoice_stands' }), prepare: () => "update public.customer_operation_tasks t set task_type='billing_underlay_correction_review',metadata=jsonb_build_object('billingUnderlayId',u.id) from public.billing_underlays u where u.company_id=t.company_id" },
+  gridex_ediel_held_supply_deviations_v1: { args: pick => ({ p_object: { objectId: pick('metering_points', 'metering_point_id') } }), prepare: () => message('PRODAT', 'Z05') },
+  gridex_ediel_review_held_ending_v1: { prepare: () => both('public.ediel_rule_reviews', "status='action_required'") },
+  gridex_ediel_sharing_prior_v1: [{ args: () => ({ dso: 'PROV', exclude_s: null, exclude_v: null }), prepare: () => prior }, { args: pick => ({ dso: 'PROV', exclude_s: pick('ediel_energy_sharing_s_requests'), exclude_v: null }), prepare: () => prior }],
+  gridex_ediel_smode_repeat_blockers_v1: [{ args: () => ({ p_counterpart: 'PROV', p_points: ['735999000000000101'], p_exclude: null }), prepare: () => prior }, { args: pick => ({ p_counterpart: 'PROV', p_points: ['735999000000000101'], p_exclude: pick('ediel_energy_sharing_s_requests') }), prepare: () => prior }],
+  gridex_ediel_smode_decide_repeat_hold_v1: smodeDecision('release'),
+  gridex_ediel_smode_decide_retroactive_v1: smodeDecision('approved'),
+  gridex_ediel_smode_outbox_claim_v1: smodeRequest,
+  gridex_ediel_smode_duplicate_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior.replace("status='denied'", "status='sent'").replace("decided_at='2026-12-02T00:00:00Z'", 'decided_at=null') },
+  gridex_ediel_smode_repeat_hold_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior },
+  gridex_require_outbound_reply_basis_v1: { args: pick => ({ m: { id: null, company_id: COMPANY.A, related_message_id: pick('ediel_messages'), direction: 'outbound', message_family: 'APERAK', environment: 'test' } }) },
+  gridex_energy_sharing_add_point_v1: { as: 'authenticated', args: () => ({ p_point_type: 'uttag', p_share: 0.5 }), prepare: () => both('public.energy_sharing_cases', "status='anmald'") + '; delete from public.energy_sharing_case_points' },
+  gridex_energy_sharing_add_external_v1: { args: () => ({ p_metering_point_id: '735999000000000999', p_share: 0.5 }), prepare: () => both('public.energy_sharing_cases', "status='anmald'") + '; delete from public.energy_sharing_case_points' },
+  gridex_energy_sharing_register_v1: { as: 'authenticated', args: () => ({ p_metering_point_id: '735999000000000999' }) },
+  gridex_energy_sharing_transition_v1: { as: 'authenticated', args: () => ({ p_to_status: 'granskning' }), prepare: () => both('public.energy_sharing_cases', "status='anmald'") },
+  gridex_energy_sharing_pair_overview_v1: { prepare: () => both('public.energy_sharing_cases', "status='bekraftad',confirmed_at='2026-12-01T00:00:00Z'") },
+  gridex_record_energy_sharing_pair_v1: { prepare: () => both('public.energy_sharing_cases', "status='bekraftad',confirmed_at='2026-12-01T00:00:00Z'") },
+  gridex_sharing_point_test_v1: { args: () => ({ p_evidence: { participant: true, scopeDecision: 'PROV' } }), prepare: () => both('public.energy_sharing_cases', "status='bekraftad',confirmed_at='2026-12-01T00:00:00Z'") },
+  gridex_last_resort_area_hold_v1: { prepare: () => message('PRODAT', 'Z04') },
+  gridex_link_received_supply_ground_v1: { args: pick => ({ p_artifact_id: pick('gridex_contract_source_intake.artifacts') }) },
+  gridex_list_customer_operation_events: { args: pick => ({ p_cursor_id: pick('customer_operation_events'), p_cursor: null, p_search: null, p_status: null, p_event_group: null, p_action_required: null, p_date_from: null, p_date_to: null }) },
+  gridex_materialize_company_operational_routes: { args: () => ({ p_platform_actor_route_id: null }) },
+  gridex_metering_series_candidates_v1: { args: pick => ({ p_series_id: pick('meter_reading_series'), p_now: '2027-01-15T00:00:00Z' }), prepare: () => both('public.meter_reading_series', "message_code='S03',supersedes_series_id=null") + '; ' + message('UTILTS', 'S03', 'inbound', "message_received_at='2026-12-01T00:00:00Z'") + '; delete from public.ediel_rule_reviews' },
+  gridex_production_proposal_v1: { args: pick => ({ p_case: pick('customer_cases'), p_expected: null, p_digest: null, p_writer: null, p_choice: { kind: 'PROV' } }), as: 'authenticated', prepare: () => both('public.metering_points', "product_direction='production',customer_site_id=site_id") },
+  gridex_read_e66_request_response_history_v1: { args: pick => ({ p_request_id: pick('grid_owner_data_requests') }), prepare: () => both('public.grid_owner_data_requests', "request_scope='meter_values'") },
+  gridex_sync_current_e66_request_v1: { args: pick => {
+    const value = pick('metering_values'), source = pick('ediel_messages')
+    return { p_request_id: pick('grid_owner_data_requests'), p_source_message_id: source, p_meter_value_ids: [value], p_response_patch: { edielMessageId: source, ingestedMeterValueId: value, ingestedMeterValueIds: [value] } }
+  }, prepare: () => e66 },
+  gridex_read_protected_identities_v1: { prepare: () => both('public.customer_protected_identities', 'revoked_at=null') },
+  gridex_staff_protected_customer_denied_v1: { args: () => ({ p_subject: 'card' }), prepare: () => both('public.customer_protected_identities', 'revoked_at=null') },
+  gridex_release_consumption_day_v1: { args: () => ({ p_version: 'v1' }), prepare: () => both('gridex_billing_source.consumption_reviews', "version='v1',released_at=null,reason='annual_limit'") },
+  gridex_resolve_ediel_review_v1: { actor: 'platform', args: pick => ({ p_item: pick('ediel_manual_review_items'), p_version: '2026-12-01T00:00:00Z' }), prepare: () => "update public.ediel_manual_review_items i set status='open',updated_at='2026-12-01T00:00:00Z',ediel_message_id=m.id from public.ediel_messages m where m.company_id=i.company_id" },
+  gridex_resolve_expired_prodat_task_v1: { args: () => ({ p_version: '2026-12-01T00:00:00Z' }), prepare: () => both('public.customer_operation_tasks', `status='open',updated_at='2026-12-01T00:00:00Z',task_type='ediel_prodat_edition_expired',metadata=jsonb_build_object('edielMessageId',(select m.id from public.ediel_messages m where m.company_id=customer_operation_tasks.company_id limit 1))`) + '; ' + message('PRODAT', 'Z03', 'outbound') },
+  gridex_set_metering_archive_access_v1: { args: pick => ({ p_user_id: pick('gridex_ediel_ack_replay.metering_archive_decisions', 'user_id') }), prepare: () => both('public.company_memberships', "membership_role='owner'") + `; update gridex_ediel_ack_replay.metering_archive_decisions set user_id=case company_id when '${COMPANY.A}'::uuid then '${COLLEAGUE.A}'::uuid else '${COLLEAGUE.B}'::uuid end` },
+  gridex_list_metering_archive_v1: { prepare: () => archive },
+  gridex_read_metering_archive_v1: { prepare: () => archive },
+  gridex_metering_archive_members_v1: { prepare: () => both('public.company_memberships', "membership_role='owner'") },
+  gridex_set_metering_billing_gate: { args: () => ({ p_gate: { billing_status: 'blocked', billing_gate_status: 'blocked' } }), prepare: () => 'update public.normalized_metering_values n set source_metering_value_id=v.id from public.metering_values v where v.company_id=n.company_id' },
+  gridex_switch_follow_up_v1: { args: () => ({ p_kind: 'obstacle' }), prepare: () => `${message('PRODAT', 'Z03', 'outbound', "message_sent_at='2026-12-01T00:00:00Z'")}; update public.supplier_switch_requests s set outbound_z03_message_id=m.id,z03_variant='L',status='submitted',paused_at=null from public.ediel_messages m where m.company_id=s.company_id` },
+  gridex_transport_review_v1: { args: pick => ({ p_data: { prior: pick('gridex_transport_reviews.observations'), environment: 'test', rule: 'TR.05', reference: 'PROV-nytt', facts: { prov: true }, warning: null } }) },
+  ediel_production_compensation_inputs_v1: { args: () => ({ p_run_id: null, p_lock_token: null }) },
+  ediel_production_compensation_periods_v1: { args: () => ({ p_run_id: null, p_lock_token: null }) },
+  ediel_save_production_compensation_v1: { args: () => ({ p_run_id: null, p_lock_token: null }) },
+  ediel_create_outbound_ack_atomic_v1: { args: () => ({ p_sequence_field: null, p_sequence_value: null }) },
+  ediel_read_outbound_ack_replay_v1: { args: () => ({ p_sequence_field: null, p_sequence_value: null }) },
+  ediel_create_outbound_ack_scope_atomic_v2: { args: () => ({ p_sequence_field: null, p_sequence_value: null }) },
+  gridex_ediel_smode_prepare_z13s_v1: { prepare: () => smode },
+  gridex_ediel_smode_release_holds_v1: { prepare: () => smode },
+  gridex_merge_customers_v1: [{ args: pick => ({ p_primary_customer_id: pick('customers'), p_source_customer_ids: [SECOND] }), prepare: () => secondCustomer },
+    { args: pick => ({ p_primary_customer_id: SECOND, p_source_customer_ids: [pick('customers')] }), prepare: () => secondCustomer }],
+  gridex_read_interval_pricing_snapshot_v1: { args: () => ({ p_price_area: 'SE3', p_required_resolution: 'hourly' }) },
+  gridex_issue_single_invoice_credit_v1: [{ args: () => ({ p_lines: null }) }, { args: pick => ({ p_lines: [{ line_id: pick('customer_invoice_lines') }] }) }],
+  gridex_reconcile_brp_days_v1: { prepare: () => run() },
+  gridex_register_e66_av10_terms_v1: { args: () => ({ p_role: 'DDQ', p_product: 'E66-peak' }) },
+  gridex_retry_switch_start_v1: { args: () => ({ p_previous: '2026-12-01', p_new: '2027-01-15', p_first: '2027-01-15', p_confirmed_by: null }), prepare: () => `${both('public.supplier_switch_requests', "request_type='switch',prodat_variant='L',z03_variant='L',status='queued',requested_start_date='2026-12-01',outbound_z03_message_id=null,submitted_at=null,completed_at=null,confirmed_start_date=null")};
+    ${both('public.customer_contracts', "status='signed',requested_start_mode='earliest_possible',requested_start_date='2026-12-01',calculated_earliest_start_date='2026-12-01'")}; ${message('UTILTS', 'E66')}` },
+  gridex_forecast_metering_period_totals_v1: { args: () => ({ p_period_start: '2026-12-01T00:00:00Z', p_period_end: '2026-12-31T00:00:00Z' }), prepare: () => both('public.metering_values', "period_start='2026-12-05T00:00:00Z',period_end='2026-12-05T01:00:00Z',value_kwh=3,permission_id=null,source_ediel_message_id=null,source_message_id=null") + '; delete from public.metering_value_sources' },
+  gridex_ediel_split_interchange_child_v1: { args: () => ({ p_raw_payload: 'UNH+1', p_unh_message: 'UNH+1' }), prepare: () => both('public.inbound_email_messages', 'split_parent_id=null,ai_processing_decision_id=null') },
+  gridex_record_early_start_v1: { args: () => ({ p_source: 'operator', p_version: 900, p_requested_on: '2026-12-01' }), prepare: () => `insert into gridex_contract_notice_receipts.early_start_texts values (900,'PROV'); ${both('public.customer_contracts', 'is_distance_agreement=true')}; ${both('public.customers', "customer_type='private'")}; delete from gridex_contract_notice_receipts.early_start_requests` },
+  gridex_read_sent_e73_period_v1: { args: pick => ({ p_request_id: pick('grid_owner_data_requests') }) },
+  gridex_z13_prior_purposes_v1: { args: () => ({ p_receiver_ediel_id: '40001' }), prepare: () => `${message('PRODAT', 'Z13', 'outbound', "receiver_ediel_id='40001'")}; ${both('public.ediel_service_assignments', `environment='test',mode='V',field_sets='{PROV}',object_ids='{PROV}',product_ids='{PROV}',beneficiary_company_id=case company_id when '${COMPANY.A}'::uuid then '${COMPANY.B}'::uuid else '${COMPANY.A}'::uuid end`)};
+    update public.metering_permissions q set outbound_z13_message_id=m.id from public.ediel_messages m where m.company_id=q.company_id;
+    update gridex_service_permission.origins o set message_id=m.id,message_code='Z13',permission_id=q.id,assignment_id=a.id,basis=jsonb_build_object('companyId',m.company_id,'customerId',m.customer_id,'permissionId',q.id,'assignmentId',a.id,'mode','V','environment','test','legalReceiverId','40001')
+      from public.ediel_messages m join public.metering_permissions q on q.company_id=m.company_id join public.ediel_service_assignments a on a.company_id=m.company_id where m.company_id=o.company_id` },
+  gridex_invoice_has_metering_credit_v1: { prepare: () => `${message('UTILTS', 'E66')}; ${both('public.customer_invoices', "status='credited',amount_inc_vat=100,invoice_number='PROV-1',partner_invoice_reference='PROV-'||company_id")};
+    update public.customer_invoices i set billing_underlay_id=u.id from public.billing_underlays u where u.company_id=i.company_id;
+    update gridex_invoice_groups.single_credit_notes n set credit_number='KR-000001',currency='SEK',original_invoice_id=i.id,original_invoice_number=i.invoice_number,mode='full',amount_ex_vat=-80,vat_amount=-20,amount_inc_vat=-100 from public.customer_invoices i where i.company_id=n.company_id;
+    update gridex_billing_source.correction_decisions d set decision='credited',underlay_id=u.id from public.billing_underlays u where u.company_id=d.company_id;
+    update gridex_billing_source.correction_journal j set underlay_id=u.id,new_source_message_id=m.id from public.billing_underlays u join public.ediel_messages m on m.company_id=u.company_id where u.company_id=j.company_id;
+    insert into public.audit_logs(company_id,actor_type,actor_user_id,entity_type,entity_id,action,request_id,correlation_id,resource_type,resource_id,new_values,metadata) select d.company_id,'user',d.actor_user_id,'billing_underlay',d.underlay_id::text,'billing_underlay_correction.credited','PROV','PROV','billing_underlay',d.underlay_id::text,jsonb_build_object('creditReference',n.credit_number),jsonb_build_object('taskId',d.task_id) from gridex_billing_source.correction_decisions d join gridex_invoice_groups.single_credit_notes n on n.company_id=d.company_id` },
+  gridex_register_bilateral_prodat_agreement_v1: { args: () => ({ p_first_day: '2027-02-01', p_last_day: '2027-02-28' }), prepare: () => `update public.platform_actor_identifiers set identifier_type='EdielId',identifier_value=left(id::text,8),is_verified=true,valid_from=null,valid_to=null;
+    update public.grid_owners g set environment='test',is_active=true,ediel_id=i.identifier_value,platform_market_actor_id=i.actor_id from (select * from public.platform_actor_identifiers order by id limit 1) i` },
+  gridex_release_held_packaging_contrl_v1: { args: () => ({ p_decision_note: 'Syntetiskt beslut', p_parse: { raw_payload: 'PROV' } }) },
+  ediel_list_file_part_mails_v1: { prepare: () => `insert into public.inbound_email_messages(company_id,environment,split_parent_id,split_unh_sha256,mailbox_id,dedupe_key) select company_id,environment,id,repeat('a',64),mailbox_id,'del-'||company_id from public.inbound_email_messages` },
+  ediel_register_brp_loss_v2: { args: () => ({ p_reason: null, p_occurred_at: null, p_evidence_reference: null, p_source_sha256: 'a'.repeat(64), p_edition_hash: 'b'.repeat(64), p_rule_id: 'BRP-BORTFALL-FRIST', p_period_mode: 'manuell', p_notified_at: '2026-12-01T10:00:00Z', p_due_at: '2026-12-20T10:00:00Z' }) },
+  ediel_archive_contract_original_source_v1: { args: () => ({ p_kind: 'contract_requested_method' }), prepare: () => kinds },
+  gridex_store_billing_underlay: { args: pick => ({ p_underlay: { customer_id: pick('customers'), metering_point_id: pick('metering_points'), billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', underlay_year: 2026, underlay_month: 12, energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, p_items: [] }) },
+  gridex_ingest_metering_value_atomic: { args: pick => ({ p_payload: { company_id: COMPANY.A, customer_id: pick('customers'), metering_point_id: pick('metering_points'), site_id: pick('customer_sites'), source_ediel_message_id: pick('ediel_messages'), canonical_dedupe_key: 'prov', period_start: '2026-12-01T00:00:00Z', period_end: '2026-12-01T01:00:00Z', value_kwh: 1, quantity_kwh: 1, resolution: 'PT1H', reading_type: 'consumption', source_system: 'manual' } }) },
+  gridex_manual_underlay_run_v1: { args: () => ({ ...intent, p_scope: month }) },
+  gridex_check_underlay_history_needs_v1: { args: pick => ({ ...intent, p_scope: { ...month, customerId: pick('customers'), meteringPointId: pick('metering_points') }, p_results: [{ historyNeed: { supplyPeriodId: pick('customer_supply_periods') } }] }) },
+  gridex_store_underlay_generation_receipt_v1: { args: pick => { const customer = pick('customers'), point = pick('metering_points'); return { ...intent, p_scope: { ...month, customerId: customer, meteringPointId: point }, p_before: [], p_after: [], p_command_results: [{}], p_commands: [{ underlay: { customer_id: customer, metering_point_id: point, underlay_year: 2026, underlay_month: 12, billing_period_start: '2026-11-30T23:00:00Z', billing_period_end: '2026-12-31T23:00:00Z', energy_direction: 'consumption', status: 'pending', readiness_status: 'blocked' }, items: [] }] } } },
+  gridex_ediel_rule_review_record_v1: { args: pick => ({ p_review: { environment: 'test', ruleId: 'KQ7', subjectType: 'prov_rad', subjectKey: 'PROV', meteringPointId: pick('metering_points'), status: 'watch', inputRefs: {}, outcome: {}, ruleEdition: 'PROV-1' } }) },
+  gridex_ediel_rule_review_editions_v1: { args: pick => ({ p_subject_type: 'prov_rad', p_subject_key: pick('ediel_rule_reviews', 'subject_key') }) },
+  gridex_ediel_rule_review_open_v1: { args: () => ({ p_rule_ids: ['KQ7'], p_subject_types: ['prov_rad'] }) },
+  gridex_record_customer_disconnection_review_v1: { args: pick => ({ p_review: { customerId: pick('customers'), contractId: pick('customer_contracts'), meteringPointId: pick('metering_points'), matter: 'disconnection', cause: 'payment', assessedOn: '2026-12-10', actionOn: '2026-12-20', source: 'PROV', applicableLawReviewed: true, decision: 'blocked' } }) },
+  ediel_create_bilateral_prodat_original_v1: { args: pick => ({ p_draft: { companyId: COMPANY.A, environment: 'test', direction: 'outbound', messageStandard: 'edifact', messageFamily: 'PRODAT', messageCode: 'Z03', status: 'draft', rawPayload: 'PROV', sourceOperationId: pick('supplier_switch_requests'), intentId: pick('ediel_message_intents') } }) },
+  ediel_service_administration_command_v1: { args: pick => ({ p_input: { action: 'approve_assignment', commandId: '60000000-0000-4000-8000-000000000001', assignmentId: pick('ediel_service_assignments'), expectedVersion: 1 } }) },
+  ediel_archive_bi_network_registry_source_v1: { args: pick => ({ p_submission: { environment: 'test', networkActorId: pick('gridex_network_registry_sources.artifacts', 'network_actor_id'), validFrom: '2026-12-01', validUntil: null, source: { bytesBase64: 'JVBERi0xLjQK', mimeType: 'application/pdf', reference: 'PROV', version: '1' } } }) },
+  gridex_last_resort_set_role_v1: { args: pick => ({ p_role: { id: null, gridOwnerId: pick('grid_owners'), publicationId: null, validFrom: '2027-07-01', validUntil: null, mode: 'disabled', channel: null, sourceReference: 'PROV', gridAreas: ['TST'] } }) },
+  gridex_store_verified_imap_intake_v1: { args: pick => ({ p_message: { mailbox_id: pick('ediel_mailboxes'), company_id: COMPANY.A, observed_mailbox_company_id: COMPANY.A, environment: 'test', imap_uid: 7, imap_uid_validity: 1, imap_folder: 'INBOX', imap_account_scope: 'prov', raw_mailbox_bytes_sha256: 'a'.repeat(64), dedupe_key: 'prov-imap' }, p_attachments: [] }), prepare: () => both('public.ediel_mailboxes', "environment='test'") },
+  gridex_admin_agent_activation_actor_v1: platform(),
+  gridex_admin_supplier_areas_v1: platform(),
+  gridex_producer_candidates_v1: { as: 'authenticated' },
+  gridex_producer_handlers_v1: { as: 'authenticated' },
+  gridex_last_resort_takeover_v1: { args: () => ({ p_grid_area: 'TST', p_day: '2027-07-02' }), prepare: () => message('PRODAT', 'Z04') },
+  last_resort_request_role_v1: { args: () => ({ p_grid_area: 'TST', p_day: '2027-07-02' }) },
+}

@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { applyPermissionMarketSource } from '@/lib/ediel/permissions/permissionMarketTransition';
 import { queueManualSupplierInformationRequest } from '@/lib/customer-operations/manualSupplierInformationRequest';
 import { validateInfoRequestClosure } from "@/lib/onboarding/infoRequestClosure";
@@ -392,6 +393,7 @@ export async function listCustomerInfoRequestResourceOptions(
         supabaseService
           .from("grid_owners")
           .select("id, name, owner_code, ediel_id, is_active")
+          .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
           .eq("is_active", true)
           .order("name", { ascending: true })
           .limit(250),

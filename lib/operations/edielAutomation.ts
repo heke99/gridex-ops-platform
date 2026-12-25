@@ -1,5 +1,6 @@
 // lib/operations/edielAutomation.ts
 
+import { isQueuedNormalSwitch, prepareQueuedSwitch } from './prepareQueuedSwitch'
 import { supabaseService } from '@/lib/supabase/service'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import type { EdielEnvironment } from '@/lib/ediel/types'
@@ -16,6 +17,8 @@ import {
 export type EnsureSwitchAutomationInput = {
   actorUserId: string
   switchRequestId: string
+  /** Company authorized by the initial customer action, never a form field. */
+  queuedCompanyId?: string
   communicationRouteId?: string | null
   /** Explicit server-selected environment for both validation and origination. */
   environment?: EdielEnvironment | null
@@ -61,8 +64,8 @@ async function loadSwitchContext(
     switchRequest.metering_point_id
       ? getMeteringPointById(supabaseService, switchRequest.metering_point_id)
       : null,
-    switchRequest.grid_owner_id
-      ? getGridOwnerById(supabaseService, switchRequest.grid_owner_id)
+    switchRequest.grid_owner_id && switchRequest.company_id
+      ? getGridOwnerById(supabaseService, switchRequest.grid_owner_id, switchRequest.company_id)
       : null,
   ])
 
@@ -102,6 +105,7 @@ function buildSwitchReadinessSnapshot(params: {
 
 async function writeSwitchValidationSnapshot(params: {
   actorUserId: string
+  companyId: string | null
   switchRequestId: string
   validationSnapshot: Record<string, unknown>
 }) {
@@ -113,18 +117,21 @@ async function writeSwitchValidationSnapshot(params: {
       updated_by: params.actorUserId,
     })
     .eq('id', params.switchRequestId)
+    .eq('company_id', params.companyId)
 
   if (error) throw error
 }
 
 async function createAutomationEvent(params: {
   actorUserId: string
+  companyId: string | null
   switchRequestId: string
   message: string
   payload?: Record<string, unknown>
 }) {
   return createSupplierSwitchEvent(supabaseService, {
     switchRequestId: params.switchRequestId,
+    companyId: params.companyId,
     eventType: 'automation',
     eventStatus: 'info',
     message: params.message,
@@ -143,6 +150,7 @@ export async function ensureSwitchAutomationReadiness(
   const snapshot = buildSwitchReadinessSnapshot(context)
 
   await writeSwitchValidationSnapshot({
+    companyId: context.switchRequest.company_id ?? null,
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     validationSnapshot: {
@@ -153,6 +161,7 @@ export async function ensureSwitchAutomationReadiness(
   })
 
   await createAutomationEvent({
+    companyId: context.switchRequest.company_id ?? null,
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     message: 'Switch readiness snapshot uppdaterad för Ediel-automation.',
@@ -166,7 +175,24 @@ export async function ensureInitialSwitchEdielAutomation(
   input: EnsureSwitchAutomationInput
 ) {
   const context = await loadSwitchContext(input.switchRequestId)
+  if (input.queuedCompanyId && (context.switchRequest.company_id !== input.queuedCompanyId ||
+      !isQueuedNormalSwitch(context.switchRequest))) {
+    throw new Error('Bytets status eller bolag har ändrats. Öppna ärendet på nytt.')
+  }
+  if (!isQueuedNormalSwitch(context.switchRequest)) return prepareInitial(input, context)
 
+  const result = await prepareQueuedSwitch(context.switchRequest, input.actorUserId, switchRequest =>
+    prepareInitial({ ...input, gateAlreadyChecked: null }, { ...context, switchRequest }))
+  if (result.kind === 'prepared') return result.value
+  if (result.kind === 'confirmed') {
+    return { alreadyQueued: true, blocked: false as const, blockers: [] as SwitchDispatchBlocker[],
+      outboundRequestId: result.outboundRequestId, message: null }
+  }
+  return { alreadyQueued: false, blocked: true as const, blockers: [{ code: result.code, message: result.message }],
+    outboundRequestId: null, message: null }
+}
+
+async function prepareInitial(input: EnsureSwitchAutomationInput, context: Awaited<ReturnType<typeof loadSwitchContext>>) {
   await ensureSwitchAutomationReadiness(input)
 
   // Single dispatch policy: every Z03 path (admin "Prepare Z03", POA-upload
@@ -199,6 +225,7 @@ export async function ensureInitialSwitchEdielAutomation(
         requestedStartDate: context.switchRequest.requested_start_date ?? null,
         environment: input.environment,
         treatNormalIssuesAsBlockers: false,
+        dispatchQueuedSwitch: true,
       })
       await persistSwitchReadinessSnapshot({
         switchRequestId: context.switchRequest.id,
@@ -210,6 +237,7 @@ export async function ensureInitialSwitchEdielAutomation(
 
     if (blockers.length > 0) {
       await createAutomationEvent({
+        companyId: context.switchRequest.company_id ?? null,
         actorUserId: input.actorUserId,
         switchRequestId: context.switchRequest.id,
         message: 'Z03 blockerades av sändfönster/readiness-kontrollen.',
@@ -225,6 +253,7 @@ export async function ensureInitialSwitchEdielAutomation(
     }
   } else {
     await createAutomationEvent({
+      companyId: context.switchRequest.company_id ?? null,
       actorUserId: input.actorUserId,
       switchRequestId: context.switchRequest.id,
       message: `Z03-gate hoppades över: kontroll redan utförd av ${input.gateAlreadyChecked.by}.`,
@@ -232,7 +261,9 @@ export async function ensureInitialSwitchEdielAutomation(
     })
   }
 
-  const existingOutbound = await findOpenOutboundBySource({
+  // Queued Z03L has already checked the complete dispatch receipt under
+  // the shared lease. Never infer a successful queue from a loose draft.
+  const existingOutbound = isQueuedNormalSwitch(context.switchRequest) ? null : await findOpenOutboundBySource({
     sourceType: 'supplier_switch_request',
     sourceId: context.switchRequest.id,
     requestType: 'supplier_switch',
@@ -252,6 +283,7 @@ export async function ensureInitialSwitchEdielAutomation(
 
     if ((existingMessages ?? []).length > 0) {
       await createAutomationEvent({
+        companyId: context.switchRequest.company_id ?? null,
         actorUserId: input.actorUserId,
         switchRequestId: context.switchRequest.id,
         message: 'Befintlig outbound och PRODAT Z03 hittades för switch request. Ingen ny fil skapades.',
@@ -272,6 +304,7 @@ export async function ensureInitialSwitchEdielAutomation(
     }
 
     await createAutomationEvent({
+      companyId: context.switchRequest.company_id ?? null,
       actorUserId: input.actorUserId,
       switchRequestId: context.switchRequest.id,
       message: 'Befintlig outbound hittad, men ingen PRODAT Z03. Skapar Ediel-fil från samma outbound.',
@@ -290,6 +323,7 @@ export async function ensureInitialSwitchEdielAutomation(
   })
 
   await createAutomationEvent({
+    companyId: context.switchRequest.company_id ?? null,
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     message: 'Initial switch automation körd och Z03 förberedd/köad.',
@@ -341,6 +375,7 @@ export async function continueSwitchEdielAutomation(
           })
 
   await createAutomationEvent({
+    companyId: context.switchRequest.company_id ?? null,
     actorUserId: input.actorUserId,
     switchRequestId: context.switchRequest.id,
     message: `Switch automation fortsatte med ${input.step}.`,

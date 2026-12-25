@@ -22,6 +22,7 @@ vi.mock('@/app/admin/customers/actions.part-1',async original=>({
 // importens riktiga databasjournal ensam hantera redan registrerade rader.
 // Ersätt avtal, signering och utskick med en minimal kundskrivning.
 vi.mock('@/app/admin/customers/actions.part-2',()=>({
+  databaseObjectMissing:()=>false,
   mapUnknownErrorToIntakeState:(err:Error)=>({message:err.message}),
   findIntakeDuplicates:async()=>({}),
   createCustomerGraph:async(p:{companyId:string;email:string;facilityId:string})=>{
@@ -44,6 +45,8 @@ beforeAll(async()=>{
     insert into public.user_profiles(id,user_status) values ('${io.actor}','active');
     ${companies.map((c,i)=>`insert into public.companies(id,name,status,is_active)
       values ('${c}','Prov ${i}','active',true);`).join('')}
+    -- Gemensam nätägare, alltså utan eget bolag.
+    insert into public.grid_owners(id,name,owner_code) values ('${id(9)}','Provnät','PROV');
     set session_replication_role=origin;`)
 },180000)
 afterAll(async()=>{await io.db?.close()})

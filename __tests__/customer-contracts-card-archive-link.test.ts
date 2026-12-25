@@ -199,6 +199,13 @@ describe('signed contract PDF in Staff customer history', () => {
     expect(html).toContain('Arkiverad avtals-PDF saknas')
   })
 
+  it.each(['archived_at', 'verified_at'] as const)('does not present a verified link without %s even with the correct digest and path', async key => {
+    documents = documents.map(document => document.id === ids.bound ? { ...document, [key]: null } : document)
+    const html = await card()
+    expect(archiveLinks(html)).toEqual([])
+    expect(html).toContain('Arkiverad avtals-PDF saknas')
+  })
+
   it('requires the signed PDF type as well as the exact bound digest', async () => {
     documents = documents.map((document) => document.id === ids.bound ? { ...document, document_type: 'other' } : document)
     expect(archiveLinks(await card())).toEqual([])

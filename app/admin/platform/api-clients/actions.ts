@@ -16,7 +16,9 @@ import {
 } from '@/lib/integrations/apiClientSecrets'
 import { recommendedPermissionGroups, scopesForPermissionGroups } from '@/lib/integrations/apiClientScopes'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
-import { provisionTenantWebsiteIntegration } from '@/lib/integrations/tenantWebsiteProvisioning'
+import { provisionTenantWebsiteIntegration, TenantWebsiteProvisioningError } from '@/lib/integrations/tenantWebsiteProvisioning'
+import { getCompanyById } from '@/lib/tenant/governance'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { reconcileTenantWebsiteCapabilities } from '@/lib/integrations/tenantWebsiteReadiness'
 import { isTenantWebsiteIntegrationClient } from '@/lib/integrations/tenantWebsiteClient'
 import {
@@ -138,6 +140,24 @@ async function reconcileAndPersistTenantWebsiteClientReadiness(input: {
   return readiness
 }
 
+// The first smoke check may stop while the company is still onboarding.
+// Verify the failed receipt and its client before referring to a saved client.
+async function websiteClientAwaitingActivation(companyId: string, error: TenantWebsiteProvisioningError) {
+  const company = await getCompanyById(companyId)
+  if (company?.id !== companyId || company.status !== 'onboarding') return false
+  const receipt = await tenantSelect(companyId, 'tenant_website_installation_receipts', 'api_client_id')
+    .eq('environment', 'production').eq('profile_key', 'tenant_website')
+    .eq('idempotency_key', `tenant-website:${companyId}:production`)
+    .eq('state', 'failed').eq('failure_code', error.code).eq('failure_message', error.message)
+    .maybeSingle<{ api_client_id: string | null }>()
+  const id = receipt.data?.api_client_id
+  if (receipt.error || typeof id !== 'string' || !id) return false
+  const client = await tenantSelect(companyId, 'integration_api_clients', 'id')
+    .eq('id', id).eq('profile_key', 'tenant_website').eq('status', 'active').eq('launch_ready', false)
+    .is('deleted_at', null).is('revoked_at', null).maybeSingle<{ id: string }>()
+  return !client.error && client.data?.id === id
+}
+
 export async function createIntegrationApiClientAction(
   _previousState: CreateApiClientState,
   formData: FormData
@@ -256,6 +276,17 @@ export async function createIntegrationApiClientAction(
       readinessWarnings,
     }
   } catch (error) {
+    if (
+      error instanceof TenantWebsiteProvisioningError &&
+      error.code === 'TENANT_INTEGRATION_SMOKE_FAILED' &&
+      error.message === 'Smoke route /api/v1/integration/context failed: tenant_onboarding.' &&
+      await websiteClientAwaitingActivation(text(formData, 'companyId'), error).catch(() => false)
+    ) {
+      return {
+        ok: false,
+        message: 'API-klienten är sparad. Webbplatsen är inte live eftersom bolaget ännu inte är aktivt. Kontrollera Diagnostisera hemsidans avtal under Avancerat och välj Spara avancerat. Slutför aktiveringen i Bolag och välj sedan Sätt live / revalidera.',
+      }
+    }
     return { ok: false, message: errorMessage(error) }
   }
 }

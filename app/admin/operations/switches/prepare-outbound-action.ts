@@ -5,7 +5,10 @@ import { unstable_rethrow } from 'next/navigation'
 import { queueSupplierSwitchOutboundAction } from '@/app/admin/cis/actions'
 import { prepareSwitchZ03Action } from '@/app/admin/ediel/actions'
 import { ProdatRenderValidationError } from '@/lib/ediel/prodat/engine'
+import { RouteDecisionBlockedError } from '@/lib/ediel/flows/routeDecisionContext'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
+import { traceApiError } from '@/lib/http/apiError'
 import { userFacingMessage } from '@/lib/http/userMessage'
 
 export type PrepareSwitchOutboundResult = { error: string } | null
@@ -24,6 +27,22 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
     return null
   } catch (error) {
     unstable_rethrow(error)
+    if ((error instanceof Error && error.message === 'Forbidden') ||
+        (error instanceof EdielExecutionFailure && error.disposition.kind === 'security_quarantine' &&
+        ['EDIEL_TENANT_ACTOR_FORBIDDEN', 'EDIEL_TENANT_PERMISSION_FORBIDDEN'].includes(error.disposition.code))) {
+      traceApiError('supplier_switch_prepare_outbound', error)
+      return { error: 'Utskicket kräver ett aktivt medlemskap och rätt behörighet i det valda bolaget. Be bolagets administratör kontrollera din åtkomst.' }
+    }
+    if (error instanceof RouteDecisionBlockedError) {
+      traceApiError('supplier_switch_prepare_outbound', error)
+      const codes = new Set(error.decision.blockingReasons.map(issue => issue.code))
+      const messages = []
+      if (codes.has('production_send_locked')) messages.push('Utskicket är låst för avsändarprofilen.')
+      if (codes.has('production_route_profile_not_ready')) messages.push('Nätägarens rutt är inte klar för produktion.')
+      if (!messages.length) messages.push('Utskicket stoppades vid kontroll av rutten.')
+      messages.push('Be plattformsansvarig kontrollera bolagets avsändarprofil och rutt till nätägaren.')
+      return { error: messages.join(' ') }
+    }
     const held = renderText(error) || (error instanceof Error ? heldBasisText(error.message) : '')
     return { error: held || userFacingMessage(error, { context: 'supplier_switch_prepare_outbound', fallback: 'Utskicket kunde inte förberedas. Försök igen, eller kontakta drift om felet kvarstår.' }) }
   }
@@ -31,6 +50,12 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
 
 export async function prepareSwitchOutboundAction(_previous: PrepareSwitchOutboundResult, form: FormData): Promise<PrepareSwitchOutboundResult> {
   return withReason(() => queueSupplierSwitchOutboundAction(form))
+}
+
+/** Första meddelandet på ett köat byte använder samma behörighets- och startkontroller som kundkortet. */
+export async function prepareInitialSwitchOutboundAction(_previous: PrepareSwitchOutboundResult, form: FormData): Promise<PrepareSwitchOutboundResult> {
+  const { prepareInitialSwitchEdielFromCustomerAction } = await import('@/app/admin/customers/[id]/switch-actions')
+  return withReason(() => prepareInitialSwitchEdielFromCustomerAction(form))
 }
 
 /** "Förbered Z03" på kundkortet och i ärendet: samma åtgärd som förut, men skälet visas när den stoppas. */

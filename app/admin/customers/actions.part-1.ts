@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { strictIsoDate } from "@/lib/time/stockholm"
 import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
@@ -514,6 +515,7 @@ export async function resolveOrCreateGridOwnerForIntake(params: {
   const { data, error } = await supabaseService
     .from("grid_owners")
     .select("id,name,is_active,lifecycle_status,verified_for_customer_flow,actor_registry_status,ediel_id")
+    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
     .eq("id", selectedGridOwnerId)
     .maybeSingle();
 
@@ -718,6 +720,15 @@ export function validateContractSigningChoice(
     if (choice.errors.signedDate) errors.contractSignedDate = choice.errors.signedDate;
     if (choice.errors.signedAgreementFile) errors.signedAgreementFile = choice.errors.signedAgreementFile;
     return errors;
+  }
+  // The signed one-off PDF import already requires an explicit invoice fee.
+  // Show the field error before the customer graph has been committed.
+  if (
+    choice?.ok && choice.importSignedAgreement && !params.contractOfferId &&
+    params.invoiceFeeSek == null && !params.optionalFeeLines?.length &&
+    ["fixed", "variable_monthly", "variable_hourly", "variable_quarterly"].includes(params.contractTypeOverride ?? "")
+  ) {
+    errors.invoiceFeeSek = "Ange fakturaavgiften i det undertecknade avtalet. Skriv 0 om det saknar fakturaavgift.";
   }
   // "Send for signing" on a brand-new customer needs an address to send to.
   // Without it the customer would be created and the link silently skipped.

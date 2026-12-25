@@ -84,3 +84,28 @@ it('visar vilken typ som saknas även när ett test har godkänts', async () => 
   io.guard.mockResolvedValue({ isPlatformAdmin: true })
   expect((await render()).match(/UTILTS · Teststatus saknas/g)).toHaveLength(3)
 })
+
+it('följer valt bolag när samma handläggare växlar mellan två aktiva medlemskap', async () => {
+  const memberships = ['alfa', 'beta'].map(companyId => ({ companyId, status: 'active' }))
+  for (const companyId of ['alfa', 'beta', 'alfa']) {
+    io.ids = []
+    io.rpc.mockClear()
+    io.guard.mockResolvedValue({ companyId, userId: 'u', isPlatformAdmin: false })
+    io.scope.mockResolvedValue({ companyId, memberships })
+    const page = await render()
+    expect(page).toContain(companyId === 'alfa' ? 'Alfa' : 'Beta')
+    expect(page).not.toContain(companyId === 'alfa' ? 'Beta' : 'Alfa')
+    expect(io.ids).toEqual([[companyId], [companyId]])
+    expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_agent_publication_v1', { p_company_id: companyId })
+  }
+})
+
+it('kräver nytt bolagsval när medlemskapet upphör trots kvarvarande roll i annat bolag', async () => {
+  io.scope.mockResolvedValue({
+    companyId: 'alfa',
+    memberships: [{ companyId: 'alfa', status: 'inactive' }, { companyId: 'beta', status: 'active' }],
+  })
+  expect(await render()).toContain('Välj ett bolag')
+  expect(io.from).not.toHaveBeenCalled()
+  expect(io.rpc).not.toHaveBeenCalled()
+})

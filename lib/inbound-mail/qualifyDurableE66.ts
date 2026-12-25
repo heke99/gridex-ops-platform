@@ -17,7 +17,7 @@ type PeakReview = 'missing_peak_review' | 'peak_energy_review'
 type QualificationResult =
   | { state: 'idle' }
   | { state: 'separate_energy_review'; sourceId: string; meterValueId: string }
-  | { state: 'qualified' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected'; sourceId: string }
+  | { state: 'qualified' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected'; sourceId: string }
 
 type NativeScope = {
   p_company: string
@@ -85,6 +85,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   let rejectedUnknownPoint = false
   let peakReview: PeakReview | null = null
   let separateReview: QualificationResult | null = null
+  let heldForIssuerReview = false
   let heldForRequestReview = false
   let heldForSg11FormatReview = false
   let mixedResult: 'mixed_qualified' | 'mixed_prelinked_review' | null = null
@@ -147,6 +148,20 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
       if ('meterValueId' in receipt) throw new Error('e66_separate_peak_review_receipt_invalid')
       separateReview = { state: 'separate_peak_review', sourceId }
       return null
+    },
+    async confirmDurableE66IssuerReview() {
+      // Retain the normal retry lease. Only report a hold once the operator can see it.
+      const { tenantDb } = await import('@/lib/supabase/tenantDb')
+      type ReviewQuery = {
+        eq(column: string, value: string): ReviewQuery
+        maybeSingle(): Promise<{ error: unknown; data: { id: string } | null }>
+      }
+      const query = tenantDb(scope.companyId).from('ediel_manual_review_items').select('id') as ReviewQuery
+      const review = await query
+        .eq('ediel_message_id', sourceId).eq('issue_type', 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE')
+        .eq('status', 'open').maybeSingle()
+      if (review.error || !review.data?.id) throw new Error('e66_issuer_review_missing')
+      heldForIssuerReview = true
     },
     async tryDurableE66TechnicalRejection(message) {
       technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId })
@@ -235,6 +250,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   })
   if (separateReview) return separateReview
   if (peakReview) return { state: peakReview, sourceId }
+  if (heldForIssuerReview) return { state: 'issuer_review', sourceId }
   if (heldForSg11FormatReview) return { state: 'sg11_format_review', sourceId }
   if (mixedResult) return { state: mixedResult, sourceId }
   if (technicalAckId) {

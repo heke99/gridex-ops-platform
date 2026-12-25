@@ -65533,6 +65533,7 @@ export type Database = {
           received_at: string | null
           received_at_source: string | null
           receiver_ediel_id: string | null
+          sender_checks: Json | null
           sender_ediel_id: string | null
           split_parent_id: string | null
           split_unh_sha256: string | null
@@ -65578,6 +65579,7 @@ export type Database = {
           received_at?: string | null
           received_at_source?: string | null
           receiver_ediel_id?: string | null
+          sender_checks?: Json | null
           sender_ediel_id?: string | null
           split_parent_id?: string | null
           split_unh_sha256?: string | null
@@ -65623,6 +65625,7 @@ export type Database = {
           received_at?: string | null
           received_at_source?: string | null
           receiver_ediel_id?: string | null
+          sender_checks?: Json | null
           sender_ediel_id?: string | null
           split_parent_id?: string | null
           split_unh_sha256?: string | null
@@ -118031,6 +118034,10 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      gridex_customer_number_candidate_v1: {
+        Args: { p_company_id: string; p_floor: number; p_prefix: string }
+        Returns: number
+      }
       gridex_customer_operation_outcome_class: {
         Args: { p_attempts: number; p_max_attempts: number; p_status: string }
         Returns: string
@@ -120174,6 +120181,16 @@ export type Database = {
           p_source?: string
         }
         Returns: string
+      }
+      gridex_imported_contract_pdf_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_customer_id: string
+          p_verified?: Json
+        }
+        Returns: Json
       }
       gridex_ingest_metering_value_atomic: {
         Args: { p_payload: Json }
@@ -124523,6 +124540,19 @@ export type Database = {
       }
       gridex_reveal_protected_identity_v1: {
         Args: { p_actor_user_id: string; p_company_id: string; p_id: string }
+        Returns: Json
+      }
+      gridex_review_catalog_price_receipt_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_contract_id: string
+          p_customer_id: string
+          p_document_sha256: string
+          p_fixed_ore: number
+          p_matches: boolean
+          p_snapshot_id: string
+        }
         Returns: Json
       }
       gridex_review_company_legal_profile: {

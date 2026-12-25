@@ -92,6 +92,7 @@ type RequestRow = {
 };
 
 type GridOwnerRow = {
+  company_id: string | null;
   id: string;
   name: string | null;
   owner_code: string | null;
@@ -465,7 +466,7 @@ async function fallbackFacilityQueue(
       ? safeSelect<GridOwnerRow>(
           supabase
             .from("grid_owners")
-            .select("id,name,owner_code,ediel_id")
+            .select("id,company_id,name,owner_code,ediel_id")
             .in("id", gridOwnerIds),
         )
       : Promise.resolve([]),
@@ -548,7 +549,8 @@ async function fallbackFacilityQueue(
     const gridOwner = effectiveGridOwnerId
       ? gridOwnersById.get(effectiveGridOwnerId)
       : undefined;
-    const gridOwnerName = gridOwner?.name ?? gridOwner?.owner_code ?? null;
+    const gridOwnerName = gridOwner && (gridOwner.company_id === null || gridOwner.company_id === site.company_id)
+      ? gridOwner.name ?? gridOwner.owner_code ?? null : null;
 
     rows.push({
       id: site.id,

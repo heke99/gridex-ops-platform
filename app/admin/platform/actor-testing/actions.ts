@@ -1,5 +1,6 @@
 'use server'
 
+import { firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
 import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { isPlatformAdminContext, requireAdminActionAccess, requireCompanyScopedActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
@@ -523,6 +524,8 @@ export async function approveFirstLiveSendAction(formData: FormData) {
       idempotencyKey: readIdempotencyKey(formData, `first-live-send:${companyId}:${readiness.latestCheck.id ?? 'none'}`),
     })
   } catch (error) {
+    const completion = firstSendCompletionPath(companyId, error)
+    if (completion) redirect(completion)
     if (!String((error as { message?: unknown } | null)?.message ?? '').includes('actor_not_authorized')) throw error
     goLiveRedirect(companyId, 'blocked', 'Bara en superadmin får godkänna den första sändningen. Inget ändrades.', returnPath)
   }

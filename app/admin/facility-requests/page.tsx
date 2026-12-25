@@ -332,12 +332,13 @@ export default async function FacilityRequestsPage() {
   if (gridOwnerIds.length > 0) {
     const { data: gridOwners, error: gridOwnersError } = await supabase
       .from('grid_owners')
-      .select('id,name,ediel_id,owner_code')
+      .select('id,name,ediel_id,owner_code,company_id')
       .in('id', gridOwnerIds)
     if (!gridOwnersError) {
       const gridOwnerById = new Map((gridOwners ?? []).map((owner) => [owner.id, owner]))
       for (const request of facilityRequests) {
-        request.grid_owner = request.grid_owner_id ? gridOwnerById.get(request.grid_owner_id) ?? null : null
+        const owner = request.grid_owner_id ? gridOwnerById.get(request.grid_owner_id) : null
+        request.grid_owner = owner && (owner.company_id === null || owner.company_id === request.company_id) ? owner : null
       }
     }
   }

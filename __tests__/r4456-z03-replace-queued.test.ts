@@ -35,7 +35,13 @@ vi.mock('@/lib/ediel/intent/intentEngine', async original => ({ ...await origina
 vi.mock('@/lib/ediel/core/productionGuards', async original => ({ ...await original<Record<string, unknown>>(), isEdielPortalParty: () => io.portal }))
 // Bolagets miljö avgörs i r4456-z03-production-environment.
 vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => io.environment }))
-vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ environment: io.environment, senderEdielId: '40001', receiverEdielId: '54321', route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) } }) }))
+vi.mock('@/lib/ediel/flows/routeDecisionContext', async original => ({
+  ...await original<typeof import('@/lib/ediel/flows/routeDecisionContext')>(),
+  resolveDecisionBackedOutboundContext: async () => ({
+    environment: io.environment, senderEdielId: '40001', receiverEdielId: '54321',
+    route: { id: id(11) }, routeDecision: { edielRouteProfileId: id(10) },
+  }),
+}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry', async original => ({ ...await original<Record<string, unknown>>(), resolveCanonicalRulePack: async () => ({ originalVersion: '26.A:r3', unhAssociationCode: 'E2SE6A', fieldMatrixVersion: '26.A', rulePackId: id(20), messageProfileId: id(21), profileKey: 'key' }) }))
 
 import { swapUnsentZ03 } from '@/lib/ediel/production/switchBasisPreflight'

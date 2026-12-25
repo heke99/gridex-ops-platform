@@ -38,7 +38,7 @@ export type ProactiveRefreshPorts = {
   onlyRevoked?(recipient: ExpiringRecipient): Promise<boolean>
   /** Certificates shared by the platform, once per company with a route to the receiver. Only judged against the CRL. */
   listSharedRecipientCertificates?(): Promise<RecipientCertificateRow[]>
-  findGridOwnerId(companyId: string, edielId: string): Promise<string | null>
+  findGridOwnerId(companyId: string, edielId: string, environment: string | null): Promise<string | null>
   refreshGridOwner(gridOwnerId: string): Promise<void>
 }
 
@@ -58,7 +58,7 @@ export async function refreshExpiringRecipientCertificates(input: { ports?: Proa
   const seen = new Set<string>()
   for (const recipient of due) {
     try {
-      const gridOwnerId = await ports.findGridOwnerId(recipient.companyId, recipient.edielId)
+      const gridOwnerId = await ports.findGridOwnerId(recipient.companyId, recipient.edielId, recipient.environment)
       if (!gridOwnerId) { skipped.push(recipient); continue }
       if (seen.has(gridOwnerId)) continue
       seen.add(gridOwnerId)
@@ -111,10 +111,15 @@ export function supabaseProactiveRefreshPorts(): ProactiveRefreshPorts {
       const pems = (data ?? []).filter(row => Date.parse(row.valid_to ?? '') > Date.now()).map(row => row.public_certificate_pem ?? '')
       return pems.length > 0 && (await recipientCertificateRevoked({ companyId, environment: environment === 'test' ? 'test' : 'production', receiverEdielId: edielId }, pems)).every(Boolean)
     },
-    async findGridOwnerId(companyId, edielId) {
-      const { data, error } = await supabaseService.from('grid_owners').select('id').eq('company_id', companyId).eq('ediel_id', edielId).limit(1).maybeSingle()
+    async findGridOwnerId(companyId, edielId, environment) {
+      // The refresh can update the actor link. A tenant certificate cannot
+      // authorize edits to the shared directory.
+      if (environment !== 'test' && environment !== 'production') return null
+      const { data, error } = await supabaseService.from('grid_owners').select('id')
+        .eq('company_id', companyId).eq('ediel_id', edielId).eq('environment', environment).limit(2)
       if (error) throw error
-      return (data as { id?: string } | null)?.id ?? null
+      if (data && data.length > 1) throw Error('recipient_grid_owner_ambiguous')
+      return data?.[0]?.id ?? null
     },
     async refreshGridOwner(gridOwnerId) {
       const { refreshCertificatesForGridOwner } = await import('@/lib/ediel/certificates/actorCertificateRefresh')

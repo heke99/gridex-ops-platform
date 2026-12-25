@@ -9,9 +9,9 @@ import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
   listElectricitySuppliers,
-  listGridOwners,
-  listPriceAreas,
 } from "@/lib/masterdata/db";
+import { listIntakeGridOwners, listIntakePriceAreas } from "@/lib/grid-owners/intakeGridOwners";
+import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import { listContractOffers } from "@/lib/customer-contracts/db";
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
@@ -84,7 +84,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     goLiveSummary,
   ] = await Promise.all([
     safeLoad("Nätägare", () =>
-      listGridOwners(supabase, { customerFlowOnly: true }),
+      canRegister ? listIntakeGridOwners(companyId, access.userId) : Promise.resolve([]),
     ),
     safeLoad("Elhandlare", () =>
       listElectricitySuppliers(supabase, {
@@ -93,7 +93,9 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
         companyId,
       }),
     ),
-    safeLoad("Prisområden", () => listPriceAreas(supabase)),
+    safeLoad("Prisområden", () =>
+      canRegister ? listIntakePriceAreas(companyId, access.userId) : Promise.resolve([]),
+    ),
     safeLoad("Avtalserbjudanden", () =>
       companyId
         ? listContractOffers({
@@ -123,6 +125,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     campaign_name: offer.campaign_name,
     contract_type: offer.contract_type,
     fixed_price_ore_per_kwh: offer.fixed_price_ore_per_kwh,
+    areaPrices: intakeAreaPrices(offer),
     spot_markup_ore_per_kwh: offer.spot_markup_ore_per_kwh,
     variable_fee_ore_per_kwh: offer.variable_fee_ore_per_kwh,
     monthly_fee_sek: offer.monthly_fee_sek,

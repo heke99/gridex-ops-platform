@@ -102,7 +102,7 @@ async function loadSwitchContext(switchRequestId: string) {
   if (!meteringPoint) throw new Error('Mätpunkt saknas för switchärendet')
 
   const gridOwner = switchRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id)
+    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, switchRequest.company_id ?? site.company_id)
     : null
 
   return { supabase, switchRequest, site, meteringPoint, gridOwner }

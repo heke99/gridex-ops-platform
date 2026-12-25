@@ -164,7 +164,7 @@ function ContractSigningMethodFields({
       {method === "uploaded_signed" ? (
         <div className="grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-3 md:grid-cols-2">
           <label className="grid min-w-0 grid-cols-1 gap-1">
-            <span className="text-slate-700">Signerat avtal (PDF, max 10 MB)</span>
+            <span className="text-slate-700">Signerat avtal (PDF, max 10 MiB)</span>
             <input
               type="file"
               name="signedAgreementFile"
@@ -910,11 +910,12 @@ export default function CustomerIntakeForm({
             <span className="text-slate-700">Nätägare</span>
             <select
               name="gridOwnerId"
+              disabled={gridOwners.length === 0}
               defaultValue={state.values.gridOwnerId ?? ""}
               className={inputClassName(state, "gridOwnerId")}
             >
               <option value="">
-                Välj nätägare (eller lämna tomt om du inte vet)
+                {gridOwners.length ? "Välj nätägare (eller lämna tomt om du inte vet)" : "Ingen verifierad nätägare tillgänglig"}
               </option>
               {gridOwners.map((owner) => (
                 <option key={owner.id} value={owner.id}>
@@ -922,6 +923,9 @@ export default function CustomerIntakeForm({
                 </option>
               ))}
             </select>
+            {!gridOwners.length && <span className="text-sm text-amber-900">
+              Ingen verifierad nätägare kan väljas för bolaget. Be en plattformsadministratör kontrollera nätägarregistret, Ediel-id och rutten.
+            </span>}
             <FieldError state={state} name="gridOwnerId" />
           </label>
 
@@ -962,16 +966,20 @@ export default function CustomerIntakeForm({
             <span className="text-slate-700">Elområde</span>
             <select
               name="priceAreaCode"
+              disabled={priceAreas.length === 0}
               defaultValue={state.values.priceAreaCode ?? ""}
               className={inputClassName(state, "priceAreaCode")}
             >
-              <option value="">Välj elområde</option>
+              <option value="">{priceAreas.length ? "Välj elområde" : "Inget elområde tillgängligt"}</option>
               {priceAreas.map((area) => (
                 <option key={area.code} value={area.code}>
                   {area.code} — {area.name}
                 </option>
               ))}
             </select>
+            {!priceAreas.length && <span className="text-sm text-amber-900">
+              Elområden saknas. Be en plattformsadministratör kontrollera registret för elområden.
+            </span>}
             <FieldError state={state} name="priceAreaCode" />
           </label>
 
@@ -1247,7 +1255,8 @@ export default function CustomerIntakeForm({
               <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
-              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number"
+                placeholder={selectedOfferId ? "Enligt avtalsmallen" : "Signerat avtal utan avgift? Skriv 0"} />
               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />
@@ -1401,6 +1410,9 @@ export default function CustomerIntakeForm({
                 ? "Du kan sedan välja Begär uppgifter direkt."
                 : "En behörig handläggare kan sedan begära uppgifter."}{" "}
               Fullmakten ersätter inte kundens underskrift på avtalet.
+              Här registreras bara rätten att begära uppgifter. För ett leverantörsbyte behöver du även registrera
+              fullmakten för rätt anläggning under Dokument på kundkortet. Välj Leverantörsbyte under Fullmaktens
+              omfattning bara om det ingår i den undertecknade fullmakten.
             </span>
           </label>
 

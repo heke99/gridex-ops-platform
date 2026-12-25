@@ -101,6 +101,7 @@ const qualificationReviewLabels = {
   peak_energy_review: "Maxeffekt och energi i samma transaktion",
   separate_peak_review: "Separat energi kvarhållen",
   separate_energy_review: "Separat energi sparad",
+  issuer_review: "Avsändaren eller mejlets äkthet behöver granskas",
 } satisfies Record<keyof import("@/lib/inbound-mail/runDurableE66").QualificationReviewCounts, string>;
 
 function qualificationReviewSummary(metadata: unknown) {

@@ -32,6 +32,9 @@ const HELD = 'Spärren har stoppat meddelanden som inte är bekräftade, eller s
 function failureText(error: unknown): string {
   if (error instanceof Refusal) return error.message
   const text = String((error as { message?: unknown } | null)?.message ?? '')
+  if (text.includes('ediel_sender_profile_changed')) return 'Avsändarprofilens godkännande kunde inte bekräftas. Läs om sidan och försök igen.'
+  if (text.includes('ediel_sender_profile_not_approved')) return 'Kontrollera avsändarprofilens Ediel-id, roll och aktörstest.'
+  if (text.includes('ediel_production_completion_not_pending')) return 'Inget godkännande väntar på att slutföras. Läs om sidan.'
   if (/version_conflict|activation_state_invalid/.test(text)) return 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.'
   if (text.includes('held_messages_unconfirmed')) return HELD
   if (text.includes('selection_not_approved')) return 'Rollen, koden eller rutten är inte längre godkänd. Ladda om sidan och försök igen.'
@@ -55,7 +58,7 @@ async function outcomeText(companyId: string, attempted: boolean, version: numbe
   } catch { return 'Det gick inte att läsa om bolaget är i drift. Ladda om sidan och kontrollera.' }
 }
 
-type Mode = 'approve' | 'resume'
+type Mode = 'approve' | 'resume' | 'complete'
 
 async function activate(formData: FormData, mode: Mode) {
   const companyId = required(formData, 'company_id')
@@ -74,10 +77,12 @@ async function activate(formData: FormData, mode: Mode) {
     version = before?.state_version ?? null
     if (mode === 'approve' && before?.state === 'paused') throw new Refusal('Bolaget är pausat. Använd Återuppta när pausen ska avslutas.')
     if (mode === 'approve' && before?.state === 'live' && before.first_live_send_approved_at) throw new Refusal('Bolaget är redan i drift.')
+    if (mode === 'complete' && (before?.state !== 'live' || !before.first_live_send_approved_at)) throw new Refusal('Slutför gäller bara ett tidigare godkänt bolag i drift.')
     if (mode === 'resume' && before?.state !== 'paused') throw new Refusal('Bolaget är inte pausat.')
 
     const first = await readProductionActivationOptions(companyId, admin.userId)
     if (!first.mayActivate) throw new Refusal('Bara en superadmin får sätta bolaget i drift.')
+    if (mode === 'complete' && !first.completionRequired) throw new Refusal('Inget godkännande väntar på att slutföras. Kontrollera avsändarprofilen och aktörstesterna.')
     const problem = selectionProblem(first, selection) ?? heldProblem(first, confirmedHeld)
     if (problem) throw new Refusal(problem)
 
@@ -105,7 +110,7 @@ async function activate(formData: FormData, mode: Mode) {
 
   revalidate(companyId)
   const held = done.requeuedMessages > 0 ? `${done.requeuedMessages} meddelanden som spärren hade stoppat har köats igen.` : 'Inget skickades.'
-  redirect(`${target}?status=live&message=${encodeURIComponent(`${mode === 'approve' ? 'Bolaget är godkänt för produktion' : 'Bolaget är i drift igen'}: ${done.included}. ${held}`)}`)
+  redirect(`${target}?status=live&message=${encodeURIComponent(`${mode === 'complete' ? 'Godkännandet är slutfört' : mode === 'approve' ? 'Bolaget är godkänt för produktion' : 'Bolaget är i drift igen'}: ${done.included}. ${held}`)}`)
 }
 
 /** Häver spärren eller aktiverar bolaget för de roller som har godkända aktörstester. Inget meddelande skapas. */
@@ -116,4 +121,9 @@ export async function approveCompanyProductionAction(formData: FormData) {
 /** Avslutar en paus, med samma prövning som ett nytt godkännande. */
 export async function resumeCompanyProductionAction(formData: FormData) {
   await activate(formData, 'resume')
+}
+
+/** Tidigare godkända bolag behöver samma fulla prövning för avsändarprofilerna. */
+export async function completeCompanyProductionApprovalAction(formData: FormData) {
+  await activate(formData, 'complete')
 }

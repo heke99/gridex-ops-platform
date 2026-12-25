@@ -55,14 +55,14 @@ export default async function NyElhandlarePage({searchParams}:{searchParams:Prom
 async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;company:string;env:'test'|'production';userId:string;params:Params}) {
   const local = <T extends string,>(table:string, fields:T) => db.from(table).select(fields).eq('company_id',company)
   const scoped = <T extends string,>(table:string,fields:T) => local(table,fields).eq('environment',env)
-  const [companyRow,profile,roles,relation,agt,domains,prices,versions,billing,drafts,areaStatus,production] = await Promise.all([
-    db.from('companies').select('status,production_ediel_id,test_ediel_id,primary_contact_email,billing_terms_summary').eq('id',company).single(),
+  const [companyRow,profile,roles,relation,agt,sender,prices,versions,billing,drafts,areaStatus,production] = await Promise.all([
+    db.from('companies').select('status,production_ediel_id,test_ediel_id,primary_contact_email,billing_terms_summary,invoice_export_target_system,billing_provider_environment').eq('id',company).single(),
     scoped('tenant_ediel_profiles','is_enabled').is('valid_to',null).maybeSingle(),
     scoped('tenant_actor_roles','role_code').is('valid_to',null),
     scoped('tenant_counterparty_relations','id,counterparty_actor_id,valid_to,is_enabled')
       .eq('relation_type','ediel_transport_agent').order('valid_from',{ascending:false}).limit(1).maybeSingle(),
     db.from('ediel_agt_readiness').select('actor_role,message_family,portal_status,evidence_approved_at,needs_retest').eq('company_id',company),
-    local('tenant_email_domains','domain,status'),
+    local('company_email_settings','domain,sender_email,sender_name,is_active,sender_mode,verification_status,verified_at').maybeSingle(),
     local('price_plans','id,name,status'),
     local('price_plan_versions','price_plan_id,published_at,valid_from,valid_to').eq('status','published'),
     scoped('billing_provider_connections','provider,status'),
@@ -70,7 +70,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     areasReady(company,env),
     local('ediel_production_state','state,first_live_send_approved_at').maybeSingle(),
   ])
-  if (!companyRow.data || [profile,roles,relation,agt,domains,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
+  if (!companyRow.data || [profile,roles,relation,agt,sender,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
   const c = companyRow.data
   const id = env==='production' ? c.production_ediel_id : c.test_ediel_id
   const draft = drafts.data?.draft ?? {}
@@ -96,13 +96,21 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     family, address: routes?.data?.find(row => row.message_family === family && row.communication_address?.trim()
       && (!row.valid_from || row.valid_from <= day) && (!row.valid_to || row.valid_to >= day))?.communication_address,
   }))
+  const mail = sender.data
+  const domain = mail?.domain?.trim().toLowerCase()
+  const verifiedSender = domain && mail?.is_active && mail.sender_mode === 'verified_domain'
+    && mail.verification_status === 'verified' && mail.verified_at && mail.sender_name?.trim()
+    && mail.sender_email?.trim().toLowerCase().endsWith('@'+domain)
+  const selectedProvider = c.billing_provider_environment === env ? c.invoice_export_target_system : null
+  const connection = billing.data?.find(row => row.provider === selectedProvider)
   const settings = [
     !c.primary_contact_email?.trim() && 'Ange en kontaktadress.',
     !c.billing_terms_summary?.trim() && 'Ange faktureringsvillkor.',
-    !domains.data?.some(d => d.status === 'verified') && 'Verifiera avsändardomänen.',
+    !verifiedSender && 'Verifiera avsändardomänen.',
     !versions.data?.some(v => v.published_at && Date.parse(v.published_at)<=now && prices.data?.some(p=>p.id===v.price_plan_id)
       && (!v.valid_from || v.valid_from<=day) && (!v.valid_to || v.valid_to>=day)) && 'Publicera ett pris för startdagen.',
-    !billing.data?.some(b => b.status === 'active') && 'Aktivera faktureringspartnern.',
+    !selectedProvider ? 'Välj faktureringspartner för den här miljön.'
+      : connection?.status !== 'ready' && connection?.status !== 'active' && 'Aktivera faktureringspartnern.',
   ].filter((message): message is string => typeof message === 'string')
   const r = relation.data
   const represented = r?.counterparty_actor_id===transport && (!r.valid_to || Date.parse(r.valid_to)>new Date().getTime())
@@ -150,9 +158,13 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
       <OperationsContact companyId={company}/>
       {settings.map(message=><p key={message}>{message}</p>)}
       <Link className="underline" href={'/admin/ediel/kontaktprofil?company='+company+'&environment='+env}>Kontaktprofiler och utkast till nätföretag</Link>
-      <p>Kontakt · {c.primary_contact_email || missing}</p><p>Avsändardomän · {domains.data?.map(x=>x.domain+' ('+x.status+')').join(', ')||missing}</p>
+      <p>Kontakt · {c.primary_contact_email || missing}</p>
+      <p>Avsändardomän · {domain ? domain+' ('+mail?.verification_status+')' : missing}</p>
+      {!verifiedSender && <Link className="underline" href={'/admin/companies/'+company}>Kontrollera avsändaren och domänen på bolagskortet</Link>}
       <p>Prisplan · {prices.data?.map(x=>x.name+' ('+x.status+')').join(', ')||missing}</p>
-      <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p><p>Faktureringspartner · {billing.data?.map(x=>x.provider+' ('+x.status+')').join(', ')||missing}</p>
+      <p>Faktureringsvillkor · {c.billing_terms_summary||missing}</p>
+      <p>Faktureringspartner · {selectedProvider ? selectedProvider+' ('+(connection?.status || missing)+')' : missing}</p>
+      <p>Välj rätt bolag innan du öppnar <Link className="underline" href="/admin/billing/integrations">Faktureringspartner</Link>. Utskick godkänns separat.</p>
     </>},
     ...env==='production' ? [{title:'Förbered rutter',owner:'Superadministratören',done:!!profile.data?.is_enabled,body:<>
       <p>Förbered PRODAT och UTILTS för bolagets registrerade roller. Sändning kräver separat godkännande för drift efter provkörningen.</p>
