@@ -375,7 +375,8 @@ class FiniteQuery {
     const shape = (filters: Filter[], orders: Order[] = [], limit: number | null = null, columns = '*'): Selector => ({ columns, filters, orders, limit })
     const selectors: Record<string, Selector[]> = {
       supplier_switch_requests: [shape([eq('id', n.switch)])],
-      grid_owners: [shape([eq('id', n.grid)])],
+      // A grid owner is shared (no company) or belongs to exactly this company.
+      grid_owners: [shape([eq('id', n.grid), { kind: 'or', column: '', value: `company_id.is.null,company_id.eq."${n.company}"` }])],
       customer_sites: [shape([eq('id', n.site)]), shape([eq('id', n.site), eq('company_id', n.company)])],
       metering_points: [shape([eq('id', n.point)]), shape([eq('id', n.point), eq('company_id', n.company)])],
       customers: [shape([eq('id', n.customer), eq('company_id', n.company)]),
@@ -450,7 +451,9 @@ class FiniteQuery {
     if (this.operation === 'select') this.assertSelector()
     else this.assertWrite()
     let selected = b.rows[this.table].filter(row => this.filters.every(filter =>
-      // assertSelector admits only the merged card expression, whose one id is the own customer.
+      // assertSelector admits only two expressions: the shared or own grid owner, and
+      // the merged card expression, whose one id is the own customer.
+      filter.kind === 'or' && this.table === 'grid_owners' ? row.company_id == null || row.company_id === n.company :
       filter.kind === 'or' ? [row.id, row.merged_into_customer_id].includes(this.boundary.own.customer) :
       filter.kind === 'eq' || filter.kind === 'is' ? row[filter.column] === filter.value : filter.kind === 'notNull'
         ? row[filter.column] != null : (filter.value as unknown[]).includes(row[filter.column])))

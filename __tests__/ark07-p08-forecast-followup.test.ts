@@ -115,15 +115,19 @@ beforeEach(() => {
     }
     expect(url.origin).toBe('http://127.0.0.1:1')
     expect(init?.method).toBe('GET')
-    expect(url.searchParams.get('company_id')).toBe(`eq.${fixture.companyId}`)
     fixture.dataReads.push(url)
     const table = url.pathname.split('/').at(-1)!
-    let rows = [...fixtures(table)]
+    // A grid owner is shared (no company) or belongs to the active company. Everything else is company bound.
+    if (table === 'grid_owners') {
+      expect(url.searchParams.get('company_id')).toBeNull()
+      expect(url.searchParams.get('or')).toBe(`(company_id.is.null,company_id.eq."${fixture.companyId}")`)
+    } else expect(url.searchParams.get('company_id')).toBe(`eq.${fixture.companyId}`)
+    let rows = fixtures(table).filter(row => table !== 'grid_owners' || row.company_id == null || row.company_id === fixture.companyId)
     if (table === 'forecast_runs' && fixture.runReadCount++ === 0 && fixture.publishAfterFirstRead) {
       fixture.runs = [laterRun, ...fixture.runs]
     }
     for (const [column, condition] of url.searchParams) {
-      if (['select', 'limit', 'offset', 'order'].includes(column)) continue
+      if (['select', 'limit', 'offset', 'order', 'or'].includes(column)) continue
       const [operator, ...rest] = condition.split('.')
       const target = rest.join('.')
       rows = rows.filter(row => {

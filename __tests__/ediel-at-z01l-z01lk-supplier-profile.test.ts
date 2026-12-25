@@ -262,6 +262,10 @@ class FiniteQuery {
     this.filters.push({ kind: 'notNull', column, value }); return this
   }
   or(expression: string) {
+    // A grid owner is shared (no company) or belongs to exactly this company.
+    if (this.table === 'grid_owners' && expression === `company_id.is.null,company_id.eq."${this.boundary.own.company}"`) {
+      this.filters.push({ kind: 'sharedOrOwn', column: 'company_id', value: this.boundary.own.company }); return this
+    }
     // R19: the merged customer cards of one company, in both directions.
     const merged = this.table === 'customers' ? /^id\.in\.\(([a-f0-9,-]+)\),merged_into_customer_id\.in\.\(\1\)$/.exec(expression) : null
     if (merged) { this.filters.push({ kind: 'mergedCards', column: '', value: merged[1].split(',') }); return this }
@@ -282,6 +286,7 @@ class FiniteQuery {
       if (filter.kind === 'eq') return row[filter.column] === filter.value
       if (filter.kind === 'is') return (row[filter.column] ?? null) === filter.value
       if (filter.kind === 'notNull') return row[filter.column] != null
+      if (filter.kind === 'sharedOrOwn') return row.company_id == null || row.company_id === filter.value
       if (filter.kind === 'in') return (filter.value as unknown[]).includes(row[filter.column])
       if (filter.kind === 'mergedCards') return [row.id, row.merged_into_customer_id].some(value => (filter.value as unknown[]).includes(value))
       if (filter.kind === 'or') {
