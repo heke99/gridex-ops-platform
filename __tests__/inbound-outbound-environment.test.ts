@@ -78,7 +78,18 @@ vi.mock('@/lib/supabase/tenantQuery', async importOriginal => ({
 }))
 vi.mock('@/lib/supabase/tenantDb', () => ({tenantDb: () => ({unscoped: () => ({from: () => ({
   update: () => ({eq: () => ({is: async () => ({error: null})})}),
-  select: () => ({eq: () => ({maybeSingle: async () => ({data: {company_id: 'tenant'}, error: null})})}),
+  select: () => {
+    // The attribution is read back with both the mail and the company.
+    const filters: Record<string, string> = {}
+    const query = {
+      eq(column: string, value: string) { filters[column] = value; return query },
+      async maybeSingle() {
+        expect(filters).toEqual({id: 'mail', company_id: 'tenant'})
+        return {data: {company_id: 'tenant'}, error: null}
+      },
+    }
+    return query
+  },
 })})})}))
 
 import { processInboundEmailMessage } from '@/lib/inbound-mail/edielInboundProcessor'
