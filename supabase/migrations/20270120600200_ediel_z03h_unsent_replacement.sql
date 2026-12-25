@@ -1,5 +1,8 @@
 -- R44.5.6 AV05. Ärendet behåller sitt första LI tills köbytet lyckas.
 -- Kontrollera det bundna originalet både inför utkastet och under lås vid själva bytet.
+BEGIN;
+SET LOCAL lock_timeout='5s';
+
 CREATE FUNCTION gridex_bilateral_prodat.unsent_start_h_v1(s public.supplier_switch_requests, env text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
   SELECT EXISTS (
@@ -161,3 +164,4 @@ BEGIN
 
   $b$ || anchor);
 END $patch$;
+COMMIT;

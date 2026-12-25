@@ -1,7 +1,7 @@
 -- r4456: NY.54, SC-014. Keep the two existing authority checks, including
 -- cross-company ambiguity, unassigned originals and nonstandard wire syntax.
 BEGIN;
-SET LOCAL lock_timeout = '2s';
+SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = pg_catalog;
 
 -- One reply per source (replies_pkey). A match in the existing loop requires
