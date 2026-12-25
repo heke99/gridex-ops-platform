@@ -448,9 +448,13 @@ it('lease expiry while the real worker awaits SMTP cannot re-enter, and its late
     release!({accepted:['recipient@example.invalid'],rejected:[],messageId:randomUUID(),response:'250 synthetic late acceptance'})
     await sending
   }
-  expect(await sending).toMatchObject({status:'sent'})
+  // The worker lost its lease. Its late answer is kept in the journal and on the original, but it may not write over the uncertain
+  // queue row (r4456-outbox-pause-overlap.test.ts). Nothing is sent again.
+  expect(await sending).toMatchObject({status:'delivery_uncertain',persistenceFailed:true})
   const observed = sql<Record<string,unknown>>(`SELECT to_jsonb(a) FROM gridex_ediel_transport.attempts a WHERE message_id=${literal(f.originalZ03.id)}`)
   expect(observed).toMatchObject({classification:'accepted',observed_at:expect.any(String)})
+  expect(Date.parse((await getEdielMessageById(f.originalZ03.id))!.message_sent_at!)).toBe(Date.parse(String(observed.observed_at)))
+  expect(workerState(id)).toMatchObject({status:'delivery_uncertain',locked_by:null,last_error:'stale_sending_lock_requires_transport_reconciliation'})
   const stable = originals(f)
   expect(await processEdielOutbox({actorUserId:f.actorUserId,companyId:f.companyId,environment:'test'})).toMatchObject({processed:0})
   expect(originals(f)).toEqual(stable); expect(smtp).toHaveBeenCalledTimes(1)
