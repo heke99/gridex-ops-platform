@@ -15,8 +15,9 @@ const laterPostimage='e2bba947e4ade9d3a1128cc826f6b43b336da0733ba35d90eb43b498f5
 // Captured owner (20261019170000) adds only the Z04/C executed-start compensation on top.
 const compensationPostimage='c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e'
 // Production receipt (20261229500000), Z23 per object (20270120250002),
-// production cancellation (20270120340000) and late ground (20270120541600) retain the Z05/C sender guard.
-const productionPostimage='a6b3a641ba8a819c1e6ef6dca1c1dfda58b7c5861d2fcaae49508b8cba0c9ad1'
+// production cancellation (20270120340000), late ground (20270120541600) and
+// the own reading of every installation (20270120602000) retain the Z05/C sender guard.
+const productionPostimage='6dc2b36390c236f29828b1c5c91b0b6f84448236fcd229ac16a899eb10b9fe9a'
 const successors=[laterPostimage,compensationPostimage,productionPostimage]
 const schema=readFileSync(`${root}/supabase/schema.sql`,'utf8')
 const {PGlite}=await import(pathToFileURL(process.env.EDIEL_PGLITE_MODULE??`${root}/node_modules/@electric-sql/pglite/dist/index.js`).href)
@@ -81,7 +82,7 @@ try{
  for(const name of ['gridex_network_registry_sources.actor_v1','gridex_network_registry_sources.claims_v1','gridex_network_registry_sources.receipt_current_v1','gridex_network_registry_sources.current_v1','gridex_network_registry_sources.network_for_company_v1','public.ediel_archive_network_registry_source_v1','public.ediel_review_network_registry_source_v1','public.ediel_revoke_network_registry_source_v1'])await db.exec(actual(name))
  // Canonical facets are a finite source port, not a canonical-runtime approval.
  await db.exec(`create function gridex_received_sources.require_prodat_application_objects_v1(c uuid,source_id uuid) returns jsonb language plpgsql as $$declare f jsonb;begin select application_facts_text::jsonb||jsonb_build_object('assessmentId',assessment_id) into f from gridex_received_sources.prodat_application_facets where company_id=c and source_message_id=source_id;if f is null then raise exception 'declared_application_fixture_required';end if;return f;end$$;`)
- for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
+ for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.received_prodat_spacing_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
  const beforeDefinition=(await db.query("select p.prosrc, to_jsonb(p)-'prosrc' metadata from pg_proc p where p.oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0]
  const installedPreimage=hash(beforeDefinition.prosrc),originalControl=process.env.EDIEL_Z05C_ORIGINAL_CONTROL==='1'
  console.log(`CAPTURED prosrc sha256=${installedPreimage}`)
