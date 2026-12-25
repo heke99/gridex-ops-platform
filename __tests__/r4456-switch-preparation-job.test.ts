@@ -202,7 +202,7 @@ describe('24.2d, från köad begäran till förberett Z03L', () => {
     'kundkortets köade start blir inte en annan åtgärd när status ändras till %s', async status => {
       request().status = status
       expect(await processSupplierSwitch(job)).toMatchObject({
-        status: 'needs_review', result: { reason_code: 'supplier_switch_changed' },
+        status: 'needs_review', result: { reason_code: 'supplier_switch_reconcile_changed' },
       })
       expect(io.produce).not.toHaveBeenCalled()
       expect(io.rpc).not.toHaveBeenCalled()
@@ -245,10 +245,10 @@ describe('24.2d, från köad begäran till förberett Z03L', () => {
 it('knappen och arbetaren delar lås, ett upptaget jobb återupptas mot samma Z03', async () => {
   io.produce.mockImplementationOnce(async () => {
     const busy = await processSupplierSwitch(job)
-    expect(busy).toMatchObject({ status: 'queued', result: { reason_code: 'supplier_switch_preparing' } })
+    expect(busy).toMatchObject({ status: 'queued', result: { reason_code: 'automation_already_running' } })
     expect(Date.parse(busy.runAfter!)).toBeGreaterThan(Date.parse(now) + 300_000)
     expect(await processSupplierSwitch({ ...job, attempts: job.max_attempts })).toMatchObject({
-      status: 'needs_review', result: { reason_code: 'supplier_switch_preparing' },
+      status: 'needs_review', result: { reason_code: 'automation_already_running' },
     })
     committedOriginal()
     return io.db.tables.ediel_messages[0]
@@ -287,7 +287,7 @@ it('en äldre köpost utan styrkt miljö och ärendekoppling binds inte om', asy
   Object.assign(io.db.tables.outbound_requests[0], { operation_id: null, payload: {} })
   expect(await prepare()).toMatchObject({ blocked: true, alreadyQueued: false })
   expect(await processSupplierSwitch(job)).toMatchObject({
-    status: 'needs_review', result: { reason_code: 'supplier_switch_outbound_unverified' },
+    status: 'needs_review', result: { reason_code: 'switch_outbound_owned_operation_required' },
   })
   expect(io.produce).not.toHaveBeenCalled()
   expect(io.db.tables.outbound_requests[0]).toMatchObject({ operation_id: null, payload: {} })
@@ -430,7 +430,7 @@ it.each(['contract-signed', 'customer_card'])('%s först av två samtidiga jobb 
   const [winner, retry] = first === 'contract-signed' ? [signed, job] : [job, signed]
   io.produce.mockImplementationOnce(async () => {
     expect(await processSupplierSwitch(retry)).toMatchObject({
-      status: 'queued', result: { reason_code: 'supplier_switch_preparing' },
+      status: 'queued', result: { reason_code: 'automation_already_running' },
     })
     committedOriginal()
     return io.db.tables.ediel_messages[0]

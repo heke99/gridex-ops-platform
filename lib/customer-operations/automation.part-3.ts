@@ -91,7 +91,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
       (expectedId && existing?.id !== expectedId) ||
       (existing && contractId && contractId !== (existing.contract_id ?? existing.customer_contract_id)) ||
       (existing && job.metering_point_id && job.metering_point_id !== existing.metering_point_id)) {
-    return review('supplier_switch_changed', 'Kontrollera vilket byte, avtal och vilken mätpunkt som gäller för anläggningen.', null)
+    return review('supplier_switch_reconcile_changed', 'Kontrollera vilket byte, avtal och vilken mätpunkt som gäller för anläggningen.', null)
   }
 
   const [meteringPoints, powers] = await Promise.all([

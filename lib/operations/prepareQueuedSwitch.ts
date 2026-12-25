@@ -29,7 +29,7 @@ export async function prepareQueuedSwitch<T>(
 ) {
   const companyId = selected.company_id
   const contractId = selected.contract_id ?? selected.customer_contract_id
-  const changed = () => review('supplier_switch_changed', 'Bytets uppgifter har ändrats. Öppna ärendet och kontrollera uppgifterna på nytt.')
+  const changed = () => review('supplier_switch_reconcile_changed', 'Bytets uppgifter har ändrats. Öppna ärendet och kontrollera uppgifterna på nytt.')
   if (!companyId || !contractId || !isQueuedNormalSwitch(selected)) return changed()
 
   async function current() {
@@ -69,7 +69,7 @@ export async function prepareQueuedSwitch<T>(
         if (!state.initial) return changed()
         if (outbound && (outbound.operation_id !== request.id ||
           !['test', 'production'].includes(String(outbound.payload?.environment)))) {
-          return review('supplier_switch_outbound_unverified',
+          return review('switch_outbound_owned_operation_required',
             'Befintlig köpost saknar verifierad koppling till bytet eller miljön. Be plattformsansvarig kontrollera köposten.')
         }
         // 14.4 locks the signed contract and request, preserves a specific
@@ -85,7 +85,7 @@ export async function prepareQueuedSwitch<T>(
     if (error instanceof AutomationAlreadyRunningError) {
       // Each claim consumes one attempt. Reclaim after the lease rather
       // than exhausting a job's attempts while a lost lease is still live.
-      return { kind: 'busy' as const, code: 'supplier_switch_preparing',
+      return { kind: 'busy' as const, code: error.code,
         retryAfter: new Date(Date.now() + (leaseSeconds + 1) * 1000).toISOString(),
         message: 'Bytet förbereds redan. Uppdatera ärendet om en stund.' }
     }
