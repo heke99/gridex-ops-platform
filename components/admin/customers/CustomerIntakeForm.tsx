@@ -164,7 +164,7 @@ function ContractSigningMethodFields({
       {method === "uploaded_signed" ? (
         <div className="grid min-w-0 grid-cols-1 gap-3 rounded-2xl border border-slate-200 p-3 md:grid-cols-2">
           <label className="grid min-w-0 grid-cols-1 gap-1">
-            <span className="text-slate-700">Signerat avtal (PDF, max 10 MB)</span>
+            <span className="text-slate-700">Signerat avtal (PDF, max 10 MiB)</span>
             <input
               type="file"
               name="signedAgreementFile"

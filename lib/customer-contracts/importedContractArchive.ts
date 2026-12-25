@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { CUSTOMER_CONTRACT_DOCUMENT_BUCKET, signedContractPath } from './documents'
+import { SIGNED_AGREEMENT_MAX_BYTES } from './signingMethod'
 
 const originalBucket = 'customer-documents'
 const uuid = z.string().uuid()
@@ -11,7 +12,7 @@ const observation = z.object({
   companyId: uuid, customerId: uuid, contractId: uuid, documentId: uuid, sourceId: uuid,
   sourcePath: z.string(), archivePath: z.string(), sourceObject: uuid, archiveObject: uuid.nullable(),
   sourceUpdated: z.string().nullable(), archiveUpdated: z.string().nullable(),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/), byteLength: z.number().int().min(1).max(2097152),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/), byteLength: z.number().int().min(1).max(SIGNED_AGREEMENT_MAX_BYTES),
   bound: z.boolean().optional(),
 })
 type Observation = z.infer<typeof observation>
@@ -34,20 +35,36 @@ async function observe(scope: Scope, verified?: Observation) {
   return row
 }
 
-async function read(bucket: string, path: string, row: Observation) {
+async function download(bucket: string, path: string, row: Observation) {
   const { data, error } = await supabaseService.storage.from(bucket).download(path, {}, { cache: 'no-store' })
   if (error || !data) throw error ?? Error('imported_pdf_read_required')
   if (data.size !== row.byteLength) throw Error('imported_pdf_size_mismatch')
-  const bytes = Buffer.from(await data.arrayBuffer())
-  if (createHash('sha256').update(bytes).digest('hex') !== row.sha256) throw Error('imported_pdf_hash_mismatch')
-  return bytes
+  return data
+}
+
+// Keep the original buffer used for upload. Hash and compare the readback
+// in chunks, without allocating a second full-size comparison buffer.
+async function verifyCopy(row: Observation, original: Buffer) {
+  const copy = await download(CUSTOMER_CONTRACT_DOCUMENT_BUCKET, row.archivePath, row)
+  const digest = createHash('sha256')
+  const chunkSize = 256 * 1024
+  let matches = true
+  for (let offset = 0; offset < copy.size; offset += chunkSize) {
+    const chunk = new Uint8Array(await copy.slice(offset, offset + chunkSize).arrayBuffer())
+    digest.update(chunk)
+    if (!original.subarray(offset, offset + chunk.length).equals(chunk)) matches = false
+  }
+  if (digest.digest('hex') !== row.sha256) throw Error('imported_pdf_hash_mismatch')
+  if (!matches) throw Error('imported_pdf_bytes_mismatch')
 }
 
 // The signed document may predate this feature. Only a fresh comparison of
 // both stored files can create a proof, even after an interrupted request.
 export async function archiveImportedContractPdf(scope: Scope) {
   const initial = await observe(scope)
-  const original = await read(originalBucket, initial.sourcePath, initial)
+  const source = await download(originalBucket, initial.sourcePath, initial)
+  const original = Buffer.from(await source.arrayBuffer())
+  if (createHash('sha256').update(original).digest('hex') !== initial.sha256) throw Error('imported_pdf_hash_mismatch')
   let current = initial
   if (!initial.archiveObject) {
     const { error } = await supabaseService.storage.from(CUSTOMER_CONTRACT_DOCUMENT_BUCKET)
@@ -59,8 +76,7 @@ export async function archiveImportedContractPdf(scope: Scope) {
       || current.documentId !== initial.documentId || current.sourcePath !== initial.sourcePath
       || current.archivePath !== initial.archivePath) throw Error('imported_pdf_object_changed')
   }
-  const copy = await read(CUSTOMER_CONTRACT_DOCUMENT_BUCKET, current.archivePath, current)
-  if (!original.equals(copy)) throw Error('imported_pdf_bytes_mismatch')
+  await verifyCopy(current, original)
   const result = await observe(scope, current)
   if (!result.bound || result.documentId !== current.documentId) throw Error('imported_pdf_not_bound')
 }

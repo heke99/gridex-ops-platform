@@ -14,7 +14,7 @@ export async function archiveImportedAgreementAction(customerId: string, contrac
   try {
     await archiveImportedContractPdf({ companyId, customerId, contractId, actorUserId: guard.userId })
   } catch {
-    return 'Arkivkopian kunde inte verifieras. Kontrollera att originalet är en PDF på högst 2 MiB. Försök igen eller kontakta support.'
+    return 'Arkivkopian kunde inte verifieras. Kontrollera att originalet är en PDF på högst 10 MiB. Försök igen eller kontakta support.'
   }
   revalidatePath('/admin/customers/' + customerId)
   return 'Arkivkopian är verifierad.'

@@ -34,7 +34,7 @@ export const SIGNING_METHOD_REQUIRED_MESSAGE = "Välj hur avtalet ska signeras."
 export const SIGNED_AGREEMENT_FILE_REQUIRED_MESSAGE =
   "Ladda upp det signerade avtalet när kunden redan har signerat.";
 export const SIGNED_AGREEMENT_FILE_TYPE_MESSAGE = "Det signerade avtalet måste vara en PDF-fil.";
-export const SIGNED_AGREEMENT_FILE_SIZE_MESSAGE = "Det signerade avtalet får vara högst 10 MB.";
+export const SIGNED_AGREEMENT_FILE_SIZE_MESSAGE = "Det signerade avtalet får vara högst 10 MiB. Välj en mindre PDF-fil.";
 export const SIGNED_AGREEMENT_FILE_UNEXPECTED_MESSAGE =
   "Ett signerat avtal laddades upp – välj \"Kunden har redan signerat\" eller ta bort filen.";
 export const SIGNED_DATE_INVALID_MESSAGE = "Ange ett giltigt signeringsdatum (ÅÅÅÅ-MM-DD).";

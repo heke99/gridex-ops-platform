@@ -17,10 +17,23 @@ const files = new Map<string, Buffer>()
 const uploads: string[] = []
 let interrupt = ''
 let replaceDuringRead = ''
+const MiB = 1024 * 1024
+const sizes = new Map([[21, 1.9], [22, 2.1], [7, 9.9], [23, 10]])
+function paddedPdf(n: number, size: number) {
+  const pdf = minimalPdf('Provavtal ' + n)
+  // Whitespace before startxref leaves the cross-reference offsets intact.
+  const split = pdf.lastIndexOf('startxref')
+  const bytes = Buffer.alloc(Math.round(size * MiB), 32)
+  pdf.copy(bytes, 0, 0, split)
+  pdf.copy(bytes, bytes.length - (pdf.length - split), split)
+  return bytes
+}
 function sample(n: number) {
-  const companyId = uid(n < 10 ? 1 : 2), actorUserId = uid(n < 10 ? 11 : 12)
+  const other = n === 10 || n === 11
+  const companyId = uid(other ? 2 : 1), actorUserId = uid(other ? 12 : 11)
   const customerId = uid(n + 50), contractId = uid(n + 100), documentId = uid(n + 150), sourceId = uid(n + 200)
-  const bytes = minimalPdf('Provavtal ' + n)
+  const size = sizes.get(n)
+  const bytes = size ? paddedPdf(n, size) : minimalPdf('Provavtal ' + n)
   const hash = sha256(bytes)
   const source = n === 7 ? 'companies/' + companyId + '/customers/' + customerId + '/complete_agreement/avtal.pdf'
     : customerId + '/customer/complete_agreement/avtal.pdf'
@@ -51,11 +64,13 @@ beforeAll(async () => {
         select '${reviewer}','${a.companyId}',id,key,'allow','active',true from permissions
           where key in ('ediel.retention.review','ediel.retention.contract_pdf');
       update companies set lifecycle_status='active', is_active=true;
-      insert into storage.buckets(id,name,public) values ('customer-documents','customer-documents',false),
-        ('customer-contract-documents','customer-contract-documents',false);
+      insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+        values ('customer-documents','customer-documents',false,52428800,array['application/pdf']),
+          ('customer-contract-documents','customer-contract-documents',false,10485760,array['application/pdf']);
       insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
         where t.tgname='e035_process_after_write' on conflict do nothing;`)
-    for (const t of [a, b, sample(2), sample(3), sample(4), sample(5), sample(6), sample(7), sample(8), sample(11)]) {
+    for (const n of [1, 10, 2, 3, 4, 5, 6, 8, 11, ...sizes.keys()]) {
+      const t = sample(n)
       const signature = JSON.stringify({
         schema: 'gridex_imported_signed_contract_v1', signing_method: 'imported_signed_document',
         company_id: t.companyId, customer_id: t.customerId, contract_id: t.contractId,
@@ -92,11 +107,16 @@ beforeAll(async () => {
          and exists (select from public.ediel_contract_retention_storage_target_v1(objects.name)));
     `)
     await applyForwardMigration(db, '20270120633001_imported_contract_pdf_archive')
+    await db.exec('analyze')
   })
   const { supabaseService } = await import('@/lib/supabase/service')
   vi.spyOn(supabaseService.storage, 'from').mockImplementation(bucket => ({
-    upload: async (path: string, bytes: Buffer, options: { upsert: boolean }) => {
+    upload: async (path: string, file: Buffer | Blob, options: { upsert: boolean; contentType: string }) => {
       expect(options.upsert).toBe(false)
+      const bytes = file instanceof Blob ? Buffer.from(await file.arrayBuffer()) : file
+      const accepted = await query('select id from storage.buckets where id=$1 and public=false and $2 <= file_size_limit and $3=any(allowed_mime_types)',
+        [bucket, bytes.length, options.contentType])
+      if (accepted.length !== 1) throw Error('Lagringsplatsen avvisade filen')
       uploads.push(path)
       if (files.has(bucket + '/' + path)) return { data: null, error: { statusCode: '409', message: 'Already exists' } }
       await store(bucket, path, bytes)
@@ -135,6 +155,61 @@ const evidence = async (item: ReturnType<typeof sample>) => (await query<{
          p.archive_path as path,p.byte_length::int as size
     from customer_contract_documents d left join gridex_contract_archive.imported_pdf_proofs p on p.document_id = d.id
     where d.id = $1`, [item.documentId]))[0]
+
+it.each([...sizes])('arkiverar och hämtar inskannat avtal %i på %f MiB', async (n, size) => {
+  const item = sample(n)
+  const { getCustomerContractDocumentById, downloadAndVerifyCustomerContractDocument } = await import('@/lib/customer-contracts/documents')
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  const start = performance.now()
+  const before = process.memoryUsage()
+  let peak = before.arrayBuffers
+  const interval = setInterval(() => { peak = Math.max(peak, process.memoryUsage().arrayBuffers) }, 5)
+  try {
+    await archiveImportedContractPdf(item)
+    const archived = performance.now()
+    const doc = await getCustomerContractDocumentById(item.documentId)
+    const restored = await downloadAndVerifyCustomerContractDocument(doc!)
+    const elapsed = Math.round(performance.now() - archived)
+    peak = Math.max(peak, process.memoryUsage().arrayBuffers)
+    console.info(`Avtal ${size} MiB, kopiering och kontroll ${Math.round(archived - start)} ms, läsning ${elapsed} ms, ökade buffertar högst observerat ${Math.ceil((peak - before.arrayBuffers) / MiB)} MiB`)
+    expect(restored.equals(item.bytes)).toBe(true)
+    expect(files.get(original + '/' + item.source)?.equals(item.bytes)).toBe(true)
+    expect(files.get(archive + '/' + item.path)?.equals(item.bytes)).toBe(true)
+    expect(await evidence(item)).toMatchObject({ size: item.bytes.length, source: item.source, path: item.path })
+    expect(uploads.filter(p => p === item.path)).toHaveLength(1)
+  } finally {
+    clearInterval(interval)
+  }
+})
+
+it('nekar 10,1 MiB redan före registrering, samtycke eller lagring', async () => {
+  const { importSignedAgreementForContract } = await import('@/lib/customer-contracts/importSignedAgreement')
+  const { validateSignedAgreementFile } = await import('@/lib/customer-contracts/signingMethod')
+  const file = new File([new Uint8Array(paddedPdf(31, 10.1))], 'avtal.pdf', { type: 'application/pdf' })
+  expect(validateSignedAgreementFile(file)).toMatch(/högst 10 MiB/)
+  const before = stack.calls.length, stored = files.size
+  await expect(importSignedAgreementForContract({
+    companyId: a.companyId, customerId: a.customerId, contractId: a.contractId, actorUserId: a.actorUserId,
+    file, siteId: null, meteringPointId: null, declaredSignedDate: null, dynamicPriceConsentConfirmed: false,
+  })).rejects.toThrow(/högst 10 MiB/)
+  expect(stack.calls.slice(before)).toEqual([])
+  expect(files.size).toBe(stored)
+})
+
+it('behåller två MiB som gräns för andra signerade PDF-filer', async () => {
+  const item = sample(33), bytes = paddedPdf(33, 2.1), hash = sha256(bytes)
+  const path = item.companyId + '/' + item.contractId + '/signed-contract-' + hash + '.pdf'
+  await seed(stack.db(), `
+    insert into customers(id,company_id,customer_number) values ('${item.customerId}','${item.companyId}','K-Digital');
+    insert into customer_contracts(id,company_id,customer_id,status,signed_at,document_sha256)
+      values ('${item.contractId}','${item.companyId}','${item.customerId}','signed',now(),'${hash}');
+    insert into customer_contract_documents(id,company_id,customer_contract_id,document_type,document_sha256,storage_bucket,storage_path,verified_at,archived_at)
+      values ('${item.documentId}','${item.companyId}','${item.contractId}','signed_contract_pdf','${hash}',
+        'customer-contract-documents','${path}',now(),now())`)
+  await store(archive, path, bytes)
+  await expect(query("select gridex_ediel_retention.record_basis_v1($1,'contract_signed_pdf_bytes',$2)", [item.companyId, item.documentId]))
+    .rejects.toThrow('retention_actual_signed_pdf_byte_length_required')
+})
 
 it('bevarar äldre avtal orörda tills någon valt just det avtalet och jämfört båda filerna', async () => {
   const item = sample(2)
