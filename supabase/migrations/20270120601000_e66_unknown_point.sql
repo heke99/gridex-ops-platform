@@ -219,18 +219,94 @@ GRANT EXECUTE ON FUNCTION public.gridex_commit_e66_e10_rejection_v1(uuid,text,uu
   public.gridex_finish_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid) TO service_role;
 -- A crash can happen between the durable decision and the receipt of the ERR.
 -- Resume only the matching pending lease with no persisted series.
+-- Keep this replacement static. The other functions in this migration only
+-- call the wire parser and do not change the namespace ledger's keys.
 DO $resume$
-DECLARE
-  target constant regprocedure:='gridex_e66_intake.request_upgrade_state_v1(uuid)'::regprocedure;
-  original constant text:=pg_get_functiondef(target);
-  prior constant text:=$old$('UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION','processability_rejected','utilts_err')$old$;
 BEGIN
-  IF cardinality(string_to_array(original,prior))<>2 THEN
+  IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
+      WHERE oid='gridex_e66_intake.request_upgrade_state_v1(uuid)'::regprocedure)
+      IS DISTINCT FROM 'd399004a333850076a103d0acda12a4cbc5e8b1ff4c4292e5471718c8b724a79' THEN
     RAISE EXCEPTION 'e66_e10_resume_predecessor_changed' USING ERRCODE='55000';
   END IF;
-  EXECUTE replace(original,prior,prior||$add$
-         OR (pending.rejection_reason,a.disposition,a.planned_response_type)=
-           ('UTILTS_E66_UNKNOWN_METERING_POINT','processability_rejected','utilts_err')$add$);
 END
 $resume$;
+CREATE OR REPLACE FUNCTION gridex_e66_intake.request_upgrade_state_v1(p_source uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE
+ SET search_path TO 'pg_catalog'
+AS $function$
+DECLARE
+ w gridex_e66_intake.work%rowtype;
+ m public.ediel_messages%rowtype;
+ q gridex_e66_intake.qualified%rowtype;
+ r gridex_utilts_binding.receipts%rowtype;
+ c gridex_utilts_binding.contracts%rowtype;
+ b gridex_e66_intake.matched_request_basis%rowtype;
+ bound_request text;
+BEGIN
+ SELECT * INTO w FROM gridex_e66_intake.work x WHERE x.source_id=p_source;
+ IF NOT FOUND THEN RETURN 'outside'; END IF;
+ SELECT * INTO m FROM public.ediel_messages x
+  WHERE x.id=p_source AND x.company_id=w.company_id AND x.environment=w.environment
+   AND x.direction='inbound' AND x.message_family='UTILTS' AND x.message_code='E66';
+ IF NOT FOUND OR m.raw_payload IS NULL OR
+  w.payload_sha256 IS DISTINCT FROM encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex') OR NOT EXISTS (
+   SELECT FROM gridex_ediel_inbound_receptions.receptions rr
+    WHERE rr.id=w.reception_id AND rr.source_message_id=w.source_id AND rr.company_id=w.company_id
+     AND rr.environment=w.environment AND rr.inbound_email_message_id=w.mail_id
+     AND m.inbound_email_message_id=w.mail_id AND rr.classification='first_reception'
+     AND rr.canonical_payload_hash=w.payload_sha256 AND rr.received_payload_hash=w.payload_sha256
+  ) THEN RETURN 'hold_source_unverified'; END IF;
+ SELECT * INTO q FROM gridex_e66_intake.qualified x WHERE x.source_id=p_source;
+ SELECT * INTO r FROM gridex_utilts_binding.receipts x WHERE x.source_message_id=p_source;
+ IF w.phase='qualification' THEN
+   IF EXISTS(
+     SELECT FROM gridex_e66_intake.registration_rejections pending
+     JOIN public.ediel_ack_transaction_results a ON (a.company_id,a.environment,a.source_message_id,a.source_transaction_id)
+       =(pending.company_id,pending.environment,pending.source_id,pending.transaction_id)
+     WHERE (pending.source_id,pending.reception_id,pending.company_id,pending.environment,pending.mailbox_id,pending.payload_sha256)
+         =(w.source_id,w.reception_id,w.company_id,w.environment,w.mailbox_id,w.payload_sha256)
+       AND pending.completed_at IS NULL
+       AND a.persisted_series_id IS NULL AND ((a.disposition,a.planned_response_type)=('guide_rejected','negative_aperak')
+         OR (pending.rejection_reason,a.disposition,a.planned_response_type)=
+           ('UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION','processability_rejected','utilts_err')
+         OR (pending.rejection_reason,a.disposition,a.planned_response_type)=
+           ('UTILTS_E66_UNKNOWN_METERING_POINT','processability_rejected','utilts_err'))
+   ) THEN RETURN 'qualify_normally'; END IF;
+  IF q.source_id IS NULL AND r.source_message_id IS NULL AND NOT EXISTS (
+    SELECT FROM gridex_e66_metering_stage.jobs j WHERE j.source_id=p_source
+   ) AND NOT EXISTS (
+    SELECT FROM gridex_e66_intake.completions d WHERE d.source_id=p_source
+   ) AND NOT EXISTS (
+    SELECT FROM public.ediel_ack_transaction_results a WHERE a.source_message_id=p_source
+   ) AND NOT EXISTS (
+    SELECT FROM gridex_e66_request_retry.commands x WHERE x.source_id=p_source
+   ) THEN RETURN 'qualify_normally'; END IF;
+  RETURN 'hold_preexisting_qualification_effect';
+ END IF;
+ IF w.phase NOT IN ('normalization','readiness','complete') OR q.source_id IS NULL
+  OR (r.company_id,r.environment,r.raw_hash,r.membership) IS DISTINCT FROM
+     (w.company_id,w.environment,w.payload_sha256,jsonb_build_array(q.transaction_id))
+ THEN RETURN 'hold_qualification_unverified'; END IF;
+ SELECT * INTO c FROM gridex_utilts_binding.contracts x
+  WHERE x.source_message_id=p_source AND x.company_id=w.company_id AND x.environment=w.environment
+    AND x.transaction_id=q.transaction_id AND x.contract_hash=q.contract_hash AND x.series_id=q.series_id;
+ IF NOT FOUND OR c.contract_hash IS DISTINCT FROM encode(sha256(convert_to(c.contract::text,'UTF8')),'hex')
+ THEN RETURN 'hold_qualification_unverified'; END IF;
+ bound_request:=c.contract#>>'{metering,sourceRequestId}';
+ IF bound_request IS DISTINCT FROM m.grid_owner_data_request_id::text
+ THEN RETURN 'hold_request_scope_changed'; END IF;
+ SELECT * INTO b FROM gridex_e66_intake.matched_request_basis x WHERE x.source_id=p_source;
+ IF NOT FOUND THEN
+   IF bound_request IS NULL AND c.contract#>>'{billing,sourceRequestId}' IS NULL THEN RETURN 'unmatched'; END IF;
+   RETURN 'hold_missing_reply_basis';
+ END IF;
+ IF bound_request IS NULL OR (b.company_id,b.environment,b.source_sha256,b.transaction_id,b.contract_hash,b.request_id::text)
+  IS DISTINCT FROM (w.company_id,w.environment,w.payload_sha256,q.transaction_id,q.contract_hash,bound_request)
+ THEN RETURN 'hold_request_scope_changed'; END IF;
+ IF (w.phase='complete') IS DISTINCT FROM (b.response_base IS NULL)
+ THEN RETURN 'hold_qualification_unverified'; END IF;
+ RETURN 'matched_basis';
+END $function$;
 COMMIT;
