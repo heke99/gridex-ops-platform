@@ -1,4 +1,6 @@
 import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
+import { createHash } from 'node:crypto'
+import { SIGNED_AGREEMENT_MAX_BYTES } from '@/lib/customer-contracts/signingMethod'
 import { NextRequest, NextResponse } from 'next/server'
 import {
   apiErrorResponse,
@@ -56,7 +58,7 @@ export async function GET(
 
   const { data: document, error } = await supabaseService
     .from('customer_authorization_documents')
-    .select('id, customer_id, company_id, customer_contract_id, document_type, storage_bucket, file_path, file_name')
+    .select('id, customer_id, company_id, customer_contract_id, document_type, storage_bucket, file_path, file_name, mime_type, file_size_bytes, file_checksum')
     .eq('id', documentId)
     .maybeSingle()
 
@@ -89,16 +91,35 @@ export async function GET(
     return jsonError('Dokumentet hittades inte', 404)
   }
 
-  const available = async () => {
-    if (document.document_type !== 'complete_agreement' || !document.customer_contract_id) return true
+  // A signed URL could remain valid during an interrupted purge. Read the
+  // original through this route and check availability again before release.
+  if (document.document_type === 'complete_agreement' && document.customer_contract_id) {
+    const scope = { companyId: document.company_id, contractId: document.customer_contract_id }
+    const unavailable = () => jsonError('Dokumentet är inte tillgängligt.', 404)
     try {
-      await requireContractRecordsAvailable({ companyId: document.company_id, contractId: document.customer_contract_id })
-      return true
+      await requireContractRecordsAvailable(scope)
+      if (document.mime_type !== 'application/pdf' || !document.file_size_bytes ||
+        document.file_size_bytes > SIGNED_AGREEMENT_MAX_BYTES || !document.file_checksum) return unavailable()
+      const { data: file, error } = await supabaseService.storage.from(CUSTOMER_DOCUMENT_BUCKET)
+        .download(objectName, {}, { cache: 'no-store' })
+      if (error || !file || file.size !== document.file_size_bytes) return unavailable()
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (createHash('sha256').update(bytes).digest('hex') !== document.file_checksum) return unavailable()
+      await requireContractRecordsAvailable(scope)
+      const disposition = mode === 'download' ? 'attachment' : 'inline'
+      const name = (document.file_name || 'avtal.pdf').replace(/[\\/\r\n]/g, '_')
+      const encoded = encodeURIComponent(name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))
+      return new NextResponse(bytes, { headers: {
+        'content-type': document.mime_type,
+        'content-length': String(bytes.byteLength),
+        'content-disposition': disposition + "; filename*=UTF-8''" + encoded,
+        'cache-control': 'private, no-store, max-age=0',
+        'x-content-type-options': 'nosniff',
+      } })
     } catch {
-      return false
+      return unavailable()
     }
   }
-  if (!await available()) return jsonError('Dokumentet är inte tillgängligt.', 404)
   const signedUrlResponse = await supabaseService.storage
     .from(CUSTOMER_DOCUMENT_BUCKET)
     .createSignedUrl(objectName, 60, {
@@ -109,6 +130,5 @@ export async function GET(
     return internalApiError({ context: 'customer-document-signed-url', error: signedUrlResponse.error ?? new Error('signed_url_missing'), code: 'customer_document_url_failed', message: 'Dokumentlänken kunde inte skapas.', status: 404 })
   }
 
-  if (!await available()) return jsonError('Dokumentet är inte tillgängligt.', 404)
   return NextResponse.redirect(signedUrlResponse.data.signedUrl)
 }
