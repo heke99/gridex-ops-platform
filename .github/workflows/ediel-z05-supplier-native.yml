@@ -211,7 +211,7 @@ jobs:
           PY_Z05_REPLAY_BOUNDARY
       - name: Upload redacted native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z05-supplier-native-${{ github.event.pull_request.head.sha }}
           path: z05-supplier-native-evidence/

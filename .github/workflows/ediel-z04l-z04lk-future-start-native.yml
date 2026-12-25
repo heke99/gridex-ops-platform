@@ -180,7 +180,7 @@ jobs:
         run: *source_admission
       - name: Upload only restored redacted evidence with terminal GET_MATCH
         if: always() && steps.terminal_admission.outputs.admission_unchanged == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z04-future-start-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

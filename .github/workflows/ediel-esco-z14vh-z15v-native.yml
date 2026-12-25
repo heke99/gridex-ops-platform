@@ -363,7 +363,7 @@ jobs:
           mv esco-z14vh-z15v-native-working esco-z14vh-z15v-native-evidence
       - name: Upload redacted native feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-esco-z14vh-z15v-native-${{ github.event.pull_request.head.sha }}
           path: esco-z14vh-z15v-native-evidence/

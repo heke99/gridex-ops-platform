@@ -146,7 +146,7 @@ jobs:
           tail -25 "$log" | grep -v -i -E 'key|secret|password|jwt' || true
       - name: Upload redacted native proof
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z14n-native-${{ github.run_id }}
           path: z14n-native-evidence
