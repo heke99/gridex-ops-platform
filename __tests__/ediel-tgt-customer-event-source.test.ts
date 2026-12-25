@@ -18,8 +18,10 @@ function example(withStatus=true){
  const params:EdielTgtDraftBuildParams={actorUserId:id(4),testRunId:id(3),testSuite:'PRODAT',roleCode:'supplier',testCaseCode:'DECLARED-E',stepNo:1,systemTestContext:{companyId:'company-A',testSuite:'PRODAT',actorSettingId:null,actorEdielId:'SUPPLIER',actorName:null,senderSubaddress:null,testPortalEdielId:'GRID',testPortalName:null,testPortalEmail:null,defaultReceiverSubaddress:'PRODAT',testBrpEdielId:null,testBrpName:null,settings:null}}
  return{basis,params}
 }
-async function prepared(withStatus=true){
- const{basis,params}=example(withStatus);io.rpc.mockResolvedValue({data:basis,error:null});const original=await prepareTgtCustomerEventOriginal({companyId:'company-A',runId:id(3),stepNo:1,actorUserId:id(4),family:'PRODAT',code:'Z09'})
+async function prepared(withStatus=true, edition?: { date: string; association: string }){
+ const{basis,params}=example(withStatus)
+ if (edition) basis.rawPayload = basis.rawPayload.replace('260917',edition.date).replace('E2SE6A',edition.association)
+ io.rpc.mockResolvedValue({data:basis,error:null});const original=await prepareTgtCustomerEventOriginal({companyId:'company-A',runId:id(3),stepNo:1,actorUserId:id(4),family:'PRODAT',code:'Z09'})
  if(!original)throw Error('declared independent original missing');const d=buildEdielTgtRegisteredCustomerEventDraft(params,original);d.messageInput.communicationRouteId=id(6);return{d,basis,params,original}
 }
 beforeEach(()=>{vi.clearAllMocks();io.subtype.mockReturnValue('Z09E')})
@@ -51,4 +53,20 @@ it('requires retained original/draft and exact null intent/route instead of copi
 it('cannot relabel an existing F/G/D step or mismatched case revision as E',async()=>{
  const{params,original}=await prepared();for(const subtype of['Z09F','Z09G','Z09D']){io.subtype.mockReturnValue(subtype);expect(()=>buildEdielTgtRegisteredCustomerEventDraft(params,original)).toThrow('versioned_customer_event_case_source_required')}
  io.subtype.mockReturnValue('Z09E');expect(()=>buildEdielTgtRegisteredCustomerEventDraft({...params,testCaseCode:'OTHER'},original)).toThrow('case_source_required')
+})
+
+// r4456: V03. Ett registrerat Z09E behåller sina exakta byte, även när det öppnas igen efter bytet.
+it.each([
+  ['2027-03-31T21:59:59Z', '270331', 'E2SE6A', '26A'],
+  ['2027-03-31T22:00:00Z', '270401', 'E2SE7A', '27A'],
+  ['2027-10-30T22:15:00Z', '270331', 'E2SE6A', '26A'],
+])('Z09E vid %s med registrerat original från %s', async (instant, date, association, version) => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    vi.setSystemTime(new Date(instant))
+    const { d, basis } = await prepared(true, { date, association })
+    expect(d.rawPayload).toContain(`PRODAT:D:97A:UN:${association}`)
+    expect(d.rawPayload).toBe(basis.rawPayload)
+    expect(d.messageInput).toMatchObject({ rawPayload: basis.rawPayload, messageCode: 'Z09', messageVersion: version, environment: 'test' })
+  } finally { vi.useRealTimers() }
 })
