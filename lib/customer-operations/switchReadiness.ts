@@ -7,6 +7,7 @@ import {
   findOpenSupplierSwitchRequestForSite,
 } from '@/lib/operations/db'
 import { evaluateSwitchRequestReadiness, isNormalSwitchRequest } from '@/lib/operations/switchRequestReadiness'
+import { switchAgreementColumns, type SwitchAgreement } from '@/lib/operations/switchStartIntent'
 import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
 import { evaluateSupplierSwitchSchedule } from '@/lib/operations/supplierSwitchScheduler'
 import { findActiveSwitchLifecycleBlock } from '@/lib/operations/switchLifecycleBlocks'
@@ -169,7 +170,7 @@ export async function checkSupplierSwitchReadiness(
   if (input.switchRequestId) {
     const selected = await supabaseService
       .from('supplier_switch_requests')
-      .select('*')
+      .select('id,company_id,customer_id,site_id,customer_site_id,metering_point_id,power_of_attorney_id,requested_start_date,status,request_type,prodat_variant,z03_variant,prodat_reason,contract_id,customer_contract_id,outbound_z03_message_id,submitted_at,completed_at,confirmed_start_date')
       .eq('id', input.switchRequestId)
       .eq('company_id', input.companyId)
       .eq('customer_id', input.customerId)
@@ -245,13 +246,18 @@ export async function checkSupplierSwitchReadiness(
   // contract). Without a readable contract the selected switch's point is used.
   let targetMeteringPointId: string | null | undefined = selectedSwitch?.metering_point_id ?? undefined
   let withdrawalContract: SwitchWithdrawalContract | null = null
+  const agreements = new Map<string, SwitchAgreement>()
   if (effectiveContractId) {
-    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', 'id,metering_point_id,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at')
+    const contractPoint = await tenantSelect(input.companyId, 'customer_contracts', queued
+      ? switchAgreementColumns
+      : 'id,metering_point_id,is_distance_agreement,signed_at,signature_snapshot_sha256,withdrawal_information_sent_at,withdrawal_deadline_at')
       .eq('customer_id', input.customerId)
       .eq('id', effectiveContractId)
       .maybeSingle()
+    if (queued && contractPoint.error) throw contractPoint.error
     const contractRow = contractPoint.data as SwitchWithdrawalContract & { id?: unknown; metering_point_id?: unknown } | null
     if (!contractPoint.error && contractRow?.id) {
+      if (queued) agreements.set(effectiveContractId, contractRow as SwitchAgreement)
       withdrawalContract = contractRow
       targetMeteringPointId = typeof contractRow.metering_point_id === 'string' ? contractRow.metering_point_id : null
     }
@@ -273,14 +279,24 @@ export async function checkSupplierSwitchReadiness(
   }
 
   // The POA must cover the contract and its metering point at evaluation time.
-  const siteReadiness = queued
-    ? (await evaluateSwitchRequestReadiness(supabaseService, {
+  const prepared = queued
+    ? await evaluateSwitchRequestReadiness(supabaseService, {
         request: queued, site, meteringPoints, powersOfAttorney, now: input.now,
-      })).readiness
-    : evaluateSiteSwitchReadiness({
-        site, meteringPoints, powersOfAttorney, meteringPointId: targetMeteringPointId,
-        contractId: effectiveContractId ?? undefined, poaMeteringPoints, now: input.now,
-      })
+      }, agreements)
+    : null
+  const siteReadiness = prepared?.readiness ?? evaluateSiteSwitchReadiness({
+    site, meteringPoints, powersOfAttorney, meteringPointId: targetMeteringPointId,
+    contractId: effectiveContractId ?? undefined, poaMeteringPoints, now: input.now,
+  })
+  // The initial preparation has already attempted the permitted 14.4
+  // recalculation. A different persisted date is not the selected start.
+  if (prepared?.plan && prepared.plan.date !== queued?.requested_start_date &&
+      !siteReadiness.issues.some(issue => issue.code === 'switch_start_date_invalid')) {
+    blockers.push({
+      code: 'switch_start_date_invalid', source: 'contract',
+      message: 'Bytets sparade datum stämmer inte med den beräknade starten. Kontrollera avtalet och startdatumet.',
+    })
+  }
 
   for (const issue of siteReadiness.issues) {
     const entry: SupplierSwitchReadinessBlocker = {

@@ -1,17 +1,20 @@
 import { AutomationAlreadyRunningError, withAutomationLock } from '@/lib/automation/locks'
 import { findOpenOutboundBySource } from '@/lib/cis/db'
+import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { supabaseService } from '@/lib/supabase/service'
 import { readSupplierSwitchDispatchReceipt } from './businessActions/supplierSwitchDispatchReceipt'
 import { reviseExpiredSwitchStart } from './retrySwitchStart'
 import { isNormalSwitchRequest, switchPreparation } from './switchRequestReadiness'
 import type { SupplierSwitchRequestRow } from './types'
 
+const leaseSeconds = 300
+
 export function isQueuedNormalSwitch(request: SupplierSwitchRequestRow) {
   return isNormalSwitchRequest(request) && (request.status === 'queued' || request.status === 'prepared')
 }
 
-function review(code: string, message: string) {
-  return { kind: 'review' as const, code, message }
+function review(code: string, message: string, originalContractId?: string) {
+  return { kind: 'review' as const, code, message, originalContractId }
 }
 
 /**
@@ -43,7 +46,7 @@ export async function prepareQueuedSwitch<T>(
 
   try {
     return await withAutomationLock({
-      companyId, lockKey: `supplier-switch:${companyId}:${selected.id}`, ttlSeconds: 300,
+      companyId, lockKey: `supplier-switch:${companyId}:${selected.id}`, ttlSeconds: leaseSeconds,
       async run() {
         let request = await current()
         if (!request) return changed()
@@ -80,11 +83,19 @@ export async function prepareQueuedSwitch<T>(
     })
   } catch (error) {
     if (error instanceof AutomationAlreadyRunningError) {
+      // Each claim consumes one attempt. Reclaim after the lease rather
+      // than exhausting a job's attempts while a lost lease is still live.
       return { kind: 'busy' as const, code: 'supplier_switch_preparing',
+        retryAfter: new Date(Date.now() + (leaseSeconds + 1) * 1000).toISOString(),
         message: 'Bytet förbereds redan. Uppdatera ärendet om en stund.' }
     }
     if (error instanceof Error && error.message === 'supplier_switch_queue_commit_unconfirmed') {
       return unconfirmedPreparation()
+    }
+    if (error instanceof Error && !('code' in error)) {
+      const match = /^(customer_masterdata_source_held|prodat_new_agreement_requested_method_held):/.exec(error.message)
+      const message = match && heldBasisText(error.message)
+      if (match && message) return review(match[1], message, contractId)
     }
     throw error
   }

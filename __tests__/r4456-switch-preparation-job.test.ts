@@ -7,7 +7,7 @@ import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
 import type { JobRow } from '@/lib/customer-operations/automation.part-1'
 
 const io = vi.hoisted(() => ({
-  guard: vi.fn(), company: vi.fn(),
+  guard: vi.fn(), company: vi.fn(), authorize: vi.fn(), basis: vi.fn(),
   db: null as unknown as FakeDb, rpc: vi.fn(), event: vi.fn(), produce: vi.fn(), coverage: vi.fn(),
   locks: new Map<string, string>(),
 }))
@@ -20,10 +20,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => io.db.client.from(table), rpc: io.rpc,
 } }))
 vi.mock('@/lib/operations/businessActions/supplierSwitchWorkerAuthority', () => ({
-  authorizeSupplierSwitchWorkerJob: async (job: JobRow) => ({ actorUserId: job.created_by, companyId: job.company_id }),
+  authorizeSupplierSwitchWorkerJob: io.authorize,
   consumeSupplierSwitchWorkerAuthority: async (authority: { companyId: string }) => authority.companyId,
 }))
 vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: io.event }))
+vi.mock('@/lib/gdpr/restriction', () => ({ isCustomerProcessingRestricted: async () => false, CUSTOMER_PROCESSING_RESTRICTED: 'restricted' }))
 vi.mock('@/lib/website/customerApplicationWorkflowBridge', () => ({ transitionCorrelatedCustomerApplicationWorkflow: vi.fn() }))
 vi.mock('@/lib/grid-owners/verification', () => ({ getGridOwnerVerification: async () => ({ canStartSupplierSwitch: true }) }))
 vi.mock('@/lib/operations/switchLifecycleBlocks', async original => ({
@@ -40,12 +41,14 @@ vi.mock('@/lib/masterdata/db', () => ({
   getGridOwnerById: async () => null,
 }))
 vi.mock('@/lib/cis/db', () => ({ findOpenOutboundBySource: async () => io.db.tables.outbound_requests?.[0] ?? null }))
+vi.mock('@/lib/ediel/production/switchBasisPreflight', () => ({ assertSwitchBasisAvailable: io.basis }))
 vi.mock('@/lib/ediel/orchestrator', () => ({
   prepareAndQueueEdielZ03: io.produce, prepareAndQueueEdielZ05: vi.fn(), prepareAndQueueEdielZ09: vi.fn(),
 }))
 
+import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import { prepareInitialSwitchEdielFromCustomerAction } from '@/app/admin/customers/[id]/switch-actions'
-import { processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
+import { processCustomerOperationJobs, processSupplierSwitch } from '@/lib/customer-operations/automation.part-3'
 import { ensureInitialSwitchEdielAutomation } from '@/lib/operations/edielAutomation'
 import { checkSupplierSwitchReadiness } from '@/lib/customer-operations/switchReadiness'
 
@@ -57,7 +60,7 @@ const job: JobRow = {
   id: id(9), company_id: companyId, customer_id: customerId, customer_site_id: siteId,
   metering_point_id: pointId, job_type: 'start_supplier_switch', status: 'running', priority: 30,
   idempotency_key: `supplier-switch:${customerId}:${siteId}`,
-  payload: { supplier_switch_request_id: switchRequestId, contract_id: contractId },
+  payload: { requestedFrom: 'customer_card_normal_switch', supplier_switch_request_id: switchRequestId, contract_id: contractId },
   attempts: 1, max_attempts: 5, run_after: now, locked_at: now, lock_token: id(10),
   locked_by: 'local-worker', last_error: null, operation_id: id(11), created_by: actorUserId, result: {},
 }
@@ -72,10 +75,12 @@ beforeEach(() => {
   io.locks.clear()
   io.guard.mockResolvedValue({ userId: actorUserId, companyId })
   io.company.mockResolvedValue(companyId)
+  io.authorize.mockResolvedValue({ actorUserId, companyId })
   const scope = { company_id: companyId, customer_id: customerId }
   const owner = { grid_owner_id: id(12), grid_area_code: 'STH', price_area_code: 'SE3' }
   const facility = '735999000000000001'
   io.db = createFakeDb({
+    companies: [{ id: companyId, operating_environment: 'test' }],
     customers: [{ id: customerId, company_id: companyId, customer_type: 'private', status: 'active' }],
     customer_sites: [{ id: siteId, ...scope, ...owner, status: 'active', facility_id: facility,
       current_supplier_name: 'Provleverantör', move_in_date: null }],
@@ -95,12 +100,15 @@ beforeEach(() => {
       switch_ready: true, blockers: [], accepted_document_count: 5 }],
     outbound_requests: [{ id: id(13), ...scope, site_id: siteId, metering_point_id: pointId, attempts_count: 0,
       source_type: 'supplier_switch_request', source_id: switchRequestId, request_type: 'supplier_switch',
-      operation_id: switchRequestId, status: 'queued', payload: { environment: 'production' } }],
+      operation_id: switchRequestId, status: 'queued', payload: { environment: 'test' } }],
   })
   io.db.unique.ediel_dedupe_keys = ['dedupe_key']
   io.coverage.mockResolvedValue({ covered: true, missing: [], schemaAvailable: true })
   io.produce.mockResolvedValue({ id: id(14), message_code: 'Z03', outbound_request_id: id(13) })
   io.rpc.mockImplementation(async (name: string, args: Record<string, string>) => {
+    if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') return { data: 0, error: null }
+    if (name === 'gridex_claim_customer_operation_jobs') return { data: structuredClone(io.db.tables.customer_operation_jobs), error: null }
+    if (name === 'gridex_ediel_accepted_transport_projection_v1') return { data: null, error: null }
     if (name === 'gridex_retry_switch_start_v1') {
       const revise = contract().requested_start_mode === 'earliest_possible' &&
         args.p_previous === request().requested_start_date && args.p_new === args.p_first
@@ -131,7 +139,7 @@ function committedOriginal() {
   const messageId = id(14), intentId = id(16)
   const raw = 'Synthetic original'
   const hash = createHash('sha256').update(raw).digest('hex')
-  const delivery = { company_id: companyId, environment: 'production', customer_id: customerId,
+  const delivery = { company_id: companyId, environment: 'test', customer_id: customerId,
     direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03',
     outbound_request_id: outbound.id, route_profile_id: id(17), communication_route_id: id(18) }
   Object.assign(request(), { outbound_z03_message_id: messageId, status: 'prepared',
@@ -144,7 +152,7 @@ function committedOriginal() {
     customer_site_id: siteId, supplier_switch_request_id: switchRequestId, operation_id: switchRequestId,
     validation_status: 'validated', render_status: 'rendered', requested_effective_date: request().requested_start_date,
     payload: { requestType: 'switch', transactionSubtype: 'L', reasonForTransaction: 'Z22', power_of_attorney_id: powerId } }]
-  tables.ediel_outbox = [{ id: id(19), company_id: companyId, environment: 'production', status: 'queued',
+  tables.ediel_outbox = [{ id: id(19), company_id: companyId, environment: 'test', status: 'queued',
     source_message_id: null, ediel_message_id: messageId, intent_id: intentId, route_profile_id: delivery.route_profile_id,
     lock_key: `outbound:${outbound.id}:${messageId}`, payload: { outboundRequestId: outbound.id },
     immutable_payload_hash: hash, attempts: 0, send_attempt_count: 0, current_send_attempt_id: null,
@@ -190,6 +198,17 @@ describe('24.2d, från köad begäran till förberett Z03L', () => {
     expect(io.produce).not.toHaveBeenCalled()
   })
 
+  it.each(['manual_followup_required', 'cancellation_requested', 'submitted'])(
+    'kundkortets köade start blir inte en annan åtgärd när status ändras till %s', async status => {
+      request().status = status
+      expect(await processSupplierSwitch(job)).toMatchObject({
+        status: 'needs_review', result: { reason_code: 'supplier_switch_changed' },
+      })
+      expect(io.produce).not.toHaveBeenCalled()
+      expect(io.rpc).not.toHaveBeenCalled()
+    },
+  )
+
   it.each(['jobb', 'knapp'])('snarast räknas om vid förberedelse via %s', async mode => {
     request().requested_start_date = contract().requested_start_date = '2026-10-19'
     if (mode === 'jobb') expect((await processSupplierSwitch(job)).status).toBe('completed')
@@ -227,7 +246,10 @@ it('knappen och arbetaren delar lås, ett upptaget jobb återupptas mot samma Z0
   io.produce.mockImplementationOnce(async () => {
     const busy = await processSupplierSwitch(job)
     expect(busy).toMatchObject({ status: 'queued', result: { reason_code: 'supplier_switch_preparing' } })
-    expect(busy.runAfter).toBeTruthy()
+    expect(Date.parse(busy.runAfter!)).toBeGreaterThan(Date.parse(now) + 300_000)
+    expect(await processSupplierSwitch({ ...job, attempts: job.max_attempts })).toMatchObject({
+      status: 'needs_review', result: { reason_code: 'supplier_switch_preparing' },
+    })
     committedOriginal()
     return io.db.tables.ediel_messages[0]
   })
@@ -275,6 +297,8 @@ it('ett Z03 utan köbekräftelse får inte räknas som redan köat', async () =>
   committedOriginal()
   io.db.tables.ediel_outbox = []
   expect(await prepare()).toMatchObject({ blocked: true, alreadyQueued: false })
+  expect(io.rpc).toHaveBeenCalledWith('gridex_ediel_accepted_transport_projection_v1',
+    expect.objectContaining({ p_actor_user_id: actorUserId, p_company_id: companyId, p_message_id: id(14) }))
   expect(io.produce).not.toHaveBeenCalled()
 })
 
@@ -330,4 +354,90 @@ it('saknat avtal för det köade ärendet ersätts inte med ett annat för samma
   }))
   expect(await prepare()).toMatchObject({ blocked: true })
   expect(io.produce).not.toHaveBeenCalled()
+})
+
+it('ärendets fullmakt kan inte bytas ut tyst mot en annan giltig fullmakt', async () => {
+  request().power_of_attorney_id = id(20)
+  expect((await processSupplierSwitch(job)).status).toBe('needs_review')
+  expect(await prepare()).toMatchObject({ blocked: true })
+  expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+    actionUrl: `/admin/customers/${customerId}?tab=authorization-documents`, message: expect.stringMatching(/fullmakt/),
+  }))
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(io.coverage).not.toHaveBeenCalled()
+})
+
+it('snarast med höjd avtalsgräns går inte vidare på tidigare sparat datum', async () => {
+  contract().calculated_earliest_start_date = '2026-10-24'
+  expect((await processSupplierSwitch(job)).status).toBe('needs_review')
+  expect(await prepare()).toMatchObject({ blocked: true })
+  expect(io.produce).not.toHaveBeenCalled()
+  expect(request().requested_start_date).toBe('2026-10-20')
+})
+
+it.each(['behörig', 'ej godkänd', 'behörighet saknas'])('ordinarie kökörning med %s aktör', async scenario => {
+  io.db.tables.customer_sites[0].address_hash = 'local-address'
+  io.db.tables.customer_operation_jobs = [{ ...job, attempts: job.max_attempts,
+    request_snapshot: { address_hash: 'local-address' } }]
+  const reason = scenario === 'ej godkänd' ? 'ediel_tenant_actor_forbidden' : 'supplier_switch_worker_scope_forbidden'
+  if (scenario !== 'behörig') io.authorize.mockRejectedValueOnce(new Error(reason))
+  const result = await processCustomerOperationJobs({ workerId: 'local-worker', limit: 1 })
+  expect(io.authorize).toHaveBeenCalledOnce()
+  const stored = io.db.tables.customer_operation_jobs[0]
+  if (scenario === 'behörig') {
+    expect(result).toMatchObject({ claimed: 1, completed: 1, failed: 0 })
+    expect(stored.status).toBe('completed')
+    expect(io.produce).toHaveBeenCalledOnce()
+  } else {
+    expect(result).toMatchObject({ claimed: 1, completed: 0, failed: 1 })
+    expect(stored).toMatchObject({ status: 'failed', last_error: reason })
+    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed', message: expect.stringMatching(/medlemskap/), actionUrl: `/admin/companies/${companyId}/users`,
+    }))
+    expect(io.produce).not.toHaveBeenCalled()
+  }
+})
+
+it.each([
+  ['customer_masterdata_source_held', 'source_qualified_customer_identity_registered_address_at_requested_time', /namn.*adress/],
+  ['prodat_new_agreement_requested_method_held', 'unique_authentic_new_agreement_requested_method_declaration', /mätmetod/],
+] as const)('saknat underlag %s visar rätt avtalsoriginal och lämnar möjlighet att förbereda vid komplettering',
+  async (code, missing, explanation) => {
+    io.db.tables.customer_sites[0].address_hash = 'local-address'
+    io.db.tables.customer_operation_jobs = [{ ...job, request_snapshot: { address_hash: 'local-address' } }]
+    io.basis.mockRejectedValueOnce(new Error(heldBasisMessage(code, [missing])))
+    expect(await processCustomerOperationJobs({ workerId: 'local-worker', limit: 1 }))
+      .toMatchObject({ claimed: 1, needsReview: 1, failed: 0 })
+    expect(io.basis).toHaveBeenCalledWith({ companyId, contractId, actorUserId, customerId, siteId,
+      meteringPointId: pointId, environment: 'test', requestedStartDate: '2026-10-20' })
+    expect(io.event).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'needs_review', message: expect.stringMatching(explanation), actionRequired: true,
+      actionUrl: `/admin/ediel/contract-originals?contractId=${contractId}`,
+    }))
+    expect(io.db.tables.customer_operation_jobs[0].result).toMatchObject({
+      reason_code: code, supplier_switch_request_id: switchRequestId, blocker_reason: expect.stringMatching(explanation),
+    })
+    expect(io.db.tables.ediel_dedupe_keys ?? []).toHaveLength(0)
+    expect(io.produce).not.toHaveBeenCalled()
+    expect(io.locks.size).toBe(0)
+    expect((await processSupplierSwitch(job)).status).toBe('completed')
+    expect(io.produce).toHaveBeenCalledOnce()
+  })
+
+it.each(['contract-signed', 'customer_card'])('%s först av två samtidiga jobb ger ett enda Z03', async first => {
+  const signed: JobRow = { ...job, id: id(22), operation_id: id(23), metering_point_id: null,
+    idempotency_key: `contract-signed:${contractId}`, payload: { trigger: 'contract_signed', contract_id: contractId } }
+  const [winner, retry] = first === 'contract-signed' ? [signed, job] : [job, signed]
+  io.produce.mockImplementationOnce(async () => {
+    expect(await processSupplierSwitch(retry)).toMatchObject({
+      status: 'queued', result: { reason_code: 'supplier_switch_preparing' },
+    })
+    committedOriginal()
+    return io.db.tables.ediel_messages[0]
+  })
+  expect((await processSupplierSwitch(winner)).status).toBe('completed')
+  expect(await processSupplierSwitch(retry)).toMatchObject({ status: 'completed', result: { duplicate: true } })
+  expect(io.produce).toHaveBeenCalledOnce()
+  expect(io.db.tables.ediel_messages).toHaveLength(1)
+  expect(io.db.tables.ediel_dedupe_keys).toHaveLength(1)
 })
