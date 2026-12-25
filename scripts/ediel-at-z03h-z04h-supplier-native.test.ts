@@ -1335,16 +1335,18 @@ describe('H actual public chain proposals; whole NOT_EXECUTED', () => {
     expect(business(f).periods).toEqual(periods)
     expect(smtp.send).toHaveBeenCalledTimes(sends)
   })
-  it('AV05 a queued Z03H can be replaced before sending, and is left untouched once the agreement is withdrawn', async()=>{
-    const f=await authorized(), first=await originate(f)
+  it('AV05 a queued Z03H is left untouched by a second attempt, both under the agreement and once it is withdrawn', async()=>{
+    const f=await authorized(), first=await originate(f), before=sealed(first.id)
     const replace=()=>prepareAndQueueEdielZ03({actorUserId:f.actorUserId,switchRequestId:f.switchId,communicationRouteId:f.routeId,environment:'test',forceRegenerate:true})
-    const second=await replace();expect(second.id).not.toBe(first.id)
-    expect(await getEdielMessageById(first.id)).toMatchObject({status:'cancelled'})
-    expect(rows('public.supplier_switch_requests',f.companyId)).toEqual([expect.objectContaining({outbound_z03_message_id:second.id,prodat_variant:'H'})])
+    const untouched=()=>{
+      expect(sealed(first.id)).toEqual(before);expect(rows('public.ediel_messages',f.companyId)).toHaveLength(1)
+      expect(rows('public.supplier_switch_requests',f.companyId)).toEqual([expect.objectContaining({outbound_z03_message_id:first.id,prodat_variant:'H'})])
+    }
+    // The bilateral profile is bound to the line reference of the queued original. A new reference has no profile.
+    await expect(replace()).rejects.toThrow(/^bilateral_prodat_outbound_current_profile_required$/);untouched()
     const {withdrawBilateralAgreement}=await import('@/lib/ediel/production/bilateralAgreements')
     await withdrawBilateralAgreement({companyId:f.companyId,actorUserId:f.actorUserId,agreementId:f.agreement,reason:'Synthetic withdrawal'})
-    const before=sealed(second.id);await expect(replace()).rejects.toThrow('AV05');expect(sealed(second.id)).toEqual(before)
-    expect(rows('public.ediel_messages',f.companyId)).toHaveLength(2)
+    await expect(replace()).rejects.toThrow('AV05');untouched()
   })
   it('AV05 an agreement withdrawn after queueing stops the queued Z03H before the provider', async()=>{
     const f=await authorized(), original=await originate(f), immutable=sealed(original.id), sends=smtp.send.mock.calls.length

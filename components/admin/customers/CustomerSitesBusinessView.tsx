@@ -1,4 +1,4 @@
-import ProductionProposal from '@/components/admin/production/ProductionProposal'
+import { ProductionProposal } from './lazyCustomerForms'
 import { formatAdminDate } from '@/lib/ui/format'
 import type { CustomerSiteRow, GridOwnerRow, MeteringPointRow } from '@/lib/masterdata/types'
 

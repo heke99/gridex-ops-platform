@@ -34,7 +34,8 @@ assert(exists('lib/operations/switchStartDate.ts'), 'switch start-date calculato
 const switchCalc = read('lib/operations/switchStartDate.ts')
 assert(/notice_period/.test(switchCalc) && /current_contract_end_date/.test(switchCalc) && /move_in_date/.test(switchCalc), 'switch start-date considers notice period, contract end and move-in floors')
 const db = read('lib/operations/db.ts')
-assert(/calculateEarliestSwitchStartDate\(/.test(db) && /startDateCalculation/.test(db), 'createSupplierSwitchRequest computes and records the earliest valid start date')
+const startPlan = read('lib/operations/switchStartIntent.ts')
+assert(/calculateEarliestSwitchStartDate\(/.test(startPlan) && /calculation: startDateCalculation, date: effectiveRequestedStartDate \} = plan/.test(db) && /const plan = planSwitchStart\(/.test(db), 'createSupplierSwitchRequest computes and records the earliest valid start date')
 assert(/effectiveRequestedStartDate/.test(db), 'createSupplierSwitchRequest fills requested_start_date from the calculation when missing')
 
 // Gap 4 — Z03 still uses supplier_switch scope (not customer_masterdata)
