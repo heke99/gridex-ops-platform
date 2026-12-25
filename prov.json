@@ -1,1 +1,37 @@
-{"sha":"6f2e0e355ee8eea3039ad6e0992b5e45f02fd82b","shards":1,"typecheck":false,"files":[],"native":[]}
+{
+ "sha": "52c918c15a5d8fbf18512d6da5db6c65c5538ce6",
+ "shards": 3,
+ "typecheck": true,
+ "files": [
+  "__tests__/customer-sites-business-view.test.ts",
+  "__tests__/ediel-db01-current-write-api-observation.test.ts",
+  "__tests__/ediel-db01-forward-order.test.ts",
+  "__tests__/ediel-db01-native-source-basis.test.ts",
+  "__tests__/ediel-dgi-e66-assignment-pending-hold-sql.test.ts",
+  "__tests__/ediel-ops-03-code-release-evidence.test.ts",
+  "__tests__/ediel-r4456-serier-visning.test.ts",
+  "__tests__/inbound-review-manual-inbound-retry.test.ts",
+  "__tests__/invoice-file-distribution-feedback.test.ts",
+  "__tests__/manual-mail-automatic-ingestion.test.ts",
+  "__tests__/manual-mail-document-routing.test.ts",
+  "__tests__/r4456-momsstatus.test.ts",
+  "__tests__/r4456-self-billing-ui.test.ts",
+  "__tests__/reality-f114-approval-no-downgrade.test.ts"
+ ],
+ "native": [
+  "scripts/ediel-at-z01-supplier-native.test.ts",
+  "scripts/ediel-at-z03h-z04h-supplier-native.test.ts",
+  "scripts/ediel-at-z05-supplier-native.test.ts",
+  "scripts/ediel-at-z05h-z08h-supplier-native.test.ts",
+  "scripts/ediel-at-z09b-supplier-boundary-native.test.ts",
+  "scripts/ediel-at-z14v-current-effects-native.test.ts",
+  "scripts/ediel-at-z14vh-z15v-esco-native.test.ts",
+  "scripts/ediel-bilateral-prodat-h-original-native.test.ts",
+  "scripts/ediel-sc-003-005-service-native.test.ts",
+  "scripts/ediel-sc014-technical-intake-native.test.ts",
+  "scripts/ediel-service-evidence-native.test.ts",
+  "scripts/ediel-z05-rejected-sequence-mail-native.test.ts",
+  "scripts/ediel-z09b-brp-change-native.test.ts",
+  "scripts/invoice-chain-native.test.ts"
+ ]
+}
