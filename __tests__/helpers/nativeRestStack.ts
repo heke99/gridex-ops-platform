@@ -65,6 +65,7 @@ function filterSql(alias: string, column: string, expression: string): string {
   }
   if (operator === 'is' && ['null', 'true', 'false'].includes(raw)) return `${target} is ${raw}`
   if (operator === 'like' || operator === 'ilike') return `${target} ${operator} ${literal(unquote(raw).replaceAll('*', '%'))}`
+  if (operator === 'match') return `${target} ~ ${literal(unquote(raw))}`
   if (operator === 'cs') return `${target} @> ${literal(raw)}`
   throw new Error(`operator ${operator}`)
 }
