@@ -1,14 +1,14 @@
-// r4456: 13.7e, PM.10, NY.54, NY.63
+// r4456: 13.7e, 13.7f, PM.10, NY.54, NY.63
 // Ett historikbehov följer leveransens verkliga gränser, och en kunds fel stoppar aldrig bolagets underlagskörning.
 import { createHash, randomUUID } from 'node:crypto'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gridex, NETWORK, smtpEnvironment } from './helpers/supplyReceptionStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, principals } from './helpers/agentSupplyChain'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { supabaseService } from '@/lib/supabase/service'
 import { heldUnderlayPoints } from '@/lib/billing/underlayGenerationResult'
-import { historyNeedResult, holdRefusedHistoryNeeds } from '@/lib/billing/underlayHistoryNeed'
+import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from '@/lib/billing/underlayHistoryNeed'
 
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
@@ -69,7 +69,7 @@ describe.each([
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
     try {
       await chain.start()
-      for (const file of ['20270120596000_planned_move_out_history_need.sql', '20270120596001_history_need_exact_supply_bounds.sql']) await applyForwardMigration(stack.db(), file)
+      for (const file of ['20270120596000_planned_move_out_history_need.sql', '20270120596001_history_need_exact_supply_bounds.sql', '20270120596002_history_need_checked_in_parts.sql']) await applyForwardMigration(stack.db(), file)
     } finally { clock.mockRestore() }
     vi.setSystemTime(now)
     await stack.db().exec("insert into permissions(key,name,is_active) values ('billing_underlay.export','billing_underlay.export',true) on conflict do nothing")
@@ -100,8 +100,8 @@ describe.each([
     return { state: 'awaiting_qualification', customerId: own.missing.customer, meteringPointId: own.missing.pointId, supplyPeriodId: own.period, start: scenario.from, end: scenario.to, ...change }
   }
   /** Samma väg som körningen: kvittot sparas eller nekas av databasen. */
-  const store = async (company: Company, needs: Array<Record<string, unknown>>) => (await supabaseService.rpc('gridex_store_underlay_generation_receipt_v1' as never, {
-    p_company_id: company.id, p_actor_user_id: company.actor, p_intent_key: `direkt-${scenario.season}-${++serial}`, p_scope: { billingMonth: scenario.month, customerId: null, meteringPointId: null },
+  const store = async (company: Company, needs: Array<Record<string, unknown>>, key = `direkt-${scenario.season}-${++serial}`) => (await supabaseService.rpc('gridex_store_underlay_generation_receipt_v1' as never, {
+    p_company_id: company.id, p_actor_user_id: company.actor, p_intent_key: key, p_scope: { billingMonth: scenario.month, customerId: null, meteringPointId: null },
     p_source_rows: 0, p_before: needs.map(historyNeed => ({ underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values', sourceRows: 0, warnings: [], historyNeed })),
     p_commands: [], p_command_results: [], p_after: [],
   } as never)).error as { code: string; message: string; details: string } | null
@@ -158,6 +158,43 @@ describe.each([
       } finally { await seed(pending, [own.id, 'sent']) }
     }, 120000)
   })
+
+  it('ett bevis som prövats i en del gäller bara samma körning, behov och läge, och bara en kort tid', async () => {
+    const [own, other] = companies
+    const civil = need(own, { end: scenario.monthTo }), scope = { billingMonth: scenario.month, customerId: null, meteringPointId: null }
+    const check = async (key: string, needs: Array<Record<string, unknown>>, actor = own.actor) => (await supabaseService.rpc('gridex_check_underlay_history_needs_v1' as never, {
+      p_company_id: own.id, p_actor_user_id: actor, p_intent_key: key, p_scope: scope, p_results: needs.map(historyNeed => ({ underlayId: null, status: 'needs_review', historyNeed })),
+    } as never)).error as { message: string } | null
+    const saved = () => rows<{ intent_key: string }>('select intent_key from gridex_underlay_generation.checked_history_needs where company_id=$1 order by 1', [own.id])
+    expect(await saved()).toEqual([])
+    expect((await check('del-nekad-1', [need(other)]))?.message).toBe(SCOPE)
+    expect((await check('del-nekad-1', []))?.message).toBe('billing_underlay_intent_result_invalid')
+    expect((await check('del-nekad-1', Array(33).fill(civil)))?.message).toBe('billing_underlay_intent_result_invalid')
+    expect(await saved()).toEqual([])
+    const keys = ['del-prov-ok', 'del-prov-gammal', 'del-prov-begaran', 'del-prov-lage'].map(key => `${key}-${scenario.season}`)
+    for (const key of keys) expect(await check(key, [civil])).toBeNull()
+    expect(await saved()).toHaveLength(4)
+    // Det fulla beviset stängs av: bara det som redan prövats kan bära den svenska månaden.
+    const proof = (enabled: boolean) => seed(`update grid_owner_data_requests set request_payload=jsonb_set(request_payload,'{ediel_environment}',$2) where company_id=$1 and automation_origin='staff_bulk_metering_v1'`, [own.id, JSON.stringify(enabled ? 'test' : 'production')])
+    const refused = scenario.season === 'sommar' ? PERIOD : null // Vintermånaden är densamma i normaltid.
+    const result = async (value: Record<string, unknown>, key?: string) => (await store(own, [value], key))?.message ?? null
+    await proof(false)
+    try {
+      expect(await result(civil)).toBe(refused)
+      expect((await check(`del-utan-bevis-${scenario.season}`, [civil]))?.message ?? null).toBe(refused)
+      expect(await result({ ...civil, end: shift(scenario.monthTo, -1) }, keys[0])).toBe(PERIOD)
+      await seed("update gridex_underlay_generation.checked_history_needs set checked_at=checked_at-interval '11 minutes' where intent_key=$1", [keys[1]])
+      expect(await result(civil, keys[1])).toBe(refused)
+      const request = `update grid_owner_data_requests set status=$2 where company_id=$1 and automation_origin='staff_bulk_metering_v1'`
+      await seed(request, [own.id, 'pending'])
+      try { expect(await result(civil, keys[2])).toBe(refused) } finally { await seed(request, [own.id, 'sent']) }
+      await change(own, 'market_state_version=market_state_version+1')
+      try { expect(await result(civil, keys[3])).toBe(refused) } finally { await change(own, 'market_state_version=market_state_version-1') }
+      expect(await result(civil, keys[0])).toBeNull()
+      expect((await saved()).map(row => row.intent_key)).not.toContain(keys[0])
+    } finally { await proof(true); await seed('delete from gridex_underlay_generation.checked_history_needs where company_id=$1', [own.id]) }
+    for (const role of ['anon', 'authenticated']) expect(await rows("select has_function_privilege($1,'public.gridex_check_underlay_history_needs_v1(uuid,uuid,text,jsonb,jsonb)','execute') f, has_table_privilege($1,'gridex_underlay_generation.checked_history_needs','select') t", [role])).toEqual([{ f: false, t: false }])
+  }, 120000)
 
   describe('avslutad leverans', () => {
     it.each(companies)('$key får sitt färdiga underlag och behovet till marknadens slut', async company => {
@@ -219,6 +256,51 @@ describe('ett historikbehov som inte kan formas', () => {
     expect(next[2]).toBe(rows[2])
     expect(next[1]).toMatchObject({ sourceRows: 7, heldPoint: { meteringPointId: 'm' } })
     expect(next[1]).not.toHaveProperty('historyNeed')
+  })
+
+  describe('prövning i delar', () => {
+    const intent = { key: 'nyckel-1', companyId: 'bolag', actorUserId: 'a', billingMonth: '2027-04', scope: { customerId: null, meteringPointId: null } }
+    const many = Array.from({ length: 70 }, (_, index) => historyNeedResult({ ...need, supplyPeriodId: `l${index}` }, 0))
+    const civil = new Set(many.map(row => row.historyNeed!.supplyPeriodId!))
+    type Answer = (part: Array<{ historyNeed: { supplyPeriodId: string } }>) => unknown
+    const answer = (reply: Answer) => vi.spyOn(supabaseService, 'rpc').mockImplementation(((_: string, args: { p_results: Parameters<Answer>[0] }) => Promise.resolve({ data: null, error: reply(args.p_results) })) as never)
+    const refuse = (part: unknown[], reason: string) => refused({ refused: part.map((_, position) => ({ position, reason })) }, reason)
+    beforeEach(() => { vi.useFakeTimers() })
+    afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+    const settle = async <T,>(work: Promise<T>) => { work.catch(() => undefined); await vi.runAllTimersAsync(); return work }
+
+    it('prövar högst 32 åt gången och bara den svenska månadens behov', async () => {
+      const rpc = answer(() => null)
+      expect(await settle(checkHistoryNeedsInParts(intent, many, civil))).toEqual(many)
+      expect(rpc.mock.calls.map(call => (call[1] as { p_results: unknown[] }).p_results.length)).toEqual([32, 32, 6])
+      rpc.mockClear()
+      await settle(checkHistoryNeedsInParts(intent, many, new Set()))
+      expect(rpc).not.toHaveBeenCalled()
+    })
+
+    it('slutar även när databasen nekar varje svar', async () => {
+      const rpc = answer(part => refuse(part.slice(0, 1), 'billing_underlay_history_need_period_changed'))
+      const result = await settle(checkHistoryNeedsInParts(intent, many, civil))
+      expect(result.every(row => row.heldPoint && !row.historyNeed)).toBe(true)
+      expect(rpc).toHaveBeenCalledTimes(70)
+    })
+
+    it('försöker högst fem gånger när databasen är upptagen, och håller sedan kunden', async () => {
+      const rpc = answer(part => refuse(part, 'billing_underlay_history_need_busy'))
+      const result = await settle(checkHistoryNeedsInParts(intent, many.slice(0, 3), civil))
+      expect(rpc).toHaveBeenCalledTimes(5)
+      expect(result.every(row => row.heldPoint && !row.historyNeed)).toBe(true)
+      let calls = 0
+      rpc.mockClear(); answer(part => ++calls < 3 ? refuse(part, 'billing_underlay_history_need_busy') : null)
+      expect(await settle(checkHistoryNeedsInParts(intent, many.slice(0, 3), civil))).toEqual(many.slice(0, 3))
+      expect(calls).toBe(3)
+    })
+
+    it('kastar alla andra fel direkt', async () => {
+      const rpc = answer(() => ({ code: '57014', message: 'statement timeout' }))
+      await expect(settle(checkHistoryNeedsInParts(intent, many, civil))).rejects.toMatchObject({ code: '57014' })
+      expect(rpc).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('låter alla andra fel stå kvar', () => {

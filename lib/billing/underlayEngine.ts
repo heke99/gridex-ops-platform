@@ -22,7 +22,7 @@ import {
 } from "@/lib/billing/consumptionEstimate";
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
-import { historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
+import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
@@ -1579,6 +1579,11 @@ async function generateBillingUnderlaysOnce(
   const batches = input.automationRun
     ? Map.groupBy(pendingStores, entry => entry.underlay.metering_point_id).values()
     : [pendingStores];
+  const intent = input.intentKey && input.createdBy ? {
+    key: input.intentKey, companyId: input.companyId, actorUserId: input.createdBy, billingMonth: input.billingMonth,
+    scope: { customerId: customerScope, meteringPointId: meteringPointScope },
+  } : null;
+  if (intent) results.splice(0, results.length, ...await checkHistoryNeedsInParts(intent, results, civilPeriods));
   const confirmedIds = new Set<string>();
   for (const batch of batches) {
     let eligibleStores = batch;
@@ -1586,14 +1591,7 @@ async function generateBillingUnderlaysOnce(
       try {
         const commands = eligibleStores.map(({ underlay, items }) => ({ underlay, items }));
         const onlyStore = eligibleStores.length === 1 ? eligibleStores[0] : undefined;
-        if (input.intentKey && input.createdBy) {
-          const intent = {
-            key: input.intentKey,
-            companyId: input.companyId,
-            actorUserId: input.createdBy,
-            billingMonth: input.billingMonth,
-            scope: { customerId: customerScope, meteringPointId: meteringPointScope },
-          };
+        if (intent) {
           const plan = {
             sourceRows: values.length,
             before: results,
