@@ -66,7 +66,7 @@ jobs:
         run: node scripts/gridex-ai-verification-handoff.cjs
       - name: Upload browser evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-browser-public-${{ github.run_id }}
           path: e2e-artifacts/
@@ -151,7 +151,7 @@ jobs:
         run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
       - name: Upload staging browser evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-browser-staging-${{ github.run_id }}
           path: e2e-artifacts/
@@ -241,7 +241,7 @@ jobs:
         run: node scripts/gridex-staging-e2e-ephemeral-auth.cjs cleanup
       - name: Upload k6 evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-k6-staging-${{ github.run_id }}
           path: e2e-artifacts/*.log
@@ -286,7 +286,7 @@ jobs:
             run e2e/k6/platform-soak.js | tee e2e-artifacts/platform-soak.log
       - name: Upload soak evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gridex-k6-soak-${{ github.run_id }}
           path: e2e-artifacts/platform-soak.log
@@ -387,7 +387,7 @@ jobs:
           [[ "$K6_RESULT" == success ]] || { echo "k6-staging-load did not pass: $K6_RESULT" >&2; exit 1; }
           [[ "$ZAP_RESULT" == success ]] || { echo "zap-staging-baseline did not pass: $ZAP_RESULT" >&2; exit 1; }
           [[ "$verdict" == GREEN ]] || { echo 'Staging producers did not verify the same preview and workflow attempt.' >&2; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gridex-staging-quality-certificate-${{ github.run_id }}

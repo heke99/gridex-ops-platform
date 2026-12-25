@@ -387,7 +387,7 @@ jobs:
           rm -f "$RUNNER_TEMP/z03l-z03lk-native-status.json"
       - name: Upload redacted qualified or explicitly unqualified feedback
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ediel-z03l-z03lk-native-evidence-v1-${{ env.SOURCE_SHA }}-${{ github.run_attempt }}
           path: z03l-z03lk-native-evidence/
