@@ -85,24 +85,6 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_read_held_packaging_originals_v1: 'Översikten över hållna utbyten är till för plattformens administratör, och sidan prövar den rollen.',
 }
 
-/** Kravet är oförändrat och körs med it.fails: svaret skiljer B:s id från ett id som inte finns. Inget från B lämnas ut. */
-export const EXISTENCE_REVEALED: Record<string, string> = {
-  ediel_read_business_ack_status_v1: 'B:s meddelande ger ediel_business_ack_status_tenant_required, ett okänt ger ediel_business_ack_status_source_required.',
-  gridex_read_outbound_acks_for_source_v2: 'B:s meddelande ger ediel_ack_replay_actor_not_authorized, ett okänt ger ack_original_inbound_source_required.',
-  ...each('Miljön läses på enbart meddelandets id före bolagskontrollen, så felkoden blir en annan för B:s meddelande.',
-    'ediel_capture_technical_syntax_ack_basis_v2', 'ediel_record_technical_syntax_facet_v2', 'ediel_require_technical_syntax_ack_basis_v2'),
-  gridex_ediel_split_interchange_child_v1: 'B:s brev ger ediel_split_parent_not_splittable, ett okänt ger ediel_split_parent_missing.',
-  gridex_release_held_packaging_contrl_v1: 'B:s brev ger packaging_release_plan_changed, ett okänt ger packaging_release_mail_unknown.',
-}
-
-/** Kravet är oförändrat och körs med it.fails: databasen prövar inte att handläggaren hör till det angivna bolaget. */
-export const TRUSTS_CALLER: Record<string, string> = {
-  gridex_admin_set_ediel_transport_agent_agreement_v1: 'Handläggaren prövas inte alls. Sidhandlingen använder v2 och kräver plattformens administratör.',
-  gridex_admin_set_ediel_transport_agent_status_v1: 'Handläggaren prövas bara när uppdraget slås på. Sidhandlingen kräver plattformens administratör.',
-  gridex_begin_monthly_billing_run_v1: 'Handläggaren sparas utan prövning. Sidhandlingen prövar bolaget före anropet.',
-  gridex_ediel_rule_review_record_v1: 'Handläggaren sparas utan prövning. Bolaget kommer från serverns egen körning och inte från ett formulär.',
-}
-
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
@@ -116,6 +98,7 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_require_outbound_reply_basis_v1', 'gridex_step_mixed_e66_worker_v1', 'gridex_sync_current_e66_request_v1',
     'gridex_read_sent_e73_period_v1', 'gridex_switch_follow_up_v1', 'gridex_find_scheduled_e66_request_retry_v1',
     'gridex_finish_area_reply_v1', 'gridex_resolve_ediel_review_v1', 'gridex_commit_e66_point_delivery_v1'),
+  gridex_release_held_packaging_contrl_v1: 'Tar bara ett brev utan bolag med en komplett plan. Ett brev som redan hör till ett bolag, även det egna, ger samma svar som ett som inte finns.',
   ...each('Kräver ett arkiverat och granskat källdokument. Provraden stannar på dokumentkontrollen.',
     'ediel_archive_bi_network_registry_source_v1', 'ediel_review_bi_network_registry_source_v1', 'ediel_archive_contract_original_source_v1',
     'gridex_link_received_supply_ground_v1'),
