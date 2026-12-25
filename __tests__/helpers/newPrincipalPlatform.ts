@@ -17,6 +17,7 @@ import { installSendLockFunctions } from './pendingMigrations'
 import { addProductionConstraints } from './r443ProductionForm'
 
 export function acceptIncoming(_source: Buffer) {
+  void _source
   throw new Error('Brevlådan är stängd utanför det lokala transportprovet')
 }
 export const useNativeTransportProof: boolean = false
