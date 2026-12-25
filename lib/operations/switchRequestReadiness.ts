@@ -109,9 +109,15 @@ export async function evaluateSwitchRequestReadiness(
   const plan = beforePreparation ? planSwitchStart({
     requestType: request.request_type, requestedStartDate: request.requested_start_date, today: now,
   }, intent) : null
+  // Only an expired "as soon as possible" date can be revised automatically,
+  // and only to the first open day, as in gridex_retry_switch_start_v1.
+  const stored = request.requested_start_date
+  const canRecalculate = plan && intent.mode === 'earliest_possible' && stored && stored < plan.date
+    && plan.date === plan.calculation.earliestValidStartDate
   if (plan?.review) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', plan.review.message))
-  } else if (!request.requested_start_date || (intent.mode === 'specific_date' && request.requested_start_date !== intent.date)) {
+  } else if (!stored || (plan && stored !== plan.date && !canRecalculate)
+    || (intent.mode === 'specific_date' && stored !== intent.date)) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', 'Kontrollera att ärendets startdatum stämmer med det signerade avtalet.'))
   }
   return { readiness, plan, contractId }
