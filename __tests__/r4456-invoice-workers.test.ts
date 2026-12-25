@@ -148,7 +148,9 @@ const rows = async <T = Record<string, unknown>>(q: string, params: unknown[] = 
   (await stack.db().query<T>(q, params)).rows
 
 let serial = 0
-it.each(principals.slice(0, 3))(
+// GRIDEX_E66_LARGE_WIRE=1 vitest run r4456-invoice-workers.test.ts
+const largeWire = process.env.GRIDEX_E66_LARGE_WIRE === '1'
+it.each(largeWire ? [principals[2]] : principals.slice(0, 3))(
   'hela kedjan för $key',
   async (c) => {
     vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
@@ -240,7 +242,7 @@ it.each(principals.slice(0, 3))(
         day,
         () => String(kwh),
         true,
-        false,
+        largeWire,
         next,
       ).raw
     const inject = async (payload: string, interrupt: boolean | 'after_metering' = false) => {
@@ -304,6 +306,34 @@ it.each(principals.slice(0, 3))(
           expect(run.debug.autoProcessErrors).toEqual([])
         }
       }
+    }
+    if (largeWire) {
+      // The final, known IDE begins after 8192 segments. Each preceding
+      // series is well-formed but belongs to an unregistered point.
+      const wires = Array.from({ length: 21 }, (_, index) => {
+        const prefix = '735999888' + (20000000 + index)
+        const sum = Array.from(prefix).reduce((a, v, i) => a + Number(v) * (i % 2 === 0 ? 3 : 1), 0)
+        return make(14, c.n, prefix + ((10 - (sum % 10)) % 10))
+      })
+      const known = make(14)
+      const body = [...wires.slice(1), known].map(wire => wire.slice(wire.indexOf('IDE+24+'), wire.indexOf('UNT+'))).join('')
+      const payload = recountEdifactUnt(wires[0].replace('UNT+', body + 'UNT+'))
+      expect(payload.slice(0, payload.lastIndexOf('IDE+24+')).split("'").length - 1).toBeGreaterThan(8192)
+      console.info('25.2', payload.length, payload.split("'").length - 1)
+      await inject(payload)
+      expect(await rows(
+        `select w.phase,
+           (select count(*)::int from normalized_metering_values v where v.source_message_id=w.source_id
+             and v.metering_point_id=$3) as quarters,
+           (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id
+             and a.message_family='APERAK' and a.ack_outcome='positive') as accepted,
+           (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id
+             and a.message_family='UTILTS_ERR') as rejected
+         from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id
+         where w.company_id=$1 and m.raw_payload=$2`,
+        [c.id, payload, account.pointId],
+      )).toEqual([{ phase: 'points_complete', quarters: 96, accepted: 1, rejected: 21 }])
+      return
     }
     const totals = () =>
       rows(
@@ -575,5 +605,5 @@ it.each(principals.slice(0, 3))(
       }])
     }
   },
-  360000,
+  largeWire ? 900000 : 360000,
 )

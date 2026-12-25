@@ -316,3 +316,36 @@ it('mäter tiden med kvittensens tabellås för en läsning av 999 anläggningar
   expect(throughCommitMs).toBeGreaterThanOrEqual(readingMs)
   console.info('PRODAT 999', { readingMs, throughCommitMs })
 }, T)
+
+// The isolated 999-object test needs its own snapshot and can run for several minutes.
+// GRIDEX_PRODAT_LARGE_WIRE=1 vitest run r4456-prodat-antal.test.ts -t '25.2 tar'
+it.runIf(globalThis.process.env.GRIDEX_PRODAT_LARGE_WIRE === '1')('25.2 tar emot 999 anläggningar och bevarar sista LIN efter segment 8192', async () => {
+  const { applyForwardMigration } = await import('./helpers/forwardMigration')
+  const { inspectDurableReceivedSourceInventory } = await import('@/lib/ediel/utilts/receivedSourceInventory')
+  await applyForwardMigration(io.db, '20270120648001_received_discovery_segment_index')
+  await io.db.exec('insert into gridex_received_sources.epoch(singleton) values(true) on conflict do nothing')
+  const raw = mailWire(clientA, { code: 'Z05', reference: 'A', objects: many(999, { reason: 'Z22' }) })
+    .replaceAll('Synthetic Customer', 'Test').replaceAll('Street', 'Gata')
+  const id = await mailIn(io.db, clientA, raw)
+  expect(id).toBeTruthy()
+  const [{ snapshot }] = await rows<{ snapshot: { cutoffAt: string; snapshotId: string; snapshotHash: string } }>(
+    `select gridex_received_sources.open_snapshot($1,'test',clock_timestamp()) as snapshot`, [clientA.id])
+  const inventory = inspectDurableReceivedSourceInventory({
+    companyId: clientA.id, environment: 'test', cutoffAt: snapshot.cutoffAt, snapshot,
+  })
+  const source = inventory.sources.find(item => item.sourceMessageId === id)
+  expect(source?.status).toBe('enumerated')
+  expect(source?.occurrences).toHaveLength(999)
+  expect(source?.occurrences[998].segmentIndex).toBeGreaterThan(8192)
+  const append = () => rows(`select gridex_received_sources.append_discovery(
+    $1,'test',$2,$3,'physical-lin-inventory-v1',$4)->>'attemptId' as attempt`,
+    [clientA.id, snapshot.snapshotId, snapshot.snapshotHash, JSON.stringify(inventory)])
+  expect(await append()).toEqual([{ attempt: expect.any(String) }])
+  if (!source) throw new Error('missing_source')
+  source.occurrences[998].segmentIndex = 65536
+  await expect(append()).rejects.toThrow('received_discovery_observation_shape')
+  await process(clientA, id!)
+  expect((await answers(id!)).map(a => [a.family, a.outcome])).toEqual([['CONTRL', 'positive']])
+  expect(await rows(`select jsonb_array_length(facts_text::jsonb#>'{registerValidation,objects}') n
+    from gridex_received_sources.validation_assessments where source_message_id=$1`, [id])).toEqual([{ n: 999 }])
+}, 1_800_000)
