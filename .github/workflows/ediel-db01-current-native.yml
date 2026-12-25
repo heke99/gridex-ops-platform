@@ -2926,7 +2926,7 @@ jobs:
             'actual BASE historical parent-delete behavior is unchanged; a real rollback preserves the complete graph',
             'disposable legacy directory keeps actual certificate SET NULL and party CASCADE/profile SET NULL lifecycle',
             'current real public direct creator ignores stale/foreign/nonexistent hints and keeps current route, party and wire authority',
-            'current qualified H start is refused by AV05 before the protected writer without changing the historical address graph',
+            'an H start whose agreement has been withdrawn is refused by AV05 before the protected writer without changing the historical address graph',
             'current protected LK creator ignores the retired address hint and queues a fresh NULL original through the same public RPC',
             'current real AGT L7 public run/render/preflight/locked route ignores the retained old profile hint and preserves actual route authority',
             'protected creator current wrong actor still refuses its actual public RPC without original/outbox/period mutations',

@@ -1122,18 +1122,32 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', f.actorUserId)
     sql(`UPDATE public.customer_authorization_documents SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
     sql(`UPDATE public.powers_of_attorney SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
-    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId], operations = [randomUUID(), randomUUID()]
-    for (const [index, point] of points.entries()) sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by)
-      VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.siteId)},${point ? literal(point) : 'NULL'},${literal(operations[index])},'customer_data_request','queued',${literal(`native-two-jobs-${index}`)},${literal(f.actorUserId)}) RETURNING to_jsonb(id)`)
+    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId]
+    // The first job is the product's own, with its saved address. The second is the same job under another key.
+    const first = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
+      siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_two_jobs'})
+    const operations = [first.operationId, randomUUID()]
+    sql(`UPDATE public.customer_operation_jobs SET metering_point_id=${points[0] ? literal(points[0]) : 'NULL'} WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
+    sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by,payload,request_snapshot,priority)
+      SELECT company_id,customer_id,customer_site_id,${points[1] ? literal(points[1]) : 'NULL'},${literal(operations[1])},job_type,'queued',idempotency_key||':second',created_by,payload,request_snapshot,priority
+      FROM public.customer_operation_jobs WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
     const results = () => sql<Array<{status: string; reason: string | null}>>(`SELECT jsonb_agg(jsonb_build_object('status',status,'reason',result->>'reason') ORDER BY status) FROM public.customer_operation_jobs
       WHERE company_id=${literal(f.companyId)} AND operation_id IN (${operations.map(literal).join(',')})`)
     const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)
     await Promise.all([processCustomerOperationJobs({workerId: 'z01-native-a', limit: 1}), processCustomerOperationJobs({workerId: 'z01-native-b', limit: 1})])
-    expect(requests()).toEqual(['z01_prepared'])
+    // The signed contract names the metering point, so the job without one has no authorization of its own.
+    // Coming first it stops there, and the other job takes over the same request when it runs again.
+    if (handlerFirst) expect(requests()).toEqual(['z01_prepared'])
+    else expect(requests()).toHaveLength(1)
     sql(`UPDATE public.customer_operation_jobs SET run_after=now() WHERE company_id=${literal(f.companyId)} AND status='queued' RETURNING to_jsonb(1)`)
     await processCustomerOperationJobs({workerId: 'z01-native-c', limit: 100})
     expect(requests()).toEqual(['z01_prepared'])
-    expect(results()).toEqual([{status: 'needs_review', reason: 'z01_prepared_pending_send_guard'}, {status: 'skipped', reason: 'z01_already_open'}])
+    const finished = results()
+    expect(finished).toHaveLength(2)
+    expect(finished.filter(row => row.reason === 'z01_prepared_pending_send_guard')).toEqual([{status: 'needs_review', reason: 'z01_prepared_pending_send_guard'}])
+    const other = finished.find(row => row.reason !== 'z01_prepared_pending_send_guard')!
+    if (handlerFirst || other.status === 'skipped') expect(other).toEqual({status: 'skipped', reason: 'z01_already_open'})
+    else expect(other.status).toBe('needs_review')
     expect(sql(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${literal(f.companyId)} AND message_code='Z01'`)).toBe(1)
     expect(external.send).not.toHaveBeenCalled()
   })

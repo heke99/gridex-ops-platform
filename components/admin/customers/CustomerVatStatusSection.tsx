@@ -2,7 +2,7 @@ import type { CustomerVatStatus } from '@/lib/production/vatStatus'
 import { VAT_STATUS_LABELS, vatStatusOn } from '@/lib/production/vatStatus'
 import { supabaseService } from '@/lib/supabase/service'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
-import CustomerVatStatusForm from './CustomerVatStatusForm'
+import { CustomerVatStatusForm } from './lazyCustomerForms'
 
 export default async function CustomerVatStatusSection({ customerId, companyId, actorUserId, canWrite }: { customerId: string; companyId: string; actorUserId: string; canWrite: boolean }) {
   const { data, error } = await supabaseService.rpc('ediel_read_customer_vat_statuses_v1' as never, { p_company_id: companyId, p_actor_user_id: actorUserId, p_customer_id: customerId } as never)

@@ -19,6 +19,7 @@ import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technica
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 import { decisionNativeSql as sql, decisionUser, literal } from './helpers/ediel-decision-original-native-fixture'
+import { enabledTransportAgentSql } from './helpers/ediel-transport-agent-native-fixture'
 import { ownerSource } from '../__tests__/helpers/sourceOwnerFixtures'
 
 const attemptedDelivery = vi.hoisted(() => vi.fn(async () => { throw Error('SC014_native_external_delivery_forbidden') }))
@@ -85,9 +86,7 @@ async function fixture(options: { platformTransport?: boolean } = {}) {
   // environment. The role alone (no Ediel identifier, no profile) registers no
   // legal identity; that registration still happens later in the scenario.
   if (options.platformTransport) sql(`INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
-    VALUES(${literal(companyId)},'production',${literal(actor.id)},'electricity_supplier',clock_timestamp()-interval '2 days');
-    INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
-    VALUES(${literal(companyId)},'production',${literal(transportActorId)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day','SYNTHETIC EDI agreement',DATE '2020-01-01',(SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=${literal(companyId)} AND environment='production'),DATE '2020-01-01')`)
+    VALUES(${literal(companyId)},'production',${literal(actor.id)},'electricity_supplier',clock_timestamp()-interval '2 days');` + enabledTransportAgentSql({ companyId, actorUserId: actor.id, environment: 'production', transportActorId }))
   const legalReceiver = String(60000 + Number(receiver) - 50000)
   const interchange = randomUUID().replaceAll('-', '').slice(0, 14)
   const wire = ownerSource().raw_payload!.replace('+12345:14+54321:14+', `+12345:14+${receiver}:14+`)
@@ -270,9 +269,7 @@ async function registerLaterLegalIdentity(f: Fixture, ownCompany: boolean) {
     const transportActor = randomUUID()
     sql(`INSERT INTO public.platform_market_actors(id,name,source) VALUES(${literal(transportActor)},'SYNTHETIC competing legal transport agent','manual');
       INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,valid_from)
-      VALUES(${literal(transportActor)},'EdielId',${literal(f.receiver)},'manual','2020-01-01');
-      INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
-      VALUES(${literal(companyId)},'production',${literal(transportActor)},'ediel_transport_agent',true,clock_timestamp()-interval '1 day','SYNTHETIC EDI agreement',DATE '2020-01-01',(SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=${literal(companyId)} AND environment='production'),DATE '2020-01-01')`)
+      VALUES(${literal(transportActor)},'EdielId',${literal(f.receiver)},'manual','2020-01-01');` + enabledTransportAgentSql({ companyId, actorUserId: legalActor.id, environment: 'production', transportActorId: transportActor }))
   }
   const resolution = await resolveInboundTenantFromIdentifiers({ environment: 'production', senderEdielId: '12345', receiverEdielId: f.receiver,
     marketActorEdielId: f.legalReceiver, messageFamily: 'PRODAT', messageCode: 'Z04', applicationReference: '23-DDQ-PRODAT' })
@@ -648,7 +645,7 @@ describe('SC014 actual native protected technical source birth', () => {
     assertTechnicalQueue(p.source.id, ack.id, f); assertNoBusinessOriginal(p.source.id, f); expect(businessSnapshot(f)).toEqual(laterBefore)
   })
 
-  it('a genuine competing foreign legal endpoint holds current ACK read while retaining original custody, NULL legal scope and exact old ACK/outbox', async () => {
+  it('a second company on the same transport address leaves the exact own ACK readable and gets nothing itself, with original custody, NULL legal scope and old ACK/outbox retained', async () => {
     const f = await fixture(), p = await admitted(f)
     await processInboundEdielMessage({ actorUserId: f.actor.id, edielMessageId: p.source.id })
     const ack = sql<EdielMessageRow>(`SELECT to_jsonb(a) FROM public.ediel_messages a WHERE related_message_id=${literal(p.source.id)} AND message_family='CONTRL'`)
@@ -657,7 +654,7 @@ describe('SC014 actual native protected technical source birth', () => {
     expect(initiallyQualified.ackMessage).toEqual(sourceRow(ack.id)); assertTechnicalQueue(p.source.id, ack.id, f)
     const endpoint = currentEndpointSnapshot(f), captured = capturedTechnicalSource(p.source.id), originalAck = sourceRow(ack.id), outbox = technicalOutboxRows(p.source.id), heldContext = technicalHeldAckRows(p.source.id)
     const originalNegative = custodySnapshot(p.mailId).originalHeldContext
-    await registerLaterLegalIdentity(f, false)
+    const legalActor = await registerLaterLegalIdentity(f, false)
     expect(currentEndpointSnapshot(f)).not.toEqual(endpoint)
     expect(capturedTechnicalSource(p.source.id)).toEqual(captured)
     expect(custodySnapshot(p.mailId).originalHeldContext).toEqual(originalNegative)
@@ -665,9 +662,15 @@ describe('SC014 actual native protected technical source birth', () => {
     const reprocessed = await processInboundEmailMessage({ inboundEmailMessageId: p.mailId, actorUserId: f.actor.id })
     expect(reprocessed).toMatchObject({ status: 'manual_review', companyId: null, parseResultId: p.parseId })
     await processInboundEdielMessage({ actorUserId: f.actor.id, edielMessageId: p.source.id })
-    const held = await supabaseService.rpc('ediel_read_persisted_technical_contrl_basis_v2', { p_company_id: f.companyId,
-      p_environment: 'production', p_ack_message_id: ack.id, p_actor_user_id: f.actor.id, p_phase: 'prepare' })
-    expect(held.data).toBeNull(); expect(held.error?.message).toContain('ediel_technical_endpoint_unqualified')
+    // NY.54: an agent's address may serve several companies. The technical owner keeps its own acknowledgement.
+    const retained = await readPersistedEdielTechnicalContrlBasis({ companyId: f.companyId, environment: 'production', ackMessageId: ack.id,
+      expectedRawPayload: ack.raw_payload!, actorUserId: f.actor.id, phase: 'prepare' })
+    expect(retained.ackMessage).toEqual(originalAck)
+    for (const actorUserId of [f.actor.id, legalActor.id]) {
+      const foreign = await supabaseService.rpc('ediel_read_persisted_technical_contrl_basis_v2', { p_company_id: f.foreignCompanyId,
+        p_environment: 'production', p_ack_message_id: ack.id, p_actor_user_id: actorUserId, p_phase: 'prepare' })
+      expect(foreign.data).toBeNull(); expect(foreign.error?.message).toMatch(/ediel_technical_|canonical_ediel_|company|actor/)
+    }
     expect(custodySnapshot(p.mailId)).toEqual(custody); expect(sourceRow(ack.id)).toEqual(originalAck)
     expect(technicalOutboxRows(p.source.id)).toEqual(outbox); expect(capturedTechnicalSource(p.source.id)).toEqual(captured)
     expect(technicalHeldAckRows(p.source.id)).toEqual(heldContext)

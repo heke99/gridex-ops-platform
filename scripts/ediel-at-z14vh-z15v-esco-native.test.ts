@@ -134,7 +134,7 @@ async function ownAcks(f:Fixture,source:EdielMessageRow,profile:string){
 // ---------------------------------------------------------------- Z14VH ----
 // The same public evidence path as the approved Z14V proof, bound to the
 // CURRENT assignment's canonical scope (read back from the real archive).
-async function approveAndRequest(f:Fixture){
+async function approveAndRequest(f:Fixture,networkStart='2026-01-01'){
  const pdf=Buffer.from('%PDF-1.7\nSYNTHETIC CODE FIXTURE ONLY. NO EXTERNAL MARKET OR LEGAL APPROVAL.\n%%EOF')
  const hash=createHash('sha256').update(pdf).digest('hex'),key=Buffer.alloc(32,0x66),keyId=randomUUID()
  sql(`INSERT INTO gridex_ediel_services.issuer_keys(id,company_id,environment,issuer_code,legal_issuer_reference,legal_authority_source_hash,receipt_signing_key,valid_from,valid_to) VALUES(${lit(keyId)},${lit(f.ids.company)},'test','synthetic-native-issuer','SYNTHETIC EXTERNAL REGISTRY INPUT ONLY',${lit(hash)},decode(${lit(key.toString('hex'))},'hex'),'2000-01-01','2099-01-01')`)
@@ -143,7 +143,7 @@ async function approveAndRequest(f:Fixture){
   const terms={valid_from:f.fields.valid_from,valid_to:f.fields.valid_to,permission_purpose_code:'B72' as const,permission_reporting_frequency:'D',permission_request_grid_area:'TES',
    permission_reporting_term_kind:'bounded' as const,permission_customer_classification:'private' as const,
    permission_agreement_reference:kind==='end_user_contract'?'SYN-'+f.ids.customer.slice(0,20):null,permission_requested_method:kind==='end_user_contract'?'Z04' as const:null,
-   permission_network_contract_start:kind==='dso_contract'?'2026-01-01':null,permission_network_contract_end:null}
+   permission_network_contract_start:kind==='dso_contract'?networkStart:null,permission_network_contract_end:null}
   const bootstrap=await archiveEdielServiceEvidence({companyId:f.ids.company,actorUserId:f.ids.actor,submission:{assignmentId:f.assignment,scopeBasisVersion:a.scope_basis_version,kind,terms,source:{bytesBase64:pdf.toString('base64'),mimeType:'application/pdf',reference:'bootstrap-'+randomUUID(),version:'synthetic-v1'}}})
   expect(bootstrap.missing).toContain('authentic_current_issuer_and_representation_receipt')
   const canonical=await readEdielServiceEvidenceArchive({companyId:f.ids.company,actorUserId:f.ids.reviewer,artifactId:bootstrap.artifactId})
@@ -179,7 +179,8 @@ async function pendingVH(opts:{f?:Fixture;start?:string;end?:string}={}):Promise
  const fields={...f.fields,mode:'VH' as const,data_start:opts.start??'2025-12-31T23:00:00Z',data_end:opts.end??'2026-05-31T23:00:00Z'}
  const created=await f.command({action:'create_assignment',commandId:randomUUID(),fields})
  expect(created.status).toBe('held');f={...f,mode:'VH',fields,assignment:String(created.assignmentId)}
- const prepared=await approveAndRequest(f),profile=ackRoute(f)
+ // NY.18: one customer at one facility has one network contract. A second assignment states the same start as the V fixture.
+ const prepared=await approveAndRequest(f,opts.f?'2026-05-01':undefined),profile=ackRoute(f)
  const state=market(f,prepared.permissionId)
  // A sent S18 Z13 alone grants nothing: no active permission, site or grant.
  expect(state.permission.status).not.toBe('active');expect(state.permission.source_z14_message_id).toBeNull()
@@ -520,7 +521,7 @@ const historyRows=(permissionId:string)=>sql<{jobs:Record<string,unknown>[];obje
  'skips',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.source_message_id),'[]') FROM gridex_vh_history.skipped_bases x WHERE permission_id=${lit(permissionId)}))`)
 
 it('finite Z14VH opens its history job and same-chain Z15VH closes it without ending the coexisting V or DDQ relation',async()=>{
- const v=await activeV(),p=await pendingVH({f:v.f,start:'2025-12-31T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
+ const v=await activeV(),p=await pendingVH({f:v.f,start:'2026-04-30T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
  const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening);await ownAcks(f,opening,p.profile)
  const opened=historyRows(p.permissionId)
  expect(opened.jobs).toHaveLength(1);expect(opened.jobs[0]).toMatchObject({company_id:f.ids.company,permission_id:p.permissionId,opening_source_message_id:opening.id,state:'approved_or_receiving'})

@@ -23,7 +23,6 @@ import { getEdielMessageById } from '@/lib/ediel/db'
 import { matchOutboundRequestForInbound } from '@/lib/inbound-mail/inboundMatcher'
 import { createInboundEdielMessage } from '@/lib/inbound-mail/inboundStatusUpdater'
 import { resolveCanonicalRuntimeDecisionWithRegistry } from '@/lib/ediel/core/runtimeDecision'
-import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 import { recordReceivedSourceValidation } from '@/lib/ediel/core/receivedSourceValidationLedger'
 import { processInboundAckMessage } from '@/lib/ediel/flows/inboundAckProcessing'
 import { renderContrl2Ediel2 } from '@/lib/ediel/contrlEngine'
@@ -75,13 +74,14 @@ function masterdataRoute(f: Fixture) {
 }
 
 // G2-Z09B-MANADSSTART (R-ALLM-X-043; EMH 26B s. 97): a standalone BRP change
-// takes effect only at a Stockholm month start. The first month start on or
+// takes effect only at 00.00 market time (UTC+1) on the first of a month, also
+// in summer (NY.25). The first month start on or
 // after supply start + days keeps the one-calendar-month notice.
 function brpMonthStartAfter(requestedStartDate: string, days: number): string {
   const d = new Date(Date.parse(`${requestedStartDate}T00:00:00Z`) + days * 86_400_000)
   let year = d.getUTCFullYear(), month = d.getUTCMonth() + 1
   if (d.getUTCDate() !== 1) { month += 1; if (month > 12) { month = 1; year += 1 } }
-  return stockholmLocalToUtc({ year, month, day: 1 }).toISOString()
+  return new Date(Date.UTC(year, month - 1, 1) - 3_600_000).toISOString()
 }
 const defaultEffectiveAt = (f: Fixture) => brpMonthStartAfter(f.requestedStartDate, 40)
 

@@ -102,7 +102,7 @@ import { signInvoiceFileIntent } from '@/lib/billing/invoiceFileIntentToken'
 async function renderBillingFeedback(searchParams: Record<string, string>) {
   const stream = await renderToReadableStream(await Page({ searchParams: Promise.resolve({ month: '2026-02', ...searchParams }) }))
   await stream.allReady
-  return (await new Response(stream).text()).replace(/<!--.*?-->/g, '')
+  return (await new Response(stream).text()).split('<!--').map((part, index) => index ? part.slice(part.indexOf('-->') + 3) : part).join('')
 }
 
 async function alertFor(code: string) {

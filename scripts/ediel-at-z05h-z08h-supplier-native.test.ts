@@ -353,6 +353,11 @@ function commercialEnd(before:ReturnType<typeof graph>,after:ReturnType<typeof g
  expect(period).toMatchObject({id:f.periodId,source_message_id:f.startSourceId,source_end_message_id:sourceId,market_end_at:effectiveAt.replace(/(?:\.000)?Z$/,'+00:00'),status:Date.parse(effectiveAt)<=Date.parse(started)?'ended':'ending',market_state_version:Number(prior.market_state_version)+1})
  expect(period.market_start_at).toBe(prior.market_start_at)
  expect(after.periods.filter(p=>p.id!==f.periodId)).toEqual(before.periods.filter(p=>p.id!==f.periodId))
+ if(Date.parse(effectiveAt)>Date.parse(finished)){
+  // NY.25: the end lies at the coming 00.00 market time. Contract and invoicing are untouched until the period has ended.
+  for(const key of Object.keys(before).filter(key=>key!=='periods'))expect(after[key],key).toEqual(before[key])
+  return
+ }
  const contract=before.contracts.find(c=>c.id===f.contractId)!,event=newRows(before.events,after.events)
  expect(contract).toMatchObject({status:'signed',company_id:f.companyId});expect(Number(contract.binding_months??0)).toBe(bindingMonths)
  expect(event).toHaveLength(1);const e=event[0],at=String(e.happened_at),endKey='source-end:'+f.periodId+':'+endDate,eventKey='supply-end:'+f.contractId+':'+endKey

@@ -14,6 +14,8 @@ vi.mock('@/lib/tenant/scope', () => ({ assertUserCanOperateCompany: io.check }))
 vi.mock('@/lib/customers/protectedIdentity', () => ({ protectedCustomerAccess: io.access, RESTRICTED_CUSTOMER_MESSAGE: 'Skyddad kund' }))
 vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: 'actor' }) }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+// Static rendering does not wait for forms that load on demand.
+vi.mock('@/components/admin/customers/lazyCustomerForms', () => import('@/components/admin/customers/SelfBillingForms'))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(url) } }))
 vi.mock('@/app/admin/customers/[id]/profile-actions.part-1', () => ({
   getActorUserId: async () => 'actor', CustomerActionError: Error,

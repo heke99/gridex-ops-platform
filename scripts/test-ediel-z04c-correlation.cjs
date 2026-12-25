@@ -22,9 +22,11 @@ test('AT-Z04C-SUPPLIER captured owner correlation SQL regression', () => {
   assert.doesNotMatch(run.stdout, /^FAIL /m, output)
   const result = JSON.parse(run.stdout.split('\n').find((line) => line.startsWith('EDIEL_Z04C_CORRELATION_RESULT ')).slice('EDIEL_Z04C_CORRELATION_RESULT '.length))
   assert.equal(result.failures, 0)
-  // The deployed owner body: the 20261018100000 fix as spliced again by the
-  // executed-start compensation 20261019170000.
-  assert.equal(result.effectiveBodySha256, 'c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e')
+  // The deployed owner body: the 20261018100000 fix and the executed-start
+  // compensation 20261019170000, then edited by the production receipt
+  // (20261229500000), the Z05LK scope (20270120250002) and the cancellation of a
+  // received production (20270120340000). The regression proves each step.
+  assert.equal(result.effectiveBodySha256, '0c4ee55abb7e4bc861568a4bd169d5cb18226a4a2ba9ab71664dce1b69d76b0b')
   assert.equal(result.originalControl, false)
   for (const required of [
     'exact C cancels only the right confirmed future period and its switch; decoy untouched',

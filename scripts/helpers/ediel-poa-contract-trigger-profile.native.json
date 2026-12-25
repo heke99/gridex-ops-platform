@@ -204,6 +204,20 @@
       "owner": "postgres",
       "acl": "{postgres=X/postgres}",
       "bodyMD5": "632916f0bf6e8d4d627c8af6842a870e"
+    },
+    {
+      "identity": "public.gridex_guard_merged_portal_customer_write()",
+      "ddl": "CREATE OR REPLACE FUNCTION public.gridex_guard_merged_portal_customer_write()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'extensions', 'pg_catalog', 'pg_temp'\nAS $function$\ndeclare\n  v_merged_into uuid;\nbegin\n  if new.customer_id is null then return new; end if;\n  if tg_op = 'UPDATE' then\n    -- UPDATE already owns a child tuple. Do not wait in the inverse lock order\n    -- of a merge (customer first, then child): fail safely instead of deadlock.\n    select merged_into_customer_id into v_merged_into from public.customers\n    where id = new.customer_id and company_id = new.company_id for share nowait;\n  else\n    select merged_into_customer_id into v_merged_into from public.customers\n    where id = new.customer_id and company_id = new.company_id for share;\n  end if;\n  if not found then\n    raise exception using errcode = '23514', message = 'customer_portal_customer_not_found_for_tenant';\n  end if;\n  if v_merged_into is not null then\n    raise exception using errcode = '23514', message = 'customer_merged_write_conflict';\n  end if;\n  return new;\nexception when lock_not_available then\n  raise exception using errcode = '23514', message = 'customer_merged_write_conflict';\nend\n$function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres,service_role=X/postgres}",
+      "bodyMD5": "e22ac569a323f83b7ecfa4d9a19e1b9d"
+    },
+    {
+      "identity": "gridex_production_settings.require_open_offer_v1()",
+      "ddl": "CREATE OR REPLACE FUNCTION gridex_production_settings.require_open_offer_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO ''\nAS $function$\nBEGIN\n IF NOT gridex_production_settings.production_contract_v1(NEW) THEN RETURN NEW; END IF;\n IF TG_OP = 'UPDATE' THEN\n  IF gridex_production_settings.production_contract_v1(OLD)\n   AND (NEW.status IS NOT DISTINCT FROM OLD.status OR NEW.status NOT IN ('pending_signature', 'signed')) THEN RETURN NEW; END IF;\n END IF;\n PERFORM pg_catalog.pg_advisory_xact_lock_shared(gridex_production_settings.lock_key_v1(NEW.company_id));\n IF NOT gridex_production_settings.production_offer_open_v1(NEW.company_id, gridex_production_settings.stockholm_day_v1(now())) THEN\n  RAISE EXCEPTION 'production_offers_closed' USING ERRCODE = '23514', HINT = 'Production contracts are off for the company on this day.';\n END IF;\n RETURN NEW;\nEND $function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres}",
+      "bodyMD5": "e5b54a3d8f9f3b46354383672d288831"
     }
   ],
   "triggers": [
@@ -437,6 +451,20 @@
       "enabled": "O",
       "function": "gridex_ediel_readiness.move_waiting_with_contract_v1()",
       "bodyMD5": "632916f0bf6e8d4d627c8af6842a870e"
+    },
+    {
+      "name": "a_contract_customer_merge_guard",
+      "ddl": "CREATE TRIGGER a_contract_customer_merge_guard BEFORE INSERT OR UPDATE OF company_id, customer_id, status, signed_at, locked_at ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_guard_merged_portal_customer_write()",
+      "enabled": "O",
+      "function": "public.gridex_guard_merged_portal_customer_write()",
+      "bodyMD5": "e22ac569a323f83b7ecfa4d9a19e1b9d"
+    },
+    {
+      "name": "zz_customer_contracts_production_offer_open",
+      "ddl": "CREATE TRIGGER zz_customer_contracts_production_offer_open BEFORE INSERT OR UPDATE OF status, energy_direction, contract_offer_id, public_contract_offer_id, contract_product_version_id, contract_publication_version_id, metering_point_id, site_id, customer_site_id ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_production_settings.require_open_offer_v1()",
+      "enabled": "O",
+      "function": "gridex_production_settings.require_open_offer_v1()",
+      "bodyMD5": "e5b54a3d8f9f3b46354383672d288831"
     }
   ],
   "candidateSQLSHA256": "83b072dfedbe98813b848caebdd2578231934b893169b5ae77f8cc97d4702e8d",
