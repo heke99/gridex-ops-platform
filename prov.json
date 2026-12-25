@@ -1,13 +1,10 @@
 {
- "sha": "2f2574ab0d62932c8b8679a432752846b85c7160",
+ "sha": "9bed0e238f4d5de46b3d474682cd96cd862a5349",
  "shards": 1,
- "typecheck": true,
- "files": [
-  "__tests__/customer-sites-business-view.test.ts",
-  "__tests__/ediel-ops-03-code-release-evidence.test.ts",
-  "__tests__/ediel-r4456-serier-visning.test.ts",
-  "__tests__/r4456-self-billing-ui.test.ts",
-  "__tests__/r4456-switch-warning.test.ts"
- ],
- "native": []
+ "typecheck": false,
+ "files": [],
+ "native": [
+  "scripts/ediel-sc014-technical-intake-native.test.ts",
+  "scripts/ediel-source-owner-native.test.ts"
+ ]
 }
