@@ -66,6 +66,7 @@ beforeAll(async () => {
       where id in ('${PRODAT_ROUTE}','${UTILTS_ROUTE}');`)
   await registerSource(db)
   await applyForwardMigration(db, '20270120655001_production_attestation')
+  await applyForwardMigration(db, '20270120655701_attestation_lock_order')
   // Sessionsbryggan ska använda den befintliga databasen med spärrat bolag.
   vi.spyOn(schema, 'createFullCanonicalDatabase').mockResolvedValueOnce(db)
   await stack.start()
