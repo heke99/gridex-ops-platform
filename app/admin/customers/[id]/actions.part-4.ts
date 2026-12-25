@@ -179,63 +179,6 @@ export async function insertLifecycleFollowUpTask(params: {
   }
 }
 
-export async function cancelOpenSwitchRequestsForLifecycleDecision(params: {
-  actorUserId: string;
-  companyId: string | null;
-  customerId: string;
-  scopeType: string;
-  scopeId: string | null;
-  reason: string;
-}) {
-  const openStatuses = [
-    "draft",
-    "queued",
-    "submitted",
-    "accepted",
-    "cancellation_requested",
-    "cancellation_sent",
-    "manual_followup_required",
-  ];
-  try {
-    let selectQuery = supabaseService
-      .from("supplier_switch_requests")
-      .select("id")
-      .eq("customer_id", params.customerId)
-      .in("status", openStatuses);
-    if (params.companyId)
-      selectQuery = selectQuery.eq("company_id", params.companyId);
-    if (params.scopeType === "site" && params.scopeId)
-      selectQuery = selectQuery.eq("site_id", params.scopeId);
-    if (params.scopeType === "metering_point" && params.scopeId)
-      selectQuery = selectQuery.eq("metering_point_id", params.scopeId);
-
-    const { data, error } = await selectQuery;
-    if (error) throw error;
-    const ids = (data ?? [])
-      .map((row: { id: string }) => row.id)
-      .filter(Boolean);
-    if (ids.length === 0) return 0;
-
-    let updateQuery = supabaseService
-      .from("supplier_switch_requests")
-      .update({
-        status: "failed",
-        failed_at: new Date().toISOString(),
-        failure_reason: params.reason,
-        updated_by: params.actorUserId,
-      })
-      .in("id", ids);
-    if (params.companyId)
-      updateQuery = updateQuery.eq("company_id", params.companyId);
-    const { error: updateError } = await updateQuery;
-    if (updateError) throw updateError;
-    return ids.length;
-  } catch (error) {
-    if (!isDatabaseShapeError(error)) throw error;
-    return 0;
-  }
-}
-
 export async function blockBillingForLifecycleDecision(params: {
   companyId: string | null;
   customerId: string;

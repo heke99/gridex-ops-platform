@@ -62,6 +62,7 @@ vi.mock('@/lib/supabase/service', () => ({
               : op === 'neq' && row[key] !== null && row[key] !== undefined && row[key] !== value))
           return q
         },
+        is: (key: string, value: null) => { filters.push((row) => (row[key] ?? null) === value); return q },
         in: (key: string, list: unknown[]) => { filters.push((row) => list.includes(row[key])); return q },
         not: (key: string, _op: string, list: string) => { filters.push((row) => !list.includes(JSON.stringify(row[key]))); return q },
         limit: (n: number) => { lim = n; return q },
