@@ -9,6 +9,7 @@ import DocumentHistoryList from '@/components/admin/customers/document-card/Docu
 export default function CustomerAuthorizationDocumentsCard({
  customerId,
  sites,
+ contracts,
  documents,
  powersOfAttorney,
 }: CustomerAuthorizationDocumentsCardProps) {
@@ -65,7 +66,7 @@ export default function CustomerAuthorizationDocumentsCard({
 
  return (
  <section className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
- <UploadForm customerId={customerId} sites={sites} documents={documents} />
+ <UploadForm customerId={customerId} sites={sites} documents={documents} contracts={contracts} />
 
  <div className="space-y-6">
  <DocumentHistoryList

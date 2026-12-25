@@ -419,7 +419,7 @@ async function ensureSupplierRecord(params: {
 
 export async function createDynamicSupplierSwitchRequestAction(
   formData: FormData,
-): Promise<void> {
+): Promise<void | { code: string; message: string }> {
   const guard = await requireAdminActionAccess({ allOf: ["switching.write"] });
 
   const { supabase, user } = await getActor();
@@ -548,7 +548,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     throw new Error(
       ownSupplier
         ? "Inkommande leverantör saknas trots att riktningen är till oss."
-        : "Ingen egen leverantör kunde identifieras automatiskt. Välj eller skriv inkommande leverantör manuellt.",
+        : "Ingen egen leverantör kunde identifieras automatiskt. Be en plattformsadministratör bekräfta Egen elleverantör på bolagskortet och ladda sedan om kundkortet.",
     );
   }
 
@@ -649,7 +649,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     listPowersOfAttorneyByCustomerId(supabase, customerId, { companyId }),
   ]);
 
-  const readiness = evaluateSiteSwitchReadiness({
+  let readiness = evaluateSiteSwitchReadiness({
     site: refreshedSite,
     meteringPoints,
     powersOfAttorney,
@@ -662,11 +662,15 @@ export async function createDynamicSupplierSwitchRequestAction(
     await assertNoActiveSwitchLifecycleBlock(supabase, {
       companyId, customerId, siteId, meteringPointId: scope.pointId, contractId: intent.contract.id,
     });
+    readiness = evaluateSiteSwitchReadiness({
+      site: refreshedSite, meteringPoints, powersOfAttorney,
+      contractId: intent.contract.id, meteringPointId: intent.contract.metering_point_id ?? null,
+    });
     readiness.issues = readiness.issues.filter(issue => issue.code !== "move_in_date_missing");
     readiness.isReady = readiness.issues.length === 0;
   }
   const plan = intent ? planSwitchStart({ requestType, requestedStartDate }, intent) : null;
-  await syncOperationTasksFromReadiness(supabase, readiness);
+  await syncOperationTasksFromReadiness(supabase, readiness, companyId);
 
   if (!readiness.isReady || !readiness.candidateMeteringPointId) {
     await insertAuditLog({
@@ -692,7 +696,12 @@ export async function createDynamicSupplierSwitchRequestAction(
     revalidatePath(`/admin/customers/${customerId}`);
     revalidatePath("/admin/operations");
     revalidatePath("/admin/operations/tasks");
-    return;
+    return {
+      code: "readiness",
+      message: readiness.issues.some(issue => issue.code.startsWith("power_of_attorney"))
+        ? "Bytet har inte startat. Kontrollera fullmaktens omfattning, giltighet, anläggning och avtal under Fullmakt och komplett avtal. Se även Uppgifter."
+        : "Bytet har inte startat. Öppna Uppgifter för att se vilka uppgifter som saknas för anläggningen.",
+    };
   }
 
   const meteringPoint =
@@ -738,9 +747,12 @@ export async function createDynamicSupplierSwitchRequestAction(
     validatedAt: new Date().toISOString(),
   };
 
-  const { data: requestRow, error: requestError } = await supabase
-    .from("supplier_switch_requests")
-    .insert({
+  // Use the same authenticated transaction as the operations view. It checks
+  // the writer, protected customer and dispatch evidence before committing
+  // the request and its creation event together.
+  const { data: created, error: requestError } = await supabase.rpc("gridex_create_supplier_switch_v1", {
+    p_company_id: companyId,
+    p_request: {
       customer_id: customerId,
       site_id: refreshedSite.id,
       metering_point_id: meteringPoint.id,
@@ -765,32 +777,41 @@ export async function createDynamicSupplierSwitchRequestAction(
       created_by: user.id,
       updated_by: user.id,
       company_id: companyId,
-    })
-    .select("*")
-    .single();
-
-  if (requestError) throw requestError;
-
-  await createSupplierSwitchEvent(supabase, {
-    switchRequestId: requestRow.id,
-    eventType: "created",
-    eventStatus: "success",
-    message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
-    companyId,
-    payload: {
-      requestType,
-      switchDirection,
-      ownSupplierResolution: ownSupplierLookup.resolution,
-      requestedStartDate: plan?.requested ?? requestedStartDate,
-      effectiveStartDate: plan?.date ?? requestedStartDate,
-      currentSupplierName,
-      currentSupplierOrgNumber,
-      incomingSupplierName,
-      incomingSupplierOrgNumber,
-      markedCurrentAsOwn: markCurrentSupplierAsOwn,
-      markedIncomingAsOwn: markIncomingSupplierAsOwn,
+    },
+    p_event: {
+      event_type: "created",
+      event_status: "success",
+      created_by: user.id,
+      message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
+      payload: {
+        requestType,
+        switchDirection,
+        ownSupplierResolution: ownSupplierLookup.resolution,
+        requestedStartDate: plan?.requested ?? requestedStartDate,
+        effectiveStartDate: plan?.date ?? requestedStartDate,
+        currentSupplierName,
+        currentSupplierOrgNumber,
+        incomingSupplierName,
+        incomingSupplierOrgNumber,
+        markedCurrentAsOwn: markCurrentSupplierAsOwn,
+        markedIncomingAsOwn: markIncomingSupplierAsOwn,
+      },
     },
   });
+  if (requestError?.code === "23514" && requestError.message === "supplier_switch_not_ready" &&
+      requestError.details?.split(",").includes("signed_pdf_not_archived_or_hash_mismatch")) {
+    return {
+      code: "signed_pdf_not_archived_or_hash_mismatch",
+      message: "Bytet har inte startat. Arkivet kunde inte bekräfta den signerade avtalsfilen. Be plattformsadministratören kontrollera arkiveringen av befintligt avtal. Registrera inte kunden på nytt.",
+    };
+  }
+  if (requestError) throw requestError;
+  const requestRow = created?.request;
+  if (!requestRow?.id || requestRow.company_id !== companyId ||
+      requestRow.customer_id !== customerId || requestRow.site_id !== siteId ||
+      requestRow.metering_point_id !== meteringPoint.id) {
+    throw new Error("Bytets sparade kund, bolag och anläggning kunde inte bekräftas.");
+  }
 
   if (plan?.review && intent) {
     await recordSwitchDateTask(supabase, { ...scope, contractId: intent.contract.id }, requestRow.id, plan, user.id);

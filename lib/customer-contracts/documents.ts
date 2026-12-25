@@ -220,7 +220,7 @@ export async function archiveSignedCustomerContractPdf(input: {
 type CustomerContractDocumentListRow = Pick<
   CustomerContractDocumentRow,
   "id" | "customer_contract_id" | "document_type" | "document_sha256" |
-  "storage_path" | "archived_at" | "generated_at"
+  "storage_path" | "archived_at" | "verified_at" | "generated_at"
 >;
 
 export async function listCustomerContractDocuments(
@@ -236,7 +236,7 @@ export async function listCustomerContractDocuments(
   while (true) {
     let query = supabaseService
       .from("customer_contract_documents")
-      .select("id,customer_contract_id,document_type,document_sha256,storage_path,archived_at,generated_at")
+      .select("id,customer_contract_id,document_type,document_sha256,storage_path,archived_at,verified_at,generated_at")
       .in("customer_contract_id", customerContractIds)
       .order("generated_at", { ascending: false })
       .order("id", { ascending: false })

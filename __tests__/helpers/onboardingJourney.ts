@@ -133,17 +133,29 @@ async function settings(db:PGlite, company_id=A.company) {
   const title = 'Bolagets inställningar'
   expect(await guide(company_id,title)).not.toContain(title+' ✓')
   expect((await client.from('companies').update({billing_terms_summary:'Testvillkor A'}).eq('id',company_id)).error).toBeNull()
-  expect((await client.from('tenant_email_domains').insert({company_id,domain:'bolag-a.test',status:'pending_dns'})).error).toBeNull()
+  const { upsertCompanyEmailSettings } = await import('@/lib/email/companyEmailSettings')
+  await upsertCompanyEmailSettings(company_id,{domain:'bolag-a.test',
+    senderName:'Elhandel',senderEmail:'post@bolag-a.test',isActive:true,verificationStatus:'pending_dns'})
   expect((await client.from('price_plans').insert({company_id,name:'Prisplan A',plan_code:'PROVA',status:'draft'})).error).toBeNull()
   expect((await client.from('billing_provider_connections').insert({company_id,provider:'manual_export',environment,status:'disabled'})).error).toBeNull()
   const summary = await guide(company_id,title)
   expect(summary).not.toContain(title+' ✓')
-  for (const value of ['Verifiera avsändardomänen','Publicera ett pris','Aktivera faktureringspartnern','Testvillkor A']) expect(summary).toContain(value)
-  await db.query("update public.tenant_email_domains set status='verified' where company_id=$1",[company_id])
+  for (const value of ['Verifiera avsändardomänen','Publicera ett pris','Välj faktureringspartner för den här miljön','Testvillkor A']) expect(summary).toContain(value)
+  await upsertCompanyEmailSettings(company_id,{verificationStatus:'verified',verifiedAt:new Date().toISOString(),senderMode:'verified_domain'})
   await db.query("update public.billing_provider_connections set status='active' where company_id=$1",[company_id])
   expect(await guide(company_id,title)).not.toContain(title+' ✓')
   await db.query(`insert into public.price_plan_versions(company_id,price_plan_id,version_number,content_sha256,status,published_at)
     select company_id,id,1,repeat('e',64),'published',now() from public.price_plans where company_id=$1`,[company_id])
+  // En aktiv men inte vald anslutning får inte göra steget klart.
+  expect(await guide(company_id,title)).not.toContain(title+' ✓')
+  for (const migration of ['20261002160000_tenant_invoice_provider_selection','20261002180000_invoice_file_export']) {
+    const sql = readFileSync('supabase/migrations/'+migration+'.sql','utf8')
+    await db.exec(topLevelStatements(sql).find(s=>s.startsWith('INSERT INTO public.invoice_provider_catalog'))!)
+  }
+  const { selectTenantInvoiceProvider } = await import('@/lib/billing/providers/registry')
+  await selectTenantInvoiceProvider({companyId:company_id, provider:'file_export', environment:'test', actorUserId:REGISTRAR})
+  expect(await guide(company_id,title)).not.toContain(title+' ✓')
+  await selectTenantInvoiceProvider({companyId:company_id, provider:'file_export', environment, actorUserId:REGISTRAR})
   expect(await guide(company_id,title)).toContain(title+' ✓')
   expect(await guide(B.company,title)).not.toContain('Testvillkor A')
 }

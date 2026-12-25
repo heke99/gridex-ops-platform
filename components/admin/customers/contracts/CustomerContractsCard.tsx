@@ -376,6 +376,7 @@ export default async function CustomerContractsCard({
  const situation = getContractSituation(contract)
  const recommendations = getContractUiRecommendations(contract, customerId)
  const archivedDocument = documentsByContractId.get(contract.id) ?? null
+ const verifiedArchive = archivedDocument?.storage_path && archivedDocument.archived_at && archivedDocument.verified_at
 
  return (
  <details key={contract.id} id={`contract-${contract.id}`} className="group scroll-mt-32 p-4">
@@ -395,7 +396,7 @@ export default async function CustomerContractsCard({
  </div>
 
  <p className="mt-1 text-xs text-slate-600">Start {formatDateTime(contract.starts_at)} · Slut {formatDateTime(lifecycle.effectiveEndDate)}</p>
- {contract.signed_at && !archivedDocument?.storage_path ? (
+ {contract.signed_at && !verifiedArchive ? (
  <p className="mt-1 text-xs font-medium text-amber-800">Arkiverad avtals-PDF saknas</p>
  ) : null}
 
@@ -469,7 +470,7 @@ export default async function CustomerContractsCard({
  <div className="mt-4 rounded-2xl border border-slate-200 bg-white px-4 py-4 text-xs text-slate-700">
  <div className="flex flex-wrap items-center justify-between gap-3">
  <div className="font-semibold text-slate-900">Signeringsbevis</div>
- {archivedDocument?.storage_path ? (
+ {verifiedArchive && archivedDocument ? (
  <Link
  href={`/api/admin/customer-contract-documents/${archivedDocument.id}`}
  className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100"
@@ -490,7 +491,7 @@ export default async function CustomerContractsCard({
  {archivedDocument ? (
  <>
  <div>PDF-hash: <span className="break-all font-mono">{archivedDocument.document_sha256}</span></div>
- <div>Arkiverad: {formatDateTime(archivedDocument.archived_at ?? archivedDocument.generated_at)}</div>
+ <div>Arkiverad: {archivedDocument.archived_at ? formatDateTime(archivedDocument.archived_at) : 'Saknas'}</div>
  </>
  ) : null}
  </div>

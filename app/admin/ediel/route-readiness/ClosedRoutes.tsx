@@ -7,6 +7,12 @@ export type ClosedRoute = {
 
 export const CLOSED_ROUTES_SHOWN = 200
 
+function dynamicWizardRoute(route: ClosedRoute) {
+  if (route.receiver_ediel_id || !route.metadata || typeof route.metadata !== 'object') return false
+  const info = route.metadata as Record<string, unknown>
+  return info.source === 'platform_go_live_route_wizard' && info.receiverResolutionOwner === 'system' && info.manualReceiverAllowed === false
+}
+
 function reasons(metadata: unknown): string[] {
   const blockers = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>).production_readiness_blockers : null
   const messages = !Array.isArray(blockers) ? [] : blockers.flatMap(blocker => blocker && typeof blocker === 'object' && typeof blocker.message === 'string' ? [blocker.message as string] : [])
@@ -29,6 +35,13 @@ export function ClosedRoutes({ routes, names, unreadable }: { routes: ClosedRout
             <div className="font-medium text-slate-950">
               {(route.company_id && names.get(route.company_id)) || `Bolag ${route.company_id ?? 'saknas'}`} · {route.message_family ?? '—'}/{route.message_code ?? '—'} · mottagare {route.receiver_ediel_id ?? '—'}
             </div>
+            {dynamicWizardRoute(route) && (
+              <p className="mt-1 text-sm text-slate-700">
+                Det här är en mall från ruttguiden. Systemet hämtar mottagaren från kundens nätägare.
+                Kontrollera den operativa rutten för rätt nätägare och meddelande innan du godkänner den.
+                Mallen ska vara stängd så länge den saknar mottagare.
+              </p>
+            )}
             <ul className="mt-1 text-xs text-slate-600">{reasons(route.metadata).map(reason => <li key={reason}>{reason}</li>)}</ul>
             <form action={approveRouteProfileProductionAction} className="mt-3">
               <input type="hidden" name="routeProfileId" value={route.id} />

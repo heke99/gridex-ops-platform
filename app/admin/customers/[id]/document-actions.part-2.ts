@@ -31,6 +31,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
 
   const customerId = formValue(formData, 'customer_id') ?? ''
   const siteId = formValue(formData, 'site_id') || null
+  const switchContractId = formValue(formData, 'poa_contract_id') || null
   const documentType =
     (formValue(formData, 'document_type') as
       | 'power_of_attorney'
@@ -107,9 +108,34 @@ export async function uploadCustomerAuthorizationDocumentAction(
   }
 
   let actionContext: CustomerDocumentActionContext
+  let switchContract: { id: string; pointId: string | null } | null = null
   try {
     actionContext = await requireCustomerDocumentActionContext(customerId, guard)
     await assertCustomerSiteTenant({ companyId: actionContext.companyId, customerId, siteId })
+    // The operator must explicitly select both the contract and the signed
+    // scope. Verify them before writing the file or creating a new mandate.
+    if (switchContractId) {
+      if (!siteId || documentType !== 'power_of_attorney' || !markAsSigned || !selectedPoaScopes.includes('supplier_switch')) {
+        throw new Error('Välj anläggning och bekräfta att den signerade fullmakten omfattar leverantörsbyte.')
+      }
+      const { data: contract, error } = await supabase.from('customer_contracts')
+        .select('id,site_id,customer_site_id,metering_point_id')
+        .eq('company_id', actionContext.companyId).eq('customer_id', customerId)
+        .eq('id', switchContractId).eq('status', 'signed').maybeSingle()
+      if (error || !contract || (contract.customer_site_id ?? contract.site_id) !== siteId ||
+          (contract.site_id && contract.site_id !== siteId)) {
+        throw new Error('Välj ett signerat avtal för den här kunden och anläggningen.')
+      }
+      if (contract.metering_point_id) {
+        const point = await supabase.from('metering_points').select('id')
+          .eq('company_id', actionContext.companyId).eq('site_id', siteId)
+          .eq('customer_id', customerId).eq('id', contract.metering_point_id).maybeSingle()
+        if (point.error || !point.data) {
+          throw new Error('Avtalets mätpunkt kunde inte bekräftas för anläggningen.')
+        }
+      }
+      switchContract = { id: contract.id, pointId: contract.metering_point_id ?? null }
+    }
   } catch (error) {
     return {
       status: 'error',
@@ -201,6 +227,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const existingDocument = await findExistingCustomerAuthorizationDocumentByFingerprint(
     supabase,
     {
+      companyId: actionContext.companyId,
       customerId,
       siteId,
       documentType,
@@ -209,11 +236,40 @@ export async function uploadCustomerAuthorizationDocumentAction(
   )
 
   if (existingDocument) {
+    if (switchContract && existingDocument.customer_contract_id !== switchContract.id) {
+      return {
+        status: 'error',
+        message: 'Dokumentet finns redan med en annan avtalskoppling. Kontrollera fullmakten och välj rätt handling.',
+        documentId: null,
+        duplicateDocumentId: existingDocument.id,
+      }
+    }
+    if (switchContract) {
+      // The same PDF may already be registered for information retrieval only.
+      // Reuse the read-only decision for this verified contract. The upload
+      // form cannot broaden a prior mandate or revive a revoked one.
+      const current = await supabaseService.rpc('gridex_supplier_switch_power_of_attorney_v1', {
+        p_company_id: actionContext.companyId,
+        p_contract_id: switchContract.id,
+      })
+      if (current.error || !current.data || current.data !== existingDocument.power_of_attorney_id) {
+        return {
+          status: 'error',
+          message: current.error
+            ? 'Dokumentet finns redan. Det gick inte att kontrollera vilken fullmakt som gäller för bytet. Försök igen.'
+            : 'Dokumentet finns redan och ger inte ett aktuellt medgivande till det här bytet. Kontrollera gällande fullmakt. Om medgivande saknas, bifoga en separat signerad fullmakt för leverantörsbyte.',
+          documentId: null,
+          duplicateDocumentId: existingDocument.id,
+        }
+      }
+    }
     revalidatePath(`/admin/customers/${customerId}`)
 
     return {
       status: 'duplicate',
-      message: `Dokumentet finns redan. Befintligt dokument ${existingDocument.id} återanvändes i stället för ny upload.`,
+      message: switchContract
+        ? 'Den här fullmakten är redan registrerad för bytet. Ingen ny handling har sparats.'
+        : `Dokumentet finns redan. Befintligt dokument ${existingDocument.id} återanvändes i stället för ny upload.`,
       documentId: existingDocument.id,
       duplicateDocumentId: existingDocument.id,
     }
@@ -243,6 +299,7 @@ export async function uploadCustomerAuthorizationDocumentAction(
     const savedPowerOfAttorney = await savePowerOfAttorney(supabase, {
       customer_id: customerId,
       site_id: siteId,
+      switchContract,
       scope: 'supplier_switch',
       status: markAsSigned ? 'signed' : 'sent',
       signed_at: signedAtIso,
@@ -272,6 +329,8 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const savedDocument = await saveCustomerAuthorizationDocument(supabase, {
     customer_id: customerId,
     site_id: siteId,
+    customer_contract_id: switchContract?.id ?? null,
+    metering_point_id: switchContract?.pointId ?? null,
     power_of_attorney_id: savedPowerOfAttorneyId,
     document_type: documentType,
     status: setAsActive ? 'active' : 'uploaded',
@@ -459,9 +518,10 @@ export async function uploadCustomerAuthorizationDocumentAction(
   const syncSummary = siteId
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
+        companyId: actionContext.companyId,
         siteId,
       })
-    : await syncCustomerOperationsForCustomer(supabase, customerId)
+    : await syncCustomerOperationsForCustomer(supabase, customerId, actionContext.companyId)
 
   await createAuditLogEntry(supabase, {
     companyId: actionContext.companyId,
@@ -858,9 +918,10 @@ Verifierad manuellt från kundkortet.`
   const syncSummary = siteId
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
+        companyId: actionContext.companyId,
         siteId,
       })
-    : await syncCustomerOperationsForCustomer(supabase, customerId)
+    : await syncCustomerOperationsForCustomer(supabase, customerId, actionContext.companyId)
 
   await createAuditLogEntry(supabase, {
     companyId: actionContext.companyId,
@@ -937,9 +998,10 @@ export async function archiveCustomerAuthorizationDocumentAction(
   const syncSummary = archived.documentAfter.site_id
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
+        companyId: actionContext.companyId,
         siteId: archived.documentAfter.site_id,
       })
-    : await syncCustomerOperationsForCustomer(supabase, customerId)
+    : await syncCustomerOperationsForCustomer(supabase, customerId, actionContext.companyId)
 
   await createAuditLogEntry(supabase, {
     companyId: actionContext.companyId,
@@ -1001,9 +1063,10 @@ export async function setCustomerAuthorizationDocumentActiveAction(
   const syncSummary = activeDocument.site_id
     ? await syncCustomerOperationsForSite(supabase, {
         customerId,
+        companyId: actionContext.companyId,
         siteId: activeDocument.site_id,
       })
-    : await syncCustomerOperationsForCustomer(supabase, customerId)
+    : await syncCustomerOperationsForCustomer(supabase, customerId, actionContext.companyId)
 
   await createAuditLogEntry(supabase, {
     companyId: actionContext.companyId,

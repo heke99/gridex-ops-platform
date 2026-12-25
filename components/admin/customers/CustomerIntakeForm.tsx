@@ -1247,7 +1247,8 @@ export default function CustomerIntakeForm({
               <LabeledInput state={state} name="spotMarkupOrePerKwh" label="Påslag på spotpris (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="variableFeeOrePerKwh" label="Rörlig avgift (öre/kWh)" inputMode="decimal" />
               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
-              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number" placeholder="0" />
+              <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number"
+                placeholder={selectedOfferId ? "Enligt avtalsmallen" : "Signerat avtal utan avgift? Skriv 0"} />
               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />
@@ -1401,6 +1402,9 @@ export default function CustomerIntakeForm({
                 ? "Du kan sedan välja Begär uppgifter direkt."
                 : "En behörig handläggare kan sedan begära uppgifter."}{" "}
               Fullmakten ersätter inte kundens underskrift på avtalet.
+              Här registreras bara rätten att begära uppgifter. För ett leverantörsbyte behöver du även registrera
+              fullmakten för rätt anläggning under Dokument på kundkortet. Välj Leverantörsbyte under Fullmaktens
+              omfattning bara om det ingår i den undertecknade fullmakten.
             </span>
           </label>
 

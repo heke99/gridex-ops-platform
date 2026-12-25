@@ -14,6 +14,7 @@ import { createProductionRouteFromWizardAction } from '@/app/admin/platform/go-l
 
 type Row = Record<string, unknown>
 type Scenario = {
+  reference?: string; defaultReference?: string
   rows: Row[]; address?: string; actorAddress?: string; role?: string; storedRole?: string; primary?: string; routes?: Row[]
   truncate?: boolean; incomplete?: boolean; unfiltered?: boolean; profiles?: Row[]; profileCount?: number; updatedCount?: number
 }
@@ -38,6 +39,7 @@ function arrange(input: Scenario) {
     if (method === 'GET') {
       if (table === 'companies') return Response.json([{ id: companyId, production_mailbox: input.address ?? null, ediel_primary_production_route_profile_id: input.primary ?? null }])
       if (table === 'ediel_actor_settings') return Response.json([{
+        application_reference: input.reference, default_application_reference: input.defaultReference,
         id: 'actor', ediel_id: 'SYNTH', role: input.storedRole ?? null, actor_role: input.role ?? 'supplier', mailbox: input.actorAddress ?? null,
       }])
       if (table === 'communication_routes') {
@@ -231,6 +233,16 @@ describe('route wizard checks across every requested family', () => {
 })
 
 describe('replacement of the current primary template', () => {
+  it.each([{ reference: '23-DDQ-PRODAT' }, { defaultReference: '23-DDQ-PRODAT' }])(
+    'retains the declared actor reference when creating the first primary route, %o', async reference => {
+      const { calls, form } = arrange({ rows: [own], ...reference })
+      await expect(createProductionRouteFromWizardAction(form)).rejects.toThrow('status=created')
+      const command = calls.find(c => c.table === 'canonical_save_ediel_actor_profile')?.body.p_command
+      expect(command).toHaveProperty('production_primary_route_id', 'new-ediel_route_profiles-PRODAT')
+      expect(command).not.toHaveProperty('production_application_reference')
+    },
+  )
+
   it('retains the UTILTS primary family when refreshing both templates', async () => {
     const { calls, form } = arrange({
       rows: [own], primary: 'previous', profiles: [{

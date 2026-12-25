@@ -350,9 +350,10 @@ export async function syncCustomerOperationsForSite(
     throw new Error("Kunde inte hitta anläggningen för operations-sync");
   }
 
+  const companyId = params.companyId ?? site.company_id ?? undefined;
   const [meteringPoints, powersOfAttorney] = await Promise.all([
-    listMeteringPointsForSite(supabase, params.siteId),
-    listPowersOfAttorneyByCustomerId(supabase, params.customerId),
+    listMeteringPointsForSite(supabase, params.siteId, companyId),
+    listPowersOfAttorneyByCustomerId(supabase, params.customerId, { companyId }),
   ]);
 
   const readiness = evaluateSiteSwitchReadiness({
@@ -361,24 +362,26 @@ export async function syncCustomerOperationsForSite(
     powersOfAttorney,
   });
 
-  await syncOperationTasksFromReadiness(supabase, readiness, params.companyId);
+  await syncOperationTasksFromReadiness(supabase, readiness, companyId);
   return readiness;
 }
 
 export async function syncCustomerOperationsForCustomer(
   supabase: SupabaseClient,
   customerId: string,
+  companyId?: string,
 ): Promise<{
   siteCount: number;
   readyCount: number;
   blockedCount: number;
   results: SwitchReadinessResult[];
 }> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("customer_sites")
     .select("*")
-    .eq("customer_id", customerId)
-    .order("created_at", { ascending: false });
+    .eq("customer_id", customerId);
+  if (companyId) query = query.eq("company_id", companyId);
+  const { data, error } = await query.order("created_at", { ascending: false });
 
   if (error) throw error;
 
@@ -389,6 +392,7 @@ export async function syncCustomerOperationsForCustomer(
     const readiness = await syncCustomerOperationsForSite(supabase, {
       customerId,
       siteId: site.id,
+      companyId,
     });
 
     results.push(readiness);
@@ -462,12 +466,14 @@ export async function findCustomerSiteById(
 export async function listMeteringPointsForSite(
   supabase: SupabaseClient,
   siteId: string,
+  companyId?: string,
 ): Promise<MeteringPointRow[]> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("metering_points")
     .select("*")
-    .eq("site_id", siteId)
-    .order("created_at", { ascending: false });
+    .eq("site_id", siteId);
+  if (companyId) query = query.eq("company_id", companyId);
+  const { data, error } = await query.order("created_at", { ascending: false });
 
   if (error) throw error;
   return (data ?? []) as MeteringPointRow[];

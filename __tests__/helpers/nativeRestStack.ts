@@ -158,6 +158,7 @@ export function createNativeRestStack() {
     const alias = `t${aliases++}`
     const { columns, embeds } = parseSelect(select)
     const where = join ? [join(alias)] : []
+    const orders: string[] = []
     const nested = new Map<string, Scoped>(embeds.map(embed => [embed.alias, []]))
     for (const [key, value] of params) {
       const dot = key.indexOf('.')
@@ -165,7 +166,8 @@ export function createNativeRestStack() {
         const own = nested.get(key.slice(0, dot))
         if (!own) throw new Error(`filter på okänd relation ${key}`)
         own.push([key.slice(dot + 1), value])
-      } else if (key === 'or' || key === 'and') where.push(logicSql(alias, `${key}${value}`))
+      } else if (join && key === 'order') orders.push(value)
+      else if (key === 'or' || key === 'and') where.push(logicSql(alias, `${key}${value}`))
       else where.push(filterSql(alias, key, value))
     }
     const output = columns.map(raw => {
@@ -182,7 +184,9 @@ export function createNativeRestStack() {
       output.push(`(select ${toOne ? 'to_jsonb(e)' : `coalesce(jsonb_agg(to_jsonb(e)), '[]')`} from (${inner.sql}) e) as ${ident(embed.alias)}`)
     }
     const from = `from public.${ident(table)} ${alias}${where.length ? ` where ${where.join(' and ')}` : ''}`
-    return { alias, from, sql: `select ${output.join(', ') || '1'} ${from}` }
+    // PostgREST sorts the embedded rows inside each parent, before JSON aggregation.
+    const order = orders.length ? orderSql(alias, orders.join(',')) : ''
+    return { alias, from, sql: `select ${output.join(', ') || '1'} ${from}${order}` }
   }
 
   function orderSql(alias: string, order: string): string {
@@ -268,13 +272,15 @@ export function createNativeRestStack() {
             const resolution = prefer.includes('resolution=merge-duplicates')
               ? ` on conflict (${conflict.split(',').map(ident).join(', ')}) do update set ${columns.map(column => `${column} = excluded.${column}`).join(', ')}`
               : prefer.includes('resolution=ignore-duplicates') ? ' on conflict do nothing' : ''
-            write = `insert into public.${ident(table)} (${columns.join(', ')}) select ${columns.join(', ')} from ${row}${resolution} returning *`
+            write = `insert into public.${ident(table)} (${columns.join(', ')}) select ${columns.join(', ')} from ${row}${resolution}`
           } else if (method === 'PATCH') {
-            write = `update public.${ident(table)} ${alias} set ${columns.map(column => `${column} = n.${column}`).join(', ')} from ${row} n${from.includes(' where ') ? from.slice(from.indexOf(' where ')) : ''} returning ${alias}.*`
+            write = `update public.${ident(table)} ${alias} set ${columns.map(column => `${column} = n.${column}`).join(', ')} from ${row} n${from.includes(' where ') ? from.slice(from.indexOf(' where ')) : ''}`
           } else if (method === 'DELETE') {
-            write = `delete from public.${ident(table)} ${alias}${from.includes(' where ') ? from.slice(from.indexOf(' where ')) : ''} returning ${alias}.*`
+            write = `delete from public.${ident(table)} ${alias}${from.includes(' where ') ? from.slice(from.indexOf(' where ')) : ''}`
           } else throw new Error(`metod ${method}`)
-          call.sql = `with "__written" as (${write}) ${returned} from (${projection}) r`
+          // return=minimal counts rows without reading back protected columns.
+          const returning = wantsRows ? (method === 'POST' ? '*' : `${alias}.*`) : '1'
+          call.sql = `with "__written" as (${write} returning ${returning}) ${returned} from (${projection}) r`
         }
       }
       const result = await db().transaction(async tx => {

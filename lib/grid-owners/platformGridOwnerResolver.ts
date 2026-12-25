@@ -1,5 +1,6 @@
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
+import { isCustomerGridOwner } from './customerGridOwner'
 
 type JsonRecord = Record<string, unknown>
 
@@ -163,6 +164,23 @@ export type OpsGridOwnerNormalization = {
   warnings: string[]
 }
 
+async function usableOpsId(id: string, companyId?: string | null): Promise<boolean> {
+  let query = supabaseService.from('grid_owners').select('id').eq('id', id)
+  if (companyId) query = query.eq('company_id', companyId)
+  const ops = await query.maybeSingle()
+  if (ops.error && !missingSchema(ops.error)) throw ops.error
+  if (ops.data) return true
+  if (!companyId) return false
+
+  // The intake also offers verified shared owners. Actor matching can produce
+  // several rows for the same owner. No row from another tenant is eligible.
+  const shared = await tenantDb(companyId).unscoped().from('gridex_verified_grid_owners_v')
+    .select('is_active,lifecycle_status,excluded_from_electricity_scope,is_electricity_grid_owner_scope,can_start_supplier_switch,ediel_id')
+    .is('company_id', null).eq('grid_owner_id', id)
+  if (shared.error && !missingSchema(shared.error)) throw shared.error
+  return !shared.error && (shared.data ?? []).some(isCustomerGridOwner)
+}
+
 /**
  * Normalizes any submitted grid owner id to the OPS namespace.
  *
@@ -180,11 +198,7 @@ export async function normalizeGridOwnerIdToOps(input: {
   const id = typeof input.gridOwnerId === 'string' && input.gridOwnerId.trim() ? input.gridOwnerId.trim() : null
   if (!id) return { opsGridOwnerId: null, source: 'none', warnings: [] }
 
-  let opsQuery = supabaseService.from('grid_owners').select('id').eq('id', id)
-  if (input.companyId) opsQuery = opsQuery.eq('company_id', input.companyId)
-  const ops = await opsQuery.maybeSingle()
-  if (ops.error && !missingSchema(ops.error)) throw ops.error
-  if (ops.data) return { opsGridOwnerId: id, source: 'ops', warnings: [] }
+  if (await usableOpsId(id, input.companyId)) return { opsGridOwnerId: id, source: 'ops', warnings: [] }
 
   const platform = await supabaseService
     .from('platform_grid_owners')
@@ -197,7 +211,7 @@ export async function normalizeGridOwnerIdToOps(input: {
     const opsId = typeof platformRow.ops_grid_owner_id === 'string' && platformRow.ops_grid_owner_id.trim()
       ? platformRow.ops_grid_owner_id.trim()
       : null
-    if (opsId) {
+    if (opsId && (!input.companyId || await usableOpsId(opsId, input.companyId))) {
       return { opsGridOwnerId: opsId, source: 'platform_mapped', warnings: ['explicit_platform_grid_owner_id_mapped_to_ops'] }
     }
     return { opsGridOwnerId: null, source: 'platform_unmapped', warnings: ['platform_to_ops_grid_owner_mapping_missing'] }

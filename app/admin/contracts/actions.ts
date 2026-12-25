@@ -8,7 +8,8 @@ import { redirect } from "next/navigation";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseServiceRequestClient, supabaseService } from "@/lib/supabase/service";
 import { assertUserCanOperateCompany } from "@/lib/tenant/scope";
-import { requireCompanyOperationalForWrites } from "@/lib/tenant/governance";
+import { getCompanyById, requireCompanyOperationalForWrites } from "@/lib/tenant/governance";
+import { getContractOfferById } from "@/lib/customer-contracts/db";
 import { isCompanyWritableInTenantWorkspace } from "@/lib/tenant/lifecycle";
 import { normalizeContractPricing } from "@/lib/pricing/contractPricingVersioning";
 import { commonFixedPriceOrePerKwh } from "@/lib/pricing/fixedAreaPricing";
@@ -867,10 +868,24 @@ export async function publishContractVersionAction(formData: FormData) {
 }
 
 
+// A website publication can be saved before the company itself is active.
+// Only explain this after reading back the same company's saved channel.
+async function websiteAwaitingActivation(companyId: string, offerId: string) {
+  const [company, offer] = await Promise.all([
+    getCompanyById(companyId),
+    getContractOfferById(offerId, companyId),
+  ]);
+  return company?.id === companyId && company.status === "onboarding" &&
+    offer?.company_id === companyId && offer.id === offerId &&
+    offer.assignment_status === "active" && offer.website_publication_allowed &&
+    offer.website_channel_status === "active" && offer.website_available_now === false;
+}
+
 export async function publishContractChannelAction(formData: FormData) {
   const companyId = getString(formData, "company_id") || null;
   const channelInput = getString(formData, "channel") || "website";
   const surface = actionSurface(formData);
+  let websiteOfferId: string | null = null;
   let channel: ContractPublicationChannel;
   try {
     channel = contractChannel(channelInput);
@@ -883,6 +898,7 @@ export async function publishContractChannelAction(formData: FormData) {
     await requireCompanyOperationalForWrites(companyId);
     const offerId = getString(formData, "id");
     if (!offerId) throw new Error("Avtal saknas.");
+    if (channel === "website") websiteOfferId = offerId;
     await publishContractChannel({
       companyId,
       offerId,
@@ -892,17 +908,24 @@ export async function publishContractChannelAction(formData: FormData) {
     revalidateContractSurfaces(companyId);
   } catch (error) {
     unstable_rethrow(error)
+    const message = await errorMessage(error, {
+      action: "contract_channel_publish_failed",
+      companyId,
+      metadata: {
+        offerId: getString(formData, "id") || null,
+        channel: channelInput,
+      },
+    });
+    const awaitingActivation = companyId && websiteOfferId && error instanceof Error &&
+      error.message === "contract_channel_availability_verification_failed" &&
+      await websiteAwaitingActivation(companyId, websiteOfferId).catch(() => false);
     redirectBack({
       companyId,
       surface,
-      error: await errorMessage(error, {
-        action: "contract_channel_publish_failed",
-        companyId,
-        metadata: {
-          offerId: getString(formData, "id") || null,
-          channel: channelInput,
-        },
-      }),
+      error: awaitingActivation
+        ? "Hemsidans avtalskanal är sparad. Avtalet är ännu inte tillgängligt på hemsidan. Slutför bolagets aktivering i Bolag och kontrollera sedan avtalet igen." +
+          (message.match(/ Referens: [A-Z0-9]+\.$/)?.[0] ?? "")
+        : message,
     });
   }
   redirectBack({

@@ -268,12 +268,19 @@ export async function approveFirstProductionSendAction(formData: FormData) {
     }
   } catch (error) {
     unstable_rethrow(error)
+    const alreadyApproved = typeof error === 'object' && error !== null &&
+      'code' in error && error.code === 'P0001' &&
+      'message' in error && error.message === 'first_live_send_already_approved'
     await auditLaunchAction({
       actorUserId: context.userId,
       action: 'route_readiness.production_approval_failed',
-      metadata: { reasonCode: 'unexpected_error', technicalMessage: safeMessage(error), actorUserId: context.userId },
+      metadata: {
+        reasonCode: alreadyApproved ? 'company_first_send_already_approved' : 'unexpected_error',
+        technicalMessage: safeMessage(error),
+        actorUserId: context.userId,
+      },
     }).catch(() => undefined)
-    outcome = { kind: 'error', code: 'production_approval_failed' }
+    outcome = { kind: 'error', code: alreadyApproved ? 'company_first_send_already_approved' : 'production_approval_failed' }
   }
 
   revalidateRouteReadiness()

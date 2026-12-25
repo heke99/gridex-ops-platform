@@ -4,6 +4,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RouteDecisionBlockedError } from '@/lib/ediel/flows/routeDecisionContext'
+import type { RouteDecisionOutput } from '@/lib/routes/routeDecisionTypes'
 
 const io = vi.hoisted(() => ({ queue: vi.fn(), z03: vi.fn(), serviceRpc: vi.fn(), protect: vi.fn(), trace: vi.fn(), state: null as { error: string } | null, required: [] as unknown[], operational: null as string | null }))
 const id = (n: number) => `16160000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -78,6 +80,21 @@ describe('skälet när Z03 stoppas', () => {
 })
 
 describe('Förbered Z03 på kundkortet och i ärendet', () => {
+  it.each([
+    [['production_send_locked'], 'Utskicket är låst för avsändarprofilen.'],
+    [['production_route_profile_not_ready'], 'Nätägarens rutt är inte klar för produktion.'],
+    [['production_send_locked', 'production_route_profile_not_ready', 'production_send_locked'],
+      'Utskicket är låst för avsändarprofilen. Nätägarens rutt är inte klar för produktion.'],
+    [['unknown_route_error'], 'Utskicket stoppades vid kontroll av rutten.'],
+  ] as const)('visar bara godkända besked för ruttfel %j', async (codes, summary) => {
+    const blockingReasons = codes.map(code => ({ code, severity: 'blocking' as const, message: 'Intern uppgift' }))
+    const error = new RouteDecisionBlockedError({ blockingReasons } as RouteDecisionOutput)
+    io.z03.mockRejectedValueOnce(error)
+    const result = await prepareZ03WithReasonAction(null, new FormData())
+    expect(result?.error).toBe(summary + ' Be plattformsansvarig kontrollera bolagets avsändarprofil och rutt till nätägaren.')
+    expect(io.trace).toHaveBeenCalledWith('supplier_switch_prepare_outbound', error)
+  })
+
   it('visar skälet när Z03 stoppas och skickar annars formuläret oförändrat', async () => {
     const data = new FormData(); data.set('switchRequestId', id(9)); data.set('forceRegenerate', 'true')
     io.z03.mockRejectedValueOnce(Error(heldBasisMessage('customer_masterdata_source_held', ['registered_masterdata_revoked'])))

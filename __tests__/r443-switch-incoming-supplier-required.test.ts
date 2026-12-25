@@ -92,10 +92,10 @@ describe('r443 leverantörsbyte kräver ny leverantör i alla riktningar', () =>
     expect(state.siteUpdates).toHaveLength(0)
   }, T)
 
-  it('to_us utan egen leverantör och utan ny leverantör behåller sitt meddelande', async () => {
+  it('to_us utan egen eller ny leverantör hänvisar till det faktiska valet på bolagskortet', async () => {
     state.ownSupplier = null
     await expect(createDynamicSupplierSwitchRequestAction(form({ switch_direction: 'to_us' })))
-      .rejects.toThrow('Ingen egen leverantör kunde identifieras automatiskt. Välj eller skriv inkommande leverantör manuellt.')
+      .rejects.toThrow('Ingen egen leverantör kunde identifieras automatiskt. Be en plattformsadministratör bekräfta Egen elleverantör på bolagskortet och ladda sedan om kundkortet.')
     expect(state.siteUpdates).toHaveLength(0)
   }, T)
 

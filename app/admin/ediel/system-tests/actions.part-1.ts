@@ -444,6 +444,7 @@ export async function upsertSimpleActorSetting(params: {
     .select("profile_id")
     .eq("company_id", params.companyId)
     .eq("environment", "test")
+    .eq("actor_role", actorRole)
     .maybeSingle();
   if (identity.error) throw identity.error;
   if (!identity.data?.profile_id) throw new Error("Canonical testprofil kunde inte verifieras efter sparning.");
@@ -452,6 +453,7 @@ export async function upsertSimpleActorSetting(params: {
 
 export async function upsertSimpleSystemTestRoute(params: {
   actorUserId: string;
+  actorSettingId: string;
   companyId: string;
   actorRole: "supplier" | "esco";
   messageFamily: "PRODAT" | "UTILTS";
@@ -610,6 +612,7 @@ export async function upsertSimpleSystemTestRoute(params: {
 
   const profilePayload = {
     company_id: params.companyId,
+    actor_setting_id: params.actorSettingId,
     communication_route_id: communicationRouteId,
     environment: "test",
     environment_type: environmentType,
@@ -688,6 +691,7 @@ export async function upsertSimpleSystemTestRoute(params: {
     .select("id")
     .eq("company_id", params.companyId)
     .eq("communication_route_id", communicationRouteId)
+    .eq("environment", "test")
     .eq("message_family", params.messageFamily)
     .limit(1)
     .maybeSingle();
@@ -704,6 +708,7 @@ export async function upsertSimpleSystemTestRoute(params: {
       richPayload: profilePayload,
       fallbackPayload: pickPayload(profilePayload, [
         "company_id",
+        "actor_setting_id",
         "communication_route_id",
         "environment",
         "environment_type",
@@ -761,6 +766,7 @@ export async function upsertSimpleSystemTestRoute(params: {
       { ...profilePayload, created_by: params.actorUserId },
       [
         "company_id",
+        "actor_setting_id",
         "communication_route_id",
         "environment",
         "environment_type",
@@ -896,7 +902,7 @@ export async function saveSimpleSystemTestCompanySetupAction(
       encryptionMode,
       certificateId: effectiveCertificateId,
     });
-    await upsertSimpleActorSetting({
+    const actorSettingId = await upsertSimpleActorSetting({
       actorUserId: context.userId,
       companyId,
       actorRole,
@@ -907,6 +913,7 @@ export async function saveSimpleSystemTestCompanySetupAction(
 
     const selectedRouteProfileId = await upsertSimpleSystemTestRoute({
       actorUserId: context.userId,
+      actorSettingId,
       companyId,
       actorRole,
       messageFamily,
@@ -940,6 +947,7 @@ export async function saveSimpleSystemTestCompanySetupAction(
       );
       utiltsRouteProfileId = await upsertSimpleSystemTestRoute({
         actorUserId: context.userId,
+        actorSettingId,
         companyId,
         actorRole,
         messageFamily: "UTILTS",

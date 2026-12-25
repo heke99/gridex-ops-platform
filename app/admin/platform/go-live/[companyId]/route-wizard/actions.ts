@@ -115,8 +115,9 @@ async function getProductionActorSetting(companyId: string): Promise<{
   actorSettingId: string;
   actorRole: string;
   mailbox: string | null;
+  hasApplicationReference: boolean;
 } | null> {
-  const { data, error } = await tenantSelect(companyId, "ediel_actor_settings", "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox")
+  const { data, error } = await tenantSelect(companyId, "ediel_actor_settings", "id,ediel_id,actor_ediel_id,sender_subaddress,sender_sub_address,actor_role,role,is_active,mailbox,application_reference,default_application_reference")
     .eq("environment", "production")
     .eq("is_active", true)
     .order("id", { ascending: true })
@@ -148,6 +149,7 @@ async function getProductionActorSetting(companyId: string): Promise<{
         null,
     ),
     actorSettingId: String(row.id),
+    hasApplicationReference: Boolean(String(row.application_reference ?? "").trim() || String(row.default_application_reference ?? "").trim()),
     mailbox: typeof row.mailbox === "string" ? row.mailbox.trim() || null : null,
     actorRole,
   };
@@ -616,7 +618,11 @@ export async function createProductionRouteFromWizardAction(
                   production_sender_sub_address: senderSubAddress,
                   production_mailbox: targetEmail,
                   ...(replacement?.replacePrimary ? {
-                    production_application_reference: FAMILY_CONFIG[primaryFamily].applicationReference,
+                    // The profile RPC preserves a declared actor reference when
+                    // omitted. A family label belongs to the route template.
+                    ...(actorSetting.hasApplicationReference ? {} : {
+                      production_application_reference: FAMILY_CONFIG[primaryFamily].applicationReference,
+                    }),
                     production_counterparty_ediel_id: null,
                     production_primary_route_id: primaryProfileId,
                   } : {}),
