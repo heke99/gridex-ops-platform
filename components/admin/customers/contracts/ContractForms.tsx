@@ -1333,7 +1333,7 @@ function SigningMethodFieldset({ contractType, typeFieldNames }: { contractType?
       ))}
       <div className="grid gap-3 rounded-2xl border border-slate-200 p-3 md:grid-cols-2">
         <label className="grid gap-1">
-          <span className="text-slate-700">Signerat avtal (PDF, max 10 MB)</span>
+          <span className="text-slate-700">Signerat avtal (PDF, max 10 MiB)</span>
           <input
             type="file"
             name="signed_agreement_file"

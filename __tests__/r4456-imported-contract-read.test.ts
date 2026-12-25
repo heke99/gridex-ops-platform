@@ -69,6 +69,24 @@ it('lämnar inte ut ett original där bytes ändrats trots samma storlek', async
   expect(io.sign).not.toHaveBeenCalled()
 })
 
+it('hämtar ett original på 9,9 MiB och stoppar fel storleksuppgift innan lagringen anropas', async () => {
+  const bytes = new Uint8Array(Math.round(9.9 * 1024 * 1024)).fill(32)
+  const split = original.lastIndexOf('startxref')
+  bytes.set(original.subarray(0, split))
+  bytes.set(original.subarray(split), bytes.length - (original.length - split))
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  io.download.mockResolvedValue({ data: new Blob([bytes]), error: null })
+  io.document.mockResolvedValue({ data: { ...row, file_size_bytes: bytes.length, file_checksum: digest }, error: null })
+  const response = await request('download')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-length')).toBe(String(bytes.length))
+  expect(createHash('sha256').update(new Uint8Array(await response.arrayBuffer())).digest('hex')).toBe(digest)
+  io.document.mockResolvedValue({ data: { ...row, file_size_bytes: Math.round(10.1 * 1024 * 1024) }, error: null })
+  expect((await request()).status).toBe(404)
+  expect(io.download).toHaveBeenCalledTimes(1)
+  expect(io.sign).not.toHaveBeenCalled()
+})
+
 it('stoppar om gallring redan pågår eller påbörjas medan originalet hämtas', async () => {
   io.available.mockRejectedValueOnce(Error('customer_contract_records_retention_tombstoned'))
   expect((await request()).status).toBe(404)

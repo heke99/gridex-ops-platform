@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseService } from '@/lib/supabase/service'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
+import { SIGNED_AGREEMENT_MAX_BYTES } from '@/lib/customer-contracts/signingMethod'
 import { beginCustomerRecordRetention } from './customerRecordClasses'
 
 const uuid = z.string().uuid()
@@ -47,11 +48,14 @@ export async function purgeRetainedContractDocument(input: { companyId: string; 
 
   // Check both files before removing either. A retry may find one already
   // absent, but cannot complete without the matching SQL deletion receipts.
+  const maxBytes = pending.originalStoragePath ? SIGNED_AGREEMENT_MAX_BYTES : 2 * 1024 * 1024
+  if (pending.byteLength > maxBytes) throw Error('contract_pdf_retention_actual_hash_length_changed')
   for (const target of targets) {
     const before = await download(target.bucket, target.path)
     if (!before) continue
+    if (before.size !== pending.byteLength) throw Error('contract_pdf_retention_actual_hash_length_changed')
     const bytes = Buffer.from(await before.arrayBuffer())
-    if (bytes.length !== pending.byteLength || bytes.length > 2097152 ||
+    if (bytes.length !== pending.byteLength ||
         createHash('sha256').update(bytes).digest('hex') !== pending.sourceHash) {
       throw Error('contract_pdf_retention_actual_hash_length_changed')
     }

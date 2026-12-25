@@ -15,7 +15,7 @@ create table gridex_contract_archive.imported_pdf_proofs (
   source_object_id uuid not null unique,
   archive_object_id uuid not null unique,
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
-  byte_length bigint not null check (byte_length between 1 and 2097152),
+  byte_length bigint not null check (byte_length between 1 and 10485760),
   actor_user_id uuid not null,
   verified_at timestamptz not null default clock_timestamp(),
   original_deleted_at timestamptz,
@@ -95,7 +95,7 @@ begin
       and company_id = c.company_id and customer_id = c.customer_id and customer_contract_id = c.id
       and document_type = 'complete_agreement' and mime_type = 'application/pdf'
       and storage_bucket = 'customer-documents' and file_checksum = c.document_sha256
-      and file_size_bytes between 1 and 2097152
+      and file_size_bytes between 1 and 10485760
       and metadata @> '{"source":"customer_intake","documentRole":"signed_agreement"}'
       and (site_id is null or site_id = coalesce(c.customer_site_id,c.site_id))
       and (file_path ~ ('^' || c.customer_id || '/' || coalesce('site-' || site_id,'customer') || '/complete_agreement/[^/]+$')
@@ -242,9 +242,17 @@ begin
   -- kontrollsumman av den låsta, oförändrade dokumentraden för slutkvittot.
   pdf_check := substring(body from $a$source:=rowdata->>'document_sha256';path:=rowdata->>'storage_path';.*?retention_actual_signed_pdf_archive_required';END IF;$a$);
   if pdf_check is null then raise exception 'missing_pdf_basis_reader'; end if;
-  execute replace(body,pdf_check,
+  body := replace(body,pdf_check,
     'declare pdf_record jsonb := gridex_contract_archive.imported_pdf_record_v1(rowdata); begin ' ||
     replace(pdf_check,'rowdata','pdf_record') || ' end;');
+  -- Lagringsplatsen för avtal medger redan 10 MiB. Bara ett verifierat
+  -- inskannat original med exakt denna arkivkopia får använda högre gräns.
+  anchor := 'IF bytes NOT BETWEEN 1 AND 2097152 THEN';
+  if strpos(body,anchor) = 0 then raise exception 'missing_pdf_basis_size_limit'; end if;
+  execute replace(body,anchor,$a$IF bytes NOT BETWEEN 1 AND
+    (case when rowdata->>'storage_bucket' = 'customer-documents'
+      and gridex_contract_archive.original_path_v1(k,target,path) = rowdata->>'storage_path'
+      then 10485760 else 2097152 end) THEN$a$);
 
   -- Samma tombstone och lagringsuppdrag, också vid återupptaget borttagande.
   body := pg_get_functiondef('public.ediel_begin_customer_record_retention_v1(uuid,uuid,uuid)'::regprocedure);
