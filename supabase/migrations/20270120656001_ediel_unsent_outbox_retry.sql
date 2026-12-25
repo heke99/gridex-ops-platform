@@ -1,4 +1,4 @@
--- r4456: TR.12, TR.15, NY.53
+-- r4456: SV.04, NY.03, TR-05, TR-10. T 24.A rev 7 §1.4 och §4.2.1
 -- Ett meddelande som säkert inte har lämnat oss försöks igen av sig självt.
 --
 -- 1. Nekad anslutning, DNS-fel och avbrott före TLS räknas i försöksjournalerna som säkert osänt.

@@ -1,4 +1,4 @@
-// r4456: TR.12, TR.15, NY.53. A row that certainly has not left us is tried again by itself. The database decides
+// r4456: TR-05, TR-10. A row that certainly has not left us is tried again by itself. The database decides
 // from the send journal, counts the tries and keeps the waits inside the 30 minutes of an answer (20270120656001).
 import { supabaseService } from '@/lib/supabase/service'
 

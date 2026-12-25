@@ -13,15 +13,16 @@ import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
+import { OWN_SEND_DEADLINE_PASSED, ownSendDeadlinePassed } from '@/lib/ediel/outbox/ownSendDeadline'
 import { expiredQueuedProdat } from '@/lib/ediel/rulebook/expiredQueuedProdat'
 import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
-import { isSmtpDeliveryUncertain, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from '@/lib/ediel/transport/smtpOutcome'
+import { isSmtpDeliveryUncertain, SmtpCertificateRejectedBeforeSmtpError, SmtpConfigurationError, SmtpDeliveryUncertainError, SmtpUnsentError } from '@/lib/ediel/transport/smtpOutcome'
 import { isTemporaryFault } from '@/lib/ediel/transport/temporaryFault'
 import { retryUnsentOutboxItem } from '@/lib/ediel/outbox/unsentRetry'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { repairAcceptedEdielMessageProjection } from '@/lib/ediel/transport/acceptedProjectionRepair'
-import { CANCELLED_APERAK_TRANSPORT, EDIEL_WORKER_FENCE_LOST, isCancelledAperakTransport, isEdielWorkerFenceLost, LocalTestTransportWaitError, LocalTestTransportWaitUnconfirmedError, SmtpPermanentRejectionError, SmtpTransientRefusalWaitError } from '@/lib/ediel/transport/outboundAttempt'
+import { CANCELLED_APERAK_TRANSPORT, EDIEL_WORKER_FENCE_LOST, isCancelledAperakTransport, isEdielWorkerFenceLost, LocalTestTransportWaitError, LocalTestTransportWaitUnconfirmedError, SmtpMailboxRefusedError, SmtpPermanentRejectionError, SmtpTransientRefusalWaitError } from '@/lib/ediel/transport/outboundAttempt'
 
 function clean(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -300,6 +301,9 @@ export async function sendOutboxItem(params: {
           updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
       return { status: 'blocked', messageId: null, error: sendLockReason }
     }
+    // The message may have waited while the mailbox was down. A closed send window is never passed by sending late.
+    const deadlinePassed = isResponse ? null : ownSendDeadlinePassed(message)
+    if (deadlinePassed) throw new Error(`${OWN_SEND_DEADLINE_PASSED}: ${deadlinePassed}`)
     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
     // deadline). A throttled row is only delayed: it goes back to queued, the
     // database holds it for a short wait (5–120 s) and the ordinary queue takes
@@ -454,7 +458,7 @@ export async function sendOutboxItem(params: {
 
     const prodatCancelled = cancelledBeforeEntry || (attemptedMessage && isCancelledProdatTransport(error, attemptedMessage))
     const cancelled = prodatCancelled || isCancelledAperakTransport(error)
-    const permanentRejection = error instanceof SmtpPermanentRejectionError
+    const permanentRejection = error instanceof SmtpPermanentRejectionError && !(error instanceof SmtpMailboxRefusedError)
     if (!providerAccepted && sendAttemptId && environment && (cancelled || permanentRejection)) {
       const finalStatus = cancelled ? 'superseded' : 'failed'
       const lastError = prodatCancelled ? CANCELLED_PRODAT_TRANSPORT : cancelled ? CANCELLED_APERAK_TRANSPORT : errorMessage
@@ -484,11 +488,11 @@ export async function sendOutboxItem(params: {
       return { status: cancelled ? 'blocked' : 'failed', messageId: null, error: lastError }
     }
 
-    // The file has certainly not left us: a server that cannot be reached, or a fault that can pass by itself.
+    // The file has certainly not left us: a mailbox that does not work, or a fault that can pass by itself.
     let journalUncertain = false
     const neverCalled = error instanceof SmtpDeliveryUncertainError && error.smtpNeverCalled
     if (!providerAccepted && !directoryWait && (neverCalled || !isSmtpDeliveryUncertain(error))
-      && (neverCalled || error instanceof SmtpUnsentError || error instanceof SmtpCertificateRejectedBeforeSmtpError || isTemporaryFault(error))) {
+      && (neverCalled || error instanceof SmtpMailboxRefusedError || error instanceof SmtpConfigurationError || error instanceof SmtpUnsentError || error instanceof SmtpCertificateRejectedBeforeSmtpError || isTemporaryFault(error))) {
       const retry = await retryUnsentOutboxItem({ companyId, outboxId: params.outboxItemId, sendAttemptId, workerId, error: errorMessage })
       if (retry.state === 'not_owned') throw new Error('ediel_outbox_claim_lost_before_status_update')
       if (retry.state === 'queued' || retry.state === 'blocked') {

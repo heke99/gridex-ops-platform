@@ -9,6 +9,7 @@ import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegist
 import { isRequeueableOutboundStatus, readEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 import { prepareEdielOutboundOwnerWitness } from '@/lib/ediel/core/outboundOwnerWitness'
 import { requireEdielSourceRulePackEvidence, type EdielSourceRulePackEvidence } from '@/lib/ediel/core/sourceRulePackEvidence'
+import { ownSendDeadlinePassed } from '@/lib/ediel/outbox/ownSendDeadline'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -62,11 +63,14 @@ export async function requeueEdielOutboundWithNewInterchange(input: {
   if (outboxError) throw outboxError
   if (!outbox) throw new Error('ediel_requeue_outbox_not_found')
   const { data: message, error: messageError } = await supabaseService
-    .from('ediel_messages').select('id,company_id,environment,direction,status,raw_payload,interchange_reference,message_family,message_code,related_message_id,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot')
+    .from('ediel_messages').select('id,company_id,created_at,environment,direction,status,raw_payload,interchange_reference,message_family,message_code,related_message_id,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot')
     .eq('id', String(outbox.ediel_message_id)).eq('company_id', input.companyId).maybeSingle()
   if (messageError) throw messageError
   if (!message || message.direction !== 'outbound' || typeof message.raw_payload !== 'string') throw new Error('ediel_requeue_message_not_found')
   if (!isRequeueableOutboundStatus(outbox.status) && message.status !== 'delivery_uncertain') throw new Error('ediel_requeue_status_not_requeueable')
+
+  // Kopian får en ny skapandetid. Fristen prövas därför mot originalet, så att en omsändning inte öppnar ett stängt fönster.
+  if (ownSendDeadlinePassed(message)) throw new Error('ediel_requeue_deadline_passed')
 
   // Alla egna reserverade referenser förnyas (UNB, UNH, BGM, IDE, RFF+DM);
   // databasen kontrollerar att innehållet i övrigt är originalets.

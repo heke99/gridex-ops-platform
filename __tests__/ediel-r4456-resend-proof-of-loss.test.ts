@@ -28,6 +28,7 @@ vi.mock('@/lib/ediel/core/outboundOwnerWitness', () => ({ prepareEdielOutboundOw
 
 import { recordWithdrawalFactAction, requeueAttemptAction } from '@/app/admin/ediel/outbox/[id]/attempt/[attemptId]/actions'
 import EdielOutboxAttemptPage from '@/app/admin/ediel/outbox/[id]/attempt/[attemptId]/page'
+import { requeueOutboxRowAction } from '@/app/admin/ediel/outbox/requeueAction'
 import { requeueEdielOutboundFormAction } from '@/app/admin/platform/go-live/edielGateActions'
 import { readPossiblyDelivered } from '@/lib/ediel/sla/withdrawalWatch'
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
@@ -369,6 +370,22 @@ describe('NY.03: omsändning efter osäker leverans', () => {
     expect(await queue()).toHaveLength(1)
     io.user = ADMIN; await submit(contact); io.user = OPERATOR
     expect(await send()).toEqual({ status: 'live', message: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.' })
+  }, 30_000)
+
+  it('knappen på raden prövas som formuläret och visar svaret bredvid', async () => {
+    await uncertain()
+    io.user = OPERATOR
+    const press = (outboxId = OUTBOX) => replica(() => { const form = new FormData(); form.set('outboxId', outboxId); form.set('reason', 'Motparten saknar filen'); return requeueOutboxRowAction(null, form) })
+    expect(await press()).toEqual({ ok: false, message: 'Registrera först en kontakt med motparten, tagen efter det senaste sändningsförsöket.' })
+    expect(await press('rad')).toEqual({ ok: false, message: 'Sändningen finns inte i valt bolag.' })
+    const scope = io.scope
+    io.scope = OTHER
+    expect(await press()).toEqual({ ok: false, message: 'Välj det bolag som sändningen tillhör och försök igen.' })
+    io.scope = scope
+    expect(await queue()).toHaveLength(1)
+    io.user = ADMIN; await submit(contact); io.user = OPERATOR
+    expect(await press()).toEqual({ ok: true, message: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.' })
+    expect(await press()).toMatchObject({ ok: false })
   }, 30_000)
 
   it('status kvitterad är ett svar och stoppar även med kontakt', async () => {
