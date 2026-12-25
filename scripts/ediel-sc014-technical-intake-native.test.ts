@@ -645,7 +645,7 @@ describe('SC014 actual native protected technical source birth', () => {
     assertTechnicalQueue(p.source.id, ack.id, f); assertNoBusinessOriginal(p.source.id, f); expect(businessSnapshot(f)).toEqual(laterBefore)
   })
 
-  it('a genuine competing foreign legal endpoint holds current ACK read while retaining original custody, NULL legal scope and exact old ACK/outbox', async () => {
+  it('a second company on the same transport address leaves the exact own ACK readable and gets nothing itself, with original custody, NULL legal scope and old ACK/outbox retained', async () => {
     const f = await fixture(), p = await admitted(f)
     await processInboundEdielMessage({ actorUserId: f.actor.id, edielMessageId: p.source.id })
     const ack = sql<EdielMessageRow>(`SELECT to_jsonb(a) FROM public.ediel_messages a WHERE related_message_id=${literal(p.source.id)} AND message_family='CONTRL'`)
@@ -654,7 +654,7 @@ describe('SC014 actual native protected technical source birth', () => {
     expect(initiallyQualified.ackMessage).toEqual(sourceRow(ack.id)); assertTechnicalQueue(p.source.id, ack.id, f)
     const endpoint = currentEndpointSnapshot(f), captured = capturedTechnicalSource(p.source.id), originalAck = sourceRow(ack.id), outbox = technicalOutboxRows(p.source.id), heldContext = technicalHeldAckRows(p.source.id)
     const originalNegative = custodySnapshot(p.mailId).originalHeldContext
-    await registerLaterLegalIdentity(f, false)
+    const legalActor = await registerLaterLegalIdentity(f, false)
     expect(currentEndpointSnapshot(f)).not.toEqual(endpoint)
     expect(capturedTechnicalSource(p.source.id)).toEqual(captured)
     expect(custodySnapshot(p.mailId).originalHeldContext).toEqual(originalNegative)
@@ -662,9 +662,15 @@ describe('SC014 actual native protected technical source birth', () => {
     const reprocessed = await processInboundEmailMessage({ inboundEmailMessageId: p.mailId, actorUserId: f.actor.id })
     expect(reprocessed).toMatchObject({ status: 'manual_review', companyId: null, parseResultId: p.parseId })
     await processInboundEdielMessage({ actorUserId: f.actor.id, edielMessageId: p.source.id })
-    const held = await supabaseService.rpc('ediel_read_persisted_technical_contrl_basis_v2', { p_company_id: f.companyId,
-      p_environment: 'production', p_ack_message_id: ack.id, p_actor_user_id: f.actor.id, p_phase: 'prepare' })
-    expect(held.data).toBeNull(); expect(held.error?.message).toContain('ediel_technical_endpoint_unqualified')
+    // NY.54: an agent's address may serve several companies. The technical owner keeps its own acknowledgement.
+    const retained = await readPersistedEdielTechnicalContrlBasis({ companyId: f.companyId, environment: 'production', ackMessageId: ack.id,
+      expectedRawPayload: ack.raw_payload!, actorUserId: f.actor.id, phase: 'prepare' })
+    expect(retained.ackMessage).toEqual(originalAck)
+    for (const actorUserId of [f.actor.id, legalActor.id]) {
+      const foreign = await supabaseService.rpc('ediel_read_persisted_technical_contrl_basis_v2', { p_company_id: f.foreignCompanyId,
+        p_environment: 'production', p_ack_message_id: ack.id, p_actor_user_id: actorUserId, p_phase: 'prepare' })
+      expect(foreign.data).toBeNull(); expect(foreign.error?.message).toMatch(/ediel_technical_|canonical_ediel_|company|actor/)
+    }
     expect(custodySnapshot(p.mailId)).toEqual(custody); expect(sourceRow(ack.id)).toEqual(originalAck)
     expect(technicalOutboxRows(p.source.id)).toEqual(outbox); expect(capturedTechnicalSource(p.source.id)).toEqual(captured)
     expect(technicalHeldAckRows(p.source.id)).toEqual(heldContext)
