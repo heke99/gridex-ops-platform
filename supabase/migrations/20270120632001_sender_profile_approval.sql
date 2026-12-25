@@ -22,16 +22,16 @@ END $check$;
 -- Avsändaren ska vara den juridiska parten. Ombudets id i UNB räcker aldrig.
 -- Båda roll- och id-kolumnerna måste stämma om båda finns.
 CREATE FUNCTION gridex_ediel_readiness.sender_profiles_v1(p_company_id uuid, p_capabilities jsonb)
-RETURNS TABLE(profile_id uuid, ediel_id text, actor_role text, family text, proof jsonb)
+RETURNS TABLE(profile_id uuid, ediel_id text, actor_role text, family text, locked boolean, proof jsonb)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
   SELECT a.id, c.production_ediel_id, k->>'actorRole', k->>'messageFamily',
+    a.production_send_lock_enabled AND NOT a.first_production_send_approved,
     jsonb_build_object('actorRole',k->>'actorRole','messageFamily',k->>'messageFamily',
       'evidenceReference',k->>'evidenceReference','approvedAt',k->>'approvedAt')
   FROM public.companies c
   JOIN public.ediel_actor_settings a ON a.company_id=c.id AND a.environment='production' AND a.is_active
   CROSS JOIN jsonb_array_elements(p_capabilities) k
   WHERE c.id=p_company_id AND c.status='active' AND nullif(btrim(c.production_ediel_id),'') IS NOT NULL
-    AND a.production_send_lock_enabled AND NOT a.first_production_send_approved
     AND a.actor_ediel_id=c.production_ediel_id AND coalesce(a.ediel_id,a.actor_ediel_id)=c.production_ediel_id
     AND (a.valid_from IS NULL OR a.valid_from<=current_date) AND (a.valid_to IS NULL OR a.valid_to>=current_date)
     AND gridex_ediel_readiness.new_business_role_v1(a.actor_role)=k->>'actorRole'
@@ -108,11 +108,14 @@ BEGIN
 
   -- Det valda testet i provkörningen och det godkända aktörsbeviset måste fortfarande stämma.
   FOR profile IN
-    SELECT p.profile_id,p.ediel_id,p.actor_role,jsonb_agg(p.proof ORDER BY p.family) AS proofs
+    SELECT p.profile_id,p.ediel_id,p.actor_role,p.locked,jsonb_agg(p.proof ORDER BY p.family) AS proofs
     FROM gridex_ediel_readiness.sender_profiles_v1(p_company_id,options->'capabilities') p
     WHERE p.ediel_id=config.production_ediel_id AND preview->'approvedCapabilities' @> jsonb_build_array(p.proof)
-    GROUP BY p.profile_id,p.ediel_id,p.actor_role
+    GROUP BY p.profile_id,p.ediel_id,p.actor_role,p.locked
   LOOP
+    approved:=approved+1;
+    -- Rör inte äldre profiler där spärren redan var avstängd.
+    IF NOT profile.locked THEN CONTINUE; END IF;
     evidence:=jsonb_build_object('decisionId',result->>'domain_event_id','configurationHash',config.configuration_hash,
       'snapshotId',config.id,'actorRole',profile.actor_role,'edielId',profile.ediel_id,'capabilities',profile.proofs);
     INSERT INTO public.ediel_production_send_approvals(company_id,actor_setting_id,environment,status,approved_by,reason,metadata)
@@ -122,8 +125,17 @@ BEGIN
       metadata=metadata||jsonb_build_object('firstSendApprovalId',receipt), updated_at=now()
       WHERE id=profile.profile_id AND company_id=p_company_id AND environment='production' AND is_active
         AND production_send_lock_enabled AND NOT first_production_send_approved;
-    IF NOT FOUND THEN RAISE EXCEPTION 'ediel_sender_profile_changed'; END IF;
-    approved:=approved+1;
+    -- En utebliven skrivning är också ett fel. Kontrollera hela länken tillbaka till beslutet.
+    IF NOT FOUND OR NOT EXISTS (
+      SELECT FROM public.ediel_actor_settings a
+      JOIN public.ediel_production_send_approvals r ON r.company_id=a.company_id AND r.actor_setting_id=a.id
+        AND r.id=receipt AND r.environment=a.environment AND r.metadata=evidence AND r.status='approved'
+        AND r.approved_by=p_actor_user_id AND r.id::text=a.metadata->>'firstSendApprovalId'
+      JOIN public.canonical_domain_events e ON e.company_id=r.company_id AND e.id::text=r.metadata->>'decisionId'
+        AND e.event_type='EDIEL_FIRST_LIVE_SEND_APPROVED' AND e.created_by=p_actor_user_id
+      WHERE a.company_id=p_company_id AND a.id=profile.profile_id AND a.environment='production' AND a.is_active
+        AND a.production_send_lock_enabled AND a.first_production_send_approved
+    ) THEN RAISE EXCEPTION 'ediel_sender_profile_changed'; END IF;
   END LOOP;
   IF approved=0 THEN RAISE EXCEPTION 'ediel_sender_profile_not_approved'; END IF;
   RETURN result;
@@ -150,7 +162,7 @@ BEGIN
     $new$'capabilities',result,'completionRequired',EXISTS(
       SELECT FROM public.ediel_production_state s
       WHERE s.company_id=p_company_id AND s.state='live' AND s.first_live_send_approved_at IS NOT NULL
-        AND EXISTS(SELECT FROM gridex_ediel_readiness.sender_profiles_v1(p_company_id,result))
+        AND EXISTS(SELECT FROM gridex_ediel_readiness.sender_profiles_v1(p_company_id,result) p WHERE p.locked)
     ),'heldMessages'$new$);
   EXECUTE options;
   activate:=replace(activate,$old$p_mode NOT IN ('approve','resume')$old$,$new$p_mode NOT IN ('approve','resume','complete')$new$);
@@ -178,6 +190,10 @@ END $apply$;
 CREATE FUNCTION gridex_ediel_readiness.relock_sender_profile_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
+  IF tg_op='UPDATE' AND (new.status,new.company_id,new.actor_setting_id,new.environment,new.approved_by,new.approved_at,new.metadata)
+    IS NOT DISTINCT FROM (old.status,old.company_id,old.actor_setting_id,old.environment,old.approved_by,old.approved_at,old.metadata)
+    THEN RETURN NULL;
+  END IF;
   UPDATE public.ediel_actor_settings SET first_production_send_approved=false,
     metadata=metadata-'firstSendApprovalId', updated_at=now()
     WHERE company_id=old.company_id AND id=old.actor_setting_id AND environment='production'
@@ -193,8 +209,12 @@ CREATE FUNCTION gridex_ediel_readiness.withdraw_sender_approvals_v1() RETURNS tr
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
   IF tg_op='DELETE' OR new.state NOT IN ('live','paused')
-    OR new.first_live_send_approved_at IS NULL OR new.first_live_send_approved_by IS NULL
-    OR (new.configuration_snapshot_id IS DISTINCT FROM old.configuration_snapshot_id
+    OR new.first_live_send_approved_at IS DISTINCT FROM old.first_live_send_approved_at
+    OR new.first_live_send_approved_by IS DISTINCT FROM old.first_live_send_approved_by
+    OR new.approved_at IS NULL OR new.approved_by IS NULL
+    -- När ett bolag i drift sparar sin bild är bytet till blocked nästa steg.
+    -- Uppdatera inte profilen mitt i den övergången. Vid paus blir det ingen övergång.
+    OR (new.state='paused' AND new.configuration_snapshot_id IS DISTINCT FROM old.configuration_snapshot_id
         AND cardinality(gridex_ediel_readiness.pending_own_changes_v1(old.company_id))>0) THEN
     UPDATE public.ediel_production_send_approvals SET status='revoked'
       WHERE company_id=old.company_id AND environment='production' AND status='approved' AND metadata ? 'decisionId';
@@ -202,8 +222,59 @@ BEGIN
   RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.withdraw_sender_approvals_v1() FROM PUBLIC, anon, authenticated, service_role;
-CREATE TRIGGER withdraw_sender_approvals AFTER DELETE OR UPDATE OF state,first_live_send_approved_at,first_live_send_approved_by,configuration_snapshot_id
+CREATE TRIGGER withdraw_sender_approvals AFTER DELETE OR UPDATE OF state,approved_at,approved_by,first_live_send_approved_at,first_live_send_approved_by,configuration_snapshot_id
   ON public.ediel_production_state FOR EACH ROW WHEN (old.first_live_send_approved_at IS NOT NULL)
   EXECUTE FUNCTION gridex_ediel_readiness.withdraw_sender_approvals_v1();
+
+-- Även de alternativa namn som läses vid sändning ska motsvara det sparade beviset.
+-- Varken ett byte av juridisk part eller en flytt till test får bära med sig ett godkännande.
+CREATE FUNCTION gridex_ediel_readiness.changed_sender_identity_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+BEGIN
+  new.first_production_send_approved:=false;
+  new.metadata:=new.metadata-'firstSendApprovalId';
+  RETURN new;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.changed_sender_identity_v1() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER changed_sender_identity BEFORE UPDATE ON public.ediel_actor_settings
+  FOR EACH ROW WHEN (old.metadata ? 'firstSendApprovalId' AND
+    ((old.company_id,old.environment,old.is_active,old.actor_ediel_id,old.ediel_id,old.actor_role,old.role,old.valid_from,old.valid_to)
+      IS DISTINCT FROM (new.company_id,new.environment,new.is_active,new.actor_ediel_id,new.ediel_id,new.actor_role,new.role,new.valid_from,new.valid_to)
+     OR old.metadata->>'firstSendApprovalId' IS DISTINCT FROM new.metadata->>'firstSendApprovalId'
+     OR NOT new.first_production_send_approved))
+  EXECUTE FUNCTION gridex_ediel_readiness.changed_sender_identity_v1();
+
+CREATE FUNCTION gridex_ediel_readiness.detach_sender_approval_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+BEGIN
+  UPDATE public.ediel_production_send_approvals SET status='revoked'
+    WHERE company_id=old.company_id AND actor_setting_id=old.id AND id::text=old.metadata->>'firstSendApprovalId'
+      AND status='approved' AND metadata ? 'decisionId';
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.detach_sender_approval_v1() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER detach_sender_approval AFTER UPDATE ON public.ediel_actor_settings
+  FOR EACH ROW WHEN (old.metadata ? 'firstSendApprovalId' AND NOT new.metadata ? 'firstSendApprovalId')
+  EXECUTE FUNCTION gridex_ediel_readiness.detach_sender_approval_v1();
+
+-- Ett test som faller bort får inte ersättas av ett test som inte ingick i beslutet.
+CREATE FUNCTION gridex_ediel_readiness.withdraw_sender_test_v1() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+BEGIN
+  UPDATE public.ediel_production_send_approvals a SET status='revoked'
+  WHERE a.company_id=old.company_id AND a.environment='production' AND a.status='approved'
+    AND a.metadata ? 'decisionId' AND a.metadata->>'actorRole'=gridex_ediel_readiness.new_business_role_v1(old.actor_role)
+    AND NOT EXISTS (
+      SELECT FROM jsonb_array_elements(a.metadata->'capabilities') k
+      CROSS JOIN LATERAL (SELECT gridex_ediel_readiness.new_business_status_v1(a.company_id,k->>'actorRole',k->>'messageFamily') AS test) d
+      WHERE d.test->>'status'='approved' AND d.test->>'evidenceReference'=k->>'evidenceReference'
+        AND (d.test->>'approvedAt')::timestamptz=(k->>'approvedAt')::timestamptz
+    );
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.withdraw_sender_test_v1() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER withdraw_sender_test AFTER UPDATE OR DELETE ON public.ediel_agt_readiness
+  FOR EACH ROW WHEN (old.portal_status='approved' AND old.evidence_approved_at IS NOT NULL)
+  EXECUTE FUNCTION gridex_ediel_readiness.withdraw_sender_test_v1();
 
 COMMIT;

@@ -32,6 +32,7 @@ const HELD = 'Spärren har stoppat meddelanden som inte är bekräftade, eller s
 function failureText(error: unknown): string {
   if (error instanceof Refusal) return error.message
   const text = String((error as { message?: unknown } | null)?.message ?? '')
+  if (text.includes('ediel_sender_profile_changed')) return 'Avsändarprofilens godkännande kunde inte bekräftas. Läs om sidan och försök igen.'
   if (text.includes('ediel_sender_profile_not_approved')) return 'Kontrollera avsändarprofilens Ediel-id, roll och aktörstest.'
   if (text.includes('ediel_production_completion_not_pending')) return 'Inget godkännande väntar på att slutföras. Läs om sidan.'
   if (/version_conflict|activation_state_invalid/.test(text)) return 'Bolagets läge ändrades under tiden. Ladda om sidan och försök igen.'
