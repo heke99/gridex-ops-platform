@@ -1,9 +1,15 @@
 {
- "sha": "319a0119bea3fefff5c70a08ed6531021f7a1f0d",
+ "sha": "43e52e18220f723c41d2e3b4f84f3d63d77edb77",
  "shards": 1,
  "typecheck": false,
- "files": [],
- "native": [
-  "scripts/ediel-at-z01-supplier-native.test.ts"
- ]
+ "files": [
+  "__tests__/daily-reconciliation-status.test.ts",
+  "__tests__/energy-lookup-cache-purge-cron.test.ts",
+  "__tests__/r4456-cron-restart.test.ts",
+  "__tests__/svk-backoff-metadata-write.test.ts",
+  "__tests__/svk-reconciliation-retry-bound.test.ts",
+  "__tests__/test-customer-wipe-storage-job.test.ts",
+  "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
+ ],
+ "native": []
 }
