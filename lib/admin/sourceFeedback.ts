@@ -3,6 +3,8 @@ export class SourceNotice extends Error {}
 
 export function sourceFeedback(error: unknown): string {
   if (error instanceof SourceNotice) return error.message
+  if (error instanceof Error && (error.message === 'Ange sidan och kryssa i intyget, eller lämna båda tomma.' ||
+    error.message === 'Ange sidan i originalet som ett heltal från 1 till 9999.')) return error.message
   if (error instanceof SyntaxError) return 'Innehållet kunde inte läsas. Kontrollera filformatet och läs in sidan på nytt.'
   return 'Åtgärden kunde inte bekräftas. Läs in sidan på nytt och kontrollera underlaget innan du försöker igen.'
 }
@@ -83,6 +85,7 @@ export function sourceFailure(status: number, body: { error?: unknown; missing?:
 
 export function mailReviewFailure(error: unknown) {
   switch (error instanceof Error ? error.message : '') {
+    case 'Tenant- och kundnamn kunde inte hämtas.': return 'Bolags- och kundnamn kunde inte hämtas. Läs in kön på nytt.'
     case 'Tenantnamnet kunde inte sökas.': return 'Bolagsnamnet kunde inte sökas. Kontrollera namnet och försök igen.'
     case 'Kunden kunde inte sökas.': return 'Kunden kunde inte sökas. Kontrollera kundnumret och försök igen.'
     case 'Ange ett sökvärde per fält.': return 'Ange ett sökvärde per fält.'

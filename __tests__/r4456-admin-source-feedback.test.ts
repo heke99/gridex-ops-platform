@@ -86,3 +86,24 @@ it('bevarar delgivningsfristen och förklarar avtalskontrollen även vid 409', a
   expect(html).toContain('nätregistret')
   expect(html).not.toContain('same_current_signed_contract_document_registry_scope')
 })
+
+it.each([
+  ['', 'Ange sidan och kryssa i intyget, eller lämna båda tomma.'],
+  ['10000', 'Ange sidan i originalet som ett heltal från 1 till 9999.'],
+])('förklarar sidfelet från granskningen av PDF-originalet (%s)', async (page, message) => {
+  const { rescissionReviewBody } = await import('@/app/admin/ediel/supply-rescission-sources/review-form')
+  const { sourceFeedback } = await import('@/lib/admin/sourceFeedback')
+  const form = new FormData()
+  form.set('attested', 'yes')
+  form.set('attestedPage', page)
+  const result = await Promise.resolve().then(() => rescissionReviewBody(form, {
+    sourceHash: 'a', scopeHash: 'b', mimeType: 'application/pdf', submittedBy: 'annan',
+  })).catch(sourceFeedback)
+  expect(result).toBe(message)
+  expect(sourceFeedback(new Error(message + ' privat'))).not.toContain('privat')
+})
+
+it('skiljer namnuppslag från en oläsbar granskningskö', async () => {
+  const { mailReviewFailure } = await import('@/lib/admin/sourceFeedback')
+  expect(mailReviewFailure(new Error('Tenant- och kundnamn kunde inte hämtas.'))).toContain('Bolags- och kundnamn')
+})

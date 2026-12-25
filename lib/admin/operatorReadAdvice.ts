@@ -1,3 +1,6 @@
+import { CONTRACT_LIFECYCLE_REASON_MESSAGES } from '@/lib/contracts/lifecycleErrors'
+import { canonicalLegalModuleLabel, isCanonicalLegalModule } from '@/lib/legal/canonicalModules'
+
 // Svenska råd för läsning av drift- och bolagsuppgifter.
 export function documentReviewAdvice(status: unknown, reason: unknown) {
   if (status === 'completed') return 'Klart. Jämför uppgifterna med originalet.'
@@ -14,11 +17,148 @@ export function documentReviewAdvice(status: unknown, reason: unknown) {
   return 'Resultatet är oklart. Kontrollera originalet.'
 }
 
+// Åtgärderna återkommer via adressfältet. Godta bara kända fält och hela listor.
+const contractAdvice: Readonly<Record<string, string>> = {
+  HAS_BINDING_PRICE_SNAPSHOTS: 'Avtalet har bindande kundpriser och kan därför endast arkiveras.',
+  HAS_SHARED_CANONICAL_VERSION: 'Avtalsversionen används på flera ställen och kan inte raderas automatiskt.',
+  INCOMPLETE_CANONICAL_MAPPING: 'Äldre avtalsuppgifter är ofullständiga. Be systemansvarig återställa kopplingarna.',
+  PUBLICATION_GRAPH_INCONSISTENT: 'Publiceringsuppgifterna stämmer inte överens. Kontrollera kopplingarna eller arkivera avtalet.',
+  PUBLICATION_COMPANY_MISMATCH: 'Publiceringen gäller fel bolag. Kontrollera kopplingen manuellt.',
+  PUBLICATION_CHANNEL_MISMATCH: 'Kontrollera att publiceringen avser rätt försäljningskanal.',
+  permanent_delete_requires_draft: 'Bara oanvända utkast och färdigställda versioner kan raderas permanent.',
+  contract_channel_not_found: 'Försäljningskanalen saknas. Be systemansvarig återställa kopplingen till avtalet.',
+  active_publication_version_not_found: 'Kanalen är aktiv men saknar en aktiv publiceringsversion. Kontrollera versionskopplingen.',
+  contract_version_not_locked: 'Avtalsversionen måste godkännas och låsas.',
+  lifecycle_status_not_publishable: 'Avtalet kan inte publiceras med sin nuvarande status.',
+  lifecycle_status_not_channel_activatable: 'Avtalet kan inte aktiveras för en försäljningskanal med sin nuvarande status.',
+  lifecycle_status_not_closeable: 'Bara utkast, färdigställda, publicerade eller pausade avtal kan stängas.',
+  invalid_contract_transition: 'Bytet av status är inte tillåtet med avtalets nuvarande status.',
+  canonical_product_missing: 'Avtalsprodukten saknas.',
+  canonical_product_version_missing: 'En låst avtalsversion saknas.',
+  canonical_product_version_mismatch: 'Avtalsversionen tillhör inte den valda produkten.',
+  tenant_assignment_missing: 'Avtalsversionen saknar aktiv koppling till bolaget.',
+  price_book_missing: 'Prislistan eller de sparade prisuppgifterna saknas.',
+  resolution_missing: 'Det sparade priset saknar uppgift om tidsupplösning.',
+  energy_direction_invalid: 'Ange om avtalet gäller förbrukning eller produktion.',
+  production_direction_mismatch: 'Produktionsersättning har valts för ett avtal som inte gäller produktion.',
+  production_configuration_missing: 'Avtalet gäller produktion men produktionsinställningar saknas.',
+  contract_pricing_identity_changed_during_publish: 'Prisuppgifterna ändrades under publiceringen. Skapa en ny version.',
+  tenant_go_live_not_ready: 'Kontrollera bolagets meddelandevägar och avsändaridentitet inför driftstart.',
+  tenant_legal_profile_not_ready: 'Bolagets juridiska profil behöver kompletteras och granskas.',
+}
+const contractMessages = new Map(Object.entries(CONTRACT_LIFECYCLE_REASON_MESSAGES)
+  .map(([code, message]) => [message, contractAdvice[code] ?? message] as const))
+
+const priceFields = new Set(['typ av pris', 'namn', 'fast pris', 'påslag eller avdrag', 'månadsavgift',
+  'månadsavgift för del av månad', 'vad som gäller vid negativt pris', 'vem på ekonomi som godkänt negativt pris',
+  'okänt fält', 'alla fält'])
+const productionFlows = new Set(['beräkning av ersättning', 'självfaktura', 'utbetalning'])
+const productionGaps = new Set([
+  'Mottagningsvillkor för kundens elproduktion saknas', 'Prismodell för mottagen elproduktion saknas',
+  'Balansansvarig för produktion är inte fastställd', 'Godkänd avtalsmall för elproduktion saknas',
+  'Villkor för produktionsavtal saknas', 'Prismodell för produktionsavtal saknas', 'Villkor för självfakturering saknas',
+])
+
+function productionAdvice(reason: string) {
+  if (!reason.endsWith('.')) return null
+  const offer = 'Produktionsavtal kan inte slås på. '
+  if (reason.startsWith(offer)) {
+    const gaps = reason.slice(offer.length, -1).split('. ')
+    return gaps.every(gap => productionGaps.has(gap) ||
+      /^Balansansvarig för produktion är inte fastställd i nätområde [A-Z0-9]{3}$/.test(gap)) ? reason : null
+  }
+  for (const [prefix, allowed] of [
+    ['Prismodellen är inte sparad. Fyll i: ', priceFields],
+    ['Produktionsavtal kan inte stängas av. Löpande avtal skulle sakna fungerande flöde för ', productionFlows],
+    ['En avstängning kan inte planeras till en senare dag, varken med startdatum eller slutdatum, eftersom löpande avtal då kan sakna fungerande flöde för ', productionFlows],
+  ] as const) {
+    if (reason.startsWith(prefix) && reason.slice(prefix.length, -1).split(', ').every(field => allowed.has(field))) return reason
+  }
+  return null
+}
+
 export function companyActionAdvice(error?: string) {
   // Bolagsprofilens referens gör att supporten kan hitta en misslyckad åtgärd.
   const reference = error?.match(/ Referens: [A-F0-9]{12}[.]$/)?.[0] ?? ''
   const reason = reference ? error?.slice(0, -reference.length) : error
+  const templates = 'Gridex standardjuridik saknar publicerade mastermallar: '
+  if (reason?.startsWith(templates)) {
+    const modules = reason.slice(templates.length).split(', ')
+    if (modules.every(isCanonicalLegalModule)) {
+      return 'Följande standardmallar behöver publiceras: ' + modules.map(canonicalLegalModuleLabel).join(', ') + '.' + reference
+    }
+  }
+  if (reason) {
+    const advice = contractMessages.get(reason) ?? productionAdvice(reason)
+    if (advice) return advice + reference
+  }
+  if (reason?.startsWith('Leveransen är osäker efter lyckad provider-sändning: ')) {
+    return 'Leverantören tog emot mejlet. Kontrollera leveransen i utkorgen innan du gör något mer.'
+  }
   switch (reason) {
+    case 'Ediel ID måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.':
+    case 'BRP Ediel ID måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.':
+    case 'Aktörsprofilen kunde inte sparas.':
+    case 'BRP-inställningen kunde inte sparas.':
+    case 'Primär kontakt: e-post måste vara en giltig e-postadress.':
+    case 'Kundservice: e-post måste vara en giltig e-postadress.':
+    case 'Klagomål: e-post måste vara en giltig e-postadress.':
+    case 'Dataskydd: e-post måste vara en giltig e-postadress.':
+    case 'Fakturering: e-post måste vara en giltig e-postadress.':
+    case 'Webbplats måste vara en giltig webbadress.':
+    case 'Ange en giltig domän innan verifiering startas.':
+    case 'Avsändarmail måste ligga på samma domän som ska verifieras.':
+    case 'E-postinställningar saknas. Spara avsändare först.':
+    case 'Domänverifiering kunde inte startas.':
+    case 'Domänen kunde inte verifieras ännu. Kontrollera att DNS-posterna är korrekt inlagda.':
+    case 'E-postinställningarna kunde inte sparas.':
+    case 'E-postavsändaren är avstängd för bolaget. Aktivera avsändaren på bolagskortet innan utskick.':
+    case 'Utskicket kunde inte skickas.':
+    case 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.':
+    case 'Avsändare saknas för e-postutskicket.':
+    case 'Mottagare saknas för e-postutskicket.':
+    case 'Ämnesrad saknas för e-postutskicket.':
+    case 'Mallinnehåll saknas för e-postutskicket.':
+    case 'E-postutskicket hittades inte.':
+    case 'Utskicket är avstängt eller annullerat.':
+    case 'Utskicket behandlas redan.':
+    case 'Leveransen är osäker efter ett avbrott och får inte skickas om automatiskt. Granska transportlogg och markera omsändning manuellt.':
+    case 'Leverantören gav inget giltigt mottagningskvitto.':
+    case 'Okänd automatisk utskicksregel.':
+    case 'Okänd utskicksregel.':
+    case 'Regeln kunde inte sparas.':
+    case 'Mailmallen kunde inte sparas.':
+    case 'Standardmallen kunde inte återskapas.':
+    case 'Standardmallar kunde inte skapas.':
+    case 'Juridisk modul kunde inte sparas.':
+    case 'Versionen kunde inte publiceras.':
+    case 'Versionen kunde inte arkiveras.':
+    case 'Standardjuridiken kunde inte valideras.':
+    case 'Bolagsuppgifterna kunde inte behandlas på grund av ett internt fel.':
+    case 'Avtalet kunde inte behandlas eftersom databasen inte är synkroniserad med den här versionen.':
+    case 'Du saknar behörighet att genomföra den här avtalsåtgärden.':
+    case 'Bolagets juridiska uppgifter behöver kompletteras innan avtalet kan publiceras.':
+    case 'Bolagets juridikprofil har ändrats och behöver godkännas innan avtalet kan publiceras.':
+    case 'Avtalet saknar en komplett och låst prisversion.':
+    case 'Avtalets juridikpaket är ofullständigt eller innehåller olösta variabler.':
+    case 'Avtalet kunde inte behandlas på grund av ett internt fel.':
+    case 'Åtgärden skulle skapa en dubblerad avtals- eller publiceringsrad.':
+    case 'Ogiltigt raderingsläge.':
+    case 'Välj vilka som berörs av de nya villkoren.':
+    case 'Ange när kunderna fick besked. Dagen får inte ligga i framtiden.':
+    case 'Ta bort beskedsdagen om inga pågående tillsvidareavtal ändras.':
+    case 'Välj ett senare startdatum. Det krävs två veckor från beskedet, eller två månader om konsumenter berörs.':
+    case 'Du saknar behörighet att ändra bolagets produktionsavtal.':
+    case 'Uppgifterna är ofullständiga eller felaktiga. Kontrollera datum, skäl och text.':
+    case 'Ange villkor för ursprungsgarantier när de ingår.':
+    case 'Du ändrade momsen på bolagets avgift. Fyll i vem som bekräftat den nya procentsatsen och datum.':
+    case 'Varje steg i ombudets uppdrag ska antingen ingå eller ha en namngiven ansvarig.':
+    case 'Antalen har ändrats sedan sidan visades. Ingenting är ändrat. Läs in sidan igen och bekräfta de nya antalen.':
+    case 'Produktionsavtal kan inte stängas av. Löpande avtal skulle sakna fungerande flöde.':
+    case 'Produktionsavtal kan inte slås på.':
+    case 'Ändringen kunde inte sparas. Försök igen.':
+    case 'Åtgärden kunde inte genomföras. Kontrollera kundens avtal, bolagets uppdrag och aktuellt underlag.':
+    case 'Personaländringen kunde inte genomföras.':
     case 'Verifierad personalidentitet krävs.':
     case 'Du saknar behörighet för personaladministration.':
     case 'Du kan bara hantera användare i ett aktivt eget elhandelsbolag.':
@@ -60,6 +200,25 @@ export function companyActionAdvice(error?: string) {
     case 'Kontrollera avtalstext, godkännande och eventuell invändningsfrist.':
     case 'Du saknar behörighet för självfakturering hos bolaget.':
       return reason + reference
+    case 'Fallback-avsändare saknas. Sätt PLATFORM_FALLBACK_FROM_EMAIL eller verifiera bolagets egen domän innan utskick.':
+      return 'Reservavsändare saknas. Be systemansvarig lägga till en reservavsändare eller verifiera bolagets egen domän innan utskick.'
+    case 'Fallback-avsändare är avstängd för bolaget. Verifiera domänen innan utskick.':
+      return 'Reservavsändaren är avstängd för bolaget. Verifiera domänen innan utskick.'
+    case 'Avtalet är inte publiceringsklart. Komplettera juridik, pris eller bolagsuppgifter enligt readiness-statusen.':
+      return 'Avtalet kan inte publiceras. Kontrollera vad som saknas under juridik, pris och bolagsuppgifter.' + reference
+    case 'Det canonical avtalet hittades inte för bolaget.':
+    case 'Avtalet eller dess canonical publiceringsrad hittades inte.':
+      return 'Kontrollera att avtalet och publiceringen finns för det valda bolaget.' + reference
+    case 'Avtalet kunde inte raderas eftersom annan avtals- eller publiceringshistorik fortfarande refererar till det. Reparera grafen eller arkivera avtalet.':
+      return 'Avtalet har kopplingar till tidigare avtal eller publiceringar. Kontrollera kopplingarna eller arkivera avtalet.' + reference
+    case 'Avtalet är låst i sitt nuvarande lifecycle-läge. Välj rätt åtgärd för avpublicering, arkivering eller ny version.':
+      return 'Avtalet är låst. Välj avpublicering, arkivering eller en ny version.' + reference
+    case 'Avtalsgrafen bryter mot en integritetsregel och måste repareras innan åtgärden kan genomföras.':
+      return 'Avtalets kopplingar stämmer inte överens. Be systemansvarig granska dem.' + reference
+    case 'Databasens aktiva avtalsfunktion innehåller en tvetydig kolumnreferens. Applicera den framåtriktade valid_to-reparationen och verifiera den aktiva RPC-definitionen.':
+    case 'Databasfunktionen refererar till en kolumn eller variabel som saknas. Applicera den senaste avtalsmigrationen innan åtgärden körs igen.':
+    case 'Äldre avtalsdata saknar en obligatorisk canonical referens. Den senaste lifecycle-migrationen behöver appliceras.':
+      return 'Databasen för avtalen behöver uppdateras. Kontakta systemansvarig.' + reference
     case 'Reply-to har ogiltigt format.': return 'Svarsadressen har ogiltigt format. Ange en giltig e-postadress.'
     case 'Subaddress får bara innehålla A-Z, 0-9, _ eller - och vara max 35 tecken.':
       return 'Underadressen får bara innehålla A–Z, 0–9, understreck eller bindestreck och vara högst 35 tecken.'

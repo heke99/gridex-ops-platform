@@ -119,3 +119,62 @@ it('visar den styrkta orsaken i arbetskön för plattformsansvarig', async () =>
   const html = renderToStaticMarkup(await WorkQueue())
   expect(html.replace(/<details[\s\S]*?<\/details>/g, '')).toContain('Svar från annan nätägare')
 })
+
+// r4456: 19.4b. Bolagskortet och användarlistan visar samma åtgärdsbesked.
+it.each([
+  ...['Ediel ID', 'BRP Ediel ID'].map(field => field + ' måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.'),
+  ...['Primär kontakt', 'Kundservice', 'Klagomål', 'Dataskydd', 'Fakturering'].map(field =>
+    field + ': e-post måste vara en giltig e-postadress. Referens: ABCDEF123456.'),
+  'Webbplats måste vara en giltig webbadress. Referens: ABCDEF123456.',
+  'Ange en giltig domän innan verifiering startas.',
+  'Avsändarmail måste ligga på samma domän som ska verifieras.',
+  'E-postinställningar saknas. Spara avsändare först.',
+  'Utskicket kunde inte skickas.',
+  'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.',
+  'Utskicket behandlas redan.',
+  'E-postavsändaren är avstängd för bolaget. Aktivera avsändaren på bolagskortet innan utskick.',
+  'Avtalet saknar en komplett och låst prisversion. Referens: ABCDEF123456.',
+  'Du ändrade momsen på bolagets avgift. Fyll i vem som bekräftat den nya procentsatsen och datum.',
+  'Prismodellen är inte sparad. Fyll i: typ av pris, namn.',
+  'Produktionsavtal kan inte slås på. Villkor för produktionsavtal saknas. Prismodell för produktionsavtal saknas.',
+])('visar rättningsrådet %s', async error => {
+  const { companyActionAdvice } = await import('@/lib/admin/operatorReadAdvice')
+  expect(companyActionAdvice(error)).toBe(error)
+  expect(companyActionAdvice(error + ' privat')).not.toContain('privat')
+})
+
+it('visar bara kända namn för saknade mastermallar', async () => {
+  const { companyActionAdvice } = await import('@/lib/admin/operatorReadAdvice')
+  const { CANONICAL_LEGAL_MODULES, canonicalLegalModuleLabel } = await import('@/lib/legal/canonicalModules')
+  const prefix = 'Gridex standardjuridik saknar publicerade mastermallar: '
+  const result = companyActionAdvice(prefix + CANONICAL_LEGAL_MODULES.join(', '))
+  for (const code of CANONICAL_LEGAL_MODULES) {
+    expect(result).toContain(canonicalLegalModuleLabel(code))
+    expect(result).not.toContain(code)
+  }
+  expect(companyActionAdvice(prefix + 'general_consumer_terms, privat')).not.toContain('privat')
+})
+
+it.each([
+  'Privat: e-post måste vara en giltig e-postadress.',
+  'Privat måste vara en giltig webbadress.',
+  'Privat måste vara 3-35 tecken och bara innehålla A-Z eller 0-9.',
+  'Utskicket kunde inte skickas. Privat',
+  'Prismodellen är inte sparad. Fyll i: namn, Privat.',
+  'Produktionsavtal kan inte slås på. Privat.',
+])('döljer obekräftade fält och tillägg i %s', async error => {
+  const { companyActionAdvice } = await import('@/lib/admin/operatorReadAdvice')
+  expect(companyActionAdvice(error)).not.toContain('Privat')
+})
+
+it('översätter bekräftade tekniska orsaker utan att visa okända detaljer', async () => {
+  const { companyActionAdvice } = await import('@/lib/admin/operatorReadAdvice')
+  const { CONTRACT_LIFECYCLE_REASON_MESSAGES } = await import('@/lib/contracts/lifecycleErrors')
+  expect(companyActionAdvice(CONTRACT_LIFECYCLE_REASON_MESSAGES.tenant_legal_profile_not_ready))
+    .toContain('Bolagets juridiska profil')
+  expect(companyActionAdvice('Fallback-avsändare saknas. Sätt PLATFORM_FALLBACK_FROM_EMAIL eller verifiera bolagets egen domän innan utskick.'))
+    .toContain('Reservavsändare saknas')
+  const delivery = companyActionAdvice('Leveransen är osäker efter lyckad provider-sändning: privat')
+  expect(delivery).toContain('Kontrollera leveransen')
+  expect(delivery).not.toContain('privat')
+})
