@@ -109,6 +109,7 @@ it('SC003/SC005 legal provider DGI uses one permission and one E66 storage/dispo
  expect(await second.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:second.assignment,expectedVersion:second.current().version,grantId:other.grantId,expectedGrantVersion:two.request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  await expect(two.read()).rejects.toMatchObject({message:expect.stringContaining('ediel_grant_not_current')})
  expect((await one.read()).rows).toEqual(stored.values)
- await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringContaining('ediel_ack_service_scope_captured_grant_not_current')})
+ // NY.42: the values precede the revocation, so the revoked grant still explains them. It no longer equals the captured grant, and the response is refused.
+ await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringContaining('ediel_ack_service_scope_receipt_changed')})
  retained();expect(external.send).toHaveBeenCalledTimes(1)
 })

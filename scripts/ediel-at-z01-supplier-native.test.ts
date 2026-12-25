@@ -1122,9 +1122,15 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', f.actorUserId)
     sql(`UPDATE public.customer_authorization_documents SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
     sql(`UPDATE public.powers_of_attorney SET metering_point_id=NULL WHERE company_id=${literal(f.companyId)} AND customer_id=${literal(f.customerId)} RETURNING to_jsonb(1)`)
-    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId], operations = [randomUUID(), randomUUID()]
-    for (const [index, point] of points.entries()) sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by)
-      VALUES(${literal(f.companyId)},${literal(f.customerId)},${literal(f.siteId)},${point ? literal(point) : 'NULL'},${literal(operations[index])},'customer_data_request','queued',${literal(`native-two-jobs-${index}`)},${literal(f.actorUserId)}) RETURNING to_jsonb(id)`)
+    const points = handlerFirst ? [f.pointId, null] : [null, f.pointId]
+    // The first job is the product's own, with its saved address. The second is the same job under another key.
+    const first = await enqueueCustomerDataRequestAutomation({companyId: f.companyId, customerId: f.customerId,
+      siteId: f.siteId, meteringPointId: f.pointId, actorUserId: f.actorUserId, source: 'synthetic_z01_native_two_jobs'})
+    const operations = [first.operationId, randomUUID()]
+    sql(`UPDATE public.customer_operation_jobs SET metering_point_id=${points[0] ? literal(points[0]) : 'NULL'} WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
+    sql(`INSERT INTO public.customer_operation_jobs(company_id,customer_id,customer_site_id,metering_point_id,operation_id,job_type,status,idempotency_key,created_by,payload,request_snapshot,priority)
+      SELECT company_id,customer_id,customer_site_id,${points[1] ? literal(points[1]) : 'NULL'},${literal(operations[1])},job_type,'queued',idempotency_key||':second',created_by,payload,request_snapshot,priority
+      FROM public.customer_operation_jobs WHERE company_id=${literal(f.companyId)} AND id=${literal(first.id)} RETURNING to_jsonb(1)`)
     const results = () => sql<Array<{status: string; reason: string | null}>>(`SELECT jsonb_agg(jsonb_build_object('status',status,'reason',result->>'reason') ORDER BY status) FROM public.customer_operation_jobs
       WHERE company_id=${literal(f.companyId)} AND operation_id IN (${operations.map(literal).join(',')})`)
     const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)

@@ -24,6 +24,7 @@ function table(name: string) {
   return schema.slice(start, schema.indexOf('\n);', start) + 3)
 }
 const routines = [
+  'area_product_v1','settlement_area_identity_v1','settlement_area_item_matches_v1',
   's01_l359_area_identity_v1','s01_l359_item_matches_v1','require_s01_l359_basis_v1','esco_local_time_v1','wire_tokens_v1','source_context_v1','canonical_decimal_v2','exact_keys_v1','absolute_v1',
   'valid_transaction_reference_v2','validate_contract_base_v1','validate_legacy_contract_v1','validate_contract_v1',
   'missing_source_quality_v2','validate_decimal_source_v2','unowned_regulating_object_v1','supported_point_v1',
@@ -86,7 +87,9 @@ async function boot() {
     alter table public.meter_reading_series add primary key(id);alter table public.meter_reading_series add unique(company_id,dedupe_key);
     alter table gridex_utilts_binding.receipts add primary key(source_message_id);
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
+  await db.exec('set check_function_bodies=off')
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
+  await db.exec('reset check_function_bodies')
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))
   await db.exec(`create trigger meter_reading_series_tenant_guard before insert or update on public.meter_reading_series for each row execute function public.gridex_guard_meter_reading_series_tenant();
     create trigger meter_reading_series_immutable_guard before delete or update on public.meter_reading_series for each row execute function public.gridex_guard_immutable_meter_reading_series();
@@ -100,6 +103,8 @@ async function boot() {
     create function gridex_utilts_binding.lock_storage_graph_v1() returns void language sql as $$select$$;
     create function gridex_utilts_binding.require_execution_actor_v1(uuid,uuid) returns void language plpgsql as $$begin
       if current_setting('fixture.actor',true)='deny' then raise exception 'fixture_actor_denied' using errcode='42501';end if;end$$;
+    create function gridex_utilts_binding.area_series_state_v1(public.ediel_messages,jsonb,text) returns text language sql as $$select 'ready'$$;
+    create function gridex_utilts_binding.require_response_execution_actor_v1(p_company_id uuid,p_actor_user_id uuid,p_original_id uuid) returns void language sql as $$select gridex_utilts_binding.require_execution_actor_v1(p_company_id,p_actor_user_id)$$;
     create function gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb) returns void language sql as $$select$$;
     create function gridex_received_sources.require_utilts_transaction_v1(uuid,uuid,text,text,text,jsonb) returns void language sql as $$select$$;
     create function gridex_ediel_inbound_context.require_v1(uuid,uuid) returns jsonb language sql as $$select jsonb_build_object('actorRole',coalesce(nullif(current_setting('fixture.role',true),''),'balance_responsible'))$$;
@@ -141,12 +146,14 @@ describe('actual SQL S01 and E31 storage', () => {
   })
 
   function e31(role = 'DDQ', period = 'S') {
-    // Synthetic identity for stored_contract_v1. No market-guide approval implied.
+    // Synthetic L918 monthly series for one grid area, addressed to one supplier.
     return wire()
       .replace('UNH+M', `UNB+UNOC:3+1+2+261219:1430+X++23-${role}-E31-${period}'UNH+M`)
       .replace('BGM+S01', 'BGM+E31')
+      .replace('MKS+23+E03', 'MKS+23+E02')
       .replace('NAD+DDK', 'NAD+' + role)
-      .replace('LOC+239+TES:SVK:260', 'LOC+172+735999260731000007::9') + "UNZ+1+X'"
+      .replace("LIN+++", "NAD+DDQ+BRP:SVK:260'\nLIN+++")
+      .replace('U46:PT', 'Z86:PT').replace('Z02:OT', 'Z05:OT').replace('Z05:BAP', 'Z04:BAP') + "UNZ+1+X'"
   }
   function e31Item() {
     const transaction = item()
@@ -163,10 +170,12 @@ describe('actual SQL S01 and E31 storage', () => {
       await seed(raw, source, 'E31')
       const persist = () => publicPersist(raw, [e31Item()], source, 'E31')
       await db.exec('savepoint baseline')
-      expect((await persist())[0]).toMatchObject({ persistenceStatus: 'persisted' })
+      // The storage owner itself accepts an area series only for the electricity supplier.
+      if (role === 'DDK') await denied(persist, 'utilts_consumption_identity_unsupported')
+      else expect((await persist())[0]).toMatchObject({ persistenceStatus: 'persisted' })
       await db.exec('rollback to baseline')
       await db.exec(readFileSync('quality/audits/r443-e33/guard.sql', 'utf8'))
-      await denied(persist, 'utilts_settlement_recipient_review')
+      await denied(persist, role === 'DDK' ? 'utilts_consumption_identity_unsupported' : 'utilts_settlement_recipient_review')
       expect(await effects()).toEqual({ receipts: 0, acks: 0, series: 0, values: 0, contracts: 0 })
     })
 

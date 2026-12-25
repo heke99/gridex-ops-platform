@@ -1,5 +1,5 @@
 import { processEdielOperationalMessageAction } from '@/app/admin/ediel/actions'
-import ApproveAreaSeriesForm from '@/components/admin/ediel/ApproveAreaSeriesForm'
+import { ApproveAreaSeriesForm } from '@/components/admin/customers/lazyCustomerForms'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { readAreaSeriesStates } from '@/lib/ediel/utilts/areaSeries'
 import { describeReceivedSeries, type SeriesAnswer } from '@/lib/ediel/utilts/areaSeriesView'

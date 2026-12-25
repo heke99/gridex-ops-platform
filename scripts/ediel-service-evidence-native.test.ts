@@ -265,8 +265,9 @@ it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, nati
  expect((await positive.ack()).id).toBe(own.id);expect(f.effects()).toEqual(stable)
  // Actual revocation is irreversible; no active/verified flag is restored.
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:authority.grantId,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(authority.grantId)}`)})).toMatchObject({status:'revoked'})
- await expect(positive.ack()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current)/)});expect(f.effects()).toEqual(stable)
- await expect(positive.persist()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current)/)});expect(f.effects()).toEqual(stable)
+ await expect(positive.ack()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current|receipt_changed)/)});expect(f.effects()).toEqual(stable)
+ // NY.46, NY.42: the values precede the stop, so the replayed storage is accepted and changes nothing.
+ expect(await positive.persist()).toMatchObject([{persistenceStatus:'persisted'}]);expect(f.effects()).toEqual(stable)
  await expect(assertUtiltsPositiveAckAuthorityForSend(own)).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
  await expect(sendEdielMessageViaSmtp(own,{actorUserId:f.ids.actor})).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
  expect(external.send).toHaveBeenCalledTimes(1)
@@ -289,10 +290,10 @@ it.each(['reviewer','role','issuer_representation','issuer_key'] as const)('reta
  if(revoked==='reviewer')sql(`UPDATE public.company_memberships SET is_active=false WHERE company_id=${lit(f.ids.company)} AND user_id=${lit(f.ids.reviewer)}`)
  if(revoked==='role')sql(`UPDATE public.tenant_actor_roles SET valid_to=now() WHERE company_id=${lit(f.ids.company)}`)
  if(revoked==='issuer_representation'||revoked==='issuer_key')sql(`INSERT INTO gridex_ediel_services.issuer_revocations(target_kind,target_id,source_reference,source_hash) VALUES(${lit(revoked==='issuer_key'?'key':'representation')},${lit(revoked==='issuer_key'?f.ids.key:authority.representationIds[0])},'SYNTHETIC DISPOSABLE EXTERNAL REVOCATION',${lit(authority.hash)})`)
- const pattern=revoked==='role'?/current_captured_role_unavailable/:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current)/
+ const pattern=revoked==='role'?/current_captured_role_unavailable/:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current|receipt_changed)/
  // Storage also re-reads the periodic reason agreement, which rests on the same
  // revoked review/issuer graph and is refused first there.
- const persistPattern=revoked==='role'?pattern:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current)|ediel_periodic_reason_current_contract_source_fact_required/
+ const persistPattern=revoked==='role'?pattern:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current|receipt_changed)|ediel_periodic_reason_current_contract_source_fact_required/
  await expect(positive.ack()).rejects.toMatchObject({message:expect.stringMatching(pattern)});expect(f.effects()).toEqual(stable)
  await expect(positive.persist()).rejects.toMatchObject({message:expect.stringMatching(persistPattern)});expect(f.effects()).toEqual(stable);expect(external.send).toHaveBeenCalledTimes(1)
  await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
@@ -309,7 +310,7 @@ it.each(['own_actor','global_reviewer'] as const)('pending real %s DENY insertio
  await lock.ready
  const pending=(target==='own_actor'?positive.ack():positive.persist()).then(value=>({value,error:null}),error=>({value:null,error}))
  try{let observed=false;for(let n=0;n<100;n++){observed=sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND (query LIKE '%ediel_read_outbound_ack_replay_v1%' OR query LIKE '%gridex_persist_utilts_consumption_v1%') AND pid<>pg_backend_pid()))`);if(observed)break;await new Promise(resolve=>setTimeout(resolve,25))}expect(observed,'genuine HTTP operation waits behind deny insertion before source/business locks').toBe(true)}finally{await lock.release('COMMIT')}
- expect((await pending).error).toMatchObject({message:expect.stringMatching(target==='own_actor'?/actor_not_authorized|ediel_business_ack_current_actor_required/:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current)|ediel_periodic_reason_current_contract_source_fact_required/)});expect(f.effects()).toEqual(before);expect(external.send).toHaveBeenCalledTimes(1)
+ expect((await pending).error).toMatchObject({message:expect.stringMatching(target==='own_actor'?/actor_not_authorized|ediel_business_ack_current_actor_required/:/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current|receipt_changed)|ediel_periodic_reason_current_contract_source_fact_required/)});expect(f.effects()).toEqual(before);expect(external.send).toHaveBeenCalledTimes(1)
  }finally{await lock.dispose()}
 })
 it('a genuine already accepted ACK transport journal replays after issuer revocation without a second SMTP call or fresh scope approval',async()=>{
@@ -386,7 +387,7 @@ it('SC005/006 one actual upstream storage/ACK serves two independently archived 
  expect(await second.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:second.assignment,expectedVersion:second.current().version,grantId:secondAuthority.grantId,expectedGrantVersion:two.request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  expect((await first.ack()).id).toBe(original.id);expect(sealedScopes(f.ids.company,original)).toEqual(originalSeal)
  expect((await one.read()).rows.length).toBeGreaterThan(0);await expect(two.read()).rejects.toMatchObject({message:expect.stringContaining('ediel_grant_not_current')})
- await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringContaining('ediel_ack_service_scope_captured_grant_not_current')});expect(f.effects()).toEqual(stable);expect(external.send).toHaveBeenCalledTimes(2)
+ await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:captured_grant_not_current|receipt_changed)/)});expect(f.effects()).toEqual(stable);expect(external.send).toHaveBeenCalledTimes(2)
 })
 it.each(['company','global'] as const)('SC071 pending %s beneficiary DENY wins before real projection and leaks zero rows/effects',async scope=>{
  const f=await seed(),authority=await qualify(f),positive=await f.utilts('accepted','NATIVE-ESCO-PROJECTION-DENY-'+scope)

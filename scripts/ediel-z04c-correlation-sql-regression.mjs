@@ -22,6 +22,13 @@ const forwardPath=process.env.EDIEL_Z04C_FORWARD_SQL??`${root}/supabase/migratio
 // postimage is the current deployed body and keeps every case below.
 const compensationOwner='c30e7398338c7b0a39da7220ea62bffa4d8ae0134f1c7d8b272b09e07736e03e'
 const compensationPath=`${root}/supabase/migrations/20261019170000_ediel_z04c_executed_start_compensation_receipt.sql`
+// Three later migrations edit this owner again. Each step is pinned: the
+// capture must equal the known compensation body plus exactly their own edits.
+const receiptOwner='85c11bd0544d08117cf014de0cd010be1987d0cb0ca377fb37773ba095cab04e'
+const scopeOwner='4216af347e4958fd7c7b3b5101575f21952e3f13953c4bb86892f5694e8de4dd'
+const cancellationOwner='0c4ee55abb7e4bc861568a4bd169d5cb18226a4a2ba9ab71664dce1b69d76b0b'
+const later=name=>readFileSync(`${root}/supabase/migrations/${name}.sql`,'utf8')
+const receiptSql=later('20261229500000_ediel_production_receipt_obligation'),scopeSql=later('20270120250002_z05lk_effect_scope'),cancellationSql=later('20270120340000_cancel_received_production')
 const originalControl=process.env.EDIEL_Z04C_ORIGINAL_CONTROL==='1'
 const schema=readFileSync(`${root}/supabase/schema.sql`,'utf8')
 const {PGlite}=await import(pathToFileURL(process.env.EDIEL_PGLITE_MODULE??`${root}/node_modules/@electric-sql/pglite/dist/index.js`).href)
@@ -35,6 +42,27 @@ function actual(name){
  const end=tail.indexOf(match[1]+';',match.index+match[0].length)
  if(end<0)throw Error(`Missing end body ${name}`)
  return tail.slice(0,end+match[1].length+1)
+}
+const once=(text,from,to,label)=>{assert.equal(text.split(from).length,2,label);return text.replace(from,()=>to)}
+const between=(sql,open,close,label)=>{const at=sql.indexOf(open);assert.ok(at>=0,label);const end=sql.indexOf(close,at+open.length);assert.ok(end>=0,label);return sql.slice(at+open.length,end)}
+// The production receipt migration's own edits of this owner (target position 3).
+const receiptEdits=[4,5,6,7].map(n=>[between(receiptSql,`(${n},3,$old${n}$`,`$old${n}$`,`z04c_receipt_old_${n}`),between(receiptSql,`$old${n}$,$new${n}$`,`$new${n}$`,`z04c_receipt_new_${n}`)])
+// Remove the later edits from the capture, newest first. Every intermediate
+// body must have the hash that the migrations themselves require or produce.
+function compensationBody(captured){
+ assert.equal(hash(captured),cancellationOwner,'z04c_unknown_captured_owner')
+ let body=once(captured,between(cancellationSql,'updated:=replace(src,registration,$r$','$r$||registration','z04c_registration'),'','z04c_registration_edit')
+ body=once(body,between(cancellationSql,'updated:=replace(updated,missing,$c$','$c$||missing','z04c_missing'),'','z04c_missing_edit')
+ assert.equal(hash(body),scopeOwner,'z04c_scope_body_required')
+ body=once(body,between(scopeSql,'revised:=replace(original,needle,$a$','$a$||needle','z04c_scope'),'','z04c_scope_edit')
+ assert.equal(hash(body),receiptOwner,'z04c_receipt_body_required')
+ for(const [before,after] of receiptEdits.toReversed()){
+  // One edit only removed a block; it stood right after the ground was read.
+  const ground="   SELECT * INTO ground FROM gridex_received_sources.regulated_supply_ground_versions WHERE id=ids[1] FOR SHARE;\n"
+  body=after===''?once(body,ground,ground+before,'z04c_receipt_removed_block'):once(body,after,before,'z04c_receipt_edit')
+ }
+ assert.equal(hash(body),compensationOwner,'z04c_compensation_body_required')
+ return body
 }
 // Fixed synthetic identities.
 const COMPANY=id(1),ACTOR=id(2),FOREIGN_ACTOR=id(3),SUPPLIER='12345',DSO='54321',FOREIGN_DSO='99999'
@@ -123,9 +151,28 @@ try{
  // Canonical facets are a finite source port, not a canonical-runtime approval.
  await db.exec(`create function gridex_received_sources.require_prodat_application_objects_v1(c uuid,source_id uuid) returns jsonb language plpgsql as $$declare f jsonb;begin select application_facts_text::jsonb||jsonb_build_object('assessmentId',assessment_id) into f from gridex_received_sources.prodat_application_facets where company_id=c and source_message_id=source_id;if f is null then raise exception 'declared_application_fixture_required';end if;return f;end$$;`)
  for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.sent_source_is_current_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
+ // The capture ends after three later migrations. Go back to the compensation
+ // body, then run them forward: the receipt edits here and the two others as the
+ // complete, unchanged migration files. The result must be the captured body.
+ const ownerId="'gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure"
+ const owner=async()=>(await db.query(`select p.prosrc,pg_get_functiondef(p.oid) d,to_jsonb(p)-'prosrc' m from pg_proc p where p.oid=${ownerId}`)).rows[0]
+ const captured=await owner(),compensated=compensationBody(captured.prosrc)
+ await db.exec(captured.d.replace(captured.prosrc,()=>compensated))
+ if(!originalControl){
+  const receipt=receiptEdits.reduce((body,[before,after])=>once(body,before,after,'z04c_receipt_forward_edit'),compensated)
+  assert.equal(hash(receipt),receiptOwner)
+  await db.exec(captured.d.replace(captured.prosrc,()=>receipt))
+  await db.exec(scopeSql)
+  // The graph lock is the same declared no-op as above; the receipt table is the captured one.
+  await db.exec(`create function gridex_regulated_supply.lock_graph_v1() returns void language plpgsql as $$begin null;end$$;`)
+  const tableAt=schema.indexOf('CREATE TABLE gridex_received_sources.supply_reception_receipts (');assert.ok(tableAt>=0)
+  await db.exec(schema.slice(tableAt,schema.indexOf('\n);',tableAt)+3))
+  await db.exec(cancellationSql)
+  assert.deepEqual(await owner(),captured,'z04c_forward_postimage_must_equal_capture')
+ }
  const installed=hash((await db.query("select prosrc from pg_proc where oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].prosrc)
  console.log(`CAPTURED prosrc sha256=${installed}`)
- assert.ok(installed===capturedOwner||installed===fixedOwner||installed===compensationOwner,'z04c_unknown_captured_owner')
+ assert.ok(installed===capturedOwner||installed===fixedOwner||installed===compensationOwner||installed===cancellationOwner,'z04c_unknown_captured_owner')
  const metadata=async()=>(await db.query("select to_jsonb(p)-'prosrc' m from pg_proc p where p.oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].m
  const beforeMetadata=await metadata()
  if(installed===capturedOwner){if(!originalControl)await db.exec(readFileSync(forwardPath,'utf8'))}
@@ -146,7 +193,7 @@ try{
   await db.exec(current.d.replace(current.prosrc,predecessor))
  }
  const effective=hash((await db.query("select prosrc from pg_proc where oid='gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure")).rows[0].prosrc)
- assert.equal(effective,originalControl?capturedOwner:installed===compensationOwner?compensationOwner:fixedOwner);assert.deepEqual(await metadata(),beforeMetadata)
+ assert.equal(effective,originalControl?capturedOwner:cancellationOwner);assert.deepEqual(await metadata(),beforeMetadata)
  console.log(`SOURCE effectiveBodySha256=${effective}; migrationApplication=${originalControl?'skipped_for_original_red_control':'applied_to_captured_predecessor'}`)
  await db.exec(`insert into companies values('${COMPANY}','active',true,'SYNTHETIC LEGAL COMPANY','5590000000');insert into auth.users(id,email_confirmed_at) values('${ACTOR}',now()),('${FOREIGN_ACTOR}',now());insert into user_profiles values('${ACTOR}','active'),('${FOREIGN_ACTOR}','active');
  insert into company_memberships(company_id,user_id,status,is_active,accepted_at) values('${COMPANY}','${ACTOR}','active',true,now());
@@ -329,6 +376,6 @@ try{
  assert.deepEqual(await effects(),baseline,'every case rolled back to the shared baseline')
  console.log(`RESULT ${checks} PASS ${failures} FAIL; actual SQL component only, synthetic tenant/canonical/provider ports, NOT native/Supabase/public entrypoint or ACK proof`)
  console.log(`Z04C correlation own SQL: ${checks+failures} cases ${failures?'FAIL':'PASS'}; ${checks} passed, ${failures} failed`)
- console.log('EDIEL_Z04C_CORRELATION_RESULT '+JSON.stringify({checks:passedChecks,failures,capturedPredecessorSha256:installed,effectiveBodySha256:effective,originalControl,proofLimits:{native:'NOT_EXERCISED',publicSupplyEntrypoint:'NOT_EXERCISED',ack:'NOT_EXERCISED',concurrency:'NOT_EXERCISED',rls:'NOT_EXERCISED',canonicalAdmission:'FINITE_DECLARED_FACET',providerAcceptance:'FINITE_DECLARED_JOURNAL',networkRegistryOwner:'FINITE_DECLARED_OUTPUT_PORT',globalGraphLock:'FINITE_NO_OP',transitionWriter:'SYNTHETIC_RETAINED_RECEIPT'}}))
+ console.log('EDIEL_Z04C_CORRELATION_RESULT '+JSON.stringify({checks:passedChecks,failures,capturedPredecessorSha256:hash(captured.prosrc),effectiveBodySha256:effective,originalControl,proofLimits:{native:'NOT_EXERCISED',publicSupplyEntrypoint:'NOT_EXERCISED',ack:'NOT_EXERCISED',concurrency:'NOT_EXERCISED',rls:'NOT_EXERCISED',canonicalAdmission:'FINITE_DECLARED_FACET',providerAcceptance:'FINITE_DECLARED_JOURNAL',networkRegistryOwner:'FINITE_DECLARED_OUTPUT_PORT',globalGraphLock:'FINITE_NO_OP',transitionWriter:'SYNTHETIC_RETAINED_RECEIPT'}}))
  process.exitCode=failures?1:0
 }catch(error){console.error('SETUP OR EXECUTION ERROR',JSON.stringify({message:error.message,code:error.code,where:error.where}));process.exitCode=2}finally{await db.close()}
