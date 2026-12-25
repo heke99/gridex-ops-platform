@@ -1,0 +1,15 @@
+{
+  "base": "9be47e4e5cd7e57bd62db7b004a6a07996448739",
+  "compared_main": "656cf916655e522db490eac6166646ed4c056fe0",
+  "sha256": {
+    "rules.json": "48e5a0608107b01719152cf2a50bfe5fce083381cd66a6c64eb5f5d999cb8fd8",
+    "acceptance_tests.json": "e9aa623c8b54fabaedca1096fe1516a29a11569b65ee6e95736c82748c541a10",
+    "coverage.json": "36f2511b393f7fd5a0d8dea932a06146f31e51d524bd33624b31f8efaa36e78b"
+  },
+  "registered": { "rules": 121, "acceptance_contracts": 231 },
+  "recorded": { "VERIFIED": 121, "PASSED": 231 },
+  "unverified_rules": [],
+  "unpassed_contracts": [],
+  "causes": { "bygg": 0, "prov": 0, "extern part": 0, "ägarbeslut": 0 },
+  "proposed_changes": []
+}
