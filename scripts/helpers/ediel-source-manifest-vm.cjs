@@ -42,7 +42,12 @@ function sourceRuntimeBoundary(request, modules, parent) {
   if (request === '@/lib/customer-legal/disconnectionReview'
       && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/bilateralProdatOutboundDraft.ts')
       && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/production/supplyRescissionOperation.ts')) return null
+  // Only the Z04H availability reader may link this adapter here. A real
+  // call, even if caught by application code, must still fail the test.
+  if (request === '@/lib/supabase/tenantDb'
+      && parent.identifier !== path.resolve(__dirname, '../../lib/ediel/core/receivedZ04HAddressAvailability.ts')) return null
   const exports = {
+    '@/lib/supabase/tenantDb': { tenantDb: deny },
     '@/lib/customer-legal/disconnectionReview': { z08hLegalGaps: deny },
     'node:async_hooks': {AsyncLocalStorage: require('node:async_hooks').AsyncLocalStorage},
     // routeRegistry uses the installed pure RFC address parser. This bridge
