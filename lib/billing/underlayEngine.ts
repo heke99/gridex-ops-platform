@@ -24,7 +24,7 @@ import {
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
-import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
+import { storeUnderlayGenerationReceipt, type UnderlayGenerationRow } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
@@ -273,7 +273,6 @@ async function loadSnapshotTimeline(
   segmentEnd: string,
   contract: JsonRecord | null,
   expectedCustomerId: string | null,
-  sourceRows: number,
 ): Promise<{ snapshots: JsonRecord[]; controlledRevision: boolean }> {
   if (!contractId) return { snapshots: [], controlledRevision: false };
   const date = stockholmCivilDate(segmentStart);
@@ -304,7 +303,7 @@ async function loadSnapshotTimeline(
         || text(contract?.id) !== contractId || text(contract?.company_id) !== companyId
         || !text(contract?.signed_at) || !text(contract?.locked_at)
         || text(object(contract?.signature_snapshot).pricing_snapshot_sha256) !== hash) {
-      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid", sourceRows);
+      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid");
     }
     const exact = await supabaseService.from("contract_price_snapshots").select("*")
       .eq("company_id", companyId).eq("customer_id", customerId).eq("contract_id", contractId)
@@ -322,7 +321,7 @@ async function loadSnapshotTimeline(
         || text(frozen.contract_publication_version_id) !== publicationId
         || text(frozen.legal_bundle_version_id) !== legalId
         || !validFrom || validFrom > date || (validTo !== null && validTo < lastDate)) {
-      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid", sourceRows);
+      throw new UnderlaySnapshotError("billing_unsigned_revision_snapshot_binding_invalid");
     }
     return { snapshots: [row], controlledRevision: true };
   }
@@ -417,8 +416,8 @@ function canonicalFixedBaseRate(components: unknown, area: unknown): number | nu
     typeof rate === "number" && Number.isFinite(rate) && rate >= 0 ? rate : null;
 }
 
-function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean, sourceRows: number) {
-  const frozen = snapshotPayload(snapshot, sourceRows);
+function isEnergyOnlySnapshot(snapshot: JsonRecord, verifiedTimeline: boolean) {
+  const frozen = snapshotPayload(snapshot);
   // Monthly, invoice and event charges need period-wide rules before splitting.
   if (text(frozen.pricing_model) !== "fixed") return false;
   const bases = frozen.base_price_components_snapshot ?? frozen.base_price_components;
@@ -472,7 +471,7 @@ function planPriceWindows(segment: { start: string; end: string }, snapshots: Js
   return cursor === segmentEnd ? windows : null;
 }
 
-function snapshotPayload(snapshot: JsonRecord | null, sourceRows: number): JsonRecord {
+function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
   if (!snapshot) return {};
   const snapshotJson = object(snapshot.snapshot_json);
   const schemaVersion =
@@ -495,7 +494,6 @@ function snapshotPayload(snapshot: JsonRecord | null, sourceRows: number): JsonR
     ) {
       throw new UnderlaySnapshotError(
         "Kundavtalets v6-prissnapshot saknar prisalternativ, områdesrad, faktureringssätt, låst prisområde eller exakta komponenter.",
-        sourceRows,
       );
     }
   }
@@ -877,19 +875,31 @@ async function generateBillingUnderlaysOnce(
   }> = [];
   const coveredValueIds = new Set<string>();
 
+  const snapshotReviews: UnderlayGenerationRow[] = [];
   const failedCustomers = new Set<string>();
   const failedPeriods = new Set<string>();
   const reviewFailure = async (row: JsonRecord, error: unknown) => {
     const customerId = text(row.customer_id);
     const meteringPointId = text(row.metering_point_id);
     const periodId = text(row.supply_period_id) ?? text(row.id);
-    if (!input.automationRun || !customerId || !meteringPointId || !periodId || !canReviewRow(error)) throw error;
+    if (!customerId || !meteringPointId || !periodId) throw error;
+    // A transfer shares a single receipt. Only a local price check can hold
+    // one supply while the other is stored. Read and write failures still abort.
+    const manualSnapshot = input.intentKey && !customerScope && meteringPointId === meteringPointScope &&
+      error instanceof UnderlaySnapshotError;
+    if (!manualSnapshot && (!input.automationRun || !canReviewRow(error))) throw error;
     if (failedPeriods.has(periodId)) return;
     failedPeriods.add(periodId);
-    failedCustomers.add(customerId);
     const source = (valuesByMeter.get(meteringPointId) ?? []).filter(value =>
       value.supply_period_id === periodId && value.customer_id === customerId);
     for (const value of source) coveredValueIds.add(String(value.id));
+    if (manualSnapshot) {
+      const message = `Kontrollera avtalets låsta prisuppgifter för leveransperiod ${periodId}. Inget underlag har skapats för den perioden.`;
+      snapshotReviews.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
+        sourceRows: source.length, warnings: [message], heldPoint: { meteringPointId, message } });
+      return;
+    }
+    failedCustomers.add(customerId);
     const description = `Fakturaunderlaget för ${input.billingMonth} kunde inte bekräftas. Kontrollera leveransperiod ${periodId} innan nytt försök.`;
     await leaveBillingReview(input.companyId, { customerId, meteringPointId }, description, input.createdBy);
     results.push({ underlayId: null, status: "needs_review", sourceTable: "normalized_metering_values",
@@ -972,7 +982,7 @@ async function generateBillingUnderlaysOnce(
       let authorityHeld = authority.kind === "held";
       if (authority.kind === "legacy") {
         const { snapshots, controlledRevision } = await loadSnapshotTimeline(
-          input.companyId, contractId, entry.start, entry.end, contract, customerId, values.length,
+          input.companyId, contractId, entry.start, entry.end, contract, customerId,
         );
         // A later raw row might appear between the authority read and this
         // legacy query. Only the effective native receipt may apply it.
@@ -1003,7 +1013,7 @@ async function generateBillingUnderlaysOnce(
         blocker = "billing_price_snapshot_segment_incomplete: Prisversionerna överlappar eller täcker inte hela fakturaperioden.";
       } else if (windows.length > 1) {
         const verifiedTimeline = authority.kind === "ready";
-        if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline, values.length)) ||
+        if (windows.some(({ snapshot }) => !snapshot || !isEnergyOnlySnapshot(snapshot, verifiedTimeline)) ||
             text(contract?.energy_direction) !== "consumption") {
           blocker = "billing_price_version_period_charges_require_review: Prisbytet behöver granskas innan periodavgifter eller annan avräkning beräknas.";
         } else if (scopedValues.length === 0 ||
@@ -1034,7 +1044,7 @@ async function generateBillingUnderlaysOnce(
       const { period, contract, snapshot, priceTimeline } = entry;
       const customerId = text(period.customer_id);
       const contractId = text(period.contract_id);
-      const snapshotJson = snapshotPayload(snapshot, values.length);
+      const snapshotJson = snapshotPayload(snapshot);
       const contractAreaContext = resolveBillingUnderlayPriceArea({
         snapshot: snapshotJson,
         contract,
@@ -1657,7 +1667,7 @@ async function generateBillingUnderlaysOnce(
             before: results,
             commands,
             commandResults: eligibleStores.map(({ result }) => result),
-            after: orphanResults,
+            after: [...orphanResults, ...snapshotReviews],
           };
           if (
             onlyStore?.e66SourceMode && onlyStore.result.status === "ready_for_pricing" &&

@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { stockholmMonthBounds } from '@/lib/time/stockholm'
 import { addDays } from './underlayIntervals'
-import { UnderlaySnapshotError } from './underlayStoreIssues'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { isUuid } from '@/lib/validation/uuid'
 import { assertBillingPeriodOpen } from './invoiceReadiness'
 import { generateBillingUnderlaysForMonth, loadSupplyPeriods } from './underlayEngine'
 import { parseUnderlayGenerationResult } from './underlayGenerationResult'
-import { storeUnderlayGenerationReceipt, type UnderlayGenerationIntent } from './underlayGenerationReceipt'
+import type { UnderlayGenerationIntent } from './underlayGenerationReceipt'
 
 type Input = {
   companyId: string
@@ -60,11 +59,14 @@ export async function generateManualUnderlaysForCompany(input: Input) {
   const { companyId, billingMonth, createdBy } = input
   await assertBillingPeriodOpen({ companyId, billingMonth })
   if (!input.intentKey) {
-    // Older single-point callers can still prepare a history request. Multiple
-    // supplies must never use the old company-wide write, even without a key.
+    // Keep the legacy history request for one customer on one point.
+    // A transfer on that point needs a scoped receipt for both customers.
     const bounds = stockholmMonthBounds(billingMonth)
     const periods = await loadSupplyPeriods(companyId, bounds.start.slice(0, 10), addDays(bounds.endDateExclusive, -1))
-    if (new Set(periods.map((row) => row.metering_point_id)).size <= 1) return generateBillingUnderlaysForMonth(input)
+    const [first] = periods
+    if (periods.every((row) => row.metering_point_id === first.metering_point_id && row.customer_id === first.customer_id)) {
+      return generateBillingUnderlaysForMonth(input)
+    }
   }
   const intent: UnderlayGenerationIntent = {
     key: input.intentKey ?? randomUUID(),
@@ -86,38 +88,13 @@ export async function generateManualUnderlaysForCompany(input: Input) {
     ) {
       return { pending: pending.length - index }
     }
-    try {
-      await generateBillingUnderlaysForMonth({
-        companyId,
-        billingMonth,
-        createdBy,
-        intentKey: key,
-        meteringPointId: point,
-      })
-    } catch (error) {
-      // Unknown outcomes, failed reads and shared failures must surface.
-      if (!(error instanceof UnderlaySnapshotError)) throw error
-      const message = 'Kontrollera avtalets låsta prisuppgifter. Inget underlag har skapats.'
-      await storeUnderlayGenerationReceipt(
-        { ...intent, key, scope: { customerId: null, meteringPointId: point } },
-        {
-          sourceRows: error.sourceRows,
-          commands: [],
-          commandResults: [],
-          after: [],
-          before: [
-            {
-              underlayId: null,
-              status: 'needs_review',
-              sourceTable: 'normalized_metering_values',
-              sourceRows: error.sourceRows,
-              warnings: [message],
-              heldPoint: { meteringPointId: point, message },
-            },
-          ],
-        },
-      )
-    }
+    await generateBillingUnderlaysForMonth({
+      companyId,
+      billingMonth,
+      createdBy,
+      intentKey: key,
+      meteringPointId: point,
+    })
   }
   await assertBillingPeriodOpen({ companyId, billingMonth })
   const final = await runState(intent, true)
