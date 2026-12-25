@@ -1,24 +1,10 @@
 {
- "sha": "bcbe843d60180d3f9c1982cad62890030930fc6a",
- "shards": 3,
+ "sha": "abdbe8129eab88582ef6a727626e35def35caf1e",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-prodat-date-event-tgt.test.ts",
-  "__tests__/ediel-prodat-register-autopilot-flow.test.ts",
-  "__tests__/ediel-r443-alarm-mail.test.ts",
-  "__tests__/r4456-alarm-mail-status.test.ts",
-  "__tests__/r4456-alarm-recipients.test.ts",
-  "__tests__/r4456-brp-expired-area-review.test.ts",
-  "__tests__/r4456-brp-loss-obstacles.test.ts",
-  "__tests__/r4456-brp-loss-ui.test.ts",
-  "__tests__/r4456-brp-month-standard.test.ts",
-  "__tests__/r4456-brp-monthly.test.ts",
-  "__tests__/r4456-brp-underlay-days.test.ts",
-  "__tests__/r4456-dst-leap-day.test.ts",
-  "__tests__/r4456-emergency-pause.test.ts",
-  "__tests__/r4456-late-periodic-reason.test.ts",
-  "__tests__/r4456-outbox-pause-overlap.test.ts",
-  "__tests__/r4456-shared-address-answers.test.ts"
+  "__tests__/ediel-r443-protected-catalogue.test.ts",
+  "__tests__/r4456-outbox-restore.test.ts"
  ],
  "native": []
 }
