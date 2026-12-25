@@ -22,7 +22,7 @@ it.each(['open to PUBLIC', 'already closed'])('only the server may call the two 
       expect((await access()).map(row => row.anon)).toEqual([true, true])
     }
     await db.exec(migration)
-    expect(await access())).toMatchObject(reads.map(f => ({ f, anon: false, signed_in: false, server: true })))
+    expect(await access()).toMatchObject(reads.map(f => ({ f, anon: false, signed_in: false, server: true })))
     // Where the grants already were right not even the stored access list changes.
     if (state === 'already closed') expect(await access()).toEqual(closed)
   } finally { await db.close() }
