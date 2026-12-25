@@ -551,6 +551,21 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Svar 18.12, sena värden efter att bolaget stängts:** En superadmin slutför dem, i den befintliga plattformsvägen. Ordinarie handläggare och arkivläsare får inga nya rättigheter. Finns ingen väg för superadmin i dag: gör ett ärende i plattformens kö och beskriv vad som saknas, bygg inget nytt nu. 18.11 och 19.1 är mottagna och går in i samling 13.
 
+**Svar 19.0, inkommande E66 vid kundbyte:** Codex 1 äger hela vägen, även mottagningen. 13.7d rör bara `require_history_needs_v1` och planerad utflytt.
+- `normalizeMeteringValues` och databasens motsvarighet ska pröva kunden mot leveransperioden för varje mättimme. Punktens nuvarande kund avgör inte. Tillhör värdena en tidigare kund hos samma bolag sparas de på den kundens period, och underlaget för den perioden räknas om.
+- `metering_ownership_changed` ska finnas kvar när kopplingen ändras under pågående mottagning, när perioden saknas eller är tvetydig, och när punkten har bytt bolag. Då blir det ett ärende, aldrig en gissning.
+- En fil som går över kundbytet delas vid leveransens gräns 00.00 normaltid. Ingen timme får hamna hos båda eller hos fel kund.
+- Kvittenserna ändras inte. Nummer 20270120600000–20270120600099.
+
+**Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
+
+**Codex 2, efter 19.4b–19.4d:**
+- **19.10 Samma sessionskontroll i resten av energidelningen.** `gridex_energy_sharing_add_point`, `link_service`, `register`, `set_start` och `transition_v1` prövar inte att sessionen fortfarande gäller. Gör samma insnävning som `20270120595000_sharing_current_session.sql` på `claude/r4456-18.4` (8aea6fbe0), och utgå från den grenen. Nummer 20270120596100–20270120596199. Prov: avslutad, utgången och annan användares session nekas, giltig session fungerar i tre bolag.
+- **19.11 Felkodens namn i ärendet från 18.3b.** Vid 42501 sparas bara en allmän text. Spara även felets namn, utan känsliga uppgifter, och visa en svensk förklaring.
+- **19.12 `pg_temp` sist i `search_path`** för `claim_ediel_outbox_item`, `gridex_materialize_company_operational_routes` och `resolve_canonical_ediel_rule_pack`. Kroppar och rättigheter ändras inte. Nummer 20270120596200–20270120596299.
+
+**Codex 1, tillägg till 19.9:** 26A står fast i `lib/ediel/testing/agtEngine.ts` och för Z09E i `lib/ediel/testing/tgtEdifact.part-4.ts`. Ta med dem.
+
 **Codex 1, ny kö efter 18.12** (migreringar 20270120600000–609999, utgå från `claude/r4456-samling-12b`):
 - **19.0 Först av allt. Den förra kundens slutfaktura när mätpunkten har bytt kund.** Ett nytt underlag stoppas av `customer_chain_metering_point_mismatch`, och med 15.4 tidigare av "Förbrukningen kunde inte kontrolleras. Försök igen", utan ärende (`INTO STRICT` kräver att punkten fortfarande har samma kund). Pröva kunden mot leveransperioden och inte mot punktens nuvarande kund, i båda ställena samtidigt, med bolagsgränsen kvar. Prov: utflytt och inflytt samma dag, sena värden efter bytet, tre bolag, och att den nya kunden aldrig får den förras förbrukning. Rör inte `require_history_needs_v1`, den rättas i 13.7d. Lämna som `ALLVARLIGT KLAR`.
 - **19.5 Från ny kund till första faktura, i webbläsaren.** Prova hela vägen i lokal miljö för ett eget bolag och ett kundbolag: ny kund, fullmakt, byte snarast och på valt datum, svar från nätägaren, mätvärden, faktura. Räkna klicken och notera varje ställe där handläggaren inte förstår nästa steg. Rätta texter och små fel. Större förslag skriver du bara ned.
