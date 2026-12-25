@@ -1,6 +1,6 @@
 import { invoiceDecimal, invoiceMinorUnits } from '@/lib/pricing/exactInvoiceDecimal'
 import type { CompensationResult } from './compensation'
-import type { ProductionOffset, ProductionPart } from './invoiceOffset'
+import type { ProductionNotice, ProductionOffset, ProductionPart } from './invoiceOffset'
 
 type Scope = { companyId: string; customerId: string; periodMonth: string }
 type Statement = Scope & { id: string; supplyPeriodId: string; meteringPointId: string; invoiceable: boolean; result: CompensationResult }
@@ -31,7 +31,7 @@ export type ProductionInvoiceLine = {
   amount_ex_vat: number; vat_rate: number; vat_amount: number; amount_inc_vat: number
   line_type: 'production' | 'production_fee' | 'production_balance'
 }
-type Offset = Pick<ProductionOffset, 'mode' | 'electricityOre' | 'carryInOre' | 'carryOutOre' | 'appliedOre' | 'amountToPayOre' | 'section'>
+type Offset = Pick<ProductionOffset, 'mode' | 'electricityOre' | 'carryInOre' | 'carryOutOre' | 'appliedOre' | 'amountToPayOre' | 'section'> & Partial<Pick<ProductionOffset, 'notices'>>
 const ore = (sek: number) => invoiceMinorUnits(invoiceDecimal(sek))
 const sek = (value: bigint) => Number(value) / 100
 const zero = BigInt(0)
@@ -68,7 +68,7 @@ export function productionInvoiceLines(offset: Offset): ProductionInvoiceLine[] 
   }
   const carryIn = BigInt(offset.carryInOre), carryOut = BigInt(offset.carryOutOre)
   if (carryIn !== zero) lines.push(line('production_balance', carryIn > zero ? 'Sparat från tidigare produktion' : 'Kvar att reglera från tidigare produktion', -carryIn, zero, 0))
-  if (carryOut !== zero) lines.push(line('production_balance', offset.mode === 'pay_out' ? 'Ersättning som betalas ut separat' : 'Sparas till nästa faktura', carryOut, zero, 0))
+  if (carryOut !== zero) lines.push(line('production_balance', offset.mode === 'pay_out' || offset.section.surplus === 'pay_out' ? 'Ersättning som betalas ut separat' : 'Sparas till nästa faktura', carryOut, zero, 0))
   if (lines.reduce((sum, l) => sum + ore(l.amount_inc_vat), zero) !== -BigInt(offset.appliedOre)) throw new Error('production_invoice_section_invalid')
   return lines
 }
@@ -83,9 +83,18 @@ export function kronorText(value: bigint | string): string {
 const percentText = (percent: number | string | null) => `Moms ${decimal(String(percent))} %`
 
 export type ProductionDocumentPart = { title: string; rows: string[] }
+const WAITS_FOR: Record<string, string> = {
+  vat_status_missing: 'din momsuppgift är klar', hold_agreement: 'villkoren för självfakturering är godkända',
+  hold_own_invoice: 'din egen faktura är registrerad', objected: 'din invändning är behandlad',
+}
+/** NY.64: kunden ser sin inmatning även när ersättningen ännu inte får avräknas. Inget belopp och ingen dag utlovas. */
+const waitingParts = (notices: readonly ProductionNotice[] = []): ProductionDocumentPart[] => notices.filter(n => n.periodMonth).map(n => ({
+  title: `Elproduktion ${n.periodMonth}`, rows: [...(n.kwh && Number(n.kwh) ? [`Inmatad el att ersätta ${decimal(n.kwh)} kWh`] : []),
+    n.code === 'payout_not_in_mandate' ? 'Ersättningen avräknas inte på den här fakturan.'
+      : `Ersättningen är inte avräknad på den här fakturan. Den avräknas när ${WAITS_FOR[n.code] ?? 'underlaget är kontrollerat'}.`] }))
 /** Fakturans egen del om produktion (PF.01–PF.18). Samma text i portalen, i mejlet, på utskriften och på kundkortet. */
-export function productionDocumentParts(offset: Pick<ProductionOffset, 'section'>): ProductionDocumentPart[] {
-  return offset.section.parts.flatMap(part => {
+export function productionDocumentParts(offset: Pick<ProductionOffset, 'section'> & Partial<Pick<ProductionOffset, 'notices'>>): ProductionDocumentPart[] {
+  return [...offset.section.parts.flatMap(part => {
     const energy = (l: ProductionPart['lines'][number]) => [
       `${l.firstDay} – ${l.lastDay}: ${decimal(l.kwh)} kWh${l.averageOrePerKwh === null ? '' : ` à ${decimal(l.averageOrePerKwh)} öre/kWh före moms`}, ${l.modelName}, ${kronorText(ore(l.amountSekExVat))} före moms`,
       ...(l.totalKwh !== undefined && l.sharedKwh !== undefined ? [`Inmatat ${decimal(l.totalKwh)} kWh, varav delad el utan ersättning ${decimal(l.sharedKwh)} kWh`] : []),
@@ -108,7 +117,7 @@ export function productionDocumentParts(offset: Pick<ProductionOffset, 'section'
         ...(d.objectionInstructions ? [`${d.objectionUntil ? `Invänd senast ${d.objectionUntil}. ` : ''}${d.objectionInstructions}`] : []),
       ].filter(Boolean) }
     })
-  })
+  }), ...waitingParts(offset.notices)]
 }
 export type ProductionInvoiceSummary = { amountToPay: number; toPayText: string; settled: boolean; heading: string; lines: ProductionInvoiceLine[]; parts: ProductionDocumentPart[] }
 /** Allt som en vy, ett mejl eller en utskrift behöver. */

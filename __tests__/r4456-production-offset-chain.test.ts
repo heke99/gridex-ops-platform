@@ -106,7 +106,7 @@ describe('from the prepared month to the approved invoice', () => {
     const corrected = await row(1, 1)
     expect(corrected.pay).toBeGreaterThan(500); expect(await row()).toMatchObject({ inc: 1000, pay: 940 })
     expect(await approve('2026-02')).toMatchObject({ approved: 1, failed: 0 })
-    const moved = (await ledger()).reduce((sum, [, amount]) => sum + amount, 0)
+    const moved = (await ledger()).reduce((sum, [, amount]) => sum + Number(amount), 0)
     expect(moved).toBe(0); expect(await documents()).toBe(2)
     await db.exec('alter table gridex_invoice_groups.single_credit_notes enable always trigger production_credited_invoice; set session_replication_role=replica')
     await db.query(`insert into gridex_invoice_groups.single_credit_notes(company_id,original_invoice_id,original_invoice_number,credit_number,mode,idempotency_key,request_sha256,reason,currency,amount_ex_vat,vat_amount,amount_inc_vat,issued_by)
@@ -148,7 +148,7 @@ describe('what the customer, the company and the partner see', () => {
     expect(publicPortalInvoice(id(1), own[0])).toMatchObject({ amount_inc_vat: 1000, amount_to_pay: 940, remaining_amount: 940, credited_amount: 0 })
     expect(await listPortalInvoices(customer(2))).toEqual([])
     const { listPortalInvoiceHistory } = await import('@/lib/customer-portal/invoiceHistory')
-    const page = await listPortalInvoiceHistory({ companyId: id(1), customerIds: [id(21)] } as never, null)
+    const page = await listPortalInvoiceHistory({ companyId: id(1), customerIds: [id(21)] } as never)
     expect(page.invoices[0]).toMatchObject({ amount_inc_vat: 1000, amount_to_pay: 940 })
   })
   it('shows production, fee and what is saved in the section on the page', async () => {
