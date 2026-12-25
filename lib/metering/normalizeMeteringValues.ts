@@ -1,3 +1,4 @@
+import { supplyOwner } from '@/lib/ediel/utilts/e66SupplyPeriod'
 import { isCanonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal'
 import { supabaseService } from '@/lib/supabase/service'
 import type { MeteringValueRow } from '@/lib/cis/types'
@@ -96,6 +97,12 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   const { data, error } = await query
   if (error) throw error
   const rows = (data ?? []) as Array<Record<string, unknown>>
+  // The bound writer uses the receipt, even when the point has since left the tenant.
+  // Only that writer can record a conflict and it cannot create an unbound value.
+  const boundE66 = input.immutableAttribution && input.boundContract?.messageCode === 'E66' && input.direction === 'consumption'
+  if (boundE66 && explicitPoint && input.customerId && !rows.length) {
+    return { meteringPointId: explicitPoint, customerId: input.customerId, siteId: null, customerSiteId: null, warnings }
+  }
   if (rows.length === 0) return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Mätpunkt hittades inte entydigt inom bolaget.'] }
   if (rows.length > 1) return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Identifieraren matchade flera mätpunkter inom bolaget.'] }
 
@@ -103,6 +110,13 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   const canonicalCustomerId = readText(row.customer_id)
   const canonicalSiteId = readText(row.site_id)
   const canonicalCustomerSiteId = readText(row.customer_site_id)
+  // The accepted file describes a point. One E66 may span more than one
+  // customer. The SQL writer rechecks this interval against its frozen receipt.
+  if (boundE66 && explicitPoint && input.customerId) {
+    const owner = await supplyOwner(input.companyId, explicitPoint, input.periodStart, input.periodEnd)
+    const customerId = owner?.customerId ?? input.customerId
+    return { meteringPointId: explicitPoint, customerId, siteId: null, customerSiteId: null, warnings }
+  }
   if (input.immutableAttribution && (input.customerId !== canonicalCustomerId || (input.gridOwnerId ?? null) !== readText(row.grid_owner_id) ||
     (input.siteId ?? null) !== (canonicalSiteId ?? canonicalCustomerSiteId) ||
     (input.customerSiteId ?? null) !== (canonicalCustomerSiteId ?? canonicalSiteId))) {
@@ -272,9 +286,13 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
   const { data, error } = response
   if (error) throw error
   const meterValue = data as MeteringValueRow | null
+  if (!meterValue?.id && input.immutableAttribution && input.boundContract?.messageCode === 'E66') {
+    return { status: 'needs_review', reason: 'utilts_consumption_binding_conflict:metering_ownership_changed', warnings }
+  }
   if (!meterValue?.id) throw new Error('atomic_metering_ingest_missing_result')
   if (input.immutableAttribution && (!meterValue.source_ediel_message_id ||
-      meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId)) {
+      meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId ||
+      meterValue.customer_id !== resolved.customerId)) {
     throw new Error('atomic_bound_metering_source_scope')
   }
 
@@ -307,7 +325,7 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
       metering_value_id: meterValue.id,
       normalized_metering_value_id: normalizedMeteringValueId,
       metering_point_id: resolved.meteringPointId,
-      customer_site_id: resolved.customerSiteId,
+      customer_site_id: input.immutableAttribution ? meterValue.customer_site_id : resolved.customerSiteId,
       facility_id: input.facilityId ?? null,
       price_area: priceArea,
       period_start: periodStart,

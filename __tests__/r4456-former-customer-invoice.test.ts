@@ -1,0 +1,139 @@
+// r4456: 19.0, 15.4, NY.29, NY.54
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { randomUUID } from 'node:crypto'
+import { historicalRequestOwner } from '@/lib/ediel/utilts/e66SupplyPeriod'
+import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
+import { productionForm } from './helpers/r443ProductionForm'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { smtpEnvironment } from './helpers/supplyReceptionStack'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { agentChain, principals } from './helpers/agentSupplyChain'
+const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+const stack = createNativeRestStack()
+const chain = agentChain(stack, { start: '2026-11-30', end: '2026-12-01' })
+beforeAll(async () => {
+  for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
+  let installed = Date.parse('2026-11-20T08:00:00Z')
+  const clock = vi.spyOn(Date,'now').mockImplementation(()=>++installed)
+  try { await chain.start() } finally { clock.mockRestore() }
+  await applyForwardMigration(stack.db(), '20270120600000_former_customer_billing_period')
+  await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
+  await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
+  for (const c of productionForm.checks.filter(row => ['public.customer_operation_tasks','public.ediel_unresolved_items'].includes(row.table))) {
+    await stack.db().exec(`alter table ${c.table} add constraint "r154_${c.name}" ${c.production} not valid`)
+  }
+}, 300000)
+afterAll(async () => {
+  vi.useRealTimers()
+  await stack.stop()
+  vi.unstubAllEnvs()
+  expect(delivery).not.toHaveBeenCalled()
+  expect(stack.unsupported).toEqual([])
+})
+
+it.each(principals.slice(0,3))('slutfakturerar tidigare kund vid kundbyte på samma punkt i $key', async company => {
+  vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
+  const account = await chain.switchIn(company)
+  const period = await chain.activate(account)
+  await chain.moveOut(account, period)
+  const db = stack.db()
+  const next = randomUUID(), site = randomUUID(), contract = randomUUID(), incoming = randomUUID()
+  // Only the incoming customer's registration is a fixture. The outgoing period
+  // is closed by Z05 and its readings do not arrive until after the handover.
+  await db.transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query("insert into customers(id,company_id,customer_type,full_name) values($1,$2,'private','Ny kund')",[next,company.id])
+    await tx.query('insert into customer_sites(id,company_id,customer_id,grid_owner_id) values($1,$2,$3,$4)',[site,company.id,next,company.grid])
+    // This local company has already opted in to period attribution.
+    await tx.query("insert into metering_period_attribution_settings(company_id,mode) values($1,'aktiv')",[company.id])
+    await tx.exec("set local session_replication_role=origin; set local role service_role")
+    const result = await tx.query("select gridex_transfer_metering_point_customer_v1($1,$2,$3,$4,'2026-12-01') transfer",
+      [company.id,account.pointId,next,site])
+    expect(result.rows).toMatchObject([{transfer:{transferred:true,previousCustomerId:account.customer,customerId:next}}])
+    await tx.exec("reset role; set local session_replication_role=replica")
+    await tx.query(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,starts_at)
+      values($1,$2,$3,$4,$5,'signed','2026-12-01')`,[contract,company.id,next,site,account.pointId])
+    await tx.query(`insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,market_start_at)
+      select $1,company_id,$2,metering_point_id,$3,$3,'active','2026-12-01',market_end_at
+      from customer_supply_periods where company_id=$4 and id=$5 and market_end_at='2026-12-01 00:00+01'`,[incoming,next,contract,company.id,period])
+  })
+  expect((await db.query('select customer_id from customer_supply_periods where company_id=$1 and id=$2',[company.id,incoming])).rows)
+    .toEqual([{customer_id:next}])
+  const mixed = company.n !== 1
+  const source = mixed
+    ? await chain.readings(company.n===3 ? account : {...account,customer:next,site},'2026-11-30',48,{followingDayKwh:company.n+10})
+    : await chain.readings(account,'2026-11-30')
+  if(mixed) {
+    expect((await db.query("select contract#>>'{billing,capability}' capability from gridex_utilts_binding.contracts where company_id=$1 and source_message_id=$2",[company.id,source])).rows)
+      .toEqual([{capability:'skip'}])
+    expect((await db.query(`select extracted_identifiers->'supplyPeriodIds' ids from ediel_unresolved_items
+      where company_id=$1 and source_message_id=$2 and extracted_identifiers->>'reason'='e73_multiple_customers'`,[company.id,source])).rows)
+      .toEqual([{ids:[period,incoming]}])
+  }
+  const request = (await db.query<GridOwnerDataRequestRow>('select * from grid_owner_data_requests where company_id=$1 and metering_point_id=$2 and request_scope=$3',[company.id,account.pointId,'billing_underlay'])).rows[0]
+  const sent = {from:'2026-11-29T23:00:00.000Z',until:mixed?'2026-12-01T23:00:00.000Z':'2026-11-30T23:00:00.000Z'}
+  expect(await historicalRequestOwner(company.id,account.pointId,company.grid,request,sent))
+    .toMatchObject({customerId:request.customer_id,siteId:request.site_id})
+  expect(await historicalRequestOwner(company.id,account.pointId,company.grid,{...request,site_id:randomUUID()},sent)).toBeNull()
+  expect(await historicalRequestOwner(principals[3].id,account.pointId,company.grid,request,sent)).toBeNull()
+  const history=async()=> (await db.query(`select customer_id,supply_period_id,site_id,count(*)::int hours,
+      sum(quantity_kwh)::int kwh,min(period_start) first,max(period_end) last
+    from normalized_metering_values where company_id=$1 and metering_point_id=$2 and source_message_id=$3
+    group by 1,2,3 order by first`,[company.id,account.pointId,source])).rows
+  const boundary=new Date('2026-11-30T23:00:00Z')
+  expect(await history()).toEqual([
+    {customer_id:account.customer,supply_period_id:period,site_id:account.site,hours:24,kwh:24*company.n,
+      first:new Date('2026-11-29T23:00:00Z'),last:boundary},
+    ...(mixed?[{customer_id:next,supply_period_id:incoming,site_id:site,hours:24,kwh:24*(company.n+10),
+      first:boundary,last:new Date('2026-12-01T23:00:00Z')}]:[]),
+  ])
+  if(company.n>1) {
+    await db.exec(`set role service_role;set request.jwt.claims='{"role":"service_role"}'`)
+    try {
+      const review = async (annual:number) => {
+        await db.query('update metering_points set estimated_annual_consumption_kwh=$3 where company_id=$1 and id=$2',[company.id,account.pointId,annual])
+        return (await db.query("select gridex_review_consumption_days_v1($1,$2,'2026-11-30 00:00+01','2026-12-01 00:00+01') result",[company.id,period])).rows
+      }
+      expect(await review(1)).toMatchObject([{result:{held:true}}])
+      expect((await db.query("select customer_id,site_id from customer_operation_tasks where company_id=$1 and task_type='billing_consumption_review'",[company.id])).rows)
+        .toEqual([{customer_id:account.customer,site_id:account.site}])
+      expect(await review(9000)).toMatchObject([{result:{held:false}}])
+    } finally {await db.exec('reset role;reset request.jwt.claims')}
+  }
+  await chain.invoice(account,'2026-11',period,24)
+  expect((await db.query('select customer_id from customer_invoices where company_id=$1',[company.id])).rows)
+    .toEqual([{customer_id:account.customer}])
+  await expect(db.query('update billing_underlays set supply_period_id=$2 where company_id=$1',[company.id,incoming]))
+    .rejects.toMatchObject({code:'55000', message: expect.stringContaining('billing_source_finalized_underlay')})
+  // A new owner's request cannot be used to consume an interval twice.
+  const sourceData=(await db.query<{contract:object,transaction_id:string}>(`select contract,transaction_id
+    from gridex_utilts_binding.contracts where company_id=$1 and source_message_id=$2`,[company.id,source])).rows[0]
+  const attempt = async () => (await db.query(`select (public.gridex_consume_utilts_metering_v1($1,$2,$3,0,$4,$5)).id`,
+    [company.id,source,sourceData.transaction_id,company.actor,JSON.stringify(sourceData.contract)])).rows
+  const issues = async () => (await db.query(`select company_id,issue_type,status from ediel_unresolved_items
+    where source_message_id=$1 and extracted_identifiers->>'reason'='metering_ownership_changed'`,[source])).rows
+  expect(await issues()).toEqual([])
+  const before=await history()
+  if(company.n!==2) {
+    await db.transaction(async tx=>{
+      await tx.exec('set local session_replication_role=replica')
+      if(company.n===1) {
+        await tx.query("update customer_supply_periods set status='cancelled' where company_id=$1 and id=$2",[company.id,period])
+      } else {
+        await tx.query("update customer_supply_periods set market_start_at='2026-11-29 00:00+01' where company_id=$1 and id=$2",[company.id,incoming])
+      }
+    })
+  }
+  await db.exec("set role service_role;set request.jwt.claims='{\"role\":\"service_role\"}'")
+  try {
+    if(company.n===2) await db.query('update metering_points set customer_id=$3,site_id=$4,customer_site_id=$4 where company_id=$1 and id=$2',[company.id,account.pointId,account.customer,account.site])
+    expect(await attempt()).toEqual([{id:null}])
+    expect(await attempt()).toEqual([{id:null}])
+  } finally {await db.exec('reset role;reset request.jwt.claims')}
+  expect(await issues()).toEqual([{company_id:company.id,issue_type:'billing_period_missing',status:'open'}])
+  expect(await history()).toEqual(before)
+},180000)
