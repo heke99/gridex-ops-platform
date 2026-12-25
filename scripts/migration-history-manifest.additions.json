@@ -908,6 +908,7 @@
     "20270120641001_prodat_original_spacing.sql": "72c9e1116d3fd997aa5ef877f0c6ffe91a8cadecc64347b0224ea3d5d4d7ab22",
     "20270120646001_e66_point_delivery.sql": "f62f0311be9162f5e5f833eeea1310406e594217155233ac1dd700f6d9c1f571",
     "20270120647001_contrl_without_application_reference.sql": "f824d9d993f326c514d7706a25e33c01590169865412df0c2f819bdb2c2bfc3c",
-    "20270120648001_received_discovery_segment_index.sql": "682ed6a84b63ffb58b00d0302ea346fe78e63e5f09a29319ec3b639baf05caee"
+    "20270120648001_received_discovery_segment_index.sql": "682ed6a84b63ffb58b00d0302ea346fe78e63e5f09a29319ec3b639baf05caee",
+    "20270120649001_inbound_claim_service_only.sql": "07f90d706cd4656a348c54885336575a420f87f5799f19f9d6b179865c1bd8ca"
   }
 }
