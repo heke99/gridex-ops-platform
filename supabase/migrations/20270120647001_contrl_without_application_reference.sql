@@ -34,8 +34,14 @@ BEGIN
   FOR edit IN SELECT * FROM (VALUES
    ('select_configured_reply_route_v2',$t$SELECT array_agg(r.id),array_agg(p.id) INTO candidate_ids,candidate_profile_ids FROM public.communication_routes r JOIN$t$,
     $t$SELECT array_agg(x.route_id),array_agg(x.profile_id) INTO candidate_ids,candidate_profile_ids FROM (SELECT r.id route_id,p.id profile_id,own.exact,bool_or(own.exact) OVER () any_exact,
-   -- Utan referens i originalet kan flera av bolagets rutter leda till samma adress med samma skydd. De är samma returväg.
-   row_number() OVER (PARTITION BY own.exact,r.target_email,p.transport_profile_id,p.encryption_mode,p.transport_security_mode,p.tls_required ORDER BY p.id) nr
+   -- Utan referens i originalet kan flera av bolagets rutter leda till samma adress. De är samma returväg bara när
+   -- allt som avgör vart och hur svaret sänds är lika. Annars finns flera kandidater och svaret hålls. Samma fält som i lib/ediel/config.ts.
+   row_number() OVER (PARTITION BY own.exact,r.target_email,jsonb_build_array(
+    p.transport_profile_id, p.transport_type, p.transport_mode, p.transport_environment, p.smtp_profile_id, p.smtp_provider,
+    p.smtp_host, p.smtp_port, p.smtp_from, p.smtp_to, p.receiver_email, p.mailbox_id,
+    p.encryption_mode, p.signing_mode, p.transport_security_mode, p.tls_required, p.certificate_id, p.receiver_certificate_id,
+    p.certificate_required, p.certificate_environment, p.security_policy_status, p.allow_unencrypted_test, p.allow_unencrypted_production, p.allow_unencrypted_production_expires_at,
+    p.max_payload_bytes, p.split_strategy) ORDER BY p.id) nr
   FROM public.communication_routes r JOIN$t$),
    ('select_configured_reply_route_v2',$t$ AND tp.company_id=c AND tp.environment=env
  WHERE$t$,$t$ AND tp.company_id=c AND tp.environment=env

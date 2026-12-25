@@ -530,6 +530,15 @@ function contrlWithoutReference(message: EdielMessageRow): boolean {
     && segmentComposite(unb, 2, una)[0] === message.sender_ediel_id && segmentComposite(unb, 3, una)[0] === message.receiver_ediel_id
 }
 
+/** Everything that decides where and how a reply is sent. Same fields as in select_configured_reply_route_v2 (20270120647001). */
+const REPLY_DELIVERY_FIELDS = [
+  'transport_profile_id', 'transport_type', 'transport_mode', 'transport_environment', 'smtp_profile_id', 'smtp_provider',
+  'smtp_host', 'smtp_port', 'smtp_from', 'smtp_to', 'receiver_email', 'mailbox_id',
+  'encryption_mode', 'signing_mode', 'transport_security_mode', 'tls_required', 'certificate_id', 'receiver_certificate_id',
+  'certificate_required', 'certificate_environment', 'security_policy_status', 'allow_unencrypted_test', 'allow_unencrypted_production', 'allow_unencrypted_production_expires_at',
+  'max_payload_bytes', 'split_strategy',
+] as const
+
 /** A saved CONTRL whose original has no UNB 0026. The database chose the profile from the original's parties and family.
  * Every profile that could have carried it must still give the same transport; otherwise the receipt is held. */
 function savedRouteWithoutReference(found: { data: Record<string, unknown>[] | null; error: unknown }, profileId: string) {
@@ -537,7 +546,7 @@ function savedRouteWithoutReference(found: { data: Record<string, unknown>[] | n
   const rows = found.data ?? [], saved = rows.find(row => row.id === profileId)
   if (!saved) return null
   const family = (row: Record<string, unknown>) => replyFamilyOfReference(row.application_reference as string | null)
-  const transport = (row: Record<string, unknown>) => JSON.stringify([row.transport_profile_id, row.encryption_mode, row.transport_security_mode, row.tls_required])
+  const transport = (row: Record<string, unknown>) => JSON.stringify(REPLY_DELIVERY_FIELDS.map(field => row[field] ?? null))
   if (rows.some(row => (!sanitize(row.application_reference as string | null) || !sanitize(saved.application_reference as string | null) || family(row) === family(saved))
     && transport(row) !== transport(saved))) throw new Error('ediel_ack_route_profile_scope_mismatch')
   return saved as unknown as EdielRouteProfileRow & { business_code: string | null }

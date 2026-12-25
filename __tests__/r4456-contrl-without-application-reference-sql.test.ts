@@ -153,8 +153,21 @@ describe('returvägen prövas som förut', () => {
 
   it('två rutter till olika adresser är tvetydiga och hålls', async () => { await change(second('annan@example.invalid'), drop); await held() }, 180_000)
 
-  it('två rutter till samma adress är samma returväg', async () => {
-    await change(second('motpart@example.invalid'), drop)
+  it.each([
+    ['olika certifikat', `receiver_certificate_id='${id(803)}'`],
+    ['olika äldre certifikatfält', `certificate_id='${id(803)}'`],
+    ['olika smtp_to', `smtp_to='annan@example.invalid'`],
+    ['olika smtp_from', `smtp_from='annan@example.invalid'`],
+  ])('två rutter till samma adress med %s hålls redan när svaret ska skapas', async (_name, difference) => {
+    // Den avvikande rutten har lägst id och hade valts om skillnaden inte jämfördes.
+    const lowest = second('motpart@example.invalid').replace(id(802), id(140))
+    await change(`${lowest}; update ediel_route_profiles set ${difference} where id='${id(140)}'`, drop.replace(id(802), id(140)))
+    await held()
+    expect(await state()).toContain('ediel_technical_ack_route_unavailable')
+  }, 180_000)
+
+  it('två lika rutter till samma adress är samma returväg', async () => {
+    await change(second('motpart@example.invalid').replace(id(802), id(140)), drop.replace(id(802), id(140)))
     s.deliver(wire('saknas'))
     await s.runJob()
     expect(await s.contrl(), await state()).toMatchObject([{ company_id: A, ack_outcome: 'positive' }])

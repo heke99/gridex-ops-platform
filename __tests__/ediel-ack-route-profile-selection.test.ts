@@ -446,6 +446,10 @@ describe('technical reply profile lookup after persistence',()=>{
     await expect(resolveSmtpRouteProfile(bound)).resolves.toMatchObject({id:'selected'})
     configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null),encryption_mode:'smime'}])
     await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    for(const difference of [{smtp_to:'other@example.invalid'},{smtp_from:'other@example.invalid'},{receiver_certificate_id:'other'},{certificate_id:'other'},{smtp_host:'other.example.invalid'}]){
+      configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null),...difference}])
+      await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    }
     for(const row of [{...saved,receiver_ediel_id:'OTHER'},{...saved,is_enabled:false},{...saved,id:'replacement'},{...saved,company_id:'other'}]){
       configure([row])
       await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_required')
