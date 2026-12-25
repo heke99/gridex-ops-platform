@@ -1,15 +1,16 @@
 {
- "sha": "1451bff5dd7ea52abfbb69fb77edcde4c5c6122f",
+ "sha": "8aea6fbe0da2cf2f4f4f2eef762cd644a8b6b3d6",
  "shards": 2,
  "typecheck": false,
  "files": [
-  "__tests__/admin-ediel-message-primary-pagination.test.ts",
-  "__tests__/ediel-business-ack-status-read-model.test.ts",
-  "__tests__/ediel-r443-message-event-scope.test.ts",
-  "__tests__/r18-render.test.ts",
-  "__tests__/r4456-admin-page-workload.test.ts",
-  "__tests__/rad51-current-task-review.test.ts",
-  "__tests__/render-s02-662.test.ts"
+  "__tests__/customer-sync-metering-point-owner-conflict.test.ts",
+  "__tests__/ediel-e2e-04-05-period-attribution.test.ts",
+  "__tests__/metering-point-transfer.test.ts",
+  "__tests__/r4456-energy-sharing-end-and-external.test.ts",
+  "__tests__/r4456-energy-sharing-pair.test.ts",
+  "__tests__/r4456-shared-production-store.test.ts",
+  "__tests__/r4456-sharing-end-external.test.ts",
+  "__tests__/r4456-sharing-session.test.ts"
  ],
  "native": []
 }
