@@ -109,6 +109,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const mixedQualificationMigration = '20261124152310_qualify_mixed_e66_per_ide.sql'
   const mixedMeteringMigration = '20261124152320_normalize_mixed_e66_per_ide.sql'
   const mixedReplyMigration = '20261124152330_verify_mixed_e66_e73_reply_basis.sql'
+  const pointDeliveryMigration = '20270120646001_e66_point_delivery.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
@@ -126,10 +127,27 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_commit_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120601000_e66_unknown_point.sql', writer, 'migration-history-manifest.additions.json'],
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
+    ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', pointDeliveryMigration, mixedWriter, 'migration-history-manifest.additions.json'],
   ] as const
-  const serviceEntries = new Set<string>([publicEntry, ...laterCallers.map(([signature]) => signature).filter(signature => signature.startsWith('public.'))])
+  // The stepwise point delivery reaches the producers only through the reviewed callers above.
+  // Text, owner, search_path and EXECUTE are still bound for every function of the chain.
+  const pointDeliveryOwners = [
+    ['public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
+    ['public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
+    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
+    ['public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)', pointDeliveryMigration],
+    ['gridex_e66_intake.record_point_replaced_hour_v1(uuid,text,uuid,text,integer,jsonb,uuid)', pointDeliveryMigration],
+    ['gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)', pointDeliveryMigration],
+    ['gridex_e66_intake.release_point_delivery_hold_v1(gridex_e66_intake.work,text,uuid)', pointDeliveryMigration],
+    ['gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)', pointDeliveryMigration],
+    ['gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)', pointDeliveryMigration],
+    ['gridex_e66_intake.close_delivery_failure_v1()', pointDeliveryMigration],
+  ] as const
+  const serviceEntries = new Set<string>([publicEntry, ...[...laterCallers, ...pointDeliveryOwners]
+    .map(([signature]) => signature).filter(signature => signature.startsWith('public.'))])
   const baselineOwners = new Set<string>(signatures)
-  const allowed = new Set<string>([...signatures, ...durableOwners, ...laterCallers.map(([signature]) => signature)])
+  const allowed = new Set<string>([...signatures, ...durableOwners, ...laterCallers.map(([signature]) => signature),
+    ...pointDeliveryOwners.map(([signature]) => signature)])
   const privateOwners = [...signatures.filter(signature => signature.startsWith('gridex_utilts_binding.')), ...privateE66Owners]
   // Keep actor checks and persistence calls explicit for every reviewed E66 caller.
   const reviewedE66Calls = new Map<string, string[]>([
@@ -148,8 +166,8 @@ export function createUtiltsPersistenceCatalogFixture() {
     ...laterCallers.map(([signature, , callee]): [string, string[]] => [signature, typeof callee === 'string' ? [callee] : [...callee]]),
   ])
   return {
-    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
+    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
+    laterCallers, pointDeliveryOwners, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
     durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }
 }
