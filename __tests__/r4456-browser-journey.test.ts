@@ -1,4 +1,5 @@
-// r4456: NY.12, NY.54, NY.63, PM.10
+// r4456: 22.6, NY.12, NY.54, NY.63, PM.10
+import { installJourneyMigrations } from './helpers/collection13Journey'
 import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { initialIntakeActionState, type IntakeActionState } from '@/app/admin/customers/actionState'
@@ -50,6 +51,7 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
   beforeAll(async () => {
     for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
     await chain.start()
+    await installJourneyMigrations(stack.db())
     // Den exporterade databasen saknar denna privata funktion som används när priset sparas.
     const migration = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
     await stack.db().exec(migration.match(/^create or replace function private\.gridex_normalize_fixed_area_snapshot_v1[\s\S]*?^\$\$;$/m)![0])
@@ -62,9 +64,9 @@ describe.runIf(localChromium).each([false, true])('kundintag till fakturautkast,
     expect(stack.unsupported).toEqual([])
   })
 
-  it.each(principals.slice(0, 2))('visar rätt första faktura i $key', async c => {
+  it.each(principals.slice(0, 3))('visar rätt första faktura i $key', async c => {
     company = c
-    const point = company.n === 1 ? '735999888000000017' : '735999888000000024'
+    const point = ['735999888000000017', '735999888000000024', '735999888000000031'][company.n - 1]
     const price = 100 + company.n * 20
     const grid = company.grid
     stack.signIn(company.actor, company.id)

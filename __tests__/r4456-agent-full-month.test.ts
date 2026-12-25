@@ -1,4 +1,5 @@
-// r4456: 17.6, NY.54, NY.63, PM.10, NY.12
+// r4456: 17.6, 22.6, NY.54, NY.63, PM.10, NY.12
+import { installJourneyMigrations } from './helpers/collection13Journey'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -19,7 +20,10 @@ beforeAll(async () => {
   for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
   let installed = Date.parse('2026-11-20T08:00:00Z')
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
-  try { await full.start() } finally { clock.mockRestore() }
+  try {
+    await full.start()
+    await installJourneyMigrations(stack.db())
+  } finally { clock.mockRestore() }
   vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
 }, 300000)
 afterAll(async () => {
@@ -126,6 +130,23 @@ it('tre bolag, november med dagliga E66, byte, utflytt och ånger i samma databa
   }
   for (const c of companies) await closeMonth(c)
   for (const s of supplies) await reconcile(s)
+
+  // The closing receipt must keep a full month on the original customer,
+  // including when another company has a customer with the same identity.
+  for (const s of supplies.filter(({ first }) => first === 1)) {
+    const { c, customer, pointId } = s.account
+    await full.moveOut(s.account, s.period)
+    const result = await stack.db().query(`select p.status,p.market_end_at as stop,
+      m.total_kwh::int as kwh, m.value_count::int as readings
+      from customer_supply_periods p
+      cross join lateral gridex_portal_monthly_consumption_v2(p.company_id,array[p.customer_id],$5,$5) m
+      where (p.company_id,p.customer_id,p.metering_point_id,p.id)=($1,$2,$3,$4)`,
+    [c.id, customer, pointId, s.period, day(1)])
+    expect(result.rows).toEqual([{
+      status: 'ended', stop: new Date('2026-11-30T23:00:00Z'), kwh: 720 * c.n, readings: 720,
+    }])
+    await reconcile(s)
+  }
 
   // All rows, not just those joined to a known customer. A second draft, extra metering
   // row or a charge for the withdrawn third customer must fail independently of the totals.

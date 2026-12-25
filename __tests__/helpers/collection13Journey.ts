@@ -1,0 +1,13 @@
+// r4456: 22.6
+import type { PGlite } from '@electric-sql/pglite'
+import { readdirSync } from 'node:fs'
+import { applyForwardMigration, isCaptured } from './forwardMigration'
+
+export async function installJourneyMigrations(db: PGlite) {
+  // agentSupplyChain installs pending migrations below 580000 and replays
+  // 602000 and the guide data (625001). Include the rest of collection 13 here.
+  for (const file of readdirSync('supabase/migrations').sort()) {
+    if (!/^20270120\d{6}_.*\.sql$/.test(file) || file < '20270120580000' || isCaptured(file)) continue
+    if (!/^20270120(602000|625001)_/.test(file)) await applyForwardMigration(db, file)
+  }
+}
