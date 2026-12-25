@@ -86,7 +86,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: candidate/package-lock.json
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with:
           version: 2.101.0
       - name: Prepare the exact controller and candidate at ordinary time
