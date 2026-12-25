@@ -9,6 +9,8 @@ import {source,z10,head,own} from './fixtures/prodat-identity'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import type {EdielRulebookIssue} from '@/lib/ediel/rulebook/rulebook'
 const state=vi.hoisted(()=>({message:{} as EdielMessageRow, effects:[] as string[], drafts:[] as Record<string,unknown>[], events:[] as Record<string,unknown>[], inject:false,registryFailure:false,realRegisterConsumer:false,agtResult:'absent'}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',async importOriginal=>({...await importOriginal<Record<string,unknown>>(),resolveCanonicalRulePack:async()=>{if(state.registryFailure)throw Error('Injected registry failure');return (await import('./helpers/prodatInboundSourceFixture')).prodatFixtureRegistryResolution}}))
 vi.mock('@/lib/ediel/rulebook/canonicalPolicyFieldValidator',async importOriginal=>{
  const actual=await importOriginal<typeof import('@/lib/ediel/rulebook/canonicalPolicyFieldValidator')>()
@@ -44,13 +46,17 @@ import {resolveCanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
 beforeEach(()=>{state.message={...source(raw(z10(),'Z10'),'Z10'),status:'received',company_id:'tenant',parsed_payload:{fileEngine:{mode:'agt'}}} as EdielMessageRow;state.effects=[];state.drafts=[];state.events=[];state.inject=false;state.registryFailure=false;state.realRegisterConsumer=false;state.agtResult='absent'})
 const run=()=>{state.message=withProdatFixtureInsertContext(state.message);return processInboundEdielMessage({actorUserId:'00000000-0000-4000-8000-000000000002',edielMessageId:state.message.id})}
 const retainedErrors=()=> (state.message.validation_report.responsePlan as {applicationErrors?:Record<string,unknown>[]}[]).flatMap(plan=>plan.applicationErrors??[])
-function expectHeldOwnField(field:string,reference:string,erc:string){
+// r4456 NY.02: the faulty installation is rejected alone. This used to hold the whole answer. The sibling has no answer here.
+function expectRejectedAlone(field:string,reference:string,erc:string){
  expect(retainedErrors()).toContainEqual(expect.objectContaining({fieldCode:field,ercCode:erc,referenceNumber:reference,
   prodatFieldDiagnostic:expect.objectContaining({kind:'field',fieldNumber:field})}))
- expect(state.drafts.length).toBeGreaterThan(0)
- expect(state.drafts.every(d=>d.messageFamily==='CONTRL')).toBe(true)
- expect(state.events.some(event=>String(event.message).includes('APERAK_PRODAT_OBJECT_OUTCOME_MISSING'))).toBe(true)
- expect(state.drafts.map(d=>d.rawPayload).join('')).not.toContain('ERC+')
+ // These ports keep no saved answers, so a later attempt drafts the same answer again.
+ const answers=state.drafts.filter(d=>d.messageFamily==='APERAK'),bodies=new Set(answers.map(d=>String(d.rawPayload).replace(/^.*?(?=ERC\+)|UNT\+.*$/g,''))),[raw]=bodies
+ expect(bodies.size).toBe(1)
+ expect(answers.every(d=>d.ackOutcome==='negative')).toBe(true)
+ expect(raw.match(/ERC\+[^:']*/g)).toEqual([`ERC+${erc}`])
+ expect(raw).toContain(`FTX+AAO++${field}:`)
+ expect(raw.match(/RFF\+Z07:[^']*/g)).toEqual([`RFF+Z07:${reference}`])
  expect(state.effects).toEqual([])
 }
 const z04TwoObjects=():Parts[]=>[
@@ -77,7 +83,7 @@ it('retains own Z04 quantity diagnosis and holds BGM34 when the sibling has no c
  expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'negative',applicationErrors:[{fieldCode:'213'}]})
  await run()
  expect(state.message.validation_report).toMatchObject({applicationDecision:'rejected'})
- expectHeldOwnField('213','735123456789012345','41')
+ expectRejectedAlone('213','735123456789012345','41')
 })
 it('keeps separate field 213 errors for two malformed physical Z04 objects',()=>{
  const parts=z04TwoObjects()
@@ -97,7 +103,7 @@ it('retains invalid own field209 agency without granting an unprocessed sibling 
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected'})
  expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'negative',applicationErrors:[{fieldCode:'209'}]})
  await run()
- expectHeldOwnField('209','735123456789012352','42')
+ expectRejectedAlone('209','735123456789012352','42')
 })
 it('does not accept QTY+136 as the required own QTY+31 field 213',async()=>{
  const parts=z04TwoObjects()
@@ -109,7 +115,7 @@ it('does not accept QTY+136 as the required own QTY+31 field 213',async()=>{
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected'})
  expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'negative',applicationErrors:[{fieldCode:'213'}]})
  await run()
- expectHeldOwnField('213','735123456789012345','41')
+ expectRejectedAlone('213','735123456789012345','41')
 })
 it('rejects an explicitly gas volume unit on the electricity PRODAT field 213',async()=>{
  const parts=z04TwoObjects()
@@ -121,7 +127,7 @@ it('rejects an explicitly gas volume unit on the electricity PRODAT field 213',a
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected'})
  expect(decision.responsePlan.find(plan=>plan.family==='APERAK')).toMatchObject({outcome:'negative',applicationErrors:[{fieldCode:'213'}]})
  await run()
- expectHeldOwnField('213','735123456789012345','42')
+ expectRejectedAlone('213','735123456789012345','42')
 })
 // r4456 GR.15: field 258 is grey. This case used to require 42/258; it is now an internal note.
 it('notes a malformed Z10 object register without rejecting the message',()=>{

@@ -7,6 +7,7 @@ import { expect } from 'vitest'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import type { createNativeRestStack } from './nativeRestStack'
 import { applyPendingMigrations } from './pendingMigrations'
+import { applyForwardMigration } from './forwardMigration'
 import { ruleEditionBlock } from './smodeDb'
 
 export const id = (n: number) => `a2210000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -36,6 +37,8 @@ export async function prepareSharedAddress(db: PGlite, before = '20270104'): Pro
   // Som i drift: regelutgåvan finns när migreringarna körs. Schemaexporten saknar dess rader.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
   await applyPendingMigrations(db, before)
+  // Även äldre kuvert prövas för avbrutna svar efter mottagningen.
+  await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions', 'gridex_ediel_transport.technical_expectation_editions', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1(); grant usage on schema extensions to anon, authenticated, service_role')
   await db.exec(`set session_replication_role = replica;

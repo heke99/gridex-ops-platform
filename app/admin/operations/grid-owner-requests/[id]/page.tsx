@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import { meterRequestPeriodMonth } from '@/lib/billing/meterRequestBillingPeriod'
 import { formatE66ImportProgress, readE66ImportProgress } from '@/lib/ediel/operations/e66ImportProgress'
 import CustomerName from '@/components/admin/CustomerName'
@@ -246,7 +247,7 @@ function buildTimeline(params: {
  id: `ediel:${message.id}`,
  occurredAt: edielOccurredAt(message),
  source: 'ediel_message',
- title: 'Ediel message',
+ title: 'Ediel-meddelande',
  description: `${message.direction} · ${message.message_family} ${message.message_code} · ${message.status}`,
  status: message.status,
  href: `/admin/ediel/messages/${message.id}`,
@@ -258,7 +259,7 @@ function buildTimeline(params: {
  id: `dispatch:${event.id}`,
  occurredAt: event.created_at,
  source: 'dispatch',
- title: 'Dispatch event',
+ title: 'Händelse för utskick',
  description: event.message ?? `${event.event_type} · ${event.event_status}`,
  status: event.event_status,
  })
@@ -540,7 +541,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  </div>
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
- <div className="text-sm text-slate-700 ">Kopplade outbounds</div>
+ <div className="text-sm text-slate-700 ">Kopplade utskick</div>
  <div className="mt-2 text-sm font-semibold text-slate-950 ">
  {relatedOutbounds.length || 'Ingen'}
  </div>
@@ -598,22 +599,22 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
  <div>
- Requested:{' '}
+ Begärd:{' '}
  <span className="font-medium">{formatDateTime(request.requested_at)}</span>
  </div>
  <div>
- Sent: <span className="font-medium">{formatDateTime(request.sent_at)}</span>
+ Skickad: <span className="font-medium">{formatDateTime(request.sent_at)}</span>
  </div>
  <div>
- Received:{' '}
+ Mottagen:{' '}
  <span className="font-medium">{formatDateTime(request.received_at)}</span>
  </div>
  <div>
- Failed:{' '}
+ Misslyckad:{' '}
  <span className="font-medium">{formatDateTime(request.failed_at)}</span>
  </div>
  <div>
- Updated:{' '}
+ Uppdaterad:{' '}
  <span className="font-medium">{formatDateTime(request.updated_at)}</span>
  </div>
  </div>
@@ -654,7 +655,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
 
  {request.failure_reason ? (
  <div className="mt-5 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
- {request.failure_reason}
+ <OperationFailure reason={request.failure_reason} kind="request" />
  </div>
  ) : null}
  </div>
@@ -717,13 +718,13 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Kopplade outbounds
+ Kopplade utskick
  </h2>
 
  <div className="mt-5 space-y-4">
  {relatedOutbounds.length === 0 ? (
  <div className="rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-slate-700 ">
- Inga kopplade outbounds.
+ Inga kopplade utskick.
  </div>
  ) : (
  relatedOutbounds.map((outbound) => (
@@ -741,7 +742,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
 
  <div className="mt-3 grid gap-2 text-sm text-slate-700 ">
  <div>
- Outbound ID: <span className="font-medium">{outbound.id}</span>
+ Utskickets id: <span className="font-medium">{outbound.id}</span>
  </div>
  <div>
  Typ av begäran: <span className="font-medium">{outbound.request_type}</span>
@@ -751,8 +752,8 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <span className="font-medium">{outbound.external_reference ?? '—'}</span>
  </div>
  <div>
- Failure reason:{' '}
- <span className="font-medium">{outbound.failure_reason ?? '—'}</span>
+ Felorsak:{' '}
+ {outbound.failure_reason ? <OperationFailure reason={outbound.failure_reason} kind="message" /> : '—'}
  </div>
  </div>
 
@@ -785,7 +786,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  <div className="mt-5 grid gap-4 xl:grid-cols-2">
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Request payload
+ Begärans innehåll
  </div>
  <pre className="mt-3 overflow-x-auto rounded-2xl bg-emerald-700 p-4 text-xs text-slate-100">
  {JSON.stringify(request.request_payload ?? {}, null, 2)}
@@ -794,7 +795,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
 
  <div className="rounded-2xl border border-slate-200 p-4 ">
  <div className="text-sm font-semibold text-slate-900 ">
- Response payload
+ Svarets innehåll
  </div>
  <pre className="mt-3 overflow-x-auto rounded-2xl bg-emerald-700 p-4 text-xs text-slate-100">
  {JSON.stringify(request.response_payload ?? {}, null, 2)}
@@ -938,11 +939,11 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  defaultValue={request.status}
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  >
- <option value="pending">Pending</option>
- <option value="sent">Sent</option>
- <option value="received">Received</option>
- <option value="failed">Failed</option>
- <option value="cancelled">Cancelled</option>
+ <option value="pending">Väntar</option>
+ <option value="sent">Skickad</option>
+ <option value="received">Mottagen</option>
+ <option value="failed">Misslyckad</option>
+ <option value="cancelled">Avbruten</option>
  </select>
 
  <input aria-label="Extern referens"
@@ -985,7 +986,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm "
  >
  <h2 className="text-lg font-semibold text-slate-950 ">
- Uppdatera outbound {outbound.id}
+ Uppdatera utskick {outbound.id}
  </h2>
 
  <form action={updateOutboundRequestStatusAction} className="mt-5 grid gap-3">
@@ -1005,10 +1006,10 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  {!['queued', 'prepared', 'failed', 'cancelled'].includes(outbound.status) ? (
  <option value={outbound.status}>Behåll aktuell status</option>
  ) : null}
- <option value="queued">Queued</option>
- <option value="prepared">Prepared</option>
- <option value="failed">Failed</option>
- <option value="cancelled">Cancelled</option>
+ <option value="queued">I kö</option>
+ <option value="prepared">Förberedd</option>
+ <option value="failed">Misslyckad</option>
+ <option value="cancelled">Avbruten</option>
  </select>
 
  <input aria-label="Extern referens"
@@ -1024,9 +1025,9 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
- <input aria-label="Dispatch step"
+ <input aria-label="Utskickssteg"
  name="dispatch_step"
- placeholder="Dispatch step"
+ placeholder="Utskickssteg"
  className="min-w-0 w-full h-11 rounded-2xl border border-slate-300 px-4 text-sm "
  />
 
@@ -1038,7 +1039,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  />
 
  <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Uppdatera outboundstatus
+ Uppdatera utskicksstatus
  </button>
  </form>
  <ManualOutboundDeliveryForm request={outbound} action={updateOutboundRequestStatusAction}

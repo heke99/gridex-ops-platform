@@ -207,7 +207,7 @@ describe('steg 8 PR-F: operator paths read the final decision of their one evalu
         sentE73Override = async args => {
           const result = await declaredFixtureE73Rpc('gridex_read_sent_e73_period_v1', args)
           const data = result?.data
-          if (!data || Array.isArray(data)) throw Error('expected sent E73 period')
+          if (!data || Array.isArray(data) || !('replyBinding' in data)) throw Error('expected sent E73 period')
           const { replyBinding, ...period } = data
           return { error: null, data: scenario === 'period only' ? period
             : { ...period, replyBinding: { ...replyBinding, legalSender: '12345' } } }

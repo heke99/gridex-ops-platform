@@ -4,7 +4,8 @@ import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import { formatStatusLabel } from '@/lib/ui/format'
+import { mailFailure, mailStatus } from '@/lib/ui/mailLabels'
+import { requestLabel, requestStatus } from './labels'
 import ManualMailAiReading from './ManualMailAiReading'
 import { testManualMailAiConnection } from './actions'
 import SubmitButton from '@/components/admin/customers/document-card/SubmitButton'
@@ -156,7 +157,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Manuella informationsbegäranden – diagnostik"
-        subtitle="Teknisk diagnostik för utgående nätägarärenden och inkommande tenant/kund-korrelation. Endast plattformsadmin."
+        subtitle="Kontrollera att nätägarens svar har kopplats till rätt bolag och kund. Endast för plattformsadministratörer."
         userEmail={context.email}
         workspaceName="Gridex Platform"
         workspaceMode="platform"
@@ -190,7 +191,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-black text-slate-950">Nätägarärenden</h2>
-            <p className="mt-1 text-sm text-slate-500">Utgående mail, provider-ID och svar som har bundits till respektive canonical request.</p>
+            <p className="mt-1 text-sm text-slate-500">Utgående mejl, meddelande-ID och svar för varje begäran.</p>
             {outboxResult.error ? <p role="alert" className="mt-1 text-sm text-amber-800">Utgående mejl kunde inte läsas.</p> : null}
           </div>
           <div className="overflow-x-auto">
@@ -198,7 +199,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
               <thead className="bg-slate-50 text-left text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Ärende</th>
-                  <th className="px-4 py-3">Status / Dispatch</th>
+                  <th className="px-4 py-3">Status och utskick</th>
                   <th className="px-4 py-3">Adresser</th>
                   <th className="px-4 py-3">Utgående</th>
                   <th className="px-4 py-3">Inkommande</th>
@@ -217,26 +218,26 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                     <tr key={row.id} id={`request-${row.id}`} className="align-top hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-950">{row.case_reference ?? row.id.slice(0, 8)}</div>
-                        <div className="mt-1 text-xs text-slate-500">{row.request_type}</div>
-                        <div className="mt-1 text-xs text-slate-400">tenant {shortId(row.company_id)} · kund {shortId(row.customer_id)} · site {shortId(row.customer_site_id)}</div>
+                        <div className="mt-1 text-xs text-slate-500">{requestLabel(row.request_type)}</div>
+                        <div className="mt-1 text-xs text-slate-400">bolag {shortId(row.company_id)} · kund {shortId(row.customer_id)} · anläggning {shortId(row.customer_site_id)}</div>
                         <div className="text-xs text-slate-400">Uppdaterad {formatDate(row.updated_at)}</div>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        <div className="font-semibold">{row.status ?? '—'}</div>
-                        <div className="text-slate-500">dispatch: {row.dispatch_status ?? '—'}</div>
-                        {row.last_error_code ? <div className="mt-1 text-red-700">{row.last_error_code}: {row.last_error_message ?? requestDiagnostics.get(row.id)?.last_error_message}</div> : null}
+                        <div className="font-semibold">{requestStatus(row.status)}</div>
+                        <div className="text-slate-500">Utskick: {mailStatus(row.dispatch_status)}</div>
+                        {row.last_error_code ? <div className="mt-1 text-red-700">{mailFailure(row.last_error_code ?? row.last_error_message ?? requestDiagnostics.get(row.id)?.last_error_message)}</div> : null}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
                         <div>till: {row.recipient_email ?? '—'}</div>
                         <div>från: {row.from_email ?? '—'}</div>
-                        <div>reply-to: {row.reply_to ?? '—'}</div>
+                        <div>Svarsadress: {row.reply_to ?? '—'}</div>
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
                         {outboxResult.error ? 'Kunde inte läsas' : outbox.length === 0 ? '—' : outbox.map((o) => (
                           <div key={o.id} className="mb-2">
-                            <span className="font-semibold">{formatStatusLabel(o.status)}</span> · försök {o.attempts}
-                            <div className="break-all text-slate-500">{o.provider_message_id ?? 'inget provider-ID'}{o.sent_at ? ` · ${formatDate(o.sent_at)}` : ''}</div>
-                            {o.last_error ? <div className="text-red-700">{o.last_error}</div> : null}
+                            <span className="font-semibold">{mailStatus(o.status)}</span> · försök {o.attempts}
+                            <div className="break-all text-slate-500">{o.provider_message_id ?? 'meddelande-ID saknas'}{o.sent_at ? ` · ${formatDate(o.sent_at)}` : ''}</div>
+                            {o.last_error ? <div className="text-red-700">{mailFailure(o.last_error)}</div> : null}
                           </div>
                         ))}
                       </td>
@@ -244,14 +245,14 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                         {inboundResult.error ? 'Kunde inte läsas' : inbound.length === 0 ? '—' : inbound.map((i) => (
                           <div key={i.id} className="mb-2">
                             <span className="font-semibold">{resolutionLabel(i.resolution_status)}</span>
-                            <div className="text-slate-500">{i.intent ?? 'unknown'} · {i.processing_state ?? 'received'}</div>
-                            <div className="text-slate-500">{i.from_email ?? '—'} · conf {i.confidence_score ?? '—'} · {formatDate(i.received_at)}</div>
+                            <div className="text-slate-500">{requestLabel(i.intent)} · {requestStatus(i.processing_state ?? 'received')}</div>
+                            <div className="text-slate-500">{i.from_email ?? '—'} · säkerhet {i.confidence_score ?? '—'} · {formatDate(i.received_at)}</div>
                           </div>
                         ))}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-700">
-                        <div>POA: {row.poa_id ? row.poa_id.slice(0, 8) : 'saknas'}</div>
-                        <div className="text-slate-500">parse-confidence: {row.confidence_score ?? '—'}</div>
+                        <div>Fullmakt: {row.poa_id ? row.poa_id.slice(0, 8) : 'saknas'}</div>
+                        <div className="text-slate-500">Tolkningssäkerhet: {row.confidence_score ?? '—'}</div>
                       </td>
                     </tr>
                   )
@@ -264,7 +265,7 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-black text-slate-950">Inkommande korrelationskö</h2>
-            <p className="mt-1 text-sm text-slate-500">Alla senaste manuella mail visas här, även svar utan GX-FIR och mail som ännu inte kan bindas säkert till tenant/kund.</p>
+            <p className="mt-1 text-sm text-slate-500">Här visas de senaste manuella mejlen, även svar utan GX-FIR och mejl som ännu saknar säker koppling till bolag eller kund.</p>
           </div>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -272,9 +273,9 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                 <tr>
                   <th className="px-4 py-3">Mottaget</th>
                   <th className="px-4 py-3">Korrelation</th>
-                  <th className="px-4 py-3">Tenant / Kund / Site</th>
+                  <th className="px-4 py-3">Bolag, kund och anläggning</th>
                   <th className="px-4 py-3">Process</th>
-                  <th className="px-4 py-3">Reply-evidens</th>
+                  <th className="px-4 py-3">Svarsreferenser</th>
                   <th className="px-4 py-3">Avsändare</th>
                   <th className="px-4 py-3">AI-läsning</th>
                 </tr>
@@ -293,25 +294,25 @@ export default async function ManualRequestDiagnosticsPage({ searchParams }: {
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
                       <div className="font-bold">{resolutionLabel(row.resolution_status)}</div>
-                      <div className="mt-1 text-slate-500">tenant: {row.tenant_resolution_method ?? '—'}</div>
-                      <div className="text-slate-500">entity: {row.entity_resolution_method ?? '—'}</div>
-                      <div className="text-slate-500">state: {row.processing_state ?? 'received'}</div>
+                      <div className="mt-1 text-slate-500">Bolag via: {requestLabel(row.tenant_resolution_method)}</div>
+                      <div className="text-slate-500">Ärende via: {requestLabel(row.entity_resolution_method)}</div>
+                      <div className="text-slate-500">Status: {requestStatus(row.processing_state ?? 'received')}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                      <div>tenant {shortId(row.company_id)}</div>
+                      <div>bolag {shortId(row.company_id)}</div>
                       <div>kund {shortId(row.customer_id)}</div>
-                      <div>site {shortId(row.customer_site_id)}</div>
+                      <div>anläggning {shortId(row.customer_site_id)}</div>
                       <div>mätpunkt {shortId(row.metering_point_id)}</div>
-                      <div>request {shortId(row.request_id)}</div>
+                      <div>begäran {shortId(row.request_id)}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                      <div className="font-semibold">{row.intent ?? 'unknown'}</div>
-                      <div className="text-slate-500">{row.business_process ?? 'unknown'}</div>
-                      <div className="text-slate-500">parse-confidence {row.confidence_score ?? '—'}</div>
+                      <div className="font-semibold">{requestLabel(row.intent)}</div>
+                      <div className="text-slate-500">{requestLabel(row.business_process)}</div>
+                      <div className="text-slate-500">Tolkningssäkerhet {row.confidence_score ?? '—'}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
-                      <div className="max-w-[260px] break-all">In-Reply-To: {row.in_reply_to ?? '—'}</div>
-                      <div className="mt-1 max-w-[260px] break-all text-slate-500">Message-ID: {row.provider_message_id ?? '—'}</div>
+                      <div className="max-w-[260px] break-all">Svar på: {row.in_reply_to ?? '—'}</div>
+                      <div className="mt-1 max-w-[260px] break-all text-slate-500">Meddelande-ID: {row.provider_message_id ?? '—'}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-700">
                       <div className="break-all">{row.from_email ?? '—'}</div>

@@ -19,12 +19,12 @@ const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`
 const company=id(1),actor=id(2),customer=id(3),point=id(4),period=id(5),original=id(6),incoming=id(7),mandate=id(8),nationalOriginal=id(9),external='735123456789012345'
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
 let db:PGlite,tables:string[],beforeMetadata:unknown[]
-function definition(name:string){
- const start=schema.indexOf('CREATE FUNCTION '+name+'(')
+function definition(name:string,from=schema){
+ const start=from.indexOf('CREATE FUNCTION '+name+'(')
  if(start<0)throw Error('source_function_missing:'+name)
- const marker=/\bAS (\$[\w]*\$)/.exec(schema.slice(start))!
- const end=schema.indexOf(marker[1]+';',start+marker.index+marker[0].length)
- return schema.slice(start,end+marker[1].length+1)
+ const marker=/\bAS (\$[\w]*\$)/.exec(from.slice(start))!
+ const end=from.indexOf(marker[1]+';',start+marker.index+marker[0].length)
+ return from.slice(start,end+marker[1].length+1)
 }
 async function insert(table:string,row:Record<string,unknown>){const keys=Object.keys(row);await db.query(`INSERT INTO ${table}(${keys.join(',')}) VALUES(${keys.map((_,i)=>'$'+(i+1)).join(',')})`,Object.values(row))}
 async function rows(){const snapshot:Record<string,unknown>={};for(const table of tables)snapshot[table]=(await db.query(`SELECT to_jsonb(t) row FROM ${table} t ORDER BY to_jsonb(t)::text`)).rows;return snapshot}
@@ -56,6 +56,8 @@ beforeAll(async()=>{
   await db.exec(body);tables.push(table)
  }
  for(const name of fullFunctions)await db.exec(definition(name).replace('CREATE FUNCTION','CREATE OR REPLACE FUNCTION'))
+ // The shared fixture runs the current batch reader. Its effect reader (20270120602000) is not in the frozen source.
+ await db.exec(definition('gridex_received_sources.other_supply_scope_effect_read_v1',readFileSync('supabase/schema.sql','utf8')))
  // Exact synthetic port rows decide only actor/source-current availability.
  // Actual target bodies, decoder, selectors and writes are never mocked.
  await db.exec("ALTER TABLE public.audit_logs ALTER COLUMN actor_type SET DEFAULT 'user',ALTER COLUMN request_id SET DEFAULT 'declared-synthetic',ALTER COLUMN correlation_id SET DEFAULT 'declared-synthetic',ALTER COLUMN resource_type SET DEFAULT 'ediel_message',ALTER COLUMN resource_id SET DEFAULT 'declared-synthetic'") // Declared audit sink; native enrichment trigger is outside this model.

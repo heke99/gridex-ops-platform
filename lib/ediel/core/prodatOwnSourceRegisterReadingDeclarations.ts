@@ -1,5 +1,7 @@
 import { prodatInboundUnhAccepted } from '@/lib/ediel/rulebook/versionSelector'
 import { registeredProdatGuide } from '@/lib/ediel/rulebook/prodatRulePackEdition'
+import {prodatRejectedOwnLines} from '@/lib/ediel/prodat/prodatRejectedOwnLines'
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielMessageById} from '@/lib/ediel/db'
@@ -30,7 +32,7 @@ function sourceIdentity(source:EdielMessageRow):string|null {
   if(!isEvidenceUuid(source.id)||!isEvidenceUuid(source.company_id)||!isEvidenceUuid(source.inbound_email_message_id)
     ||!['test','production'].includes(source.environment)||source.direction!=='inbound'
     ||source.message_standard!=='edifact'||source.message_family!=='PRODAT'||source.message_code!=='Z04'
-    ||typeof source.raw_payload!=='string'||Buffer.byteLength(source.raw_payload,'utf8')>262144
+    ||typeof source.raw_payload!=='string'||Buffer.byteLength(source.raw_payload,'utf8')>PRODAT_MAX_BYTES
     ||!isEvidenceRecord(source.execution_context_snapshot))return null
   const born=source.execution_context_snapshot.receivedProdatContext
   const received=parseSourceReceiptInstant(source.message_received_at),created=parseSourceReceiptInstant(source.created_at)
@@ -56,7 +58,9 @@ function physicalSource(source:EdielMessageRow) {
     ||application.length!==1||application[0]!=='23-DDQ-PRODAT'||segmentComposite(documents[0],1,wire.una)[0]!=='Z04'
     ||prodatRegisterReadingMarket(wire.segments,wire.una)!=='electricity'
     ||source.environment!==(segmentComposite(interchanges[0],11,wire.una)[0]==='1'?'test':'production'))return null
-  const grouped=prodatRegisterGroups(wire.segments,wire.una,'Z04')
+  // An installation that is rejected on its own line (209, 223) states nothing here. The others are read as if alone (NY.02).
+  const rejected=prodatRejectedOwnLines(wire.segments.map(row=>row.raw),wire.una,'Z04')
+  const grouped={groups:prodatRegisterGroups(wire.segments,wire.una,'Z04').groups.filter(group=>!rejected.has(group.lineIndex))}
   const first=grouped.groups.filter(group=>group.firstLineIndex===group.lineIndex)
   if(!first.length||grouped.groups.some(group=>group.messageIndex!==0||!group.validRegisterChain)
     ||first.some(group=>!group.itemId||!['9','89'].includes(group.identityAgency??'')))return null

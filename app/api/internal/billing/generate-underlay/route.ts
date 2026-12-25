@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { randomUUID } from 'node:crypto'
 import { errorCode, internalApiError, isSchemaError } from '@/lib/http/apiError'
 import { requireAdminApiAccess, requireAdminOperationalCompany } from '@/lib/admin/apiGuards'
-import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
+import { generateManualUnderlaysForCompany } from '@/lib/billing/manualUnderlayGeneration'
 import { isValidIdempotencyKey } from '@/lib/api/idempotencyKey'
 import { readUnderlayGenerationReceipt, type UnderlayGenerationIntent } from '@/lib/billing/underlayGenerationReceipt'
 import { parseBillingMonth } from '@/lib/time/stockholm'
@@ -130,7 +130,12 @@ async function generate(request: Request, observation: ReturnType<typeof observe
     observation?.enter()
     let result
     try {
-      result = await generateBillingUnderlaysForMonth({ companyId, billingMonth, createdBy: access.guard.userId, ...(intentKey === null ? {} : { intentKey }) })
+      const continueInParts = intentKey !== null && body.continue_in_parts === true &&
+        body.expected_company_id === companyId && body.expected_actor_user_id === access.guard.userId
+      result = await generateManualUnderlaysForCompany({
+        companyId, billingMonth, createdBy: access.guard.userId,
+        ...(intentKey === null ? {} : { intentKey }), ...(continueInParts ? { continueInParts } : {}),
+      })
       observation?.settled('fulfilled')
     } catch (error) {
       observation?.settled('rejected')
@@ -148,6 +153,7 @@ async function generate(request: Request, observation: ReturnType<typeof observe
     } finally {
       observation?.cleanup()
     }
+    if ('pending' in result) return NextResponse.json({ pending: result.pending }, { status: 202 })
     return NextResponse.json({ data: result })
   } catch (error) {
     if (intentKey !== null) {

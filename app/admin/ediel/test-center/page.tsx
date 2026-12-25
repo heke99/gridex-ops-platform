@@ -1,3 +1,4 @@
+import { testFeedback } from './feedback'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -64,7 +65,7 @@ async function listRecentRuns(): Promise<{
     .order('created_at', { ascending: false })
     .limit(8)
 
-  if (error) return { runs: [], warning: `Kunde inte läsa senaste testkörningar: ${error.message}` }
+  if (error) return { runs: [], warning: 'Testkörningarna kunde inte läsas. Läs in sidan på nytt.' }
   return { runs: (data ?? []) as RecentRunRow[], warning: null }
 }
 
@@ -75,7 +76,7 @@ async function listActiveLocks(): Promise<{ locks: ActiveLockRow[]; warning: str
     .is('released_at', null)
     .order('locked_at', { ascending: false })
     .limit(20)
-  if (error) return { locks: [], warning: `Kunde inte läsa aktiva testlås: ${error.message}` }
+  if (error) return { locks: [], warning: 'Testlåsen kunde inte läsas. Kontrollera låsen före nästa körning.' }
   return { locks: (data ?? []) as unknown as ActiveLockRow[], warning: null }
 }
 
@@ -86,6 +87,21 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   failed: 'Misslyckad',
   cancelled: 'Avbruten',
   completed: 'Klar',
+}
+
+function testEnvironment(value: string | null | undefined) {
+  switch (value) {
+    case 'tgt_test': return 'TGT / systemtest'
+    case 'agt_test': return 'AGT / aktörstest'
+    case 'bilateral_test': return 'Bilateralt test'
+    case 'production': return 'Produktion'
+    case 'test': return 'Test'
+    default: return 'Okänd miljö'
+  }
+}
+
+function testRole(value: string) {
+  return value === 'supplier' ? 'Elleverantör' : value === 'esco' ? 'Energitjänsteföretag' : 'Okänd roll'
 }
 
 export default async function EdielTestCenterPage({ searchParams }: TestCenterPageProps) {
@@ -115,8 +131,8 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
   return (
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
-        title="Ediel Test Center"
-        subtitle="Superadmin-yta för TGT/AGT, regression och transport/kryptering. Testerna använder samma backend-builders och parsers som produktion."
+        title="Ediels testcenter"
+        subtitle="Förbered TGT- och AGT-tester och granska kryptering och överföring. Testerna bygger och läser meddelanden på samma sätt som i produktion."
         userEmail={context.email}
         workspaceName="Platform"
         workspaceMode="platform"
@@ -128,7 +144,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
               : 'border-red-200 bg-red-50 text-red-800'
           }`}>
-            {runMessage}
+            {testFeedback(runStatus, runMessage)}
           </section>
         ) : null}
         {loadWarnings.map((warning) => (
@@ -139,7 +155,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h1 className="text-2xl font-black text-slate-950">Testfamiljer</h1>
           <p className="mt-2 max-w-3xl text-sm font-medium leading-6 text-slate-700">
-            Välj flöde nedan. Rå EDIFACT, parsed view, CONTRL, APERAK, UTILTS-ERR och felorsak visas i respektive befintlig test-/AGT-arbetsyta.
+            Välj flöde nedan. På testsidan kan du se EDIFACT-originalet, tolkningen, CONTRL, APERAK, UTILTS-ERR och eventuella fel.
           </p>
           <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {tabs.map((tab) => (
@@ -154,9 +170,9 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
 
         <section className="rounded-3xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
           <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Rekommenderat arbetssätt</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Kör fortsatt från gamla AGT/Systemtester</h2>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Kör tester i AGT eller Systemtester</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-emerald-900">
-            Det gamla flödet är fortfarande primärt för själva körningen. Test Center är en kontroll-/transportyta där du kan förbereda krypteringsmetadata och se status. För smidig körning: öppna AGT för L1-L7 eller Systemtester för TGT/UTILTS och kör testen därifrån.
+            Förbered krypteringen här och följ testets status. Öppna AGT för L1–L7 eller Systemtester för TGT och UTILTS när du ska köra testet.
           </p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Link href="/admin/ediel/agt" className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Öppna AGT</Link>
@@ -165,14 +181,14 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
         </section>
 
         <section className="rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Starta test-run</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Enkelt testval, backend äger Ediel-reglerna</h2>
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Starta testkörning</p>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Förbered testet</h2>
           <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-            Välj bolag, roll, testfall och transportläge. Backend hämtar route/certifikat från konfigurationen, lagrar expected flow och använder befintliga builders/parsers när testfallet kan förbereda outbound EDIFACT.
+            Välj bolag, roll, testfall och transportläge. Systemet hämtar sändningsväg och certifikat från inställningarna och sparar det förväntade förloppet.
           </p>
           <form action={prepareEdielTestCenterRunAction} className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <select aria-label="Bolag" name="companyId" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" required>
-              <option value="">Välj bolag/tenant</option>
+              <option value="">Välj bolag</option>
               {(companies ?? []).map((company) => (
                 <option key={company.id} value={company.id}>{company.name ?? company.id}</option>
               ))}
@@ -222,14 +238,14 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               Produktionslikt test
             </label>
             <button className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white">
-              Förbered test-run
+              Förbered testkörning
             </button>
           </form>
         </section>
 
         {activeLocks.length > 0 ? (
           <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">AGT test lock</p>
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">Testlås för AGT</p>
             <h2 className="mt-2 text-xl font-black text-amber-950">Ett AGT-test är redan aktivt</h2>
             <p className="mt-2 text-sm leading-6 text-amber-900">
               Avsluta eller markera det som misslyckat innan du startar ett nytt.
@@ -237,7 +253,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               {activeLocks.map((lock) => (
                 <div key={lock.id} className="rounded-2xl border border-amber-300 bg-white p-4">
-                  <div className="font-bold text-slate-950">{lock.environment_type} · {lock.actor_role} · {lock.message_family}</div>
+                  <div className="font-bold text-slate-950">{testEnvironment(lock.environment_type)} · {testRole(lock.actor_role)} · {lock.message_family}</div>
                   <div className="mt-1 text-xs text-slate-600">Bolag: {companyName(lock.company_id)} · Går ut: {formatAdminDateTime(lock.expires_at)}</div>
                   <form action={releaseEdielTestRunLockAction} className="mt-3 flex gap-2">
                     <input type="hidden" name="lockId" value={lock.id} />
@@ -253,10 +269,10 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Transport security</p>
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Säker överföring</p>
               <h2 className="mt-2 text-xl font-black text-slate-950">Krypterade och okrypterade testlägen</h2>
               <p className="mt-2 max-w-4xl text-sm leading-6 text-slate-700">
-                Test Center ska köra samma canonical EDIFACT-builder, parser och validator som produktion. Transportläget väljs efter att EDIFACT är byggd och validerad: okrypterat test skickar raw EDIFACT via SMTP/TLS, krypterat test paketerar samma payload med S/MIME och lagrar certifikatfingerprint.
+                Testet bygger och kontrollerar ett EDIFACT-meddelande före överföring via SMTP med TLS. Om du väljer kryptering skyddas själva meddelandet också med S/MIME och certifikatets fingeravtryck sparas.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -277,7 +293,7 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
 
           <div className="mt-5 grid gap-4 lg:grid-cols-3">
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-sm font-black text-slate-950">Progress UI</div>
+              <div className="text-sm font-black text-slate-950">Testets steg</div>
               <ol className="mt-3 space-y-1 text-sm text-slate-700">
                 <li>1. Förbereder EDIFACT</li>
                 <li>2. Validerar EDIFACT</li>
@@ -287,38 +303,38 @@ export default async function EdielTestCenterPage({ searchParams }: TestCenterPa
               </ol>
             </div>
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <div className="text-sm font-black text-amber-950">Route/certifikat guard</div>
+              <div className="text-sm font-black text-amber-950">Kontroll av sändningsväg och certifikat</div>
               <p className="mt-3 text-sm leading-6 text-amber-800">
-                Route saknar certifikat, certifikat saknas eller har gått ut blockerar krypterat test. Subadress kontrolleras bara när routeprofilen kräver den.
+                Krypterade tester stoppas om sändningsvägen saknar ett giltigt certifikat. Subadressen kontrolleras när sändningsvägen kräver den.
               </p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="text-sm font-black text-slate-950">Lagring per test run</div>
+              <div className="text-sm font-black text-slate-950">Sparade testuppgifter</div>
               <p className="mt-3 text-sm leading-6 text-slate-700">
-                `ediel_test_runs` lagrar encryption_mode, certificate_id, certificate_fingerprint_sha256, route_profile_id, expected_flow, actual_flow, raw_edifact och encrypted_payload_ref.
+                Systemet sparar uppgifter om kryptering, certifikat, sändningsväg, förväntat och faktiskt förlopp, EDIFACT-original och en hänvisning till krypterat innehåll.
               </p>
             </div>
           </div>
         </section>
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-          <h2 className="text-xl font-black text-slate-950">Senaste test-runs</h2>
+          <h2 className="text-xl font-black text-slate-950">Senaste testkörningar</h2>
           <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200">
             <table className="min-w-full text-sm">
               <thead className="bg-slate-100 text-left text-xs uppercase tracking-[0.14em] text-slate-600">
                 <tr><th className="p-3">Test</th><th className="p-3">Bolag</th><th className="p-3">Miljö</th><th className="p-3">Transport</th><th className="p-3">Skapad</th><th className="p-3">Status</th></tr>
               </thead>
               <tbody>
-                {recentRuns.length === 0 ? (
+                {!recentRunsResult.warning && recentRuns.length === 0 ? (
                   <tr><td colSpan={6} className="p-4 text-center text-slate-600">Inga testkörningar ännu.</td></tr>
                 ) : null}
                 {recentRuns.map((run) => (
                   <tr key={run.id} className="border-t border-slate-100">
-                    <td className="p-3 font-semibold">{run.test_suite} {run.test_case_code}<div className="text-xs font-normal text-slate-500">{run.role_code}</div></td>
+                    <td className="p-3 font-semibold">{run.test_suite} {run.test_case_code}<div className="text-xs font-normal text-slate-500">{testRole(run.role_code)}</div></td>
                     <td className="p-3">{companyName(run.company_id)}</td>
-                    <td className="p-3">{run.environment_type ?? '—'}</td>
-                    <td className="p-3">{run.encryption_mode === 'smime' ? 'Krypterad (S/MIME)' : run.encryption_mode ? run.encryption_mode : 'Okrypterad'}{run.route_profile_id ? null : <div className="text-xs text-slate-500">Ingen route vald</div>}</td>
+                    <td className="p-3">{testEnvironment(run.environment_type)}</td>
+                    <td className="p-3">{run.encryption_mode === 'smime' ? 'Krypterad (S/MIME)' : run.encryption_mode === 'none' ? 'Okrypterad' : 'Kontrollera krypteringen'}{run.route_profile_id ? null : <div className="text-xs text-slate-500">Ingen sändningsväg vald</div>}</td>
                     <td className="p-3 whitespace-nowrap">{formatAdminDateTime(run.created_at)}</td>
-                    <td className="p-3">{RUN_STATUS_LABELS[run.status] ?? run.status}{run.failure_reason ? <div className="text-xs text-red-700">{run.failure_reason}</div> : null}</td>
+                    <td className="p-3">{Object.hasOwn(RUN_STATUS_LABELS, run.status) ? RUN_STATUS_LABELS[run.status] : 'Okänd teststatus'}{run.failure_reason ? <div className="text-xs text-red-700">Testet rapporterade ett fel. Granska testresultatet före nästa försök.</div> : null}</td>
                   </tr>
                 ))}
               </tbody>

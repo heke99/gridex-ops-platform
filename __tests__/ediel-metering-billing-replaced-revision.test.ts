@@ -16,6 +16,10 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: async () => { if (io.phase === 'before-matcher') replace() } }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   async rpc(name: string, args: Row) {
+    if (name === 'gridex_metering_supply_period_match_v1') {
+      expect(args).toMatchObject({ p_company_id: company, p_metering_point_id: raw.metering_point_id })
+      return { data: { status: 'matched', customerId: raw.customer_id, supplyPeriodId: 'period' }, error: null }
+    }
     if (name === 'gridex_consume_utilts_metering_v1') {
       expect(args).toMatchObject({ p_company_id: company, p_source_message_id: 'original', p_transaction_id: contract.transactionId })
       return { data: raw, error: null }

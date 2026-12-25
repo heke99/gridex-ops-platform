@@ -25,6 +25,9 @@ async function run(request: NextRequest) {
     })
     return NextResponse.json({ ok: true, result })
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'automation_already_running') {
+      return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
+    }
     const traceId = randomUUID()
     console.error('[test-customer-wipe-storage] failed', { traceId, error })
     return NextResponse.json({ ok: false, error: 'Lagringsrensningen kunde inte köras.', code: 'test_customer_wipe_storage_failed', trace_id: traceId }, { status: 500 })

@@ -1,6 +1,7 @@
 // r4456: AV05
 // Avtalet bakom ett eget Z03H prövas mot de verkliga funktionerna i databasen: avstängt från början, godkänt av en
 // superadmin, bara inom sina dagar och bara för rätt bolag, miljö och nätföretag. Alla namn och nummer är syntetiska.
+import { createHash } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
@@ -72,6 +73,7 @@ beforeAll(async () => {
   before = await functions()
   await applyForwardMigration(db, MIGRATION)
   after = await functions()
+  await applyForwardMigration(db, '20270120600200_ediel_z03h_unsent_replacement.sql')
   untouched = { avtal: (await count('public.tenant_bilateral_agreements'))!, beslut: (await count('gridex_bilateral_prodat.start_h_decisions'))!, underlag: (await count('gridex_bilateral_prodat.profile_versions'))! }
   await db.exec(`
     -- Bytets övriga spärrar (avtal, fullmakt, villkor) prövas i egna prov.
@@ -352,7 +354,9 @@ describe('avtalets uppgifter', () => {
       p.prosrc ~ '(lock_\\w+_v1|actor_v1|FOR (UPDATE|SHARE))' locks, coalesce(p.proconfig::text ~ 'search_path=pg_catalog',false) path,
       array[has_function_privilege('anon',p.oid,'execute'),has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('service_role',p.oid,'execute')] open
       from pg_proc p where p.oid::regprocedure::text = any($1)`, [Object.keys(after).filter(name => /start_h_|guide_applies|bilateral_prodat_agreements?_v1|choose_bilateral_switch_h/.test(name))])).rows
-    expect(rows).toHaveLength(12)
+    // De tolv från avtalsmigreringen, och ersättningen av ett bekräftat byte som inte har gått ut (20270120600200).
+    expect(rows).toHaveLength(14)
+    expect(rows.map(row => row.name.replace(/\(.*/, ''))).toEqual(expect.arrayContaining(['start_h_replacement_v1', 'unsent_start_h_v1'].map(name => `gridex_bilateral_prodat.${name}`)))
     for (const row of rows) {
       expect(row, row.name).toMatchObject({ path: true, open: [false, false, !row.name.startsWith('gridex_bilateral_prodat.')] })
       if (row.locks) expect(row.volatile, row.name).toBe('v')
@@ -462,5 +466,146 @@ describe('själva meddelandet', () => {
     await approved(); await choose()
     expect(await check()).toBe('inget stopp')
     expect(await allowed(z03(reason))).toBeNull()
+  })
+})
+
+describe('ersätta eget osänt Z03H', () => {
+  const OLD = id(501), REQUEST = id(502), INTENT = id(503), NEW_INTENT = id(504)
+  const original = z03('Z25'), fresh = original.replace('LI:LI1', 'LI:LI2')
+  const allowed = (raw = fresh) => one<{ payloadHash: string; objects: Record<string, string>[] } | null>(
+    'select gridex_bilateral_prodat.outbound_capability_v1($1,$2,$3,$4) v', [COMPANY, HANDLER, 'production', raw])
+  async function queued() {
+    const agreement = await approved()
+    await choose()
+    const cap = (await allowed(original))!
+    await arrange(`
+      insert into public.outbound_requests(id,company_id,customer_id,request_type,source_type,source_id,operation_id,status,payload)
+        values ('${REQUEST}','${COMPANY}','${CUSTOMER}','supplier_switch','supplier_switch_request','${SWITCH}','${SWITCH}','queued','{"environment":"production"}');
+      insert into public.ediel_messages(id,company_id,direction,message_standard,message_family,message_code,environment,customer_id,site_id,metering_point_id,raw_payload,immutable_payload_hash,created_by,intent_id,switch_request_id,outbound_request_id,status,rule_profile_version_id,rule_pack_checksum,canonical_rule_pack_id,communication_route_id,route_profile_id,application_reference,source_operation_id,immutable_rendered_at)
+        values ('${OLD}','${COMPANY}','outbound','edifact','PRODAT','Z03','production','${CUSTOMER}','${SITE}','${POINT}','${original.replaceAll("'", "''")}','${cap.payloadHash}','${HANDLER}','${INTENT}','${SWITCH}','${REQUEST}','queued','${id(22)}','syntetisk','${PACK}','${id(30)}','${id(31)}','23-DDQ-PRODAT','${SWITCH}',now());
+      insert into public.ediel_outbox(company_id,environment,ediel_message_id,lock_key,status)
+        values ('${COMPANY}','production','${OLD}','${OLD}','queued');
+      insert into gridex_bilateral_prodat.outbound_operations(message_id,company_id,environment,actor_user_id,payload_hash,capability,creation_txid)
+        values ('${OLD}','${COMPANY}','production','${HANDLER}','${cap.payloadHash}','${JSON.stringify(cap)}',txid_current());
+      insert into gridex_bilateral_prodat.outbound_receipts(message_id,company_id,witness_id,payload_hash)
+        values ('${OLD}','${COMPANY}','${id(505)}','${cap.payloadHash}');
+      insert into gridex_received_sources.switch_originals(message_id,company_id,switch_id,intent_id,outbound_request_id,payload_hash,contract_id,contract_hash,original_object,previous_switch,resulting_switch,actor_user_id)
+        values ('${OLD}','${COMPANY}','${SWITCH}','${INTENT}','${REQUEST}','${cap.payloadHash}','${CONTRACT}','${cap.objects[0].contractHash}','{"li":"LI1","reason":"Z25"}','{"status":"draft"}','{}','${HANDLER}');
+      update public.supplier_switch_requests set status='queued',outbound_z03_message_id='${OLD}',rff_li_reference='LI1' where id='${SWITCH}';
+      insert into public.ediel_message_intents(id,company_id,environment,message_family,message_code,business_process,sender_ediel_id,receiver_ediel_id,application_reference,customer_id,customer_site_id,supplier_switch_request_id,operation_id,metering_point_id,interchange_reference,message_reference,transaction_reference,payload,idempotency_key,validation_status,created_by)
+        values ('${NEW_INTENT}','${COMPANY}','production','PRODAT','Z03','supplier_switch','12345','54321','23-DDQ-PRODAT','${CUSTOMER}','${SITE}','${SWITCH}','${SWITCH}','${OBJECT}','I','1','LI2','{"replacesMessageId":"${OLD}","forceRegenerate":true,"transactionSubtype":"H","reasonForTransaction":"Z25"}','syntetisk','validated','${HANDLER}')
+    `)
+    return agreement
+  }
+  it('det nya utkastet får eget LI innan originalet släpps, bara medan avtalet gäller', async () => {
+    const agreement = await queued()
+    expect(await allowed()).toMatchObject({ objects: [{ switchId: SWITCH, contractId: CONTRACT, pointId: POINT, lineItemReference: 'LI2' }] })
+    expect(await allowed(original)).not.toBeNull()
+    expect(await allowed(fresh.replace('LI:LI2', 'LI:LI3'))).toBeNull()
+    expect(await allowed(fresh.replace('BGM+Z03', 'BGM+Z08'))).toBeNull()
+    await withdraw(agreement)
+    expect(await allowed()).toBeNull()
+    expect(await one('select outbound_z03_message_id v from public.supplier_switch_requests where id=$1', [SWITCH])).toBe(OLD)
+  })
+  // Behåll de riktiga kontrollerna av avtal och ägarskap, skapandet av originalet och själva köbytet.
+  // Simulera det omgivande regelunderlaget, bindningen och köläggningen lokalt. Inget lämnar databasen.
+  it('det osända originalet ligger kvar tills utkast och utskick byts i ett steg', async () => {
+    await queued()
+    await db.exec(`
+      set local session_replication_role = replica;
+      alter table public.audit_logs enable always trigger audit_logs_normalize_context_v1;
+      alter table public.ediel_messages enable always trigger ediel_bilateral_prodat_original_owner;
+      create or replace function gridex_ediel_outbound_owner.prepare_v1(p_input jsonb) returns jsonb language sql as $f$
+        insert into gridex_ediel_outbound_owner.witnesses(company_id,actor_user_id,environment,payload_sha256,family,code,context,evidence)
+        values ('${COMPANY}','${HANDLER}','production',encode(sha256(convert_to(p_input->>'rawPayload','UTF8')),'hex'),'PRODAT','Z03','{}','{}')
+        returning jsonb_build_object('witnessId',id) $f$;
+      create or replace function gridex_ediel_source_rules.capture_v1(p_company_id uuid, p_message_id uuid) returns jsonb language sql as $f$
+        insert into gridex_ediel_outbound_owner.consumptions(witness_id,source_message_id,company_id,environment,payload_sha256)
+          select witness_id,message_id,company_id,'production',payload_hash from gridex_bilateral_prodat.outbound_receipts where message_id=p_message_id;
+        insert into gridex_ediel_source_rules.receipts(source_message_id,company_id,environment,direction,payload_sha256,evidence)
+          select message_id,company_id,'production','outbound',payload_hash,'{}' from gridex_bilateral_prodat.outbound_receipts where message_id=p_message_id;
+        update public.ediel_messages set immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex'),immutable_rendered_at=now()
+          where id=p_message_id returning '{}'::jsonb $f$;
+      create or replace function public.ediel_bind_switch_original_v1(p_company_id uuid,p_switch_id uuid,p_message_id uuid,p_actor_user_id uuid) returns jsonb language plpgsql as $f$
+        begin
+          if (select outbound_z03_message_id from public.supplier_switch_requests where id=p_switch_id) is not null then raise exception 'already_bound'; end if;
+          perform gridex_bilateral_prodat.require_outbound_original_v1(m,false) from public.ediel_messages m where m.id=p_message_id;
+          insert into gridex_received_sources.switch_originals(message_id,company_id,switch_id,intent_id,outbound_request_id,payload_hash,contract_id,contract_hash,original_object,previous_switch,resulting_switch,actor_user_id)
+            select m.id,m.company_id,p_switch_id,m.intent_id,m.outbound_request_id,m.immutable_payload_hash,'${CONTRACT}',op.capability#>>'{objects,0,contractHash}',
+              jsonb_build_object('li',op.capability#>>'{objects,0,lineItemReference}','reason','Z25'),'{"status":"draft"}','{}',p_actor_user_id
+            from public.ediel_messages m join gridex_bilateral_prodat.outbound_operations op on op.message_id=m.id where m.id=p_message_id;
+          update public.supplier_switch_requests set outbound_z03_message_id=p_message_id,status='queued',
+            rff_li_reference=(select original_object->>'li' from gridex_received_sources.switch_originals where message_id=p_message_id) where id=p_switch_id;
+          return jsonb_build_object('status','bound','messageId',p_message_id);
+        end $f$;
+      create or replace function public.gridex_enqueue_normal_supplier_switch_v1(p_company_id uuid,p_switch_id uuid,p_intent_id uuid,p_message_id uuid,p_outbound_request_id uuid,p_actor_user_id uuid,p_expected_payload_hash text) returns jsonb language sql as $f$
+        update public.ediel_messages set status='queued' where id=p_message_id and immutable_payload_hash=p_expected_payload_hash
+          returning jsonb_build_object('status','queued','messageId',id,'authorizesProviderEntry',false,'deliveryProven',false) $f$;
+    `)
+    const probe = () => one('select public.ediel_replace_unsent_switch_z03_v1($1,$2,$3,$4) v', [COMPANY, SWITCH, 'production', HANDLER])
+    expect(await probe()).toEqual({ status: 'released', replacesMessageId: OLD })
+    const draft = { companyId: COMPANY, direction: 'outbound', messageStandard: 'edifact', messageFamily: 'PRODAT', messageCode: 'Z03',
+      environment: 'production', customerId: CUSTOMER, siteId: SITE, meteringPointId: POINT, switchRequestId: SWITCH, sourceOperationId: SWITCH,
+      intentId: NEW_INTENT, transportType: 'email', rulePackSnapshot: {}, contrlStatus: 'pending', aperakStatus: 'pending', utiltsErrStatus: 'not_required', rawPayload: fresh, status: 'draft', requiresContrl: true, requiresAperak: true, wasSmimeEncrypted: false, cmsExpectedReceiverPresent: false,
+      canonicalRulePackId: PACK, ruleProfileVersionId: id(22), rulePackChecksum: 'syntetisk', communicationRouteId: id(30), routeProfileId: id(31), applicationReference: '23-DDQ-PRODAT' }
+    const create = (d: object) => one<{ message: { id: string; status: string; outbound_request_id: string | null } }>(
+      'select public.ediel_create_bilateral_prodat_original_v1($1,$2,$3) v', [COMPANY, HANDLER, d])
+    expect(await refused(() => create({ ...draft, messageCode: 'Z08' }))).toBe('bilateral_prodat_outbound_operation_conflict')
+    expect(await refused(() => create({ ...draft, intentId: id(1000) }))).toBe('bilateral_prodat_outbound_operation_conflict')
+    const created = (await create(draft))!
+    expect(created.message).toMatchObject({ status: 'draft', outbound_request_id: null })
+    const next = created.message.id
+    expect(await create(draft)).toMatchObject({ replayed: true, message: { id: next, status: 'draft' } })
+    const swap = (message = next, raw = fresh, prior = OLD, request = id(610)) => one('select public.ediel_replace_unsent_switch_z03_v1($1,$2,$3,$4,$5,$6,$7,$8) v', [COMPANY, SWITCH, 'production', HANDLER, message,
+      createHash('sha256').update(raw).digest('hex'), prior, { id: request, customer_id: CUSTOMER, operation_id: SWITCH, channel_type: 'ediel_partner',
+        ack_policy: {}, blocking_reasons: [], required_admin_actions: [], route_decision_payload: {}, payload: { environment: 'production' } }])
+    const current = () => one('select outbound_z03_message_id v from public.supplier_switch_requests where id=$1', [SWITCH])
+    expect(await current()).toBe(OLD)
+    await db.exec(`savepoint before_attempt; update public.ediel_outbox set attempts=1 where ediel_message_id='${OLD}'`)
+    expect(await swap()).toMatchObject({ status: 'kept' })
+    expect(await current()).toBe(OLD)
+    await db.exec('rollback to savepoint before_attempt')
+    expect(await swap()).toMatchObject({ status: 'queued', messageId: next, cancelledMessageIds: [OLD], authorizesProviderEntry: false, deliveryProven: false })
+    expect(await current()).toBe(next)
+    expect(await one('select status v from public.ediel_messages where id=$1', [OLD])).toBe('cancelled')
+    expect(await one('select status v from public.ediel_outbox where ediel_message_id=$1', [OLD])).toBe('superseded')
+    expect(await create(draft)).toMatchObject({ replayed: true, message: { id: next } })
+    expect(await probe()).toEqual({ status: 'released', replacesMessageId: next })
+    const third = { ...draft, rawPayload: fresh.replace('LI:LI2', 'LI:LI3'), intentId: id(611) }
+    await db.exec(`
+      insert into public.ediel_message_intents(id,company_id,environment,message_family,message_code,business_process,sender_ediel_id,receiver_ediel_id,application_reference,customer_id,customer_site_id,supplier_switch_request_id,operation_id,metering_point_id,interchange_reference,message_reference,transaction_reference,payload,idempotency_key,validation_status,created_by)
+      select '${third.intentId}',company_id,environment,message_family,message_code,business_process,sender_ediel_id,receiver_ediel_id,application_reference,customer_id,customer_site_id,supplier_switch_request_id,operation_id,metering_point_id,'I3','1','LI3',payload||'{"replacesMessageId":"${next}"}','tredje','validated',created_by
+        from public.ediel_message_intents where id='${NEW_INTENT}'`)
+    const last = (await create(third))!.message.id
+    expect(await swap(last, third.rawPayload, next, id(612))).toMatchObject({ status: 'queued', messageId: last, cancelledMessageIds: [next] })
+    expect(await current()).toBe(last)
+    expect(await create(third)).toMatchObject({ replayed: true, message: { id: last } })
+    expect(await refused(() => create(draft))).toBe('bilateral_prodat_outbound_operation_conflict')
+    expect(await count('public.ediel_messages')).toBe(3)
+    expect(await count('gridex_ediel_transport.attempts')).toBe(0)
+  })
+  it.each([
+    ['annat bolag', `update public.ediel_messages set company_id='${OTHER}'`],
+    ['annan miljö', "update public.ediel_messages set environment='test'"],
+    ['annan mätpunkt', `update public.ediel_messages set metering_point_id='${id(800)}'`],
+    ['annat avtal', `update gridex_received_sources.switch_originals set contract_id='${id(801)}'`],
+    ['ändrat avtalsunderlag', "update gridex_received_sources.switch_originals set contract_hash=repeat('a',64)"],
+    ['annat ärende', `update public.ediel_messages set switch_request_id='${id(802)}'`],
+    ['ändrat original', "update public.ediel_messages set raw_payload=raw_payload || 'x'"],
+    ['saknat kvitto', 'delete from gridex_bilateral_prodat.outbound_receipts'],
+    ['omsändning', `update gridex_received_sources.switch_originals set recovery_operation_id='${id(803)}'`],
+    ['skickat', "update public.ediel_messages set status='sent'"],
+    ['sändningstid', 'update public.ediel_messages set message_sent_at=now()'],
+    ['osäker leverans', "update public.ediel_outbox set status='delivery_uncertain'"],
+    ['påbörjat försök', 'update public.ediel_outbox set send_attempt_count=1'],
+    ['tidigare transport', `insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding)
+      values (gen_random_uuid(),'${OLD}','${COMPANY}','production','${HANDLER}','{}','{}')`],
+    ['fel avsikt', "update public.ediel_message_intents set payload=payload-'replacesMessageId'"],
+    ['fel handläggare', `update public.ediel_message_intents set created_by='${ADMIN}'`],
+    ['andra meddelanden', "update public.ediel_message_intents set message_code='Z08'"],
+  ])('med %s kvalificeras ingen ersättning', async (_, change) => {
+    await queued()
+    await arrange(change)
+    expect(await allowed()).toBeNull()
   })
 })

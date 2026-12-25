@@ -15,7 +15,7 @@ vi.mock('@/lib/energy/websiteResolutionCache', () => ({ purgeExpiredEnergyLookup
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string) => (name === 'gridex_reconcile_grid_owner_mappings_v1'
     ? { data: null, error: { code: '23505', message: 'synthetic mapping conflict' } }
-    : { data: 0, error: null }),
+    : { data: name === 'gridex_acquire_automation_lock' || name === 'gridex_release_automation_lock' ? true : 0, error: null }),
   from(table: string) {
     const predicates: Array<(row: Record<string, any>) => boolean> = []
     let patch: Record<string, any> | null = null

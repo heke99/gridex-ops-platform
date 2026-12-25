@@ -150,7 +150,7 @@ it.skipIf(!localChromium).each(['signed','brp'] as const)('opens the %s proposal
     expect(actions.filter(a=>a==='draft')).toHaveLength(2)
     await page.getByRole('link', { name:'Öppna meddelandet' }).click()
     await page.getByRole('heading', { name:'PRODAT Z09' }).waitFor()
-    expect(await page.locator('body').innerText()).toContain('Transaction ref: ' + code + '-TEST')
+    expect(await page.locator('body').innerText()).toContain('Transaktion: ' + code + '-TEST')
     expect(await page.getByRole('button', {name:'Skick blockerat'}).isDisabled()).toBe(true)
     await page.goBack()
     await open.click()

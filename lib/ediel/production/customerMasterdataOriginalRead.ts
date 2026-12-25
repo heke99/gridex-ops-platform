@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {supabaseService} from '@/lib/supabase/service'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -30,7 +31,7 @@ function originalIdentity(source:EdielMessageRow):string|null {
  if(![source.id,source.company_id,source.created_by,source.customer_id,source.intent_id,source.communication_route_id].every(isEvidenceUuid)
   ||source.direction!=='outbound'||source.message_standard!=='edifact'||source.message_family!=='PRODAT'||source.message_code!=='Z03'
   ||!['test','production'].includes(source.environment)||typeof source.raw_payload!=='string'
-  ||Buffer.byteLength(source.raw_payload,'utf8')>262144||stored.immutable_payload_hash!==evidenceHash(source.raw_payload)
+  ||Buffer.byteLength(source.raw_payload,'utf8')>PRODAT_MAX_BYTES||stored.immutable_payload_hash!==evidenceHash(source.raw_payload)
   ||parseSourceReceiptInstant(stored.immutable_rendered_at)===null)return null
  return evidenceHash(JSON.stringify([source.id,source.company_id,source.environment,source.direction,source.message_standard,
   source.message_family,source.message_code,source.message_version,source.application_reference,source.raw_payload,

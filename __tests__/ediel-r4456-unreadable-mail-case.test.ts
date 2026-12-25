@@ -187,7 +187,7 @@ describe('ett oläsbart mejl hämtat av jobbet', () => {
     stack.signIn(operator, companyA)
     expect(await countUnattributedItems()).toBe(1)
     const automation = renderToStaticMarkup(await (await import('@/app/admin/ediel/automation/page')).default() as ReactElement)
-    expect(automation).toMatch(/>Unresolved<\/p><p[^>]*>0</)
+    expect(automation).toMatch(/>Osäkra matchningar<\/p><p[^>]*>0</)
     expect(automation).toMatch(/>Utan bolag<\/p><p[^>]*>1</)
     const tower = renderToStaticMarkup(await (await import('@/app/admin/ediel/control-tower/page')).default({ searchParams: Promise.resolve({}) }) as ReactElement)
     expect(tower).toMatch(/>Ärenden utan bolag<\/p><p[^>]*>1</)
@@ -315,7 +315,7 @@ describe('diagnosen är inget Ediel-meddelande', () => {
     const html = await messagePage(messageId)
     expect(html).toContain('Det finns ingen kvittens att räkna om.')
     expect(html).toContain(`href="/admin/inbound-mail/${mail}"`)
-    expect(html).not.toContain('Räkna om ACK / runtime')
+    expect(html).not.toContain('Räkna om kvittens')
   }, 60_000)
 
   it.each([['utan bolag', undefined], ['i ett bolag', companyA]])('kan inte döljas %s: granskningen avslutas på mejlets sida', async (_label, companyId) => {

@@ -48,6 +48,15 @@ for (const field of ['327', '324', '325', '226', '322', '209'] as const) it(`Z15
   expect(decision.responsePlan.some(plan => plan.family === 'APERAK' && plan.outcome === 'positive')).toBe(false)
 })
 
+it('Z15C without its installation (209) keeps one rejected decision for its own line and answers 41/209', () => {
+  const decision = resolveCanonicalRuntimeDecision(msg('Z15', 'Z24', 'CASE-ALPHA', omitField('Z15', '209')))
+  expect(decision.prodatApplicationValidation).toMatchObject({ headerDecision: 'accepted', coverage: 'canonical_own_application_only' })
+  expect(decision.prodatApplicationValidation!.objects).toEqual([expect.objectContaining({ objectId: null, identityAgency: null,
+    applicationDecision: 'rejected', reasonCodes: ['FIELD_MATRIX_REQUIRED_FIELD_MISSING'] })])
+  expect(decision.responsePlan.filter(plan => plan.family === 'APERAK').map(plan => [plan.outcome, (plan.applicationErrors ?? []).map(error => [error.ercCode, error.fieldCode])]))
+    .toEqual([['negative', [['41', '209']]]])
+})
+
 it('Z15C correlates the exact prior received Z15 without a Z18', () => {
   const message = msg('Z15', 'Z24')
   const ending = { ...msg('Z15'), id: prior().id, created_at: '2026-09-19T00:00:00Z', message_received_at: '2026-09-19T00:00:00Z' }

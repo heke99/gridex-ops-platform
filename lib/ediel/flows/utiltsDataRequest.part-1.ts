@@ -10,6 +10,7 @@ import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
+import { historicalRequestOwner } from '../utilts/e66SupplyPeriod'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { createEdielMessageEvent, linkEdielMessage } from '@/lib/ediel/db'
@@ -974,6 +975,7 @@ export async function createUtiltsRuntimeAcks(params: {
 }
 
 export async function matchUtiltsTransactionsForTenant(params: {
+  onPointReadError?: (point: string) => void
   message: EdielMessageRow
   facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts']
 }): Promise<UtiltsTransactionMatch[]> {
@@ -996,9 +998,21 @@ export async function matchUtiltsTransactionsForTenant(params: {
     )
     const externalMeteringPointId = stringOrNull(transaction.meterPointId)
     const externalGridAreaId = stringOrNull(transaction.gridAreaId)
-    const meteringPointId = externalMeteringPointId
-      ? await matchMeteringPointIdByIdentifier({ companyId, identifiers: [externalMeteringPointId], requireUnique: params.facts.messageCode==='E66' })
-      : (transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null)
+    let meteringPointId: string | null
+    if (!externalMeteringPointId) {
+      meteringPointId = transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null
+    } else {
+      try {
+        meteringPointId = await matchMeteringPointIdByIdentifier({
+          companyId, identifiers: [externalMeteringPointId], requireUnique: params.facts.messageCode === 'E66',
+        })
+      } catch (error) {
+        if (!params.onPointReadError || params.facts.messageCode !== 'E66' ||
+          (error && typeof error === 'object' && 'code' in error && error.code === '42501')) throw error
+        params.onPointReadError(externalMeteringPointId)
+        meteringPointId = null
+      }
+    }
     const siteAndCustomer = meteringPointId
       ? await matchSiteAndCustomerForMeteringPoint({ meteringPointId, companyId })
       : null
@@ -1150,7 +1164,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const exactPoint = physicalMatches.length && physicalPoints.size===1 ? physicalMatches[0].meteringPointId : null
   const transactionMeteringPointId = params.transactionMatches?.find(match => match.meteringPointId)?.meteringPointId ?? null
   const meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
-  const siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
+  let siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
   const requestReferences = isE66 ? readOriginalE66RequestReferences(message) : []
   const reference = requestReferences.length===1 ? requestReferences[0] : null
   const e66 = isE66 && message.company_id ? await findE66GridOwnerDataRequest({
@@ -1165,6 +1179,11 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     : null
   let issue: E66RequestReferenceIssue | null = e66?.issue ?? null
   if (isE66 && requestCandidate) {
+    if (!issue && !periodMatch?.disjoint && periodMatch?.sentPeriod && meteringPointId && message.company_id &&
+        siteAndCustomer?.customerId !== requestCandidate.customer_id) {
+      siteAndCustomer = await historicalRequestOwner(message.company_id, meteringPointId, siteAndCustomer?.gridOwnerId ?? null,
+        requestCandidate, periodMatch.sentPeriod) ?? siteAndCustomer
+    }
     if (siteAndCustomer?.customerId !== requestCandidate.customer_id ||
       (requestCandidate.site_id !== null && siteAndCustomer?.siteId !== requestCandidate.site_id)) issue='point_mismatch'
     else if (periodMatch?.disjoint) issue='disjoint_period'

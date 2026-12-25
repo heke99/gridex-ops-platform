@@ -43,17 +43,28 @@ assertContains('lib/opsMaster/readiness.ts', [
 ])
 
 assertContains('app/admin/customers/[id]/page.tsx', [
+  "export { CustomerAdminDetailPage as default } from './page.part-4'",
+])
+
+assertContains('app/admin/customers/[id]/page.part-4.tsx', [
+  'export async function CustomerAdminDetailPage',
   'legal-readiness',
-  'CustomerLegalReadinessCard',
-  'opsMasterReadiness',
+  '<CustomerLegalReadinessCard',
+  'readiness={opsMasterReadiness}',
   'Juridik och godkännanden',
 ])
 
 assertContains('components/admin/customers/CustomerLegalReadinessCard.tsx', [
-  'Kan starta leverantörsbyte',
-  'Kan begära anläggningsuppgifter',
-  'Kan skicka kundmail',
-  'Eventkedja per kund',
+  // The card now reports the two scoped powers separately. Neither
+  // is a blanket statement that the customer is ready for an action.
+  "title='Fullmakt för leverantörsbyte'",
+  'ok={switchUsable}',
+  'sameCustomer(switchPoa)',
+  "title='Fullmakt för anläggningsuppgifter'",
+  'ok={facilityUsable}',
+  'sameCustomer(facilityPoa)',
+  "title='Juridiska godkännanden' ok={legalLooksAccepted}",
+  'Kundhistorik ({timeline.length})',
 ])
 
 assertContains('app/admin/companies/[id]/page.tsx', [
@@ -61,21 +72,37 @@ assertContains('app/admin/companies/[id]/page.tsx', [
   'legal-master',
   'Skapa juridisk version',
   // Legal readiness copy was consolidated onto the canonical readiness banner.
-  'Canonical readiness: blockerad',
+  'Publiceringskontroll: blockerad',
 ])
 
+// Follow the public exports to the split implementation, including
+// rejection of a mismatched bundle and recording the customer's evidence.
 assertContains('lib/website/publicContracts.ts', [
-  'listPublishedLegalVersions',
-  'offerWithLegalVersions',
-  'legal_versions',
+  'listPublicContractOffers', "from './publicContracts.part-3'",
+])
+assertContains('lib/website/publicContracts.part-2.ts', [
+  'function listPublishedLegalVersions(', 'function hasExactCanonicalLegalVersions(',
+])
+assertContains('lib/website/publicContracts.part-3.ts', [
+  'function listPublicContractOffers(',
+  'if (!hasExactCanonicalLegalVersions(legalVersions))',
+  "reject(offer, 'PUBLICATION_LEGAL_BUNDLE_INCONSISTENT')",
+  'legal_versions: legalVersions',
 ])
 
 assertContains('lib/website/customerApplications.ts', [
-  'legal_acceptance',
-  'assertWebsiteLegalAcceptances',
-  'persistCustomerLegalAcceptances',
-  'legal_versions_missing',
-  'legal_acceptance_missing',
+  'processWebsiteCustomerApplication', "from './customerApplicationProcess'",
+])
+assertContains('lib/website/customerApplicationProcess.ts', [
+  'assertWebsiteLegalAcceptances({', 'persistCustomerLegalAcceptances({',
+])
+assertContains('lib/website/customerApplicationLegal.ts', [
+  "stage: 'legal_acceptance'",
+  'function assertWebsiteLegalAcceptances(',
+  'function persistCustomerLegalAcceptances(',
+  "code: 'offer_legal_versions_missing'",
+  "code: 'legal_acceptance_missing'",
+  'customer_legal_acceptances',
 ])
 
 console.log('Batch M OPS master regression: OK')

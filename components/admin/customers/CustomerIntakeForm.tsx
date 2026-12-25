@@ -596,7 +596,7 @@ export default function CustomerIntakeForm({
           {state.duplicateReviewRequired && state.duplicateWarnings?.length ? (
             <div className="mt-3 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs text-amber-900">
               <div className="font-semibold">
-                Möjlig dubblett behöver granskas.
+                Uppgifter som behöver granskas
               </div>
               <ul className="mt-1 list-disc space-y-1 pl-4">
                 {state.duplicateWarnings.slice(0, 3).map((warning) => (
@@ -1124,6 +1124,11 @@ export default function CustomerIntakeForm({
                     <option value="earliest_possible">Snarast möjligt</option>
                     <option value="specific_date">Valt datum</option>
                   </select>
+                  <span className="text-xs text-slate-600">
+                    {startMode === "earliest_possible"
+                      ? "Det tidigaste möjliga datumet beräknas när du sparar."
+                      : "Ange önskat datum i Avtalsstart."} Nätägaren bekräftar startdatumet för bytet.
+                  </span>
                   <FieldError state={state} name="requestedStartMode" />
                 </label>
               ) : null}
@@ -1391,8 +1396,11 @@ export default function CustomerIntakeForm({
               className="min-w-0 w-full rounded-2xl border border-slate-300 px-4 py-3"
             />
             <span className="text-xs text-slate-600">
-              När fullmakten är uppladdad kan uppgifter begäras och bytet
-              fortsätta.
+              Spara kunden med fullmakten.{" "}
+              {nextStepAccess.canRequestData
+                ? "Du kan sedan välja Begär uppgifter direkt."
+                : "En behörig handläggare kan sedan begära uppgifter."}{" "}
+              Fullmakten ersätter inte kundens underskrift på avtalet.
             </span>
           </label>
 

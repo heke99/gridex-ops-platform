@@ -32,6 +32,7 @@ beforeAll(async()=>{
     for(const name of ['20261227000000_ediel_supply_reception','20270110120000_last_resort_role','20270120330000_ediel_match_production_reference',
       '20270120335000_ediel_saved_production_reference','20270120433001_ediel_first_production_reference']) await applyForwardMigration(db,name)
     await applyForwardMigration(db,'20270120541600_late_supply_ground')
+    await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   })
   await pendingConsumption(io.db,c,'735123456789012352')
   await seed(io.db,['tenant_actor_identifiers','tenant_actor_roles','tenant_ediel_profiles'].map(t=>

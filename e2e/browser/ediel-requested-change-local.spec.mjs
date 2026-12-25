@@ -7,9 +7,9 @@ const f=enabled?JSON.parse(readFileSync(process.env.GRIDEX_RCS_FIXTURE_PATH,'utf
 async function login(page,email){await page.goto('/login');await page.getByLabel('E-post').fill(email);await page.getByLabel('Lösenord').fill(process.env.GRIDEX_EDIEL_CASE_TEST_PASSWORD);await page.getByRole('button',{name:'Logga in'}).click();await page.waitForURL(u=>!u.pathname.startsWith('/login'))}
 const detail=id=>`/admin/ediel/requested-changes?artifactId=${id}`
 test('actual browser upload, independent review and keyboard queue persist once without a real send',async({browser},info)=>{
- const writer=await browser.newPage();await login(writer,f.submitterEmail);await writer.goto('/admin/ediel/requested-changes');await expect(writer.getByRole('heading',{name:'Ändringsunderlag',exact:true})).toBeVisible()
+ // On 1 October Stockholm observes daylight saving time. Field 216 uses standard time.
+ const writer=await browser.newPage({timezoneId:'Europe/Stockholm'});await login(writer,f.submitterEmail);await writer.goto('/admin/ediel/requested-changes');await expect(writer.getByRole('heading',{name:'Ändringsunderlag',exact:true})).toBeVisible()
  await writer.getByLabel('Kund, anläggning och leveransperiod').selectOption(f.periodId)
- // The field itself is read as Swedish normal time, whatever zone the browser runs in.
  await writer.getByLabel('Gäller från, kl. 00.00 i svensk normaltid (UTC+1)',{exact:true}).fill('2026-10-01T00:00')
  await writer.getByLabel('Originalunderlag',{exact:true}).setInputFiles({name:'synthetic-source.txt',mimeType:'text/plain',buffer:Buffer.from(f.sourceText)})
  await writer.getByLabel('Underlagets beteckning').fill(f.browser.source.reference);await writer.getByLabel('Version',{exact:true}).fill('1')
@@ -19,6 +19,7 @@ test('actual browser upload, independent review and keyboard queue persist once 
  await writer.getByLabel('Typ av mottagaridentitet').selectOption('SE1')
  const archivedResponse=writer.waitForResponse(r=>r.url().endsWith('/api/ediel/requested-change-sources')&&r.request().method()==='POST')
  await writer.getByRole('button',{name:'Arkivera underlag',exact:true}).click();const response=await archivedResponse;expect(response.status()).toBe(201);expect(response.headers()['cache-control']).toBe('private, no-store');const archived=await response.json();expect(archived.sourceHash).toBe(f.browserSourceHash)
+ expect(response.request().postDataJSON().effectiveAt).toBe(f.browser.effectiveAt)
  await expect(writer.getByText(f.browserSourceHash,{exact:true})).toBeVisible();await expect(writer.getByRole('button',{name:'Köa ändringsbegäran',exact:true})).toHaveCount(0)
  await writer.getByLabel('Beslut',{exact:true}).selectOption('approve');await writer.getByLabel('Motivering',{exact:true}).fill('Synthetic forbidden self review')
  const selfResponse=writer.waitForResponse(r=>r.url().endsWith(`/${archived.artifactId}/review`)&&r.request().method()==='POST');await writer.getByRole('button',{name:'Registrera granskning'}).click();expect((await selfResponse).status()).toBe(403)

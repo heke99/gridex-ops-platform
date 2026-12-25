@@ -3,7 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { saveUnderlayIntent, type UnderlayClientScope } from '@/lib/billing/underlayGenerationClient'
+import { requestUnderlayReceipt, saveUnderlayIntent, type UnderlayClientScope } from '@/lib/billing/underlayGenerationClient'
 import { hasPendingUnderlayHistoryQualification, heldUnderlayPoints, parseUnderlayGenerationResult } from '@/lib/billing/underlayGenerationResult'
 
 type Props = Omit<UnderlayClientScope, 'billingMonth'> & { initialMonth: string }
@@ -34,15 +34,7 @@ export default function GenerateUnderlayForm({ companyId, actorUserId, initialMo
         setError('Begäran kunde inte sparas i webbläsaren. Inget anrop gjordes.')
         return
       }
-      const response = await fetch('/api/internal/billing/generate-underlay', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
-        body: JSON.stringify({
-          billing_month: billingMonth,
-          expected_company_id: companyId,
-          expected_actor_user_id: actorUserId,
-        }),
-      })
+      const response = await requestUnderlayReceipt({ companyId, actorUserId, billingMonth }, key)
       const body = await response.json()
       if (!response.ok) {
         if (response.status === 409 && body?.code === 'billing_underlay_client_scope_changed') {

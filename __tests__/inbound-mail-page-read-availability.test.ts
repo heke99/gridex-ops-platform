@@ -24,7 +24,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
       const key = counting ? `count:${table}:${filters.join('&')}` : table
       if (io.fail.has(key) || io.fail.has(counting ? 'count:*' : '-')) return resolve({ data: null, count: null, error: { message: `synthetic ${key} failure` } })
       if (counting) return resolve({ data: null, count: 0, error: null })
-      if (table === 'ediel_mailboxes') return resolve({ data: [{ id: 'mailbox-1', mailbox_name: 'Synthetic shared', company_id: null, environment: 'test', is_active: true, metadata: { scope: 'platform_shared' }, updated_at: '2026-11-01T00:00:00Z' }], error: null })
+      if (table === 'ediel_mailboxes') return resolve({ data: [{ id: 'mailbox-1', mailbox_name: 'Synthetic shared', last_error: 'unexpected_error PRIVATE_DETAIL', company_id: null, environment: 'test', is_active: true, metadata: { scope: 'platform_shared' }, updated_at: '2026-11-01T00:00:00Z' }], error: null })
       return resolve({ data: [], error: null })
     },
   }
@@ -42,12 +42,12 @@ describe('OPS-1711-33 inbound mail read availability', () => {
   it('shows unknown counts and a poll-history error while the working parts still render', async () => {
     io.fail = new Set(['count:*', 'ediel_inbound_poll_runs'])
     const html = await render()
-    expect(card(html, 'Inkommande mail')).toBe('Okänt')
-    expect(card(html, 'Manual review')).toBe('Okänt')
+    expect(card(html, 'Inkommande mejl')).toBe('Okänt')
+    expect(card(html, 'Manuell granskning')).toBe('Okänt')
     expect(card(html, 'Fel')).toBe('Okänt')
     expect(html).toContain('Antalet kunde inte läsas.')
-    expect(html).toContain('Poll-körningarna kunde inte läsas.')
-    expect(html).not.toContain('Inga poll-körningar loggade ännu.')
+    expect(html).toContain('Hämtningshistoriken kunde inte läsas.')
+    expect(html).not.toContain('Inga hämtningar har registrerats ännu.')
     expect(html).toContain('Synthetic shared')
   })
 
@@ -55,14 +55,20 @@ describe('OPS-1711-33 inbound mail read availability', () => {
     io.fail = new Set(['count:inbound_processing_jobs:status.eq.failed,status.eq.retry'])
     const html = await render()
     expect(card(html, 'Fel')).toBe('Okänt')
-    expect(card(html, 'Inkommande mail')).toBe('0')
+    expect(card(html, 'Inkommande mejl')).toBe('0')
   })
 
   it('shows real zero and the empty history only when the reads succeeded', async () => {
     const html = await render()
-    expect(card(html, 'Inkommande mail')).toBe('0')
+    expect(card(html, 'Inkommande mejl')).toBe('0')
     expect(card(html, 'Fel')).toBe('0')
     expect(html).not.toContain('kunde inte läsas')
-    expect(html).toContain('Inga poll-körningar loggade ännu.')
+    expect(html).toContain('Inga hämtningar har registrerats ännu.')
   })
+})
+
+it('visar hur brevlådan ska kontrolleras utan att lämna ut databastext', async () => {
+  const html = await render()
+  expect(html).toContain('Kontrollera brevlådans anslutning')
+  expect(html).not.toMatch(/unexpected_error|PRIVATE_DETAIL|Manual review/)
 })

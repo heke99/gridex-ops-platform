@@ -47,6 +47,11 @@ export async function Areas({ company, env }: { company: string; env: Environmen
           : 'Komplettera uppgifterna på mätpunkten eller avtalet.'}</p>}
         <p>Förbrukning · {area.consumption ?? 'saknas'}</p>
         <p>Produktion · {area.production ?? 'saknas'}</p>
+        {area.expected && area.code && (!area.consumption || !area.production) && (
+          <Link className="underline" href={'/admin/ediel/signed-brp-declarations?' + new URLSearchParams({
+            companyId: company, environment: env, gridAreaCode: area.code,
+          }) + '#balansansvariga'}>Registrera balansansvarig för {area.code}</Link>
+        )}
       </li>)}
     </ul>
     <Link className="underline" href={'/admin/ediel/signed-brp-declarations?companyId='+company+'#balansansvariga'}>Öppna registret för balansansvariga</Link>

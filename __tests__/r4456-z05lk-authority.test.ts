@@ -5,7 +5,7 @@ import { head } from './fixtures/prodat-identity'
 import { characteristic, line, type Parts } from './fixtures/prodat-register'
 import { guideOrderedFixtureRaw } from './helpers/prodatGuideOrderedFixture'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { companies, id } from './helpers/supplyReceptionStack'
 
@@ -21,8 +21,7 @@ const raw=(reason:string)=>{
 beforeAll(async()=>{
   db=await createFullCanonicalDatabase()
   await db.exec(addProductionConstraints(false))
-  await applyForwardMigration(db,'20270120250000_z05lk_independent_end')
-  await applyForwardMigration(db,'20270120250001_z05lk_ack_scope')
+  await installReceivedProdat(db)
   await db.exec('set session_replication_role=replica')
   for(const [index,c] of companies.entries()){
     for(const [offset,reason] of ['Z23','Z22','Z25','Z26','Z70'].entries()){

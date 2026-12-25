@@ -1,0 +1,191 @@
+// r4456: 19.3. Verkliga serverkomponenter, lokala roller, syntetisk läslast.
+import { addProductionConstraints } from './helpers/r443ProductionForm'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import type { Transaction } from '@electric-sql/pglite'
+
+let dashboard: unknown
+const errors: string[] = []
+const elapsed = new Map<string, number>()
+let statements = 0
+const stack = createNativeRestStack()
+vi.mock('server-only', () => ({}))
+vi.mock('next/headers', () => ({ cookies: async () => stack.cookieStore }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+
+const actor = '19300000-0000-4000-8000-000000000001'
+const staff = '19300000-0000-4000-8000-000000000002'
+let company: string, customer: string
+
+beforeAll(async () => {
+  await stack.start(async db => {
+    await applyForwardMigration(db, '20270120593001_admin_page_reads')
+    await db.exec(addProductionConstraints())
+    await db.exec(`
+      grant select on public.company_dashboard_summary_v to authenticated, service_role;
+      grant execute on function public.gridex_admin_dashboard_summary(uuid) to authenticated, service_role;
+      insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
+        where t.tgname='e035_process_after_write' on conflict do nothing;
+      insert into gridex_ediel_retention.process_class_catalog values ('correction_process_fact_body','facts','fixture') on conflict do nothing;
+      set session_replication_role=replica;
+      create function pg_temp.fixture_id(text) returns uuid language sql immutable as $$
+        select overlay(overlay(md5($1) placing '4' from 13 for 1) placing '8' from 17 for 1)::uuid $$;
+      insert into auth.users(id,email_confirmed_at) values ('${staff}',now());
+      insert into user_profiles(id,user_status) values ('${staff}','active');
+      insert into auth.users(id,email_confirmed_at) values ('${actor}',now());
+      insert into user_profiles(id,user_status) values ('${actor}','active');
+      insert into admin_users(user_id,role,is_active) values ('${actor}','platform_admin',true);
+      create temporary table firms as select n,pg_temp.fixture_id('bolag'||n)::uuid company from generate_series(1,21) n;
+      insert into companies(id,name,status,lifecycle_status,is_active)
+        select company,'Bolag '||n,'active','active',true from firms;
+      insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
+        select company,'${staff}','admin','active',true,now() from firms where n=1;
+      insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
+        select company,'${actor}','admin','active',true,now() from firms where n=1;
+      insert into permissions(key,name,is_active) select k,k,true from unnest(array['customers.read','billing_underlay.read','metering.read','contracts.read','poa.read','communication.read']) k on conflict do nothing;
+      insert into roles(id,key,name,scope) values(pg_temp.fixture_id('staff')::uuid,'staff_test','Test','company');
+      insert into role_permissions(role_id,role_key,permission_id,permission_key)
+        select pg_temp.fixture_id('staff')::uuid,'staff_test',p.id,p.key from permissions p
+        where p.key in ('customers.read','billing_underlay.read','metering.read','contracts.read','poa.read','communication.read');
+      insert into user_roles(user_id,company_id,role,role_id)
+        select '${staff}',company,'staff_test',pg_temp.fixture_id('staff')::uuid from firms where n=1;
+      insert into user_roles(user_id,company_id,role,role_id)
+        select '${actor}',company,'staff_test',pg_temp.fixture_id('staff')::uuid from firms where n=1;
+      create temporary table load_rows as
+        select n,company,i,pg_temp.fixture_id('kund'||n||':'||i)::uuid customer,pg_temp.fixture_id('plats'||n||':'||i)::uuid site,
+          pg_temp.fixture_id('punkt'||n||':'||i)::uuid point,pg_temp.fixture_id('avtal'||n||':'||i)::uuid contract,
+          pg_temp.fixture_id('avrakning'||n||':'||i)::uuid bill,pg_temp.fixture_id('rad'||n||':'||i)::uuid item,
+          '2026-11-01'::timestamptz + interval '1 minute' * i + interval '1 second' * n created
+        from firms cross join lateral generate_series(1,case when n=1 then 5000 else 250 end) i;
+      insert into customers(id,company_id,customer_number,customer_type,full_name,first_name,last_name,status,created_at)
+        select customer,company,'TEST-'||n||'-'||i,'private','Kund '||i,'Kund',i::text,'active',created from load_rows;
+      insert into customer_sites(id,customer_id,company_id,created_at)
+        select site,customer,company,created from load_rows;
+      insert into metering_points(id,site_id,company_id,customer_id,metering_point_id,created_at)
+        select point,site,company,customer,'735999'||lpad((n*10000+i)::text,12,'0'),created from load_rows;
+      insert into customer_operation_tasks(company_id,customer_id,site_id,metering_point_id,task_type,title,status,created_at)
+        select company,customer,site,point,case when i%2=0 then 'power_of_attorney_missing' else 'metering_point_missing' end,
+          'Uppgift '||i,case when i%5=0 then 'blocked' else 'open' end,created from load_rows;
+      insert into powers_of_attorney(company_id,customer_id,site_id,status,created_at)
+        select company,customer,site,'signed',created from load_rows;
+      insert into ediel_messages(company_id,customer_id,direction,message_family,message_code,created_at)
+        select company,customer,'outbound','PRODAT','Z03',created from load_rows;
+      insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,created_at)
+        select contract,company,customer,site,point,created from load_rows;
+      insert into billing_underlays(id,company_id,customer_id,metering_point_id,contract_id,underlay_year,underlay_month,status,total_kwh,created_at)
+        select bill,company,customer,point,contract,2026,11,'validated',123,created from load_rows;
+      insert into invoice_export_items(id,company_id,customer_id,export_run_id,billing_underlay_id,created_at)
+        select item,company,customer,pg_temp.fixture_id('run'||n)::uuid,bill,created from load_rows;
+      insert into customer_invoices(company_id,customer_id,invoice_export_item_id,invoice_reference,partner_invoice_reference,created_at)
+        select company,customer,item,'TEST-'||n||'-'||i,'PROV-'||n||'-'||i,created from load_rows;
+      set session_replication_role=origin;
+      analyze customers,customer_sites,metering_points,customer_operation_tasks,powers_of_attorney,
+        ediel_messages,customer_contracts,billing_underlays,invoice_export_items,customer_invoices;
+    `)
+    // Mät körning och avkodning av varje faktisk sidfråga i PGlite. Cookie,
+    // transaktionsstart, klientkö, SET, rendering och underkomponenter ingår inte.
+    const transact = db.transaction.bind(db)
+    db.transaction = <T>(callback: (tx: Transaction) => Promise<T>) => transact(async tx => {
+      const execute = tx.query.bind(tx)
+      tx.query = async <R>(...[sql, params, options]: Parameters<Transaction['query']>) => {
+        if (sql.startsWith('select set_config')) return execute<R>(sql, params, options)
+        const key = sql.match(/public[.]"?([a-z0-9_]+)/i)?.[1] ?? sql.slice(0, 58)
+        const start = performance.now()
+        try {
+          const result = await execute<R>(sql, params, options)
+          if (key === 'gridex_admin_dashboard_summary') dashboard = JSON.parse((result.rows[0] as { body: string }).body)
+          return result
+        } catch (e) {
+          errors.push(key + ':' + String(e).slice(0, 100))
+          throw e
+        } finally {
+          elapsed.set(key, (elapsed.get(key) ?? 0) + performance.now() - start)
+          statements++
+        }
+      }
+      return callback(tx)
+    })
+    const sample = await db.query<{ company: string; customer: string }>('select company,customer from load_rows where n=1 and i=5000')
+    company = sample.rows[0].company
+    customer = sample.rows[0].customer
+  })
+
+}, 180000)
+afterAll(() => stack.stop())
+
+const props = () => ({ searchParams: Promise.resolve({}), params: Promise.resolve({ id: customer }) })
+const pages = {
+  messages: async () => (await import('@/app/admin/ediel/messages/page')).default(props()),
+  list: async () => (await import('@/app/admin/customers/page')).default(props()),
+  card: async () => (await import('@/app/admin/customers/[id]/page')).default(props()),
+  tasks: async () => (await import('@/app/admin/operations/tasks/page')).default(props()),
+  billing: async () => (await import('@/app/admin/billing/page')).default({ searchParams: Promise.resolve({ month: '2026-11' }) }),
+  dashboard: async () => (await import('@/app/admin/page')).default(),
+}
+
+it.each(Object.entries(pages))('%s', async (name, page) => {
+  stack.signIn(name === 'messages' ? actor : staff, company)
+  for (let trial = 0; trial < 3; trial++) {
+    errors.length = 0
+    elapsed.clear()
+    statements = 0
+    dashboard = undefined
+    stack.calls.length = 0
+    stack.unsupported.length = 0
+    try {
+      expect(await page()).toBeTruthy()
+      expect(stack.unsupported).toEqual([])
+      expect(errors).toEqual([])
+      if (name === 'dashboard') {
+        expect(dashboard).toEqual([expect.objectContaining({ company_id: company, customers_total: 5000, open_tasks: 4000, customers_action_required: 5000 })])
+      }
+      if (name === 'tasks') {
+        for (const [table, column] of [['customer_sites', 'id'], ['powers_of_attorney', 'customer_id']]) {
+          const calls = stack.calls.filter(call => call.path === table)
+          expect(calls.length).toBeGreaterThan(0)
+          for (const call of calls) {
+            expect(call.role).toBe('authenticated')
+            expect(call.query).toContain('company_id=eq.' + company)
+            expect(call.query).toContain(column + '=in.(')
+          }
+        }
+      }
+      if (name === 'messages') {
+        expect(stack.calls.filter(call => call.path === 'rpc/gridex_message_list_status_v1')).toHaveLength(5)
+        expect(elapsed.has('ediel_read_business_ack_status_v1')).toBe(false)
+      }
+      if (name === 'billing') expect(elapsed.has('customer_invoices')).toBe(true)
+      if (name === 'card' || name === 'list') expect(elapsed.has('customers')).toBe(true)
+    } finally {
+      console.log('SQL', name, statements, Math.round([...elapsed.values()].reduce((a, b) => a + b, 0)),
+        [...elapsed].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + ':' + Math.round(v)).join(' '))
+    }
+  }
+}, 180000)
+
+it('behåller individuell prövning med och utan valt bolag i 21 bolag', async () => {
+  const { readBusinessAckStatus, readMessageListStatuses } = await import('@/lib/ediel/inbound/businessAckReadModel')
+  const rows = (await stack.db().query<{ id: string; company_id: string }>(
+    'select distinct on (company_id) id, company_id from ediel_messages order by company_id, created_at desc'
+  )).rows
+  expect(rows).toHaveLength(21)
+  const own = rows.find(row => row.company_id === company)!
+  const ids = rows.map(row => row.id)
+  const original = await readBusinessAckStatus({ sourceMessageId: own.id, actorUserId: staff, companyId: company })
+  for (const [actorUserId, companyId] of [[staff, null], [actor, company]] as const) {
+    const results = await readMessageListStatuses({ actorUserId, companyId, sourceMessageIds: ids })
+    expect(results.size).toBe(21)
+    expect(results.get(own.id)).toEqual(original)
+    for (const row of rows.filter(r => r.id !== own.id)) {
+      expect(results.get(row.id)).toEqual({ messages: [], heldOriginalIds: [], holdReason: 'unavailable' })
+    }
+  }
+  await stack.db().exec(`update user_profiles set user_status='disabled' where id='${staff}'`)
+  try {
+    const changed = await readMessageListStatuses({ actorUserId: staff, companyId: company, sourceMessageIds: [own.id] })
+    expect(changed.get(own.id)).toEqual({ messages: [], heldOriginalIds: [], holdReason: 'unavailable' })
+  } finally {
+    await stack.db().exec(`update user_profiles set user_status='active' where id='${staff}'`)
+  }
+}, 30000)

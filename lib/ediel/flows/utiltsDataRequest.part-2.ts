@@ -228,6 +228,7 @@ async function processInboundUtiltsMessageOnce(params: {
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
   ) => Promise<void>
   holdDurableE66PrelinkedMixed?: (assessmentId: string) => Promise<void>
+  reviewDurableE66Points?: (missing: string[], readErrors: string[]) => Promise<boolean>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
@@ -314,10 +315,19 @@ async function processInboundUtiltsMessageOnce(params: {
   // Business matching reads the pure fact projection (parsed facts and normalized
   // payload only; no validation, not counted, not sealed).
   const projection = projectUtiltsRuntimeFacts(message, { canonicalPolicy })
+  const pointReadErrors: string[] = []
   const transactionMatches = await matchUtiltsTransactionsForTenant({
+    onPointReadError: params.reviewDurableE66Points ? point => pointReadErrors.push(point) : undefined,
     message,
     facts: projection.facts,
   })
+  if (params.reviewDurableE66Points && message.message_code === 'E66') {
+    const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
+      ? [t.externalMeteringPointId] : [])
+    if (missing.length && await params.reviewDurableE66Points(missing, pointReadErrors)) {
+      return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+    }
+  }
   const provisionalNormalizedPayload = {
     ...projection.normalizedPayload,
     utiltsTransactionMatches: transactionMatches,
@@ -435,8 +445,14 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionDispositions[0].responseType === 'utilts_err' && transactionDispositions[0].issueCodes.length === 1 &&
     transactionDispositions[0].issueCodes[0] === 'UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION' &&
     ackPlan.utiltsErrCodes.length === 1 && ackPlan.utiltsErrCodes[0] === 'E50'
+  const rejectUnknownPoint = ackPlan.contrlOutcome !== 'negative' && ackPlan.shouldSendUtiltsErr &&
+    transactionDispositions.length === 1 && transactionDispositions[0].disposition === 'processability_rejected' &&
+    transactionDispositions[0].responseType === 'utilts_err' && transactionDispositions[0].issueCodes.length === 1 &&
+    transactionDispositions[0].issueCodes[0] === 'UTILTS_E66_UNKNOWN_METERING_POINT' &&
+    transactionMatches.length === 1 && transactionMatches[0].matchStatus === 'unmatched' &&
+    ackPlan.utiltsErrCodes.length === 1 && ackPlan.utiltsErrCodes[0] === 'E10'
   const persistRegistrationRejection = messageCode === 'E66' && !structuralDecisionRequired &&
-    (rejectRegistration || rejectDeliveryEnd) ? params.persistDurableE66RegistrationRejection : undefined
+    (rejectRegistration || rejectDeliveryEnd || rejectUnknownPoint) ? params.persistDurableE66RegistrationRejection : undefined
   const requestReview = canonicalLinks.requestReview
   const preparePeakReviewAck = async (companyId: string) => {
     const positive = ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive'

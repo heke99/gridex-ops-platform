@@ -1,3 +1,4 @@
+// r4456: GR.15
 // masterplan: AT-Z03H-SUPPLIER, AT-Z04H-SUPPLIER
 // r4456: GR.15
 // Component-only first-reception proof. External catalog/DB ports are declared
@@ -50,7 +51,8 @@ it('binds a recognizable second258 source before its first INSERT without accept
   ['258',1,'invalid_C829_indicator_or_index'],['258',1,'per_object_register_sequence_invalid'],
  ])
  expect(grouping.groups.map(g=>[g.validRegisterChain,g.firstLineIndex])).toEqual([[true,0],[true,0]])
- expect(await resolveBilateralSwitchBirthProfile({rawPayload,receivedAt})).toBeNull()
+ // GR.15: a wrong register number is only noted, so the ordinary selection keeps the original too.
+ expect(await resolveBilateralSwitchBirthProfile({rawPayload,receivedAt})).not.toBeNull()
  expect(await createInboundEdielMessage(input(rawPayload))).toBe(newId)
  const writes=db.writes('ediel_messages');expect(writes).toHaveLength(1)
  expect(writes[0].payload).toMatchObject({raw_payload:rawPayload,message_received_at:receivedAt,

@@ -12,6 +12,12 @@ function callsIdentityHelpers() {
   return definition('gridex_received_sources.normal_switch_scope_effect_v1').includes('public.gridex_swedish_legal_identity_v1(')
 }
 const functions = [
+  // The shared reading of the segments, and every installation read in one pass (20270120602000).
+  'gridex_utilts_binding.wire_tokens_by_split_v1',
+  'gridex_utilts_binding.prepare_message_v1',
+  'gridex_received_sources.supply_wire_from_segments_v1',
+  'gridex_received_sources.supply_wires_for_scopes_v1',
+  'gridex_received_sources.normal_switch_scope_effect_read_v1',
   'gridex_received_sources.wire_tokens_bounded_v1',
   'gridex_received_sources.closure_wire_tokens_v2',
   'gridex_received_sources.permission_date_v1',

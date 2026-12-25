@@ -100,7 +100,7 @@ it.each(['error', 'missing-count'] as const)('distinguishes unavailable count (%
     const html = renderToStaticMarkup(await page())
     expect(html).toMatch(/SLA kritisk<\/p><p[^>]*>Okänt<\/p>/)
     expect(html).toContain('Kritiska kvittensfrister kunde inte räknas.')
-    expect(html).toMatch(/Unresolved<\/p><p[^>]*>0<\/p>/)
+    expect(html).toMatch(/Osäkra matchningar<\/p><p[^>]*>0<\/p>/)
     expect(html).not.toContain('Synthetic read denied')
   }
 })

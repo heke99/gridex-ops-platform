@@ -5,6 +5,8 @@ import {OWNER,ownerRows,ownerSourceWithInstallationStatus as ownerSource,ownerId
 import {createProdatOwnSourceReadingSdk,resetProdatOwnSourceReadingSdk,installProdatOwnSourceReadingFixture,type ProdatOwnSourceReadingSdk} from './helpers/prodatOwnSourceReadingFixture'
 const io=vi.hoisted(()=>({rows:{} as Record<string,Record<string,unknown>[]>,calls:[] as {name:string;args:Record<string,unknown>}[],badReceipt:'',badCount:false,failTable:'',hideSupply:false,
   message:{} as EdielMessageRow,drafts:[] as Record<string,unknown>[],events:[] as Record<string,unknown>[],correlated:true,nativeUnavailable:false,interchangeNo:0,ownSourceReadings:null as ProdatOwnSourceReadingSdk|null}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',async()=>({supabaseService:(await import('./helpers/sourceOwnerTestDatabase')).sourceOwnerTestDatabase(io)}))
 vi.mock('@/lib/ediel/core/referenceRegistry',async(importOriginal)=>({...await importOriginal<typeof import('@/lib/ediel/core/referenceRegistry')>(),buildEdielInterchangeReference:()=>String(++io.interchangeNo).padStart(14,'0')}))
 vi.mock('@/lib/ediel/db',()=>({

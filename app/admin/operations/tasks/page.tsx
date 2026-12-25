@@ -61,6 +61,7 @@ function taskTypeLabel(value: string): string {
    metering_point_missing: 'Mätpunkt saknas', meter_point_id_missing: 'Mätpunktsnummer saknas',
    grid_owner_missing: 'Nätägare saknas', grid_area_missing: 'Nätområde saknas', price_area_missing: 'Elområde saknas',
    current_supplier_missing: 'Nuvarande elhandlare saknas', move_in_date_missing: 'Inflyttningsdatum saknas',
+   ediel_answer_review: 'Meddelande som väntar på svar',
  }
  return operationTaskLabel(value) ?? labels[value] ?? 'Uppgift att följa upp'
 }
@@ -119,6 +120,9 @@ function LastResortCaseLink({ id }: { id: string | null }) {
 
 /** Ett mottaget Z04A eller Z04D. Ärendet om sistahandsleverans öppnas när startdatumet kräver det eller när datumen inte avgör. */
 function SupplyNoticeLinks({ task, canWrite }: { task: CustomerOperationTaskRow; canWrite: boolean }) {
+ if (task.task_type === 'ediel_answer_review' && typeof task.metadata?.edielMessageId === 'string') {
+  return <Link href={`/admin/messages/${encodeURIComponent(task.metadata.edielMessageId)}`} className="inline-flex rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 ">Öppna meddelandet</Link>
+ }
  const received = task.task_type === 'ediel_supply_reception'
  const id = (received || task.task_type === 'last_resort_notice') && task.status !== 'done' ? task.metadata?.lastResortMessageId : null
  if (typeof id !== 'string') return null
@@ -293,37 +297,33 @@ export default async function AdminOperationsTasksPage({
  const canWriteTask = (task: CustomerOperationTaskRow) => Boolean(task.company_id && writableCompanyIds.has(task.company_id))
  const canSweep = Boolean(selectedCompany.companyId && writableCompanyIds.has(selectedCompany.companyId))
 
- let sitesQueryBuilder = supabase
- .from('customer_sites')
- .select('*')
-
- if (companyId) {
- sitesQueryBuilder = sitesQueryBuilder.eq('company_id', companyId)
+ // Bara rader som kan påverka de visade uppgifterna. Behåll sessionsklienten,
+ // radskyddet och samma bolagsfilter även i plattformens bolagsvy.
+ const siteIds = [...new Set(tasks.flatMap(task => task.site_id ? [task.site_id] : []))]
+ const poaCustomers = [...new Set(tasks.flatMap(task =>
+   task.customer_id && ['power_of_attorney_missing', 'power_of_attorney_not_signed'].includes(task.task_type)
+     ? [task.customer_id] : []))]
+ const sites: CustomerSiteRow[] = []
+ const meteringPoints: MeteringPointRow[] = []
+ const powersOfAttorney: PowerOfAttorneyRow[] = []
+ // Håll även långa urval under gränsen för en enskild fråge-URL.
+ for (let offset = 0; offset < siteIds.length; offset += 100) {
+   let query = supabase.from('customer_sites').select('*').in('id', siteIds.slice(offset, offset + 100))
+   if (companyId) query = query.eq('company_id', companyId)
+   const { data, error } = await query.order('created_at', { ascending: false })
+   if (error) throw error
+   const visible = (data ?? []) as CustomerSiteRow[]
+   sites.push(...visible)
+   meteringPoints.push(...await listMeteringPointsBySiteIds(supabase, visible.map(site => site.id), { companyId }))
  }
-
- const sitesQuery = await sitesQueryBuilder.order('created_at', { ascending: false })
-
- if (sitesQuery.error) throw sitesQuery.error
- const sites = (sitesQuery.data ?? []) as CustomerSiteRow[]
-
- const meteringPoints = await listMeteringPointsBySiteIds(
- supabase,
- sites.map((site) => site.id),
- { companyId }
- )
-
- let poaQueryBuilder = supabase
- .from('powers_of_attorney')
- .select('*')
-
- if (companyId) {
- poaQueryBuilder = poaQueryBuilder.eq('company_id', companyId)
+ for (let offset = 0; offset < poaCustomers.length; offset += 100) {
+   let query = supabase.from('powers_of_attorney').select('*')
+     .in('customer_id', poaCustomers.slice(offset, offset + 100)).eq('scope', 'supplier_switch')
+   if (companyId) query = query.eq('company_id', companyId)
+   const { data, error } = await query.order('created_at', { ascending: false })
+   if (error) throw error
+   powersOfAttorney.push(...(data ?? []) as PowerOfAttorneyRow[])
  }
-
- const poaQuery = await poaQueryBuilder.order('created_at', { ascending: false })
-
- if (poaQuery.error) throw poaQuery.error
- const powersOfAttorney = (poaQuery.data ?? []) as PowerOfAttorneyRow[]
 
  const openTasks = tasks.filter((task) =>
  ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status)

@@ -9,6 +9,7 @@ import { resolveProdatRegisterRequirement, type ProdatDependentConditionFacts, t
 import { prodatRegisterFieldState, prodatRegisterTokens } from '@/lib/ediel/prodat/prodatRegisterFields'
 import { prodatComponentEvidence } from '@/lib/ediel/prodat/prodatFailureEvidence'
 import { prodatRegisterGroups, prodatRegisterMessageSegments } from '@/lib/ediel/prodat/prodatRegisterGroups'
+import { prodatRejectedOwnLines } from '@/lib/ediel/prodat/prodatRejectedOwnLines'
 import { segmentComposite } from '@/lib/ediel/core/edifactTokenizer'
 import type { RulebookFieldRule } from '@/lib/ediel/rulebook/fieldMatrix'
 import type { EdielRulebookIssue } from '@/lib/ediel/rulebook/rulebook'
@@ -86,6 +87,7 @@ export function validateProdatRegisterPolicy(input: {
       }
     }
   }
+  const rejectedLines = input.direction === 'inbound' ? prodatRejectedOwnLines(input.rawSegments, una, input.code) : null
   const tariffs = new Map<number, Set<string>>()
   const reportedInventory = new Set<string>()
   for (const group of groups) {
@@ -126,6 +128,7 @@ export function validateProdatRegisterPolicy(input: {
         meterReadingsSentInUtilts:readings,market,expectedRegisterCount:fact?.expectedRegisterCount,outboundReadings:requireIndependentInventory})
       if (status === null) continue
       handledFields.add(field)
+      if (status === 'undetermined' && rejectedLines?.has(group.lineIndex)) continue
       if (status === 'forbidden' && input.direction === 'inbound') {
         recordIgnoredProdatField(input, field, group.segments.map(token => token.raw), 'register', group.lineIndex)
         continue

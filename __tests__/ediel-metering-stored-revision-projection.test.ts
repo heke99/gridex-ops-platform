@@ -14,7 +14,11 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: io.event }))
 vi.mock('@/lib/supabase/service', () => ({
   supabaseService: {
-    rpc: io.rpc,
+    rpc: async (name: string, args: Row) => {
+      if (name !== 'gridex_metering_supply_period_match_v1') return io.rpc(name, args)
+      expect(args).toEqual({ p_company_id: company, p_metering_point_id: point, p_start: observation.periodStart, p_end: observation.periodEnd })
+      return { data: { status: 'matched', customerId: customer, supplyPeriodId: 'period-a' }, error: null }
+    },
     from(table: string) {
       const filters: Array<[string, unknown]> = []
       let maximum = Infinity
@@ -69,6 +73,7 @@ function committed(source: 'original' | 'correction') {
     id: `meter-${source}`,
     company_id: company,
     metering_point_id: point,
+    customer_id: customer,
     canonical_dedupe_key: key,
     previous_value_id: isOriginal ? null : 'meter-original',
     source_ediel_message_id: source,

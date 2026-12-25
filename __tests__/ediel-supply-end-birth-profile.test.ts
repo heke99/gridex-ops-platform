@@ -1,3 +1,4 @@
+// r4456: GR.15, FK-PF-Z05L-258
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type { CanonicalRulePackResolution } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
@@ -71,6 +72,13 @@ describe('physical Z05 supply-end catalog selection', () => {
   })
   // P26/P27 F258: an unused C829 does not grant a register or change a
   // received object's own profile. Catalog selection cannot authorize Z25.
+  // GR.15, FK-PF-Z05L-258: also a malformed register index is ignored.
+  it.each([
+    ['extra C829 component on second object', () => wire([...object(), ...object('2', '735999000000000002').map(s => s.startsWith('LIN') ? s + '+1:1:EXTRA' : s)])],
+    ['malformed Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:X' : s))],
+  ] as [string, () => string][])('keeps the profile with %s', async (_label, raw) => {
+    expect(await resolveSupplyEndBirthProfile({ rawPayload: raw(), receivedAt })).not.toBeNull()
+  })
   it.each([['Z25', 'H'], ['Z22', 'L'], ['Z23', 'LK']])('ignores extra C829 per distinct Z05 object for %s', async (reason, subtype) => {
     catalog.mockResolvedValue(witness(subtype))
     const first = object('1', undefined, reason)
@@ -109,8 +117,6 @@ describe('physical Z05 supply-end catalog selection', () => {
     ['missing own sequence', () => wire(object().map(s => s.startsWith('LIN') ? 'LIN+++735999000000000001:::9' : s))],
     ['wrong global sequence', () => wire(object('2'))],
     ['repeated Z05 object with C829', () => wire([...object(), ...object('2')].map(s => s.startsWith('LIN') ? s + '+1:1' : s))],
-    ['extra C829 component on second object', () => wire([...object(), ...object('2', '735999000000000002').map(s => s.startsWith('LIN') ? s + '+1:1:EXTRA' : s)])],
-    ['malformed Z05 register index', () => wire(object().map(s => s.startsWith('LIN') ? s + '+1:X' : s))],
     ['duplicate BGM', () => wire(['BGM+Z05+SECOND-DOC+9+AB', ...object()])],
     ['BGM moved after its object', () => {
       const raw = wire(); return raw.replace("BGM+Z05+END-DOC+9+AB'", '').replace("UNZ+1+ENDTEST1'", "BGM+Z05+END-DOC+9+AB'UNZ+1+ENDTEST1'")

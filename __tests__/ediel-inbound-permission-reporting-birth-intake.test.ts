@@ -156,11 +156,20 @@ it.each([
   ['LIN+1', 'CCI++Z13', 'CAV+S17', 'CAV+S18', 'RFF+LI:DUPLICATE'],
   ['CCI++Z13', 'CAV+S17', 'LIN+1', 'RFF+LI:HEADER'],
   [...object('S17'), 'LIN+2', 'CCI++Z13', 'CAV+S18', 'RFF+LI:MIXED'],
-])('leaves ambiguous physical selector %j to unchanged later birth validation without injecting a witness', async (...body) => {
-  const request = setup('S17', 'V', body)
-  expect(await createInboundEdielMessage(request)).toBe(newId) // finite INSERT port, not actual PG acceptance
+])('leaves ambiguous physical selector %j to the protected birth without a profile or a witness', async (...body) => {
+  // r4456 FK-PF-Z14V-223: the database stores the original and decides whether it is answered or given to a person.
+  const request = setup('S17', 'V', body), negativeId = '00000000-0000-4000-8000-0000000000f1'
+  io.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name !== 'ediel_create_assigned_prodat_header_negative_v1') return db.rpc(name, args)
+    return { data: { version: 1, disposition: 'assigned_header_negative', permanentNegative: true, authorizesBusinessEffect: false, companyId: company,
+      environment: 'test', sourceMessageId: negativeId, sourcePayloadHash: args.p_expected_payload_hash, inboundEmailMessageId: mailId,
+      parseResultId: parseId, sourceReceivedAt: receivedAt, fieldCode: '223' }, error: null }
+  })
+  expect(await createInboundEdielMessage(request)).toBe(negativeId)
+  expect(io.rpc.mock.calls.filter(([name]) => name === 'ediel_create_assigned_prodat_header_negative_v1').map(([, args]) => args))
+    .toEqual([expect.objectContaining({ p_company_id: company, p_expected_raw_payload: request.parsed.rawPayload })])
   expect(catalogCalls()).toEqual([])
-  for (const key of witnessKeys) expect(db.writes('ediel_messages')[0].payload).not.toHaveProperty(key)
+  expect(db.writes('ediel_messages')).toEqual([])
   expect(db.writes('outbound_requests')).toEqual([])
 })
 it('preserves the race-winner original unchanged after a public unique conflict', async () => {

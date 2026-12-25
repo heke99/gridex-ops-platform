@@ -2,7 +2,7 @@ import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { postgrestEq, UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { listCompanyBrp } from '@/lib/ediel/production/brpRegister'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
-import CompanyBrpRegister, { companyBrpFeedback } from './company-register'
+import CompanyBrpRegister, { companyBrpDefaults, companyBrpFeedback } from './company-register'
 import SignedBrpWorkspace from './workspace'
 
 export const dynamic = 'force-dynamic'
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 const recentContractLimit = 100
 
 export default async function SignedBrpPage({ searchParams }: {
-  searchParams: Promise<{ companyId?: string | string[]; artifactId?: string | string[]; contract?: string | string[]; ok?: string | string[]; error?: string | string[] }>
+  searchParams: Promise<{ companyId?: string | string[]; environment?: string | string[]; gridAreaCode?: string | string[]; artifactId?: string | string[]; contract?: string | string[]; ok?: string | string[]; error?: string | string[] }>
 }) {
   const rights = ['communication.read', 'customers.read', 'contracts.read']
   const access = await requireAdminPageAccess({ allOf: rights })
@@ -56,7 +56,7 @@ export default async function SignedBrpPage({ searchParams }: {
   return (
     <main className="mx-auto max-w-4xl p-4 sm:p-6">
       <h1 className="mb-6 text-2xl font-semibold">Balansansvarig</h1>
-      <CompanyBrpRegister companyId={access.companyId} rows={register} userId={access.userId} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
+      <CompanyBrpRegister defaults={companyBrpDefaults(access.companyId, params)} companyId={access.companyId} rows={register} userId={access.userId} canWrite={write} canReview={canReview} feedback={companyBrpFeedback(params)} />
       <h2 className="mb-2 text-lg font-semibold">BRP i undertecknat avtal</h2>
       <p className="mb-6">Arkivera det undertecknade avtalet och originalet som uttryckligen anger samma balansansvariga part. En annan behörig granskare måste pröva originalen och utfärdarens aktuella mandat innan uppgiften får användas.</p>
       {write && (

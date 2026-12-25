@@ -280,7 +280,7 @@ includesAll(tenantActions, [
 check(!tenantActions.includes("normalizeContractPricing"), "company page cannot create a parallel price model");
 check(!tenantActions.includes("gridex_publish_contract_version"), "company page cannot create a parallel public product");
 includesAll(tenantControls, [
-  "Publicera canonical avtal på hemsidan",
+  "Publicera avtal på hemsidan",
   "source_contract_offer_id",
   "Aktivera webbkanal för vald version",
   "Avpublicera endast webbkanalen",

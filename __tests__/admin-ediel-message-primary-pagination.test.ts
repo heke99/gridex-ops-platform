@@ -60,11 +60,14 @@ vi.mock('@/app/admin/ediel/actions', () => ({
 }))
 vi.mock('@/lib/ediel/inbound/businessAckReadModel', () => ({
   readBusinessAckStatus: vi.fn(), businessAckStatusPresentation: vi.fn(() => ({ state: 'unknown' })),
-  readBusinessAckStatusForDisplay: async (input: { companyId: string; actorUserId: string; sourceMessageId: string }) => {
+  readMessageListStatuses: async ({ companyId, actorUserId, sourceMessageIds }: {
+    companyId: string; actorUserId: string; sourceMessageIds: string[]
+  }) => new Map(sourceMessageIds.map(sourceMessageId => {
+    const input = { companyId, actorUserId, sourceMessageId }
     selected.ackLookups.push(input)
     const messages = input.companyId === companyA && input.sourceMessageId === id(202) ? [contrls[0]] : []
-    return { messages, heldOriginalIds: [] }
-  },
+    return [sourceMessageId, { messages, heldOriginalIds: [] }] as const
+  })),
 }))
 
 function isAck(row: Row) {

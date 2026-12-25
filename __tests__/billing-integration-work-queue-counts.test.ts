@@ -170,3 +170,40 @@ describe('billing integrations work queue totals', () => {
     expect(io.reads).toEqual([])
   })
 })
+
+// r4456: 19.4
+it('shows what to check instead of the provider error, setup keys and unreadable codes', async () => {
+  operator(true)
+  io.tables.billing_provider_connections.push({
+    company_id: company, provider: 'capway_aptic', environment: 'test', status: 'incomplete',
+    last_test_result: { ok: false, error: 'Network request failed' },
+    readiness_issues: [{ code: 'connection_test_failed' }, { code: 'UNRECOGNIZED_PROBLEM', message: 'Unexpected error' }],
+  })
+  const html = await renderPage()
+  expect(html).toContain('Ofullständig')
+  expect(html).toContain('Kontrollera anslutningsuppgifterna för bolaget')
+  expect(html).toContain('Be den som ansvarar för anslutningen att granska inställningarna')
+  expect(html).toContain('Adress för inloggning')
+  expect(html).toContain('CAPWAY_APTIC_TEST_CLIENT_SECRET')
+  expect(html.replace(/<details[\s\S]*?<\/details>/g, '')).not.toContain('CAPWAY_APTIC_TEST_CLIENT_SECRET')
+  for (const raw of ['Network request failed', 'connection_test_failed', 'UNRECOGNIZED_PROBLEM', 'Unexpected error', 'tenantens auth']) {
+    expect(html).not.toContain(raw)
+  }
+  expect(io.reads.every(r => r.method === 'GET' || r.method === 'HEAD')).toBe(true)
+})
+
+it.each([
+  ['Capway/Aptic är inte färdigkonfigurerad (token_url, client_secret saknas).', 'adress för inloggning och klienthemlighet'],
+  ['Capway token kunde inte hämtas (401): PRIVATE_DETAIL', 'Kontrollera inloggningsuppgifterna'],
+  ['Capway/Aptic API kunde inte nås: PRIVATE_DETAIL', 'Kontrollera nätverksanslutningen'],
+])('förklarar anslutningsfelet utan leverantörens råtext (%s)', async (error, expected) => {
+  operator(true)
+  io.tables.billing_provider_connections.push({
+    company_id: company, provider: 'capway_aptic', environment: 'test', status: 'incomplete',
+    last_test_result: { ok: false, error }, readiness_issues: [{ code: 'connection_test_failed' }],
+  })
+  const html = await renderPage()
+  expect(html).toContain(expected)
+  expect(html).not.toContain('PRIVATE_DETAIL')
+  expect(html).not.toContain(error)
+})

@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import {supabaseService} from '@/lib/supabase/service'
 import type {EdielMessageRow} from '@/lib/ediel/types'
@@ -32,7 +33,7 @@ const owners=new WeakMap<object,{identity:string;decisionHash:string;actor:strin
 function bornIdentity(value:unknown):string|null {
  if(!isEvidenceRecord(value)||value.direction!=='inbound'||value.message_standard!=='edifact'||value.message_family!=='PRODAT'
   ||value.message_code!=='Z04'||!isEvidenceUuid(value.id)||!isEvidenceUuid(value.company_id)||!['test','production'].includes(String(value.environment))
-  ||typeof value.raw_payload!=='string'||Buffer.byteLength(value.raw_payload,'utf8')>262144||!isEvidenceRecord(value.execution_context_snapshot))return null
+  ||typeof value.raw_payload!=='string'||Buffer.byteLength(value.raw_payload,'utf8')>PRODAT_MAX_BYTES||!isEvidenceRecord(value.execution_context_snapshot))return null
  const context=value.execution_context_snapshot.receivedProdatContext,received=parseSourceReceiptInstant(value.message_received_at)
  const created=parseSourceReceiptInstant(value.created_at),document=value.message_created_at===null?null:parseSourceReceiptInstant(value.message_created_at)
  if(!isEvidenceRecord(context)||Object.keys(context).length!==contextKeys.length||!contextKeys.every(key=>Object.hasOwn(context,key))
@@ -124,8 +125,8 @@ export function ownReceivedZ04HStructuralFieldRejection(decision:CanonicalRuntim
   ||decision.policy!==null||decision.syntaxDecision!=='accepted'||decision.applicationDecision!=='rejected'||decision.functionalDecision!=='not_applicable'
   ||!bindReceivedRegisterValidation(decision.prodatRegisterValidation,source.raw_payload!)||plans.length!==1||plans[0].outcome!=='negative'
   ||!plans[0].applicationErrors?.length||!plans[0].applicationErrors.every(error=>isQualifiedProdatApplicationError(error)
-   &&error.prodatFieldDiagnostic?.kind==='field'&&(error.fieldCode==='314'&&error.ercCode==='41'&&error.prodatFieldDiagnostic.errorKind==='missing'
-    ||error.fieldCode==='209'&&error.ercCode==='42'&&error.prodatFieldDiagnostic.errorKind==='invalid'))
+   &&error.prodatFieldDiagnostic?.kind==='field'&&(error.fieldCode==='314'||error.fieldCode==='209')
+   &&error.ercCode==='41'&&error.prodatFieldDiagnostic.errorKind==='missing')
   ||!isDeepStrictEqual(receivedOriginalRulePackWitness(decision.validationReport.rulePackEvidence),read.witness))return false
  const wire=tokenizeEdifact(source.raw_payload!)
  if(!isDeepStrictEqual(plans[0].applicationErrors,projectProdatDiagnostics(observeReceivedZ04HStructuralFields({rawSegments:wire.segments.map(row=>row.raw),una:wire.una})).applicationErrors)
@@ -154,9 +155,9 @@ export function observeReceivedZ04HStructuralFields(input:{rawSegments:readonly 
   &&identity?.present===true&&!identity.malformed&&item[0]===identity.value
   &&problems.length===1&&problems[0].fieldNumber==='314'&&problems[0].lineIndex===group.lineIndex
   &&problems[0].reason==='global_sequence_must_increment_from_one'
- const invalid209=number[0]==='1'&&sequence?.value==='1'&&!sequence.malformed&&item[0]===''
+ const missing209=number[0]==='1'&&sequence?.value==='1'&&!sequence.malformed&&item[0]===''
   &&identity?.value===null&&identity.malformed&&group.validRegisterChain&&problems.length===0
- if(!missing314&&!invalid209)return []
+ if(!missing314&&!missing209)return []
  const qualifiers=tokens.filter(row=>row.tag==='CCI'&&(segmentComposite(row,2,una)[0]??'').trim().toUpperCase()==='Z13')
  if(qualifiers.length!==1)return []
  const cci=qualifiers[0],index=group.segments.indexOf(cci),cav=group.segments[index+1],parent=group.segments.findIndex(row=>row.tag==='RFF'||row.tag==='NAD')
@@ -169,5 +170,5 @@ export function observeReceivedZ04HStructuralFields(input:{rawSegments:readonly 
  if(rules.length!==1||rules[0].requirement!=='required')return []
  return validateFieldMatrixPayload({family:'PRODAT',code:'Z04',direction:'inbound',mode:'parse',rawSegments:input.rawSegments,una},rules)
   .filter(issue=>issue.prodatDiagnostic?.kind==='field'&&issue.prodatDiagnostic.fieldNumber===field
-   &&issue.prodatDiagnostic.errorKind===(missing314?'missing':'invalid'))
+   &&issue.prodatDiagnostic.errorKind==='missing')
 }

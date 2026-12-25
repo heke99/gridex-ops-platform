@@ -5,12 +5,11 @@
 // Public rows, captured-source basis and current-endpoint readers are declared
 // finite IO ports. No private accepted authority, native admission or SMTP is
 // seeded or claimed. Full-trigger/native qualification remains a separate gate.
+import {CAPTURE_BEFORE_COLLECTION_12,canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
 import {createHash} from 'node:crypto'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {PGlite} from '@electric-sql/pglite'
-import {isCaptured} from './helpers/forwardMigration'
-import {CAPTURE_BEFORE_COLLECTION_12,canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
 import {afterAll,afterEach,beforeAll,beforeEach,describe,expect,it} from 'vitest'
 
 const schema=readFileSync(resolve('supabase/schema.sql'),'utf8')
@@ -29,12 +28,10 @@ const prefixParentLookup=" SELECT * INTO source FROM public.ediel_messages WHERE
 const currentParentLookup=" SELECT parent.* INTO source FROM public.ediel_messages parent WHERE parent.id=m.related_message_id AND parent.direction='inbound' AND parent.environment=m.environment AND (parent.company_id=m.company_id OR parent.company_id IS NULL) AND EXISTS(\n   SELECT FROM gridex_ediel_technical_ack.sources receipt WHERE receipt.source_message_id=parent.id AND receipt.company_id=m.company_id\n    AND receipt.environment=parent.environment AND receipt.status='ready' AND receipt.source_received_at IS NOT DISTINCT FROM parent.message_received_at\n    AND receipt.payload_sha256=encode(sha256(convert_to(parent.raw_payload,'UTF8')),'hex')) FOR SHARE;"
 type Epoch=keyof typeof epochHashes
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
-// The epochs below are historical. 20270120540500 rewrote the lookup of this guard, so its text comes from the capture before that.
-const guardSchema=isCaptured('20270120540500_ediel_contrl_original_lookup.sql')?canonicalSchemaForPglite(CAPTURE_BEFORE_COLLECTION_12):schema
-function definition(name:string,source=name==='gridex_ediel_technical_ack.require_contrl_v1'?guardSchema:schema){
- const start=source.indexOf('CREATE FUNCTION '+name+'(')
+function definition(name:string,capture=schema){
+ const start=capture.indexOf('CREATE FUNCTION '+name+'(')
  if(start<0)throw Error('actual_function_missing:'+name)
- const rest=source.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
+ const rest=capture.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
  if(!delimiter)throw Error('actual_function_body_missing:'+name)
  const end=rest.indexOf(delimiter+';',rest.indexOf(delimiter)+delimiter.length)
  if(end<0)throw Error('actual_function_end_missing:'+name)
@@ -62,8 +59,53 @@ function fileGuardEdits(){
   expect(edits).toHaveLength(2)
   return edits
 }
+// 628001 splits the original lookup into two disjoint arms and changes nothing else in this function. Its three
+// replacements, inverted; the resulting body must have exactly the hash that the migration itself requires.
+const splitLookupHash='a408784dec9815ed85d3ef36a64bc59d47a1fccf4e0ebed4e3b2dbff9ed57055'
+function splitLookupEdits(){
+ const file=readFileSync(resolve('supabase/migrations/20270120628001_contrl_source_lookup.sql'),'utf8')
+ const constant=(name:string)=>{const v=file.match(new RegExp(` ${name} constant text := (?:\\$s\\$([\\s\\S]*?)\\$s\\$|'([^']*)');`));if(!v)throw Error('closed_capture_transform_unavailable');return v[1]??v[2]}
+ const from=constant('old_from'),columns=constant('columns'),lastArm=constant('last_arm')
+ const lookup=schema.match(/CREATE INDEX ediel_messages_inbound_contrl_lookup_idx ON public\.ediel_messages USING btree \(([\s\S]*?)\) WHERE /)?.[1]
+ const newLast=file.match(/definition:=replace\(definition,last_arm,\$s\$([\s\S]*?)\$s\$\)/)?.[1]
+ if(!lookup||!newLast)throw Error('closed_capture_transform_unavailable')
+ return [['FROM ('+columns+from+' AND '+lookup+' = ARRAY[',from+'\n       AND ('+lookup+' = ARRAY['],
+  ['UNION ALL '+columns+from+' AND '+lookup+' IS NULL AND (','OR ('+lookup+' IS NULL AND ('],[newLast,lastArm]]
+}
+const unsplitLookup=(body:string)=>splitLookupEdits().reduce((text,[now,before])=>{expect(text.split(now)).toHaveLength(2);return text.replace(now,()=>before)},body)
+// 540500 replaced only the original lookup. Recover its exact previous span
+// from the pinned capture before collection 12.
+const originalLookupHash='98899790ac1f386ce749e33f194dc0d8ecc487820e0b71678e4efe9d28e0bf59'
+function lookupSpan(body:string, anchor:string){
+ const start=body.indexOf(anchor)
+ const end=body.indexOf(' IF EXISTS(SELECT FROM jsonb_array_elements(tokens)cm')
+ if(start<0||end<=start||start!==body.lastIndexOf(anchor))throw Error('closed_capture_transform_unrecognized')
+ return body.slice(start,end)
+}
+let previousSpan:string|undefined
+function lookupEdit(body:string){
+ if(digest(body)!==originalLookupHash)throw Error('closed_capture_epoch_unrecognized')
+ if(!previousSpan){
+  const before=functionBody(definition('gridex_ediel_technical_ack.require_contrl_v1',canonicalSchemaForPglite(CAPTURE_BEFORE_COLLECTION_12)))
+  expect(digest(before)).toBe(repeatedFileHash)
+  previousSpan=lookupSpan(before,' -- Source-prescribed first14')
+ }
+ return {original:previousSpan,patch:lookupSpan(body,'\n -- Bara bolagets eget,')}
+}
 function closedEpochDefinition(definition:string,epoch:Epoch){
  let body=functionBody(definition),hash=digest(body)
+ if(hash===splitLookupHash){
+  const split=body
+  body=unsplitLookup(split);hash=digest(body)
+  expect(hash).toBe(originalLookupHash)
+  definition=definition.replace(split,()=>body)
+ }
+ if(hash===originalLookupHash){
+  const {original,patch}=lookupEdit(body),indexed=body
+  body=indexed.replace(patch,()=>original);hash=digest(body)
+  expect(hash).toBe(repeatedFileHash)
+  definition=definition.replace(indexed,()=>body)
+ }
  // NY.54 added two file-level guards. Reverse both only for this pinned historical test.
  if(hash===repeatedFileHash){
   const [,original,patch]=repeatedFileEdit(),repeated=body
@@ -132,6 +174,8 @@ beforeAll(async()=>{
  CREATE FUNCTION gridex_ediel_technical_ack.retained_source_v1(public.ediel_messages,boolean) RETURNS uuid LANGUAGE plpgsql AS $$BEGIN
  RAISE EXCEPTION 'finite_retained_reader_not_selected';END$$;`)
  await db.exec(definition('gridex_utilts_binding.wire_tokens_v1'))
+ await db.exec(definition('gridex_utilts_binding.wire_tokens_by_split_v1'))
+ await db.exec(definition('gridex_ediel_technical_ack.envelope_segments_v1'))
  await db.exec(definition('gridex_ediel_technical_ack.envelope'))
  await db.exec('BEGIN')
  await db.exec(closedEpochDefinition(definition('gridex_ediel_technical_ack.require_contrl_v1'),epoch))
@@ -269,7 +313,7 @@ it('an independently changed predecessor is refused without altering its body or
 })
 it('the current capture reconstructs the exact source-qualified prefix body and round-trips every byte',()=>{
  const actual=definition('gridex_ediel_technical_ack.require_contrl_v1'),body=functionBody(actual)
- expect(digest(body)).toBe(repeatedFileHash)
+ expect(digest(body)).toBe(splitLookupHash)
  const historical=functionBody(closedEpochDefinition(actual,'new'))
  expect(digest(historical)).toBe(epochHashes.new)
  expect(historical.split(prefixParentLookup)).toHaveLength(2)
@@ -283,6 +327,15 @@ it('the current capture reconstructs the exact source-qualified prefix body and 
  expect(digest(rebuilt)).toBe(sharedFileHash)
  expect(rebuilt.split(original)).toHaveLength(2)
  rebuilt=rebuilt.replace(original,()=>patch)
+ expect(digest(rebuilt)).toBe(repeatedFileHash)
+ const lookup=lookupEdit(unsplitLookup(body))
+ expect(rebuilt.split(lookup.original)).toHaveLength(2)
+ rebuilt=rebuilt.replace(lookup.original,()=>lookup.patch)
+ expect(digest(rebuilt)).toBe(originalLookupHash)
+ for(const [now,before] of splitLookupEdits()){
+  expect(rebuilt.split(before)).toHaveLength(2)
+  rebuilt=rebuilt.replace(before,()=>now)
+ }
  expect(rebuilt).toBe(body)
 })
 it('a capture outside the source-qualified bodies fails before guard installation',()=>{

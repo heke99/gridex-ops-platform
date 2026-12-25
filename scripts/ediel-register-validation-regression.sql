@@ -77,9 +77,13 @@ BEGIN
   PERFORM pg_temp.register_case('invalid-object-'||key||bad::text,company,source,jsonb_set(facts,ARRAY['registerValidation','objects','0',key],bad));
  END LOOP;
  FOR key,bad IN SELECT * FROM (VALUES
-  ('lineIndex','null'::jsonb),('segmentIndex','null'::jsonb),('registerPosition','null'::jsonb),('lineIndex','-1'::jsonb),('lineIndex','"0"'::jsonb),('segmentIndex','0.5'::jsonb),('segmentIndex','8192'::jsonb),
+  ('lineIndex','null'::jsonb),('segmentIndex','null'::jsonb),('registerPosition','null'::jsonb),('lineIndex','-1'::jsonb),('lineIndex','"0"'::jsonb),('segmentIndex','0.5'::jsonb),('segmentIndex','65536'::jsonb),
   ('registerPosition','0'::jsonb),('lineNumber','1'::jsonb),('registerIndex','1'::jsonb)) AS cases(k,v) LOOP
   PERFORM pg_temp.register_case('invalid-register-'||key||bad::text,company,source,jsonb_set(facts,ARRAY['registerValidation','objects','0','registers','0',key],bad));
+ END LOOP;
+ -- 1.14 (20270120602000): a file with 999 installations has far more than 8192 segments. The limit is 65536.
+ FOREACH bad IN ARRAY ARRAY['8192','65535']::jsonb[] LOOP
+  PERFORM pg_temp.register_case('segment-of-a-large-file-'||bad::text,company,source,jsonb_set(facts,'{registerValidation,objects,0,registers,0,segmentIndex}',bad),false);
  END LOOP;
  PERFORM pg_temp.register_case('rejection-needs-reason',company,source,jsonb_set(facts,'{registerValidation,objects,1,reasons}','[]'));
  PERFORM pg_temp.register_case('unsafe-reason',company,source,jsonb_set(facts,'{registerValidation,objects,1,reasons}','["private details"]'));

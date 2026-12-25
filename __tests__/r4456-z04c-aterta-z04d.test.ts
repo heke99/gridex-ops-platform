@@ -1,9 +1,8 @@
 // r4456: PM.12, NY.62
-import { existsSync } from 'node:fs'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { consumptionCustomer, qualifyNetwork, seedNetworkCompany } from './helpers/productionReceiptStack'
 import { clientA, clientB, gridex, noticeWire, receive, smtpEnvironment, startSupplyReceptionStack, type Company, type Notice } from './helpers/supplyReceptionStack'
@@ -36,14 +35,7 @@ const notice = (c: Company, n: Partial<Notice> & { product?: string } = {}) => {
 }
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startSupplyReceptionStack(async db => {
-    // 3.3 tillkommer i samlingen. När uppslaget är med kräver även provet dess riktiga funktion.
-    const lookup = '20270120330000_ediel_match_production_reference'
-    const extra = existsSync(`supabase/migrations/${lookup}.sql`) ? [lookup, '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference'] : []
-    for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link', '20261229100000_ediel_production_company_settings',
-      '20261229500000_ediel_production_receipt_obligation', ...extra, '20270120250002_z05lk_effect_scope', '20270120340000_cancel_received_production',
-      '20270120340001_supply_receipt_plan_kind']) await applyForwardMigration(db, name)
-  })
+  io.db = await startSupplyReceptionStack(installReceivedProdat)
   await io.db.exec(addProductionConstraints(false))
   await io.db.exec(`
     insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)

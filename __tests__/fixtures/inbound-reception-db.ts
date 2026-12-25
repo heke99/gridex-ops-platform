@@ -50,6 +50,11 @@ export function inboundReceptionBoundary(parsed:ParsedEdifactEnvelope){
  const rpc=async(name:string,args:Row)=>{
   state.rpcCalls.push({name,args:structuredClone(args)})
   if(name==='gridex_actor_has_company_permission')return {data:state.permission&&args.p_actor_user_id===actor&&args.p_company_id===company&&args.p_permission==='communication.write',error:null}
+  if(name==='ediel_create_assigned_prodat_header_negative_v1'){
+   if(args.p_company_id!==company||args.p_actor_user_id!==actor||args.p_inbound_email_message_id!==mailId||args.p_parse_result_id!==parseId||args.p_expected_raw_payload!==parsed.rawPayload)throw Error('assigned_negative_fixture_scope_mismatch')
+   return {data:{version:1,disposition:'assigned_header_negative',permanentNegative:true,authorizesBusinessEffect:false,companyId:company,environment:state.environment,sourceMessageId:newId,
+    sourcePayloadHash:args.p_expected_payload_hash,sourceReceivedAt:receivedAt,inboundEmailMessageId:mailId,parseResultId:parseId,fieldCode:'223'},error:null}
+  }
   if(name!=='ediel_record_inbound_reception_v1')throw Error('undeclared_inbound_fixture_rpc:'+name)
    const expected=state.calls.some(c=>c.table==='ediel_messages'&&c.operation==='insert')?newId:oldId
   if(args.p_company_id!==company||args.p_message_id!==expected||args.p_actor_user_id!==actor||args.p_inbound_email_message_id!==mailId||args.p_parse_result_id!==parseId)throw Error('inbound_reception_fixture_scope_mismatch')

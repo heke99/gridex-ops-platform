@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel, operatorNotice, sendBlockerText } from '@/components/admin/ediel/OperatorFeedback'
 import { missingS02DateWarning, s02SwitchWarning } from '@/lib/ediel/operations/s02SwitchWarning'
 import { readBusinessAckStatusForDisplay, businessAckStatusPresentation } from '@/lib/ediel/inbound/businessAckReadModel'
 // app/admin/ediel/messages/[id]/page.tsx
@@ -97,10 +98,10 @@ function badgeTone(
  return 'slate'
 }
 
-function Pill({ text }: { text: string }) {
+function Pill({ text, translate = false }: { text: string; translate?: boolean }) {
  return (
  <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${tone(badgeTone(text))}`}>
- {text}
+ {translate ? operatorLabel(text) : text}
  </span>
  )
 }
@@ -270,12 +271,12 @@ function summarizeRouteRuntime(routeRuntime: Record<string, unknown> | null) {
  : null
 
  return [
- routeName ? `Route: ${routeName}` : null,
+ routeName ? `Sändningsväg: ${routeName}` : null,
  receiverEdielId ? `Mottagare: ${receiverEdielId}` : null,
- applicationReference ? `Application ref: ${applicationReference}` : null,
+ applicationReference ? `Applikationsreferens: ${applicationReference}` : null,
  transportType ? `Transport: ${transportType}` : null,
  encryptionMode ? `Kryptering: ${encryptionMode}` : null,
- defaultMessageVersion ? `Route default version: ${defaultMessageVersion}` : null,
+ defaultMessageVersion ? `Sändningsvägens standardversion: ${defaultMessageVersion}` : null,
  ].filter((value): value is string => Boolean(value))
 }
 
@@ -283,7 +284,7 @@ function renderVersionWindow(window: ResolvedVersionWindow | null) {
  if (!window) {
  return (
  <div className="text-sm text-slate-700">
- Ingen runtime-version kunde lösas för detta meddelande.
+ Versionen kunde inte fastställas. Kontrollera meddelandets datum och format.
  </div>
  )
  }
@@ -291,23 +292,23 @@ function renderVersionWindow(window: ResolvedVersionWindow | null) {
  return (
  <div className="grid gap-4 md:grid-cols-2">
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">Selected version</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Vald version</div>
  <div className="mt-2 text-sm text-slate-900">{window.selectedVersion ?? '—'}</div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">Current / previous</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Nuvarande och föregående version</div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
- <div>Current: {window.currentVersion ?? '—'}</div>
- <div>Previous valid: {window.previousVersion ?? '—'}</div>
+ <div>Nuvarande: {window.currentVersion ?? '—'}</div>
+ <div>Föregående giltiga: {window.previousVersion ?? '—'}</div>
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4 md:col-span-2">
- <div className="text-xs uppercase tracking-wide text-slate-700">Accepted versions</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Godkända versioner</div>
  <div className="mt-2 flex flex-wrap gap-2">
  {window.acceptedVersions.length > 0 ? (
  window.acceptedVersions.map((version) => <Pill key={version} text={version} />)
  ) : (
- <span className="text-sm text-slate-700">Inga accepted versions rapporterade.</span>
+ <span className="text-sm text-slate-700">Inga godkända versioner rapporterades.</span>
  )}
  </div>
  </div>
@@ -407,7 +408,7 @@ export default async function AdminEdielMessageDetailPage({
  message.direction === 'outbound'
  ? await validateEdielSendContext({ message }).catch((error) => ({
  ok: false,
- blockingIssues: [{ code: 'send_readiness_error', message: error instanceof Error ? error.message : 'Kunde inte verifiera send readiness.', severity: 'blocking' as const }],
+ blockingIssues: [{ code: 'send_readiness_error', message: operatorNotice(error instanceof Error ? error.message : null, 'Sändningsvillkoren kunde inte kontrolleras. Läs in sidan på nytt innan du går vidare.'), severity: 'blocking' as const }],
  warnings: [],
  selectedEncryptionMode: null,
  resolvedEncryptionMode: 'none' as const,
@@ -455,7 +456,7 @@ export default async function AdminEdielMessageDetailPage({
  <div className="space-y-8 p-8">
  {message.direction === 'outbound' && message.company_id ? <EdielTransportCopiesPanel key={message.id} messageId={message.id} /> : null}
  {message.direction === 'outbound' && message.company_id ? <EdielDeliveryReportsPanel key={`delivery-${message.id}`} messageId={message.id} /> : null}
- {inboundReview ? <EdielInboundCasesPanel cases={[inboundReview]} /> : null}
+ {inboundReview ? <EdielInboundCasesPanel cases={[inboundReview]} technical={isPlatformAdmin} /> : null}
  {message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS' && message.raw_payload ? <ReceivedSeriesPanel message={{ ...message, company_id: message.company_id }} /> : null}
  {message.company_id && message.direction === 'inbound' && message.message_family === 'UTILTS' ? <p className="text-sm"><Link href={`/admin/metering?rapporttider=${message.id}`} className="font-semibold text-slate-900 underline">Rapporttider för mottagna kvartar</Link></p> : null}
 {message.company_id && message.direction === 'inbound' && message.message_standard === 'edifact' && message.message_family === 'PRODAT' && ['Z04','Z05','Z06','Z10'].includes(message.message_code ?? '') ? <ReceivedStructureReview closure={message.message_code === 'Z05'} companyId={message.company_id} sourceMessageId={message.id} environment={message.environment}/> : null}
@@ -463,11 +464,11 @@ export default async function AdminEdielMessageDetailPage({
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>
  <div className="flex flex-wrap gap-2">
- <Pill text={message.status === 'acknowledged' ? String(canonicalAckState) : message.status} />
- <Pill text={message.direction} />
- <Pill text={message.environment} />
- <Pill text={message.message_standard} />
- <Pill text={String(canonicalAckState)} />
+ <Pill translate text={message.status === 'acknowledged' ? String(canonicalAckState) : message.status} />
+ <Pill translate text={message.direction} />
+ <Pill translate text={message.environment} />
+ <Pill translate text={message.message_standard} />
+ <Pill translate text={String(canonicalAckState)} />
  </div>
 
  <h1 className="mt-4 text-2xl font-semibold text-slate-900">
@@ -476,10 +477,10 @@ export default async function AdminEdielMessageDetailPage({
 
  <div className="mt-2 space-y-1 text-sm text-slate-700">
  <div>Version: {message.message_version ?? '—'}</div>
- <div>External ref: {message.external_reference ?? '—'}</div>
- <div>Transaction ref: {message.transaction_reference ?? '—'}</div>
- <div>Interchange ref: {message.interchange_reference ?? '—'}</div>
- <div>Application ref: {message.application_reference ?? '—'}</div>
+ <div>Extern referens: {message.external_reference ?? '—'}</div>
+ <div>Transaktion: {message.transaction_reference ?? '—'}</div>
+ <div>Överföring: {message.interchange_reference ?? '—'}</div>
+ <div>Applikationsreferens: {message.application_reference ?? '—'}</div>
  </div>
  </div>
 
@@ -490,11 +491,12 @@ export default async function AdminEdielMessageDetailPage({
  <input type="hidden" name="edielMessageId" value={message.id} />
 {sendReadiness?.ok ? (
 <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ? 'krypterat S/MIME' : 'okrypterat EDIFACT'} · {sendReadiness.resolvedSmtpMimeMode}
+Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ? 'krypterat S/MIME' : 'okrypterat EDIFACT'}<DiagnosticDetails allowed={isPlatformAdmin}>{sendReadiness.resolvedSmtpMimeMode}</DiagnosticDetails>
 </div>
 ) : (
 <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-{sendReadiness?.blockingIssues.map((issue) => issue.message).join(' ') ?? 'Skick blockerat av okänd send readiness.'}
+{sendReadiness?.blockingIssues.map(sendBlockerText).join(' ') || 'Utskicket är spärrat. Kontrollera sändningsvillkoren.'}
+<DiagnosticDetails allowed={isPlatformAdmin}>{sendReadiness?.blockingIssues.map(issue => issue.message).join(' ')}</DiagnosticDetails>
 </div>
 )}
  <div className="mt-2">
@@ -510,13 +512,13 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {message.direction === 'inbound' && message.message_family === 'UTILTS' ? (
  hasUtiltsApplicationResponse ? (
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
- APERAK/UTILTS-ERR finns redan för detta inbound-meddelande. Engine körs inte igen för att undvika dubbla applikationssvar. Skicka befintliga svar nedan eller radera fel testomgång först.
+ Ett svar finns redan. Kontrollera befintlig APERAK eller UTILTS-ERR nedan för att undvika dubbla svar.
  </div>
  ) : (
  <div className="space-y-2">
  {hasContrlDraft ? (
  <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
- CONTRL finns redan, men applikationssvaret saknas. Engine kan därför skapa saknad APERAK/UTILTS-ERR utan att dubbelskicka CONTRL.
+ CONTRL finns redan. Du kan skapa den APERAK eller UTILTS-ERR som saknas utan att skicka CONTRL igen.
  </div>
  ) : null}
  <form action={processEdielOperationalMessageAction}>
@@ -525,7 +527,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  type="submit"
  className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
  >
- Kör UTILTS engine / skapa TGT-svar
+ Skapa TGT-svar för UTILTS
  </button>
  </form>
  </div>
@@ -544,7 +546,8 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  Avgör hållet energiproduktfel (506) och skapa negativ APERAK
  </button>
  <div className="mt-1 text-xs text-amber-800">
- Används när flödet hållits med PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED. Felkod och fält hämtas ur regelregistret.
+ Använd när svaret väntar på granskning av energiprodukten. Felkod och fält hämtas ur regelregistret.
+ <DiagnosticDetails allowed={isPlatformAdmin}>PRODAT_ENERGY_PRODUCT_ACK_REVIEW_REQUIRED</DiagnosticDetails>
  </div>
  </form>
  ) : null}
@@ -565,7 +568,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  type="submit"
  className="text-sm font-semibold text-emerald-800 hover:text-emerald-950"
  >
- Räkna om ACK / runtime
+ Räkna om kvittens
  </button>
  <div className="mt-1 text-xs text-emerald-700">
  Kör om bedömningen och visa aktuell kvittensstatus. När E66 hanteras av den ordinarie arbetskön läses dess status om.
@@ -611,14 +614,14 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
  <div className="flex flex-wrap items-start justify-between gap-4">
  <div>
- <h2 className="text-lg font-semibold text-slate-900">PRODAT portal-readiness</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Kontroll av PRODAT inför portaltest</h2>
  <p className="mt-1 text-sm text-slate-700">
  Intern kontroll innan du testar filen i Edielportalen. Portalen är fortfarande facit, men denna panel fångar vanliga fel innan uppladdning.
  </p>
  </div>
  <div className="flex flex-wrap gap-2">
  <Pill text={prodatPortalReadiness.readyForInternalFileTest ? 'intern test OK' : 'blockerad internt'} />
- <Pill text={prodatPortalReadiness.readyForPortalTrial ? 'portal-ready' : 'behöver granskning'} />
+ <Pill text={prodatPortalReadiness.readyForPortalTrial ? 'redo för portaltest' : 'behöver granskning'} />
  <Pill text={`${prodatPortalReadiness.segmentCount} segment`} />
  </div>
  </div>
@@ -627,7 +630,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <div className="space-y-3">
  {prodatPortalReadiness.issues.length === 0 ? (
  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
- Inga blockerande eller varningsflaggor hittades i intern portal-check.
+ Den interna kontrollen hittade inga hinder eller varningar.
  </div>
  ) : (
  prodatPortalReadiness.issues.map((issue) => (
@@ -649,10 +652,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </div>
 
  <div>
- <div className="text-sm font-semibold text-slate-900">Exportvänlig EDIFACT-visning</div>
+ <DiagnosticDetails allowed={isPlatformAdmin} title="Visa EDIFACT för export">
  <pre className="mt-2 max-h-[360px] overflow-auto rounded-2xl bg-emerald-700 p-4 text-xs text-slate-100">
- {prodatPortalReadiness.formattedPayload ?? 'Saknar raw_payload'}
+ {prodatPortalReadiness.formattedPayload ?? 'Originalet saknas'}
  </pre>
+ </DiagnosticDetails>
  </div>
  </div>
  </section>
@@ -660,71 +664,76 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  <section className="grid gap-6 xl:grid-cols-3">
  <article className="rounded-3xl border border-slate-200 bg-white p-6 xl:col-span-2">
- <h2 className="text-lg font-semibold text-slate-900">Kernel / ack state</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Kvittensöversikt</h2>
  <div className="mt-4 grid gap-4 md:grid-cols-2">
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">
- Canonical ack state
+ Samlad kvittensstatus
  </div>
  <div className="mt-2">
- <Pill text={String(canonicalAckState)} />
+ <Pill translate text={String(canonicalAckState)} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-xs uppercase tracking-wide text-slate-700">Ack deadline</div>
+ <div className="text-xs uppercase tracking-wide text-slate-700">Sista tid för kvittens</div>
  <div className="mt-2 text-sm text-slate-700">{formatDate(message.ack_due_at)}</div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">CONTRL</div>
  <div className="mt-2">
- <Pill text={qualifiedAckPresentation.contrl} />
+ <Pill translate text={qualifiedAckPresentation.contrl} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">APERAK</div>
  <div className="mt-2">
- <Pill text={qualifiedAckPresentation.aperak} />
+ <Pill translate text={qualifiedAckPresentation.aperak} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">UTILTS_ERR</div>
  <div className="mt-2">
- <Pill text={qualifiedAckPresentation.utiltsErr} />
+ <Pill translate text={qualifiedAckPresentation.utiltsErr} />
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">Checks</div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
- <div>Syntax: {message.syntax_check_status ?? '—'}</div>
- <div>Functional: {message.functional_check_status ?? '—'}</div>
+ <div>Syntax: {operatorLabel(message.syntax_check_status)}</div>
+ <div>Innehållskontroll: {operatorLabel(message.functional_check_status)}</div>
  <div>Kräver CONTRL: {message.requires_contrl ? 'Ja' : 'Nej'}</div>
  <div>Kräver APERAK: {message.requires_aperak ? 'Ja' : 'Nej'}</div>
  </div>
  </div>
  <div className="rounded-2xl border border-slate-200 p-4 md:col-span-2">
  <div className="flex flex-wrap items-center justify-between gap-2">
- <div className="text-xs uppercase tracking-wide text-slate-700">Tenant resolution</div>
- <Pill text={String(tenantDiagnostics.status)} />
+ <div className="text-xs uppercase tracking-wide text-slate-700">Koppling till bolag</div>
+ <Pill translate text={String(tenantDiagnostics.status)} />
  </div>
  <div className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
- <div>Company: {String(tenantDiagnostics.companyId)}</div>
- <div>Source: {String(tenantDiagnostics.source)}</div>
- <div>Transport Ediel ID: {String(tenantDiagnostics.transportEdielId)}</div>
- <div>Market actor Ediel ID: {String(tenantDiagnostics.marketActorEdielId)}</div>
- <div>Receiver Ediel ID: {String(tenantDiagnostics.receiverEdielId)}</div>
- <div>Receiver subaddress: {String(tenantDiagnostics.receiverSubaddress)}</div>
- <div>Confidence: {String(tenantDiagnostics.confidence)}</div>
- <div>Runtime source: {String(tenantDiagnostics.runtimeSource)}</div>
+ <div>Bolag: {String(tenantDiagnostics.companyId)}</div>
+
+ <div>Transportörens Ediel-ID: {String(tenantDiagnostics.transportEdielId)}</div>
+ <div>Marknadsaktörens Ediel-ID: {String(tenantDiagnostics.marketActorEdielId)}</div>
+ <div>Mottagarens Ediel-ID: {String(tenantDiagnostics.receiverEdielId)}</div>
+ <div>Mottagarens subadress: {String(tenantDiagnostics.receiverSubaddress)}</div>
+ <div>Bedömningssäkerhet: {String(tenantDiagnostics.confidence)}</div>
+ <DiagnosticDetails allowed={isPlatformAdmin}>
+ <div>Källa: {String(tenantDiagnostics.source)} · Använd källa: {String(tenantDiagnostics.runtimeSource)}</div>
+ <div>{String(tenantDiagnostics.status)}</div>
+ {tenantDiagnostics.reasons.map((reason) => <div key={reason}>Orsak: {reason}</div>)}
+ {tenantDiagnostics.warnings.map((warning) => <div key={warning}>Varning: {warning}</div>)}
+ </DiagnosticDetails>
  </div>
  {tenantDiagnostics.status !== 'resolved' && tenantDiagnostics.status !== 'tenant_resolved' ? (
  <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
- Routing unresolved: meddelandet är tekniskt läsbart men kunde inte kopplas säkert till tenant. Ingen negativ CONTRL ska skickas automatiskt för detta routingfel.
+ Kontrollera mottagande bolag. Meddelandet kunde inte kopplas säkert till ett bolag. Det här felet ska inte automatiskt ge en negativ CONTRL.
  </div>
  ) : null}
  {tenantDiagnostics.reasons.length > 0 || tenantDiagnostics.warnings.length > 0 ? (
  <div className="mt-3 space-y-1 text-xs text-slate-600">
- {tenantDiagnostics.reasons.map((reason) => <div key={reason}>Reason: {reason}</div>)}
- {tenantDiagnostics.warnings.map((warning) => <div key={warning}>Warning: {warning}</div>)}
+ {tenantDiagnostics.reasons.map((reason) => <div key={reason}>{operatorNotice(reason, 'Kontrollera bolagets koppling till meddelandet.')}</div>)}
+ {tenantDiagnostics.warnings.map((warning) => <div key={warning}>{operatorNotice(warning, 'Kontrollera bolagets uppgifter innan du fortsätter.')}</div>)}
  </div>
  ) : null}
  </div>
@@ -734,11 +743,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <article className="rounded-3xl border border-slate-200 bg-white p-6">
  <h2 className="text-lg font-semibold text-slate-900">Länkar / relationer</h2>
  <div className="mt-4 space-y-3 text-sm text-slate-700">
- <div>Route ID: {message.communication_route_id ?? '—'}</div>
- <div>Related message: {message.related_message_id ?? '—'}</div>
- <div>Outbound request: {message.outbound_request_id ?? '—'}</div>
- <div>Switch request: {message.switch_request_id ?? '—'}</div>
- <div>Grid owner data request: {message.grid_owner_data_request_id ?? '—'}</div>
+ <div>Sändningsväg: {message.communication_route_id ?? '—'}</div>
+ <div>Relaterat meddelande: {message.related_message_id ?? '—'}</div>
+ <div>Utgående begäran: {message.outbound_request_id ?? '—'}</div>
+ <div>Begäran om byte: {message.switch_request_id ?? '—'}</div>
+ <div>Begäran om nätägaruppgifter: {message.grid_owner_data_request_id ?? '—'}</div>
  {linkedMessage ? (
  <Link
  href={`/admin/ediel/messages/${linkedMessage.id}`}
@@ -753,7 +762,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  <section className="grid gap-6 xl:grid-cols-2">
  <article className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Version runtime</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Versionskontroll</h2>
  <div className="mt-4">{renderVersionWindow(versionWindow)}</div>
 
  {(versionDiagnostics.acceptedInboundVersions.length > 0 ||
@@ -762,27 +771,27 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <div className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm text-slate-700">
  {versionDiagnostics.acceptedInboundVersions.length > 0 ? (
  <>
- <div>Validation report accepted versions:</div>
+ <div>Godkända versioner enligt kontrollen:</div>
  <div className="mt-2 flex flex-wrap gap-2">
  {versionDiagnostics.acceptedInboundVersions.map((version) => (
  <Pill key={version} text={version} />
  ))}
  </div>
  <div className="mt-2">
- Accepted: {versionDiagnostics.inboundVersionAccepted ? 'Ja' : 'Nej'}
+ Godkänd: {versionDiagnostics.inboundVersionAccepted ? 'Ja' : 'Nej'}
  </div>
  <div>
- Check date: {versionDiagnostics.inboundVersionCheckDate ?? '—'}
+ Kontrolldatum: {versionDiagnostics.inboundVersionCheckDate ?? '—'}
  </div>
  </>
  ) : null}
 
  {versionDiagnostics.versionErrors.length > 0 ? (
  <div className="mt-3 rounded-xl bg-red-50 p-3 text-red-700">
- <div className="font-medium">Version errors</div>
+ <div className="font-medium">Versionsfel. Kontrollera meddelandedatum och version.</div>
  <ul className="mt-2 list-disc space-y-1 pl-5">
  {versionDiagnostics.versionErrors.map((error) => (
- <li key={error}>{error}</li>
+ <li key={error}>{operatorNotice(error, 'Granska kontrollrapporten.')}<DiagnosticDetails allowed={isPlatformAdmin}>{error}</DiagnosticDetails></li>
  ))}
  </ul>
  </div>
@@ -792,7 +801,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </article>
 
  <article className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Route runtime</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Sändningsväg</h2>
  {routeSummary.length > 0 ? (
  <ul className="mt-4 space-y-2 text-sm text-slate-700">
  {routeSummary.map((line) => (
@@ -800,11 +809,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  ))}
  </ul>
  ) : (
- <div className="mt-4 text-sm text-slate-700">Ingen route runtime hittades.</div>
+ <div className="mt-4 text-sm text-slate-700">Ingen sändningsväg hittades.</div>
  )}
  {routeRuntime ? (
  <div className="mt-4">
- <JsonBlock value={routeRuntime} />
+ <DiagnosticDetails allowed={isPlatformAdmin}><JsonBlock value={routeRuntime} /></DiagnosticDetails>
  </div>
  ) : null}
  </article>
@@ -812,11 +821,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  <section className="grid gap-6 xl:grid-cols-2">
  <article className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Ack chain</h2>
- {'holdReason' in relatedAckStatus ? <p className="mb-3 text-sm text-amber-800">Kvittensunderlag kunde inte kvalificeras för aktuell läsbehörighet och tenant. Affärsstatus hålls för granskning.</p> : relatedAckStatus.heldOriginalIds.length > 0 ? <p className="mb-3 text-sm text-amber-800">{relatedAckStatus.heldOriginalIds.length} kvittensoriginal saknar kvalificerat källstöd. Affärsstatus hålls för granskning.</p> : null}
+ <h2 className="text-lg font-semibold text-slate-900">Tillhörande kvittenser</h2>
+ {'holdReason' in relatedAckStatus ? <p className="mb-3 text-sm text-amber-800">Kvittensstatus behöver granskas. Kontrollera valt bolag och din läsbehörighet.</p> : relatedAckStatus.heldOriginalIds.length > 0 ? <p className="mb-3 text-sm text-amber-800">{relatedAckStatus.heldOriginalIds.length} kvittensoriginal saknar kvalificerat källstöd. Affärsstatus hålls för granskning.</p> : null}
  {relatedAckMessages.length === 0 ? (
  <div className="mt-4 text-sm text-slate-700">
- Inga relaterade ack-meddelanden hittades.
+ Inga relaterade kvittenser hittades.
  </div>
  ) : (
  <ul className="mt-4 space-y-3">
@@ -824,21 +833,21 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <li key={ack.id} className="rounded-2xl border border-slate-200 p-4">
  <div className="flex flex-wrap items-center gap-2">
  <Pill text={ack.message_family} />
- <Pill text={ack.status} />
+ <Pill translate text={ack.status} />
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
  <div>ID: {ack.id}</div>
- <div>Outcome: {ack.ack_outcome ?? String(ack.parsed_payload?.ackOutcome ?? '—')}</div>
- <div>Syntax: {ack.syntax_check_status ?? '—'}</div>
- <div>Functional: {ack.functional_check_status ?? '—'}</div>
- <div>Created: {formatDate(ack.created_at)}</div>
+ <div>Utfall: {operatorLabel(ack.ack_outcome ?? ack.parsed_payload?.ackOutcome)}</div>
+ <div>Syntax: {operatorLabel(ack.syntax_check_status)}</div>
+ <div>Innehållskontroll: {operatorLabel(ack.functional_check_status)}</div>
+ <div>Skapad: {formatDate(ack.created_at)}</div>
  </div>
  <div className="mt-3 flex flex-wrap gap-2">
  <Link
  href={`/admin/ediel/messages/${ack.id}`}
  className="inline-block text-sm text-slate-700 underline-offset-2 hover:underline"
  >
- Öppna ack-meddelande
+ Öppna kvittensen
  </Link>
  {ack.direction === 'outbound' && ['draft', 'queued', 'prepared'].includes(String(ack.status)) ? (
  <form action={sendEdielMessageAction}>
@@ -858,19 +867,19 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </article>
 
  <article className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Kodlist-/valideringsdiagnostik</h2>
+ <h2 className="text-lg font-semibold text-slate-900">Kontroll av koder</h2>
  {!codeListDiagnostics.hasIssues ? (
  <div className="mt-4 text-sm text-slate-700">
- Inga kodlistsignaler hittades i validation report.
+ Kontrollen rapporterade inga kodlistefel.
  </div>
  ) : (
  <div className="mt-4 space-y-4">
  {codeListDiagnostics.codeListErrors.length > 0 ? (
  <div className="rounded-2xl border border-red-200 bg-red-50 p-4">
- <div className="text-sm font-medium text-red-700">Code list errors</div>
+ <div className="text-sm font-medium text-red-700">Fel i kodlistan. Kontrollera fälten i originalet.</div>
  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-red-700">
  {codeListDiagnostics.codeListErrors.map((error) => (
- <li key={error}>{error}</li>
+ <li key={error}>{operatorNotice(error, 'Granska kontrollrapporten.')}<DiagnosticDetails allowed={isPlatformAdmin}>{error}</DiagnosticDetails></li>
  ))}
  </ul>
  </div>
@@ -879,11 +888,11 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  {codeListDiagnostics.codeValidationErrors.length > 0 ? (
  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
  <div className="text-sm font-medium text-amber-700">
- Code validation errors
+ Kontrollera koderna mot aktuell kodlista.
  </div>
  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-amber-700">
  {codeListDiagnostics.codeValidationErrors.map((error) => (
- <li key={error}>{error}</li>
+ <li key={error}>{operatorNotice(error, 'Granska kontrollrapporten.')}<DiagnosticDetails allowed={isPlatformAdmin}>{error}</DiagnosticDetails></li>
  ))}
  </ul>
  </div>
@@ -891,7 +900,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
 
  {codeListDiagnostics.invalidCodes.length > 0 ? (
  <div className="rounded-2xl border border-slate-200 p-4">
- <div className="text-sm font-medium text-slate-700">Invalid codes</div>
+ <div className="text-sm font-medium text-slate-700">Ogiltiga koder</div>
  <div className="mt-2 flex flex-wrap gap-2">
  {codeListDiagnostics.invalidCodes.map((code) => (
  <Pill key={code} text={code} />
@@ -919,19 +928,19 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  return (
  <li key={event.id} className="rounded-2xl border border-slate-200 p-4">
  <div className="flex flex-wrap items-center gap-2">
- <Pill text={event.event_status} />
+ <Pill translate text={event.event_status} />
  {typeof event.payload?.dedupeLayer === 'string' ? (
- <Pill text={event.payload.dedupeLayer} />
+ <DiagnosticDetails allowed={isPlatformAdmin}>{event.payload.dedupeLayer}</DiagnosticDetails>
  ) : null}
- {event.payload?.ackConflict === true ? <Pill text="ack_conflict" /> : null}
+ {event.payload?.ackConflict === true ? <Pill translate text="ack_conflict" /> : null}
  </div>
  <div className="mt-2 space-y-1 text-sm text-slate-700">
- <div>{dateWarning ?? event.message ?? 'Issue event'}</div>
- {dateWarning && event.message && dateWarning !== event.message && <div>{event.message}</div>}
+ <div>{dateWarning ?? operatorNotice(event.message, 'En avvikelse registrerades. Kontrollera meddelandet och kvittenserna.')}</div>
+ {dateWarning && event.message && dateWarning !== event.message && <div>{operatorNotice(event.message, 'Granska även meddelandets avvikelse.')}</div>}
  <div>Skapad: {formatDate(event.created_at)}</div>
  </div>
  <div className="mt-3">
- <JsonBlock value={event.payload} />
+ <DiagnosticDetails allowed={isPlatformAdmin}><JsonBlock value={event.payload} /></DiagnosticDetails>
  </div>
  </li>
  )})}
@@ -942,7 +951,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  <div className="mt-6 grid gap-4 md:grid-cols-2">
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">
- Duplicate-block count
+ Stoppade dubbletter
  </div>
  <div className="mt-2 text-2xl font-semibold text-slate-900">
  {duplicateBlockEvents.length}
@@ -950,7 +959,7 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  </div>
  <div className="rounded-2xl border border-slate-200 p-4">
  <div className="text-xs uppercase tracking-wide text-slate-700">
- Ack-conflict count
+ Motstridiga kvittenser
  </div>
  <div className="mt-2 text-2xl font-semibold text-slate-900">
  {ackConflictEvents.length}
@@ -960,27 +969,29 @@ Konfigurerat transportläge: {sendReadiness.resolvedEncryptionMode === 'smime' ?
  )}
 
  <div className="mt-6">
- <h3 className="mb-2 text-sm font-medium text-slate-700">Alla events</h3>
+ <DiagnosticDetails allowed={isPlatformAdmin} title="Alla händelser">
  <JsonBlock value={events} />
+ </DiagnosticDetails>
  </div>
  </section>
 
  <section className="rounded-3xl border border-slate-200 bg-white p-6">
- <h2 className="text-lg font-semibold text-slate-900">Payload / reports</h2>
+ <DiagnosticDetails allowed={isPlatformAdmin} title="Visa original och kontrollrapport">
  <div className="mt-4 grid gap-6 xl:grid-cols-2">
  <div>
- <h3 className="mb-2 text-sm font-medium text-slate-700">Raw payload</h3>
+ <h3 className="mb-2 text-sm font-medium text-slate-700">Originalmeddelande</h3>
  <JsonBlock value={message.raw_payload} />
  </div>
  <div>
- <h3 className="mb-2 text-sm font-medium text-slate-700">Parsed payload</h3>
+ <h3 className="mb-2 text-sm font-medium text-slate-700">Tolkade uppgifter</h3>
  <JsonBlock value={message.parsed_payload} />
  </div>
  <div className="xl:col-span-2">
- <h3 className="mb-2 text-sm font-medium text-slate-700">Validation report</h3>
+ <h3 className="mb-2 text-sm font-medium text-slate-700">Kontrollrapport</h3>
  <JsonBlock value={message.validation_report} />
  </div>
  </div>
+ </DiagnosticDetails>
  </section>
  </div>
  </div>

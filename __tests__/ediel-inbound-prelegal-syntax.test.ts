@@ -5,6 +5,8 @@ import {createHash} from 'node:crypto'
 import {source} from './fixtures/prodat-identity'
 const io=vi.hoisted(()=>({message:null as import('@/lib/ediel/types').EdielMessageRow|null,
   engine:vi.fn(),list:vi.fn(),get:vi.fn(),from:vi.fn(),endpoint:vi.fn(),actor:vi.fn(),record:vi.fn(),capture:vi.fn(),ack:vi.fn(),event:vi.fn(),tenant:vi.fn()}))
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from}}))
 vi.mock('@/lib/ediel/db',()=>({getEdielMessageById:io.get,listEdielMessagesByIds:io.list,createEdielMessageEvent:io.event}))
 vi.mock('@/lib/ediel/ack/technicalSyntaxAuthority',()=>({readEdielTechnicalSourceEndpoint:io.endpoint,

@@ -1,3 +1,4 @@
+import {PRODAT_MAX_SEGMENTS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isDeepStrictEqual} from 'node:util'
 import {tokenizeEdifact,segmentComposite,segmentElementCount} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
@@ -10,10 +11,10 @@ import {isEvidenceRecord} from '@/lib/ediel/utilts/durableSourceDiscovery'
  * occurrences. This checks serialization/presence only; no usage/D/version
  * decision is made here and no rejected or ignored value becomes approval. */
 export function bindReceivedProdatIgnoredFields(value:unknown,raw:string):ProdatIgnoredField[]|null {
- if(!Array.isArray(value)||value.length>8192)return null
+ if(!Array.isArray(value)||value.length>PRODAT_MAX_SEGMENTS)return null
  try{
   const {segments,una}=tokenizeEdifact(raw),rawSegments=segments.map(segment=>segment.raw)
-  if(segments.length>8192)return null
+  if(segments.length>PRODAT_MAX_SEGMENTS)return null
   const messages=segments.filter(segment=>segment.tag==='UNH')
   if(messages.length!==1||segmentComposite(messages[0],2,una)[0]!=='PRODAT')return null
   const sourceRule=ignoredProdatFieldSource(segmentComposite(messages[0],2,una)[4])
@@ -27,7 +28,7 @@ export function bindReceivedProdatIgnoredFields(value:unknown,raw:string):Prodat
    const scope=field.occurrence.scope
    if(!['header','object','register'].includes(String(scope)))return null
    const lineIndex=field.occurrence.lineIndex
-   const group=scope==='header'?null:groups.find(item=>item.lineIndex===lineIndex)
+   const group=scope==='header'?null:groups[lineIndex as number]
    if(scope!=='header'&&!group)return null
    const physical=scope==='header'?rawSegments:group!.segments.map(segment=>segment.raw)
    // Metadata-only field reader; frozen requirement columns are deliberately

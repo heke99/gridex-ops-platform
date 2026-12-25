@@ -216,7 +216,24 @@ function sourceBadgeLabel(item: WebsiteApplicationAdminRow) {
   return sourceLabel(item.source ?? "external_contract_intake");
 }
 
-function safeOperationalMessage(value: string | null | undefined) {
+function safeOperationalMessage(value: string | null | undefined, code?: string | null) {
+  switch (code ?? value) {
+    case 'facility_data_invalid': return 'Kontrollera anläggnings-ID, mätpunkt och nätägarens svar.'
+    case 'customer_information_mismatch': return 'Kontrollera kundens personnummer eller organisationsnummer.'
+    case 'grid_owner_rejected_request': return 'Nätägaren avvisade begäran. Läs svaret och kontrollera nätområdet.'
+    case 'negative_aperak_received': return 'Begäran fick en negativ APERAK. Granska kvittensen och rätta underlaget.'
+    case 'z02_rejected': return 'Begäran avvisades i Z02. Kontrollera kundens anläggningsuppgifter.'
+    case 'needs_customer_correction': return 'Be kunden komplettera uppgifterna i ansökan.'
+    case 'needs_grid_owner_followup': return 'Följ upp begäran hos nätägaren innan du fortsätter.'
+    case 'duplicate_facility_id': return 'Anläggningen finns redan. Kontrollera befintligt kundkort.'
+    case 'cross_tenant_facility_conflict': return 'Kontrollera anläggning, fullmakt och startdatum med behörig handläggare.'
+    case 'protected_identity': return 'Låt en behörig handläggare granska ansökan.'
+    case 'timeout': return 'Tidsgränsen passerades. Kontrollera ärendets status före ett nytt försök.'
+  }
+  if (value === 'Kundansökan saknas.' || value === 'Nätägarbegäran kunde inte bekräftas.') return value
+  if (value?.startsWith('Mätpunktsflödet stoppades.')) return 'Komplettera anläggningsuppgifterna innan du fortsätter.'
+  if (value?.startsWith('Ansökan saknar koppling till ett publicerat erbjudande.')) return 'Kontrollera vilket publicerat erbjudande kunden valde.'
+
   const message = value?.trim();
   if (!message) return null;
   if (/customers_intake_status_check/i.test(message))
@@ -233,8 +250,7 @@ function safeOperationalMessage(value: string | null | undefined) {
     return "Kundavtalets databasstruktur behöver uppdateras innan ansökan kan fortsätta.";
   if (/Failing row contains/i.test(message))
     return "Databasen stoppade ansökan. Kontrollera loggen och uppdatera databasen innan du kör igen.";
-  if (message.length > 180) return `${message.slice(0, 180)}…`;
-  return message;
+  return "Ett fel uppstod. Öppna ansökan och kontrollera uppgifterna.";
 }
 
 function isFailedApplication(item: WebsiteApplicationAdminRow) {
@@ -319,7 +335,7 @@ function reviewIssues(
         field: "application",
         label: "Ansökan kräver åtgärd",
         action:
-          safeOperationalMessage(item.error_message ?? item.error_code) ??
+          safeOperationalMessage(item.error_message, item.error_code) ??
           "Kontrollera uppgifterna i ansökan och försök igen. Kontakta Gridex support om felet kvarstår.",
         severity: "blocking",
       },
@@ -1078,7 +1094,7 @@ export default async function WebsiteApplicationsAdminPage({
                 </div>
                 <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 text-sm lg:grid-cols-2">
                   <div className="min-w-0 break-words">
-                    {item.error_stage ? <p className="font-medium text-red-700">{safeOperationalMessage(item.error_message ?? item.error_code) ?? "Tekniskt fel kräver åtgärd"}</p> : null}
+                    {item.error_stage ? <p className="font-medium text-red-700">{safeOperationalMessage(item.error_message, item.error_code) ?? "Tekniskt fel kräver åtgärd"}</p> : null}
                     {issues.length === 0 ? applicationWorkState(item) === "action_required" || applicationWorkState(item) === "failed" ? <p className="text-amber-900">Ansökan behöver granskas.</p> : <p className="text-emerald-700">Inga saknade uppgifter har registrerats.</p> : <div className="space-y-1 text-amber-900"><p className="font-semibold">Behöver kompletteras</p>{issues.map((issue) => <p key={`${item.id}-${issue.field}`}>{issue.label}</p>)}</div>}
                     {item.external_intake_status ? <p className="mt-1 text-xs text-slate-600">Extern ansökan: {intakeStatusLabel(item.external_intake_status)}</p> : null}
                   </div>

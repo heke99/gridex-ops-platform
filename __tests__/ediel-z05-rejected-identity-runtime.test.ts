@@ -148,8 +148,8 @@ it.each(['invalid', 'absent', 'two', 'mixed'] as const)('actual runtime owns onl
   expect(decision).toMatchObject({policy: null, syntaxDecision: 'accepted', applicationDecision: 'rejected', functionalDecision: 'not_applicable', utiltsBusinessOutcome: null})
   const facet = response(decision)
   expect(facet?.responses.map(r => [r.ercCode, r.fieldCode, r.id, r.li])).toEqual(kind === 'two'
-    ? [['42', '209', null, 'OWN-1'], ['42', '209', null, 'OWN-2']]
-    : [[kind === 'absent' ? '41' : '42', '209', null, kind === 'mixed' ? 'OWN-2' : 'OWN-1']])
+    ? [['41', '209', null, 'OWN-1'], ['41', '209', null, 'OWN-2']]
+    : [['41', '209', null, kind === 'mixed' ? 'OWN-2' : 'OWN-1']])
   if (kind === 'mixed') expect(facet?.objects.map(o => o.outcome)).toEqual(['held', 'negative'])
   expect(hasReceivedZ05RejectedIdentityRejection(decision, io.source, actor)).toBe(true)
   expect(readReceivedCanonicalProdatApplicationObjects(decision, io.source)).toBeNull()
@@ -227,7 +227,7 @@ it.each(['invalid', 'absent'] as const)('independent helper supplies a private %
   const originalBase = structuredClone(base)
   const result = await resolveReceivedZ05RejectedIdentityRuntime(io.source, base, actor)
   expect(result).not.toBeNull()
-  expect(result?.facet.responses).toEqual([expect.objectContaining({scope: 'object', ercCode: kind === 'absent' ? '41' : '42', fieldCode: '209', id: null, li: 'OWN-1'})])
+  expect(result?.facet.responses).toEqual([expect.objectContaining({scope: 'object', ercCode: '41', fieldCode: '209', id: null, li: 'OWN-1'})])
   expect(result?.decision).toMatchObject({policy: null, applicationDecision: 'rejected', functionalDecision: 'not_applicable'})
   expect(hasReceivedZ05RejectedIdentityRejection(result!.decision, io.source, actor)).toBe(true)
   expect(readReceivedCanonicalProdatResponseValidation(result!.decision, io.source)).toBeNull()
@@ -244,7 +244,7 @@ it.each(['refused', 'capture-refused', 'ready'] as const)('public ingress %s enf
   const records = io.writes.filter(write => write.port === 'gridex_record_prodat_source_validation_v6')
   expect(records).toHaveLength(1)
   expect(JSON.parse(String(records[0].value.p_facts_text))).toMatchObject({applicationDecision: 'rejected', functionalDecision: 'not_applicable'})
-  expect(JSON.parse(String(records[0].value.p_response_facts_text)).responses).toEqual([expect.objectContaining({fieldCode: '209', ercCode: '42', li: 'OWN-1', id: null})])
+  expect(JSON.parse(String(records[0].value.p_response_facts_text)).responses).toEqual([expect.objectContaining({fieldCode: '209', ercCode: '41', li: 'OWN-1', id: null})])
   expect(records[0].value.p_object_facts_text).toBeNull()
   expect(records[0].value.p_application_facts_text).toBeNull()
   expect(records[0].value.p_source_function_facts_text).toBeNull()

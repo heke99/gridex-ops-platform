@@ -1,3 +1,4 @@
+import { operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -67,11 +68,11 @@ function statusTone(status: string | null | undefined): string {
  return 'border-slate-200 bg-slate-50 text-slate-700'
 }
 
-function Pill({ text }: { text: string | null | undefined }) {
+function Pill({ text, translate = false }: { text: string | null | undefined; translate?: boolean }) {
  const label = text && text.length > 0 ? text : '—'
  return (
  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${statusTone(label)}`}>
- {label}
+ {translate ? operatorLabel(label) : label}
  </span>
  )
 }
@@ -186,7 +187,7 @@ export default async function AdminEdielMessagesPage({
  return (
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
- title="Ediel meddelanden"
+ title="Ediel-meddelanden"
  subtitle="Live-meddelanden visas när superadmin har aktiverat bolaget för produktion."
  userEmail={context.email}
  workspaceName={companyScope.companyName}
@@ -235,8 +236,8 @@ export default async function AdminEdielMessagesPage({
  return (
  <div className="min-h-screen bg-slate-50">
  <AdminHeader
- title="Ediel meddelanden"
- subtitle="Inbox, outbox, payload och ACK-kedjor. Fokus på att svara korrekt utan att röra engine-reglerna."
+ title="Ediel-meddelanden"
+ subtitle="Följ inkommande och utgående meddelanden och deras kvittenser."
  userEmail={context.email}
  workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
  workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
@@ -248,7 +249,7 @@ export default async function AdminEdielMessagesPage({
  <div>
  <h1 className="text-xl font-semibold text-slate-900">Meddelandevy</h1>
  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
- Hämta IMAP, öppna rätt inbound PRODAT/UTILTS och skapa svar från samma kort. CONTRL, APERAK och UTILTS_ERR visas kopplade till källmeddelandet så testkedjan blir lätt att följa.
+ Hämta mejl och öppna det inkommande PRODAT- eller UTILTS-meddelandet. Kontrollera befintliga svar innan du skapar ett nytt.
  </p>
  </div>
 
@@ -258,7 +259,7 @@ export default async function AdminEdielMessagesPage({
  type="submit"
  className="rounded-2xl bg-white border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-slate-50"
  >
- Hämta IMAP nu
+ Hämta mejl via IMAP
  </button>
  </form>
  </div>
@@ -266,10 +267,10 @@ export default async function AdminEdielMessagesPage({
 
  <div className="mt-5 flex flex-wrap gap-2 text-sm">
  <Link href="/admin/ediel/messages" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">Alla</Link>
- <Link href="/admin/ediel/messages?family=PRODAT&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inbound PRODAT</Link>
- <Link href="/admin/ediel/messages?family=UTILTS&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inbound UTILTS</Link>
- <Link href="/admin/ediel/messages?direction=outbound&status=draft" className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-700">Outbound drafts</Link>
- <Link href="/admin/ediel/messages?status=failed" className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-red-700">Felade</Link>
+ <Link href="/admin/ediel/messages?family=PRODAT&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande PRODAT</Link>
+ <Link href="/admin/ediel/messages?family=UTILTS&direction=inbound" className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-700">Inkommande UTILTS</Link>
+ <Link href="/admin/ediel/messages?direction=outbound&status=draft" className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-amber-700">Utgående utkast</Link>
+ <Link href="/admin/ediel/messages?status=failed" className="rounded-full border border-red-200 bg-red-50 px-3 py-1 text-red-700">Misslyckade</Link>
  <Link href="/admin/ediel/messages?family=CONTRL" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">CONTRL</Link>
  <Link href="/admin/ediel/messages?family=APERAK" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">APERAK</Link>
  <Link href="/admin/ediel/messages?family=UTILTS_ERR" className="rounded-full border border-slate-200 px-3 py-1 text-slate-700 hover:bg-slate-50">UTILTS-felkvittenser</Link>
@@ -316,30 +317,30 @@ export default async function AdminEdielMessagesPage({
  </span>
  <Pill text={messageVersion(message)} />
  <Pill text={message.application_reference} />
- <Pill text={message.direction} />
- <Pill text={displayStatus} />
+ <Pill translate text={message.direction} />
+ <Pill translate text={displayStatus} />
  </div>
 
  {isInboundUtilts ? (
  <div className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
- Inbound UTILTS: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka befintlig CONTRL/APERAK/UTILTS_ERR nedan.' : 'Öppna eller kör engine från kortet för att skapa svar.'}
+ Inkommande UTILTS: {statusUnavailable || heldOriginalIds.length > 0 ? 'Kvittensstatus hålls för granskning.' : hasTgtResponse ? 'Svar finns redan. Skicka befintlig CONTRL/APERAK/UTILTS_ERR nedan.' : 'Öppna meddelandet eller välj Skapa svar.'}
  </div>
  ) : null}
 
  <div className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-3">
- <div>External: <span className="break-all font-medium text-slate-800">{message.external_reference ?? '—'}</span></div>
- <div>Transaction: <span className="break-all font-medium text-slate-800">{transactionReference(message)}</span></div>
- <div>Interchange: <span className="break-all font-medium text-slate-800">{interchangeReference(message)}</span></div>
+ <div>Extern referens: <span className="break-all font-medium text-slate-800">{message.external_reference ?? '—'}</span></div>
+ <div>Transaktion: <span className="break-all font-medium text-slate-800">{transactionReference(message)}</span></div>
+ <div>Överföring: <span className="break-all font-medium text-slate-800">{interchangeReference(message)}</span></div>
  </div>
 
- {statusUnavailable ? <p className="mt-3 text-sm text-amber-800">Kvittensunderlag kunde inte kvalificeras för aktuell läsbehörighet och tenant. Affärsstatus hålls för granskning.</p> : heldOriginalIds.length > 0 ? <p className="mt-3 text-sm text-amber-800">{heldOriginalIds.length} kvittensoriginal saknar kvalificerat källstöd. Affärsstatus hålls för granskning.</p> : null}
+ {statusUnavailable ? <p className="mt-3 text-sm text-amber-800">Kvittensstatus behöver granskas. Kontrollera valt bolag och din läsbehörighet.</p> : heldOriginalIds.length > 0 ? <p className="mt-3 text-sm text-amber-800">{heldOriginalIds.length} kvittensoriginal saknar kvalificerat källstöd. Affärsstatus hålls för granskning.</p> : null}
  {ackMessages.length > 0 ? (
  <div className="mt-4 flex flex-wrap gap-3">
  {ackMessages.map((ack) => (
  <div key={ack.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
  <div className="flex flex-wrap gap-2">
  <Pill text={`${ack.message_family} ${ack.message_code}`} />
- <Pill text={ack.status} />
+ <Pill translate text={ack.status} />
  </div>
  <div className="mt-2 flex flex-wrap gap-2">
  <Link href={`/admin/ediel/messages/${ack.id}`} className="text-xs font-semibold text-slate-700 underline-offset-2 hover:underline">
@@ -371,7 +372,7 @@ export default async function AdminEdielMessagesPage({
  <form action={processEdielOperationalMessageAction}>
  <input type="hidden" name="edielMessageId" value={message.id} />
  <button type="submit" className="rounded-2xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">
- Kör engine / skapa svar
+ Skapa svar
  </button>
  </form>
  ) : null}

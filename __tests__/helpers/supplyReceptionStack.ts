@@ -19,7 +19,8 @@ export const clientA = company(200, 'Uppdragsbolag A', '41002')
 export const clientB = company(300, 'Uppdragsbolag B', '41003')
 export const companies = [gridex, clientA, clientB]
 export const NETWORK = '61001'
-const BRP = '99876', MAILBOX = id(50), OPS_ADDRESS = 'configured@example.invalid'
+const BRP = '99876'
+export const MAILBOX = id(50), OPS_ADDRESS = 'configured@example.invalid'
 /** Avsändarkontot som provet sätter i miljön. Det är samma konto som den gemensamma inkorgen. */
 export const smtpEnvironment = { EDIEL_SMTP_FROM: OPS_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
   EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend' }
@@ -28,7 +29,7 @@ const q = (value: unknown) => value === null ? 'null' : `'${String(typeof value 
 /** Bolagets egen produktionsavtalsprodukt: 'active' är på, 'paused' är av. Prislistans revisionsräknare hör inte hit. */
 export const productionProduct = (db: PGlite, c: Company, status: 'active' | 'paused') => quietly(db, `insert into contract_products(company_id,product_code,name,product_category,status,energy_direction)
   values (${q(c.id)},${q(`PROD-${c.ediel}`)},'Syntetisk produktion','production',${q(status)},'production')`)
-const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
+export const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 
 async function seedCompany(db: PGlite, c: Company) {
   await quietly(db, `insert into auth.users(id,email,email_confirmed_at) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},now());
@@ -56,7 +57,9 @@ export async function startSupplyReceptionStack(migration: (db: PGlite) => Promi
   await migration(db)
   // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
-  await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions',
+  const installed = (await db.query("select 1 from public.ediel_rule_packs limit 1")).rows.length > 0
+  if (!installed) await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_readiness.source_editions',
     'gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_transport.technical_expectation_editions',
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   // De två profilernas värden är de som regelverkets migreringar ger; de skrivs där i flera steg.
@@ -108,7 +111,8 @@ export function noticeWire(c: Company, n: Notice): string {
 }
 
 /** Lägger originalet i bolagets inkorg. Bolagets egna spärrar vid insättning körs. */
-export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'C' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A'): Promise<string> {
+export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'C' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A',
+  edition: '26.A:r3' | '27.A:r1' = '26.A:r3'): Promise<string> {
   const messageId = randomUUID(), mail = randomUUID(), parsed = randomUUID()
   const reference = /UNB\+UNOC:3\+[^+]*\+[^+]*\+[^+]*\+([^+]+)/.exec(wire)![1]
   await quietly(db, `insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)
@@ -118,8 +122,8 @@ export async function receive(db: PGlite, c: Company, wire: string, receivedAt =
   await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,application_reference,
       sender_ediel_id,receiver_ediel_id,interchange_reference,inbound_email_message_id,mailbox_message_id,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
     select $1,$2,'test','inbound','edifact','PRODAT','Z04','received',$3,'{}'::jsonb,$4::timestamptz,'23-DDQ-PRODAT',$5,$6,$7,$8::uuid,$8::uuid::text,pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
-    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:Z04:'||$9||':26.A:r3'`,
-  [messageId, c.id, wire, receivedAt, NETWORK, c.ediel, reference, mail, subtype])
+    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:Z04:'||$9||':'||$10`,
+  [messageId, c.id, wire, receivedAt, NETWORK, c.ediel, reference, mail, subtype, edition])
   await db.query('select ediel_record_inbound_reception_v1($1,$2,$3,$4,$5)', [c.id, messageId, c.actor, mail, parsed])
   return messageId
 }

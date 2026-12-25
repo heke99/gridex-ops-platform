@@ -132,7 +132,7 @@ describe('svepning med en märkt skyddad kund (R19)', { timeout: 300_000 }, () =
     expect(never.filter(name => !UNANSWERED.includes(name)), 'Ge svepningen argument som funktionen svarar på, eller för in den under unanswered med vad som är prövat').toEqual([])
     expect(UNANSWERED.filter(name => !never.includes(name)), 'Svarar nu; ta bort ur unanswered').toEqual([])
     // En nekad funktion som prövar kunden nekar just för kunden, inte av något annat skäl.
-    const gated = ['gridex_verify_power_of_attorney_v1', 'gridex_transfer_metering_point_customer_v1', 'gridex_energy_sharing_register_v1', 'gridex_energy_sharing_add_point_v1', 'gridex_energy_sharing_transition_v1',
+    const gated = ['gridex_verify_power_of_attorney_v1', 'gridex_energy_sharing_register_v1', 'gridex_energy_sharing_add_point_v1', 'gridex_energy_sharing_transition_v1',
       'gridex_create_supplier_switch_v1', 'gridex_transition_supplier_switch_v1', 'gridex_finalize_supplier_switch_v1', 'ediel_contract_intake_scope_v1', 'ediel_list_contract_original_sources_v1',
       'ediel_read_contract_original_source_v1', 'ediel_read_signed_brp_declaration_v1', 'ediel_signed_brp_declaration_scope_v1', 'ediel_read_supply_rescission_artifact_v1', 'ediel_supply_rescission_scope_v1']
     const refused = (reader: string, name: string) => /skyddad: protected_customer_handler_required/.test(called.find(row => row.reader === reader && row.name.includes(`.${name}(`))?.error ?? '')

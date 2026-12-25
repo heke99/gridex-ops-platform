@@ -98,7 +98,7 @@ describe('kommandona', () => {
       environment: 'test', direction: 'consumption', gridAreaCode: 'TES', dsoEdielId: '54321', brpEdielId: '11111', validFrom: '2026-01-01', validThrough: null, sourceReference: 'Avtal 1', sourceVersion: '1', sourceMimeType: 'text/plain', sourceBase64: source.toString('base64') } })
   })
   it.each<[string, Record<string, string | File>, string]>([
-    ['okänd riktning', { direction: 'both' }, 'company_brp_registration_invalid'], ['ogiltigt Ediel-id', { brpEdielId: '1234' }, 'company_brp_registration_invalid'],
+    ['okänd riktning', { direction: 'sidledes' }, 'company_brp_registration_invalid'], ['ogiltigt Ediel-id', { brpEdielId: '1234' }, 'company_brp_registration_invalid'],
     ['ett datum som inte finns', { validFrom: '2026-02-30' }, 'company_brp_registration_invalid'], ['sista dag före första', { validThrough: '2025-12-31' }, 'company_brp_registration_invalid'],
     ['tomt original', { source: new File([], 'tom.txt', { type: 'text/plain' }) }, 'company_brp_original_invalid'], ['en fil som inte är PDF', { source: new File([source], 'a.pdf', { type: 'application/pdf' }) }, 'company_brp_original_invalid'],
   ])('stoppar %s innan databasen anropas', async (_name, changes, code) => {

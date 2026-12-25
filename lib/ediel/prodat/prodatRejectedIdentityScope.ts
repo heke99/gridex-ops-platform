@@ -1,10 +1,14 @@
 import {segmentComposite,segmentElementCount,segmentUntrimmedRaw} from '@/lib/ediel/core/edifactTokenizer'
 import type {EdifactServiceStringAdvice} from '@/lib/ediel/core/una'
 import {prodatRegisterGroups, type ProdatRegisterGroup} from './prodatRegisterGroups'
+import {rememberMessageReading} from './prodatLargeMessage'
 import {prodatRegisterFieldState} from './prodatRegisterFields'
 import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
 import {edifactInterchangeIsoDate,prodatInboundUnhAccepted} from '@/lib/ediel/rulebook/versionSelector'
+import {prodatIdentityOmissionCases} from './prodatIdentityOmissionScope'
+import {canonicalProdatApplicationReferenceForProcessGroup} from '@/lib/ediel/rulebook/prodatApplicationReference'
+import {findProdatSubtypeRule} from '@/lib/ediel/rulebook/prodatSubtypeRegistry'
 import {prodatErrorOccurrence, validProdatWireDiagnostic, type ProdatDiagnostic} from './prodatFieldDiagnostic'
 
 type Input = {code: string; group: ProdatRegisterGroup; rawSegments: readonly string[]; una: EdifactServiceStringAdvice}
@@ -16,42 +20,87 @@ const reference = (group: ProdatRegisterGroup, una: EdifactServiceStringAdvice) 
   return parts.length === 2 && /^[^\x00-\x1f\x7f]{1,128}$/.test(parts[1]) && parts[1] === parts[1].trim() ? parts[1] : null
 }
 
-/** Physical serialization boundary for a rejected Z05 H/L or exact Z04 H identity.
+/** Physical serialization boundary for an original whose installation (209) is required but missing or malformed: any code
+ * and subtype that requires it (FK-PF-Z02L-209, FK-PF-Z04C-209, FK-PF-Z05L-209, FK-PF-Z15C-209 and the same rows for the other
+ * subtypes). A register index (C829) without an installation changes nothing (GR.15).
  * This is not lawful identity omission, a field decision or accepted authority.
  * Keep each null identity keyed by its exact first LIN and unique own LI.
  */
 export function isProdatRejectedIdentityScope(input: Input): boolean {
-  if (input.code === 'Z04') return isRejectedZ04HIdentityScope(input)
-  if (input.code !== 'Z05' || input.group.itemId !== null) return false
-  const all = prodatRegisterGroups(input.rawSegments, input.una, input.code)
-  const bgms = all.tokens.filter(token => token.tag === 'BGM')
-  if (all.tokens.filter(token => token.tag === 'UNH').length !== 1 || bgms.length !== 1
-    || segmentComposite(bgms[0], 1, input.una)[0] !== input.code
-    || all.problems.some(problem => problem.fieldNumber === '314')) return false
-  const own = all.groups.find(group => group.lineIndex === input.group.lineIndex
-    && group.segments[0].index === input.group.segments[0]?.index && group.segments[0].raw === input.group.segments[0]?.raw)
-  if (!own || own.messageIndex !== 0 || own.itemId !== null || own.identityAgency !== input.group.identityAgency
-    || own.lineNumber !== input.group.lineNumber || !own.validRegisterChain || own.registerCount !== 1
-    || own.registerPosition !== 1 || own.registerIndex !== null) return false
+  if (input.group.itemId !== null) return false
+  if (input.code === 'Z04' && isRejectedZ04HIdentityScope(input)) return true
+  const message = messageWithoutIdentity(input.rawSegments, input.una, input.code)
+  const own = message.groups[input.group.lineIndex]
+  if (!message.references || !own || own.segments[0].index !== input.group.segments[0]?.index || own.segments[0].raw !== input.group.segments[0]?.raw) return false
+  if (own.messageIndex !== 0 || own.itemId !== null || own.identityAgency !== input.group.identityAgency
+    || own.lineNumber !== input.group.lineNumber || own.registerCount !== 1 || own.registerPosition !== 1) return false
   const state = prodatRegisterFieldState('209', own.segments, input.una)
   if (!state || state.value !== null || state.present && !state.malformed) return false
-  const reasons = prodatCharacteristicValues('223', all.tokens, input.una)
-  if (reasons.length !== all.groups.length || !['Z25', 'Z22'].includes(reasons[0])
-    || reasons.some(reason => reason !== reasons[0])
-    || evaluateProdatTransactionReason({rawSegments: input.rawSegments, una: input.una, code: input.code}).issues.length) return false
+  if (input.code !== 'Z05' && !isPlainOriginal(own, input.una)) return false
   const li = reference(own, input.una)
-  return li !== null && all.groups.filter(group => reference(group, input.una) === li).length === 1
+  return li !== null && message.references.get(li) === 1
 }
+
+/** What the whole message must fulfil, read once for all its installations: how many carry each own reference, or null. */
+const messageWithoutIdentity = rememberMessageReading((source, una, code: string) => {
+  const rawSegments = source as readonly string[], all = prodatRegisterGroups(rawSegments, una, code), {groups} = all
+  const held = {groups, references: null as ReadonlyMap<string, number> | null}
+  const bgms = all.tokens.filter(token => token.tag === 'BGM'), unhs = all.tokens.filter(token => token.tag === 'UNH')
+  const unb = all.tokens.find(token => token.tag === 'UNB')
+  if (unhs.length !== 1 || bgms.length !== 1
+    || unb && !prodatInboundUnhAccepted(segmentComposite(unhs[0], 2, una), edifactInterchangeIsoDate(segmentComposite(unb, 4, una)[0]))
+    || segmentComposite(bgms[0], 1, una)[0] !== code
+    || all.problems.some(problem => problem.fieldNumber === '314')) return held
+  // Only the first register of an installation carries the subtype.
+  const owners = groups.filter(group => group.registerPosition === 1)
+  const own = owners.map(group => prodatCharacteristicValues('223', group.segments, una))
+  // An installation whose own subtype is missing or unknown is rejected for that too (NY.02). It does not stop the others,
+  // and the subtype of the message is the one the others carry.
+  const known = (value: string | undefined) => value !== undefined && findProdatSubtypeRule(value, code)?.transactionReasonCode === value
+  const wrongSubtypes = owners.filter((_, index) => !known(own[index][0])).length
+  const [reason, ...others] = new Set(own.flat().filter(known)), {issues} = evaluateProdatTransactionReason({rawSegments, una, code})
+  if (reason === undefined || others.length || own.some(values => values.length > 1) || own.flat().length !== prodatCharacteristicValues('223', all.tokens, una).length
+    || prodatIdentityOmissionCases().some(entry => entry.messageCode === code && entry.transactionReason === reason)
+    || issues.length !== wrongSubtypes || issues.some(issue => issue.code !== 'PRODAT_TRANSACTION_REASON_INVALID')
+    || code !== 'Z05' && !isPlainMessage(code, all.tokens, una, unb)) return held
+  const references = new Map<string, number>()
+  for (const li of owners.map(group => reference(group, una))) if (li !== null) references.set(li, (references.get(li) ?? 0) + 1)
+  return {groups, references}
+})
+
+/** No foreign value in the installation's place. An original that differs there is held for a person. */
+function isPlainOriginal(own: ProdatRegisterGroup, una: EdifactServiceStringAdvice): boolean {
+  const item = segmentComposite(own.segments[0], 3, una)
+  return item.length <= 4 && !item.slice(0, 3).some(value => value !== '') && [null, '9', '89'].includes(own.identityAgency)
+}
+
+/** The application of the code, and field 223 written exactly as the guide writes it. */
+function isPlainMessage(code: string, tokens: ReturnType<typeof prodatRegisterGroups>['tokens'], una: EdifactServiceStringAdvice, unb: (typeof tokens)[number] | undefined): boolean {
+  const element = una.dataElementSeparator
+  const application = canonicalProdatApplicationReferenceForProcessGroup(code === 'Z14' || code === 'Z15' ? 'metering_access' : 'masterdata')
+  if (!unb || segmentComposite(unb, 7, una).join() !== application) return false
+  return tokens.every((token, index) => {
+    if (token.tag !== 'CCI' || segmentComposite(token, 2, una)[0]?.trim().toUpperCase() !== 'Z13') return true
+    const value = tokens[index + 1], parts = value ? segmentComposite(value, 1, una) : []
+    return segmentUntrimmedRaw(token) === `CCI${element}${element}Z13` && (value?.tag !== 'CAV' || segmentUntrimmedRaw(value) === `CAV${element}${parts[0]}${una.componentDataElementSeparator.repeat(parts.length - 1)}`)
+  })
+}
+
+/** The evidence with its keys in one order: a diagnostic that has been stored comes back with them in another. */
+const evidenceText = (evidence: unknown) => JSON.stringify(evidence, (_, value: unknown) => value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => left < right ? -1 : 1)) : value)
 
 /** The projection/negative-response edge additionally needs the real typed209
  * finding, its exact physical occurrence and submitted failure evidence.
  */
 export function hasProdatRejectedIdentityDiagnostic(input: Input, diagnostic: ProdatDiagnostic | undefined): boolean {
   if (!validProdatWireDiagnostic(diagnostic) || diagnostic.kind !== 'field' || diagnostic.fieldNumber !== '209'
-    || diagnostic.occurrence.scope === 'header' || !isProdatRejectedIdentityScope(input)) return false
+    || diagnostic.occurrence.scope === 'header' || diagnostic.occurrence.lineIndex !== input.group.lineIndex || !isProdatRejectedIdentityScope(input)) return false
   const state = prodatRegisterFieldState('209', input.group.segments, input.una)!
-  if (diagnostic.errorKind !== (state.malformed ? 'invalid' : 'missing')
-    || diagnostic.errorKind === 'invalid' && JSON.stringify(diagnostic.failureEvidence) !== JSON.stringify(state.failureEvidence)) return false
+  // A code list alone cannot supply the installation identity.
+  const missing = !state.malformed || (['Z02','Z04','Z05','Z15'].includes(input.code) && !state.value)
+  if (diagnostic.errorKind !== (missing ? 'missing' : 'invalid')
+    || evidenceText(diagnostic.failureEvidence) !== evidenceText(missing ? undefined : state.failureEvidence)) return false
   const actual = prodatErrorOccurrence({code: input.code, rawSegments: input.rawSegments, una: input.una},
     [], diagnostic.occurrence.scope, input.group.lineIndex)
   return !!actual && (['scope', 'messageReference', 'lineIndex', 'lineNumber', 'registerPosition', 'objectId', 'identityAgency', 'lineItemReference'] as const)

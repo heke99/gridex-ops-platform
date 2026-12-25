@@ -48,7 +48,7 @@ describe('OPS-1711-80 company users page read failures', () => {
   it('shows unknown counts when the member list cannot be read', async () => {
     io.users.mockRejectedValue(new Error('db down'))
     const html = await render()
-    for (const label of ['Aktiva användare', 'Inaktiva/avkopplade', 'Saknar Auth']) expect(metric(html, label)).toBe('Okänt')
+    for (const label of ['Aktiva användare', 'Inaktiva/avkopplade', 'Saknar inloggningskonto']) expect(metric(html, label)).toBe('Okänt')
     expect(html).not.toContain('0 kopplingar till detta bolag')
   })
 

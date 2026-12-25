@@ -10,6 +10,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { ruleEditionBlock } from './helpers/smodeDb'
+import { applyForwardMigration } from './helpers/forwardMigration'
 
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer; companyId: string | null }>, attribute: (async () => undefined) as (mail: string, company: string) => Promise<void> }))
@@ -150,6 +153,10 @@ insert into public.tenant_actor_roles(company_id, environment, actor_id, role_co
 insert into public.tenant_counterparty_relations(id, company_id, environment, counterparty_actor_id, relation_type, is_enabled, valid_from, edi_agreement_reference, edi_agreement_signed_on, mandate_roles, svk_approved_on)
   values ('${id(n)}', '${company}', 'production', '${id(50)}', 'ediel_transport_agent', true, now() - interval '2 days', 'EDI-1', '2020-01-01', '{electricity_supplier}', '2020-01-01');`
     await applyPendingMigrations(db, '20270104')
+    // Svarskontrollen läser den gällande fristen även när filens CONTRL hålls.
+    await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
+    await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+    await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
     // Så är Supabase uppsatt: rollerna får använda tilläggen (pgcrypto) i extensions.
     await db.exec('grant usage on schema extensions to anon, authenticated, service_role')
     await db.exec(`set session_replication_role = replica;
@@ -201,7 +208,9 @@ describe('en felfri fil till flera bolag', () => {
     expect(messages).toHaveLength(3)
     // Hämtaren behandlar delarnas original vidare, vart och ett en gång.
     expect([...run.edielMessageIds].sort()).toEqual(messages.map(row => row.id).sort())
-    expect(run.debug.autoProcessErrors).toEqual([])
+    const failures = run.debug.autoProcessErrors.length
+      ? await rows("select message from ediel_message_events where event_status='error' and payload->>'answerReviewTask'='failed'") : []
+    expect(run.debug.autoProcessErrors, JSON.stringify(failures)).toEqual([])
     expect(run.debug.autoProcessedEdielMessages).toBe(3)
     for (const message of messages) expect((await events(message.id)).length, message.id).toBeGreaterThan(0)
     expect((await parts()).map(row => row.match_status)).not.toContain('protocol_response_held')

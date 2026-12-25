@@ -1,8 +1,9 @@
-// r4456: NY.42, NY.44, R5.15, R5.22, NY.21, F37
+// r4456: NY.42, NY.44, R5.15, R5.22, NY.21, F37, GR.15, T.02, FK-PF-Z02L-209, FK-PF-Z04C-209, FK-PF-Z05L-209, FK-PF-Z15C-209, FK-PF-Z02L-258, FK-PF-Z04C-258, FK-PF-Z05L-258
 // Every PRODAT code and subtype we can receive must get its rule profile when it
 // arrives by mail. Real public creator, parser and selectors; real catalogue rows,
 // resolver and birth trigger in PGlite. A new subtype without a selector, or a
 // profile the code does not know, makes this fail.
+import { createHash } from 'node:crypto'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseInboundEmailContent } from '@/lib/inbound-mail/edielEmailParser'
@@ -16,6 +17,11 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc
 
 type Row = Record<string, unknown>
 const RESOLVER = 'resolve_canonical_ediel_rule_pack_with_witness_v1'
+const NEGATIVE_BIRTH = 'ediel_create_assigned_prodat_header_negative_v1', negativeId = '00000000-0000-4000-8000-0000000000f1'
+/** What the protected birth returns; its real SQL runs in r4456-prodat-undertyp.test.ts. */
+const negativeReceipt = (args: Row, fieldCode: '223' | '311') => ({ version: 1, disposition: 'assigned_header_negative', permanentNegative: true, authorizesBusinessEffect: false,
+  companyId: args.p_company_id, environment: args.p_environment, sourceMessageId: negativeId, sourcePayloadHash: args.p_expected_payload_hash,
+  inboundEmailMessageId: args.p_inbound_email_message_id, parseResultId: args.p_parse_result_id, sourceReceivedAt: '2026-09-21T10:00:00Z', fieldCode })
 let db: PGlite
 
 function between(source: string, start: string, end: string) {
@@ -53,7 +59,7 @@ afterAll(() => db?.close())
 beforeEach(() => vi.clearAllMocks())
 
 /** Runs the public creator. The original is stored, or refused, by the real trigger. */
-async function receive(raw: string) {
+async function receive(raw: string, fieldCode: '223' | '311' = '223') {
   await db.exec('DELETE FROM public.ediel_messages')
   const parsed = parseInboundEmailContent({ attachmentText: raw })
   if (!parsed) throw new Error('actual_parser_required')
@@ -83,6 +89,7 @@ async function receive(raw: string) {
     return query
   })
   io.rpc.mockImplementation(async (name: string, args: Row) => {
+    if (name === NEGATIVE_BIRTH) return { data: negativeReceipt(args, fieldCode), error: null }
     if (name !== RESOLVER) return boundary.rpc(name, args)
     try {
       const result = await db.query<{ row: Row }>(`SELECT row FROM public.${RESOLVER}($1,$2,$3,$4,$5,$6::date) row`,
@@ -94,7 +101,7 @@ async function receive(raw: string) {
     inboundEmailMessageId: mailId, parseResultId: parseId, parsed })
   const stored = await db.query<{ company_id: string; raw_payload: string; rule_profile_key: string }>(
     'SELECT company_id,raw_payload,rule_profile_key FROM public.ediel_messages')
-  return { id, refusal, stored: stored.rows, resolved: io.rpc.mock.calls.filter(([name]) => name === RESOLVER).map(([, args]) => args as Row) }
+  return { id, refusal, stored: stored.rows, negative: io.rpc.mock.calls.filter(([name]) => name === NEGATIVE_BIRTH).map(([, args]) => args as Row), resolved: io.rpc.mock.calls.filter(([name]) => name === RESOLVER).map(([, args]) => args as Row) }
 }
 const kind = (code: string, subtype: string) => inboundProdatKinds.find(item => item.code === code && item.subtype === subtype)!
 /** Changes the wire and keeps the segment count in UNT right, so that only the tested fault remains. */
@@ -147,12 +154,6 @@ describe('inbound PRODAT profile coverage', () => {
       } finally { own.mockRestore() }
     })
     it.each([
-      ['two subtypes', inboundProdatWire(z05l, ['Z22', 'Z23'], { lines: ['1', '3'] }), 4],
-      ['a subtype on the first installation only', recount(inboundProdatWire(z05l, ['Z22', 'Z22'], { lines: ['1', '3'] }).replace(/CCI\+\+Z13'CAV\+Z22'(?=RFF\+LI:OWN-2)/, '')), 4],
-      ['a subtype in the header', inboundProdatWire(z05l, ['Z22'], { lines: ['2'] }).replace(/(LIN[^']*')(CCI\+\+Z13'CAV\+Z22')/, '$2$1'), 4],
-      ['two subtypes on one installation', recount(inboundProdatWire(z05l, ['Z22'], { lines: ['2'] }).replace("CAV+Z22'", "CAV+Z22'CCI++Z13'CAV+Z22'")), 4],
-      ['an unknown subtype', inboundProdatWire(z05l, ['Z99'], { lines: ['2'] }), 4],
-      ['a subtype of another code', inboundProdatWire(z05l, ['S17'], { lines: ['2'] }), 4],
       ['the application reference of permissions', inboundProdatWire(z05l, ['Z22'], { lines: ['2'], application: '23-DGI-PRODAT' }), 4],
       ['the application reference of suppliers', inboundProdatWire(z14v, ['S17'], { lines: ['2'], application: '23-DDQ-PRODAT' }), 3],
     ])('gives no profile to %s', async (_name, raw, candidates) => {
@@ -166,6 +167,35 @@ describe('inbound PRODAT profile coverage', () => {
       await expect(receive(inboundProdatWire(z05l, ['Z22'], { lines: ['2'], association: 'E2SE5A' }))).rejects.toThrow('rejected_original_birth_association_mismatch')
       expect((await db.query('SELECT id FROM public.ediel_messages')).rows).toEqual([])
     })
+  })
+  // R5.22, FK-PF-Z05L-223: no own subtype for every installation. The original gets no profile; the protected birth stores it for its answer or a person.
+  const correct = kind('Z05', 'L'), reporting = kind('Z15', 'V')
+  it.each([
+    ['two subtypes', inboundProdatWire(correct, ['Z22', 'Z23'], { lines: ['1', '3'] })],
+    ['a subtype in the header', inboundProdatWire(correct, ['Z22'], { lines: ['2'] }).replace(/(LIN[^']*')(CCI\+\+Z13'CAV\+Z22')/, '$2$1')],
+    ['two subtypes on one installation', recount(inboundProdatWire(correct, ['Z22'], { lines: ['2'] }).replace("CAV+Z22'", "CAV+Z22'CCI++Z13'CAV+Z22'"))],
+    ['an unknown subtype', inboundProdatWire(correct, ['Z99'], { lines: ['2'] })],
+    ['a subtype of another code', inboundProdatWire(correct, ['S17'], { lines: ['2'] })],
+    ['Z15V and Z15VH objects together', inboundProdatWire(reporting, ['S17', 'S18'])],
+    ['Z15V and Z15C objects together', inboundProdatWire(reporting, ['S17', 'Z24'])],
+    ['Z15 with the refusal reason of Z14', inboundProdatWire(reporting, ['Z96'])],
+    ['Z15V with the reason in the header', inboundProdatWire(reporting).replace("LIN+1++735999000000000001:::9'CCI++Z13'CAV+S17'", "CCI++Z13'CAV+S17'LIN+1++735999000000000001:::9'")],
+  ])('gives %s no profile and leaves it to the protected birth', async (_name, raw) => {
+    const result = await receive(raw)
+    expect(result.id).toBe(negativeId)
+    expect(result.resolved).toEqual([])
+    expect(result.stored).toEqual([])
+    expect(result.negative).toEqual([expect.objectContaining({ p_company_id: company, p_inbound_email_message_id: mailId, p_expected_raw_payload: raw })])
+  })
+  // NY.02, FK-PF-Z05L-223: the installation without a valid subtype is rejected alone, by the rules the others state themselves.
+  it.each([
+    ['missing', recount(inboundProdatWire(correct, ['Z22', 'Z22']).replace(/CCI\+\+Z13'CAV\+Z22'(?=RFF\+LI:OWN-2)/, ''))],
+    ['unknown', inboundProdatWire(correct, ['Z22', 'Z99'])],
+  ])('stores a message where the subtype of one installation is %s with the profile of the others', async (_name, raw) => {
+    const result = await receive(raw)
+    expect(result.refusal).toBeNull()
+    expect(result.negative).toEqual([])
+    expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(correct) }])
   })
   // FK-PF-Z14V-226, FK-PF-Z15V-226 and the same rows for VH, N and C: a missing own reference is answered with 41/226.
   // A malformed C829 (258) is likewise for the ordinary rules to judge. Both need the stored original.
@@ -199,15 +229,22 @@ describe('inbound PRODAT profile coverage', () => {
       expect(result.stored).toEqual([{ company_id: company, raw_payload: indexed, rule_profile_key: profileKey(item) }])
     }
   })
+  // GR.15: a register index (258) never stops a message, also outside Z14 and Z15. FK-PF rows for 209: a missing installation is
+  // answered with 41/209 in every code that requires it. T.02: two own references in Z15 are kept for a person. All need the original.
+  const answered = ['Z02', 'Z04', 'Z05', 'Z15'].flatMap(code => inboundProdatKinds.filter(item => item.code === code && !(code === 'Z04' && ['A', 'D'].includes(item.subtype))))
+  it.each(answered.map(item => [name(item), item] as const))('stores %s with an unused register index or without its installation', async (_name, item) => {
+    const one = inboundProdatWire(item), two = inboundProdatWire(item, [item.reason, item.reason]), own = "LIN+1++735999000000000001:::9'"
+    expect(one).toContain(own)
+    for (const raw of [one.replace(own, own.replace(":::9'", ":::9+1:1'")), one.replace(own, own.replace(":::9'", ":::9+1:BAD'")), one.replace(own, "LIN+1'"), one.replace(own, "LIN+1+++1:1'"),
+      two.replace(own, "LIN+1'"), ...(item.code === 'Z15' ? [inboundProdatWire(item, [item.reason], { references: ['OWN-1', 'OTHER'] })] : [])]) {
+      const result = await receive(raw)
+      expect(result.refusal).toBeNull()
+      expect(result.stored).toEqual([{ company_id: company, raw_payload: raw, rule_profile_key: profileKey(item) }])
+    }
+  })
   it.each([
     ['Z15V with two registers on one installation', inboundProdatWire(kind('Z15', 'V'), ['S17'], { registers: true })],
     ['Z15C with two registers on one installation', inboundProdatWire(kind('Z15', 'C'), ['Z24'], { registers: true })],
-    ['Z15V with a register index but no installation', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'", "LIN+1+++1:1'")],
-    ['Z15V and Z15VH objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'S18'])],
-    ['Z15V and Z15C objects together', inboundProdatWire(kind('Z15', 'V'), ['S17', 'Z24'])],
-    ['Z15 with the refusal reason of Z14', inboundProdatWire(kind('Z15', 'V'), ['Z96'])],
-    ['Z15V with two references', inboundProdatWire(kind('Z15', 'V'), ['S17'], { references: ['OWN-1', 'OTHER'] })],
-    ['Z15V with the reason in the header', inboundProdatWire(kind('Z15', 'V')).replace("LIN+1++735999000000000001:::9'CCI++Z13'CAV+S17'", "CCI++Z13'CAV+S17'LIN+1++735999000000000001:::9'")],
   ])('gives %s no profile', async (_name, raw) => {
     const result = await receive(raw)
     expect(result.resolved).toEqual([])
@@ -218,10 +255,12 @@ describe('inbound PRODAT profile coverage', () => {
   // SV.02: a wrong field 311 goes to the protected rejection and still gets no ordinary profile or row.
   it.each([['V', 'S17'], ['VH', 'S18']])('rejects Z15%s with the supplier application reference and gives it no profile', async (subtype, reason) => {
     const raw = inboundProdatWire(kind('Z15', subtype), [reason], { application: '23-DDQ-PRODAT' })
-    await expect(receive(raw)).rejects.toThrow('undeclared_inbound_fixture_rpc:ediel_create_assigned_prodat_header_negative_v1')
-    expect(io.rpc.mock.calls.filter(([called]) => called === RESOLVER)).toEqual([])
-    expect(io.rpc.mock.calls.find(([called]) => called === 'ediel_create_assigned_prodat_header_negative_v1')?.[1]).toMatchObject({ p_company_id: company, p_expected_raw_payload: raw })
-    expect((await db.query('SELECT id FROM public.ediel_messages')).rows).toEqual([])
+    const result = await receive(raw, '311')
+    expect(result.id).toBe(negativeId)
+    expect(result.resolved).toEqual([])
+    expect(result.stored).toEqual([])
+    expect(result.negative).toEqual([expect.objectContaining({ p_company_id: company, p_inbound_email_message_id: mailId,
+      p_parse_result_id: parseId, p_expected_raw_payload: raw, p_expected_payload_hash: createHash('sha256').update(raw).digest('hex') })])
   })
   it('stops a Z15V in another message version than the profile it would get', async () => {
     await expect(receive(inboundProdatWire(kind('Z15', 'V'), ['S17'], { association: 'E2SE5A' }))).rejects.toThrow('permission_reporting_birth_association_mismatch')

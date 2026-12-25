@@ -75,11 +75,18 @@ create function vault.create_secret(secret text, name text default null, descrip
 // Read models over objects outside the export (private helpers, the platform migration
 // ledger); they hold no rows and nothing references them in the customer graph.
 const UNHOSTED_OBJECTS = [
-  /^(VIEW|ACL|COMMENT) (TABLE |VIEW )?(company_dashboard_summary_v|canonical_migration_readiness_v|gridex_company_operations_statistics_v|gridex_db1_storage_gap_v|gridex_db1_backfill_readiness_v|gridex_launch_error_summary_v)$/,
-  /^(FUNCTION|ACL) (FUNCTION )?gridex_admin_dashboard_summary\(/,
+  /^(VIEW|ACL|COMMENT) (TABLE |VIEW )?(canonical_migration_readiness_v|gridex_company_operations_statistics_v|gridex_db1_storage_gap_v|gridex_db1_backfill_readiness_v|gridex_launch_error_summary_v)$/,
   /^FK CONSTRAINT ops_migration_provenance_receipts ops_migration_provenance_receipts_applied_ledger_version_fkey$/,
 ]
 
+// The private schema is missing from the export, so the real function comes from its migration.
+function webhookSummaryFunction(): string {
+  const source = readFileSync('supabase/migrations/20261123220300_protect_webhook_delivery_diagnostics.sql', 'utf8')
+  const start = source.indexOf('CREATE FUNCTION private.gridex_webhook_delivery_summary_rows_v1')
+  const end = source.indexOf('PERFORM set_config', start)
+  if (start < 0 || end < 0) throw new Error('webhook_summary_function_missing')
+  return source.slice(start, end)
+}
 /** The last commit whose captured schema (up to 20270120540090) holds none of collection 12's migrations. */
 export const CAPTURE_BEFORE_COLLECTION_12 = '8b4be72f82f0b03fb90c26235867e058c6b64084'
 
@@ -99,6 +106,8 @@ export function canonicalSchemaForPglite(captureRef?: string) {
 export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
   const db = new PGlite({ extensions: { btree_gist } })
   await db.exec(PLATFORM_STUBS_EXPORT)
+  // The dashboard view reads this private helper. Its body is checked once the tables exist.
+  await db.exec('set check_function_bodies = off;' + webhookSummaryFunction())
   const failures: string[] = []
   for (const section of canonicalSchemaForPglite(captureRef).split(/\n(?=--\n-- Name: )/)) {
     try { await db.exec(section) } catch (error) {

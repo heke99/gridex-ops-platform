@@ -65,6 +65,7 @@ function filterSql(alias: string, column: string, expression: string): string {
   }
   if (operator === 'is' && ['null', 'true', 'false'].includes(raw)) return `${target} is ${raw}`
   if (operator === 'like' || operator === 'ilike') return `${target} ${operator} ${literal(unquote(raw).replaceAll('*', '%'))}`
+  if (operator === 'match') return `${target} ~ ${literal(unquote(raw))}`
   if (operator === 'cs') return `${target} @> ${literal(raw)}`
   throw new Error(`operator ${operator}`)
 }
@@ -278,6 +279,8 @@ export function createNativeRestStack() {
       }
       const result = await db().transaction(async tx => {
         await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(role === 'service_role' ? { role } : { role, sub: claims!.sub, aud: 'authenticated' })])
+        const billingRun = request.headers.get('x-gridex-billing-run')
+        if (billingRun) await tx.query("select set_config('request.headers', $1, true)", [JSON.stringify({ 'x-gridex-billing-run': billingRun })])
         await tx.exec(`set local role ${role}`)
         await tx.exec('set local row_security = on')
         if (readOnly) await tx.exec('set transaction read only')

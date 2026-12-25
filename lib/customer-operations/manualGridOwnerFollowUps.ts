@@ -8,6 +8,7 @@
 // power of attorney is still valid and a verified grid-owner contact exists.
 // The outbox worker re-checks POA and recipient again right before sending.
 
+import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { supabaseService } from '@/lib/supabase/service'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
@@ -52,12 +53,6 @@ function clean(value: unknown): string | null {
 
 function jsonObject(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message
-  const message = (error as { message?: unknown } | null)?.message
-  return typeof message === 'string' ? message : String(error)
 }
 
 function stockholmParts(instant: Date): Record<string, number> {
@@ -349,8 +344,20 @@ export async function runManualGridOwnerFollowUpWatchdog(input: { limit?: number
       else if (outcome === 'escalation') result.escalations += 1
       else if (outcome === 'needs_review') result.needsReview += 1
       else result.skipped += 1
-    } catch (requestError) {
-      result.errors.push(`follow-up ${String(request.id)}: ${errorMessage(requestError)}`)
+    } catch {
+      const description = `Kontrollera uppföljningen av nätägarärende ${String(request.id)}. Påminnelsen kunde inte bekräftas.`
+      result.errors.push(description)
+      const customerId = clean(request.customer_id)
+      if (!customerId) continue
+      try {
+        await createCustomerDataTask({
+          companyId: String(request.company_id), customerId, customerSiteId: clean(request.customer_site_id),
+          taskType: 'grid_owner_review_required', priority: 'high', description,
+          matchDescription: true, requirePersisted: true,
+        })
+      } catch {
+        result.errors.push('Uppföljningsärendet kunde inte sparas.')
+      }
     }
   }
   return result

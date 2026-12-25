@@ -74,7 +74,9 @@ export function invoiceStatusLabel(status: string): string {
   if (status === 'overdue') return 'Förfallen'
   if (status === 'cancelled') return 'Makulerad'
   if (status === 'credited') return 'Krediterad'
-  return status
+  if (status === 'void') return 'Ogiltig'
+  if (status === 'failed') return 'Fakturan kunde inte hanteras. Kontakta kundservice.'
+  return 'Okänd fakturastatus. Kontakta kundservice.'
 }
 
 export function invoiceStatusTone(status: string): string {

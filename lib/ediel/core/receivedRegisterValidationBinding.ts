@@ -1,4 +1,5 @@
 import {tokenizeEdifact, segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
+import {PRODAT_MAX_SEGMENTS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import type {ProdatRegisterValidationEvidence} from '@/lib/ediel/prodat/prodatRegisterValidationEvidence'
 import {isProdatIdentityOmissionScope} from '@/lib/ediel/prodat/prodatIdentityOmissionScope'
@@ -15,7 +16,7 @@ const nullableText = (value:unknown) => value === null || text(value)
 /** A LIN number (314) or register number (258) as received. A blank in it is a fault the answer must
  * report, so it stays in the evidence; the comparison with the original below is exact. */
 const receivedNumber = (value:unknown) => value === null || typeof value === 'string' && /^[^\x00-\x1f\x7f]{1,128}$/.test(value)
-const integer = (value:unknown, min:number) => Number.isSafeInteger(value) && (value as number) >= min && (value as number) < 8192
+const integer = (value:unknown, min:number) => Number.isSafeInteger(value) && (value as number) >= min && (value as number) < PRODAT_MAX_SEGMENTS
 
 /** Bind the fresh canonical register projection to every original physical LIN.
  * This validates serialization and scope only. It never recomputes a rule
@@ -25,8 +26,8 @@ export function bindReceivedRegisterValidation(value: unknown, raw: string): Pro
   if (!keys(value,['version','owner','coverage','objects']) || value.version !== 1 || value.owner !== 'validateProdatRegisterPolicy'
     || value.coverage !== 'canonical_register_only' || !Array.isArray(value.objects) || value.objects.length > 8192) return null
   try {
-    const tokens=tokenizeEdifact(raw)
-    if (tokens.segments.length > 8192) return null
+    const tokens=tokenizeEdifact(raw),rawSegments=tokens.segments.map(token=>token.raw)
+    if (tokens.segments.length > PRODAT_MAX_SEGMENTS) return null
     const groups=prodatRegisterGroups(tokens.segments,tokens.una).groups
     const codes=new Map<number,string>()
     let codeIndex=-1
@@ -63,7 +64,7 @@ export function bindReceivedRegisterValidation(value: unknown, raw: string): Pro
         && !groups.some(group=>group.lineIndex===first.lineIndex
           && (isProdatIdentityOmissionScope(codes.get(object.messageIndex as number)??'',group,tokens.una)
             || isProdatRejectedIdentityScope({code: codes.get(object.messageIndex as number)??'', group,
-              rawSegments: tokens.segments.map(token=>token.raw), una: tokens.una}))))return null
+              rawSegments, una: tokens.una}))))return null
       const key=JSON.stringify([object.messageIndex,object.objectId,object.identityAgency,object.objectId ? null : first.lineIndex])
       const physical=expected.get(key)
       if (!physical || seen.has(key) || physical.length!==object.registers.length || object.messageReference!==(references.get(object.messageIndex as number) ?? null)) return null

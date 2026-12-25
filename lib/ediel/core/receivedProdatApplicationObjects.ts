@@ -1,3 +1,4 @@
+import {prodatRpcDeadlineMs} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {supabaseService} from '@/lib/supabase/service'
 import {bindReceivedProdatApplicationObjects,type ReceivedProdatApplicationObjectValidation} from '@/lib/ediel/prodat/prodatApplicationObjectValidation'
 import {isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
@@ -8,7 +9,7 @@ export async function readReceivedProdatApplicationObjects(input:{companyId:stri
   if(!isEvidenceUuid(input.companyId)||!isEvidenceUuid(input.sourceMessageId))return null
   const {data,error}=await supabaseService.rpc('ediel_read_prodat_application_objects_v1',{
     p_company_id:input.companyId,p_source_message_id:input.sourceMessageId,
-  }).abortSignal(AbortSignal.timeout(2000))
+  }).abortSignal(AbortSignal.timeout(prodatRpcDeadlineMs(input.rawPayload,2000)))
   if(error||!isEvidenceRecord(data)||!isEvidenceUuid(data.assessmentId))return null
   const {assessmentId,...candidate}=data,facet=bindReceivedProdatApplicationObjects(candidate,input.rawPayload)
   return facet?{...facet,assessmentId}:null

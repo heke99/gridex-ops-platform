@@ -1,6 +1,7 @@
 // masterplan: DB-03, AT-DB-03
 import {test} from 'vitest'
 import assert from 'node:assert/strict'
+import { PRODAT_MAX_BYTES } from '@/lib/ediel/prodat/prodatLargeMessage'
 import {inspectReceivedSourceDecisionTimeline,readReceivedSourceDecisionTimeline} from '@/lib/ediel/sources/receivedSourceDecisionTimeline'
 import {timelineScope,timelineBody,timelineReceipt,timelineSource,timelineAssessment,rewriteTimelineFacts} from './helpers/sourceDecisionTimelineFixtures'
 import {OWNER,ownerId} from './helpers/sourceOwnerFixtures'
@@ -109,7 +110,17 @@ test('caps per-source assessment history without keeping a partial chain',()=>{
  const assessments=Array.from({length:129},(_,n)=>timelineAssessment(101+n,n?ownerId(100+n):null))
  const r=inspect(timelineBody([timelineSource({assessments})]));assert.equal(r.status,'incomplete');hidden(r)
 })
-test('caps payload bytes before any tokenization',()=>{const b=timelineBody();b.sources[0].rawPayload='x'.repeat(262145);const r=inspect(b);assert.equal(r.status,'incomplete');hidden(r)})
+test('caps payload bytes before hashing or tokenization',()=>{
+ const b=timelineBody()
+ // The wrong hash reaches verification at the limit. One more byte stops
+ // earlier, even when the character count is well below the limit.
+ b.sources[0].rawPayload='å'.repeat(PRODAT_MAX_BYTES/2)
+ const atLimit=inspect(b)
+ assert.equal(atLimit.status,'read_failed');hidden(atLimit)
+ b.sources[0].rawPayload+='x'
+ const tooLarge=inspect(b)
+ assert.equal(tooLarge.status,'incomplete');hidden(tooLarge)
+})
 test('transport corruption cannot be repaired with a caller approved flag',()=>{
  const receipt=timelineReceipt();receipt.readsetHash='0'.repeat(64)
  const r=inspectReceivedSourceDecisionTimeline(timelineScope,{...receipt,approved:true});assert.equal(r.status,'read_failed');hidden(r)

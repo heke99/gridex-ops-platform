@@ -1,4 +1,4 @@
-import {heldProdatReply, type HeldProdatReply} from '@/lib/ediel/ack/heldProdatReply';
+import {heldProdatReply, requiresHeldPartition, type HeldProdatReply} from '@/lib/ediel/ack/heldProdatReply';
 import { recordCanonicalProdatRuleLog } from '@/lib/ediel/measurement/loggMatning';
 import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
@@ -30,7 +30,7 @@ import {applyInboundCustomerLifeEvent} from '@/lib/ediel/flows/inboundCustomerLi
 import {applySupplyMarketSource,supplyMarketHasBusinessEffects} from '@/lib/ediel/flows/supplyMarketTransition';
 import {recordSupplyReception} from '@/lib/ediel/lastResort/noticeTask';
 import {AREA_DECISION_PENDING} from '@/lib/ediel/lastResort/receivedArea';
-import {ensureZ04DReferenceTask,Z04DReferenceDecisionHold} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
+import {ensureZ04DReferenceTask} from '@/lib/ediel/prodat/receivedZ04DReferenceLookup';
 import {isReceivedProduction,noteWaitingProduction} from '@/lib/ediel/production/productionReceipt';
 import { applicationReview } from '@/lib/ediel/lastResort/applicationReview';
 import {readSupplyReceptionNotice,type SupplyAnswer,type SupplyReceptionState} from '@/lib/ediel/lastResort/supplyReception';
@@ -41,9 +41,12 @@ import {projectSupplyEndFollowup} from '@/lib/ediel/flows/supplyEndFollowup';
 import {applyPermissionMarketSource,type PermissionMarketTransitionResult} from '@/lib/ediel/permissions/permissionMarketTransition';
 import {publishSourceSwitchCommit} from '@/lib/ediel/flows/sourceSwitchCommit';
 import {createReceivedProdatCommittedEffectAcks} from '@/lib/ediel/flows/receivedProdatStructuralAcks';
+import { isInterruption, noteFailedAnswer } from "@/lib/ediel/core/interruptedAnswers";
+import { noteReferenceHold, recordTestEnvironmentGate } from "@/lib/ediel/flows/inboundProcessingNotes";
+import { noCaseWhenAllAreRejected, withAnswerReview, type InboundProcessing } from "@/lib/ediel/flows/inboundAnswerRun";
 import {readReceivedProdatFinalResponsePlan} from '@/lib/ediel/core/receivedProdatFinalResponsePlan';
 // lib/ediel/flows/inboundProcessing.ts
-import {hasReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
+import {hasReceivedProdatHeaderRejection,isStoredWithSubtypeProblem} from '@/lib/ediel/prodat/receivedProdatHeaderRejection';
 import {isQualifiedProdatApplicationError} from "@/lib/ediel/prodat/prodatDiagnosticProjection";
 import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction';
 import {prodatHeaderFieldRejection} from "@/lib/ediel/prodat/prodatHeaderDateRejection";
@@ -101,7 +104,7 @@ import { analyzeEdielProcessingPipeline } from "@/lib/ediel/orchestrator/edielPr
 import { createOutboxItem } from "@/lib/ediel/outbox/createOutboxItem";
 import { applyInboundBusinessStateMachine } from "@/lib/ediel/flows/inboundBusinessStateMachine";
 import { processAiBiInboundReconciliation } from "@/lib/ediel/aiBiInboundReconciliation";
-import { inboundBusinessEffectsSuppressed, TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY } from "@/lib/ediel/inbound/environmentGate";
+import { inboundBusinessEffectsSuppressed } from "@/lib/ediel/inbound/environmentGate";
 import { withActiveInboundServiceRejections, type InboundServiceFinding } from "@/lib/ediel/core/inboundServiceChecks";
 import { inboundServiceModesForSource } from "@/lib/ediel/core/savedSyntaxDecision";
 import { findInterchangeReferenceReuse } from "@/lib/inbound-mail/interchangeReferenceReuse";
@@ -161,8 +164,10 @@ async function createAckBlockedEvent(params: {
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
   reason: string;
+  error?: unknown;
   details?: Record<string, unknown>;
 }) {
+  noteFailedAnswer(params.error);
   await createEdielMessageEvent({
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
@@ -205,7 +210,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
   const prepared=await prepareSourceAckDraft({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,
     ackFamily:params.ackFamily,outcome:params.outcome??(params.ackFamily==='UTILTS_ERR'?'negative':'positive'),
     messageText:params.messageText??null,applicationErrors:params.applicationErrors,heldReply:params.heldReply,
-    utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference});
+    utiltsHeaderRejected:params.utiltsHeaderRejected,relatedTransactionReference:params.relatedTransactionReference,leaveOtherProdatObjectsOpen:!params.heldReply});
   // A protected immutable original is returned without a new ACK or blocked-event
   // audit. Its outbox entry is repaired insert-only as 'prepared' (OPS-1811B-22):
   // an existing queued/sending/sent/failed entry keeps its state and is never requeued.
@@ -217,7 +222,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
       try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
         payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
           messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
-      catch(error){await createAckBlockedEvent({actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+      catch(error){await createAckBlockedEvent({error,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
         reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
       return ack;
     }
@@ -250,7 +255,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
         messageCode: params.sourceMessage.message_code,
       },
     }).catch(async (error) => {
-      await createAckBlockedEvent({
+      await createAckBlockedEvent({ error,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: params.ackFamily,
@@ -503,20 +508,6 @@ async function recordBackendAutomationPipelineTrace(params: {
   }
 }
 
-async function recordTestEnvironmentGate(params: { actorUserId: string; message: EdielMessageRow; createdAckMessageIds: string[] }) {
-  const testSystem = params.message.environment === "production";
-  await createEdielMessageEvent({
-    actorUserId: params.actorUserId,
-    edielMessageId: params.message.id,
-    eventType: "validated",
-    eventStatus: "info",
-    message: testSystem ? "Testsystemet 91100: originalet är lagrat och besvarat som ett aktörstest. Inga affärseffekter."
-      : "Testmiljö: originalet är lagrat och kvitterat. Inga affärseffekter.",
-    payload: { inboundEnvironmentGate: testSystem ? TEST_SYSTEM_STORE_AND_ACKNOWLEDGE_ONLY : TEST_ENVIRONMENT_STORE_AND_ACKNOWLEDGE_ONLY, createdAckMessageIds: params.createdAckMessageIds,
-      authorizesBusinessEffects: false },
-  });
-}
-
 async function createAutomaticPositiveAcks(params: {
   actorUserId: string;
   sourceMessage: EdielMessageRow;
@@ -570,7 +561,7 @@ async function createAutomaticPositiveAcks(params: {
         messageText: contrlPlan?.reason ?? "Automatiskt CONTRL.",
       });
     } catch (error) {
-      await createAckBlockedEvent({
+      await createAckBlockedEvent({ error,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "CONTRL",
@@ -594,7 +585,7 @@ async function createAutomaticPositiveAcks(params: {
         messageText: utiltsErrPlan.reason,
       });
     } catch (error) {
-      await createAckBlockedEvent({
+      await createAckBlockedEvent({ error,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "UTILTS_ERR",
@@ -637,7 +628,7 @@ async function createAutomaticPositiveAcks(params: {
         utiltsHeaderRejected: aperakPlan?.utiltsHeaderRejected,
       });
     } catch (error) {
-      await createAckBlockedEvent({
+      await createAckBlockedEvent({ error,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: "APERAK",
@@ -656,7 +647,7 @@ async function createCommittedDomainAcks(actorUserId:string,message:EdielMessage
   try{return await createReceivedProdatCommittedEffectAcks({actorUserId,companyId:message.company_id,sourceMessageId:message.id,
     heldReply,ownNegativeErrors:canonicalResponsePlanFromMessage(message).find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors?.filter(isQualifiedProdatApplicationError)})}
   catch(error){
-    await createAckBlockedEvent({actorUserId,sourceMessage:message,ackFamily:'APERAK',
+    await createAckBlockedEvent({error,actorUserId,sourceMessage:message,ackFamily:'APERAK',
       reason:formatErrorMessage(error,'Egna positiva svar inväntar beständiga skrivkvitton.')});
     return[];
   }
@@ -713,15 +704,6 @@ async function settleSupplyNotice(message:EdielMessageRow,state?:SupplyReception
     // thrown and the next run tries again.
     if(notice.subtype!=='A')await ensureZ04DReferenceTask(message);
   }
-}
-
-/** PM.13: the saved decision about field 319 is missing or belongs to other bytes.
- * Nothing is answered. The message says why, and the error itself is unchanged. */
-async function noteReferenceHold(actorUserId:string,message:EdielMessageRow,error:unknown):Promise<void>{
-  if(!(error instanceof Z04DReferenceDecisionHold))return;
-  await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'error',
-    message:'Behandlingen är stoppad. Det sparade beslutet om fält 319 saknas eller hör inte till originalet. En handläggare måste granska meddelandet. Inget nytt svar skapas.',
-    payload:{productionReferenceDecision:'held',authorizesBusinessEffects:false}}).catch(()=>null);
 }
 
 /** KQ7, NY.44: a permission notice held for review is still answered in time when
@@ -1017,14 +999,14 @@ async function hasRetainedPositiveZ02Protocol(actorUserId:string,source:EdielMes
   return true;
 }
 
-export async function processInboundEdielMessage(params: {
-  actorUserId: string;
-  edielMessageId: string;
-  polledE66RequestScope?: PolledE66RequestScope;
-}) {
-  const actorUserId = ensureActorUserId(params.actorUserId);
-  const message = await getEdielMessageById(params.edielMessageId);
+export async function processInboundEdielMessage(input: InboundProcessing) {
+  return withAnswerReview(input, async (params) => {
+    const result = await processInboundMessage(params); return result;
+  });
+}
 
+async function processInboundMessage(params: InboundProcessing & { message: EdielMessageRow | null }) {
+  const { actorUserId, message } = params;
   if (!message) throw new Error("Ediel-meddelandet hittades inte");
 
   // The private born disposition is permanent and precedes any legal patch.
@@ -1141,7 +1123,7 @@ export async function processInboundEdielMessage(params: {
     } catch(error) {
       const securityRefusal=technicalActorRefusal(error);
       if(securityRefusal)throw securityRefusal;
-      await createAckBlockedEvent({actorUserId,sourceMessage:message,ackFamily:'CONTRL',
+      await createAckBlockedEvent({error,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
     }
   }
@@ -1294,8 +1276,10 @@ export async function processInboundEdielMessage(params: {
     message: runtimeMessage,
   });
 
+  const storedWithSubtypeProblem=isStoredWithSubtypeProblem(tenantResolvedMessage);
   if (canonicalRuntime.decision.syntaxDecision === "rejected") {
     await canonicalRuntime.sourceOwnerSession?.finish();
+    if(storedWithSubtypeProblem)return runtimeMessage; // The negative CONTRL is the whole answer: there is no rule profile.
     await createAutomaticPositiveAcks({
       actorUserId,
       sourceMessage: runtimeMessage,
@@ -1316,6 +1300,13 @@ export async function processInboundEdielMessage(params: {
     && canonicalRuntime.decision.issues.some(issue=>issue.code==='PRODAT_TRANSACTION_REASON_INVALID'
       && issue.prodatDiagnostic?.kind==='field' && issue.prodatDiagnostic.fieldNumber==='223'
       && issue.prodatDiagnostic.errorKind==='missing');
+  // No rule profile: the subtypes (223) are missing, unknown or differ. Unanswered lines get a task; no customer is written to.
+  if(storedWithSubtypeProblem){
+    await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',
+      reason:'prodat_subtype_unresolved; undertyperna saknas, är okända eller skiljer sig. Inget svar har skapats automatiskt för alla anläggningar.'}).finally(()=>canonicalRuntime.sourceOwnerSession?.finish());
+    await settleSupplyNotice(runtimeMessage);
+    return runtimeMessage;
+  }
   if(missing223){
     const wire=tokenizeEdifact(runtimeMessage.raw_payload!);
     if(prodatCharacteristicValues('223',wire.segments,wire.una).length===0){
@@ -1345,7 +1336,7 @@ export async function processInboundEdielMessage(params: {
       try {
         await createAckIfMissing({actorUserId, sourceMessage:runtimeMessage, ackFamily:"CONTRL", outcome:"positive"});
       } catch (error) {
-        await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:"CONTRL",
+        await createAckBlockedEvent({error,actorUserId,sourceMessage:runtimeMessage,ackFamily:"CONTRL",
           reason:formatErrorMessage(error,"Teknisk kvittens kunde inte kvalificeras.")});
       }
       if (field202.qualified && plan?.applicationErrors?.length) {
@@ -1353,7 +1344,7 @@ export async function processInboundEdielMessage(params: {
           await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,ackFamily:"APERAK",outcome:"negative",
             messageText:plan.reason,applicationErrors:plan.applicationErrors});
         } catch (error) {
-          await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:"APERAK",
+          await createAckBlockedEvent({error,actorUserId,sourceMessage:runtimeMessage,ackFamily:"APERAK",
             reason:formatErrorMessage(error,"Källbunden APERAK kunde inte kvalificeras.")});
         }
       } else {
@@ -1500,7 +1491,7 @@ export async function processInboundEdielMessage(params: {
       if(runtimeMessage.message_code==='Z06'&&!canonicalRuntime.lifeEventSourceReadFailure){
         try{await applyInboundCustomerLifeEvent({message:runtimeMessage,actorUserId,
           onCustomerLifeEventCommitted:canonicalRuntime.sourceOwnerSession?.onCustomerLifeEventCommitted})}
-        catch(error){await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
+        catch(error){noteFailedAnswer(error);await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
           message:'Egna kundhändelser inväntar bekräftat källunderlag och skrivkvitto.',
           payload:{customerLifeEventEffect:'held',reason:formatErrorMessage(error,'Kundhändelsens native-verkställighet kunde inte bekräftas.'),authorizesBusinessEffects:false}})}
       }
@@ -1508,7 +1499,7 @@ export async function processInboundEdielMessage(params: {
         // The complete committed physical partition reaches the same manual
         // native owner. No first parsed graph/point is written in this branch.
         await canonicalRuntime.sourceOwnerSession?.finish();
-        const inboundCase=await createOrUpdateInboundProdatCase({actorUserId,message:runtimeMessage});
+        const inboundCase=await createOrUpdateInboundProdatCase({actorUserId,message:runtimeMessage}).catch(noCaseWhenAllAreRejected(hasOwnNegative));
         const ackIds = [...technicalAckIds, ...earlyAckIds];
         if (!hasOwnNegative) await createAckIfMissing({actorUserId,sourceMessage:runtimeMessage,
           ackFamily:'CONTRL',outcome:'positive',onCreated:id=>ackIds.push(id)});
@@ -1538,7 +1529,7 @@ export async function processInboundEdielMessage(params: {
               await settleSupplyNotice(runtimeMessage,'ground_missing');
               throw error;
             }
-            await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
+            noteFailedAnswer(error);await createEdielMessageEvent({actorUserId,edielMessageId:runtimeMessage.id,eventType:'manual_note',eventStatus:'warning',
               message:'Leveranskällan kunde inte verkställas och har rullats tillbaka; den hålls för granskning.',
               payload:{supplySourceApply:'rolled_back',reason:formatErrorMessage(error,'Leveranskällans transaktion misslyckades.')}})
             return {applied:false,reason:'supply_source_apply_rolled_back',idempotent:false,periods:[],commits:[],partition:null,effectReceiptIds:[],fullyApplied:false,reviewRequired:true}
@@ -1574,10 +1565,14 @@ export async function processInboundEdielMessage(params: {
         const reviewRequired=supply?.reviewRequired??permission?.reviewRequired??!fullyApplied;
         // Complete the immutable own partition before projecting the final
         // negative/positive national reply; a failed effect port returns held.
-        const answersFromReceipts=received?.answerable||applied||await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
+        const effectAnswers=Boolean(received?.answerable||applied),heldAnswer=!effectAnswers&&await hasHeldPermissionAnswer(runtimeMessage,permission,hasOwnNegative);
         const heldReply=hasOwnNegative?await heldProdatReply(runtimeMessage,canonicalRuntime.decision,permission,supply?.partition??null):undefined;
-        const ownAckIds=answersFromReceipts?await createCommittedDomainAcks(actorUserId,runtimeMessage,heldReply)
-          :hasOwnNegative?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true,heldReply}):[];
+        // An unverified held partition cannot grant an independent partial reply.
+        const unverifiedHeld=hasOwnNegative&&!heldReply&&requiresHeldPartition(runtimeMessage,permission,supply?.partition??null);
+        if(unverifiedHeld)await createAckBlockedEvent({actorUserId,sourceMessage:runtimeMessage,ackFamily:'APERAK',reason:'APERAK_PRODAT_OBJECT_OUTCOME_MISSING'});
+        const committedAckIds=!unverifiedHeld&&(effectAnswers||heldAnswer)?await createCommittedDomainAcks(actorUserId,runtimeMessage,heldReply):[];
+        // A rejected installation is answered also when no committed effect can be answered beside it.
+        const ownAckIds=!unverifiedHeld&&!committedAckIds.length&&hasOwnNegative&&!heldAnswer?await createAutomaticPositiveAcks({actorUserId,sourceMessage:runtimeMessage,deferProdatPositive:true,heldReply}):committedAckIds;
         // A failed effect port keeps the qualified answers above and is then reported.
         if(receptionFailure)throw (receptionFailure as {error:unknown}).error;
         if(received)await settleSupplyNotice(runtimeMessage,supplyState);
@@ -1751,8 +1746,9 @@ export async function pollAndIngestEdielMailbox(params: {
         edielMessageId: message.id,
       });
     } catch (error) {
-      if (!(error instanceof InterchangeLookupError)) throw error;
-      lookupFailure ??= error;
+      if (isInterruption(error)) await processInboundEdielMessage({ actorUserId, edielMessageId: message.id });
+      else if (!(error instanceof InterchangeLookupError)) throw error;
+      else lookupFailure ??= error;
     }
   }
   if (lookupFailure) throw lookupFailure;

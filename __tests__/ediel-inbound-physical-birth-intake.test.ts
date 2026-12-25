@@ -41,8 +41,16 @@ it.each([['Z02','Z22'],['Z02','Z23'],['Z04','Z25'],['Z05','Z25'],['Z05','Z22']])
  expect(io.catalog).not.toHaveBeenCalled();expect(db.writes('ediel_messages')).toEqual([]);expect(db.state.original).toEqual(before)
 })
 
-it.each([['Z02',['Z22','Z23']],['Z04',['Z25','Z22']],['Z02',['Z25']],['Z04',['']],['Z05',['Z26']],['Z05',['Z25','Z22']],['Z01',['Z22']]])('does not borrow a sibling profile for %s/%j',async(code,reasons)=>{
+it.each([['Z02',['Z22','Z23']],['Z04',['Z25','Z22']],['Z02',['Z25']],['Z04',['']],['Z05',['Z26']],['Z05',['Z25','Z22']]])('does not borrow a sibling profile for %s/%j: the database stores it without one',async(code,reasons)=>{
  const payload=wire(code,reasons);setup(payload)
+ expect(await createInboundEdielMessage(input(payload))).toBe(newId)
+ expect(io.catalog).not.toHaveBeenCalled()
+ expect(db.writes('ediel_messages')).toEqual([])
+ expect(db.state.rpcCalls.map(c=>c.name)).toEqual(['gridex_actor_has_company_permission','gridex_actor_has_company_permission','ediel_create_assigned_prodat_header_negative_v1'])
+})
+
+it('stores a code without subtypes itself, without a profile',async()=>{
+ const payload=wire('Z01',['Z22']);setup(payload)
  expect(await createInboundEdielMessage(input(payload))).toBe(newId)
  expect(io.catalog).not.toHaveBeenCalled()
  const writes=db.writes('ediel_messages');expect(writes).toHaveLength(1)

@@ -54,6 +54,16 @@ export async function signContractAction(formData: FormData) {
         code,
         receiptRead: receipt.read,
       })
+      // Only a verified pending receipt supplies the tenant and request. Never
+      // attach an unknown outcome to a company or change the customer's result.
+      if (code === 'signature_finalization_failed' && receipt.value) {
+        try {
+          const { recordSigningFailure } = await import('@/lib/ops/contractHealth')
+          await recordSigningFailure(receipt.value)
+        } catch {
+          console.error('[contract-signing] failure_record_unavailable')
+        }
+      }
       redirect(`/sign/contract/${token}?error=${!receipt.read ? 'outcome_unknown' : code === PRODUCTION_OFFERS_CLOSED ? 'offer_closed' : 'not_signed'}`)
     }
   }

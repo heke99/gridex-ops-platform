@@ -49,8 +49,8 @@ beforeAll(async () => {
   await db.exec(functionDdl('gridex_received_sources.review_lines_v1'))
   await db.exec(functionDdl('gridex_received_sources.review_point_keys_v1'))
   for (const ddl of tableIndexes('public.ediel_messages', [index])) await db.exec(ddl)
-  for (const fn of ['gridex_unattributed_intake.is_repeated_v1', 'gridex_utilts_binding.wire_tokens_v1', 'gridex_ediel_responses.agent_at_receipt_v1',
-    ...['envelope', 'file_mail_v1', 'require_source_v1', 'require_current_endpoint_v1'].map(name => schema + '.' + name)]) {
+  for (const fn of ['gridex_unattributed_intake.is_repeated_v1', 'gridex_utilts_binding.wire_tokens_by_split_v1', 'gridex_utilts_binding.wire_tokens_v1', 'gridex_ediel_responses.agent_at_receipt_v1',
+    ...['envelope_segments_v1', 'envelope', 'file_mail_v1', 'require_source_v1', 'require_current_endpoint_v1'].map(name => schema + '.' + name)]) {
     await db.exec(functionDdl(fn))
   }
   const before = isCaptured(migration) ? canonicalSchemaForPglite('00a013831') : undefined

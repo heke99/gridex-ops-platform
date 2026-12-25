@@ -1,4 +1,6 @@
+import { supplyOwner } from '@/lib/ediel/utilts/e66SupplyPeriod'
 import { isCanonicalUtiltsDecimal } from '@/lib/ediel/utilts/exactDecimal'
+import { postgrestEqAny } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
@@ -45,7 +47,7 @@ export type NormalizedMeteringValueInput = {
 }
 
 export type NormalizeResult =
-  | { status: 'stored'; meteringValueId: string; normalizedMeteringValueId: string; meteringValue: MeteringValueRow; warnings: string[] }
+  | { status: 'stored'; quarantined?: boolean; meteringValueId: string; normalizedMeteringValueId: string; meteringValue: MeteringValueRow; warnings: string[] }
   | { status: 'needs_review' | 'blocked_duplicate'; warnings: string[]; reason: string }
 
 function nonEmpty(value: string | null | undefined): string | null {
@@ -82,13 +84,9 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   if (explicitPoint) {
     query = query.eq('id', explicitPoint)
   } else if (facilityId) {
-    const escaped = facilityId.replace(/"/g, '\\"')
-    query = query.or([
-      `meter_point_id.eq.${escaped}`,
-      `metering_point_id.eq.${escaped}`,
-      `normalized_metering_point_id.eq.${escaped}`,
-      `site_facility_id.eq.${escaped}`,
-    ].join(','))
+    query = query.or(postgrestEqAny(
+      ['meter_point_id', 'metering_point_id', 'normalized_metering_point_id', 'site_facility_id'], [], [facilityId],
+    ))
   } else {
     return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Varken kanoniskt mätpunkts-id eller anläggnings-id finns i mätdata.'] }
   }
@@ -96,6 +94,12 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   const { data, error } = await query
   if (error) throw error
   const rows = (data ?? []) as Array<Record<string, unknown>>
+  // The bound writer uses the receipt, even when the point has since left the tenant.
+  // Only that writer can record a conflict and it cannot create an unbound value.
+  const boundE66 = input.immutableAttribution && input.boundContract?.messageCode === 'E66' && input.direction === 'consumption'
+  if (boundE66 && explicitPoint && input.customerId && !rows.length) {
+    return { meteringPointId: explicitPoint, customerId: input.customerId, siteId: null, customerSiteId: null, warnings }
+  }
   if (rows.length === 0) return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Mätpunkt hittades inte entydigt inom bolaget.'] }
   if (rows.length > 1) return { meteringPointId: null, customerId: null, siteId: null, customerSiteId: null, warnings: ['Identifieraren matchade flera mätpunkter inom bolaget.'] }
 
@@ -103,6 +107,13 @@ async function resolveMeteringPoint(input: NormalizedMeteringValueInput): Promis
   const canonicalCustomerId = readText(row.customer_id)
   const canonicalSiteId = readText(row.site_id)
   const canonicalCustomerSiteId = readText(row.customer_site_id)
+  // The accepted file describes a point. One E66 may span more than one
+  // customer. The SQL writer rechecks this interval against its frozen receipt.
+  if (boundE66 && explicitPoint && input.customerId) {
+    const owner = await supplyOwner(input.companyId, explicitPoint, input.periodStart, input.periodEnd)
+    const customerId = owner?.customerId ?? input.customerId
+    return { meteringPointId: explicitPoint, customerId, siteId: null, customerSiteId: null, warnings }
+  }
   if (input.immutableAttribution && (input.customerId !== canonicalCustomerId || (input.gridOwnerId ?? null) !== readText(row.grid_owner_id) ||
     (input.siteId ?? null) !== (canonicalSiteId ?? canonicalCustomerSiteId) ||
     (input.customerSiteId ?? null) !== (canonicalCustomerSiteId ?? canonicalSiteId))) {
@@ -272,9 +283,20 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
   const { data, error } = response
   if (error) throw error
   const meterValue = data as MeteringValueRow | null
+  if (!meterValue?.id && input.immutableAttribution && input.boundContract?.messageCode === 'E66') {
+    return { status: 'needs_review', reason: 'utilts_consumption_binding_conflict:metering_ownership_changed', warnings }
+  }
   if (!meterValue?.id) throw new Error('atomic_metering_ingest_missing_result')
+  // E13 removes the customer until a single period covers the whole interval.
+  const quarantined = input.immutableAttribution && input.boundContract?.messageCode === 'E66'
+    && input.direction === 'consumption' && meterValue.customer_id === null
+    && 'status' in meterValue && meterValue.status === 'quarantined'
+    && 'billing_gate_status' in meterValue && meterValue.billing_gate_status === 'blocked'
+    && 'billing_status' in meterValue && meterValue.billing_status === 'blocked'
+    && 'supply_period_id' in meterValue && meterValue.supply_period_id === null
   if (input.immutableAttribution && (!meterValue.source_ediel_message_id ||
-      meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId)) {
+      meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId ||
+      (!quarantined && meterValue.customer_id !== resolved.customerId))) {
     throw new Error('atomic_bound_metering_source_scope')
   }
 
@@ -295,6 +317,9 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
   }
   if (!normalizedMeteringValueId) throw new Error('atomic_metering_projection_missing_or_ambiguous')
 
+  if (quarantined) {
+    return { status: 'stored', quarantined, meteringValueId: meterValue.id, normalizedMeteringValueId, meteringValue: meterValue, warnings }
+  }
   await emitDomainEvent({
     companyId: input.companyId,
     eventType: 'metering_values.updated',
@@ -307,7 +332,7 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
       metering_value_id: meterValue.id,
       normalized_metering_value_id: normalizedMeteringValueId,
       metering_point_id: resolved.meteringPointId,
-      customer_site_id: resolved.customerSiteId,
+      customer_site_id: input.immutableAttribution ? meterValue.customer_site_id : resolved.customerSiteId,
       facility_id: input.facilityId ?? null,
       price_area: priceArea,
       period_start: periodStart,

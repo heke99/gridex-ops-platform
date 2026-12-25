@@ -358,7 +358,18 @@ it('every required common/own/UD Z15C omission reaches its actual syntax/guide/f
      expect(repeatedFacets.map(row=>row.facts_text)).toEqual([initialFacets[0].facts_text,initialFacets[0].facts_text])
      expect(sql<string>(`SELECT to_jsonb(previous_assessment_id) FROM gridex_received_sources.validation_assessments WHERE id=${lit(String(secondAssessment))}`)).toBe(firstAssessment)
      expect(f.effects()).toEqual(protectedEffects)
-     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM gridex_received_sources.prodat_application_facets WHERE source_message_id=${lit(source.id)}`)).toBe(0)
+     // FK-PF-Z15C-209: the missing installation is a rejection of its own line, so each assessment also keeps the
+     // decision for that line: field 209, code 41. It is evidence of the rejection only and accepts nothing.
+     expect(evidence!.prodatApplicationValidation).toMatchObject({owner:'canonical-prodat-application-all-v1',coverage:'canonical_own_application_only',headerDecision:'accepted',
+      objects:[{objectId:null,identityAgency:null,messageReference:'1',applicationDecision:'rejected',reasonCodes:['FIELD_MATRIX_REQUIRED_FIELD_MISSING']}]})
+     expect(evidence!.prodatApplicationValidation!.objects).toHaveLength(1)
+     expect(JSON.parse(String(initialFacets[0].facts_text)).objects).toEqual([expect.objectContaining({objectId:null,disposition:'rejected',negativeFields:['209']})])
+     expect(decision.responsePlan.filter(plan=>plan.family==='APERAK').map(plan=>[plan.outcome,(plan.applicationErrors??[]).map(error=>[error.ercCode,error.fieldCode])])).toEqual([['negative',[['41','209']]]])
+     const applications=sql<Record<string,unknown>[]>(`SELECT coalesce(jsonb_agg(to_jsonb(o)),'[]') FROM gridex_received_sources.prodat_application_facets o WHERE source_message_id=${lit(source.id)}`)
+     expect(applications.map(row=>row.assessment_id).sort()).toEqual([firstAssessment,secondAssessment].sort())
+     for(const row of applications)expect(row).toMatchObject({company_id:f.ids.company,environment:'test',source_message_id:source.id,source_payload_hash:evidence!.sourcePayloadHash,application_facts_text:JSON.stringify(evidence!.prodatApplicationValidation)})
+     expect(sql<number>(`SELECT to_jsonb(count(*)) FROM public.ediel_messages WHERE company_id=${lit(f.ids.company)} AND related_message_id=${lit(source.id)} AND message_family='APERAK' AND ack_outcome='positive'`)).toBe(0)
+     expect(f.effects()).toEqual(protectedEffects);expect(market(f,a.permissionId)).toEqual(before)
     }
    }
    // Preserve failure for every ordinary processing path, while exercising

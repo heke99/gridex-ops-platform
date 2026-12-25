@@ -6,10 +6,10 @@ import { openCompanyProductionRoutesAction } from './actions'
 export function ProductionRoutes({ companies }: { companies: CompanyProductionRoutes[] | null }) {
   if (companies?.length === 0) return null
   return (
-    <section className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
+    <section id="produktionsrutter" className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
       <h2 className="text-base font-semibold text-slate-950">Produktionsrutter per bolag</h2>
       <p className="mt-1 text-sm text-slate-700">
-        {companies ? 'Varje rutt prövas mot registret, bolagets aktörstest och mottagarens certifikat. Kvittensrutter som saknas skapas ur registret och sänds utan kryptering av innehållet men alltid med TLS. Den som inte klarar kraven förblir stängd. Inget meddelande skickas.' : 'Rutterna kunde inte läsas.'}
+        {companies ? 'Varje rutt prövas för sig. En öppen rutt räcker inte för att sätta bolaget i drift. Kontrollera aktörstesten och godkännandet på bolagets driftsida. Kvittensrutter som saknas skapas ur registret. Kvittenser använder TLS utan kryptering av innehållet. Inget meddelande skickas vid kontrollen.' : 'Rutterna kunde inte läsas.'}
       </p>
       <div className="mt-4 grid gap-3">
         {companies?.map(company => (

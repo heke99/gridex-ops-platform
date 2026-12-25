@@ -17,6 +17,10 @@ const CURRENT_VALIDATORS=['public.gridex_record_prodat_object_validation_v1','gr
 const CURRENT_ANSWER_RULES=['gridex_ack_authority.prodat_envelope_edition_v1','gridex_ack_authority.prodat_original_edition_v1','gridex_ack_authority.wire_v1','gridex_ack_authority.source_match_v1','gridex_ack_authority.prodat_physical_source_objects_v1',
  'gridex_ack_authority.prodat_physical_scoped_outcomes_v1','gridex_ediel_ack_guide.tail_populated_v1','gridex_ediel_ack_guide.date_time_v1',
  'gridex_ediel_ack_guide.validate_prodat_planned_v1','gridex_ediel_ack_guide.prodat_wire_responses_v1','gridex_ediel_ack_guide.prodat_outcomes_v2']
+// The rules those validators call or that store the evidence around them.
+const CURRENT_EVIDENCE_RULES=['gridex_received_sources.prodat_ignored_rule_v1','gridex_utilts_binding.wire_tokens_by_split_v1',
+ 'gridex_utilts_binding.prepare_message_v1','gridex_received_sources.append_prodat_validation_v2',
+ 'gridex_received_sources.append_prodat_validation_v6','gridex_received_sources.validate_prodat_application_v1']
 function currentDefinition(schema:string,name:string):string{
  const start=schema.indexOf('CREATE FUNCTION '+name+'(')
  const rest=schema.slice(start),tag=/\bAS (\$[a-zA-Z0-9_]*\$)/.exec(rest)
@@ -35,8 +39,27 @@ export async function createProdatSourceValidationSql(){
  const schema=readFileSync('supabase/schema.sql','utf8')
  await db.exec(z02ReadingSql(schema))
  for(const name of CURRENT_VALIDATORS)await db.exec(currentDefinition(schema,name))
- await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;CREATE SCHEMA IF NOT EXISTS gridex_ediel_ack_guide')
- for(const name of CURRENT_ANSWER_RULES)await db.exec(currentDefinition(schema,name))
+ // This small replay database contains no mailbox tables. Apply just the
+ // forward migration's physical LIN check to the captured validator.
+ const forwardSql=readFileSync('supabase/migrations/20270120602000_ediel_prodat_receive_every_subtype.sql','utf8')
+ const swap=forwardSql.match(/CREATE FUNCTION pg_temp\.swap_v1[^]*?END \$swap\$;/)?.[0]
+ const physical=forwardSql.match(/SELECT pg_temp\.swap_v1\('public\.gridex_record_prodat_object_validation_v1[^]*?nullif\(lin#>>[^]*?\$new\$\);/)?.[0]
+ if(!swap||!physical)throw Error('missing_forward_physical_validation')
+ if(!currentDefinition(schema,CURRENT_VALIDATORS[0]).includes("nullif(lin#>>'{elements,3,0}'"))await db.exec(swap+'\n'+physical)
+ await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;CREATE SCHEMA IF NOT EXISTS gridex_ediel_ack_guide;CREATE SCHEMA IF NOT EXISTS gridex_ediel_source_rules')
+ await db.exec('SET check_function_bodies=off')
+ const queue=[...CURRENT_ANSWER_RULES,...CURRENT_EVIDENCE_RULES]
+ for(const name of queue)await db.exec(currentDefinition(schema,name))
+ // A current rule may call a function that no early migration created. Load those too.
+ const known=new Set((await db.query<{name:string}>("SELECT n.nspname||'.'||p.proname name FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace")).rows.map(row=>row.name))
+ const spaces=new Set((await db.query<{name:string}>('SELECT nspname name FROM pg_namespace')).rows.map(row=>row.name))
+ for(const name of queue){
+  for(const [called,space] of currentDefinition(schema,name).matchAll(/\b(gridex_[a-z0-9_]+)\.[a-z0-9_]+(?=\()/g)){
+   if(known.has(called)||!spaces.has(space)||!schema.includes('CREATE FUNCTION '+called+'('))continue
+   known.add(called);queue.push(called);await db.exec(currentDefinition(schema,called))
+  }
+ }
+ await db.exec('SET check_function_bodies=on')
  return {
   close:()=>db.close(),
   /** The scope and outcome the database reads from an APERAK for this original. */

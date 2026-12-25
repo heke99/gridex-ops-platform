@@ -10,15 +10,15 @@ const STATUS = {
   registered: 'Väntar på godkännande av en annan person', approved: 'Godkänd', rejected: 'Avvisad', withdrawn: 'Återtagen', revoked: 'Återkallad',
 } as const
 const OK: Record<string, string> = {
-  registered: 'Balansansvarig är registrerad. En annan behörig person behöver godkänna uppgiften innan den gäller.',
-  existing: 'Samma uppgift väntar redan på godkännande.',
+  registered: 'Uppgifterna är registrerade. En annan behörig person behöver godkänna varje nätområde och riktning för sig.',
+  existing: 'Uppgifterna väntar redan på godkännande.',
   approved: 'Balansansvarig är godkänd och gäller under den angivna tiden.',
   rejected: 'Uppgiften är avvisad.',
   withdrawn: 'Uppgiften är återtagen.',
   revoked: 'Balansansvarig är återkallad. Meddelanden som behöver uppgiften stoppas tills en ny är godkänd.',
 }
 const ERRORS: Record<string, string> = {
-  company_brp_partial: 'Alla nätområden kunde inte sparas. Kontrollera listan och registrera de områden som saknas.',
+  company_brp_partial: 'Några uppgifter sparades. Kontrollera listan och registrera de nätområden och riktningar som saknas.',
   company_brp_registration_invalid: 'Kontrollera uppgifterna. Alla fält utom sista dag är obligatoriska, Ediel-id har fem siffror och sista dagen kan inte vara före första.',
   company_brp_original_invalid: 'Välj avtalet eller bekräftelsen som PDF eller text, högst 10 MB.',
   company_brp_grid_owner_not_verified: 'Nätägarens Ediel-id finns inte som en verifierad och aktiv nätägare i aktörsregistret.',
@@ -39,7 +39,20 @@ export function companyBrpFeedback(params: { ok?: string | string[]; error?: str
   return null
 }
 
-export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, canReview, feedback }: {
+type Defaults = { environment: 'test' | 'production'; gridAreaCode: string }
+
+// Länken ger bara synliga, ändringsbara förslag. Bolaget bestäms av inloggningen.
+export function companyBrpDefaults(companyId: string, params: {
+  companyId?: string | string[]; environment?: string | string[]; gridAreaCode?: string | string[]
+}): Defaults | undefined {
+  const { environment, gridAreaCode } = params
+  if (params.companyId !== companyId || (environment !== 'test' && environment !== 'production')) return
+  if (typeof gridAreaCode !== 'string' || !gridAreaCode.trim() || gridAreaCode.length > 35 || /[\r\n]/.test(gridAreaCode)) return
+  return { environment, gridAreaCode: gridAreaCode.trim() }
+}
+
+export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, canReview, feedback, defaults }: {
+  defaults?: Defaults
   /** null: listan kunde inte läsas. */
   rows: CompanyBrpRow[] | null; companyId?: string; userId: string; canWrite: boolean; canReview: boolean; feedback: ReturnType<typeof companyBrpFeedback>
 }) {
@@ -47,7 +60,7 @@ export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, 
   return (
     <section id="balansansvariga" aria-labelledby="balansansvariga-rubrik" className="mb-8 space-y-4">
       <h2 id="balansansvariga-rubrik" className="text-lg font-semibold">Bolagets balansansvarig per nätområde</h2>
-      <p>Registrera vem som är balansansvarig för bolaget i varje nätområde, för förbrukning och produktion var för sig. En annan person måste godkänna uppgiften. Leverantörsbyte och hävning stoppas när en godkänd uppgift saknas.</p>
+      <p>Välj båda riktningarna bara om samma underlag gäller för både förbrukning och produktion. En annan person måste godkänna varje riktning för sig. Leverantörsbyte och hävning stoppas när en godkänd uppgift saknas.</p>
       {feedback && <p role={feedback.failed ? 'alert' : 'status'} className={feedback.failed ? 'text-red-800' : 'text-green-800'}>{feedback.text}</p>}
       {rows === null ? <p role="alert">Registret kunde inte läsas med aktuell behörighet.</p>
         : rows.length === 0 ? <p>Ingen balansansvarig är registrerad.</p>
@@ -87,8 +100,8 @@ export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, 
       {canWrite && (
         <form action={registerCompanyBrpAction} className="grid gap-4 rounded border border-slate-300 p-4 sm:grid-cols-2">
           <h3 className="font-semibold sm:col-span-2">Registrera balansansvarig</h3>
-          <label className={label}>Miljö<select name="environment" required defaultValue="" className={control}><option value="">Välj miljö</option><option value="test">Test</option><option value="production">Produktion</option></select></label>
-          <label className={label}>Riktning<select name="direction" required defaultValue="" className={control}><option value="">Välj riktning</option><option value="consumption">Förbrukning</option><option value="production">Produktion</option></select></label>
+          <label className={label}>Miljö<select name="environment" required defaultValue={defaults?.environment ?? ''} className={control}><option value="">Välj miljö</option><option value="test">Test</option><option value="production">Produktion</option></select></label>
+          <label className={label}>Riktning<select name="direction" required defaultValue="" className={control}><option value="">Välj riktning</option><option value="consumption">Förbrukning</option><option value="production">Produktion</option><option value="both">Förbrukning och produktion med samma underlag</option></select></label>
           {companyId && <input type="hidden" name="expectedCompanyId" value={companyId} />}
           <fieldset className="space-y-2 sm:col-span-2">
             <legend className="font-medium">Nätområden</legend>
@@ -96,7 +109,7 @@ export default function CompanyBrpRegister({ rows, companyId, userId, canWrite, 
             <div className="flex flex-wrap gap-3">
               {areas.map(code => <label key={code}><input type="checkbox" name="gridAreaCode" value={code} /> {code}</label>)}
             </div>
-            <label className={label}>Nätområdeskoder, en per rad<textarea name="gridAreaCode" rows={3} required={!areas.length} className={control} /></label>
+            <label className={label}>Nätområdeskoder, en per rad<textarea name="gridAreaCode" defaultValue={defaults?.gridAreaCode} rows={3} required={!areas.length} className={control} /></label>
           </fieldset>
           <label className={label}>Nätägarens Ediel-id<input name="dsoEdielId" required inputMode="numeric" pattern="[0-9]{5}" className={control} /></label>
           <label className={label}>Balansansvarigs Ediel-id<input name="brpEdielId" required inputMode="numeric" pattern="[0-9]{5}" className={control} /></label>

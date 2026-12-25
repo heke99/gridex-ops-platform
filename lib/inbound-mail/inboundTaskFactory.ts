@@ -1,3 +1,4 @@
+import { reviewDenial } from '@/lib/ediel/outbox/reviewDenial'
 import { supabaseService } from '@/lib/supabase/service'
 
 function cleanId(value?: string | null): string | null {
@@ -120,6 +121,8 @@ async function createCompanyLevelReviewItem(companyId: string, input: InboundMai
     payload: {
       sourceId: typeof input.metadata?.sourceId === 'string' ? input.metadata.sourceId : null,
       inboundEmailMessageId: typeof input.metadata?.inboundEmailMessageId === 'string' ? input.metadata.inboundEmailMessageId : null,
+      ...(issueType === 'ediel_outbox_reconciliation' && input.metadata?.errorCode === '42501'
+        ? reviewDenial(input.metadata.errorName).metadata : {}),
       priority: input.priority ?? 'high',
     },
   }

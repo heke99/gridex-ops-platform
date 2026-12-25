@@ -1,3 +1,4 @@
+import { companyActionAdvice, companyBlockerAdvice, mailSetupAdvice } from '@/lib/admin/operatorReadAdvice'
 import { getPortfolioMonthForCompany } from '@/lib/analytics/customerPortfolio'
 import Link from 'next/link'
 import { OperationsContact } from '@/components/admin/companies/OperationsContact'
@@ -280,7 +281,7 @@ function countDisplay(
     | { ok: true; count: number }
     | { ok: false; errorCode: string },
 ): number | string {
-  return result.ok ? result.count : `Kunde inte hämtas (${result.errorCode})`
+  return result.ok ? result.count : 'Kunde inte hämtas. Läs in sidan igen.'
 }
 
 async function getCompanyOperationalStats(companyId: string): Promise<CompanyOperationalStats> {
@@ -303,8 +304,8 @@ async function getCompanyOperationalStats(companyId: string): Promise<CompanyOpe
   ])
 
   return {
-    newCustomersThisMonth: portfolio.ok ? portfolio.row?.newCustomers ?? 0 : `Kunde inte hämtas (${portfolio.errorCode})`,
-    closedCustomersThisMonth: portfolio.ok ? portfolio.row?.churnedCustomers ?? 0 : `Kunde inte hämtas (${portfolio.errorCode})`,
+    newCustomersThisMonth: portfolio.ok ? portfolio.row?.newCustomers ?? 0 : 'Kunde inte hämtas. Läs in sidan igen.',
+    closedCustomersThisMonth: portfolio.ok ? portfolio.row?.churnedCustomers ?? 0 : 'Kunde inte hämtas. Läs in sidan igen.',
     openWithdrawals: countDisplay(openWithdrawals),
     queuedEmails: countDisplay(queuedEmails),
     failedEmails: countDisplay(failedEmails),
@@ -347,7 +348,7 @@ async function getCompanyBillingPartnerCount(companyId: string): Promise<number>
 function ActionBanner({ success, error }: { success?: string; error?: string }) {
   if (!success && !error) return null
   const tone = success ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-red-200 bg-red-50 text-red-900'
-  return <section className={`rounded-3xl border p-5 text-sm font-semibold ${tone}`}>{success ?? error}</section>
+  return <section className={`rounded-3xl border p-5 text-sm font-semibold ${tone}`}>{success ?? companyActionAdvice(error)}</section>
 }
 
 function ReadinessPill({ ok, label }: { ok: boolean; label: string }) {
@@ -411,7 +412,7 @@ function blockerCopy(code: string): string {
     case 'price_version_missing': return 'Sätt prisversion/snapshot på avtalet.'
     case 'terms_version_missing': return 'Sätt villkorsversion på avtalet.'
     case 'website_contract_publication_missing': return 'Publicera ett avtal till hemsida/API.'
-    default: return code.replaceAll('_', ' ')
+    default: return companyBlockerAdvice(code)
   }
 }
 
@@ -497,7 +498,7 @@ function CompanySetupControlPanel({
           title="Kundmail"
           status={mailReady ? 'Kan skicka' : 'Blockeras säkert'}
           tone={mailReady ? 'green' : 'amber'}
-          description={mailReady ? 'Avsändare, mallar och eventregler är redo för automatiska kundmail.' : `Mail stoppas tills readiness är klar. ${simpleList(eventMailReadiness?.blockers).join(' ') || 'Kontrollera avsändare, mallar och eventregler.'}`}
+          description={mailReady ? 'Avsändare, mallar och eventregler är redo för automatiska kundmail.' : `Mejl skickas först när kontrollerna är klara. ${simpleList(eventMailReadiness?.blockers).map(mailSetupAdvice).join(' ') || 'Kontrollera avsändare, mallar och eventregler.'}`}
           href="#tenant-event-mail-readiness"
           actionLabel="Hantera kundmail"
         />
@@ -569,7 +570,7 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
         <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-900">Redigera bolagsuppgifter</p>
         <h2 className="mt-2 text-xl font-black text-slate-950">Bolagets enda redigerbara masterkälla</h2>
         <p className="mt-2 max-w-4xl text-sm font-semibold leading-6 text-slate-700">
-          När uppgifterna sparas uppdateras bolaget, juridikprofilen och readiness atomiskt. Historiska signerade avtal, juridikversioner, PDF:er och e-postbevis ändras aldrig retroaktivt.
+          När uppgifterna sparas uppdateras bolaget, juridikprofilen och publiceringskontrollen samtidigt. Historiska signerade avtal, juridikversioner, PDF:er och e-postbevis ändras aldrig retroaktivt.
         </p>
       </div>
 
@@ -659,7 +660,7 @@ function CompanyProfileEditor({ company, profile }: { company: GovernanceCompany
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-600">Juridisk status · read-only</p>
             <h3 className="mt-2 text-lg font-black text-slate-950">{profileTitle}</h3>
-            <p className="mt-2 text-sm text-slate-700">Tvistlösning genereras från OPS-standard. Tenantens uttryckliga kontaktuppgifter och tillåtna overrides bevaras.</p>
+            <p className="mt-2 text-sm text-slate-700">Tvistlösning genereras från OPS-standard. Bolagets angivna kontaktuppgifter och tillåtna ändringar bevaras.</p>
           </div>
           <span className={`rounded-full border px-3 py-1 text-xs font-black ${profileStatus === 'verified' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>{profileStatus}</span>
         </div>
@@ -727,7 +728,7 @@ function LegalStatusBadge({ status }: { status: string }) {
     : status === 'archived'
       ? 'border-slate-200 bg-slate-50 text-slate-700'
       : 'border-amber-200 bg-amber-50 text-amber-900'
-  return <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-black ${tone}`}>{LEGAL_STATUS_LABELS[status] ?? status}</span>
+  return <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-black ${tone}`}>{LEGAL_STATUS_LABELS[status] ?? 'Kontrollera status'}</span>
 }
 
 function CompanyLegalMasterSection({
@@ -772,8 +773,8 @@ function CompanyLegalMasterSection({
     website_applications_write_scope_missing: 'API-klienten saknar rättighet att ta emot kundansökningar',
   }
   const blockerLabel = (code: string) => code.startsWith('missing_legal_module:')
-    ? `Juridisk modul saknas: ${code.slice('missing_legal_module:'.length)}`
-    : blockerLabels[code] ?? code.replaceAll('_', ' ')
+    ? `Juridisk modul saknas: ${LEGAL_TYPE_LABELS[code.slice('missing_legal_module:'.length)] ?? 'kontrollera publicerade villkor'}`
+    : blockerLabels[code] ?? companyBlockerAdvice(code)
   const readinessTone = canonicalReadiness.overall_status === 'ready'
     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
     : canonicalReadiness.overall_status === 'unknown'
@@ -785,17 +786,17 @@ function CompanyLegalMasterSection({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">OPS master</p>
-          <h2 className="mt-2 text-xl font-black text-slate-950">Juridiska texter, fullmakt och hemside-readiness</h2>
+          <h2 className="mt-2 text-xl font-black text-slate-950">Juridiska texter, fullmakt och kontroll inför webbpublicering</h2>
           <p className="mt-2 max-w-3xl text-sm font-semibold leading-6 text-slate-700">
             OPS tillhandahåller ett globalt, versionslåst standardbibliotek för alla bolag. Bolagets egna publicerade texter används endast som ersättning eller tillägg för vald modul. Publicering, hemsida, kundaccept, PDF och historik använder samma effektiva dokumentversioner.
           </p>
         </div>
         <div className={`rounded-2xl border px-4 py-3 text-sm font-black ${readinessTone}`}>
           {canonicalReadiness.overall_status === 'ready'
-            ? 'Canonical readiness: redo'
+            ? 'Publiceringskontroll: redo'
             : canonicalReadiness.overall_status === 'unknown'
-              ? 'Canonical readiness: okänd'
-              : 'Canonical readiness: blockerad'}
+              ? 'Publiceringskontroll: okänd'
+              : 'Publiceringskontroll: blockerad'}
         </div>
       </div>
 
@@ -803,7 +804,7 @@ function CompanyLegalMasterSection({
         <div className="rounded-3xl border border-emerald-200 bg-emerald-50 p-5">
           <p className="text-sm font-black text-emerald-950">OPS-standardjuridik ingår från start</p>
           <p className="mt-2 text-sm font-semibold leading-6 text-emerald-900">
-            Dessa är canonical juridikmoduler som publiceringsmotorn materialiserar som separata, låsta dokument. Databasen räknar fram exakt kravuppsättning utifrån kundtyp, avtalstyp, fullmakt, automatisk förlängning och produktion. Företagsavtal kräver därför inte automatiskt konsumentens ångerrätt, och avstängd fullmakt tas bort ur kraven.
+            Dessa är juridikmoduler som publiceringsmotorn materialiserar som separata, låsta dokument. Databasen räknar fram exakt kravuppsättning utifrån kundtyp, avtalstyp, fullmakt, automatisk förlängning och produktion. Företagsavtal kräver därför inte automatiskt konsumentens ångerrätt, och avstängd fullmakt tas bort ur kraven.
           </p>
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-black">
             {CANONICAL_LEGAL_MODULES.map((type) => (
@@ -811,7 +812,7 @@ function CompanyLegalMasterSection({
             ))}
           </div>
           <p className="mt-3 text-xs font-bold text-emerald-800">
-            Status: {defaultStatus.hasAllRequiredLegalTexts ? 'canonical mallpaket komplett' : `saknar ${defaultStatus.missingTypes.map(canonicalLegalModuleLabel).join(', ')}`}
+            Status: {defaultStatus.hasAllRequiredLegalTexts ? 'ordinarie mallpaket komplett' : `saknar ${defaultStatus.missingTypes.map(canonicalLegalModuleLabel).join(', ')}`}
             {defaultStatus.usingGridexDefaults ? ' · använder publicerade OPS-masterversioner' : ''}
             {defaultStatus.hasTenantOwnedPublishedTexts ? ' · har tenant-egna publicerade texter' : ''}
           </p>
@@ -831,7 +832,7 @@ function CompanyLegalMasterSection({
           <p className={canonicalReadiness.legal_profile_review_required ? 'mt-2 text-amber-800' : 'mt-2 text-slate-600'}>Ny granskning krävs: {canonicalReadiness.legal_profile_review_required ? 'ja' : 'nej'}</p>
           <p className="mt-1 text-slate-600">Senast verifierad: {formatDate(canonicalReadiness.legal_profile_verified_at)}</p>
           <p className="mt-1 text-slate-600">Profil uppdaterad: {formatDate(canonicalReadiness.legal_profile_updated_at)}</p>
-          {canonicalReadiness.legal_profile_missing_fields.length > 0 ? <p className="mt-2 text-amber-800">Saknas: {canonicalReadiness.legal_profile_missing_fields.map((field) => missingFieldLabels[field] ?? field).join(', ')}</p> : null}
+          {canonicalReadiness.legal_profile_missing_fields.length > 0 ? <p className="mt-2 text-amber-800">Saknas: {canonicalReadiness.legal_profile_missing_fields.map((field) => missingFieldLabels[field] ?? 'kontrollera bolagsuppgifterna').join(', ')}</p> : null}
           <Link href="#company-profile" className="mt-3 inline-flex text-xs font-black text-emerald-800">Redigera bolagsuppgifter</Link>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
@@ -877,7 +878,7 @@ function CompanyLegalMasterSection({
 
       {canonicalReadiness.publication_blockers.length > 0 ? (
         <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5">
-          <p className="text-sm font-black text-amber-950">Canonical blockerare</p>
+          <p className="text-sm font-black text-amber-950">Hinder för publicering</p>
           <ul className="mt-3 grid gap-2 text-sm font-semibold leading-6 text-amber-950">
             {canonicalReadiness.publication_blockers.map((item) => <li key={item}>• {blockerLabel(item)}</li>)}
           </ul>
@@ -928,7 +929,7 @@ function CompanyLegalMasterSection({
             {versions.length === 0 ? <tr><td colSpan={6} className="px-4 py-8 text-center font-semibold text-slate-600">Inga tenant-egna overrides finns. Bolaget använder OPS-standardmallarna automatiskt.</td></tr> : null}
             {versions.map((version) => (
               <tr key={version.id}>
-                <td className="px-4 py-3 font-bold text-slate-900">{LEGAL_TYPE_LABELS[version.type] ?? version.type}</td>
+                <td className="px-4 py-3 font-bold text-slate-900">{LEGAL_TYPE_LABELS[version.type] ?? 'Kontrollera dokumenttyp'}</td>
                 <td className="px-4 py-3 text-slate-700">{version.version}</td>
                 <td className="px-4 py-3 text-slate-700">{version.title}</td>
                 <td className="px-4 py-3"><LegalStatusBadge status={version.status} /></td>
@@ -1068,7 +1069,7 @@ function CompanyEdielConfiguration({ company, config }: { company: GovernanceCom
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-700">Här ligger EDIFACT-/route-detaljer för felsökning. De ska inte behövas i normal go-live eller kundintag.</p>
         <div className="mt-5 space-y-5">
           <div id="route-profiles"><ConfigTable title="Route profiles" rows={config.routeProfiles} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'route_name', label: 'Route' }, { key: 'sender_ediel_id', label: 'Sender' }, { key: 'receiver_ediel_id', label: 'Receiver' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
-          <div id="message-rules"><ConfigTable title="Message rules" rows={config.messageRules} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
+          <div id="message-rules"><ConfigTable title="Meddelanderegler" rows={config.messageRules} columns={[{ key: 'environment', label: 'Miljö' }, { key: 'message_family', label: 'Familj' }, { key: 'message_code', label: 'Kod' }, { key: 'version_code', label: 'Version' }, { key: 'direction', label: 'Riktning' }, { key: 'is_active', label: 'Aktiv' }]} /></div>
           <div id="operational-health" className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"><h2 className="text-lg font-black text-slate-950">Driftstatus</h2><div className="mt-4 grid gap-3 md:grid-cols-3"><ActionLine label="Omatchad inbound" value={config.unresolvedInboundCount} tone={config.unresolvedInboundCount > 0 ? 'red' : 'emerald'} /><ActionLine label="Aktiva aktörer" value={config.actors.filter((row) => rowBool(row, 'is_active')).length} tone={readiness.actor ? 'emerald' : 'red'} /><ActionLine label="Aktiva produktionsrutter" value={routes.length} tone={routes.length ? 'emerald' : 'amber'} /></div></div>
         </div>
       </details>
@@ -1161,7 +1162,7 @@ function CompanyEmailSection({
           </p>
         ) : null}
         <div className="mt-4 grid gap-3 text-sm font-semibold md:grid-cols-4">
-          <ActionLine label="From-email" value={settings?.sender_email ?? effectiveSender?.senderEmail ?? 'saknas'} tone={effectiveSender?.mode === 'verified_domain' ? 'emerald' : 'amber'} />
+          <ActionLine label="Avsändaradress" value={settings?.sender_email ?? effectiveSender?.senderEmail ?? 'saknas'} tone={effectiveSender?.mode === 'verified_domain' ? 'emerald' : 'amber'} />
           <ActionLine label="Domänstatus" value={VERIFICATION_STATUS_LABELS[settingStatus] ?? settingStatus} tone={settingStatus === 'verified' ? 'emerald' : 'amber'} />
           <ActionLine label="DKIM" value={settings?.dkim_status ?? 'ej kontrollerad'} tone={isReadyStatus(settings?.dkim_status) ? 'emerald' : 'slate'} />
           <ActionLine label="SPF/DMARC" value={`${settings?.spf_status ?? 'SPF saknas'} / ${settings?.dmarc_status ?? 'DMARC saknas'}`} tone={isReadyStatus(settings?.spf_status) && isReadyStatus(settings?.dmarc_status) ? 'emerald' : 'slate'} />
@@ -1298,7 +1299,7 @@ function CompanyEmailSection({
             <thead className="bg-slate-50 text-left text-xs uppercase tracking-[0.14em] text-slate-600"><tr><th className="px-4 py-3">Datum</th><th className="px-4 py-3">Kund</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Mottagare</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Felorsak</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {logs.length === 0 ? <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-600">Inga utskick loggade ännu.</td></tr> : null}
-              {logs.map((log) => <tr key={log.id}><td className="px-4 py-3">{formatDate(log.created_at)}</td><td className="px-4 py-3">{log.customer_number ?? log.customer_id ?? '–'}</td><td className="px-4 py-3">{log.event_key ?? log.template_key ?? '–'}</td><td className="px-4 py-3">{log.recipient_email}</td><td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-xs font-black ${statusTone(log.status)}`}>{formatStatusLabel(log.status)}</span></td><td className="max-w-sm px-4 py-3 text-xs text-red-700">{log.error_message ?? '–'}</td></tr>)}
+              {logs.map((log) => <tr key={log.id}><td className="px-4 py-3">{formatDate(log.created_at)}</td><td className="px-4 py-3">{log.customer_number ?? log.customer_id ?? '–'}</td><td className="px-4 py-3">{log.event_key ?? log.template_key ?? '–'}</td><td className="px-4 py-3">{log.recipient_email}</td><td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-xs font-black ${statusTone(log.status)}`}>{formatStatusLabel(log.status)}</span></td><td className="max-w-sm px-4 py-3 text-xs text-red-700">{log.error_message ? 'Utskicket har ett fel. Kontrollera leveransstatus innan du försöker igen.' : '–'}</td></tr>)}
             </tbody>
           </table>
         </div>
@@ -1433,11 +1434,11 @@ export default async function CompanyDetailPage({
 
         {tenantReadinessLoadErrors.length > 0 ? (
           <section className="rounded-3xl border border-red-200 bg-red-50 p-5 text-sm text-red-900">
-            <h2 className="font-black">Readinessdata kunde inte hämtas</h2>
+            <h2 className="font-black">Uppgifter inför aktivering kunde inte hämtas</h2>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {tenantReadinessLoadErrors.map((failure) => (
                 <li key={`${failure.label}-${failure.code}`}>
-                  <strong>{failure.label}</strong> · {failure.code}: {failure.message}
+                  <strong>{failure.label}</strong> · Uppgifterna kunde inte läsas. Läs in sidan på nytt och kontrollera behörigheten.
                 </li>
               ))}
             </ul>
@@ -1466,7 +1467,7 @@ export default async function CompanyDetailPage({
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
               <h2 className="break-words text-2xl font-black text-slate-950">{company.name}</h2>
-              <p className="mt-2 break-all text-sm text-slate-600">Tenant ID: {company.id}</p>
+              <p className="mt-2 break-all text-sm text-slate-600">Bolags-id: {company.id}</p>
               <p className="mt-4 max-w-4xl text-sm font-semibold leading-6 text-slate-700">{copy.description}</p>
               {company.status_reason ? <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">Senaste anledning: {company.status_reason}</p> : null}
             </div>
@@ -1512,7 +1513,7 @@ export default async function CompanyDetailPage({
             <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
               <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-600">Produktionssättning</div>
               <h2 className="mt-2 text-xl font-black text-slate-950">{getProductionReadinessLabel(actorSummary.productionReadiness)}</h2>
-              <p className="mt-2 text-sm leading-6 text-slate-700">BRP: {actorSummary.company.brp_status ?? '–'} · Routes: {actorSummary.hasProductionRoute ? 'Klara' : 'Saknas'} · Mailbox: {actorSummary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}.</p>
+              <p className="mt-2 text-sm leading-6 text-slate-700">BRP: {actorSummary.company.brp_status === 'active' ? 'Aktiv' : 'Kontrollera balansansvaret'} · Meddelandevägar: {actorSummary.hasProductionRoute ? 'Klara' : 'Saknas'} · Brevlåda: {actorSummary.hasVerifiedMailbox ? 'Verifierad' : 'Saknas'}.</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href={`/admin/platform/go-live/${company.id}`} className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100">Öppna go-live checklista</Link>
               </div>
@@ -1599,7 +1600,7 @@ export default async function CompanyDetailPage({
           <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold text-slate-700">
             <p>Avsändare: {tenantEventMailReadiness?.sender_name ?? company.name} &lt;{tenantEventMailReadiness?.sender_email ?? 'saknas'}&gt;</p>
             <p>Status: {tenantEventMailReadiness?.sender_verification_status ?? 'saknas'} · fallback {tenantEventMailReadiness?.fallback_allowed ? 'tillåten' : 'ej tillåten'}</p>
-            {(tenantEventMailReadiness?.blockers ?? []).length > 0 ? <p className="mt-2 text-red-700">Blockerare: {(tenantEventMailReadiness?.blockers ?? []).join(', ')}</p> : <p className="mt-2 text-emerald-800">Mail-readiness ser klar ut.</p>}
+            {(tenantEventMailReadiness?.blockers ?? []).length > 0 ? <p className="mt-2 text-red-700">Blockerare: {(tenantEventMailReadiness?.blockers ?? []).map(mailSetupAdvice).join(' ')}</p> : <p className="mt-2 text-emerald-800">Inga hinder för utskick har rapporterats.</p>}
           </div>
         </section>
 

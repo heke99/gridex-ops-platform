@@ -85,6 +85,7 @@ async function setup(db: PGlite) {
       grant_version bigint,proof_hash text UNIQUE,proof jsonb);
     CREATE FUNCTION gridex_utilts_binding.stored_contract_v1(uuid,uuid,text) RETURNS jsonb LANGUAGE sql AS $$
       SELECT contract FROM gridex_utilts_binding.contracts WHERE company_id=$1 AND source_message_id=$2 AND transaction_id=$3 $$;
+    ${routine('gridex_utilts_binding.wire_tokens_by_split_v1')}
     ${routine('gridex_utilts_binding.wire_tokens_v1', '$_$;')}
     ${routine('public.gridex_stockholm_next_day_boundary_v1')}
     CREATE SCHEMA gridex_service_administration;

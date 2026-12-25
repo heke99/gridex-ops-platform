@@ -1,3 +1,4 @@
+import { isSharedBillingFailure, leaveBillingReview } from '@/lib/billing/monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import { invoiceDecimal, multiplyInvoiceDecimals, subtractInvoiceDecimals } from '@/lib/pricing/exactInvoiceDecimal'
 import { addCalendarDays, stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -58,6 +59,9 @@ export function calculateStatement(b: StatementBasis): CompensationResult {
     ids.add(row.id)
   }
   const models: CompensationInput['models'][number][] = []
+  // A malformed price list belongs to this period. Don't let .filter throw
+  // a TypeError, which the RPC boundary must treat as a possible lost reply.
+  if (!Array.isArray(b.models)) throw new Error('production_period_models_invalid')
   for (let day = b.firstDay; day <= b.lastDay; day = addCalendarDays(day, 1)) {
     const current = b.models.filter(row => row.validFrom <= day).sort((a, z) => z.sequence - a.sequence)[0]
     if (!current) return stop('model_invalid')
@@ -131,9 +135,12 @@ export async function prepareProductionMonth(input: Month) {
     } catch (error) {
       // Broken identity, authorization or lock ownership affects the entire run.
       const e = error as { code?: string; message?: string } | null
-      if (e?.code === '42501' || /scope|(?:^|_)lock|lease|forbidden|receipt_invalid/i.test(e?.message ?? '')) throw error
+      if (isSharedBillingFailure(error) || /scope|(?:^|_)lock|receipt_invalid/i.test(e?.message ?? '')) throw error
       // Retain the period in the run metadata and the exclusion list for ordinary billing.
       receipts.push({ supplyPeriodId: id, invoiceable: false, id: null, failureStep: step })
+      if (input.automationRun) await leaveBillingReview(input.companyId, { table: 'customer_supply_periods', id },
+        `Kontrollera produktionsersättningen för ${input.billingMonth}. Beräkningen för leveransperiod ${id} kunde inte slutföras.`,
+        input.actorUserId)
     }
   }
   return { receipts, blocked: receipts.filter(r => !r.invoiceable).length }

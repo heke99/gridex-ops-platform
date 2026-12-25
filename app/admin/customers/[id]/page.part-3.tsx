@@ -1,3 +1,4 @@
+import { mailFailure } from '@/lib/ui/mailLabels'
 // Extracted from page.tsx; keep public imports on the facade module.
 
 
@@ -185,17 +186,21 @@ export function CustomerCommunicationSection({
                   <div>Från: {log.sender_email ?? "—"}</div>
                   <div>Till: {log.recipient_email}</div>
                   <div className="text-xs text-slate-500">
-                    Reply-to: {log.reply_to_email ?? "—"}
+                    Svarsadress: {log.reply_to_email ?? "—"}
                   </div>
                 </td>
                 <td className="px-4 py-3 text-slate-700 ">
-                  {formatStatusLabel(log.status)}
+                  {formatStatusLabel(log.status, '—', 'Okänd status')}
                   <div className="text-xs text-slate-500">
                     {log.sender_mode ?? "sender okänd"}
                   </div>
                   {log.error_message ? (
                     <div className="text-xs text-red-700">
-                      {log.error_message}
+                      {mailFailure(log.error_message)}
+                      <details>
+                        <summary>Teknisk information</summary>
+                        {log.error_message}
+                      </details>
                     </div>
                   ) : null}
                 </td>
@@ -204,7 +209,7 @@ export function CustomerCommunicationSection({
                     {log.provider_message_id ?? "leverantörs-id saknas"}
                   </div>
                   <div>Kundnr: {log.customer_number ?? "—"}</div>
-                  <div>External: {log.external_customer_id ?? "—"}</div>
+                  <div>Externt kund-ID: {log.external_customer_id ?? "—"}</div>
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-2">

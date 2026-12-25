@@ -1,3 +1,4 @@
+import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import { assertSwitchBasisAvailable, checkUnsentZ03, discardZ03Draft } from '@/lib/ediel/production/switchBasisPreflight'
 import { assertZ03ContractStart } from '@/lib/ediel/production/z03StartAuthority'
 import { randomInt } from 'node:crypto'
@@ -130,6 +131,9 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   if (!companyId) throw new Error('PRODAT Z03 stoppades: switchärendet och anläggningen saknar company_id.')
 
   const subtype = normalizeSwitchSubtype(switchRequest)
+  const replacementError = (reason: string) => new Error(params.forceRegenerate && subtype === 'H'
+    ? heldBasisMessage('switch_z03_replacement_held', ['switch_z03_h_original'])
+    : reason)
   if (subtype === 'C') {
     const withdrawal = await prepareAndQueueSwitchCancellation({ companyId, switchRequestId: switchRequest.id, actorUserId, preferredRouteId: params.communicationRouteId, environment: params.environment })
     if (withdrawal.status === 'held') throw new Error(`PRODAT Z03C stoppades: ${withdrawal.missing.join(', ')}`)
@@ -144,7 +148,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       (meteringPoint.customer_site_id ?? meteringPoint.site_id) !== site.id ||
       (meteringPoint.site_id != null && meteringPoint.site_id !== site.id) ||
       site.customer_id !== switchRequest.customer_id || meteringPoint.customer_id !== switchRequest.customer_id) {
-    throw new Error('prodat_selected_customer_site_point_scope_mismatch')
+    throw replacementError('prodat_selected_customer_site_point_scope_mismatch')
   }
   const environment = await resolveSwitchRuntimeEnvironment({
     companyId, preferredRouteId: params.communicationRouteId, heldEnvironment: params.environment,
@@ -218,13 +222,13 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
     if (qualified.rulePackId !== canonicalRule.rulePackId || qualified.messageProfileId !== canonicalRule.messageProfileId
       || qualified.sourceVersion !== canonicalRule.originalVersion || qualified.objectId !== meteringPointIdentifier
       || qualified.gridAreaCode !== meteringPoint.grid_area_code?.trim()) {
-      throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
+      throw replacementError('prodat_switch_actual_bilateral_profile_scope_changed')
     }
     const basis = await readContractRequestedMethodSource({ companyId, contractId, actorUserId, environment: scope.environment })
     if (basis.status !== 'authorized' || !bilateralSwitchMatches(qualified, {
       ...scope, contractId, pointId: meteringPoint.id, customerId: switchRequest.customer_id,
       siteId: site.id, requestedStartDate: switchRequest.requested_start_date ?? '',
-    }, basis, canonicalRule.unhAssociationCode)) throw Error('prodat_switch_actual_bilateral_profile_scope_changed')
+    }, basis, canonicalRule.unhAssociationCode)) throw replacementError('prodat_switch_actual_bilateral_profile_scope_changed')
     // AV05. Överenskommelsen gäller nu. Den prövas igen när meddelandet köas och omedelbart före sändning.
   }
 
@@ -260,6 +264,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
   if (params.forceRegenerate) await assertBasis()
   const replacement = params.forceRegenerate ? await checkUnsentZ03(attempt) : null
   const portal = isEdielPortalParty(routeContext.receiverEdielId)
+  if (subtype === 'H' && replacement && !replacement.replacesMessageId) throw replacementError('switch_z03_release_unconfirmed')
   const forceCreateNewAttempt = Boolean(replacement) || (Boolean(params.forceRegenerate) && portal)
   const externalReference = forceCreateNewAttempt
     ? (portal ? makeTgtRetryReference : makeRetryReference)(switchRequest.id)
@@ -353,6 +358,7 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
       canonical_message_profile_id: canonicalRule.messageProfileId,
       canonical_profile_key: canonicalRule.profileKey,
       forceRegenerate: Boolean(params.forceRegenerate),
+      ...(subtype === 'H' && replacement ? { replacesMessageId: replacement.replacesMessageId } : {}),
     },
   })
 
@@ -365,6 +371,11 @@ export async function prepareAndQueueProdatSwitch(params: PrepareProdatSwitchPar
 
   const {message,queuedFromDraft} = await renderAndQueueNormalSwitch({intentId:intent.id,actorUserId,outboundRequestId:outbound.id,routeContext,source:{...source,externalReference},replacement:replacement&&{...replacement,outboundRequest:outbound}}).catch(async (error: unknown) => {
     if (replacement) await discardZ03Draft({ ...attempt, intentId: intent.id })
+    if (replacement && subtype === 'H' && typeof error === 'object' && error && 'message' in error &&
+        ['bilateral_prodat_outbound_current_profile_required', 'bilateral_prodat_outbound_operation_conflict',
+          'bilateral_prodat_outbound_operation_ambiguous'].includes(String(error.message))) {
+      throw replacementError(String(error.message))
+    }
     throw error
   })
 

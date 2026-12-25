@@ -75,8 +75,8 @@ assert(/environment: normalizedEnvironment/.test(inbound) && /operation_id: matc
 
 // Gap 7 — outbox test/production visibility
 const outbox = read('app/admin/ediel/outbox/page.tsx')
-assert(/Produktions-outbox/.test(outbox) && /Test-outbox/.test(outbox), 'outbox page separates production and test lanes')
-assert(/send-guard/.test(outbox) && /locked_at/.test(outbox), 'outbox surfaces send-guard reason and lock state')
+assert(/title=.Utkorg för produktion.[\s\S]{0,500}?rows=\{productionItems\}/.test(outbox) && /title=.Utkorg för test.[\s\S]{0,500}?rows=\{testItems\}/.test(outbox), 'outbox page separates production and test lanes')
+assert(/Fel och spärrar/.test(outbox) && /outboxErrorText\(row\.last_error/.test(outbox) && /locked_at/.test(outbox), 'outbox surfaces send-guard reason and lock state')
 
 // Gap 3 — geodata health surfacing
 const health = read('lib/ops/health.ts')

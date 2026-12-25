@@ -961,7 +961,7 @@ it('uses authenticated run/job/archive bytes and reviewed actual assertions for 
   const result = consume()
   expect(result.exit).toBe(0); expect(result.verdict).toBe('GREEN')
   expect(dgi(result.evidence)).toMatchObject({ status: 'qualified', sourceFile: caseFile,
-    sourceSha256: '1f4e3d06602dda70e7bece63db277d1fedbf8485b717bb14b3de5ac8a1707958',
+    sourceSha256: 'd67c1a2dab5853de2b5f9c5f9c27b88da0957059b13b9b5220d4e29fbaf03b94',
     classes: ['integration', 'tenant_e2e'], effects: { DDQ: false, DGI: true, multipleTenants: true, crossTenantAssignments: true },
     ports: { postgres: 'real_local', postgrest: 'real_local', smtp: 'substituted', issuer: 'synthetic', tenantBootstrap: 'synthetic' },
     producer: { runId: '100', runAttempt: '2', artifactId: '300' } })

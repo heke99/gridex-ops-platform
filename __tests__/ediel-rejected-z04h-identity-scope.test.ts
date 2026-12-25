@@ -7,6 +7,7 @@ import {tokenizeEdifact,segmentUntrimmedRaw} from '@/lib/ediel/core/edifactToken
 import {prodatRegisterGroups} from '@/lib/ediel/prodat/prodatRegisterGroups'
 import {isProdatRejectedIdentityScope} from '@/lib/ediel/prodat/prodatRejectedIdentityScope'
 import {validateReceivedZ04RequiredStartStructure} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
+import {beforeReceiveEverySubtype} from '@/__tests__/helpers/beforeReceiveEverySubtype'
 import {projectProdatDiagnostics} from '@/lib/ediel/prodat/prodatDiagnosticProjection'
 const raw=ownerSource().raw_payload!.replace('735123456789012345','').replace('CAV+Z22','CAV+Z25')
 const schema=readFileSync('supabase/schema.sql','utf8')
@@ -48,12 +49,14 @@ beforeAll(async()=>{
  db=new PGlite()
  // Empty compile-only relations support the actual append function declaration.
  // No original, accepted ledger, actor, receipt or business authority is seeded.
- await db.exec(`CREATE SCHEMA gridex_received_sources;CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
+ await db.exec(`CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_utilts_binding;CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
  CREATE TABLE gridex_received_sources.sources(source_message_id uuid);CREATE TABLE public.ediel_rule_packs(id uuid);
  CREATE TABLE public.ediel_message_profiles(id uuid);CREATE TABLE public.ediel_messages(id uuid);`)
+ await db.exec(captured('gridex_utilts_binding.wire_tokens_by_split_v1'))
  await db.exec(captured('gridex_received_sources.wire_tokens_bounded_v1'))
  await db.exec(captured('gridex_received_sources.closure_wire_tokens_v2'))
- await db.exec(captured(appendName))
+ // 20270120602000 changed this function later; the migration under test was written for the text before that.
+ await db.exec(beforeReceiveEverySubtype(captured(appendName),appendName))
  const acl=schema.split('\n').filter(line=>/^(?:REVOKE|GRANT) .+ ON FUNCTION gridex_received_sources\.append_validation_before_reference_profile_v1\(/.test(line))
  if(acl.length===0)throw Error('ACTUAL_CAPTURED_APPEND_ACL_REQUIRED')
  await db.exec(acl.join('\n'))
@@ -77,8 +80,9 @@ const accepted=async(rawPayload:string,scope:unknown)=>(await db.query<{accepted
 it('actual structural owner preserves null209 and the actual failed composite as a rejected-only scope',async()=>{
  const own=actual(),error=projectProdatDiagnostics(own.structural.issues).applicationErrors.find(e=>e.fieldCode==='209')
  expect(own.scope).toMatchObject({objectId:null,identityAgency:'9',disposition:'rejected'})
- expect(error).toMatchObject({ercCode:'42',text:'Felaktigt Anläggnings-id :::9',referenceNumber:null,
-  prodatFieldDiagnostic:{kind:'field',fieldNumber:'209',errorKind:'invalid',failureEvidence:[{content:':::9'}]}})
+ expect(error).toMatchObject({ercCode:'41',text:'Anläggnings-id saknas, kundid=CUSTOMER-1',referenceNumber:null,
+  prodatFieldDiagnostic:{kind:'field',fieldNumber:'209',errorKind:'missing'}})
+ expect(error?.prodatFieldDiagnostic?.kind==='field' && error.prodatFieldDiagnostic.failureEvidence).toBeUndefined()
  expect(isProdatRejectedIdentityScope({code:'Z04',group:own.groups.groups[0],rawSegments:own.wire.segments.map(segmentUntrimmedRaw),una:own.wire.una})).toBe(true)
  expect(await accepted(raw,own.scope)).toBe(true)
 })
@@ -100,8 +104,6 @@ it.each([
  ['missing sequence as well',(s:string)=>s.replace('LIN+1++','LIN+++')],
  ['wrong identity agency',(s:string)=>s.replace(':::9',':::XX')],
  ['extra identity component',(s:string)=>s.replace(':::9',':::9:EXTRA')],
- ['register metadata',(s:string)=>s.replace(":::9'",":::9+1:1'")],
- ['foreign process',(s:string)=>s.replace('CAV+Z25','CAV+Z22')],
  ['missing reason',(s:string)=>s.replace("CCI++Z13'CAV+Z25'",'')],
  ['padded selector',(s:string)=>s.replace('CCI++Z13',' CCI++Z13')],
  ['released selector spelling',(s:string)=>s.replace('CCI++Z13','CCI++Z1?3')],
@@ -115,6 +117,16 @@ it.each([
  const changed=change(raw);expect(changed).not.toBe(raw)
  const own=actual(changed)
  expect(isProdatRejectedIdentityScope({code:'Z04',group:own.groups.groups[0],rawSegments:own.wire.segments.map(segmentUntrimmedRaw),una:own.wire.una})).toBe(false)
+ expect(await accepted(changed,own.scope)).toBe(false)
+})
+// r4456: GR.15, FK-PF-Z04L-209. A missing installation is rejected on its own line in every Z04 subtype, with or without a
+// register index. The older H-only SQL function still refuses both; the shared one answers for them.
+it.each([
+ ['register metadata',(s:string)=>s.replace(":::9'",":::9+1:1'")],
+ ['foreign process',(s:string)=>s.replace('CAV+Z25','CAV+Z22')],
+] as const)('the shared scope keeps %s, the H-only SQL does not',async(_name,change)=>{
+ const changed=change(raw),own=actual(changed);expect(changed).not.toBe(raw)
+ expect(isProdatRejectedIdentityScope({code:'Z04',group:own.groups.groups[0],rawSegments:own.wire.segments.map(segmentUntrimmedRaw),una:own.wire.una})).toBe(true)
  expect(await accepted(changed,own.scope)).toBe(false)
 })
 it('actual forward changes only rejected-only H scope and revokes every direct role',async()=>{

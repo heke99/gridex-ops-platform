@@ -8,7 +8,7 @@ const io = vi.hoisted(() => ({
 vi.mock('@/lib/admin/apiGuards', () => ({
   requireAdminApiAccess: io.access, requireAdminOperationalCompany: io.company,
 }))
-vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: io.engine }))
+vi.mock('@/lib/billing/manualUnderlayGeneration', () => ({ generateManualUnderlaysForCompany: io.engine }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 
 const companyId = '00170102-0000-4000-8000-000000000001'

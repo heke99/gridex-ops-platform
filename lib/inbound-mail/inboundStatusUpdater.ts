@@ -1,5 +1,7 @@
 import { applicationReview } from '@/lib/ediel/lastResort/applicationReview'
 import {assignedProdat311Unanswerable,createAssignedProdatHeaderNegativeSource,observeAssignedProdatHeaderNegativeField} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
+import { hasProdatSubtypeProblem } from '@/lib/ediel/prodat/prodatSubtypeProblem'
 import { classifyCanonicalInboundAck } from '@/lib/ediel/ack/inboundAckOutcome'
 import { buildInboundCanonicalIdentity, findInboundDuplicateByCanonicalIdentity } from '@/lib/ediel/core/dedupe'
 import { admitUnattributedTechnicalSource, recordInboundReception, requireFirstReception } from '@/lib/ediel/inbound/receptions'
@@ -40,7 +42,7 @@ import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInve
 export function observeUtiltsMissingBgmSyntaxNegative(parsed: Pick<ParsedEdifactEnvelope, 'messageFamily' | 'messageCode' | 'rawPayload'>): boolean {
   const raw = parsed.rawPayload
   if (parsed.messageFamily !== 'UTILTS' || parsedMessageCode(parsed as ParsedEdifactEnvelope) !== 'UTILTS_UNKNOWN') return false
-  if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > 262144) return false
+  if (typeof raw !== 'string' || Buffer.byteLength(raw, 'utf8') > PRODAT_MAX_BYTES) return false
   try {
     const { segments, una } = tokenizeEdifact(raw)
     const count = (tag: string) => segments.filter(row => row.tag === tag).length
@@ -599,7 +601,8 @@ async function persistInboundEdielMessage(input: InboundEdielMessageInput, answe
     if (birthProfile) Object.assign(insertPayload, birthProfile)
   }
   // Last: an original that the ordinary rules will reject, with a subtype no selector above accepted. Z10 has one profile.
-  if (insertPayload.message_family === 'PRODAT' && insertPayload.message_code !== 'Z10' && !('canonical_rule_pack_id' in insertPayload)) {
+  if (insertPayload.message_family === 'PRODAT' && (insertPayload.message_code !== 'Z10' || hasProdatSubtypeProblem(insertPayload.raw_payload))
+    && !('canonical_rule_pack_id' in insertPayload)) {
     const { resolveRejectedOriginalBirthProfile } = await import('@/lib/inbound-mail/rejectedOriginalBirthProfile')
     const birthProfile = await resolveRejectedOriginalBirthProfile({ rawPayload: insertPayload.raw_payload, receivedAt: mailSource.received_at })
     if (birthProfile) Object.assign(insertPayload, birthProfile)

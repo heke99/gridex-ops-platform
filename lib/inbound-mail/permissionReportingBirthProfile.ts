@@ -4,7 +4,7 @@ import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
 import { prodatRegisterGroups } from '@/lib/ediel/prodat/prodatRegisterGroups'
 import { resolveCanonicalRulePack, type OriginalRulePackWitness } from '@/lib/ediel/rulebook/canonicalRulePackRegistry'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
-import { blockingRegisterProblems } from '@/lib/inbound-mail/unusedRegisterIndex'
+import { blockingRegisterProblems } from '@/lib/ediel/prodat/unusedRegisterIndex'
 
 export type PermissionReportingBirthProfile = {
   canonical_rule_pack_id: string

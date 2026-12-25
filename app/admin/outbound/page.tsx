@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import { getAdminPageRequirement } from '@/lib/admin/accessModel'
 import { canPresentAdminAction, canPresentAdminLink, canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import AdminActionsMenu from "@/components/admin/ui/AdminActionsMenu"
@@ -70,7 +71,7 @@ function latestEventText(
  }>
 ): string {
  const latest = events.find((event) => event.outbound_request_id === requestId)
- if (!latest) return 'Inga dispatch-events ännu'
+ if (!latest) return 'Inga händelser för utskicket ännu'
  return latest.message ?? `${latest.event_type} — ${latest.event_status}`
 }
 
@@ -117,7 +118,7 @@ function buildPrimaryDetailLink(
  if (request.source_type === 'grid_owner_data_request' && request.source_id) {
  return {
  href: `/admin/operations/grid-owner-requests/${request.source_id}`,
- label: 'Öppna request-detail',
+ label: 'Visa begäran',
  }
  }
 
@@ -131,14 +132,14 @@ function buildPrimaryDetailLink(
  if (request.request_type === 'billing_underlay') {
  return {
  href: '/admin/billing',
- label: 'Öppna billing',
+ label: 'Öppna fakturering',
  }
  }
 
  if (request.request_type === 'meter_values') {
  return {
  href: '/admin/metering',
- label: 'Öppna metering',
+ label: 'Öppna mätvärden',
  }
  }
 
@@ -327,7 +328,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  return (
  <div className="min-h-screen">
  <AdminHeader
- title="Outbound queue"
+ title="Utskickskö"
  subtitle="Följ utskick för leverantörsbyten, mätvärden, fakturaunderlag och överlämning till partner. Den automatiska kontrollen söker kommunikationsväg för olösta utskick."
  userEmail={context.email}
  />
@@ -336,13 +337,13 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  <section className="grid grid-cols-2 gap-2 xl:grid-cols-4">
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Saknar route routes
+ Kommunikationsväg saknas
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {unresolvedRequests.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Requests utan fungerande route eller kanalupplösning.
+ Begäran saknar en fungerande kommunikationsväg.
  </div>
  </div>
 
@@ -354,31 +355,31 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  {waitingResponseRequests.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Skickade requests som inte kvitterats ännu.
+ Skickade ärenden som ännu inte har kvitterats.
  </div>
  </div>
 
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Dispatch-fel
+ Misslyckade utskick
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {failedRequests.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Requests som behöver ny åtgärd eller route-fix.
+ Kontrollera mottagare och kommunikationsväg.
  </div>
  </div>
 
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Redo billing-exporter
+ Klara fakturaunderlag
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {readyBillingExports.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Underlag som kan handoffas till partner nu.
+ Underlag som kan lämnas till fakturapartnern.
  </div>
  </div>
  </section>
@@ -386,13 +387,13 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  <section className="grid grid-cols-2 gap-2 xl:grid-cols-4">
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Switch utan outbound
+ Leverantörsbyte utan utskick
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {switchRequestsMissingOutbound.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Supplier-switch requests som borde ha köats men ännu saknar outbound.
+ Byten där utskicket ännu inte har köats.
  </div>
  </div>
  </section>
@@ -400,25 +401,25 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  <section className="grid grid-cols-2 gap-2 xl:grid-cols-4">
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Leverantörsbyte väntar på ack
+ Byten som väntar på kvittens
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {switchRequestsWaitingAck.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Switch-outbounds som är skickade men ännu inte kvitterade.
+ Skickade byten där kvittensen saknas.
  </div>
  </div>
 
  <div className="rounded-2xl border border-slate-200 bg-white p-4 ">
  <div className="text-sm font-medium text-slate-700 ">
- Leverantörsbyte dispatch-fel
+ Stoppade leverantörsbyten
  </div>
  <div className="mt-1 text-2xl font-semibold text-slate-950 ">
  {switchRequestsMisslyckad.length}
  </div>
  <div className="mt-2 text-sm text-slate-700 ">
- Switch-outbounds som stoppats och kräver manuell åtgärd.
+ Kontrollera varför utskicket har stoppats.
  </div>
  </div>
  </section>
@@ -430,13 +431,13 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  href="/admin/outbound/missing-meter-values"
  className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 "
  >
- Bulk: saknade mätvärden
+ Hantera saknade mätvärden
  </Link>
  <Link
  href="/admin/outbound/ready-switches"
  className="rounded-2xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 "
  >
- Bulk: redo för byte
+ Hantera förberedda byten
  </Link>
 </AdminActionsMenu></div>
 
@@ -483,7 +484,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  <option value="ediel_partner">Ediel partner</option>
  <option value="file_export">Filexport</option>
  <option value="email_manual">Manuell e-post</option>
- <option value="unresolved">Saknar route</option>
+ <option value="unresolved">Kommunikationsväg saknas</option>
  </select>
 
  <div className="flex gap-3">
@@ -513,8 +514,8 @@ export default async function OutboundPage({ searchParams }: PageProps) {
 
  <div className="mt-6 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
  <TriageCard
- title="Saknar route outbound"
- description="Begäran utan aktiv route eller kanal."
+ title="Utskick utan kommunikationsväg"
+ description="Begäran saknar en aktiv kanal."
  href="/admin/outbound/unresolved"
  />
  <TriageCard
@@ -532,7 +533,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  <div className="mt-6 space-y-4">
  {requests.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-700 ">
- Inga outbound requests matchade filtret.
+ Inga utskick matchade filtret.
  </div>
  ) : (
  requests.map((request) => {
@@ -600,7 +601,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Site</div>
+ <div className="text-slate-700 ">Anläggning</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {request.site_id ?? '—'}
  </div>
@@ -647,7 +648,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Route</div>
+ <div className="text-slate-700 ">Kommunikationsväg</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {request.communication_route_id ?? '—'}
  </div>
@@ -676,7 +677,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </span>
  </div>
  <div>
- Senaste dispatch-event:{' '}
+ Senaste händelse för utskicket:{' '}
  <span className="font-medium">
  {latestEventText(request.id, events)}
  </span>
@@ -691,7 +692,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  {linkedMessage ? <p className="mt-2 text-sm text-slate-700">Meddelandestatus: {formatStatusLabel(linkedMessage.status)} · {linkedMessage.message_family} {linkedMessage.message_code}</p> : null}
  {request.channel_type === 'unresolved' ? (
  <div className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
- Den här requesten saknar aktiv route. Den automatiska omkörningen försöker igen om en route finns nu, annars ligger den kvar för manuell route-fix.
+ Utskicket saknar en aktiv kommunikationsväg. Kontrollera mottagare och kommunikationsväg innan ärendet behandlas igen.
  </div>
  ) : null}
 
@@ -703,7 +704,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
 
  {request.status === 'failed' ? (
  <div className="mt-4 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
- {request.failure_reason ??
+ {request.failure_reason ? <OperationFailure kind="message" reason={request.failure_reason} /> :
  'Utskicket misslyckades och behöver granskas före ett nytt försök.'}
  </div>
  ) : null}
@@ -739,13 +740,13 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  />
  <input type="hidden" name="dispatch_step" value="fail" />
  <button className="w-full rounded-2xl border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-700 ">
- Markera som failed
+ Markera som misslyckat
  </button>
  </form>
  ) : null}
  </div>
 
- <AdminDisclosurePanel id={`outbound-status-${request.id}`} title="Uppdatera dispatch-status" className="rounded-xl border border-slate-200 p-3"> <form
+ <AdminDisclosurePanel id={`outbound-status-${request.id}`} title="Uppdatera utskicksstatus" className="rounded-xl border border-slate-200 p-3"> <form
  action={updateOutboundRequestStatusAction}
  className="rounded-2xl border border-slate-200 p-4 "
  >
@@ -823,14 +824,14 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  Ready to export
  </h2>
  <p className="mt-1 text-sm text-slate-700 ">
- Billing-underlag som saknar aktiv partnerexport.
+ Fakturaunderlag som saknar aktiv partnerexport.
  </p>
  </div>
 
  <div className="space-y-3 p-6">
  {readyBillingExports.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga billing-underlag redo för export just nu.
+ Inga fakturaunderlag redo för export just nu.
  </div>
  ) : (
  readyBillingExports.slice(0, 8).map((underlay) => (
@@ -849,7 +850,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  </div>
 
  <div className="mt-3 text-sm text-slate-700 ">
- Kund <CustomerName id={underlay.customer_id} /> · Site {underlay.site_id ?? '—'} ·
+ Kund <CustomerName id={underlay.customer_id} /> · Anläggning {underlay.site_id ?? '—'} ·
  Mätpunkt {underlay.metering_point_id ?? '—'}
  </div>
 
@@ -867,7 +868,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  href="/admin/billing"
  className="inline-flex items-center rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 "
  >
- Öppna billing
+ Öppna fakturering
  </Link>
  </div>
  </div>
@@ -907,7 +908,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  Misslyckad
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
- {failedRequests.length} requests kräver ny route, ny dispatch eller manuell åtgärd.
+ {failedRequests.length} utskick behöver granskas. Kontrollera mottagare och kommunikationsväg.
  </div>
  </div>
 
@@ -916,7 +917,7 @@ export default async function OutboundPage({ searchParams }: PageProps) {
  Kvitterad
  </div>
  <div className="mt-1 text-sm text-slate-700 ">
- {requests.filter((request) => request.status === 'acknowledged').length} requests är klara.
+ {requests.filter((request) => request.status === 'acknowledged').length} utskick har kvitterats.
  </div>
  </div>
  </div>

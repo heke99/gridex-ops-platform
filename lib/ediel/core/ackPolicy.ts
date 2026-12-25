@@ -305,8 +305,10 @@ export async function findExistingAckForSource(params: {
   acknowledgedProdatObjects?:readonly ProdatAckObjectScope[]
   expectedSource?: EdielMessageRow
   expectedTechnicalCompanyId?: string
+  /** Answers already read for this source, family and actor. Without it they are read here. */
+  originals?: Awaited<ReturnType<typeof readOutboundAckOriginals>>
 }): Promise<EdielMessageRow | null> {
-  const originals=await readOutboundAckOriginals(params.sourceMessageId,params.ackFamily,params.expectedSource,params.expectedTechnicalCompanyId,{actorUserId:params.actorUserId,phase:params.phase})
+  const originals=params.originals??await readOutboundAckOriginals(params.sourceMessageId,params.ackFamily,params.expectedSource,params.expectedTechnicalCompanyId,{actorUserId:params.actorUserId,phase:params.phase})
   const references=[...new Set([...(params.acknowledgedReferences??[]),...(params.transactionReference?[params.transactionReference]:[])])]
   const objects=params.acknowledgedProdatObjects??[]
   if(objects.length&&(!params.expectedSource||params.ackFamily!=='APERAK'||params.ackScope!=='object'))throw new Error('ediel_existing_ack_original_object_scope_unavailable')

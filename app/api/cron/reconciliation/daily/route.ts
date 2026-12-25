@@ -87,21 +87,25 @@ async function run(request: NextRequest) {
         const applicationChecks = await runProductionConsistencyChecks({ companyId })
 
         const companyResults = await mapWithConcurrency(companyIds, 4, async (scopedCompanyId) => {
-          const canonicalResult = await supabaseService.rpc(
-            'canonical_run_architecture_reconciliation',
-            { p_company_id: scopedCompanyId },
-          )
-          if (canonicalResult.error) {
+          try {
+            const canonicalResult = await supabaseService.rpc(
+              'canonical_run_architecture_reconciliation',
+              { p_company_id: scopedCompanyId },
+            )
+            if (canonicalResult.error) {
+              return {
+                company_id: scopedCompanyId,
+                ok: false,
+                error_code: canonicalResult.error.code ?? 'reconciliation_check_failed',
+              }
+            }
             return {
               company_id: scopedCompanyId,
-              ok: false,
-              error_code: canonicalResult.error.code ?? 'reconciliation_check_failed',
+              ok: canonicalChecksCompleted(canonicalResult.data, scopedCompanyId),
+              checks: canonicalResult.data,
             }
-          }
-          return {
-            company_id: scopedCompanyId,
-            ok: canonicalChecksCompleted(canonicalResult.data, scopedCompanyId),
-            checks: canonicalResult.data,
+          } catch {
+            return { company_id: scopedCompanyId, ok: false, error_code: 'reconciliation_check_failed' }
           }
         })
         const failedCount = companyResults.filter((company) => !company.ok).length
@@ -125,6 +129,9 @@ async function run(request: NextRequest) {
       result,
     }, { status: ok ? 200 : 503 })
   } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'automation_already_running') {
+      return NextResponse.json({ ok: false, code: error.code }, { status: 409 })
+    }
     const traceId = randomUUID()
     console.error('[daily-reconciliation] failed', { traceId, companyId, error })
     return NextResponse.json({
