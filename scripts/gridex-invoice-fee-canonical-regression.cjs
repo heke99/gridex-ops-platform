@@ -130,7 +130,7 @@ must(
 must(
   /commercial_components_json/.test(adminUi) &&
     /Villkorade avgifter, tillval och särskilda komponenter/.test(adminUi) &&
-    /Publicera canonical avtal på hemsidan/.test(tenantUi),
+    /Publicera avtal på hemsidan/.test(tenantUi),
   'pricing is edited only in canonical admin and tenant page is channel-only',
 )
 must(
