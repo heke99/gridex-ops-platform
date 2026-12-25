@@ -88,6 +88,7 @@ DECLARE
   m public.ediel_messages%rowtype;
   mail public.inbound_email_messages%rowtype;
   actors uuid[]; routes uuid[]; cert uuid; proof jsonb; route public.platform_actor_routes%rowtype;
+  header_block text; from_fields text[]; from_mailbox text;
   tokens jsonb; ids jsonb; issuer text; sender text; authenticated boolean;
 BEGIN
   IF r.classification<>'first_reception' OR r.scope->>'family' IS DISTINCT FROM 'UTILTS' THEN RETURN; END IF;
@@ -98,6 +99,26 @@ BEGIN
   SELECT * INTO STRICT m FROM public.ediel_messages WHERE id=a.source_message_id AND company_id=a.company_id;
   IF m.raw_payload IS NULL THEN RETURN; END IF;
   SELECT * INTO STRICT mail FROM public.inbound_email_messages WHERE id=r.inbound_email_message_id FOR SHARE;
+  -- A stored first address can hide another sender. Read the original
+  -- header block, unfolding continuations before counting From fields.
+  -- Unsupported address syntax goes to the existing manual review path.
+  header_block:=replace(mail.raw_email,E'\r\n',E'\n');
+  IF strpos(header_block,E'\n\n')>0 THEN
+    header_block:=split_part(header_block,E'\n\n',1);
+    IF header_block !~ E'\r' THEN
+      SELECT array_agg(btrim(substr(line,6),E' \t')) INTO from_fields
+        FROM regexp_split_to_table(regexp_replace(header_block,E'\n[ \t]+',' ','g'),E'\n') AS lines(line)
+        WHERE line ~* '^from:' OR line ~* '^from[[:space:]]+:';
+      IF cardinality(from_fields)=1 THEN
+        from_mailbox:=coalesce(
+          substring(from_fields[1] FROM '^(?:"[^"@<>\\=?[:cntrl:]]*"|[^"@<>,:;()\\=?[:cntrl:]]*)[ \t]*<([^<>]+)>$'),
+          from_fields[1]);
+        IF from_mailbox !~ '^[^"@<>,:;()[:space:]]+@[^"@<>,:;()[:space:]]+$' THEN
+          from_mailbox:=NULL;
+        END IF;
+      END IF;
+    END IF;
+  END IF;
   -- Only the header MS identifies the legal issuer. The envelope sender is
   -- a transport identifier, never an alternative to the legal party.
   tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
@@ -125,7 +146,7 @@ BEGIN
         AND (p.valid_from IS NULL OR p.valid_from<=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
         AND (p.valid_to IS NULL OR p.valid_to>=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
         AND public.gridex_jsonb_valid_email(jsonb_build_object('email',btrim(p.communication_address)))
-        AND lower(btrim(p.communication_address))=lower(btrim(mail.from_address));
+        AND lower(btrim(p.communication_address))=lower(from_mailbox);
     IF cardinality(routes)=1 THEN
       proof:=gridex_registry_import.route_source_v1(routes[1]);
       SELECT * INTO STRICT route FROM public.platform_actor_routes WHERE id=routes[1] FOR SHARE;
@@ -143,7 +164,7 @@ BEGIN
         AND (route.valid_to IS NULL OR route.valid_to>=(r.received_at AT TIME ZONE 'Europe/Stockholm')::date)
         AND EXISTS(SELECT FROM gridex_registry_import.batches b WHERE b.source_sha256=proof->>'sourceSha256'
           AND b.created_at<=r.recorded_at)
-        AND lower(btrim(route.communication_address))=lower(btrim(mail.from_address))
+        AND lower(btrim(route.communication_address))=lower(from_mailbox)
       THEN
         SELECT id INTO cert FROM public.platform_actor_certificates
           WHERE actor_id=route.actor_id AND environment=a.environment AND ediel_id=sender

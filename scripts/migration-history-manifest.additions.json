@@ -896,6 +896,6 @@
     "20270120628001_contrl_source_lookup.sql": "54f204e33d79b7c92ce755d92686068c3230ddab70e90244970eaed984921a50",
     "20270120629001_history_need_recheck_receipt.sql": "88d49a73c35dd33abb69121c88a546430b3e13cebd5e55ba4b2c1128b0a4075f",
     "20270120631001_manual_underlay_meter_receipts.sql": "fbad496f9634398a9043176ca911c064e06133e602985ea3070a5ea5d4058cd0",
-    "20270120638001_utilts_received_sender_history.sql": "e3703fa23d8a3b16921266d29483e8e67a0649527a630ca7c09f36db847486b5"
+    "20270120638001_utilts_received_sender_history.sql": "4c5c44e8707a75774a43d6bb52ef396afe97d7abab020bbbbf998334fda1c1aa"
   }
 }

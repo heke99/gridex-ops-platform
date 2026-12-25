@@ -60,6 +60,40 @@ afterAll(async () => {
   await db?.close()
 })
 
+it.each([
+  ['From: Nätbolaget AB <Nat@prov.invalid>', true],
+  ['fRoM: "Prov, Nät" <nat@prov.invalid>', true],
+  ['From: Nätbolaget\r\n\t<nat@prov.invalid>', true],
+  ['From: nat@prov.invalid\r\n\r\nFrom: annan@prov.invalid', true],
+  ['Subject: Prov\r\n\r\nFrom: nat@prov.invalid', false],
+  ['From:', false],
+  ['From: =?UTF-8?Q?N=C3=A4t?= <nat@prov.invalid>', false],
+  ['From: <nat@prov.invalid> <nat@prov.invalid>', false],
+  ['From: annan@prov.invalid <nat@prov.invalid>', false],
+  ['From: "annan@prov.invalid" <nat@prov.invalid>', false],
+  ['From: nat@prov.invalid, annan@prov.invalid', false],
+  ['From: nat@prov.invalid,\r\n annan@prov.invalid', false],
+  ['From: nat@prov.invalid\r\nFROM: nat@prov.invalid', false],
+  ['From: nat@prov.invalid\r\nFrom: annan@prov.invalid', false],
+  ['From: Nätbolaget <annan@prov.invalid>', false],
+] as const)('prövar endast ett entydigt From i brevhuvudet %j', async (headers, allowed) => {
+  await db.exec('begin')
+  try {
+    const result = await rows(
+      "select probe_issuer_receive(150,1,'DOC150','TX150','production',$2,false,'54321',$1) as facts",
+      [headers, headers.match(/^from:\s*(.+)$/im)?.[1] ?? 'nat@prov.invalid'],
+    )
+    expect(result[0].facts).toMatchObject(allowed ? clear : { status: 'held' })
+    const authority = await rows(`select authenticated, certificate_id is not null as certified
+      from gridex_utilts_issuer.receipt_authority where source_id=probe_issuer_uid(150)`)
+    expect(authority).toEqual(allowed ? [{ authenticated: false, certified: true }] : [])
+    expect(await rows(`select 1 from ediel_manual_review_items where ediel_message_id=probe_issuer_uid(150)
+      and issue_type='UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE' and status='open'`)).toHaveLength(allowed ? 0 : 1)
+  } finally {
+    await db.exec('rollback')
+  }
+})
+
 it('räknar även tidigare mottagningar och lämnar bara den egna radens nummer till tre bolag', async () => {
   expect((await load(1, 99))[0].facts).toMatchObject(clear)
   const header = await receive(100, 2, 'OLD', 'NEW')

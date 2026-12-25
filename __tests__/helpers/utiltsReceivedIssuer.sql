@@ -43,7 +43,7 @@ COMMIT;
 
 CREATE FUNCTION public.probe_issuer_receive(n integer,tenant integer,doc text,txn text,
   env text DEFAULT 'production',address text DEFAULT 'nat@prov.invalid',authenticated boolean DEFAULT false,
-  ms text DEFAULT '54321') RETURNS jsonb
+  ms text DEFAULT '54321',headers text DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql AS $$
 DECLARE
   c uuid:=probe_issuer_uid(tenant); mid uuid:=probe_issuer_uid(n);
@@ -56,8 +56,9 @@ BEGIN
   SET LOCAL session_replication_role=replica;
   INSERT INTO public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address)
     VALUES(box,c,env,'Prov','in@prov.invalid');
-  INSERT INTO public.inbound_email_messages(id,company_id,mailbox_id,environment,received_at,from_address,raw_edifact_payload)
-    VALUES(mail,c,box,env,now(),address,raw);
+  INSERT INTO public.inbound_email_messages(id,company_id,mailbox_id,environment,received_at,from_address,raw_edifact_payload,raw_email)
+    VALUES(mail,c,box,env,now(),address,raw,
+      coalesce(headers,'From: '||address)||E'\r\n\r\n'||raw);
   INSERT INTO public.inbound_ediel_parse_results(id,inbound_email_message_id,company_id,raw_payload,sender_ediel_id,
     receiver_ediel_id,application_reference,interchange_reference,message_family,message_code)
     VALUES(parse_id,mail,c,raw,'54321','40003','23-DDQ-E66-T','I'||n,'UTILTS','E66');
