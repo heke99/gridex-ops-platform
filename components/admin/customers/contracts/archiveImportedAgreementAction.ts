@@ -7,7 +7,7 @@ import { assertContractTenant, loadCustomerTenantContext } from '@/lib/tenant/en
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 
 export async function archiveImportedAgreementAction(customerId: string, contractId: string) {
-  const guard = await requireAdminActionAccess(['contracts.create'])
+  const guard = await requireAdminActionAccess(['contracts.write'])
   const { companyId } = await loadCustomerTenantContext(customerId, guard)
   await assertContractTenant({ companyId, customerId, contractId })
   await requireCompanyOperationalForWrites(companyId)

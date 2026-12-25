@@ -12,6 +12,8 @@ const stack = createNativeRestStack()
 const original = 'customer-documents'
 const archive = 'customer-contract-documents'
 const files = new Map<string, Buffer>()
+const uploads: string[] = []
+let interrupt = ''
 function sample(n: number) {
   const companyId = uid(n < 10 ? 1 : 2), actorUserId = uid(n < 10 ? 11 : 12)
   const customerId = uid(n + 50), contractId = uid(n + 100), documentId = uid(n + 150), sourceId = uid(n + 200)
@@ -33,7 +35,7 @@ beforeAll(async () => {
   await stack.start(async db => {
     await loadRetentionCatalogs(db)
     await seedTwoTenants(db, { companyA: a.companyId, adminA: a.actorUserId, companyB: b.companyId, adminB: b.actorUserId },
-      ['contracts.create', 'contracts.read', 'customers.read', 'customers.write', 'documents.read'])
+      ['contracts.create', 'contracts.write', 'contracts.read', 'customers.read', 'customers.write', 'documents.read'])
     await seed(db, `
       update companies set lifecycle_status='active', is_active=true;
       insert into storage.buckets(id,name,public) values ('customer-documents','customer-documents',false),
@@ -67,11 +69,13 @@ beforeAll(async () => {
   vi.spyOn(supabaseService.storage, 'from').mockImplementation(bucket => ({
     upload: async (path: string, bytes: Buffer, options: { upsert: boolean }) => {
       expect(options.upsert).toBe(false)
+      uploads.push(path)
       if (files.has(bucket + '/' + path)) return { data: null, error: { statusCode: '409', message: 'Already exists' } }
       await store(bucket, path, bytes)
       return { data: { path }, error: null }
     },
     download: async (path: string) => {
+      if (interrupt === path) throw Error('Avbruten hämtning')
       const bytes = files.get(bucket + '/' + path)
       return bytes ? { data: new Blob([new Uint8Array(bytes)]), error: null } : { data: null, error: { statusCode: '404', message: 'Not found' } }
     },
@@ -92,4 +96,79 @@ it('kan öppna en verifierad arkivkopia av det signerade avtalet utan att origin
   expect(await downloadAndVerifyCustomerContractDocument(document!)).toEqual(a.bytes)
   expect(files.get(archive + '/' + a.path)).toEqual(a.bytes)
   expect(files.get(original + '/' + a.source)).toEqual(a.bytes)
+})
+
+const evidence = async (item: ReturnType<typeof sample>) => (await query<{
+  verified: Date | null; stamped: Date | null; source: string; path: string | null; size: number | null
+}>(`select p.verified_at as verified,d.archived_at as stamped,d.storage_path as source,
+         p.archive_path as path,p.byte_length::int as size
+    from customer_contract_documents d left join gridex_contract_archive.imported_pdf_proofs p on p.document_id = d.id
+    where d.id = $1`, [item.documentId]))[0]
+
+it('bevarar äldre avtal orörda tills någon valt just det avtalet och jämfört båda filerna', async () => {
+  const item = sample(2)
+  expect(await evidence(item)).toEqual({ verified: null, stamped: null, source: item.source, path: null, size: null })
+  await expect(query('update customer_contract_documents set archived_at = now() where id=$1', [item.documentId]))
+    .rejects.toThrow('imported_pdf_verification_required')
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  interrupt = item.path
+  try {
+    await expect(archiveImportedContractPdf(item)).rejects.toThrow('Avbruten hämtning')
+  } finally {
+    interrupt = ''
+  }
+  expect(files.get(archive + '/' + item.path)).toEqual(item.bytes)
+  expect(await evidence(item)).toMatchObject({ verified: null, stamped: null, source: item.source })
+  await expect(query('update customer_contract_documents set archived_at = now() where id=$1', [item.documentId]))
+    .rejects.toThrow('imported_pdf_verification_required')
+  await archiveImportedContractPdf(item)
+  const verified = await evidence(item)
+  expect(verified.verified).toBeTruthy()
+  expect(verified).toMatchObject({ stamped: verified.verified, source: item.source, path: item.path, size: item.bytes.length })
+  await archiveImportedContractPdf(item)
+  expect(await evidence(item)).toEqual(verified)
+  expect(uploads.filter(p => p === item.path)).toHaveLength(1)
+  expect(files.get(original + '/' + item.source)).toEqual(item.bytes)
+})
+
+it('bevarar en avvikande kopia för utredning och avstår från att binda den', async () => {
+  const item = sample(3), wrong = sample(4).bytes
+  expect(wrong.length).toBe(item.bytes.length)
+  await store(archive, item.path, wrong)
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  await expect(archiveImportedContractPdf(item)).rejects.toThrow('imported_pdf_hash_mismatch')
+  expect(uploads).not.toContain(item.path)
+  expect(await evidence(item)).toMatchObject({ verified: null, stamped: null })
+  expect(files.get(archive + '/' + item.path)).toEqual(wrong)
+})
+
+it('läser originalet på nytt och stoppar före uppladdning om kontrollsumman ändrats', async () => {
+  const item = sample(4)
+  files.set(original + '/' + item.source, sample(3).bytes)
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  await expect(archiveImportedContractPdf(item)).rejects.toThrow('imported_pdf_hash_mismatch')
+  expect(uploads).not.toContain(item.path)
+  expect(await evidence(item)).toMatchObject({ verified: null, stamped: null })
+})
+
+it('kräver rätt kund, avtal och bolag, även när båda bolagen har egna undertecknade avtal', async () => {
+  const item = sample(5)
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  for (const mismatch of [{ customerId: a.customerId }, { contractId: b.contractId },
+    { companyId: b.companyId, actorUserId: b.actorUserId }]) {
+    await expect(archiveImportedContractPdf({ ...item, ...mismatch })).rejects.toMatchObject({ code: 'P0002' })
+  }
+  expect(await evidence(item)).toMatchObject({ verified: null, stamped: null })
+  expect(await evidence(b)).toMatchObject({ verified: null, stamped: null })
+  await archiveImportedContractPdf(item)
+  expect((await evidence(item)).path).toBe(item.path)
+})
+
+it('18.12 bevarar redan verifierad historik men tillåter ingen ny arkivering i stängt bolag', async () => {
+  const before = await evidence(a)
+  await seed(stack.db(), `update companies set lifecycle_status='closed',is_active=false where id='${b.companyId}'`)
+  const { archiveImportedContractPdf } = await import('@/lib/customer-contracts/importedContractArchive')
+  await expect(archiveImportedContractPdf(b)).rejects.toMatchObject({ code: '42501', message: 'imported_pdf_actor_required' })
+  expect(uploads).not.toContain(b.path)
+  expect(await evidence(a)).toEqual(before)
 })
