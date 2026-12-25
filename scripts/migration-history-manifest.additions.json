@@ -774,6 +774,7 @@
     "20270120312001_production_request_coverage.sql": "80a9b4117b8e7f3ad04e4fe6c29917038b25475a45e2312ec83a65a3e6b256e0",
     "20270120312002_production_withdrawal_review.sql": "be9b1f2b53b46a0ed32f17298d1ef342c048a9e9771a8173f6bd0f65ed4c3ef2",
     "20270120312003_production_partial_review.sql": "195c17dc35a13199c0f79ccf8f1129db08438667d781c7591cdced8c5746ec04",
+    "20270120587001_single_credit_completion.sql": "92d44182982da12cbf466a282801051aaf8d4932cbce8b34ac1192a065f44c8b",
     "20270120312004_production_sealed_reader.sql": "290bee94879e2152545be8bca3cbe8c8b5af34ac107d58f1d643f693e23f100a",
     "20270120330000_ediel_match_production_reference.sql": "bcb4a6df078de886b8acb1f1e885cf3830573bf0eb27d404b65c251829717c10",
     "20270120335000_ediel_saved_production_reference.sql": "65d1451995973ed4260c47666a399795d3b35b146419d619acb7807fe4d92c23",

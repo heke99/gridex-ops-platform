@@ -1,0 +1,143 @@
+// r4456: 18.7, E37, IN.17, BILLNEG01.04
+// Accepted and bound E66 fixture. Everything after intake uses the local database.
+// Only the already issued original is seeded. A replacement must remain a draft.
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { A, B, ACTOR, VERSION, bootUnderlayDatabase, calculate, closeUnderlayDatabase, consume, customer, db,
+  deliver, month, one, rows, seed, service, uuid, whole } from './helpers/billingUnderlayFixture'
+import { readMigration } from './helpers/canonicalPgliteSchema'
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { productionForm } from './helpers/r443ProductionForm'
+import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+
+const client = vi.hoisted(() => ({ current: null as ReturnType<typeof pgliteServiceClient> | null }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from: (table: string) => client.current!.from(table),
+  rpc: (name: string, args: Record<string, unknown>) => client.current!.rpc(name,args),
+} }))
+
+const finance = uuid(54)
+const companies = [A,B,uuid(9)]
+beforeAll(async () => {
+  await bootUnderlayDatabase()
+  client.current = pgliteServiceClient(() => db)
+  await applyForwardMigration(db,'20270120000001_billing_month_preparation_guard')
+  await applyForwardMigration(db,'20261226500000_corrected_underlay_exits')
+  await applyForwardMigration(db,'20270120587001_single_credit_completion')
+  await db.exec("select set_config('request.jwt.claims','{\"role\":\"service_role\"}',false)")
+  for (const file of ['20261001012305_ediel_customer_record_class_retention.sql','20261001071000_ediel_invoice_file_copy_class_retention.sql']) {
+    await db.exec(readMigration(file).match(/^INSERT INTO gridex_ediel_retention\.\w+_catalog[\s\S]*?;$/m)![0])
+  }
+  for (const c of productionForm.checks.filter(row => row.table === 'public.customer_operation_tasks')) {
+    await db.exec(`alter table public.customer_operation_tasks add constraint "r187_${c.name}" ${c.production} not valid`)
+  }
+  await seed("insert into auth.users(id,email) values($1,'finance@example.test')",[finance])
+  await seed('update auth.users set email_confirmed_at=now()')
+  await seed('insert into public.user_profiles(id) values($1),($2)',[ACTOR,finance])
+  await seed("insert into companies(id,name,status,is_active) values($1,'Gamma','active',true)",[companies[2]])
+  for (const [j,key] of ['billing_underlay.write','billing_underlay.export','billing_adjustment.full_credit_decide'].entries()) {
+    await seed('insert into permissions(id,key,name) values($1,$2,$2)',[uuid(60+j),key])
+    for (const c of companies) {
+      if (!j) await seed("insert into company_memberships(company_id,user_id) values($1,$2),($1,$3)",[c,ACTOR,finance])
+      await seed('insert into user_permissions(company_id,user_id,permission_id) values($1,$2,$3)',[c,j===2 ? finance : ACTOR,uuid(60+j)])
+    }
+  }
+  for (const [i,c] of companies.entries()) {
+    await seed(`update companies set legal_name='Testbolag', org_number=$2, invoice_export_target_system='file_export',
+      billing_provider_environment='test',invoice_export_enabled=true,billing_settings='{"payment_terms_due_days":30,
+      "invoice_profile":{"id":"std","distribution_method":"email","ocr_policy":"invoice_number","payment_reference_policy":"ocr"}}' where id=$1`,
+    [c,'559999999'+i])
+    await seed("insert into billing_provider_connections(company_id,provider,environment,status) values($1,'file_export','test','active')",[c])
+    if (i) await seed("insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,$3,1,'active',now(),repeat('a',64))",[uuid(90+i),c,uuid(100+i)])
+  }
+}, 180000)
+afterAll(closeUnderlayDatabase)
+
+async function issued(i: number) {
+  const who = { ...customer(500+i*20),company:companies[i] }
+  const {company,id,site,point,request,supply,contract,price} = who
+  const version = i ? uuid(90+i) : VERSION
+  const invoice = uuid(700+i)
+  await seed(`insert into customers(id,company_id,customer_number,status,full_name,email,invoice_email,billing_street,billing_postal_code,billing_city)
+    values($1,$2,$3,'active','Prov Kund','test@example.invalid','test@example.invalid','Testvägen 1','11111','Provstad')`,[id,company,'C'+i])
+  await seed('insert into customer_sites(id,company_id,customer_id) values($1,$2,$3)',[site,company,id])
+  await seed('insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id) values($1,$2,$3,$4,$4,$5)',[point,company,id,site,'735999000000000001'])
+  await seed("insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,request_scope) values($1,$2,$3,$4,$5,'billing_underlay')",[request,company,id,site,point])
+  await seed("insert into customer_supply_periods(id,company_id,customer_id,metering_point_id,contract_id,status,start_date) values($1,$2,$3,$4,$5,'active','2026-01-01')",[supply,company,id,point,contract])
+  await seed(`insert into customer_contracts(id,company_id,customer_id,metering_point_id,status,starts_at,contract_price_snapshot_id,price_area_used,price_plan_version_id,
+    contract_type,fixed_price_ore_per_kwh,invoice_email,signed_at,vat_rate) values($1,$2,$3,$4,'active','2026-01-01',$5,'SE3',$6,'fixed',100,'test@example.invalid','2026-01-01',25)`,
+  [contract,company,id,point,price,version])
+  await seed(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,price_plan_version_id,snapshot_json,snapshot_hash,valid_from,source,pricing_model,base_price_components_snapshot)
+    values($1,$2,$3,$4,$5,'{"price_area":"SE3"}',repeat('a',64),'2026-01-01','signature_prepare','fixed',
+      '[{"label":"Fast pris","source_type":"fixed","weight_percent":100,"fixed_price_sek_per_kwh":1}]')`,[price,company,id,contract,version])
+  const segment = { ...month,who,pricePlanVersionId:version }
+  await deliver(whole(100),{who})
+  const [basis] = await calculate([segment])
+  await seed(`insert into customer_invoices(id,company_id,customer_id,billing_underlay_id,customer_contract_id,invoice_reference,partner_invoice_reference,invoice_number,status,issued_at,currency,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat)
+    values($1,$2,$3,$4,$5,'TEST-187','TEST-187','TEST-187','issued','2026-12-03','SEK',100,100,25,125)`,[invoice,company,id,basis,contract])
+  await seed(`insert into customer_invoice_lines(company_id,invoice_id,customer_id,description,quantity,unit_price,amount_ex_vat,vat_amount,amount_inc_vat,vat_rate)
+    values($1,$2,$3,'El',100,1,100,25,125,0.25)`,[company,invoice,id])
+  return {who,company,basis,invoice,segment}
+}
+
+// Independent oracle in öre at 1 kr/kWh plus VAT. The intermediate correction is superseded.
+it.each([
+  { i:0, readings:[120], kwh:120, net:12000, vat:3000, change:2500 },
+  { i:1, readings:[80], kwh:80, net:8000, vat:2000, change:-2500 },
+  { i:2, readings:[130,94], kwh:94, net:9400, vat:2350, change:-750 },
+])('settles only the latest reading for company $i',async ({i,readings,kwh,net,vat,change}) => {
+  const {who,company,basis,invoice,segment} = await issued(i)
+  for (const value of readings) {
+    const { message,underlay } = await deliver(whole(value),{who})
+    expect((await consume(message)).id).toBe(underlay.id)
+    expect(await rows(`select metadata->>'correctedUnderlayId' as corrected, (metadata->>'correctedKwh')::int as kwh
+      from customer_operation_tasks where company_id=$1 and customer_id=$2 and task_type='billing_underlay_correction_review'
+        and metadata->>'billingUnderlayId'=$3 and status='open'`,[company,who.id,basis])).toEqual([{corrected:underlay.id,kwh:value}])
+  }
+  await expect(calculate([segment])).rejects.toThrow('billing_source_finalized_underlay_requires_correction')
+  const {task} = await one<{task:string}>("select id task from customer_operation_tasks where company_id=$1 and customer_id=$2 and status='open' and task_type='billing_underlay_correction_review'",[company,who.id])
+  const credit = () => service<{creditNumber:string; existing:boolean}>(`select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,$4,'Internt skäl för kredit',null) r`,[company,invoice,finance,'case:'+task])
+  const receipt = await credit()
+  expect(receipt).toMatchObject({creditNumber:'KR-000001',existing:false,originalStatus:'credited'})
+  expect(await credit()).toEqual({...receipt,existing:true})
+  const { getPortalInvoiceDetail } = await import('@/lib/customer-portal/db')
+  const { portalInvoiceCreditLine } = await import('@/lib/customer-portal/format')
+  const context = {
+    userEmail:null,companyId:company,customerIds:[who.id],customers:[],
+    branding:{companyId:company,brandName:'Test',portalName:'Test',supportEmail:null,websiteUrl:null,logoUrl:null,primaryColor:''},
+  }
+  const pending = (await getPortalInvoiceDetail(context,invoice)).invoice!
+  expect(pending.credited_amount).toBe(125)
+  expect(portalInvoiceCreditLine(pending)).not.toContain('Nätbolaget')
+  const decide = () => service(`select public.gridex_decide_billing_underlay_correction_v1($1,$2,$3,'credited','Intern anteckning',$4) r`,[company,task,ACTOR,receipt.creditNumber])
+  expect(await decide()).toMatchObject({replayed:false})
+  expect(await decide()).toMatchObject({replayed:true})
+  expect(await rows('select status from customer_operation_tasks where company_id=$1 and customer_id=$2 and id=$3',
+    [company,who.id,task])).toEqual([{status:'done'}])
+  const [replacement] = await calculate([segment])
+  expect(replacement).not.toBe(basis)
+  expect(await calculate([segment])).toEqual([replacement])
+  const input = {companyId:company,billingMonth:'2026-11'}
+  const {calculatePricingPreviewForBillingMonth} = await import('@/lib/pricing/engine')
+  const {prepareInvoiceDraftsForReview} = await import('@/lib/billing/invoiceReviewPrepare')
+  expect(await calculatePricingPreviewForBillingMonth({...input,persist:true})).toMatchObject({priced:1,errors:[]})
+  const prepare = () => prepareInvoiceDraftsForReview({...input,actorUserId:ACTOR,provider:'file_export',environment:'test'})
+  expect(await prepare()).toMatchObject({created:1,failed:0})
+  expect(await prepare()).toMatchObject({created:0,failed:0})
+  expect(await rows(`select status,billing_underlay_id basis,total_kwh::int kwh,(amount_ex_vat*100)::int net,(vat_amount*100)::int vat
+    from customer_invoices where company_id=$1 and customer_id=$2 order by status`,[company,who.id])).toEqual([
+    {status:'credited',basis,kwh:100,net:10000,vat:2500},{status:'draft',basis:replacement,kwh,net,vat}
+  ])
+  expect(await rows(`select count(*)::int as credits,(sum(amount_inc_vat)*100)::int + $3::int as change
+    from gridex_invoice_groups.single_credit_notes where company_id=$1 and original_invoice_id=$2`,[company,invoice,net+vat])).toEqual([{credits:1,change}])
+  expect((await getPortalInvoiceDetail({...context,companyId:companies[(i+1)%3]},invoice)).invoice).toBeNull()
+  expect(await service('select public.gridex_invoice_has_metering_credit_v1($1,$2,$3) r',
+    [company,customer(500+((i+1)%3)*20).id,invoice])).toBe(false)
+  const original = (await getPortalInvoiceDetail(context,invoice)).invoice!
+  expect(original).toMatchObject({credited_amount:125,remaining_amount:0})
+  const line = portalInvoiceCreditLine(original)
+  expect(line).toContain('Nätbolaget har rättat mätvärden')
+  expect(line).not.toContain('Internt')
+  expect(line).not.toContain('anteckning')
+},90000)
