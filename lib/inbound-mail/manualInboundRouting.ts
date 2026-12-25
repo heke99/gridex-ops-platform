@@ -51,7 +51,9 @@ type SenderRegistry = { gridContacts: Row[]; actorContacts: Row[]; gridOwners: R
 /** Registry eligibility permits bounded reading only. It never selects a tenant. */
 async function senderRegistry(from: string | null): Promise<SenderRegistry> {
   const empty: SenderRegistry = { gridContacts: [], actorContacts: [], gridOwners: [], actors: [], roles: [] }
-  if (!from || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)) return empty
+  if (!from || !/^[^\s@<>]+@[^\s@<>]+$/.test(from)) return empty
+  const domain = from.slice(from.indexOf('@') + 1)
+  if (!domain.slice(1, -1).includes('.')) return empty
   const [gridResult, contactResult] = await Promise.all([
     supabaseService.from('grid_owner_contact_channels').select('*').eq('is_enabled', true).eq('is_verified', true).ilike('email', escapeLike(from)).limit(LIMIT + 1),
     supabaseService.from('platform_actor_contacts').select('*').eq('channel', 'email').eq('is_verified', true).ilike('email', escapeLike(from)).limit(LIMIT + 1),

@@ -91,7 +91,7 @@ function runnerArtifactPaths(report) {
 // pinned assertion/port source requires reviewing this narrow descriptor again.
 const nativeCaseBindings = [
   { id: 'native_dgi_two_missions', sourceFile: 'scripts/ediel-sc-003-005-service-native.test.ts',
-    sourceSha256: '2989d5d7b6d0ee85ae450dcbaed3204f72ed92fb277d9ec245798c5aa637c0db',
+    sourceSha256: '1f4e3d06602dda70e7bece63db277d1fedbf8485b717bb14b3de5ac8a1707958',
     name: 'SC003/SC005 legal provider DGI uses one permission and one E66 storage/disposition/physical ACK for two independently valid scoped missions',
     sources: [['scripts/fixtures/ediel-service-evidence-native.ts', '136758c6742f4f8896fb5bc81a14eebfaf8902458b0b46f0275af72f8de890b0']],
     classes: ['integration', 'tenant_e2e'],

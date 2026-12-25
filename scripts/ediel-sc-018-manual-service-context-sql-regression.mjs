@@ -81,6 +81,8 @@ try {
   await db.exec(table('public.energy_sharing_service_links'))
   await db.exec('SET check_function_bodies=off')
   for (const name of ['requested_v1', 'request_state_v1', 'request_gate_v1']) await db.exec(definition(`public.gridex_energy_sharing_${name}`))
+  // 20270120430000: that gate also reads earlier requests, through these real functions.
+  for (const name of ['normalize_metering_point_id', 'ediel_smode_now_v1', 'ediel_smode_case_points_v1', 'ediel_sharing_prior_v1']) await db.exec(definition(`public.gridex_${name}`))
   await db.exec('RESET check_function_bodies')
   for (const name of owners) {
     const sql = definition(name)

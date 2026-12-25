@@ -20,7 +20,10 @@ assert(/evaluateZ01Prerequisites/.test(prereq), 'Z01 prerequisite helper exists'
 assert(/customerInfoRequest\?\.metering_point_id/.test(prereq), 'preflight checks customer_info_requests.metering_point_id evidence')
 assert(/grid_owner_data_request_metering_point_id/.test(prereq), 'preflight checks grid_owner_data_requests.metering_point_id evidence')
 assert(/site_facility_id|normalized_facility_id|facility_id/.test(prereq), 'preflight checks facility identifiers')
-assert(/meter_point_id/.test(prereq) && /ediel_reference/.test(prereq), 'preflight checks linked metering point identifiers')
+// The helper owns the choice between the point's identifiers.
+const direction = read('lib/ediel/prodat/productDirection.ts')
+const stated = direction.slice(direction.indexOf('export function statedPointId'))
+assert(/statedPointId\(row\)/.test(prereq) && /meter_point_id/.test(stated) && /ediel_reference/.test(stated), 'preflight checks linked metering point identifiers')
 
 assert(/if \(siteId\) \{\s*query = query\.or\(`site_id\.eq\.\$\{siteId\},customer_site_id\.eq\.\$\{siteId\}`\);\s*\}/s.test(prereq), 'known site is enforced in the metering-point query')
 assert(!/if \(matched\.length > 0\) return matched;\s*return rows;/s.test(prereq), 'legacy customer-wide cross-site fallback is removed')

@@ -1,6 +1,6 @@
 import { readSelfBillingCard, selfBillingRpc, type Configuration } from '@/lib/production/selfBilling'
 import SelfBillingDocument, { kronor } from './SelfBillingDocument'
-import { AgreementForm, IssueForm, ResponseForm } from './SelfBillingForms'
+import { AgreementForm, IssueForm, ResponseForm } from './lazyCustomerForms'
 
 const holdText: Record<string,string> = {
   sharing_review:'Kontrollera anmälan om delad el, mottagarnas andelar och kvartsvärden. Begär komplettering om något saknas.',
