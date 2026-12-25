@@ -131,7 +131,8 @@ export async function platform(db: PGlite) {
     super_admin: getRoleProfilePermissions('super_admin'),
     company_admin: getRoleProfilePermissions('company_admin'),
     operations_agent: [...getRoleProfilePermissions('operations_agent'), ...permissions],
-    operations_manager: [...getRoleProfilePermissions('operations_manager'), ...permissions, 'contracts.create', 'operations.write', 'ediel.source.review'],
+    // Bara i den syntetiska katalogen har registratorn även rätt att ange individuellt pris.
+    operations_manager: [...getRoleProfilePermissions('operations_manager'), ...permissions, 'contracts.create', 'pricing.write', 'operations.write', 'ediel.source.review'],
   }
   const keys = (entries: string[]) => [...new Set(entries)].map(k => "'" + k + "'").join(',')
   // Syntetisk extern aktörskatalog. Ingen av aktörerna har ännu kopplats till ett bolag.

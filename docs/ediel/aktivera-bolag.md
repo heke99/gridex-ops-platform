@@ -29,9 +29,13 @@ Ett tidigare godkänt bolag kan fortfarande ha en låst profil. Öppna då bolag
 
 En plattformsadministratör öppnar det aktiva bolagets kort och kontrollerar **Egen elleverantör**. Första gången bekräftar administratören bolagets organisationsnummer och väljer **Registrera bolaget som egen elleverantör**. Ladda om kundkortet och kontrollera att rätt namn visas som ny leverantör. Öppna **/admin/network-owners** och välj **Kontrollera nätägare** om nätägarens underlag behöver kontrolleras.
 
+Publicera först erbjudandet för intern försäljning. Kontrollera att avtalsversionen har ett pris för kundens elområde. Ett individuellt pris kräver särskild prisbehörighet. Utgå alltid från kundens avtal.
+
 Välj rätt bolag i **/admin/customers/intake**. Registrera kunden, anläggningen, mätpunkten, den verifierade nätägaren, nätområdet och elområdet. Fyll i kundens fakturaadress. Om den är samma som anläggningens adress väljer du **Fakturaadress samma som eladress**. Välj leverantörsbyte och kontrollera startdatumet mot avtalet. Ange fakturaavgift även om den är 0 kr när du registrerar ett individuellt fast pris. Bifoga signerat avtal och signerad fullmakt som två separata handlingar. Om kunden redan har registrerats men dokument behöver granskas, öppna kundkortet och fortsätt där.
 
-Om den kontrollerade nätägaren saknas i handläggarens lista behöver en plattformsadministratör jämföra samma formulär i samma bolag. Om namnet bara visas för administratören, rapportera det till plattformsansvarig. Välj inte ett annat nät för att komma vidare.
+I det lokala provet gick ett inskannat avtal med individuellt pris och ett digitalt signerat avtal med katalogpris igenom. För ett inskannat avtal med katalogpris stannade granskningen av prisunderlaget efter att kunden sparats. Skapa inte om kunden och ändra inte priset för att komma vidare. Lämna det befintliga avtalet till avtalsansvarig för kontroll av prisunderlaget.
+
+Handläggaren ser namn på bolagets egna och gemensamma verifierade nätägare. Saknas nätägaren, be en plattformsadministratör kontrollera registret, Ediel-id och rutten. Välj inte ett annat nät för att komma vidare. Välj elområde i listan och ange nätområdeskoden från underlaget. Kontrollera att samma område har registrerat balansansvar.
 
 På kundkortet finns det inskannade originalet under **Fullmakt och komplett avtal**. Under **Avtal** kontrollerar du att **Ladda ner verifierad avtals-PDF** öppnar samma handling. Om arkivkopian saknas för ett tidigare avtal eller om importen avbröts, välj **Skapa arkivkopia** på det avtalet. Originalet ligger kvar. Vid fel, kontrollera filtyp och storlek. Original och arkivkopia av inskannade avtal får vara högst 10 MiB vardera. Vid avvikande innehåll ska ärendet utredas utan att originalet ersätts eller kunden registreras på nytt.
 
@@ -45,7 +49,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 
 1. Öppna **/admin/ediel/contract-originals** i rätt bolag. Registrera kunduppgifter och begärd mätmetod. Ange avtals-id, miljö, version och var i avtalet uppgiften står. Använd samma signerade PDF för båda uppgifterna. Kontrollera datumet då kunduppgifterna börjar gälla.
 2. En annan handläggare granskar underlaget och fattar beslut för varje uppgift. Vid stopp, kontrollera att uppgifterna gäller rätt avtal och att balansansvarig har godkänts för samma nätområde.
-3. När uppgifterna är styrkta förbereder köjobbet meddelandet. En köad begäran kan fortfarande sakna Z03. Läs i så fall ärendet och följ länken för att rätta det som saknas. Öppna sedan bytet och välj **Kontrollera uppgifter**. En plattformsadministratör kan i händelselistan följa länken till underlaget. Om länken bara öppnar kundkortet för en handläggare finns originalen under **/admin/ediel/contract-originals**. Om en äldre köpost saknar koppling till rätt byte och miljö behöver en plattformsansvarig kontrollera den.
+3. När uppgifterna är styrkta förbereder köjobbet meddelandet. En köad begäran kan fortfarande sakna Z03. Läs i så fall ärendet och följ länken för att rätta det som saknas. Öppna sedan bytet och välj **Kontrollera uppgifter**. I **Händelser** kan en behörig handläggare välja **Kontrollera avtalsoriginal**. Om länken bara öppnar kundkortet, kontrollera valt bolag, läsrätt och vilket avtal ärendet gäller. Om en äldre köpost saknar koppling till rätt byte och miljö behöver en plattformsansvarig kontrollera den.
 4. En behörig handläggare i bolaget kan även välja **Förbered utskick** om begäran står i kön utan meddelande. Finns det redan ett Z03 ska du följa det meddelandet. Vänta på nätägarens bekräftelse innan du räknar leveransen som aktiv.
 
 ### Mätvärden och fakturaunderlag
@@ -58,7 +62,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" node_modules/.bin/vitest run --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000 __tests__/r4456-new-principal-lifecycle.test.ts
 ```
 
-Provet använder syntetiska uppgifter, serverrenderade sidor, formuläråtgärder och PGlite. Databasen börjar utan bolag. Plattformens gemensamma aktörsregister, systemversion, roller, konton, certifikat och brevlåda finns på plats. De två bolagsrollerna har förberedda behörigheter för registrering respektive granskning. För det automatiska bytet har driftchefen även behörighet att hantera kommunikation och driftärenden. Provplattformens behörigheter gäller bara där. Inbjudans efterjobb och den schemalagda behandlingen av efterföljande inbjudningar är systemsteg.
+Provet använder syntetiska uppgifter, serverrenderade sidor, formuläråtgärder och PGlite. Databasen börjar utan bolag. Plattformens gemensamma aktörsregister, systemversion, roller, konton, certifikat och brevlåda finns på plats. De två bolagsrollerna har förberedda behörigheter för registrering respektive granskning. I provet har driftchefen dessutom rätt att registrera ett individuellt pris och att hantera kommunikation och driftärenden. Provplattformens behörigheter gäller bara där. Inbjudans efterjobb och den schemalagda behandlingen av efterföljande inbjudningar är systemsteg.
 
 Inloggning, e-posttjänst, domänkontroll, certifikatuppslag och portalresultat simuleras lokalt. En andra provkund får sin signeringslänk i en inkorg i minnet. Den lokala lagringstjänsten behåller uppladdade filer i minnet och registrerar deras faktiska sökväg, filtyp och byteantal i tjänstens objektkatalog. Inga meddelanden eller filer lämnar provmiljön.
 

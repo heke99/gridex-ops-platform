@@ -910,11 +910,12 @@ export default function CustomerIntakeForm({
             <span className="text-slate-700">Nätägare</span>
             <select
               name="gridOwnerId"
+              disabled={gridOwners.length === 0}
               defaultValue={state.values.gridOwnerId ?? ""}
               className={inputClassName(state, "gridOwnerId")}
             >
               <option value="">
-                Välj nätägare (eller lämna tomt om du inte vet)
+                {gridOwners.length ? "Välj nätägare (eller lämna tomt om du inte vet)" : "Ingen verifierad nätägare tillgänglig"}
               </option>
               {gridOwners.map((owner) => (
                 <option key={owner.id} value={owner.id}>
@@ -922,6 +923,9 @@ export default function CustomerIntakeForm({
                 </option>
               ))}
             </select>
+            {!gridOwners.length && <span className="text-sm text-amber-900">
+              Ingen verifierad nätägare kan väljas för bolaget. Be en plattformsadministratör kontrollera nätägarregistret, Ediel-id och rutten.
+            </span>}
             <FieldError state={state} name="gridOwnerId" />
           </label>
 
@@ -962,16 +966,20 @@ export default function CustomerIntakeForm({
             <span className="text-slate-700">Elområde</span>
             <select
               name="priceAreaCode"
+              disabled={priceAreas.length === 0}
               defaultValue={state.values.priceAreaCode ?? ""}
               className={inputClassName(state, "priceAreaCode")}
             >
-              <option value="">Välj elområde</option>
+              <option value="">{priceAreas.length ? "Välj elområde" : "Inget elområde tillgängligt"}</option>
               {priceAreas.map((area) => (
                 <option key={area.code} value={area.code}>
                   {area.code} — {area.name}
                 </option>
               ))}
             </select>
+            {!priceAreas.length && <span className="text-sm text-amber-900">
+              Elområden saknas. Be en plattformsadministratör kontrollera registret för elområden.
+            </span>}
             <FieldError state={state} name="priceAreaCode" />
           </label>
 

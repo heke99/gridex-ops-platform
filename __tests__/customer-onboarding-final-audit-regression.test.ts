@@ -72,6 +72,7 @@ function load(file: string) {
     if (name === '@/components/admin/customers/CustomerIntakeForm') return { default: (props: { nextStepAccess?: unknown }) => { receivedNextStepAccess = props.nextStepAccess; return React.createElement('form', { 'data-intake': 'manual' }) } }
     if (name === '@/components/admin/customers/CustomerBulkImportPanel') return { default: () => React.createElement('form', { 'data-intake': 'bulk' }) }
     if (name === '@/components/admin/customers/CustomerIntakeWorkspace') return { default: ({ manual, bulk }: { manual: React.ReactNode; bulk: React.ReactNode }) => React.createElement('section', null, manual, bulk) }
+    if (name === '@/lib/grid-owners/intakeGridOwners') return { listIntakeGridOwners: async () => [], listIntakePriceAreas: async () => [] }
     if (name === '@/lib/masterdata/db') return { listElectricitySuppliers: async () => [], listGridOwners: async () => [], listPriceAreas: async () => [] }
     if (name === '@/lib/customer-contracts/db') return { listContractOffers: async () => [] }
     if (name === '@/lib/ediel/platformGoLive') return { getCompanyGoLiveSetupSummary: async () => null }

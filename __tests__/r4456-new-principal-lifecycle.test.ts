@@ -260,6 +260,7 @@ it('registrerar balansansvar per område med två oberoende beslut per område',
   const screen = () => page(render({ searchParams: Promise.resolve({ companyId: company, environment }) }))
   const initial = await screen()
   expect(initial.includes('name="gridAreaCode"')).toBe(true)
+  expect(initial.includes('name="brpEdielId"')).toBe(true)
   for (const [grid, brp] of [[GRID, BRP], [OTHER_GRID, OTHER_BRP]] as const) {
     const saved = await submit(registerCompanyBrpAction, {
       expectedCompanyId: company, environment, gridAreaCode: grid.area, direction: 'both',
@@ -579,8 +580,15 @@ it('kontrollerar nätägarregistret inför kundintaget', async () => {
   await backfillGridOwnerVerificationAction()
 })
 
-it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinhämtning', async () => {
+it('publicerar priset i den interna kanalen före kundintaget', async () => {
   stack.signIn(REGISTRAR, company)
+  const { publishContractChannelAction } = await import('@/app/admin/contracts/actions')
+  const published = await submit(publishContractChannelAction, { company_id: company, id: offerId, channel: 'internal', return_surface: 'contracts' })
+  expect(published.success, published.error).toBeTruthy()
+})
+
+it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinhämtning', async () => {
+  stack.signIn(users[2].id, company)
   const view = (await import('@/app/admin/customers/intake/page')).default
   const html = await page(view({ searchParams: Promise.resolve({ new: '1' }) }))
   const gridOwnerId = html.match(/<option[^>]*value="([a-f0-9-]+)"[^>]*>Provnät<\/option>/)?.[1]
@@ -590,6 +598,9 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
   const { canPresentAdminLink } = await import('@/lib/admin/actionPresentation')
   expect(canPresentAdminLink(await requireAdminPageKeyAccess('customers.intake'), { allOf: ['contracts.create'] })).toBe(true)
   const contractOfferId = html.match(/<option[^>]*value="([a-f0-9-]+)"[^>]*>Fast el SE3/)?.[1]
+  expect(contractOfferId, 'Handläggaren saknar det publicerade priset').toBe(offerId)
+  expect(html).toMatch(/<select[^>]*name="priceAreaCode"[^>]*>[^]*?<option[^>]*value="SE3"/)
+  expect(html).toMatch(/<input[^>]*name="gridAreaCode"/)
   const pdf = (kind: string) => new File([new Uint8Array(minimalPdf(kind))], kind + '.pdf', { type: 'application/pdf' })
   const { storage, upload } = await customerStorage()
   const { initialIntakeActionState } = await import('@/app/admin/customers/actionState')
@@ -605,7 +616,8 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
       personalNumber: '199001011239', email: 'kund@prov.example.invalid', street: 'Provgatan 2', postalCode: '12345',
       city: 'Stockholm', country: 'SE', facilityId: point, meterPointId: point, gridAreaCode: GRID.area, priceAreaCode: 'SE3',
       gridOwnerId: gridOwnerId!, currentSupplierId: '__unknown__', siteType: 'consumption',
-      ...(contractOfferId ? { contractOfferId } : { contractTypeOverride: 'fixed', fixedPriceOrePerKwh: '100', invoiceFeeSek: '0', overrideReason: 'Provavtal' }),
+      // Det inskannade avtalet har ett individuellt pris. Nästa kund väljer katalogpriset.
+      contractTypeOverride: 'fixed', fixedPriceOrePerKwh: '100', invoiceFeeSek: '0', overrideReason: 'Provavtal',
       requestedStartMode: 'specific_date', contractStartDate: start.toISOString().slice(0, 10),
       authorizationStatus: 'signed', authorizationValidFrom: signed, authorizationValidTo: new Date(start.getTime() + 86400000 * 30).toISOString().slice(0, 10),
       signedPowerOfAttorneyFile: pdf('Fullmakt'), contractSigningMethod: 'uploaded_signed', contractSignedDate: signed,
@@ -862,10 +874,6 @@ const digitalPoint = '735999888000000024'
 let digitalContractId = '', digitalCustomerId = '', digitalSiteId = '', digitalPointId = '', switchId = ''
 
 it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', async () => {
-  stack.signIn(REGISTRAR, company)
-  const { publishContractChannelAction } = await import('@/app/admin/contracts/actions')
-  const published = await submit(publishContractChannelAction, { company_id: company, id: offerId, channel: 'internal', return_surface: 'contracts' })
-  expect(published.success, published.error).toBeTruthy()
   stack.signIn(users[2].id, company)
   const intake = (await import('@/app/admin/customers/intake/page')).default
   const html = await page(intake({ searchParams: Promise.resolve({ new: '1' }) }))
@@ -993,6 +1001,7 @@ for (const kind of ['masterdata_declaration', 'contract_requested_method']) {
       const first = (await screen()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('value="' + kind + '"') && r.includes('name="sourceVersion"'))
       expect(first).toBeTruthy()
       expect(field(first!, 'contractId')).toBe(contractId)
+      if (kind === 'contract_requested_method') expect(first).toMatch(/name="requestedMethod"[^>]*>[^]*?<option[^>]*value="Z04"/)
       const supplied: Fields = kind === 'masterdata_declaration'
         ? { identityType: 'person', identity: '199001011239', name: 'Kund', firstName: 'Syntetisk', street: 'Provgatan 2',
             box: '', careOf: '', postalCode: '12345', city: 'Stockholm', country: 'SE', validFrom: startDate }
@@ -1032,18 +1041,19 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     expect(field(check!, 'request_id')).toBe(id)
     const { processCustomerOperationJobs } = await import('@/lib/customer-operations/automation')
     const result = await processCustomerOperationJobs({ workerId: 'lokalt-prov-kundbyte', limit: 10 })
-    // Ett jobb per underskrift och ett per ärende. Operatören är medlem,
-    // men administratören som registrerade första avtalet saknar medlemskap.
-    // Ett äldre uppdrag får därför inte använda den nya aktörens behörighet.
-    expect(result).toMatchObject({ claimed: 4, completed: 1, failed: 0, statusNotPersisted: 0 })
+    // Ett jobb per underskrift och ett per ärende. Båda vägarna delar samma förberedelse.
+    expect(result).toMatchObject({ claimed: 4, failed: 0, statusNotPersisted: 0 })
+    expect(result.completed).toBe(1)
     stack.signIn(REGISTRAR, company)
     const ready = await summary()
     expect(ready.includes('Befintliga Z03: 1')).toBe(true)
     expect(result.needsReview).toBeGreaterThanOrEqual(1)
+    stack.signIn(users[2].id, company)
     const events = (await import('@/app/admin/events/page')).default
     const history = await page(events({ searchParams: Promise.resolve({}) }))
     expect(history.includes('/admin/ediel/contract-originals?contractId=' + digitalContractId)).toBe(true)
-    expect(result.errors).toEqual([expect.stringMatching(/ediel_tenant_actor_forbidden$/)])
+    expect(result.errors).toEqual([])
+    stack.signIn(REGISTRAR, company)
     const other = await page(detail({ params: Promise.resolve({ id: switchId }) }))
     expect(other.includes('Befintliga Z03: 0')).toBe(true)
     expect(ready.includes('Inga kopplade Ediel-meddelanden ännu.')).toBe(false)
