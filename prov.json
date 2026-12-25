@@ -1,27 +1,9 @@
 {
- "sha": "5fc309d88cbb663ebaad545080ee01df3d16d40e",
- "shards": 2,
+ "sha": "690c0ad8dbedf156f3e11818dd6e36f8b9ccc363",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/ediel-ack-outbox-retry-safety.test.ts",
-  "__tests__/ediel-admin-outbox-action-company-scope.test.ts",
-  "__tests__/ediel-env07-outbox-separation.test.ts",
-  "__tests__/ediel-inbound-retained-ack-outbox-repair.test.ts",
-  "__tests__/ediel-outbox-drain-budget-progress.test.ts",
-  "__tests__/ediel-outbox-operator-environment.test.ts",
-  "__tests__/ediel-outbox-smtp-transient-refusal.test.ts",
-  "__tests__/ediel-outbox-structured-last-error.test.ts",
-  "__tests__/ediel-own-response-outbox-insert-only.test.ts",
-  "__tests__/ediel-r443-smode-outbox.test.ts",
-  "__tests__/ediel-r4456-outbox-claim-waiting.test.ts",
-  "__tests__/ediel-r4456-resend-proof-of-loss.test.ts",
-  "__tests__/ediel-sc-051-revision-treatment.test.ts",
-  "__tests__/proof-ops-ediel-automation-outbox-counts.test.ts",
-  "__tests__/proof-ops-ediel-outbox-run.test.ts",
-  "__tests__/proof-ops-ediel-outbox-send-button.test.ts",
-  "__tests__/r4456-new-business-send-refusal.test.ts",
-  "__tests__/r4456-outbox-pause-overlap.test.ts",
-  "__tests__/r4456-prodat-27a-edition-send.test.ts"
+  "__tests__/r4456-brp-expired-area-review.test.ts"
  ],
  "native": []
 }
