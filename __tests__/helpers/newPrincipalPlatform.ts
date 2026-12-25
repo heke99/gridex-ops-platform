@@ -4,7 +4,7 @@ import { vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { REQUIRED_PLATFORM_SCHEMA_VERSION } from '@/lib/platform/schemaReadiness'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
@@ -94,6 +94,8 @@ export async function platform(db: PGlite) {
     '20270120602000_ediel_prodat_receive_every_subtype',
     '20270120631001_manual_underlay_meter_receipts',
     '20270120632001_sender_profile_approval', '20270120633001_imported_contract_pdf_archive',
+    ...(existsSync('supabase/migrations/20270120634001_customer_number_series.sql') ? ['20270120634001_customer_number_series'] : []),
+    '20270120635001_catalog_intake_price_receipt',
   ]) await applyForwardMigration(db, name)
 
   await insertMigrationReferenceRows(db, [

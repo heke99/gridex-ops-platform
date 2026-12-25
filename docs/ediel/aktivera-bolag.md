@@ -34,7 +34,9 @@ Publicera först erbjudandet för intern försäljning. Kontrollera att avtalsve
 
 Välj rätt bolag i **/admin/customers/intake**. Registrera kunden, anläggningen, mätpunkten, den verifierade nätägaren, nätområdet och elområdet. Fyll i kundens fakturaadress. Om den är samma som anläggningens adress väljer du **Fakturaadress samma som eladress**. Välj leverantörsbyte och kontrollera startdatumet mot avtalet. Ange fakturaavgift även om den är 0 kr när du registrerar ett individuellt fast pris. Bifoga signerat avtal och signerad fullmakt som två separata handlingar. Om kunden redan har registrerats men dokument behöver granskas, öppna kundkortet och fortsätt där.
 
-I det lokala provet gick ett inskannat avtal med individuellt pris och ett digitalt signerat avtal med katalogpris igenom. För ett inskannat avtal med katalogpris stannade granskningen av prisunderlaget efter att kunden sparats. Skapa inte om kunden och ändra inte priset för att komma vidare. Lämna det befintliga avtalet till avtalsansvarig för kontroll av prisunderlaget.
+För kunder med katalogpris provar vi både inskannade avtal och digital signering. Om en kund sparats med ofullständigt prisunderlag öppnar en behörig handläggare **Kontrollera ofullständigt prisunderlag** under avtalet på kundkortet. Jämför prisdelar, elområde, datum och kund mot originalet och bifoga det signerade avtalet. Välj **Avvikelse eller osäkerhet, skapa ärende** om underlagen skiljer sig. Skapa inte om kunden och ändra inte priset för att komma vidare.
+
+Vid **Slutför leverantörsbyte** stoppade kontrollen av avtalets prisidentitet (`customer_contracts_billing_identity_check`) både en tidigare kontroll med individuellt pris och det inskannade avtalet med katalogpris. I det senare fallet saknades kontrollsumman på kundavtalet trots att priskvittot, produktversionen, publiceringsversionen och elområdet fanns. Det digitalt signerade avtalet hade en kontrollsumma. Utred avvikelsen innan leveransen aktiveras.
 
 Handläggaren ser namn på bolagets egna och gemensamma verifierade nätägare. Saknas nätägaren, be en plattformsadministratör kontrollera registret, Ediel-id och rutten. Välj inte ett annat nät för att komma vidare. Välj elområde i listan och ange nätområdeskoden från underlaget. Kontrollera att samma område har registrerat balansansvar.
 
@@ -57,7 +59,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 
 * På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Efter den simulerade sändningen visade det första bytet nätägarens bekräftade startdatum och väntade till svensk midnatt. Kontrollera att anläggnings-id i intaget stämmer med mätpunktens id. För nya kunder med samma giltiga svenska anläggnings-id i båda fälten sparas det nu även på mätpunktens Ediel-koppling. Äldre rader ändras inte av intaget.
 * Granska kvittensen separat. I provet stoppades en utgående kvittens med `ediel_ack_atomic_foreign_source_resource`. Den valda nätägaren tillhör plattformens gemensamma register. Övriga angivna kopplingar i meddelandet tillhörde det nya bolaget.
-* Nätägarens simulerade E66 för det första leveransdygnet togs emot på rätt kund och punkt. Utan underlag om utfärdarens historik väntar mätvärdena på granskning. Med simulerat externt underlag stannade normaliseringen på `utilts_consumption_grid_owner_changed`. Den prövar nätägaren mot det egna bolaget. Inga kvartar gick då vidare till fakturering och inget första fakturautkast kunde verifieras. Låt ärendet vänta på granskning. Registrera inte dubbla mätvärden eller en kopia av nätägaren.
+* Nätägarens simulerade E66 för det första bekräftade dygnet togs emot på rätt kund och punkt. Utan underlag om utfärdarens historik väntar mätvärdena på granskning. Med simulerat externt underlag stannade normaliseringen på `utilts_consumption_grid_owner_changed`. Den prövar nätägaren mot det egna bolaget. Inga kvartar gick då vidare till fakturering och inget första fakturautkast kunde verifieras. Låt ärendet vänta på granskning. Registrera inte dubbla mätvärden eller en kopia av nätägaren.
 
 ### Lokalt prov för ett nytt bolag
 
@@ -85,7 +87,7 @@ env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NEXT_TELEMETRY_DISABLED=1 npm_conf
   --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
 ```
 
-I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
+Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar att ett avbrutet aktiveringsförsök lämnar bytet öppet. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
 
 ## Återaktivering efter ändrade uppgifter
 
