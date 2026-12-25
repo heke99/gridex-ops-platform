@@ -1,7 +1,7 @@
 import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {randomUUID} from 'node:crypto'
+import {randomInt,randomUUID} from 'node:crypto'
 import {describe,expect,it} from 'vitest'
 
 // claude-track3/017: a UTILTS series becomes is_current only when its 532/512
@@ -43,7 +43,7 @@ ROLLBACK;
  return JSON.parse(out[out.length-1]) as T
 }
 
-const point=()=>'7359992'+String(Math.floor(Math.random()*1e11)).padStart(11,'0')
+const point=()=>'7359992'+String(randomInt(1e11)).padStart(11,'0')
 const wire=(ref:string,tx:string,mp:string,qty:number)=>`UNB+UNOC:3+70007:ZZ+16724:ZZ+261030:1507+${ref}I++23-DDQ-E66-T++1++1'UNH+1+UTILTS:D:02B:UN:E5SE5A'BGM+E66::260+${ref}D+9+AB'DTM+137:202610301507:203'DTM+735:?+0200:406'MKS+23+E02::260'NAD+MS+70007:SVK:260'NAD+MR+16724:SVK:260'NAD+DDQ'IDE+24+${tx}'LOC+172+${mp}::9'LOC+239+TES:SVK:260'LIN+++8716867000030:::9'DTM+324:202607010000202607010015:719'DTM+354:15:806'STS+7++E88::260'MEA+AAZ++KWH'SEQ++1'QTY+136:${qty}'UNT+19+1'UNZ+1+${ref}I'`
 type Tx={msg:string;tx:string;qty:number;reg:string}
 const item=(t:Tx,mp:string)=>`jsonb_build_object('transactionId',${lit(t.tx)},'disposition','accepted','responseType','positive_aperak','seriesKind','actual','externalMeteringPointId',${lit(mp)},'gridAreaId','TES','periodStart','2026-06-30T22:00:00Z','periodEnd','2026-06-30T22:15:00Z','resolution','15','productId','8716867000030','unit','KWH','registrationDate',${lit(t.reg)},'quantities',jsonb_build_array(jsonb_build_object('readingAt','2026-06-30T22:00:00Z','value',${t.qty})))`

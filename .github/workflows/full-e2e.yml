@@ -63,16 +63,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  coverage:
+  # One job reached its 80 minute ceiling (run 51719735688). Four shards run every test
+  # file once; the job named coverage merges them and enforces the unchanged thresholds.
+  coverage-part:
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Run 48717165746 was cancelled at 45 min with 2121 of 2125 test files reported
-    # (coverage step 05:11-05:54); the summed file time is ~5250 s, led by
-    # ediel-db01-native-source-basis (380 s) and other replay-heavy SQL suites.
-    # Growth of the suite, not a hang; the job ceiling only is raised.
-    # Run 51166250255 was cancelled at 60 min on a slow runner after the last test file
-    # had reported at 55 min (normally 37-40 min), while the report was being written.
-    timeout-minutes: 80
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
     steps:
       - uses: actions/checkout@v4
         with:
@@ -83,8 +85,56 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Run Vitest V8 coverage
-        run: npm run test:coverage -- --reporter=default --reporter=junit --outputFile=coverage/ediel-unit-junit.xml
+      # A quarter of the suite cannot reach thresholds measured on the whole suite.
+      # They are enforced on the merged result in the coverage job.
+      - name: Run this part of Vitest V8 coverage
+        id: coverage-part
+        run: >-
+          npm run test:coverage -- --shard=${{ matrix.part }}/4 --reporter=default --reporter=blob
+          --outputFile.blob=e2e-artifacts/coverage-part/blob-${{ matrix.part }}.json
+          --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
+          --coverage.thresholds.functions=0 --coverage.thresholds.lines=0
+      - name: Upload this part's result
+        if: ${{ always() && steps.coverage-part.outcome != 'skipped' && steps.coverage-part.outcome != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gridex-coverage-part-${{ github.run_id }}-${{ matrix.part }}
+          path: e2e-artifacts/coverage-part/blob-${{ matrix.part }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage:
+    # A failed or timed-out part must turn this job red, never skipped.
+    if: (github.event_name == 'pull_request' || github.event_name == 'push') && !cancelled()
+    needs: [coverage-part]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Download the coverage parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: gridex-coverage-part-${{ github.run_id }}-*
+          path: e2e-artifacts/coverage-parts
+          merge-multiple: true
+      - name: Merge Vitest V8 coverage
+        run: npm run test:coverage -- --merge-reports=e2e-artifacts/coverage-parts --reporter=default --reporter=junit --outputFile=coverage/ediel-unit-junit.xml
+      - name: Require every coverage part and the complete file list
+        env:
+          PARTS_RESULT: ${{ needs.coverage-part.result }}
+        run: |
+          node scripts/gridex-ci-coverage-parts-complete.cjs
+          [[ "$PARTS_RESULT" == success ]] || { echo "Coverage parts ended as: $PARTS_RESULT" >&2; exit 1; }
       - name: Record immutable Ediel document coverage separately
         run: |
           mkdir -p coverage
