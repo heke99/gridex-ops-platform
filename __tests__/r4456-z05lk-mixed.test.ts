@@ -1,17 +1,20 @@
 // r4456: PM.10, NY.63
 import { randomUUID } from 'node:crypto'
 import { beforeAll, expect, it } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { apply, db, end, parties, query, seed, setupMoveOut, start } from './helpers/z05lkMoveOut'
 
-setupMoveOut(['20270120250000_z05lk_independent_end','20270120250001_z05lk_ack_scope'])
+setupMoveOut(['20270120250000_z05lk_independent_end','20270120250001_z05lk_ack_scope','20270120577001_z05lk_confirmed_window'])
 
 type Party = typeof parties[number]
 type Period = Awaited<ReturnType<typeof start>>
 const [a,b,c] = parties
 const stop = '202706302300'
+let acceptedOriginal = ''
 const facility = (n: number) => '735998'+String(n).padStart(12,'0')
 
 beforeAll(async () => {
+  acceptedOriginal = (await query<{ sql: string }>(`select pg_get_functiondef('gridex_ediel_transport.accepted_source_basis_v1'::regproc) sql`))[0].sql
   // Synthetic provider and bilateral approval records. Both wire parsers,
   // the exact Z08 match, transition, receipt and replay remain native SQL.
   await db.exec(`
@@ -37,10 +40,10 @@ beforeAll(async () => {
     end $$;`)
 })
 
-async function request(who: Party, p: Period, env = 'test') {
+async function request(who: Party, p: Period, env = 'test', stopAt = stop) {
   const operation = randomUUID(), profile = randomUUID(), message = randomUUID()
   const li = 'LK'+p.point
-  const raw = `UNB+UNOC:3+${who.supplier}:14+54321:14+261101:1200+LK-I++23-DDQ-PRODAT++++1'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z08+LK+9'NAD+FR+${who.supplier}:160:SVK'NAD+DO+54321:160:SVK'LIN+1++${p.point}:::9'CCI++Z13'CAV+Z23'RFF+LI:${li}'RFF+Z05:TES'NAD+UD+PERSON-A:SE2:260'DTM+93:${stop}:203'UNT+13+M'UNZ+1+LK-I'`
+  const raw = `UNB+UNOC:3+${who.supplier}:14+54321:14+261101:1200+LK-I++23-DDQ-PRODAT++++1'UNH+M+PRODAT:D:97A:UN:E2SE6A'BGM+Z08+LK+9'NAD+FR+${who.supplier}:160:SVK'NAD+DO+54321:160:SVK'LIN+1++${p.point}:::9'CCI++Z13'CAV+Z23'RFF+LI:${li}'RFF+Z05:TES'NAD+UD+PERSON-A:SE2:260'DTM+93:${stopAt}:203'UNT+13+M'UNZ+1+LK-I'`
   await seed(`insert into gridex_bilateral_prodat.profile_versions(id,company_id,environment,legal_actor_id,dso_actor_id,
     grid_area_code,process,bilateral_agreement_id,consumption_supply_period_id,source_reference,source_sha256,
     legal_decision_reference,registry_version,approved_by,approved_at,valid_from,valid_to)
@@ -49,7 +52,7 @@ async function request(who: Party, p: Period, env = 'test') {
   await seed(`insert into gridex_bilateral_prodat.closure_operations
     (id,company_id,environment,actor_user_id,period_id,profile_id,effective_at,period_binding,supply_basis,profile_binding)
     select $1,$2,$3,$4,p.id,$5,gridex_received_sources.permission_time_v1($6),to_jsonb(p),'{}','{}'
-    from customer_supply_periods p where p.id=$7 and p.company_id=$2`,[operation,who.company,env,who.actor,profile,stop,p.period])
+    from customer_supply_periods p where p.id=$7 and p.company_id=$2`,[operation,who.company,env,who.actor,profile,stopAt,p.period])
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,status,raw_payload,
     message_sent_at,immutable_rendered_at,immutable_payload_hash,created_by,source_operation_id,application_reference,sender_ediel_id,receiver_ediel_id)
     values ($1,$2,$3,'outbound','PRODAT','Z08','sent',$4,'2026-11-01','2026-11-01',encode(sha256(convert_to($4,'UTF8')),'hex'),$5,$6,'23-DDQ-PRODAT',$7,'54321')`,
@@ -168,3 +171,67 @@ it('preserves both separate requests around an independent object on replay', as
   expect(await query('select gridex_bilateral_prodat.recorded_closure_end_current_v1($1,$2) ok',
     [a.company,source])).toEqual([{ok:false}])
 })
+
+// r4456: 13.7b, NY.63, PM.10. PostgREST kör en STABLE funktion i en skrivskyddad transaktion.
+it('prissätter slutfakturan efter egen Z08LK och Z05LK på det sätt PostgREST anropar läsningen', async () => {
+  const p = await start(a,facility(61))
+  const own = await request(a,p,'test','202612010000')
+  const source = await end(a,[{point:p.point,li:own.li,end:'202612010000'}])
+  await validationFacet(source)
+  expect(await apply(a,source)).toMatchObject({applied:true})
+  const contract = randomUUID(), plan = randomUUID(), version = randomUUID(), price = randomUUID(), underlay = randomUUID()
+  await seed(`insert into customer_contracts(id,company_id,customer_id,metering_point_id,status,contract_type,termination_reason,ended_at)
+    select $1,company_id,customer_id,metering_point_id,'terminated','variable_hourly','supply_end',end_date from customer_supply_periods where id=$2`,[contract,p.period])
+  await seed(`update customer_supply_periods set contract_id=$1,status='ended' where id=$2`,[contract,p.period])
+  await seed(`update ediel_messages set immutable_payload_hash=encode(sha256(convert_to(raw_payload,'UTF8')),'hex') where id=any($1)`,[[p.source,source]])
+  await seed(`insert into gridex_received_sources.normal_switch_confirmations(source_message_id,period_id,company_id,switch_id,original_message_id,
+      original_payload_hash,contract_id,protected_contract_hash,source_object,legal_context,market_start_at,confirmed_period,confirmed_switch)
+    select $1,p.id,p.company_id,gen_random_uuid(),$1,repeat('a',64),c.id,gridex_received_sources.production_contract_hash_v1(c),
+      t.source_objects->0,'{}',p.market_start_at,'{}','{}'
+    from customer_supply_periods p join customer_contracts c on c.id=p.contract_id
+    join gridex_received_sources.supply_source_transitions t on t.source_message_id=$1 where p.id=$2`,[p.source,p.period])
+  await seed(`insert into gridex_received_sources.normal_supply_activations(period_id,company_id,source_message_id,actor_user_id,previous_period,resulting_period,result)
+    values ($1,$2,$3,$4,'{}','{}','{}')`,[p.period,a.company,p.source,a.actor])
+  await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,content_sha256,status,locked_at)
+    values ($1,$2,$3,1,repeat('b',64),'published','2026-01-01')`,[version,a.company,plan])
+  await seed(`insert into contract_price_snapshots(id,company_id,contract_id,price_plan_version_id,snapshot_hash,snapshot_json)
+    values ($1,$2,$3,$4,repeat('c',64),'{"interval_resolution":"hourly"}')`,[price,a.company,contract,version])
+  const span = ['2026-10-31T23:00:00Z','2026-11-30T23:00:00Z']
+  await seed(`insert into billing_underlays(id,company_id,customer_id,metering_point_id,contract_id,supply_period_id,contract_price_snapshot_id,
+      pricing_snapshot_id,pricing_snapshot,price_plan_version_id,total_kwh,energy_direction,underlay_year,underlay_month,price_area,payload)
+    values ($1,$2,$3,$4,$5,$6,$7,$7,'{"interval_resolution":"hourly"}',$8,1,'consumption',2026,11,'SE3',
+      jsonb_build_object('billing_period_start_instant',$9::text,'billing_period_end_instant',$10::text))`,
+  [underlay,a.company,a.customer,p.meter,contract,p.period,price,version,...span])
+  await seed(`insert into gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh)
+    select $1,p.company_id,basis,encode(sha256(convert_to(basis::text,'UTF8')),'hex'),1 from customer_supply_periods p
+    cross join lateral (select jsonb_build_object('energyDirection','consumption','contractId',$2::text,'contractStatus','terminated',
+      'start',$4::text,'end',$5::text,'priceVersionHash',repeat('b',64),
+      'price',jsonb_build_object('id',$6::text,'snapshot_json','{"interval_resolution":"hourly"}'::jsonb),
+      'supply',jsonb_build_object('qualified',true,'activated',true,'initialSourceMessageId',p.source_message_id,
+        'currentSourceMessageId',p.source_end_message_id,'marketStateVersion',p.market_state_version)) basis) b
+    where p.id=$3`,[underlay,contract,p.period,...span,price])
+
+  // Som PostgREST: funktionens egen klass avgör om transaktionen är skrivskyddad.
+  const read = (name = 'public.gridex_read_interval_pricing_snapshot_v1') => db.transaction(async tx => {
+    const [{ stable }] = (await tx.query<{ stable: boolean }>(`select provolatile<>'v' stable from pg_proc where oid=$1::regproc`,[name])).rows
+    if (name.startsWith('public.')) await tx.exec('set local role service_role')
+    if (stable) await tx.exec('set transaction read only')
+    return (await tx.query<{ r: { receipt: Record<string, unknown> } }>(`select ${name}($1,$2,$3,$4,'SE3','hourly',$5) r`,
+      [a.company,underlay,...span,JSON.stringify((await tx.query<{ u: unknown }>('select to_jsonb(u) u from public.billing_underlays u where id=$1',[underlay])).rows[0].u)])).rows[0].r
+  })
+  const approved = (await query<{ sql: string }>(`select pg_get_functiondef('gridex_ediel_transport.accepted_source_basis_v1'::regproc) sql`))[0].sql
+  try {
+    // Den riktiga prövningen av det sända originalet, med sitt lås. Så här gick det före rättningen.
+    await db.exec(acceptedOriginal)
+    await expect(read()).rejects.toMatchObject({ code: '25006' })
+    await applyForwardMigration(db,'20270120577102_interval_pricing_locked_read')
+    await expect(read('gridex_billing_source.read_interval_pricing_snapshot_v1')).rejects.toMatchObject({ code: '25006' })
+    // Provet saknar leverantörens kvitto. Den riktiga prövningen når ändå förbi låset och nekar av rätt skäl.
+    await expect(read()).rejects.not.toMatchObject({ code: '25006' })
+  } finally { await db.exec(approved) }
+  expect((await read()).receipt).toMatchObject({ company_id: a.company, billing_underlay_id: underlay })
+  expect(await query(`select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role')
+    and has_function_privilege(r.rolname,'gridex_billing_source.read_interval_pricing_snapshot_v1(uuid,uuid,timestamptz,timestamptz,text,text,jsonb)','execute')`)).toEqual([])
+  expect(await query(`select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role')
+    and has_function_privilege(r.rolname,'public.gridex_read_interval_pricing_snapshot_v1(uuid,uuid,timestamptz,timestamptz,text,text,jsonb)','execute')`)).toEqual([{ rolname: 'service_role' }])
+}, 120_000)

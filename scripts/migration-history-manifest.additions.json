@@ -858,7 +858,9 @@
     "20270120576001_ediel_lock_order.sql": "bc30a55246c4c8c664f3d6b6832bc10e66b0aecbefc64385bbb550bf4144034b",
     "20270120577001_z05lk_confirmed_window.sql": "f1e8b5585161288f0dbc53d0feccbd6c3fc3d9f0f46f1f9b3a1a65cf7897d5f5",
     "20270120577101_planned_move_out_market_day.sql": "05da64faeb1a249c88ad3a7342d46e96c60eab19f888b21bc014d3a36f7b5b0c",
+    "20270120577102_interval_pricing_locked_read.sql": "0b5492fa7380acceef1f40cb99a3bdfadd5d14d0e6222ac54c02b6178db3df71",
     "20270120579001_ediel_review_resolution.sql": "c75acf24127c9effcce1fa7e920c6678b50f3c53bf691aefec19bcbe5bdc263c",
-    "20270120579002_inbound_prodat_resolution.sql": "1fba37ced0052ffefca2019552d983c5d1c57d1433043b50f9ea6aa199e6f3a3"
+    "20270120579002_inbound_prodat_resolution.sql": "1fba37ced0052ffefca2019552d983c5d1c57d1433043b50f9ea6aa199e6f3a3",
+    "20270120579101_locking_reads_volatile.sql": "2cd00e6968c36cc7f87d52285204a1603cde44840067cb54291ffa9aaee47d9c"
   }
 }
