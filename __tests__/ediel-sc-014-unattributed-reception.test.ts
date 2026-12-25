@@ -373,6 +373,11 @@ beforeEach(async () => {
   await db.exec(definition('TABLE', 'public.platform_actor_routes ('))
   // 2.6: the test system has its own reply route, read by the same selector.
   for (const name of ['reply_family_v1', 'test_system_reply_route_v1', 'reply_route_current_v1', 'reply_reference_matches_v1']) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  // 24.3: the ACK readers ask for the environment only within the calling company; 647001 adds a route check for CONTRL.
+  // Neither is captured yet when schema.sql is older. A captured caller without its helper still fails.
+  for (const name of ['message_environment_v1', 'contrl_route_without_reference_v1']) {
+    if (schema.includes(`CREATE FUNCTION gridex_ediel_technical_ack.${name}(`)) await db.exec(definition('FUNCTION', `gridex_ediel_technical_ack.${name}(`))
+  }
   for (const name of ['gridex_utilts_binding.wire_tokens_by_split_v1(', 'gridex_utilts_binding.prepare_message_v1(', 'gridex_ediel_technical_ack.envelope_segments_v1(',
     'gridex_utilts_binding.wire_tokens_v1(', 'gridex_ediel_technical_ack.envelope(', 'gridex_ediel_technical_ack.capture_source(',
     'gridex_ediel_technical_ack.read_endpoint_v1(', 'gridex_ediel_technical_ack.require_actor_v1(', 'public.ediel_read_technical_source_endpoint_v2(',

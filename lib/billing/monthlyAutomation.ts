@@ -1,4 +1,4 @@
-import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
+import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, closeSettledMonthlyBillingActorCases, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
@@ -35,15 +35,16 @@ function billingMonth(value: unknown): string { return parseBillingMonth(text(va
 
 async function listCompanies(companyId?: string | null): Promise<JsonRecord[]> {
   const select = 'id,status,is_active,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment'
+  const query = () => supabaseService.from('companies').select(select)
   if (companyId) {
-    const response = await supabaseService.from('companies').select(select).eq('id', companyId).maybeSingle()
+    const response = await query().eq('id', companyId).maybeSingle()
     if (response.error) throw response.error
     if (!response.data) throw new Error('Tenant saknas.')
     return [response.data as JsonRecord]
   }
   const rows: JsonRecord[] = []
   for (let from = 0; ; from += 200) {
-    const response = await supabaseService.from('companies').select(select).eq('billing_automation_enabled', true).eq('is_active', true).eq('status', 'active').order('id', { ascending: true }).range(from, from + 199)
+    const response = await query().eq('billing_automation_enabled', true).eq('is_active', true).eq('status', 'active').order('id', { ascending: true }).range(from, from + 199)
     if (response.error) throw response.error
     const page = (response.data ?? []) as JsonRecord[]
     rows.push(...page)
@@ -192,6 +193,10 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
   const periodMonth = billingMonth(input.billingMonth)
   const companies = await listCompanies(input.companyId)
   const results: MonthlyBillingAutomationCompanyResult[] = []
+  if (!text(input.actorUserId)) await closeSettledMonthlyBillingActorCases({
+    runningCompanyIds: new Set(companies.filter(company => company.is_active === true && company.status === 'active' && company.billing_automation_enabled === true).map(company => String(company.id))),
+    actorUserId: text(process.env.GRIDEX_AUTOMATION_USER_ID), companyId: text(input.companyId),
+  })
   for (const company of companies) {
     const companyId = text(company.id)
     if (!companyId) continue
@@ -200,7 +205,7 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
       })
       results.push(result)
-      // Bara automationskontots egen start visar att behörigheten är ordnad.
+      // Bara automationskontots egen start visar att kontot får köra för bolaget.
       if (!text(input.actorUserId)) await closeMonthlyBillingActorCase(companyId)
     } catch (error) {
       // A refused claim must never finish or replace the current owner's run.

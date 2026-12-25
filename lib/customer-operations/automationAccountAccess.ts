@@ -10,6 +10,8 @@ export type AutomationAccountAccess = {
   platformAdmin: boolean | null
   /** Aktiva bolag som automationskontot inte får köra för. null = kunde inte kontrolleras. */
   missingCompanies: { name: string; monthlyBilling: boolean }[] | null
+  /** Kontot för Ediel-automatiken, EDIEL_AUTOMATION_ACTOR_USER_ID. null = kontot finns, är aktivt och har en aktiv personalprofil. */
+  edielIssue: AutomationUserConfigStatus['issue']
 }
 
 type Page = PromiseLike<{ data: unknown[] | null; error: unknown }>
@@ -43,7 +45,9 @@ async function companiesWithoutAccess(userId: string | null) {
  * kontrollerat att läsaren är plattformsadministratör.
  */
 export async function readAutomationAccountAccess(): Promise<AutomationAccountAccess> {
-  const { userId, issue } = await validateAutomationUserConfig()
+  const [{ userId, issue }, { issue: edielIssue }] = await Promise.all([
+    validateAutomationUserConfig(), validateAutomationUserConfig('EDIEL_AUTOMATION_ACTOR_USER_ID'),
+  ])
   let platformAdmin: boolean | null = false
   if (userId) {
     try {
@@ -51,6 +55,6 @@ export async function readAutomationAccountAccess(): Promise<AutomationAccountAc
       platformAdmin = error || typeof data !== 'boolean' ? null : data
     } catch { platformAdmin = null }
   }
-  if (platformAdmin) return { issue, platformAdmin, missingCompanies: [] }
-  return { issue, platformAdmin, missingCompanies: await companiesWithoutAccess(userId).catch(() => null) }
+  if (platformAdmin) return { issue, edielIssue, platformAdmin, missingCompanies: [] }
+  return { issue, edielIssue, platformAdmin, missingCompanies: await companiesWithoutAccess(userId).catch(() => null) }
 }
