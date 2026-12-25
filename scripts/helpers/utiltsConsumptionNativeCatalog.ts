@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -174,7 +174,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
       manifest ?? 'migration-history-manifest.additions.json')
     expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body)
-      : signature === scopedMetering ? committedResponseActorBody(revision, signature, body).body : body)
+      : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]

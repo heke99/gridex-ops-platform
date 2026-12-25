@@ -43,11 +43,14 @@ describe('API-167 portal monthly consumption v2 coverage uses the union of readi
   expect(feb).toMatchObject({total_kwh:16,is_complete:true,expected_seconds:28*DAY,covered_seconds:28*DAY,reason_codes:[]})
   expect(Number(feb.value_count)).toBe(2)
  })
- it('differs from the v1 reserve for the same overlapping data (the old SQL test only loaded v1)',()=>{
+ it('gives the same answer from the v1 reserve for the same overlapping data (21.4, 20270120627100)',()=>{
   const body=fixture(confirmedSupply)+reading('2026-02-01 00:00+01','2026-02-15 00:00+01',10)+reading('2026-02-10 00:00+01','2026-02-20 00:00+01',5)
   const v1=rows(run(body+month('v1','2026-02-01')))[0], v2=rows(run(body+month('v2','2026-02-01')))[0]
   expect(v2.total_kwh).toBeNull()
-  expect(v1.total_kwh).not.toBeNull()
+  // v1 now reads the same confirmed month and only leaves out the reasons and the bounds.
+  expect(v1).toMatchObject({month_key:'2026-02',total_kwh:null,value_count:2,is_complete:false,covered_seconds:19*DAY,expected_seconds:28*DAY})
+  expect(v1).toEqual(Object.fromEntries(Object.keys(v1).map(key=>[key,v2[key]])))
+  expect(Object.keys(v2)).toEqual(expect.arrayContaining(Object.keys(v1)))
  })
 })
 

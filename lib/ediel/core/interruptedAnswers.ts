@@ -9,7 +9,7 @@ export class InboundAnswerInterruptedError extends Error {
 }
 
 const CODES = new Set(["55P03", "57014", "40P01", "40001"]);
-const TEXT = /(?:lock|statement) timeout|TimeoutError|AbortError|aborted due to timeout|fetch failed|_validation_unconfirmed$/;
+const TEXT = /(?:lock|statement) timeout|TimeoutError|AbortError|aborted due to timeout|fetch failed|(?:_validation_unconfirmed$)/;
 
 export function isInterruption(error: unknown): boolean {
   let own = error;

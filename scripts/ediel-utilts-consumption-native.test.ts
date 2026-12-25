@@ -863,7 +863,14 @@ it.each(['metering', 'billing'] as const)('atomic %s writer waits for concurrent
     expect(waiting).toBe(true)
     await lock.release('COMMIT')
     const result = await pending
-    expect(result.error?.message).toContain('utilts_consumption_point_ownership_changed')
+    if (sink === 'billing') expect(result.error?.message).toContain('utilts_consumption_point_ownership_changed')
+    else {
+      // 19.0 (20270120600001, 20270120600002): an E66 value whose ownership changed is refused without a value
+      // and leaves one open review for this company and message. An error would also have undone the review.
+      expect(result).toMatchObject({ data: null, error: null })
+      expect(sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('company',company_id,'type',issue_type,'status',status,'reason',extracted_identifiers->>'reason')),'[]') FROM public.ediel_unresolved_items WHERE source_message_id=${lit(f.original.id)}`))
+        .toEqual([{ company: f.ids.company, type: 'billing_period_missing', status: 'open', reason: 'metering_ownership_changed' }])
+    }
     expect(consumedCount(f.ids.company)).toEqual({ meter: 0, billing: 0 })
   } finally {
     await lock.dispose()
@@ -1567,7 +1574,7 @@ it.each([false, true])('R4 real permission/no-request processor holds failed wri
     }
     return actual.normalizeAndStoreMeteringValue(input)
   })
-  await expect(processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })).rejects.toThrow('metering_not_stored')
+  await expect(processInboundUtiltsMessage({ actorUserId: f.ids.actor, edielMessageId: source.id })).rejects.toThrow('utilts_consumption_binding_conflict:metering_ownership_changed')
   expect(effects.ack).not.toHaveBeenCalled(); expect(effects.complete).not.toHaveBeenCalled()
   expect(effects.status.mock.calls.some(([call]) => call.status === 'validated')).toBe(false)
   expect(consumedCount(f.ids.company)).toEqual({ meter: sibling ? 1 : 0, billing: 0 })

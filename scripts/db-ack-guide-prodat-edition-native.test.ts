@@ -13,6 +13,8 @@ const lines=(file:string)=>readFileSync(resolve(migrations,file),'utf8').split('
 const A304='a30473a34535076e12e46386563adb3fa36431a0e7a245fc1be666c5737e8708'
 const V41A7='41a7a8b75d6ad607383b5a8a851651d5189528a66e8b4541f78e9d4acd32a1aa'
 const B01E='b01e73a248e25439ebaa8385660eeab6cc16c20406f27be32f36b1309bb20b71'
+// 20270120625001 publishes this newer edition. It did not exist in the catalog that these cases describe.
+const V7D13='7d1348dafc42f72a6eec5d23f33176aec2467829f8a6a36f894f884849a1a5f4'
 const literal=(value:string)=>"'"+value.replaceAll("'","''")+"'"
 
 type Outcome={ok:true,rows:string[]}|{ok:false,sqlstate:string,message:string}
@@ -35,10 +37,10 @@ const wrapped=(statement:string)=>'$gridexfixture$'+statement.replace(/;\s*$/,''
 function productionShape():string {
  const current=lines('20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql')
  return `SET LOCAL session_replication_role = replica;
-  DELETE FROM gridex_ediel_ack_guide.source_bindings WHERE source_version=${literal(A304)};
-  DELETE FROM gridex_ediel_ack_guide.err_reason_source_editions WHERE source_version=${literal(A304)};
-  DELETE FROM gridex_ediel_ack_guide.edition_extensions WHERE ${literal(A304)} IN (original_source_version,extended_source_version);
-  DELETE FROM gridex_ediel_ack_guide.editions WHERE source_version=${literal(A304)};
+  ${[A304,V7D13].map(version=>`DELETE FROM gridex_ediel_ack_guide.source_bindings WHERE source_version=${literal(version)};
+  DELETE FROM gridex_ediel_ack_guide.err_reason_source_editions WHERE source_version=${literal(version)};
+  DELETE FROM gridex_ediel_ack_guide.edition_extensions WHERE ${literal(version)} IN (original_source_version,extended_source_version);
+  DELETE FROM gridex_ediel_ack_guide.editions WHERE source_version=${literal(version)};`).join('\n  ')}
   DO $shape$ BEGIN
    IF NOT EXISTS(SELECT FROM gridex_ediel_ack_guide.editions WHERE source_version=${literal(V41A7)}) THEN
     EXECUTE ${wrapped(current[32]+'\n'+current[33])}; END IF;
@@ -83,6 +85,13 @@ describe('F-DB3 ack-guide edition a30473 and registered-scope edition choice',()
    SELECT (a.installed_at>b.installed_at)::text FROM gridex_ediel_ack_guide.editions a,gridex_ediel_ack_guide.editions b
    WHERE a.source_version=${literal(A304)} AND b.source_version=${literal(B01E)};`+bindTechnical())
   expect(result).toEqual({ok:true,rows:['true',`${B01E}|true`]})
+ })
+ it('binds a new original to the current edition, also when a30473 is installed again after it',()=>{
+  expect(run(bindTechnical())).toEqual({ok:true,rows:[`${V7D13}|true`]})
+  const later=`SET LOCAL session_replication_role = replica;
+   UPDATE gridex_ediel_ack_guide.editions SET installed_at=(SELECT max(installed_at) FROM gridex_ediel_ack_guide.editions)+interval '1 microsecond' WHERE source_version=${literal(A304)};
+   SET LOCAL session_replication_role = origin;`
+  expect(run(later+bindTechnical())).toEqual({ok:true,rows:[`${V7D13}|true`]})
  })
  it('forward migration installs a30473 exactly, idempotently, and unblocks the outbound check',()=>{
   const result=run(productionShape()+forwardMigration()+forwardMigration()+`

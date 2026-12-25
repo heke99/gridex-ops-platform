@@ -303,13 +303,29 @@ it.each(z14RequiredFields.filter(field=>field!=='313'&&field!=='316'))('fresh pe
  // Private323 is receiver knowledge: read the genuine protected source with
  // the actual actor; the public processor performs its own fresh READ below.
  const source=await receiveZ14(p,raw),decision=await resolveCanonicalRuntimeDecisionWithRegistry(source,field==='323'?{actorUserId:p.f.ids.actor}:{})
- if(field==='209')await expect(process(p,source)).rejects.toThrow(/^prodat_canonical_source_validation_unconfirmed$/)
- else await process(p,source)
+ await process(p,source)
  if(field==='323')await reportingReadEvidence(p,source)
  expect(z14Market(p)).toEqual(before);noPositiveObjectAck(p,source)
  expect([decision.syntaxDecision,decision.applicationDecision,decision.functionalDecision],JSON.stringify({field,issues:decision.issues})).not.toEqual(['accepted','accepted','accepted'])
  if(field==='233')expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'UNSM_MANDATORY_ELEMENT_MISSING',layer:'syntax',severity:'error',description:'PRODAT:D:97A:UN: obligatoriskt NAD/C082/3039[1] saknas.'})]))
- else if(field==='209')expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'PRODAT_REPORTING_PURPOSE_SCOPE_UNQUALIFIED',layer:'application',severity:'error',prodatDiagnostic:{kind:'internal',reason:'Supplied323 has no qualified own process/first object',sourceRule:'PRODAT26A:P21/74/119/123'}})]))
+ else if(field==='209'){
+  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({code:'PRODAT_REPORTING_PURPOSE_SCOPE_UNQUALIFIED',layer:'application',severity:'error',prodatDiagnostic:{kind:'internal',reason:'Supplied323 has no qualified own process/first object',sourceRule:'PRODAT26A:P21/74/119/123'}})]))
+  // FK-PF-Z14V-209: a missing installation ID is an ordinary field error, 41/209. Reception no longer
+  // stops. The unchanged original is stored with that rejection, and the permission stays pending.
+  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected',functionalDecision:'manual_review'})
+  expect(decision.issues).toEqual(expect.arrayContaining([expect.objectContaining({severity:'error',prodatDiagnostic:expect.objectContaining({kind:'field',fieldNumber:'209',errorKind:'missing'})})]))
+  expect(decision.responsePlan.filter(x=>x.family==='APERAK')).toMatchObject([{outcome:'negative',applicationErrors:[{ercCode:'41',fieldCode:'209'}]}])
+  const answers=replies(p,source).acks
+  expect(answers.map(x=>[x.message_family,x.ack_outcome])).toEqual([['APERAK','negative'],['CONTRL','positive']])
+  const aperak=tokenizeEdifact(answers[0].raw_payload!)
+  expect(aperak.segments.filter(s=>s.tag==='ERC').map(s=>segmentComposite(s,1,aperak.una)[0])).toEqual(['41'])
+  expect(aperak.segments.filter(s=>s.tag==='FTX').map(s=>segmentComposite(s,3,aperak.una)[0])).toEqual(['209'])
+  await process(p,source)
+  expect(replies(p,source).acks.map(x=>x.id)).toEqual(answers.map(x=>x.id));expect(z14Market(p)).toEqual(before)
+  const stored=(await getEdielMessageById(source.id))!
+  expect(stored.raw_payload).toBe(raw)
+  expect(stored.validation_report).toMatchObject({applicationDecision:'rejected',canonicalRuntime:{functionalDecision:'manual_review'}})
+ }
  else if(!['207','208','227','311','312'].includes(field))expect(decision.issues,field).toEqual(expect.arrayContaining([expect.objectContaining({prodatDiagnostic:expect.objectContaining({fieldNumber:field})})]))
 })
 
@@ -543,12 +559,17 @@ async function proveConsumer(p:PendingZ14,source:EdielMessageRow,outsider:Pendin
   await expect(projectEdielSeriesToBeneficiary({...request,...change})).rejects.toBeDefined();expect(stable()).toEqual(upstream)
  }
  expect(await projectEdielSeriesToBeneficiary(request)).toEqual(page)
+ const answer=()=>sql<{acks:unknown[];sealed:unknown[]}>(`SELECT jsonb_build_object('acks',(SELECT jsonb_agg(jsonb_build_object('id',a.id,'raw',a.raw_payload) ORDER BY a.id) FROM public.ediel_messages a WHERE a.company_id=${lit(f.ids.company)} AND a.related_message_id=${lit(incoming.source.id)} AND a.direction='outbound' AND a.message_family='APERAK'),'sealed',(SELECT jsonb_agg(to_jsonb(r)) FROM gridex_ediel_ack_replay.positive_service_scope_receipts r WHERE r.company_id=${lit(f.ids.company)} AND r.source_message_id=${lit(incoming.source.id)}))`)
+ const answered=answer();expect(answered.acks).toEqual([{id:ack.id,raw:ack.raw_payload}]);expect(answered.sealed).toHaveLength(1)
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:(await currentAssignment(f)).version,grantId:grant.grantId,expectedGrantVersion:request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  await expect(projectEdielSeriesToBeneficiary({...request,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(grant.grantId)}`)})).rejects.toBeDefined()
- // NY.46, NY.42: values for days before the stop are still stored, and only stored. The replay
- // changes nothing, the beneficiary stays refused above, and a new send is not authorised.
+ // NY.46, NY.42 (20.8): the values precede the stop, so their one original answer stays valid.
+ // The replay returns that same answer and creates nothing. The beneficiary stays refused above.
  expect(await incoming.persist()).toMatchObject([{disposition:'accepted',persistenceStatus:'persisted'}])
- await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toBeDefined()
+ expect((await incoming.ack()).id).toBe(ack.id)
+ await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).resolves.toBeUndefined()
+ expect(answer()).toEqual(answered)
+ expect(sql(`SELECT to_jsonb(status) FROM public.ediel_data_access_grants WHERE id=${lit(grant.grantId)}`)).toBe('revoked')
  expect(stable()).toEqual(upstream);expect(z14Market(outsider)).toEqual(foreignBefore)
  await committedReplies(p,source)
 }

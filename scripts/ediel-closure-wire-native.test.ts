@@ -127,9 +127,13 @@ it.each([
 })
 it('SQL original byte/segment/object/component limits are enforced before authority',()=>{
   const {scope}=closureFixture()
+  // 20270120602000: one PRODAT carries up to 999 installations, so an original may hold 65536 segments and
+  // 1048576 bytes. The ending itself is still read for at most 16 installations.
   expect(project(closureFixture({count:17}).wire,scope)).toBeNull()
-  expect(sql(`SELECT coalesce(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+A''',4097)),'null'::jsonb)`)).toBeNull()
-  expect(sql(`SELECT jsonb_array_length(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+A''',4096)))`)).toBe(4096)
+  expect(sql(`SELECT coalesce(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+A''',65537)),'null'::jsonb)`)).toBeNull()
+  expect(sql(`SELECT jsonb_array_length(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+A''',65536)))`)).toBe(65536)
+  expect(sql(`SELECT coalesce(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+'||repeat('A',1000)||'''',1044)),'null'::jsonb)`)).toBeNull()
+  expect(sql(`SELECT jsonb_array_length(gridex_received_sources.closure_wire_tokens_v1(repeat('FTX+'||repeat('A',1000)||'''',1043)))`)).toBe(1043)
   expect(sql(`SELECT to_jsonb(gridex_received_sources.closure_wire_tokens_v1('FTX+'||repeat('A',4096)||'''')->0->'elements'->1->>0)`)).toBe('A'.repeat(4096))
 })
 it('private parser/projection/matcher grant no direct API-role execution',()=>{
