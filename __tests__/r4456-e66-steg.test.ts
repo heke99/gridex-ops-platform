@@ -198,6 +198,9 @@ beforeEach(async () => {
   Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
   linked.request = null
   await parkAll()
+  // Provdatabasen samlar aldrig egen statistik, som en riktig databas gör. Utan den blir frågorna långsammare för varje prov som har
+  // lagt till mätvärden: ett prov tog 11 minuter i stället för 14 sekunder.
+  await stack.db().exec('analyze')
   vi.setSystemTime(new Date(Date.now() + 60_000))
 })
 // Ett prov som stannar får inte ta kön från nästa.
