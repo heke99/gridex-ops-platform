@@ -84,6 +84,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     return <RestrictedCustomerNotice title="Fakturan är begränsad" backHref="/admin/billing" backLabel="← Till fakturor" />
   }
   const detail = await getInvoiceReviewDetail({ companyId, invoiceExportItemId: id })
+  const notes = (detail.underlay?.payload as Row | null)?.consumption_review as Row | undefined
   const invoice: Row = detail.invoice ?? {}
   const calculation = invoice.calculation_snapshot && typeof invoice.calculation_snapshot === 'object' && !Array.isArray(invoice.calculation_snapshot)
     ? invoice.calculation_snapshot as Row
@@ -265,6 +266,11 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             <h2 className="font-semibold text-slate-950">Låst fakturagrund</h2>
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
               {[
+                ...(notes ? [
+                  ['Största timme', String(notes.maxHourKwh).replace('.', ',') + ' kWh'],
+                  ['Största dygn', String(notes.maxDayKwh).replace('.', ',') + ' kWh'],
+                  ...(notes.noReference ? [['Rimlighetskontroll','Ingen uppgift att pröva rimlighet mot']] : []),
+                ] : []),
                 ['Period', `${text(detail.underlay.billing_period_start) ?? '—'} – ${text(detail.underlay.billing_period_end) ?? '—'}`],
                 ['Avtalstyp', text(calculation.contract_type) ?? text(detail.contract.contract_type) ?? '—'],
                 ['Elområde', priceArea ?? '—'],

@@ -1200,6 +1200,27 @@ async function generateBillingUnderlaysOnce(
       }
       clippedRows.forEach((row) => coveredValueIds.add(String(row.id)));
 
+      // Review the signed daily total before separating the economic directions.
+      // Metering acceptance, acknowledgements and other points are independent.
+      let amountReview: JsonRecord | null = null;
+      if (canonicalContractDirection === 'consumption' && production.enabled !== true &&
+          clippedRows.some(row => row.direction === 'consumption' &&
+            object(row.billing_source_message).message_code === 'E66' &&
+            [900000, 3600000].includes(Date.parse(String(row.period_end)) - Date.parse(String(row.period_start))))) {
+        const { data, error } = await supabaseService.rpc('gridex_review_consumption_days_v1', {
+          p_company: input.companyId, p_period: period.id, p_from: entry.start, p_until: entry.end,
+        });
+        if (error || !data || object(data).held === true) {
+          results.push({
+            underlayId: null, status: 'needs_review', sourceTable: 'normalized_metering_values', sourceRows: clippedRows.length,
+            warnings: [error || !data ? 'Förbrukningen kunde inte kontrolleras. Försök igen.' :
+              'Kontrollera förbrukningen för mätpunkten under Fakturaunderlag.'],
+          });
+          continue;
+        }
+        amountReview = object(data);
+      }
+
       const rowsByDirection = new Map<EnergyDirection, JsonRecord[]>();
       for (const clippedRow of clippedRows) {
         const normalizedRow = normalizedBillingRow(clippedRow);
@@ -1547,6 +1568,7 @@ async function generateBillingUnderlaysOnce(
           payload: {
             ...(priceTimeline ? { contract_price_timeline: priceTimeline } : {}),
             billing_month: input.billingMonth,
+            ...(amountReview?.maxHourKwh != null ? { consumption_review: amountReview } : {}),
             source_row_ids: segmentRows.map((row) => text(row.id)),
             supply_period_id: text(period.id),
             generated_from: "normalized_metering_values",
