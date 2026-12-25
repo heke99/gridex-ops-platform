@@ -225,6 +225,8 @@ export async function findE66GridOwnerDataRequest(params: {
   reference: string | null
   hasAmbiguousReferences: boolean
   meteringPointId: string | null
+  /** The points of a file with several series. One of them has to be the requested point. */
+  meteringPointIds?: readonly string[]
 }) {
   const pending = supabaseService.from('grid_owner_data_requests').select('*')
     .eq('company_id', params.companyId)
@@ -250,7 +252,8 @@ export async function findE66GridOwnerDataRequest(params: {
   if (error) throw error
   if (!data) return {request:null,issue:'unknown_reference' as const}
   const request = data as GridOwnerDataRequestRow
-  if (!params.meteringPointId || request.metering_point_id !== params.meteringPointId) {
+  const points = params.meteringPointIds ?? (params.meteringPointId ? [params.meteringPointId] : [])
+  if (!request.metering_point_id || !points.includes(request.metering_point_id)) {
     return {request: null, issue: 'point_mismatch' as const}
   }
   if (request.status !== 'sent' && request.status !== 'received') {

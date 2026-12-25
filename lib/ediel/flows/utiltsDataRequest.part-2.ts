@@ -348,12 +348,17 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionMatches,
     projection,
     persistSourceLink: false,
+    ...(params.commitDurableE66PointDelivery ? { severalSeries: true } : {}),
   })
 
   // Several known points and no unknown one use the same stepwise path. A file
-  // that answers a data request keeps its existing owner.
+  // that answers our own request is bound to it series by series. A file with one
+  // series, or one already linked to another request, keeps its existing owner.
+  const answersSeveral = Boolean(canonicalLinks.matchedDataRequest && canonicalLinks.requestedTransactions?.length &&
+    (!message.grid_owner_data_request_id || message.grid_owner_data_request_id === canonicalLinks.matchedDataRequest.id))
   const knownPoints = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' &&
-    !message.grid_owner_data_request_id && !canonicalLinks.requestReview && !canonicalLinks.matchedDataRequest &&
+    !canonicalLinks.requestReview &&
+    (answersSeveral || (!message.grid_owner_data_request_id && !canonicalLinks.matchedDataRequest)) &&
     transactionMatches.length > 1 && transactionMatches.every(t => t.matchStatus === 'matched')
 
   const permissionProbeMessage: EdielMessageRow = {
@@ -392,7 +397,7 @@ async function processInboundUtiltsMessageOnce(params: {
 
   const finalRuntime = evaluate(runtimeSourceMessage)
   // The source link is stored only after the SG11 hold decision and before effects.
-  if (!classifyMixed && !ordinaryPoints && !knownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  if (!classifyMixed && !ordinaryPoints && (!knownPoints || answersSeveral)) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
 
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
@@ -516,7 +521,7 @@ async function processInboundUtiltsMessageOnce(params: {
     }
     return ackIds
   }
-  const prepareCurrentContracts = () => {
+  const prepareCurrentContracts = (requestedTransactions?: ReadonlySet<string>) => {
     const dataRequest = canonicalLinks.matchedDataRequest
     const fallback = {
       customerId: canonicalLinks.siteAndCustomer?.customerId ?? dataRequest?.customer_id ?? matchedPermission?.customer_id ?? null,
@@ -525,13 +530,15 @@ async function processInboundUtiltsMessageOnce(params: {
       gridOwnerId: canonicalLinks.siteAndCustomer?.gridOwnerId ?? dataRequest?.grid_owner_id ?? matchedPermission?.grid_owner_id ?? null,
     }
     return prepareUtiltsConsumptionContracts({ message: runtimeSourceMessage, runtime, policy: canonicalPolicy,
-      matches: transactionMatches, dataRequest, sentRequestPeriod: canonicalLinks.sentRequestPeriod, fallback, allowConsumption: true })
+      matches: transactionMatches, dataRequest, sentRequestPeriod: canonicalLinks.sentRequestPeriod, fallback, allowConsumption: true,
+      requestedTransactions })
   }
   // Two positive IDEs are not a partially rejected delivery. Preserve the
   // entire source for AV10 review until its independent effects are resolved.
   if (params.commitDurableE66Qualification && params.holdDurableE66SeparatePeakReview &&
       companyId && messageCode === 'E66' && message.raw_payload && !requestReview &&
       canonicalLinks.matchedDataRequest && canonicalLinks.sentRequestPeriod &&
+      (!answersSeveral || canonicalLinks.requestedTransactions?.length === transactionDispositions.length) &&
       !structuralDecisionRequired && runtime.validation.ok && !ackPlan.shouldSendUtiltsErr &&
       ackPlan.contrlOutcome !== 'negative' && ackPlan.aperakOutcome === 'positive' &&
       transactionDispositions.length === 2 && transactionDispositions.every(tx =>
@@ -567,7 +574,7 @@ async function processInboundUtiltsMessageOnce(params: {
       }
     }
   }
-  // One request has one saved transaction. A file with several needs a person.
+  // Without a verified link for each series a file with several needs a person.
   const answersOwnRequest = Boolean(params.commitDurableE66PointDelivery &&
     (canonicalLinks.matchedDataRequest || message.grid_owner_data_request_id))
   const deliveryMembers = ordinaryPoints || knownPoints ? prepareMixedDurableE66(runtime, structuralDecisionRequired) : null
@@ -575,7 +582,7 @@ async function processInboundUtiltsMessageOnce(params: {
   if (knownPoints && !deliverKnownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
   if ((ordinaryPoints || deliverKnownPoints) && params.commitDurableE66PointDelivery) {
     const members = deliveryMembers
-    if (!companyId || requestReview || canonicalLinks.matchedDataRequest || !members ||
+    if (!companyId || requestReview || (canonicalLinks.matchedDataRequest && !answersSeveral) || !members ||
         !members.some(row => row.disposition === 'accepted') ||
         (!deliverKnownPoints && !members.some(row => row.disposition === 'processability_rejected')) ||
         members.some(row => row.disposition !== 'accepted' && (
@@ -589,7 +596,7 @@ async function processInboundUtiltsMessageOnce(params: {
       }
       throw new Error(answersOwnRequest ? 'e66_request_several_points' : 'e66_point_delivery_unsupported')
     }
-    const contracts = await prepareCurrentContracts()
+    const contracts = await prepareCurrentContracts(answersSeveral ? new Set(canonicalLinks.requestedTransactions) : undefined)
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
