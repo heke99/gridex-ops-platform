@@ -35,6 +35,7 @@ import {
   localDateBoundary,
   object,
   ongoingReceivedSupplyStart,
+  historyNeedInstant,
   plannedMarketWindow,
   quantityKwh,
   segmentBounds,
@@ -1074,8 +1075,8 @@ async function generateBillingUnderlaysOnce(
                 customerId,
                 meteringPointId,
                 supplyPeriodId: text(period.id),
-                start: entry.start,
-                end: entry.end,
+                start: historyNeedInstant(entry.start),
+                end: historyNeedInstant(entry.end),
               },
             });
             continue;
@@ -1391,8 +1392,8 @@ async function generateBillingUnderlaysOnce(
                 customerId,
                 meteringPointId,
                 supplyPeriodId: text(period.id),
-                start: entry.start,
-                end: entry.end,
+                start: historyNeedInstant(entry.start),
+                end: historyNeedInstant(entry.end),
               },
             });
             continue;
