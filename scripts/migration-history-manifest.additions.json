@@ -906,7 +906,7 @@
     "20270120639001_imported_contract_price_hash.sql": "18ed2d22d9bdc5a904c379b1ef922b6b65bb5c33fc3291762ae35762c2c67a3c",
     "20270120640001_shared_grid_owner_scope.sql": "59f64ba3cec86e2b5c5b5191c9370fbd6680f0ac0ef905088a62e7905363c0f4",
     "20270120641001_prodat_original_spacing.sql": "72c9e1116d3fd997aa5ef877f0c6ffe91a8cadecc64347b0224ea3d5d4d7ab22",
-    "20270120646001_e66_point_delivery.sql": "dc236d207657dc50ef10fc1fbc5adb334ba4dd694024a1562ae6e5c4aa1bb5a4",
+    "20270120646001_e66_point_delivery.sql": "90c6e1255154c8d1389ed21286d03dc74f26e2bdff9313097d2ab4f0048185c1",
     "20270120647001_contrl_without_application_reference.sql": "f824d9d993f326c514d7706a25e33c01590169865412df0c2f819bdb2c2bfc3c",
     "20270120648001_received_discovery_segment_index.sql": "682ed6a84b63ffb58b00d0302ea346fe78e63e5f09a29319ec3b639baf05caee",
     "20270120649001_inbound_claim_service_only.sql": "07f90d706cd4656a348c54885336575a420f87f5799f19f9d6b179865c1bd8ca"

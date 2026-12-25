@@ -567,6 +567,9 @@ async function processInboundUtiltsMessageOnce(params: {
       }
     }
   }
+  // One request has one saved transaction. A file with several needs a person.
+  const answersOwnRequest = Boolean(params.commitDurableE66PointDelivery &&
+    (canonicalLinks.matchedDataRequest || message.grid_owner_data_request_id))
   const deliveryMembers = ordinaryPoints || knownPoints ? prepareMixedDurableE66(runtime, structuralDecisionRequired) : null
   const deliverKnownPoints = knownPoints && Boolean(deliveryMembers?.every(row => row.disposition === 'accepted'))
   if (knownPoints && !deliverKnownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
@@ -584,7 +587,7 @@ async function processInboundUtiltsMessageOnce(params: {
       if (await params.reviewDurableE66Points?.(missing, pointReadErrors, false)) {
         return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
       }
-      throw new Error('e66_point_delivery_unsupported')
+      throw new Error(answersOwnRequest ? 'e66_request_several_points' : 'e66_point_delivery_unsupported')
     }
     const contracts = await prepareCurrentContracts()
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
@@ -685,7 +688,8 @@ async function processInboundUtiltsMessageOnce(params: {
     (ackPlan.shouldSendAperak && ackPlan.aperakOutcome !== 'positive') ||
     transactionDispositions.length !== 1 || transactionDispositions[0].disposition !== 'accepted' ||
     transactionDispositions[0].responseType !== 'positive_aperak'
-  )) throw new Error('e66_durable_qualification_scope_unsupported')
+  )) throw new Error(answersOwnRequest && transactionDispositions.length > 1
+    ? 'e66_request_several_points' : 'e66_durable_qualification_scope_unsupported')
   if (persistRegistrationRejection && ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
     await captureOwnedE66TechnicalSyntax(message, actorUserId)
   }

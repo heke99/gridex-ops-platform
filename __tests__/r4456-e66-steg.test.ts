@@ -48,6 +48,18 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
     },
   }
 })
+// Filen är kopplad till bolagets egen begäran (E73) när provet begär det.
+const linked = vi.hoisted(() => ({ request: null as null | Record<string, unknown> }))
+vi.mock('@/lib/ediel/flows/utiltsDataRequest.part-1', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/flows/utiltsDataRequest.part-1')>()
+  return {
+    ...actual,
+    linkInboundUtiltsMessageCanonically: async (input: Parameters<typeof actual.linkInboundUtiltsMessageCanonically>[0]) => {
+      const links = await actual.linkInboundUtiltsMessageCanonically(input)
+      return linked.request ? { ...links, requestReview: null, matchedDataRequest: linked.request as never } : links
+    },
+  }
+})
 const stack = createNativeRestStack()
 const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
 beforeAll(async () => {
@@ -178,6 +190,7 @@ beforeAll(async () => {
 }, 300000)
 beforeEach(async () => {
   Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
+  linked.request = null
   await parkAll()
   vi.setSystemTime(new Date(Date.now() + 60_000))
 })
@@ -200,19 +213,19 @@ const register = async (external: string) => {
     [external, account.pointId, c.id])
   return { external, id: row.id }
 }
-const wire = (external: string, kwh = 3) => hourlyDayWire({
+const wire = (external: string, kwh = 3, from = 14, nextDayKwh?: number) => hourlyDayWire({
   companyId: c.id, actorUserId: c.actor, pointId: account.pointId, external, customerId: account.customer,
   siteId: account.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK,
-}, 2026, 11, 14, () => String(kwh), true).raw
+}, 2026, 11, from, () => String(kwh), true, false, nextDayKwh).raw
 const file = (...wires: string[]) => recountEdifactUnt(wires[0].replace('UNT+',
   wires.slice(1).map(w => w.slice(w.indexOf('IDE+24+'), w.indexOf('UNT+'))).join('') + 'UNT+'))
 const send = (payload: string) => inbox.sources.push({ uid: ++serial, source: Buffer.from([
   'From: sender@example.invalid', 'To: configured@example.invalid', 'Message-ID: <' + randomUUID() + '@example.invalid>',
   'Content-Type: text/plain; charset=utf-8', '', payload].join('\r\n')) })
-const run = async (times = 1) => {
+const run = async (times = 1, actorUserId = c.actor) => {
   const errors: unknown[] = []
   for (let i = 0; i < times; i++) {
-    const result = await runInboundEdielMailEngine({ environment: 'test', force: true, actorUserId: c.actor,
+    const result = await runInboundEdielMailEngine({ environment: 'test', force: true, actorUserId,
       resumeDurableE66: true, allowTestEnvironmentBusinessEffects: true })
     errors.push(...result.debug.autoProcessErrors)
   }
@@ -415,4 +428,192 @@ it('en timme räknas inte som ersatt förrän det nyare värdet är lagrat', asy
   expect(await state(older)).toMatchObject(complete([APERAK, CONTRL, ERR]))
   expect(await replaced(older)).toEqual([{ n: 16, hours: 16 }])
   expect(await values(a.id)).toEqual(day())
+}, 300000)
+
+const later = (minutes = 3) => vi.setSystemTime(new Date(Date.now() + minutes * 60_000))
+const newerRef = (raw: string) => raw.replace(/(IDE\+24\+)H/, '$1N')
+const cases = (payload: string) => rows<{ status: string; reason: string; cause: string | null }>(
+  `select i.status,i.extracted_identifiers->>'reason' reason,i.extracted_identifiers->>'cause' cause from ediel_unresolved_items i
+   join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 and i.company_id=$2
+   and i.extracted_identifiers->>'transactionId' is null and i.extracted_identifiers->>'reason' like 'e66%failed' order by i.created_at`, [payload, c.id])
+
+it.each([
+  ['med andra värden', 5],
+  ['med samma värden', 3],
+])('1: en äldre fil prövas först efter en nyare %s', async (_name, kwh) => {
+  const a = await register(newId()), unknown = newId()
+  const older = file(wire(a.external), wire(unknown))
+  later()
+  const newer = file(newerRef(wire(a.external, kwh)), wire(unknown, 5))
+  send(newer)
+  expect(await run(3)).toBe('[]')
+  expect(await state(newer)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  send(older)
+  expect(await run(3)).toBe('[]')
+  expect(await state(older)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  expect(await replaced(older)).toEqual([{ n: 24, hours: 24 }])
+  expect(await values(a.id)).toEqual(day(kwh))
+}, 300000)
+
+it('1: den äldre filen får ett ärende om den nyare filens värden aldrig lagras', async () => {
+  const a = await register(newId()), unknown = newId()
+  const older = file(wire(a.external), wire(unknown))
+  later()
+  const newer = file(newerRef(wire(a.external, 5)), wire(unknown, 5))
+  const resume = await step(0)
+  send(newer)
+  expect(await run()).toContain('interrupted_test_step')
+  await resume()
+  await rows(`update gridex_e66_intake.work w set phase='request_review',lease_actor=null,lease_token=null,lease_until=null
+    from ediel_messages m where m.id=w.source_id and m.raw_payload=$1`, [newer])
+  send(older)
+  expect(await run(2)).toBe('[]')
+  expect(await state(older)).toMatchObject({ phase: 'qualification', hours: 0, replies: [CONTRL, ERR] })
+  expect(await held(a.external)).toEqual([{ status: 'open' }])
+  expect(await values(a.id)).toEqual([])
+}, 300000)
+
+it.each([
+  ['den nyare är längre', undefined, 5],
+  ['den nyare är kortare', 3, undefined],
+])('2: samma timmar men annan periodlängd, %s', async (_name, olderNext, newerNext) => {
+  const a = await register(newId()), unknown = newId()
+  const older = file(wire(a.external, 3, 14, olderNext), wire(unknown))
+  send(older)
+  expect(await run(4)).toBe('[]')
+  expect(await state(older)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  const before = await values(a.id)
+  later()
+  const newer = file(newerRef(wire(a.external, 5, 14, newerNext)), wire(unknown, 5))
+  send(newer)
+  expect(await run(3)).toBe('[]')
+  // Ingen timme är ersatt eller ändrad. Punkten väntar på en handläggare.
+  expect(await state(newer)).toMatchObject({ phase: 'qualification', hours: 0, replies: [CONTRL, ERR] })
+  expect(await held(a.external)).toEqual([{ status: 'open' }])
+  expect(await replaced(older)).toEqual([{ n: 0, hours: 0 }])
+  expect(await replaced(newer)).toEqual([{ n: 0, hours: 0 }])
+  expect(await values(a.id)).toEqual(before)
+}, 300000)
+
+const addActor = async (member: boolean) => {
+  const actor = randomUUID()
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into auth.users(id,email,email_confirmed_at) values ('${actor}','${actor}@example.invalid',now());
+    insert into user_profiles(id,email,user_status) values ('${actor}','${actor}@example.invalid','active');
+    set session_replication_role=origin`)
+  if (member) await stack.db().exec(`set session_replication_role=replica;
+    insert into admin_users(user_id,role,is_active) values ('${actor}','super_admin',true);
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key)
+      values ('${c.id}','${actor}','company_admin','active',true,now(),'company_admin');
+    insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+      select '${actor}',company_id,permission_id,permission_key,effect,status,is_active from user_permissions
+      where user_id='${c.actor}' and company_id='${c.id}';
+    set session_replication_role=origin`)
+  return actor
+}
+it.each([
+  ['efter 8 av 24 timmar', () => step(8), 8, [c.actor, 'ny', 'ny']],
+  ['mellan svar och utkorg', () => interruptAt('public.ediel_outbox', 'true'), 24, [c.actor, c.actor, c.actor]],
+])('3: en annan behörig användare fortsätter %s', async (_name, interrupt, hours, chunks) => {
+  const a = await register(newId()), unknown = newId()
+  const payload = file(wire(a.external), wire(unknown))
+  const resume = await interrupt()
+  send(payload)
+  expect(await run()).not.toBe('[]')
+  await resume()
+  const other = await addActor(true), stranger = await addActor(false)
+  // Arbetslåset gäller även för en behörig användare.
+  await run(1, other)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours })
+  await expire(payload)
+  await run(1, stranger).catch(() => undefined)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours })
+  await expire(payload)
+  expect(await run(2, other)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  expect(await values(a.id)).toEqual(day())
+  // Varje steg visar vem som gjorde det.
+  expect(await rows(`select r.actor_id from gridex_e66_metering_stage.mixed_chunk_receipts r join ediel_messages m on m.id=r.source_id
+    where m.raw_payload=$1 order by r.start_ordinal`, [payload]))
+    .toEqual(chunks.map(actor => ({ actor_id: actor === 'ny' ? other : actor })))
+  expect(await rows(`select d.completed_by from gridex_e66_intake.point_deliveries d join ediel_messages m on m.id=d.source_id
+    where m.raw_payload=$1`, [payload])).toEqual([{ completed_by: other }])
+}, 300000)
+
+it('4: flera serier som svar på egen begäran får ett ärende direkt', async () => {
+  const a = await register(newId())
+  const [request] = await rows(`insert into grid_owner_data_requests(company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status)
+    values ($1,$2,$3,$4,$5,'meter_values','sent') returning *`, [c.id, account.customer, account.site, a.id, c.grid])
+  linked.request = request
+  const payload = file(wire(a.external), wire(a.external, 4, 15))
+  send(payload)
+  expect(await run()).toContain('e66_request_several_points')
+  expect(await cases(payload)).toEqual([{ status: 'open', reason: 'e66_delivery_failed', cause: 'e66_request_several_points' }])
+  await expire(payload)
+  await run()
+  // Ett ärende per fil, inga svar eller värden, och begäran är inte klar.
+  expect(await cases(payload)).toHaveLength(1)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [] })
+  expect(await values(a.id)).toEqual([])
+  expect(await rows('select status from grid_owner_data_requests where id=$1', [request.id])).toEqual([{ status: 'sent' }])
+  await rows('delete from grid_owner_data_requests where id=$1 and not exists(select from ediel_messages where grid_owner_data_request_id=$1)', [request.id])
+}, 300000)
+
+it('ett fel som inte går över får ett ärende, som stängs när filen går klart', async () => {
+  const a = await register(newId()), unknown = newId()
+  const payload = file(wire(a.external), wire(unknown))
+  const resume = await step(8)
+  send(payload)
+  await run()
+  await expire(payload)
+  await run()
+  expect(await cases(payload)).toEqual([])
+  await expire(payload)
+  await run()
+  expect(await cases(payload)).toMatchObject([{ status: 'open', reason: 'e66_delivery_failed' }])
+  expect(await rows(`select lease_token,ready_at>now()+interval '50 minutes' later from gridex_e66_intake.work w
+    join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])).toEqual([{ lease_token: null, later: true }])
+  await resume()
+  await expire(payload)
+  expect(await run(2)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  expect(await cases(payload)).toMatchObject([{ status: 'resolved' }])
+}, 300000)
+
+it('en punkt som byter bolag mitt i hålls och det nya bolaget får inga värden', async () => {
+  const a = await register(newId()), b = await register(newId()), unknown = newId()
+  const payload = file(wire(a.external), wire(b.external), wire(unknown))
+  const resume = await step(8)
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await resume()
+  const other = principals[1].id
+  await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query('update metering_points set company_id=$2 where id=$1 and company_id=$3', [a.id, other, c.id])
+  })
+  await expire(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours: 8 + 24, replies: [APERAK, CONTRL, ERR], unqueued: 0 })
+  expect(await held(a.external)).toEqual([{ status: 'open' }])
+  expect(await values(b.id)).toEqual(day())
+  for (const table of ['metering_values', 'normalized_metering_values'])
+    expect(await rows(`select count(*)::int n from ${table} where company_id=$1 and metering_point_id=$2`, [other, a.id])).toEqual([{ n: 0 }])
+  expect(await rows(`select count(*)::int n from ediel_messages where company_id=$1 and message_code='E66'`, [other])).toEqual([{ n: 0 }])
+  expect(await rows(`select count(*)::int n from ediel_unresolved_items where company_id=$1
+    and extracted_identifiers->>'externalMeteringPointId'=$2`, [other, a.external])).toEqual([{ n: 0 }])
+}, 300000)
+
+it('4: en öppen begäran som filen inte nämner blir ett ärende, och värdena lagras', async () => {
+  const a = await register(newId()), b = await register(newId())
+  const [request] = await rows<{ id: string }>(`insert into grid_owner_data_requests(company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status)
+    values ($1,$2,$3,$4,$5,'meter_values','sent') returning id`, [c.id, account.customer, account.site, a.id, c.grid])
+  const payload = file(wire(a.external), wire(b.external))
+  send(payload)
+  expect(await run(3)).toBe('[]')
+  expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL]))
+  expect(await values(a.id)).toEqual(day())
+  expect(await rows(`select status,extracted_identifiers->>'meteringPointId' point from ediel_unresolved_items where company_id=$1
+    and extracted_identifiers->>'dataRequestId'=$2`, [c.id, request.id])).toEqual([{ status: 'open', point: a.id }])
+  expect(await rows('select status from grid_owner_data_requests where id=$1', [request.id])).toEqual([{ status: 'sent' }])
 }, 300000)

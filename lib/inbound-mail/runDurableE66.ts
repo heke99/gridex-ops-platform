@@ -4,6 +4,7 @@ import { normalizeNextDurableE66 } from '@/lib/inbound-mail/normalizeDurableE66'
 import { qualifyNextDurableE66 } from '@/lib/inbound-mail/qualifyDurableE66'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
 import { readyNextDurableE66 } from '@/lib/inbound-mail/readyDurableE66'
+import { withE66FailureRecord } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 
 type SchedulerInput = {
@@ -120,12 +121,14 @@ export type QualificationReviewCounts = Partial<Record<QualificationReviewState,
 
 export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void) {
   const stages = {
-    readiness: () => readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }),
+    readiness: () => withE66FailureRecord(scope, onClaim =>
+      readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
     request: () => finishSealedE66Request(scope),
     ack: () => draftNextDurableE66Aperak(scope),
-    normalization: () => normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }),
+    normalization: () => withE66FailureRecord(scope, onClaim =>
+      normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }, onClaim)),
     qualification: async () => {
-      const outcome = await qualifyNextDurableE66(scope)
+      const outcome = await withE66FailureRecord(scope, onClaim => qualifyNextDurableE66(scope, onClaim))
       const { state } = outcome
       if (state === 'issuer_review' || state === 'request_review' || state === 'sg11_format_review' || state === 'mixed_prelinked_review' ||
           state === 'missing_peak_review' || state === 'peak_energy_review' ||

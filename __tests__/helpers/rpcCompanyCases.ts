@@ -153,6 +153,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_finish_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_registration_rejection_v1: { prepare: () => qualification }, gridex_review_e66_points_v1: { prepare: () => qualification },
   gridex_commit_e66_point_delivery_v1: { args: pick => ({ p_assessment: pick('gridex_received_sources.validation_assessments') }), prepare: () => qualification },
   gridex_read_e66_point_delivery_v1: { prepare: () => qualification },
+  gridex_record_e66_failure_v1: { args: () => ({ p_reason: 'e66_prov_unsupported' }), prepare: () => qualification },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
   gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
