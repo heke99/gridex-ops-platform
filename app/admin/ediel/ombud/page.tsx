@@ -6,6 +6,7 @@ import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import { addCalendarDays, currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
 import { getCompanyStatusCopy } from '@/lib/tenant/governance'
 import { COMPANY_LIFECYCLE_TRANSITIONS } from '@/lib/tenant/lifecycle'
@@ -54,6 +55,8 @@ function CompanyDecision({ status }: { status?: string | null }) {
   )
 }
 
+type ScopedSelect = ReturnType<ReturnType<typeof supabaseService.from>['select']>
+
 export default async function OmbudPage({ searchParams }: { searchParams: Promise<{ company?: string; status?: string; message?: string }> }) {
   const context = await requirePlatformAdminAccess()
   const params = await searchParams
@@ -63,7 +66,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
   const companies = await supabaseService.from('companies').select('id,name,status').order('name', { ascending: true }).limit(500)
   const options = [...(companies.data ?? [])]
   if (companyId && !companies.error && !options.some(company => company.id === companyId)) {
-    const selected = await supabaseService.from('companies').select('id,name,status').eq('id', companyId).maybeSingle()
+    const selected = await tenantDb(companyId).unscoped().from('companies').select('id,name,status').eq('id', companyId).maybeSingle()
     if (selected.data) options.push(selected.data)
   }
   const companyStatus = options.find(company => company.id === companyId)?.status
@@ -72,7 +75,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
         supabaseService.from('tenant_counterparty_relations')
           .select('id,environment,counterparty_actor_id,is_enabled,valid_from,valid_to,agent_notice_on,agent_handover,processing_reference,mandate_functions,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,svk_approved_on,svk_approval_reference')
           .eq('company_id', companyId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION).order('valid_from', { ascending: false }),
-        supabaseService.from('tenant_actor_roles').select('environment,role_code').eq('company_id', companyId),
+        tenantDb(companyId).from('tenant_actor_roles').select('environment,role_code') as ScopedSelect,
         supabaseService.from('platform_actor_identifiers').select('actor_id,identifier_value').eq('identifier_type', 'EdielId').order('identifier_value').limit(2000),
         supabaseService.rpc('gridex_admin_agent_activation_actor_v1', { p_actor_user_id: context.userId }),
       ])
