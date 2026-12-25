@@ -1130,6 +1130,11 @@ if (useNativeTransportProof) {
     })
     expect(result).toMatchObject({ fetchedMessages: 1, storedEmails: 1, processedJobs: 1, failedJobs: 0 })
     expect(result.edielMessageIds).toHaveLength(1)
+    const { listEdielMessages } = await import('@/lib/ediel/db')
+    const replies = await listEdielMessages({ companyId: company, direction: 'outbound', family: 'APERAK' })
+    expect(replies.filter(row => row.related_message_id === result.edielMessageIds[0])).toEqual([
+      expect.objectContaining({ company_id: company, grid_owner_id: networkId, ack_outcome: 'positive' }),
+    ])
     const detail = (await import('@/app/admin/operations/switches/[id]/page')).default
     const screen = await page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
     const summary = screen.replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ')

@@ -78,7 +78,7 @@ export async function nativeDatabase() {
       true
     )
       throw Error('Missing local platform role')
-    await admin.query('create database ' + name + ' template c1_work12')
+    await admin.query('create database ' + name + ' template c1_stable13')
   } finally {
     await admin.end()
   }

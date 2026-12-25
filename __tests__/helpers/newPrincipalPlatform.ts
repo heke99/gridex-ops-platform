@@ -96,6 +96,7 @@ export async function platform(db: PGlite) {
     '20270120632001_sender_profile_approval', '20270120633001_imported_contract_pdf_archive',
     ...(existsSync('supabase/migrations/20270120634001_customer_number_series.sql') ? ['20270120634001_customer_number_series'] : []),
     '20270120635001_catalog_intake_price_receipt',
+    '20270120637001_ack_shared_grid_owner',
     '20270120639001_imported_contract_price_hash',
   ]) await applyForwardMigration(db, name)
 

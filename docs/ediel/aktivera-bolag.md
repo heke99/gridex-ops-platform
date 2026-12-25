@@ -36,7 +36,7 @@ Välj rätt bolag i **/admin/customers/intake**. Registrera kunden, anläggninge
 
 För kunder med katalogpris provar vi både inskannade avtal och digital signering. Om en kund sparats med ofullständigt prisunderlag öppnar en behörig handläggare **Kontrollera ofullständigt prisunderlag** under avtalet på kundkortet. Jämför prisdelar, elområde, datum och kund mot originalet och bifoga det signerade avtalet. Välj **Avvikelse eller osäkerhet, skapa ärende** om underlagen skiljer sig. Skapa inte om kunden och ändra inte priset för att komma vidare.
 
-Vid **Slutför leverantörsbyte** stoppade kontrollen av avtalets prisidentitet (`customer_contracts_billing_identity_check`) både en tidigare kontroll med individuellt pris och det inskannade avtalet med katalogpris. I det senare fallet saknades kontrollsumman på kundavtalet trots att priskvittot, produktversionen, publiceringsversionen och elområdet fanns. Det digitalt signerade avtalet hade en kontrollsumma. Utred avvikelsen innan leveransen aktiveras.
+När nätägaren har bekräftat bytet och startdagen har kommit väljer du **Slutför leverantörsbyte**. Kontrollera att sidan visar **Leverantörsbytet är slutfört.** Vid ny import av ett inskannat avtal kopplas priskvittots kontrollsumma till avtalet. Avviker kontrollsumman avbryts importen. Äldre avtal måste granskas separat.
 
 Handläggaren ser namn på bolagets egna och gemensamma verifierade nätägare. Saknas nätägaren, be en plattformsadministratör kontrollera registret, Ediel-id och rutten. Välj inte ett annat nät för att komma vidare. Välj elområde i listan och ange nätområdeskoden från underlaget. Kontrollera att samma område har registrerat balansansvar.
 
@@ -58,7 +58,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 ### Mätvärden och fakturaunderlag
 
 * På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Efter den simulerade sändningen visade det första bytet nätägarens bekräftade startdatum och väntade till svensk midnatt. Kontrollera att anläggnings-id i intaget stämmer med mätpunktens id. För nya kunder med samma giltiga svenska anläggnings-id i båda fälten sparas det nu även på mätpunktens Ediel-koppling. Äldre rader ändras inte av intaget.
-* Granska kvittensen separat. I provet stoppades en utgående kvittens med `ediel_ack_atomic_foreign_source_resource`. Den valda nätägaren tillhör plattformens gemensamma register. Övriga angivna kopplingar i meddelandet tillhörde det nya bolaget.
+* Kontrollera att APERAK hör till rätt bolag och rätt original. En gemensam nätägare ska ha kvar sin koppling i svaret. Vid flera möjliga träffar behöver du kontrollera vilket Ediel-id och vilken miljö som hör till rutten.
 * Nätägarens simulerade E66 för det första bekräftade dygnet togs emot på rätt kund och punkt. Utan underlag om utfärdarens historik väntar mätvärdena på granskning. Med simulerat externt underlag stannade normaliseringen på `utilts_consumption_grid_owner_changed`. Den prövar nätägaren mot det egna bolaget. Inga kvartar gick då vidare till fakturering och inget första fakturautkast kunde verifieras. Låt ärendet vänta på granskning. Registrera inte dubbla mätvärden eller en kopia av nätägaren.
 
 ### Lokalt prov för ett nytt bolag
@@ -73,7 +73,7 @@ Inloggning, e-posttjänst, domänkontroll, certifikatuppslag och portalresultat 
 
 ### Fortsatt prov med lokal PostgreSQL
 
-Provkörningen kräver en egen tillfällig PostgreSQL-instans utan andra användare. Använd en privat Unix-socket direkt under `/tmp`, ett separat provkonto `agent` med rätt att skapa en databas och växla till `postgres`, rollen `service_role` med förberedda plattformsrättigheter och en tom provmall `c1_work12` med det kanoniska schemat före de framåtriktade migreringarna i `newPrincipalPlatform.ts`. Ingen anslutning till en extern databas behövs. Drivrutinen `pg` hämtas från en separat lokal installation.
+Provkörningen kräver en egen tillfällig PostgreSQL-instans utan andra användare. Använd en privat Unix-socket direkt under `/tmp`, ett separat provkonto `agent` med rätt att skapa en databas och växla till `postgres`, rollen `service_role` med förberedda plattformsrättigheter och en tom provmall `c1_stable13` med det kanoniska schemat före de framåtriktade migreringarna i `newPrincipalPlatform.ts`. Ingen anslutning till en extern databas behövs. Drivrutinen `pg` hämtas från en separat lokal installation.
 
 Bara klockan för den tillfälliga databasprocessen ska läsa filen `seconds` i socketkatalogen. Börja på 0. Ett atomiskt filbyte till ett heltal mellan 0 och 31 622 400 ska lägga till så många sekunder till processens tid. Klockan måste fortsätta gå. Använd inte systemklockan eller en delad instans. Provet kontrollerar tidsförskjutningen, nollställer filen och tar bort sin egen databaskopia vid avslut. Kassera hela provinstansen om körningen avbryts.
 
@@ -87,7 +87,7 @@ env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NEXT_TELEMETRY_DISABLED=1 npm_conf
   --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
 ```
 
-Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar att ett avbrutet aktiveringsförsök lämnar bytet öppet. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
+Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
 
 ## Återaktivering efter ändrade uppgifter
 
