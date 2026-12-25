@@ -1,11 +1,15 @@
 {
- "sha": "c6a3ba12a30c2119d85030fe4d91e4719c467317",
+ "sha": "442a99ac5f7f8b51b5f0a114e4e8a9f36d18aa9a",
  "shards": 1,
  "typecheck": true,
  "files": [
   "__tests__/customer-sites-business-view.test.ts",
+  "__tests__/ediel-ops-03-code-release-evidence.test.ts",
   "__tests__/ediel-r4456-serier-visning.test.ts",
+  "__tests__/inbound-review-manual-inbound-retry.test.ts",
   "__tests__/invoice-file-distribution-feedback.test.ts",
+  "__tests__/manual-mail-automatic-ingestion.test.ts",
+  "__tests__/manual-mail-document-routing.test.ts",
   "__tests__/r4456-self-billing-ui.test.ts"
  ],
  "native": []
