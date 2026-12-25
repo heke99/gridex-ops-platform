@@ -1,15 +1,9 @@
 {
- "sha": "d04a79f84ba4561b9c282c946d3d32e4c9a7526c",
+ "sha": "0fed27a90ce3d10422d226b8dd8215064834be80",
  "shards": 1,
- "typecheck": true,
- "files": [
-  "__tests__/admin-website-application-copy.test.ts",
-  "__tests__/ediel-poll-routing-outcome.test.ts",
-  "__tests__/inbound-mail-page-read-availability.test.ts",
-  "__tests__/manual-request-diagnostics-page.test.ts",
-  "__tests__/proof-ops-ediel-outbox-send-button.test.ts",
-  "__tests__/r4456-readiness-feedback.test.ts",
-  "__tests__/r4456-swedish-feedback.test.ts"
- ],
- "native": []
+ "typecheck": false,
+ "files": [],
+ "native": [
+  "scripts/ediel-at-z03h-z04h-supplier-native.test.ts"
+ ]
 }
