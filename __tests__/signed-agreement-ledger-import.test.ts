@@ -1,3 +1,4 @@
+import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
 import fs from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -353,5 +354,24 @@ describe('24.2g katalogpris på inskannat avtal', () => {
     await scan()
     expect(await compare(115)).toEqual({...revised,status:'signed'})
     expect(await receipt(snapshot)).toEqual(old)
+  })
+  it('kräver ärende när visat SE4-pris ändrats i den prioriterade komponentlistan', async () => {
+    await register()
+    const old = await receipt(snapshot)
+    await migrate()
+    const changed = { ...frozen, base_price_components_snapshot: [fixed('SE1',1.22), fixed('SE4',1.40)] }
+    expect(intakeAreaPrices({contract_type:'fixed',commercial_snapshot:changed})).toEqual({SE1:122,SE4:140})
+    await db.query('update contract_offers set commercial_snapshot=$1 where id=$2',[JSON.stringify(changed),offer])
+    const answer = await compare(115)
+    expect(await receipt(snapshot)).toEqual(old)
+    expect(answer).toEqual({status:'review'})
+    expect((await db.query('select status from customer_operation_events')).rows).toEqual([{status:'needs_review'}])
+  })
+
+  it('kräver ärende när avtalsområdet ändrats sedan ursprungskvittot skapades', async () => {
+    await register()
+    await migrate()
+    await db.query("update customer_contracts set price_area_used='SE1' where id=$1",[contract])
+    expect(await compare(115)).toEqual({status:'review'})
   })
 })
