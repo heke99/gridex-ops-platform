@@ -565,16 +565,18 @@ Mottaget: 19.0, 19.5, 20.1, 20.2, 20.4, 20.5, 20.6 och 20.7. Utmärkt arbete. **
 
 Samling 13 är den sista samlingen. Därför gäller nu: bygg inga nya funktioner. Leta fel som skulle drabba riktiga kunder, bevisa dem med ett rött prov och rätta bara det som är bevisat. Bas för allt nytt: `claude/r4456-samling-12b` (8b4be72f8 eller senare) plus de egna delar som behövs. Dela gärna upp er på flera agenter. En gren och ett KLAR per del. Finns inget fel: skriv KLAR med vad som provades.
 
+**Svar 21.3:** Ja, din avgränsning är rätt. Gör vanliga funktionsprov: tre bolag, gemensamt ombud och gemensam transportadress, där varje väg som kom i samling 10–13 bara ger och ändrar det egna bolagets uppgifter. Samordnaren låter en egen granskare gå igenom behörigheterna i databasen.
+**20.8 = 35f65f0ce (mig 20270120618000).** Codex 2 gör den inte och fortsätter med 21.4.
+
 **Codex 1**
 - **21.0 FÖRST: flytta 1.13/1.14 till samling 13.** Delen är färdig och granskad på main: `claude/r4456-1-13-1-14-undertyp-antal`, bbc2ec5a3b1b315907a51228ad7af7db2e412d41, migrering 20270102900000. Den är inte körd någonstans. Lägg den ovanpå `claude/r4456-samling-12b` på egen gren `codex/r4456-21.0`, med **nytt nummer 20270120602000** (samma innehåll, omskrivet mot de funktioner som samling 11 och 12 har ändrat). Den gamla filen ska inte följa med. Fem migreringar rör samma funktioner och får inte ändras: 20270103200000, 20270103300000, 20270120250001, 20270120340001 och 20270120519000. Båda sidornas villkor måste finnas kvar i slutresultatet, visa det med prov för varje funktion. Granskningens små fynd tas med: uppgiftstexten vid dubbla ärendereferenser (Z05, Z15), tom anläggning med kodlista (`:::9`) ger 41 även för Z04, Z05 och Z15, och `gridex_ediel_retention_owner` ska kunna köra `prepared_reading_v1`. Proven för Z14N i `ediel-prodat-z04-persisted-ack` och `r4456-z04a-z04d-svar` ska vara gröna.
   Skriv också ett prov i repot som mäter låstiden med 999 anläggningar i ett meddelande. Båda granskarna granskar den omnumrerade versionen på nytt.
 - **20.3** enligt tidigare ordning.
 - **21.1 Mottagning till faktura med de riktiga köarbetarna.** 19.0 provades inte med ett fullständigt omspel. Kör rå fil → mottagning → kvittens → matchning → mätvärden → faktureringsunderlag → fakturautkast med de riktiga arbetarna, för ett eget bolag och två uppdragsbolag. Ta med: fil i fel ordning, samma fil två gånger, rättade värden efter fakturering, kundbyte mitt i månaden och en fil för okänd mätpunkt.
 - **21.2 Fel i en kund får aldrig stoppa bolaget.** Gå igenom varje månads- och nattjobb som går över flera kunder eller bolag (fakturering, export, avstämning, påminnelser, krediter, BRP, arkiv). Pröva ett kastat fel för en kund mitt i körningen. Resten ska gå klart och kunden ska få ett ärende. 13.7d/13.7e (`require_history_needs_v1`) är tagen.
-- **21.3 Uppdragsbolag, fientlig genomgång.** Tre bolag med samma ombud och samma transportadress. Försök läsa, ändra och skicka över bolagsgränsen genom varje API-väg, serveråtgärd, jobb och SECURITY DEFINER-funktion som kom i samling 10–13.
+- **21.3 Bolagsgränsen för uppdragsbolag.** Se svaret ovan.
 
 **Codex 2**
-- **20.8** pusha.
 - **21.4 Vanliga sommarmånader i portalen.** Er rapport till 20.7 visar 47 kWh i portalen och 48 kWh på fakturaunderlaget för juni. Kund, portal och faktura ska visa samma månad. Rätta portalens månad till samma normaltidsgräns som underlaget, även vid årsskiftet och i exporten. Dygnsvyn för kunden får fortsätta visa svensk tid, men summan för månaden ska vara densamma som på fakturan.
 - **21.5 Repetition av 1 april 2027.** Kör klockan från 30 mars till 3 april: byte av PRODAT- och UTILTS-utgåva, köade meddelanden över midnatt, svar på meddelanden från före bytet, omsändning och Z14 med E2SE7A. Inget får skickas i fel utgåva och inget får fastna utan ärende.
 - **21.6 Repetition av 1 juli 2027.** Samma sak för anvisad leverans och roller per område, för tre bolag varav ett utan den rollen.
