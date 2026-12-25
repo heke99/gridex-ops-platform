@@ -2,10 +2,14 @@ import type { CompensationResult } from './compensation'
 import { selfBillingRpc, type Document } from './selfBilling'
 
 /**
- * Avdrag för produktion på elfakturor. Av tills utkast, godkännande, filer och saldo finns i samma leverans.
- * Bara planeringen läser flaggan. En faktura som redan har ett avdrag visas alltid med rätt belopp.
+ * Avdrag för produktion på elfakturor. Bara planeringen läser flaggan. En faktura som redan har ett avdrag
+ * visas alltid med rätt belopp. Inget händer av sig självt: varje faktura och utbetalning godkänns av en person.
  */
-export function productionOffsetEnabled(): boolean { return false }
+export function productionOffsetEnabled(): boolean { return true }
+
+/** Databasen har inte funktionen än. Då finns inget avdrag, och ersättningen ligger kvar till nästa körning. */
+export const productionFunctionMissing = (error: { code?: string; message?: string }, name: string) =>
+  error.code === 'PGRST202' || error.code === '42883' && Boolean(error.message?.includes(name))
 
 /** Hur ett färdigt belopp når kunden. Databasen avgör i `settlement_form_v1`, ingen annan kod räknar ut det. */
 export type SettlementForm = 'self_billing' | 'deduction_only'

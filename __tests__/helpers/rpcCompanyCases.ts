@@ -112,6 +112,14 @@ const credit = `delete from gridex_production_settings.credit_ledger; delete fro
   insert into gridex_production_settings.credit_ledger(company_id,customer_id,kind,amount_ore,reason,created_by)
   select company_id,id,'opening',50000,'PROV ingående',company_id from public.customers where company_id in ('${COMPANY.A}','${COMPANY.B}')`
 const proposed = `${credit.replace(' delete from gridex_production_settings.production_payouts;', '')}; ${both('gridex_production_settings.production_payouts', "status='proposed',amount_ore=100,reason='manual',due_on=null,account_last_digits=null,approved_by=null,approved_at=null,completed_by=null,completed_at=null,reference=null")}`
+const exportCompany = (provider: string) => both('public.companies', `invoice_export_target_system='${provider}',billing_provider_environment='test',invoice_export_enabled=true,legal_company_id=null`)
+/** Fakturan, posten och körningen i samma bolag hör ihop och väntar på granskning. */
+const invoiceItem = `update public.invoice_export_items i set status='pending',environment='test',provider='capway_aptic',export_file_id=null,metadata='{}',export_run_id=(select r.id from public.invoice_export_runs r where r.company_id=i.company_id limit 1),
+    billing_underlay_id=(select u.id from public.billing_underlays u where u.company_id=i.company_id limit 1);
+  update public.invoice_export_runs set environment='test',provider='capway_aptic'; update public.customer_invoices v set status='draft',metadata='{}',partner_invoice_reference=v.id::text,invoice_export_item_id=(select i.id from public.invoice_export_items i where i.company_id=v.company_id limit 1)`
+/** Ett underlag för ersättning som inte är bokat och ingen faktura som väntar. */
+const unbooked = `delete from gridex_production_settings.settled_invoices; delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.invoice_offsets;
+  update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
   ediel_book_production_balance_v1: { args: () => ({ p_request_id: REQUEST, p_kind: 'correction', p_amount_ore: 100 }), prepare: () => credit },
@@ -269,4 +277,21 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_producer_handlers_v1: { as: 'authenticated' },
   gridex_last_resort_takeover_v1: { args: () => ({ p_grid_area: 'TST', p_day: '2027-07-02' }), prepare: () => message('PRODAT', 'Z04') },
   last_resort_request_role_v1: { args: () => ({ p_grid_area: 'TST', p_day: '2027-07-02' }) },
+  // Avdrag för produktion på elfakturan. Provbolagens rader kopplas ihop, så att B:s rad hade gått att använda om gränsen brast.
+  ediel_settle_zero_invoice_v1: { args: pick => ({ p_export_item_id: pick('invoice_export_items') }), prepare: () => invoiceItem },
+  ediel_save_settled_invoice_delivery_v1: { args: () => ({ p_method: 'paper', p_status: 'task' }), prepare: () => both('gridex_production_settings.settled_invoices', "delivery_status='waiting',delivery_method=null,delivery_reference=null") },
+  ediel_plan_production_offsets_v1: { args: () => ({ p_billing_month: '2026-12' }), prepare: () => `${run()}; ${unbooked}` },
+  ediel_production_without_invoice_v1: { args: () => ({ p_billing_month: '2026-12', p_approve_sha256: null }), prepare: () => unbooked },
+  ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
+  gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
+  gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
+  gridex_approve_consolidated_invoice_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }), prepare: () => 'delete from gridex_billing_source.price_series_invoice_drafts' },
+  gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
+  gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),
+    prepare: () => `delete from gridex_invoice_file_archive.mixed_members; ${exportCompany('file_export')}; ${both('gridex_invoice_groups.drafts', "billing_month='2026-12',environment='test',provider='file_export'")}` },
+  gridex_approve_invoice_export_item_v1: { args: pick => ({ p_export_item_id: pick('invoice_export_items'), p_expected_context: { item: {}, invoice: {}, underlay: {}, pricing_run: {} }, p_review_hash: 'a'.repeat(64) }), prepare: () => `${exportCompany('nordfin')}; ${invoiceItem}` },
+  gridex_approve_invoice_test_item_v1: { args: pick => ({ p_invoice_export_item_id: pick('invoice_export_items'), p_approval: { status: 'approved', approval_source: 'invoice_test_center', review_hash: 'a'.repeat(64), calculation_snapshot_sha256: 'b'.repeat(64), approved_by: PLATFORM_ADMIN } }),
+    prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
+  gridex_reserve_capway_dispatch_entry_v1: { args: pick => ({ p_item: pick('invoice_export_items'), p_invoice: pick('customer_invoices'), p_run: pick('invoice_export_runs'), p_phase: 'create', p_review_hash: 'a'.repeat(64), p_request_hash: 'b'.repeat(64), p_target_guid: null }),
+    prepare: () => `${exportCompany('capway_aptic')}; ${invoiceItem}` },
 }

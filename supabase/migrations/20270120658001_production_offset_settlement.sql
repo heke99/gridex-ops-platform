@@ -281,6 +281,10 @@ BEGIN
  IF p_company_id IS NULL OR p_actor_user_id IS NULL OR p_billing_month IS NULL OR p_billing_month !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' THEN
   RAISE EXCEPTION 'production_offset_input_invalid' USING ERRCODE = '22023';
  END IF;
+ IF public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (SELECT FROM public.company_memberships m
+   WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id AND m.status = 'active' AND m.is_active) THEN
+  RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501';
+ END IF;
  -- Only the owner of the month may plan, as for the drafts themselves.
  PERFORM FROM public.automation_locks l WHERE l.company_id = p_company_id AND l.lock_key = 'billing-monthly-prepare:'||p_company_id||':'||p_billing_month
   AND l.lock_token = p_lock_token AND l.expires_at > clock_timestamp();

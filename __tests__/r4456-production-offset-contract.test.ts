@@ -36,7 +36,7 @@ async function refused(run: () => Promise<unknown>, message: string | RegExp) {
 
 describe('amount to pay', () => {
   it('is the invoice amount without production and the net amount with it', () => {
-    expect(productionOffsetEnabled()).toBe(false)
+    expect(productionOffsetEnabled()).toBe(true)
     expect(amountToPay({ amount_inc_vat: '1000.00' })).toBe(1000)
     expect(amountToPay({ amount_inc_vat: 1000, amount_to_pay: null })).toBe(1000)
     expect(amountToPay({ amount_inc_vat: null })).toBeNull()
