@@ -32,6 +32,14 @@ FOUNDATION_EXEC="$(mktemp)"
 TIMESTAMP_EXEC="$(mktemp)"
 SOURCE_RESTORE_REQUIRED=0
 LOCAL_STACK_START_ATTEMPTED=0
+# Fixed names only. They say where a replay stopped, never what a command printed.
+REPLAY_STEP=preflight
+REPLAY_INPUT=""
+REPLAY_START_RECEIPT="$(mktemp)"
+# Bash has restored the caller's own output when the EXIT trap runs. Remember
+# the private file that a sourcing workflow redirected this replay to.
+REPLAY_LOG=""
+if [[ -e /proc/self/fd/2 ]]; then REPLAY_LOG="$(readlink /proc/self/fd/2)" || REPLAY_LOG=""; fi
 # Supautils <=3.2.2 crashes on actual EXECUTE-denied calls for hint roles.
 # The vendor-fixed image preserves the real 42501 and every RLS/ACL test.
 # https://github.com/supabase/supautils/issues/214#issuecomment-5312009974
@@ -93,6 +101,67 @@ except (OSError, ValueError, KeyError):
     pass  # Diagnostics never prevent the existing cleanup.
 PY_CAPTURE_ERROR_BOUNDARY
   fi
+  # A replay that fails must say why. The callers keep its output in a private
+  # file, so an early failure otherwise leaves neither a reason nor an artifact.
+  if [[ "$gridex_replay_exit" != 0 && -n "${REPLAY_STEP:-}" && "$REPLAY_STEP" != complete ]]; then
+    python3 - "$gridex_replay_exit" "$REPLAY_STEP" "${REPLAY_INPUT##*/}" "${REPLAY_START_RECEIPT:-}" "$ROOT" "${REPLAY_LOG:-}" <<'PY_REPLAY_FAILURE_REASON'
+import json, os, pathlib, re, shutil, stat, subprocess, sys
+code, step, source, receipt_path, root, output = sys.argv[1:]
+def fixed(value, pattern, fallback):
+    return value if re.fullmatch(pattern, value) else fallback
+fields = [('step', fixed(step, r'[a-z_]{1,40}', 'unknown')), ('exit_code', fixed(code, r'[0-9]{1,3}', 'unknown'))]
+if fixed(source, r'[A-Za-z0-9_.-]{1,160}', ''):
+    fields.append(('input', source))
+if step == 'start':
+    try:
+        receipt = json.loads(pathlib.Path(receipt_path).read_text())
+        fields += [('cause', fixed(str(receipt['cause']), r'[a-z_]{1,40}', 'unknown')),
+                   ('attempts', fixed(str(receipt['attempts']), r'[1-3]', 'unknown'))]
+    except (OSError, ValueError, KeyError, TypeError):
+        fields.append(('cause', 'unknown'))
+line = '[GRIDEX-REPLAY-FAILURE] ' + ' '.join(f'{name}={value}' for name, value in fields)
+print(line, file=sys.stderr, flush=True)
+try:
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as stream:
+            stream.write('`' + line + '`\n')
+except OSError:
+    pass
+runner_temp = os.environ.get('RUNNER_TEMP')
+if not runner_temp:
+    raise SystemExit(0)
+evidence = pathlib.Path(runner_temp) / 'gridex-replay-failure'
+try:
+    # Never follow or reuse a path that this failure did not create.
+    os.mkdir(evidence, 0o700)
+    (evidence / 'reason.txt').write_text(line + '\n')
+except OSError:
+    raise SystemExit(0)
+# The log leaves the private file only as a bounded tail that the existing
+# credential redaction has completed. Without redaction only the reason remains.
+log = pathlib.Path(receipt_path + '.replay-tail')
+try:
+    source_log = os.open(output, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(source_log, 'rb') as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError
+        size = os.fstat(stream.fileno()).st_size
+        stream.seek(max(0, size - 262144))
+        if size > 262144:
+            stream.readline()
+        with open(os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as tail:
+            tail.write(b''.join(stream.read().splitlines(keepends=True)[-300:]))
+    subprocess.run([sys.executable, root + '/scripts/gridex-redact-native-evidence.py',
+        '--root', str(log), '--line-records', str(log)], stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, timeout=60, check=True)
+    shutil.move(log, evidence / 'replay-tail.log')
+except (OSError, subprocess.SubprocessError):
+    pass
+finally:
+    log.unlink(missing_ok=True)
+PY_REPLAY_FAILURE_REASON
+  fi
   if [[ -z "${EXTERNAL_DB:-}" && "$LOCAL_STACK_START_ATTEMPTED" == 1 ]]; then
     supabase stop --no-backup >/dev/null 2>&1 || true
   fi
@@ -108,7 +177,7 @@ PY_CAPTURE_ERROR_BOUNDARY
     cp -a "$HOLD"/. "$MIGRATIONS"/ 2>/dev/null || true
     cp "$SEED_BACKUP" "$SEED" 2>/dev/null || true
   fi
-  rm -rf "$HOLD" "$LEDGER_MARKERS" "$SEED_BACKUP" "$FOUNDATION_EXEC" "$TIMESTAMP_EXEC"
+  rm -rf "$HOLD" "$LEDGER_MARKERS" "$SEED_BACKUP" "$FOUNDATION_EXEC" "$TIMESTAMP_EXEC" "${REPLAY_START_RECEIPT:-}"
 }
 if [[ "${GRIDEX_CAPTURE_ERROR_BOUNDARY:-0}" == 1 ]]; then
   unset GRIDEX_CAPTURE_REPLAY_SOURCE GRIDEX_CAPTURE_REPLAY_LINE
@@ -401,13 +470,14 @@ if [[ -z "$EXTERNAL_DB" ]]; then
   printf '%s' "$REPLAY_POSTGRES_VERSION" > "$REPLAY_PG_VERSION_PATH"
   echo "local_replay_postgres_image=$REPLAY_POSTGRES_VERSION"
   LOCAL_STACK_START_ATTEMPTED=1
+  REPLAY_STEP=start
   # The existing Python owner hook runs the same start argv and restores
   # blocking stdout/stderr before any owner SQL or later replay C client.
   # Qualify the same empty local platform for every CURRENT clean consumer.
   # The original shell/EXIT trap keeps the stack alive through its consumers.
   # Only the independent owner SQL is pinned here: no clean/helper hash cycle.
-  python3 - "$ROOT/scripts/sql/gridex-local-storage-owner-bootstrap.sql" <<'PY_GRIDEX_LOCAL_STORAGE_OWNER'
-import hashlib,json,os,pathlib,subprocess,sys
+  python3 - "$ROOT/scripts/sql/gridex-local-storage-owner-bootstrap.sql" "$REPLAY_START_RECEIPT" <<'PY_GRIDEX_LOCAL_STORAGE_OWNER'
+import hashlib,json,os,pathlib,re,subprocess,sys,tempfile,time
 def output_blocking_state():
     try:
         return [os.get_blocking(1), os.get_blocking(2)]
@@ -437,17 +507,94 @@ def restore_blocking_output(before, boundary):
     except OSError:
         raise SystemExit('local_storage_blocking_output_postcondition_failed')
 
-before_start_output = output_blocking_state()
-try:
+# Only the start of the empty local stack may run again, and only when the CLI's
+# own last error is a download, an occupied port or a health check. The replay
+# has applied nothing yet. A failed SQL statement never matches.
+START_FAILURES = (
+    ('sql_failed', False, r'SQLSTATE|At statement:'),
+    ('image_pull', True, r'^failed to (?:pull docker image|display json stream): '),
+    ('port_in_use', True, r'^failed to start docker container .*(?:port is already allocated|address already in use)'),
+    ('container_start', False, r'^failed to (?:start|create) docker container'),
+    ('unhealthy', True, r'^\S+ container is not (?:ready|running): '),
+    ('container_exit', False, r'^error running container: '),
+    ('database_connection', False, r'^failed to connect to postgres'),
+    ('docker_unavailable', False, r'Cannot connect to the Docker daemon|^failed to inspect docker image: '),
+    ('wrapper_refused', False, r'^local_storage_'),
+)
+RETRY_WAITS = (5, 15)
+
+def start_failure(output):
+    text = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output.decode('utf-8', 'replace'))
+    # The CLI prints its final error last. Container logs and its own download
+    # retries come before it and must not decide the cause.
+    for line in reversed(text.splitlines()):
+        line = re.sub(r'^\W*error:\s+', '', line.strip(), flags=re.I)
+        for cause, retry, pattern in START_FAILURES:
+            if re.search(pattern, line):
+                return cause, retry
+    return 'unknown', False
+
+def start_once():
+    before_start_output = output_blocking_state()
     try:
-        start_result = subprocess.run(['supabase','start','-x',
-            'studio,imgproxy,mailpit,edge-runtime,logflare,vector'],check=False)
-    except OSError:
-        raise SystemExit('local_storage_start_invocation_failed')
-finally:
-    restore_blocking_output(before_start_output, 'current_clean_start')
-if start_result.returncode != 0:
-    raise SystemExit(128-start_result.returncode if start_result.returncode<0 else start_result.returncode)
+        # A file, not a pipe: a process that outlives the CLI cannot hold this up.
+        with tempfile.TemporaryFile() as stream:
+            def forward():
+                chunk = os.pread(stream.fileno(), 65536, forward.sent)
+                while chunk:
+                    view = memoryview(chunk)
+                    while view:
+                        view = view[os.write(1, view):]
+                    forward.sent += len(chunk)
+                    chunk = os.pread(stream.fileno(), 65536, forward.sent)
+            forward.sent = 0
+            try:
+                child = subprocess.Popen(['supabase','start','-x',
+                    'studio,imgproxy,mailpit,edge-runtime,logflare,vector'],stdout=stream,stderr=subprocess.STDOUT)
+            except OSError:
+                raise SystemExit('local_storage_start_invocation_failed')
+            while True:
+                finished = child.poll() is not None
+                forward()
+                if finished:
+                    break
+                time.sleep(0.2)
+            size = os.fstat(stream.fileno()).st_size
+            return child.returncode, os.pread(stream.fileno(), 65536, max(0, size - 65536))
+    finally:
+        restore_blocking_output(before_start_output, 'current_clean_start')
+
+attempt = 0
+while True:
+    attempt += 1
+    start_code, start_output = start_once()
+    if start_code == 0:
+        break
+    cause, retry = start_failure(start_output)
+    pathlib.Path(sys.argv[2]).write_text(json.dumps({'cause': cause, 'attempts': attempt}))
+    note = f'[GRIDEX-REM-002 replay] local start attempt {attempt} failed: cause={cause}'
+    if retry and attempt <= len(RETRY_WAITS):
+        # The next attempt needs an empty stack: this project's own stop must succeed.
+        try:
+            stopped = subprocess.run(['supabase','stop','--no-backup'],stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,timeout=120,check=False).returncode == 0
+        except (OSError,subprocess.TimeoutExpired):
+            stopped = False
+        if stopped:
+            wait = RETRY_WAITS[attempt-1]
+            print(note + f'; clean retry in {wait}s', flush=True)
+            if os.environ.get('GITHUB_STEP_SUMMARY'):
+                try:
+                    with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+                        summary.write('`' + note + '; retried`\n')
+                except OSError:
+                    pass
+            time.sleep(wait)
+            continue
+        note += '; own stack could not be stopped, no retry'
+    print(note, flush=True)
+    raise SystemExit(128-start_code if start_code<0 else start_code)
+pathlib.Path(sys.argv[2]).write_text(json.dumps({'cause': 'storage_owner_bootstrap', 'attempts': attempt}))
 owner_sql=pathlib.Path(sys.argv[1])
 if owner_sql.is_symlink() or not owner_sql.is_file() or hashlib.sha256(owner_sql.read_bytes()).hexdigest()!='c01914b7343bb6d84729ccf96b6ff442e78bf46dcd96b563d7f137d970db18c0':
     raise SystemExit('local_storage_owner_sql_source_unknown')
@@ -477,12 +624,15 @@ else
   # External mode therefore carries NO ledger provenance and is a diagnostic
   # replay of the schema only.
   echo "[GRIDEX-REM-002 replay] provisioning Supabase-compatible surface on the external database"
+  REPLAY_STEP=external_bootstrap
   psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$SUPABASE_BOOTSTRAP"
 fi
+REPLAY_STEP=migrations
 
 apply_sql(){
   local file="$1"
   test -f "$file" || { echo "missing replay source $file" >&2; exit 1; }
+  REPLAY_INPUT="$file"
   echo "[GRIDEX-REM-002 replay] applying ${file#$ROOT/}"
   if [[ "${file##*/}" == 20261001000500_ediel_artifact_retention_decision_and_purge.sql ]]; then
     psql "$DB_URL" -XAtq -v ON_ERROR_STOP=1 -f "$ROOT/scripts/sql/ediel-retention-replay-role-diagnostic.sql"
@@ -527,6 +677,8 @@ while IFS= read -r file; do
   fi
   apply_sql "$file"
 done < "$TIMESTAMP_EXEC"
+REPLAY_STEP=verification
+REPLAY_INPUT=""
 if [[ "$poa_live_prerequisite_applied" != true ]]; then
   echo "verified POA live-schema prerequisite boundary was not reached before 20260824140830" >&2
   exit 1
@@ -604,3 +756,4 @@ PY
 psql "$DB_URL" -X -v ON_ERROR_STOP=1 -v replay_migration_version="$REPLAY_MIGRATION_VERSION" \
   -f "$ROOT/scripts/sql/gridex-replay-refresh-runtime-readiness.sql"
 echo '[GRIDEX-REM-002 replay] PASS: empty local Supabase -> verified reconstructed foundation -> canonical checksum-pinned history -> CLI-owned observed dev ledger'
+REPLAY_STEP=complete
