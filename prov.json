@@ -1,10 +1,9 @@
 {
- "sha": "ce6f0b0eba32b2d9fa7a48d5205c0023a905dd77",
+ "sha": "415e0d1276ff893e8ca70d7763f13f6250094c29",
  "shards": 1,
  "typecheck": false,
  "files": [],
  "native": [
-  "scripts/ediel-sc014-technical-intake-native.test.ts",
-  "scripts/ediel-source-owner-native.test.ts"
+  "scripts/ediel-at-z01-supplier-native.test.ts"
  ]
 }
