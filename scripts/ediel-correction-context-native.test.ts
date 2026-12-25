@@ -773,7 +773,8 @@ it('outbound helper archive preparation failure never reaches callback or provid
 })
 it('outbound fixture preflight retains actual Z08H wire validation',async()=>{
  const {preflightEdielMessageRow}=await import('@/lib/ediel/core/messageBuilder')
- const wire=closureFixture({reason:'Z25'}).wire.replace('BGM+Z05','BGM+Z08').replace('Synthetic','Ångström')
+ // Field 211 of a sent Z08H lies at 00.00 market time.
+ const wire=closureFixture({reason:'Z25',minute:'202610150000'}).wire.replace('BGM+Z05','BGM+Z08').replace('Synthetic','Ångström')
  const companyId=randomUUID(),parsed=await outboundParsed(wire,companyId)
  const result=preflightEdielMessageRow({id:randomUUID(),company_id:companyId,environment:'test',direction:'outbound',message_family:'PRODAT',message_standard:'edifact',message_code:'Z08',message_version:'E2SE6A',raw_payload:wire,parsed_payload:parsed,application_reference:'23-DDQ-PRODAT',sender_ediel_id:'12345',receiver_ediel_id:'54321'} as unknown as import('@/lib/ediel/types').EdielMessageRow,'send')
  expect(result.issues.filter(i=>i.severity==='error')).toEqual([])

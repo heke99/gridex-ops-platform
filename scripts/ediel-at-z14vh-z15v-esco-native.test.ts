@@ -521,7 +521,7 @@ const historyRows=(permissionId:string)=>sql<{jobs:Record<string,unknown>[];obje
  'skips',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.source_message_id),'[]') FROM gridex_vh_history.skipped_bases x WHERE permission_id=${lit(permissionId)}))`)
 
 it('finite Z14VH opens its history job and same-chain Z15VH closes it without ending the coexisting V or DDQ relation',async()=>{
- const v=await activeV(),p=await pendingVH({f:v.f,start:'2025-12-31T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
+ const v=await activeV(),p=await pendingVH({f:v.f,start:'2026-04-30T23:00:00Z',end:'2026-05-31T23:00:00Z'}),{f}=p
  const opening=await receive(f,z14vh(p),'Z14',VH_PROFILE);await processed(f,opening);await ownAcks(f,opening,p.profile)
  const opened=historyRows(p.permissionId)
  expect(opened.jobs).toHaveLength(1);expect(opened.jobs[0]).toMatchObject({company_id:f.ids.company,permission_id:p.permissionId,opening_source_message_id:opening.id,state:'approved_or_receiving'})

@@ -19,7 +19,7 @@ import { readPersistedEdielTechnicalContrlBasis } from '@/lib/ediel/ack/technica
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { EdielMailboxRow } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
 import { decisionNativeSql as sql, decisionUser, literal } from './helpers/ediel-decision-original-native-fixture'
-import { enabledTransportAgentSql } from './helpers/ediel-supplier-areas-native-fixture'
+import { enabledTransportAgentSql } from './helpers/ediel-transport-agent-native-fixture'
 import { ownerSource } from '../__tests__/helpers/sourceOwnerFixtures'
 
 const attemptedDelivery = vi.hoisted(() => vi.fn(async () => { throw Error('SC014_native_external_delivery_forbidden') }))
@@ -86,7 +86,7 @@ async function fixture(options: { platformTransport?: boolean } = {}) {
   // environment. The role alone (no Ediel identifier, no profile) registers no
   // legal identity; that registration still happens later in the scenario.
   if (options.platformTransport) sql(`INSERT INTO public.tenant_actor_roles(company_id,environment,actor_id,role_code,valid_from)
-    VALUES(${literal(companyId)},'production',${literal(actor.id)},'electricity_supplier',clock_timestamp()-interval '2 days');` + enabledTransportAgentSql({ companyId, actorUserId: actor.id, environment: 'production', transportActorId, startedAgo: '1 day' }))
+    VALUES(${literal(companyId)},'production',${literal(actor.id)},'electricity_supplier',clock_timestamp()-interval '2 days');` + enabledTransportAgentSql({ companyId, actorUserId: actor.id, environment: 'production', transportActorId }))
   const legalReceiver = String(60000 + Number(receiver) - 50000)
   const interchange = randomUUID().replaceAll('-', '').slice(0, 14)
   const wire = ownerSource().raw_payload!.replace('+12345:14+54321:14+', `+12345:14+${receiver}:14+`)
@@ -269,7 +269,7 @@ async function registerLaterLegalIdentity(f: Fixture, ownCompany: boolean) {
     const transportActor = randomUUID()
     sql(`INSERT INTO public.platform_market_actors(id,name,source) VALUES(${literal(transportActor)},'SYNTHETIC competing legal transport agent','manual');
       INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,source,valid_from)
-      VALUES(${literal(transportActor)},'EdielId',${literal(f.receiver)},'manual','2020-01-01');` + enabledTransportAgentSql({ companyId, actorUserId: legalActor.id, environment: 'production', transportActorId: transportActor, startedAgo: '1 day' }))
+      VALUES(${literal(transportActor)},'EdielId',${literal(f.receiver)},'manual','2020-01-01');` + enabledTransportAgentSql({ companyId, actorUserId: legalActor.id, environment: 'production', transportActorId: transportActor }))
   }
   const resolution = await resolveInboundTenantFromIdentifiers({ environment: 'production', senderEdielId: '12345', receiverEdielId: f.receiver,
     marketActorEdielId: f.legalReceiver, messageFamily: 'PRODAT', messageCode: 'Z04', applicationReference: '23-DDQ-PRODAT' })
