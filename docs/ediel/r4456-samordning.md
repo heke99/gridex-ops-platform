@@ -1180,3 +1180,24 @@ Känd begränsning, bygg inget nu: får en leverans utan avtal (Z26) ett avtal i
 **24.2 (Codex 1): ett nytt uppdragsbolag från noll till första fakturan.** Skapa bolaget med egna uppgifter, eget Ediel-id, egen BRP per område, rutter, aktörstester (simulerade), godkännande, första kunden, leverantörsbyte, mätvärden och fakturautkast. Bara genom sidor och funktioner som en användare har, aldrig direkt i databasen. Skriv ner varje ställe där användaren fastnar eller inte får veta vad som saknas. Rätta det som är fel och lämna `docs/ediel/aktivera-bolag.md` uppdaterad.
 **Codex 2, i ordning:** 22.7, förgranska 23.1 och 24.1, ompröva 19.0b, sedan 24.3.
 **24.3 (Codex 2): förbjudna vägar mellan bolag i hela samling 11, 12 och 13.** För varje ny sida, API-väg, jobb och databasfunktion: användare i bolag A med gissat id från bolag B, användare med roll i två bolag, avstängd medlem, och ombud vars uppdrag har löpt ut. Skriv en matris med utfallet. Bevisa läckor med rött prov och rätta som egen del.
+
+### Svar 24.2, 2026-12-25 05.40 UTC
+Två riktiga fynd. Codex 1 bygger båda, som egna delar i samling 13. Codex 2 förgranskar, sedan båda slutgranskarna.
+
+**24.2a, låset kvar efter bolagets godkännande (20270120632001).** Ägarens beslut är att ett godkänt bolag ska ha full produktion för de godkända rollerna. Därför ska samma superadminbeslut också godkänna bolagets avsändarprofiler:
+1. Det sker i samma transaktion som `canonical_approve_first_live_send`, och bara när alla dess kontroller är gröna.
+2. Bara profiler för samma bolag, produktionsmiljö, aktiva och med samma Ediel-id och roll som beslutet gäller. Profil med annat id eller en roll utan godkänt test förblir låst.
+3. Profilens godkännande pekar på beslutets id och på fingeravtrycket av uppgifterna. Ändras bolagets egna uppgifter, eller dras beslutet tillbaka, är profilen låst igen enligt samma regel som i dag (`configuration_changed`).
+4. Bolag som redan är godkända före migreringen får INTE låset upplåst av migreringen. En superadmin trycker på en egen åtgärd, "Slutför godkännandet", som gör samma fulla prövning på nytt. `first_live_send_already_approved` ska då leda dit i stället för till ett stopp.
+5. Migreringen ändrar inga rader i `ediel_actor_settings` och öppnar inget för något bolag. Inget skickas.
+6. Röda prov: utan beslut, med fel bolag, fel miljö, fel roll, ändrade uppgifter, återkallat beslut, vanlig bolagsadmin, två samtidiga beslut.
+
+**24.2b, arkivkopia av inskannat avtal (20270120633001).** Ja, bind en separat verifierad arkivkopia vid importen:
+1. Servern läser originalets bytes, räknar kontrollsumman, skriver kopian på den kanoniska platsen i `customer-contract-documents` utan att skriva över, läser tillbaka den och jämför summan. Först därefter binds den.
+2. Originalet i `customer-documents` ligger kvar orört. Kundhandlingen och arkivbeviset pekar var för sig på sin plats, med samma kontrollsumma och storlek.
+3. `verified_at` på arkivbeviset sätts bara av den verkliga jämförelsen. Den gamla platsen är fortsatt oföränderlig.
+4. Samma bolag, kund och avtal krävs. Avbrott mitt i ska kunna köras om utan dubbla kopior och utan ett halvt bevis.
+5. Redan importerade avtal: en åtgärd per avtal som gör samma jämförelse. Ingen massändring i migreringen.
+6. Bevarandetid och radering ska gälla båda platserna. Pröva mot 1.8 och 18.12.
+
+Kundbytets väg via `gridex_create_supplier_switch_v1` är rätt. Fortsätt med resten av 24.2 och 22.1.
