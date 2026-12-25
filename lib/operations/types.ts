@@ -119,6 +119,7 @@ export type CustomerOperationTaskPriority =
   | "urgent";
 
 export type CustomerOperationTaskType =
+  | "customer_data_review"
   | "power_of_attorney_missing"
   | "power_of_attorney_not_signed"
   | "metering_point_missing"
@@ -184,6 +185,8 @@ export type SupplierSwitchRequestRow = {
   readiness_checked_at?: string | null;
   request_type: SupplierSwitchRequestType;
   prodat_variant?: string | null;
+  z03_variant?: string | null;
+  outbound_z03_message_id?: string | null;
   prodat_reason?: string | null;
   status: SupplierSwitchRequestStatus;
   requested_start_date: string | null;
@@ -243,6 +246,8 @@ export type SupplierSwitchEventRow = {
 export type SupplierSwitchEventListRow = Pick<SupplierSwitchEventRow, 'id' | 'switch_request_id' | 'event_type' | 'event_status' | 'message' | 'created_at'>;
 
 export type SwitchReadinessIssueCode =
+  | "switch_contract_missing"
+  | "switch_start_date_invalid"
   | "power_of_attorney_missing"
   | "power_of_attorney_not_signed"
   | "metering_point_missing"
