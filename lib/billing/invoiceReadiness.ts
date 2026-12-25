@@ -394,9 +394,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   const underlays: Record<string, unknown>[] = []
   const pageSize = 1_000
   for (let from = 0; ; from += pageSize) {
-    const query = supabaseService.from('billing_underlays')
-      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
-      .eq('company_id', input.companyId)
+    const query = (tenantDb(input.companyId).from('billing_underlays')
+      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
     if (captureIds) query.in('id', captureIds)
@@ -810,12 +809,12 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const unfrozen = underlays.filter(row => !row.billing_configuration_snapshot_sha256).map(row => String(row.id))
     if (!unfrozen.length) return true
     const now = new Date().toISOString()
-    const update = await supabaseService.from('billing_underlays').update({
+    const update = await (tenantDb(input.companyId).from('billing_underlays').update({
       billing_configuration_snapshot: first.snapshot,
       billing_configuration_snapshot_sha256: first.hash,
       billing_configuration_snapshotted_at: now,
       updated_at: now,
-    }).eq('company_id', input.companyId).in('id', unfrozen)
+    }) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).in('id', unfrozen)
       .eq('status', 'validated').eq('readiness_status', 'ready')
       .eq('billing_block_reason', 'price_timeline_invoice_review_required')
       .is('invoice_export_locked_at', null).is('billing_configuration_snapshot_sha256', null).select('id')
