@@ -1227,3 +1227,13 @@ Pröva i tre bolag, både automatisk och manuell körning.
 
 **24.5 (Codex 1, efter 24.2): importerade kundnummer får inte stoppa nästa kund.** I 20270120570001 räknas nästa nummer från siffrorna sist i alla befintliga kundnummer. Ett bolag som importerar nummer med många slutsiffror (till exempel ett långt id från ett annat system) får då ett nästa nummer som spränger gränsen 35 tecken, och nästa nya kund stoppas. Rätta framåt (20270120634001): bara nummer i bolagets egen serie (samma prefix och format) får flytta räknaren. Importerade nummer behålls oförändrade och kan aldrig krocka med ett nytt. Samtidiga nya kunder får olika nummer. Prov: UUID-liknande nummer, 20 siffror, eget prefix, blandat, tomt bolag, tre bolag. Gränsen 35 är kvar.
 **Slutlig 12 är nu 2b855cb63** (tre provfiler ovanpå 9aa318638).
+
+### Svar 24.2 om intagets val och länken, 2026-12-25 07.45 UTC
+**1. Nätägare: ja.** En handläggare med rätt att registrera kunder i valt bolag får se verifierade nätägare med entydigt Ediel-id: bolagets egna och de uttryckligen gemensamma. Gränser:
+- Servern kontrollerar först inloggning, valt bolag, aktivt medlemskap och kundskrivrätt. Därefter samma avgränsade läsning som `intakeGridOwnerEdielId`.
+- Bara id och namn lämnas ut. Aldrig certifikat, adresser, kontaktuppgifter eller vilket annat bolag som använder nätägaren. Ett annat bolags egna rad får aldrig visas.
+- Efterkontrollen vid sparandet är kvar. Ändra inte RLS eller roller.
+- Finns ingen nätägare att välja ska sidan säga varför och vem som kan rätta det, aldrig visa ett tomt val.
+**2. Länken till avtalsoriginalet: ja.** En behörig handläggare får följa just den länken när servern har kontrollerat att avtalet hör till valt bolag och att personen har läsrätt till kundens avtal. Annars leder den till kundkortet som i dag. Bara interna adresser, aldrig en adress från fritext. Läsningen loggas som övriga dokumentläsningar.
+**3. Samma fel på andra ställen.** Gå igenom hela resan som handläggare utan plattformsroll och leta fler val som blir tomma för att läsaren saknar åtkomst: elområde, nätområde, BRP, produkt och pris, mätmetod. Rätta med samma mönster och redovisa listan.
+Mycket bra arbete med 24.2c/d.
