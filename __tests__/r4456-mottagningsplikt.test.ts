@@ -2,7 +2,7 @@
 // Mottagen Z04D blir bolagets leverans för kundens inmatade el, genom det riktiga inkommande flödet mot hela
 // databasschemat i PGlite. Uppdragsbolag B har produktionsavtal avstängt. Inget sänds.
 import type { PGlite } from '@electric-sql/pglite'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pendingConsumption } from './helpers/productionReference'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
@@ -91,6 +91,8 @@ beforeAll(async () => {
   await seedNetworkCompany(io.db)
   for (const [n, c] of [gridex, clientA, clientB].entries()) await qualifyNetwork(io.db, c, n + 1)
 }, 300_000)
+// PGlite saknar autovacuum. Utan aktuell statistik väljer databasen långsamma vägar när raderna blir fler.
+beforeEach(async () => { await io.db.exec('analyze') }, 60_000)
 afterAll(async () => { await io.db?.close(); vi.unstubAllEnvs(); expect(delivery).not.toHaveBeenCalled() })
 
 describe('mottagning av inmatad el', () => {
