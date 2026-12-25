@@ -47,7 +47,12 @@ export function persistAckRow(call: AckCall): { id: string } {
     if (existing) return { id: existing }
   }
   const id = randomUUID(), route = randomUUID(), profile = randomUUID()
+  // The PRODAT ACK scope reads the wire of every new outbound APERAK and refuses a row without one. This row is the answer to
+  // a UTILTS original (checked here), whose real E5SE5A wire that trigger leaves alone. Only this insert is outside it.
+  const scopeTrigger = family === 'APERAK'
+  if (scopeTrigger && sourceMessage.message_family !== 'UTILTS') throw Error('native_ack_fixture_requires_utilts_source')
   const inserted = sql<number>(`BEGIN;
+    ${scopeTrigger ? 'ALTER TABLE public.ediel_messages DISABLE TRIGGER ediel_z_reserve_prodat_ack_scope;' : ''}
     INSERT INTO public.communication_routes(id,company_id,route_name,route_scope,environment_type,is_active,route_type,target_system)
     SELECT ${lit(route)},company_id,'Synthetic ACK route '||${lit(route)},'meter_values','bilateral_test',true,'ediel_partner','ediel'
       FROM public.ediel_messages WHERE id=${lit(sourceMessage.id)};
@@ -67,6 +72,7 @@ export function persistAckRow(call: AckCall): { id: string } {
         'synthetic-ack-'||${lit(id)}
       FROM public.ediel_messages s CROSS JOIN reg WHERE s.id=${lit(sourceMessage.id)} RETURNING 1)
     SELECT count(*) FROM ins;
+    ${scopeTrigger ? 'ALTER TABLE public.ediel_messages ENABLE TRIGGER ediel_z_reserve_prodat_ack_scope;' : ''}
     COMMIT;`)
   if (inserted !== 1) throw Error('native_ack_fixture_outbound_row_not_persisted')
   return { id }

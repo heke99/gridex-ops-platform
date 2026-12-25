@@ -189,5 +189,6 @@ it.each([['starts at two',"LIN+2+",'42'],['is missing',"LIN++",'41']] as const)(
 it('the real catalogue has exactly the inbound PRODAT profiles that the intake table test stores',()=>{
  expect(sql(`SELECT jsonb_agg(p.profile_key ORDER BY p.profile_key COLLATE "C") FROM public.ediel_message_profiles p JOIN public.ediel_rule_packs r ON r.id=p.rule_pack_id
   WHERE r.family='PRODAT' AND r.status IN('active','transition','future') AND p.is_enabled AND p.direction IN('inbound','both')`))
-  .toEqual(inboundProdatKinds.map(kind=>`PRODAT:${kind.code}:${kind.subtype}:26.A:r3`).sort())
+  // Both PRODAT editions are registered: 26.A until 31 March 2027 and 27.A from 1 April 2027.
+  .toEqual(inboundProdatKinds.flatMap(kind=>['26.A:r3','27.A:r1'].map(edition=>`PRODAT:${kind.code}:${kind.subtype}:${edition}`)).sort())
 })

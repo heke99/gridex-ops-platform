@@ -400,6 +400,7 @@ beforeEach(async () => {
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.file_mail_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_technical_ack.require_response_actor_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.response_original_v1('))
+  for (const table of ['tenant_actor_roles', 'tenant_ediel_profiles']) await db.exec(definition('TABLE', `public.${table} (`))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.receipt_instant_v1('))
   await db.exec(definition('FUNCTION', 'gridex_ediel_responses.agent_at_receipt_v1('))
   await db.query('insert into companies(id,name) values($1,$2)', [OWNER.company, 'Synthetic technical mailbox owner'])

@@ -400,7 +400,6 @@ it('the actual captured SQL response validator accepts only the real negative fa
   await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_received_sources;')
   await db.exec(captured('gridex_utilts_binding.wire_tokens_v1'))
   await db.exec(z02ReadingSql(schema))
-  await db.exec(captured('gridex_received_sources.received_prodat_spacing_v1'))
   await db.exec(captured('gridex_received_sources.validate_prodat_responses_v1'))
   const accepts=async(raw:string,facts:string,facet:unknown)=>(await db.query<{accepted:boolean}>(
    'SELECT gridex_received_sources.validate_prodat_responses_v1($1,$2::jsonb,$3::jsonb) AS accepted',[raw,facts,JSON.stringify(facet)])).rows[0].accepted
