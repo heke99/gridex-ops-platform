@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { HeldPackagingContrlError, releaseHeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
 import { resolveWrongRecipientNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { decideStuckE66 } from '@/lib/ediel/operations/stuckE66'
 import { isUuid } from '@/lib/validation/uuid'
 
 const text = (form: FormData, key: string) => { const value = form.get(key); return typeof value === 'string' ? value.trim() : '' }
@@ -38,4 +39,15 @@ export async function resolveWrongRecipientNoticeAction(form: FormData): Promise
   if (!isUuid(id)) throw new Error('Uppgiften saknas.')
   await resolveWrongRecipientNotice({ id, actorUserId: operator.userId })
   revalidatePath('/admin/ediel/unresolved')
+}
+
+/** Pröva om eller avsluta en stannad mätvärdesfil i det valda bolaget. Databasen prövar behörigheten igen. */
+export async function decideStuckE66Action(form: FormData): Promise<void> {
+  const { userId, companyId } = await requirePlatformAdminActionAccess()
+  const outcome = companyId && companyId === text(form, 'companyId')
+    ? await decideStuckE66({ companyId, actorUserId: userId, sourceId: text(form, 'sourceId'),
+      transactionId: text(form, 'transactionId') || null, decision: text(form, 'decision'), note: text(form, 'note') })
+    : 'invalid'
+  revalidatePath('/admin/ediel/unresolved')
+  redirect(`/admin/ediel/unresolved?e66=${outcome}#stannade`)
 }
