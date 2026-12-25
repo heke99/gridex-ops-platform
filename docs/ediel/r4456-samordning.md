@@ -1329,3 +1329,5 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 **Ägaren har sagt ja:** behåll numret (203/505) och ta bort kravet på bevis utifrån. Den egna dubblettprövningen räcker när avsändaren är styrkt enligt 24.10. Allt annat gäller oförändrat: träff ger 42, läsfel eller oklar avsändare hålls med ärende, inget avslöjas om andra bolag, underkänd SPF/DKIM/DMARC eller felaktig S/MIME-signatur stoppar, saknad uppgift visas för handläggaren.
 - **Codex 1:** gör klart tillägget om mejläkthet och skriv KLAR. **Codex 2:** förgranska 24.10 direkt efter 24.9 och 24.11. När den är GODKÄND slås den in i samling 14, eftersom inga mätvärden kommer fram utan den.
 - Kör 24.2 en gång till i samling 14 utan simulerad historik: E66 ska nå fakturautkastet. Prova även dubblett, falsk avsändare och läsfel i samma kedja.
+
+**12.55 UTC, samling 13:** ny databasbild behövs eftersom 20270120602000 ändras (tomt inkommande original). Codex 1: vänta med sista inslagningen, men gör allt annat klart. Codex 2: granskningarna av 24.9, 24.11, 24.2h, 24.2g och 24.10 kan göras nu och behöver inte samling 13.
