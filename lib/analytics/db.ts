@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { addMonths, asNumber, monthEndExclusive, monthStart, nullableNumber } from '@/lib/analytics/utils'
 import type { AnalyticsFilters, DeviationRow, ForecastSummaryRow, MonthlyMetricRow, ReportDefinition, SimpleChartRow } from '@/lib/analytics/types'
@@ -38,7 +39,8 @@ async function readAllQuery<T>(build: () => any): Promise<T[]> {
 /** Complete reads only. Use topRows for intentional bounded summaries/options. */
 async function safeRows<T>(table: string, select: string, companyId: string, build?: (query: any) => any): Promise<T[]> {
   return readAllQuery<T>(() => {
-    let query = supabaseService.from(table).select(select, { count: 'exact' }).eq('company_id', companyId)
+    const rowsQuery = supabaseService.from(table).select(select, { count: 'exact' })
+    let query = table === 'grid_owners' ? rowsQuery.or(`company_id.is.null,${postgrestEq('company_id', companyId)}`) : rowsQuery.eq('company_id', companyId)
     if (build) query = build(query)
     return query.order('id', { ascending: true })
   })
@@ -48,7 +50,8 @@ async function safeRows<T>(table: string, select: string, companyId: string, bui
 async function topRows<T>(table: string, select: string, companyId: string, limit: number, build?: (query: any) => any): Promise<T[]> {
   const rows: T[] = []
   while (rows.length < limit) {
-    let query = supabaseService.from(table).select(select, { count: 'exact' }).eq('company_id', companyId)
+    const rowsQuery = supabaseService.from(table).select(select, { count: 'exact' })
+    let query = table === 'grid_owners' ? rowsQuery.or(`company_id.is.null,${postgrestEq('company_id', companyId)}`) : rowsQuery.eq('company_id', companyId)
     if (build) query = build(query)
     query = query.order('id', { ascending: true })
     const { data, error, count } = await (rows.length === 0 ? query.limit(Math.min(1000, limit)) : query.range(rows.length, Math.min(limit - 1, rows.length + 999)))

@@ -18,8 +18,10 @@ DECLARE
 BEGIN
   FOR entry,copies,previous,replacement IN VALUES
     ('gridex_bilateral_prodat.scope_v1',1,$old$grid.id=site.grid_owner_id AND grid.company_id=point.company_id$old$,$new$grid.id=site.grid_owner_id AND (grid.company_id=point.company_id OR grid.company_id IS NULL)$new$),
+    ('gridex_bilateral_prodat.scope_v1',1,$old$AND grid.environment=env AND grid.is_active)$old$,$new$AND grid.environment=env AND grid.is_active
+   AND (point.grid_owner_id IS NULL OR point.grid_owner_id=grid.id) FOR SHARE OF point,site,grid)$new$),
     ('gridex_e66_intake.separate_peak_review_v1',1,$old$g.id=x.grid_owner_id AND g.company_id=x.company_id$old$,$new$g.id=x.grid_owner_id AND (g.company_id=x.company_id OR g.company_id IS NULL)$new$),
-    ('gridex_e66_intake.separate_peak_review_v1',1,$old$x.normalized_metering_point_id=facts->>'objectId';$old$,$new$x.normalized_metering_point_id=facts->>'objectId' FOR SHARE OF g;$new$),
+    ('gridex_e66_intake.separate_peak_review_v1',1,$old$x.normalized_metering_point_id=facts->>'objectId';$old$,$new$x.normalized_metering_point_id=facts->>'objectId' FOR SHARE OF x,g;$new$),
     ('gridex_prodat_object_batch.require_wire_projection_v1',1,$old$ IF area IS NOT NULL THEN SELECT id INTO grid_id FROM public.grid_owners WHERE company_id=(command->>'company_id')::uuid AND owner_code=area FOR SHARE;
   IF (SELECT count(*) FROM public.grid_owners WHERE company_id=(command->>'company_id')::uuid AND owner_code=area)>1 THEN RAISE EXCEPTION 'prodat_object_batch_grid_namespace_ambiguous';END IF;END IF;$old$,$new$ IF area IS NOT NULL THEN
   BEGIN
@@ -41,12 +43,15 @@ BEGIN
     ('gridex_regulated_supply.receive_production_v1',1,$old$ SELECT array_agg(o.id) INTO ids FROM public.grid_owners o WHERE o.company_id=m.company_id AND o.ediel_id=sender AND o.is_active;$old$,$new$ SELECT coalesce(array_agg(o.id) FILTER (WHERE o.company_id IS NOT NULL),array_agg(o.id)) INTO ids
  FROM (SELECT g.id,g.company_id FROM public.grid_owners g
    WHERE (g.company_id=m.company_id OR g.company_id IS NULL) AND g.environment=m.environment
-    AND g.ediel_id=sender AND g.is_active FOR SHARE) o;
+    AND g.ediel_id=sender AND g.is_active
+    AND (is_new_point OR point.grid_owner_id IS NULL OR g.id=point.grid_owner_id)
+    AND (is_new_site OR site.grid_owner_id IS NULL OR g.id=site.grid_owner_id)
+    FOR SHARE) o;
  IF cardinality(ids)>1 THEN RETURN jsonb_build_object('received',false,'reason','production_receipt_network_unverified'); END IF;
  IF (NOT is_new_point AND point.grid_owner_id IS NOT NULL AND point.grid_owner_id IS DISTINCT FROM ids[1])
     OR (NOT is_new_site AND site.grid_owner_id IS NOT NULL AND site.grid_owner_id IS DISTINCT FROM ids[1])
  THEN RETURN jsonb_build_object('received',false,'reason','production_receipt_network_mismatch'); END IF;$new$),
-    ('gridex_regulated_supply.scope_v1',1,$old$id=site.grid_owner_id AND company_id=c AND ediel_id=point.grid_owner_ediel_id AND environment=env AND is_active$old$,$new$id=site.grid_owner_id AND (company_id=c OR company_id IS NULL) AND ediel_id=point.grid_owner_ediel_id AND environment=env AND is_active FOR SHARE$new$),
+    ('gridex_regulated_supply.scope_v1',1,$old$id=site.grid_owner_id AND company_id=c AND ediel_id=point.grid_owner_ediel_id AND environment=env AND is_active$old$,$new$id=site.grid_owner_id AND (company_id=c OR company_id IS NULL) AND ediel_id=point.grid_owner_ediel_id AND environment=env AND is_active AND (point.grid_owner_id IS NULL OR point.grid_owner_id=site.grid_owner_id) FOR SHARE$new$),
     ('gridex_utilts_binding.area_owner_ids_v1',1,$old$ owners AS (
   SELECT o.ediel_id id FROM public.grid_owners o WHERE o.company_id=p_company AND o.environment=p_environment AND o.is_active
    AND p_identity->'areas' ? o.owner_code AND NOT EXISTS(SELECT FROM platform WHERE platform.code=o.owner_code)$old$,$new$ candidates AS (

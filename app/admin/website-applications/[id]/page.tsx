@@ -35,10 +35,10 @@ const REVIEW_WRITE_PERMISSIONS = ['customers.write', 'switching.write', 'meterin
 
 type GridOwnerOption = { id: string; name: string }
 
-async function loadGridOwnerOptions(): Promise<GridOwnerOption[]> {
+async function loadGridOwnerOptions(companyId: string): Promise<GridOwnerOption[]> {
   try {
     const supabase = await createSupabaseServerClient()
-    const rows = await listGridOwners(supabase, { customerFlowOnly: true })
+    const rows = await listGridOwners(supabase, { companyId, customerFlowOnly: true })
     return rows.map((row) => ({ id: row.id, name: row.name || row.owner_code || row.id }))
   } catch {
     return []
@@ -455,7 +455,7 @@ export default async function WebsiteApplicationDetailPage({ params, searchParam
   }
 
   const item: WebsiteApplicationAdminRow = maybeItem
-  const [chain, gridOwners] = await Promise.all([loadOperationalChain(item), loadGridOwnerOptions()])
+  const [chain, gridOwners] = await Promise.all([loadOperationalChain(item), loadGridOwnerOptions(item.company_id)])
   const isPlatformAdmin = isPlatformAdminContext(access)
   // Same company-scoped checks as the actions, so a form is only shown when it will be accepted.
   const [canWrite, canCreateCustomer] = isPlatformAdmin ? [true, true] : await Promise.all([

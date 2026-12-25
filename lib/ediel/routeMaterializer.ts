@@ -956,6 +956,18 @@ export async function materializePlatformActorRoute(params: {
     }
 
     for (const companyId of companies) {
+      // Only one mapped owner may drive a company's writer for this actor.
+      const own = gridOwners.filter(row => row.company_id === companyId);
+      const preferred = own.length ? own : gridOwners.filter(row => row.company_id === null);
+      if (!preferred.includes(gridOwner)) continue;
+      if (preferred.length !== 1) {
+        results.push({
+          platformActorRouteId: route.id, companyId, gridOwnerId: gridOwner.id, status: "blocked",
+          reasonCode: "grid_owner_ambiguous", nextRequiredAction: "Kontrollera nätägarens aktörskoppling för bolaget.",
+          communicationRouteId: null, edielRouteProfileId: null, companyMarketPartyRouteId: null,
+        });
+        continue;
+      }
       const sender = await materializationSender(companyId, route.environment, messageFamily, messageCode, identity);
       if (sender.status !== "resolved") {
         const blocker = makeCustomerOperationBlocker(sender.blockerCode, {

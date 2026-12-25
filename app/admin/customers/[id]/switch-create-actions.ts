@@ -720,7 +720,7 @@ export async function createDynamicSupplierSwitchRequestAction(
 
   const resolvedGridOwnerId = meteringPoint.grid_owner_id ?? refreshedSite.grid_owner_id ?? null;
   try {
-    await assertGridOwnerVerifiedForSwitch(resolvedGridOwnerId);
+    await assertGridOwnerVerifiedForSwitch(resolvedGridOwnerId, companyId);
   } catch (error) {
     await insertAuditLog({
       actorUserId: user.id,

@@ -286,7 +286,7 @@ export async function prepareAndQueueUtiltsE73(params: {
     ? await getMeteringPointById(supabase, dataRequest.metering_point_id)
     : null
   const gridOwner = dataRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id)
+    ? await getGridOwnerById(supabase, dataRequest.grid_owner_id, companyId)
     : null
 
   // The contract's requested resolution (set when the data request was created)

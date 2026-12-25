@@ -426,7 +426,7 @@ export async function createProdatDraftAction(formData: FormData) {
   if (!meteringPoint) throw new Error("Mätpunkt saknas för switchärendet");
 
   const gridOwner = switchRequest.grid_owner_id
-    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id)
+    ? await getGridOwnerById(supabase, switchRequest.grid_owner_id, companyId)
     : null;
 
   const routeContext = await resolveCanonicalOutboundContext({

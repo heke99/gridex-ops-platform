@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireUuid } from '@/lib/validation/uuid'
 import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
@@ -554,6 +555,7 @@ export async function resolveCustomerSiteProcessContext(input: {
     const owner = await supabaseService
       .from('grid_owners')
       .select('id,verified_for_customer_flow,technical_owner_only,verification_status,prodat_ready_for_customer_flow,supplier_switch_ready,route_status')
+      .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
       .eq('id', gridOwnerId)
       .maybeSingle()
     if (owner.error && !missingSchema(owner.error)) throw owner.error
@@ -563,14 +565,14 @@ export async function resolveCustomerSiteProcessContext(input: {
       blockers.push({ code: 'grid_owner_not_verified', message: 'Nätägaren är mappad men inte verifierad för kundflöde.', source: 'grid_owner' })
     }
 
-    const manual = await supabaseService
+    const manual = row ? await supabaseService
       .from('grid_owner_contact_channels')
       .select('id')
       .eq('grid_owner_id', gridOwnerId)
       .eq('channel_type', 'facility_information_request')
       .eq('is_enabled', true)
       .eq('is_verified', true)
-      .limit(1)
+      .limit(1) : { data: [], error: null }
     if (manual.error && !missingSchema(manual.error)) throw manual.error
     const manualReady = Boolean((manual.data ?? []).length)
     const prodatReady = Boolean(row?.prodat_ready_for_customer_flow === true && row?.supplier_switch_ready === true)

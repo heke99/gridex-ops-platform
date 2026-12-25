@@ -475,7 +475,7 @@ export async function checkSupplierSwitchReadiness(
   let gridOwnerVerification: Record<string, unknown> | null = null
   if (gridOwnerId) {
     try {
-      const verification = await getGridOwnerVerification(gridOwnerId)
+      const verification = await getGridOwnerVerification(gridOwnerId, input.companyId)
       if (verification) {
         gridOwnerVerification = {
           grid_owner_id: verification.gridOwnerId,

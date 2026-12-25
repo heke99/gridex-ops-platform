@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { OperationFailure } from '@/components/admin/OperationFailure'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -75,10 +76,11 @@ export default async function MessageDetailPage({ params }: Props) {
   // Fetch related grid owner
   type GridOwnerRow = { id: string; name?: string | null }
   let gridOwner: GridOwnerRow | null = null
-  if (message.grid_owner_id) {
+  if (message.grid_owner_id && message.company_id) {
     const { data } = await supabaseService
       .from('grid_owners')
       .select('id,name')
+      .or(`company_id.is.null,${postgrestEq('company_id', message.company_id)}`)
       .eq('id', message.grid_owner_id)
       .maybeSingle()
     gridOwner = data as GridOwnerRow | null

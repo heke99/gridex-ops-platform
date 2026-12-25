@@ -42,7 +42,7 @@ export default async function CommunicationRoutesPage({
  query,
  companyId: tenantReadCompanyId(isPlatformAdmin, companyScope.companyId),
  }),
- listGridOwners(supabase),
+ listGridOwners(supabase, { companyId: companyScope.companyId }),
  ])
 
  return (
