@@ -34,6 +34,7 @@ vi.mock('@/lib/ediel/operations/businessExpectationSweep', () => ({ sweepEdielBu
 vi.mock('@/lib/customer-operations/manualGridOwnerFollowUps', () => ({ runManualGridOwnerFollowUpWatchdog: stepFn('manualGridOwnerFollowUps') }))
 vi.mock('@/lib/customer-legal/contractEndNotices', () => ({ runContractEndNotices: stepFn('contractEndNotices') }))
 vi.mock('@/lib/ediel/reviews/ruleReviewSweep', () => ({ runRuleReviewSweep: stepFn('ruleReviews') }))
+vi.mock('@/lib/production/finalPayouts', () => ({ runProductionFinalPayouts: stepFn('productionFinalPayouts') }))
 
 vi.mock('@/lib/ediel/retention/decisionEvidenceRetention', () => ({advanceCompletedWitnessDisposition: stepFn('completedWitnessDisposition', {scanned:1,disposed:0,expired:0,held:1,clearedApprovals:0,authority:'none'}),advanceCompletedParent:async(input:{actorUserId:string;limit:number})=>{calls.parentArgs.push(input);return stepFn('completedParentDisposition',{scanned:2,disposed:0,held:1,clearedApprovals:1})()}}))
 
@@ -42,7 +43,7 @@ import { POST } from '@/app/api/internal/customer-operations/cron/route'
 const ALL = [
   'exactAddressResolution', 'legacyFacilityRequestReconciliation', 'customerApplicationReconciliation', 'waitingNewBusiness', 'contractConfirmations',
   'customerOperations', 'z01ResponseSla', 'inboundAckSla', 'permissionMarketDeadlines', 'supplyMarketDeadlines',
-  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
+  'businessExpectations', 'facilityLookupDispatch', 'resumedIntents', 'poaExpiry', 'contractEndNotices', 'ruleReviews', 'productionFinalPayouts', 'manualGridOwnerFollowUps', 'supplierSwitchActivations', 'completedWitnessDisposition', 'completedParentDisposition',
 ]
 
 function call() {
