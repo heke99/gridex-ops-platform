@@ -4,6 +4,7 @@ import { formatStatusLabel } from '@/lib/ui/format'
 import type { CustomerSiteRow, GridOwnerRow } from '@/lib/masterdata/types'
 import type { SupplierSwitchRequestRow, SwitchReadinessResult } from '@/lib/operations/types'
 import type { OutboundRequestRow } from '@/lib/cis/types'
+import type { switchPreparation } from '@/lib/operations/switchRequestReadiness'
 import type { SwitchLifecycleStage } from '@/lib/operations/controlTower'
 import PrepareSwitchOutboundForm from '@/components/admin/customers/PrepareSwitchOutboundForm'
 import { finalizeSupplierSwitchExecutionAction, retryOutboundFromSwitchDetailAction, validateSupplierSwitchBeforeProcessingAction } from '@/app/admin/operations/actions'
@@ -115,7 +116,7 @@ export function SupplierSwitchRetryFields({ selection }: { selection: SupplierSw
 }
 
 /** Server component: diagnostic records never enter a client component's props. */
-export default function SupplierSwitchBusinessView({ request, site, gridOwner, readiness, outboundRequest, retrySelection, stage, activation, canManage, canQueue, canActivate, customerHref }: {
+export default function SupplierSwitchBusinessView({ request, site, gridOwner, readiness, outboundRequest, preparation, recalculatedDate, retrySelection, stage, activation, canManage, canQueue, canActivate, customerHref }: {
   request: Pick<SupplierSwitchRequestRow,
     'id' | 'customer_id' | 'request_type' | 'status' | 'current_supplier_name' | 'incoming_supplier_name'
     | 'requested_start_date' | 'confirmed_start_date' | 'power_of_attorney_id'
@@ -123,6 +124,8 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
   site: CustomerSiteRow | null
   gridOwner: GridOwnerRow | null
   readiness: SwitchReadinessResult | null
+  preparation: ReturnType<typeof switchPreparation>
+  recalculatedDate: string | null
   outboundRequest: Pick<OutboundRequestRow, 'id' | 'status' | 'sent_at'> | null
   retrySelection: SupplierSwitchRetrySelection | null
   stage: SwitchLifecycleStage
@@ -132,7 +135,14 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
   canQueue: boolean
   customerHref?: string | null
 }) {
-  const { closed, cancellation, paused, progress, showMissingReadiness } = getSupplierSwitchBusinessState(request, readiness, stage, activation)
+  const { closed, cancellation, paused, progress, showMissingReadiness } = getSupplierSwitchBusinessState(request, readiness,
+    preparation.queuedOnly && stage === 'awaiting_dispatch' ? 'queued_for_outbound' : stage, activation)
+  const canPrepare = canQueue && readiness?.isReady && !closed && !paused && !cancellation && !preparation.hasMessage
+    && (preparation.normal ? preparation.initial : stage === 'queued_for_outbound' && !outboundRequest)
+  const hasPower = preparation.normal && readiness
+    ? readiness.latestPowerOfAttorneyId : request.power_of_attorney_id || request.authorization_document_id
+  const powerLabel = !hasPower ? 'Saknas' : readiness?.issues.some(issue => issue.code.startsWith('power_of_attorney'))
+    ? 'Behöver granskas' : 'Registrerat'
   return <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
     <a href={customerHref ?? '/admin/operations/switches'} className="inline-flex min-h-11 items-center text-sm font-semibold text-emerald-800 underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">
       {customerHref ? '← Kundkort' : '← Leverantörsbyten'}
@@ -147,8 +157,9 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
           ['Nuvarande elleverantör', request.current_supplier_name ?? 'Saknas'],
           ['Ny elleverantör', request.incoming_supplier_name ?? 'Saknas'],
           ['Önskad leveransstart', formatSupplierSwitchDate(request.requested_start_date)],
+          ...(recalculatedDate ? [['Tidigaste start vid förberedelse i dag', formatSupplierSwitchDate(recalculatedDate)]] : []),
           ['Bekräftad leveransstart', formatSupplierSwitchDate(request.confirmed_start_date)],
-          ['Fullmaktsunderlag', request.power_of_attorney_id || request.authorization_document_id ? 'Registrerat' : 'Saknas'],
+          ['Fullmaktsunderlag', powerLabel],
           ['Slutfört', request.completed_at ? formatSupplierSwitchDate(request.completed_at) : 'Inte slutfört'],
         ].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-slate-500">{label}</dt><dd className="mt-1 break-words font-medium text-slate-950">{value}</dd></div>)}
       </dl>
@@ -156,10 +167,11 @@ export default function SupplierSwitchBusinessView({ request, site, gridOwner, r
     <section className="rounded-2xl border border-slate-200 bg-white p-4" aria-label="Nästa steg">
       <h2 className="text-base font-semibold text-slate-950">{showMissingReadiness ? 'Uppgifterna behöver kontrolleras' : progress.label}</h2>
       <p className="mt-2 text-sm text-slate-700">{showMissingReadiness ? 'Anläggningen saknas eller kunde inte läsas. Komplettera uppgifterna innan bytet går vidare.' : progress.description}</p>
+      {preparation.queuedOnly ? <p className="mt-2 text-sm">Begäran är köad. Meddelandet har ännu inte skapats.</p> : null}
       {readiness && !readiness.isReady ? <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-amber-900">{readiness.issues.map(issue => <li key={issue.code}>{issue.title}</li>)}</ul> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {canManage && !closed && !cancellation ? <form action={validateSupplierSwitchBeforeProcessingAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Kontrollera uppgifter</button></form> : null}
-        {canQueue && readiness?.isReady && stage === 'queued_for_outbound' && !outboundRequest && !closed && !paused && !cancellation ? <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick" className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" /> : null}
+        {canPrepare ? <PrepareSwitchOutboundForm initial={preparation.initial} requestId={request.id} label="Förbered utskick" className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700" /> : null}
         {canActivate && stage === 'ready_to_execute' && !closed && !paused && !cancellation ? <form action={finalizeSupplierSwitchExecutionAction}><input type="hidden" name="request_id" value={request.id} /><button className="min-h-11 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700">Slutför leverantörsbyte</button></form> : null}
       </div>
     </section>

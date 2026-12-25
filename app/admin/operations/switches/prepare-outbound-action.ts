@@ -52,6 +52,12 @@ export async function prepareSwitchOutboundAction(_previous: PrepareSwitchOutbou
   return withReason(() => queueSupplierSwitchOutboundAction(form))
 }
 
+/** Första meddelandet på ett köat byte använder samma behörighets- och startkontroller som kundkortet. */
+export async function prepareInitialSwitchOutboundAction(_previous: PrepareSwitchOutboundResult, form: FormData): Promise<PrepareSwitchOutboundResult> {
+  const { prepareInitialSwitchEdielFromCustomerAction } = await import('@/app/admin/customers/[id]/switch-actions')
+  return withReason(() => prepareInitialSwitchEdielFromCustomerAction(form))
+}
+
 /** "Förbered Z03" på kundkortet och i ärendet: samma åtgärd som förut, men skälet visas när den stoppas. */
 export async function prepareZ03WithReasonAction(_previous: PrepareSwitchOutboundResult, form: FormData): Promise<PrepareSwitchOutboundResult> {
   return withReason(() => prepareSwitchZ03Action(form))

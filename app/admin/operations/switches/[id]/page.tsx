@@ -26,7 +26,7 @@ import {
  listPowersOfAttorneyByCustomerId,
  listSupplierSwitchEventsByRequestIds,
 } from '@/lib/operations/db'
-import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
+import { evaluateSwitchRequestReadiness, switchPreparation } from '@/lib/operations/switchRequestReadiness'
 import {
  explainWhySwitchIsStuck,
  getSwitchLifecycle,
@@ -276,7 +276,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  .maybeSingle()
 
  if (requestQuery.error) throw requestQuery.error
- const request = (requestQuery.data as (SupplierSwitchRequestRow & { outbound_z03_message_id?: string | null }) | null) ?? null
+ const request = (requestQuery.data as SupplierSwitchRequestRow | null) ?? null
 
  if (!request) {
  notFound()
@@ -315,7 +315,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  .limit(1)
  .maybeSingle() : null,
  tenantScope.isPlatformAdmin ? listSupplierSwitchEventsByRequestIds(supabase, [request.id]) : [],
- listPowersOfAttorneyByCustomerId(supabase, request.customer_id),
+ listPowersOfAttorneyByCustomerId(supabase, request.customer_id, { companyId: requestCompanyId }),
  tenantScope.isPlatformAdmin ? supabase
  .from('ediel_messages')
  .select('*')
@@ -345,18 +345,19 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const gridOwner =
  gridOwners.find((owner) => owner.id === request.grid_owner_id) ?? null
 
- const readiness =
- site
- ? evaluateSiteSwitchReadiness({
- site,
- meteringPoints,
- powersOfAttorney,
- })
- : null
-
- const outboundRequest = (outboundQuery?.data as OutboundRequestRow | null) ?? null
-
  const now = new Date()
+ const result = site ? await evaluateSwitchRequestReadiness(supabase, {
+   request, site, meteringPoints, powersOfAttorney, now,
+ }) : null
+ const readiness = result?.readiness ?? null
+ const outboundRequest = (outboundQuery?.data as OutboundRequestRow | null) ?? null
+ if (edielMessagesQuery?.error) throw edielMessagesQuery.error
+ const edielMessages = (edielMessagesQuery?.data as EdielMessageRow[] | null) ?? []
+ const preparation = switchPreparation(request, outboundRequest,
+   edielMessages.some(message => message.direction === 'outbound' && message.message_code === 'Z03'))
+ const canQueue = access.permissions.includes('switching.write') && Boolean(requestCompanyId)
+   && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId ?? '')
+ const canPrepareInitial = canQueue && preparation.initial && readiness?.isReady
  const marketStarts = request.status === 'accepted' ? await readResult(
  () => readConfirmedMarketStarts(supabase, [request]),
  { definitionVersion: 'supplier_switch_confirmed_market_start_v1', errorCode: 'SWITCH_MARKET_START_UNAVAILABLE' },
@@ -368,7 +369,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  activation,
  request,
  readiness,
- outboundRequest,
+ outboundRequest: preparation.queuedOnly ? null : outboundRequest,
  })
 
  const canActivate = Boolean(requestCompanyId && site && activation?.ready
@@ -382,8 +383,6 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
    && await canPresentAdminAction([MASTERDATA_PERMISSIONS.WRITE])
    && (await readWritableSwitchCompanyIds(supabase, [requestCompanyId])).has(requestCompanyId)
 
- if (edielMessagesQuery?.error) throw edielMessagesQuery.error
- const edielMessages = (edielMessagesQuery?.data as EdielMessageRow[] | null) ?? []
  const retrySelection = canUpdateManualStatus
    && requestCompanyId && !request.lifecycle_blocked && !request.paused_at && request.updated_at
    && !request.inbound_z04_message_id && !request.outbound_z03_message_id
@@ -425,11 +424,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  const bilateralChoice = ['switching.write', 'communication.write', 'contracts.read', 'metering.write'].every(permission => access.permissions.includes(permission))
    ? await readBilateralSwitchChoice(requestCompanyId, request) : null
  const first = expiredNormalStart(request)
- const agreed = first && !edielMessages.some(m => m.direction === 'outbound' && m.message_code === 'Z03')
+ const startPanel = first && request.requested_start_date && !preparation.hasMessage
    && ['contracts.write','switching.write'].every(key => access.permissions.includes(key))
-   ? (await supabase.from('customer_contracts').select('requested_start_mode').eq('company_id',requestCompanyId)
-     .eq('customer_id',request.customer_id).eq('id',request.contract_id ?? request.customer_contract_id).eq('status','signed').maybeSingle()).data : null
- const startPanel = first && request.requested_start_date && agreed?.requested_start_mode === 'specific_date'
+   && result?.plan?.review && request.requested_start_date === result.plan.date
    ? <SwitchStartConfirmation id={request.id} first={first} previous={request.requested_start_date} /> : null
  const bilateralPanel = bilateralChoice ? <BilateralSwitchPanel key={String(bilateralChoice.chosen)} switchRequestId={request.id} chosen={bilateralChoice.chosen} /> : null
 
@@ -460,7 +457,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
      activation={activation}
      canActivate={canActivate}
      canManage={access.permissions.includes(MASTERDATA_PERMISSIONS.WRITE)}
-     canQueue={access.permissions.includes('switching.write')}
+     canQueue={canQueue}
+     preparation={preparation}
+     recalculatedDate={preparation.initial && result?.plan?.change && result.plan.date !== request.requested_start_date ? result.plan.date : null}
    /><div className="px-8 pb-8">{startPanel}{bilateralPanel}{invoiceePanel}{t24Panel}</div></>
  }
 
@@ -845,7 +844,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <div className="mt-5 rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
  Inget utskick finns ännu för det här leverantörsbytet.
  <div className="mt-4">
- <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ {canPrepareInitial || (!preparation.normal && !preparation.hasMessage) ? (
+ <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label="Förbered utskick nu" className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ ) : null}
  </div>
  </div>
  ) : (
@@ -881,7 +882,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
- {outboundRequest.status === 'queued' ? (
+ {canPrepareInitial ? (
+ <PrepareSwitchOutboundForm requestId={request.id} initial label="Förbered utskick" className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white" />
+ ) : outboundRequest.status === 'queued' && !preparation.queuedOnly ? (
  <form action={updateOutboundRequestStatusAction}>
  <input type="hidden" name="outbound_request_id" value={outboundRequest.id} />
  <input type="hidden" name="customer_id" value={request.customer_id} />

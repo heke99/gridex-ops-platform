@@ -9,7 +9,11 @@ import {
  bulkQueueReadySupplierSwitchesAction,
 } from '@/app/admin/cis/actions'
 import { listAllSupplierSwitchRequests } from '@/lib/operations/db'
-import { listOutboundRequests } from '@/lib/cis/db'
+import type { CustomerSiteRow } from '@/lib/masterdata/types'
+import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
+import { evaluateSwitchList, listSwitchOutboundRequests } from '@/lib/operations/switchRequestList'
+import { readWritableSwitchCompanyIds } from '@/lib/operations/switchCompanyWriteScope'
+import { InvalidReadModelResponseError } from '@/lib/read-models/readResult'
 import { formatStatusLabel } from '@/lib/ui/format'
 
 export const dynamic = 'force-dynamic'
@@ -29,48 +33,32 @@ export default async function ReadySwitchesPage() {
  const companyId = tenantScope.companyId
 
  const supabase = await createSupabaseServerClient()
- const {
- data: { user },
- } = await supabase.auth.getUser()
-
- const [requests, outboundRequests] = await Promise.all([
- listAllSupplierSwitchRequests(supabase, {
- status: 'all',
- requestType: 'all',
- query: '',
- companyId,
- }),
- listOutboundRequests({
- status: 'all',
- requestType: 'supplier_switch',
- channelType: 'all',
- query: '',
- companyId,
- }),
+ const requests = await listAllSupplierSwitchRequests(supabase, {
+   status: 'all', requestType: 'all', query: '', companyId,
+ })
+ const readyRequests = requests.filter(row => ['queued', 'submitted', 'accepted'].includes(row.status))
+ const siteIds = [...new Set(readyRequests.map(request => request.site_id))]
+ const [sites, meteringPoints, outboundRequests, writable] = await Promise.all([
+   (async (): Promise<CustomerSiteRow[]> => {
+     if (!siteIds.length) return []
+     let query = supabase.from('customer_sites')
+       .select('id,company_id,customer_id,site_name,grid_owner_id,grid_area_code,price_area_code,current_supplier_name,current_supplier_unknown,move_in_date', { count: 'exact' })
+       .in('id', siteIds).limit(siteIds.length)
+     if (companyId) query = query.eq('company_id', companyId)
+     const { data, error, count } = await query
+     if (error) throw error
+     if (!Array.isArray(data) || count !== data.length) throw new InvalidReadModelResponseError()
+     return data as CustomerSiteRow[]
+   })(),
+   listMeteringPointsBySiteIds(supabase, siteIds, { companyId }),
+   listSwitchOutboundRequests(supabase, companyId, readyRequests),
+   canQueue ? readWritableSwitchCompanyIds(supabase, readyRequests.map(request => request.company_id)) : new Set<string>(),
  ])
-
- const readyRequests = requests.filter((row) =>
- ['queued', 'submitted', 'accepted'].includes(row.status)
- )
-
- const alreadyQueuedCount = readyRequests.filter((request) =>
- outboundRequests.some(
- (row) =>
- row.source_type === 'supplier_switch_request' &&
- row.source_id === request.id &&
- ['queued', 'prepared', 'sent', 'acknowledged'].includes(row.status)
- )
- ).length
-
- const missingOutboundCount = readyRequests.filter(
- (request) =>
- !outboundRequests.some(
- (row) =>
- row.source_type === 'supplier_switch_request' &&
- row.source_id === request.id &&
- ['queued', 'prepared', 'sent', 'acknowledged'].includes(row.status)
- )
- ).length
+ const rows = await evaluateSwitchList(supabase, {
+   companyId, requests: readyRequests, sites, meteringPoints, outboundRequests, now: new Date(),
+ })
+ const messageCount = rows.filter(row => row.preparation.hasMessage).length
+ const queueCount = rows.filter(row => row.preparation.queuedOnly).length
 
  return (
  <div className="min-h-screen">
@@ -94,19 +82,19 @@ export default async function ReadySwitchesPage() {
 
  <div className="rounded-2xl bg-emerald-50 px-4 py-4 ">
  <div className="text-sm text-emerald-700 ">
- Redan outbound-köade
+ Meddelande skapat
  </div>
  <div className="mt-2 text-2xl font-semibold text-emerald-900 ">
- {alreadyQueuedCount}
+ {messageCount}
  </div>
  </div>
 
  <div className="rounded-2xl bg-amber-50 px-4 py-4 ">
  <div className="text-sm text-amber-700 ">
- Saknar utskick
+ Köad begäran utan meddelande
  </div>
  <div className="mt-2 text-2xl font-semibold text-amber-900 ">
- {missingOutboundCount}
+ {queueCount}
  </div>
  </div>
  </div>
@@ -168,15 +156,8 @@ export default async function ReadySwitchesPage() {
  </td>
  </tr>
  ) : (
- readyRequests.map((request) => {
- const outbound = outboundRequests.find(
- (row) =>
- row.source_type === 'supplier_switch_request' &&
- row.source_id === request.id &&
- ['queued', 'prepared', 'sent', 'acknowledged'].includes(
- row.status
- )
- )
+ rows.map(({ request, readiness, outbound, preparation, recalculatedDate }) => {
+ const canPrepare = canQueue && writable.has(request.company_id ?? '') && readiness?.isReady && preparation.initial
 
  return (
  <tr
@@ -197,15 +178,24 @@ export default async function ReadySwitchesPage() {
  </td>
  <td className="px-6 py-4 text-slate-700 ">
  {request.requested_start_date ?? '—'}
+ {recalculatedDate ? <p>Tidigaste start i dag {recalculatedDate}</p> : null}
  </td>
  <td className="px-6 py-4 text-slate-700 ">
- {outbound ? outbound.status : 'Saknas'}
+ {preparation.hasMessage ? 'Meddelande skapat'
+   : preparation.queuedOnly ? 'Begäran köad, meddelande saknas'
+   : outbound ? formatStatusLabel(outbound.status) : 'Saknas'}
  </td>
  <td className="px-6 py-4 text-slate-700 ">
- {outbound ? (
- <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-700 ">
- Redan köad
- </span>
+ {canPrepare ? (
+ <PrepareSwitchOutboundForm requestId={request.id} initial label="Förbered utskick" className="rounded-2xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50" />
+ ) : preparation.hasMessage ? (
+ <span className="text-xs text-emerald-700">Förberett</span>
+ ) : preparation.normal ? (
+ <span className="text-xs text-slate-600">{request.paused_at || request.lifecycle_blocked
+   ? 'Pausat' : readiness && !readiness.isReady && request.status === 'queued'
+   ? readiness.issues.map(issue => issue.title).join(', ') : 'Se leveransärendet'}</span>
+ ) : outbound ? (
+ <span className="text-xs text-slate-600">{formatStatusLabel(outbound.status)}</span>
  ) : !canQueue ? (
  <span className="text-xs text-slate-600">Inte köad</span>
  ) : (
