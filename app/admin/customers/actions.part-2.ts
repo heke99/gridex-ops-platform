@@ -1,3 +1,4 @@
+import { isValidSwedishFacilityId } from "@/lib/identity/swedish"
 import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
 
@@ -1003,6 +1004,11 @@ export async function createCustomerGraph(
     metering_point: normalizedMeterPointId
       ? {
           meter_point_id: normalizedMeterPointId,
+          // Bind only a new point whose facility and meter agree exactly.
+          ...(params.duplicateResolution !== "update_existing" && normalizedFacilityId === normalizedMeterPointId &&
+            /^\d{18}$/.test(normalizedMeterPointId) && isValidSwedishFacilityId(normalizedMeterPointId)
+            ? { ediel_metering_point_id: normalizedMeterPointId }
+            : {}),
           metering_point_id: normalizedMeterPointId,
           site_facility_id: normalizedFacilityId,
           status: "draft",

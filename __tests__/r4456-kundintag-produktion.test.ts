@@ -53,3 +53,20 @@ describe('a customer specific contract for a production facility', () => {
     expect(io.commands.map(command => command.contract?.energy_direction)).toEqual([undefined, 'production', undefined])
   })
 })
+
+it('binds only an identical, valid Swedish facility and point on new intake for a subsequent Z04', async () => {
+  const valid = '735999888000000017'
+  const invalid = '735999888000000018'
+  const create = async (facilityId: string | null, meterPointId: string, duplicateResolution?: string) => {
+    await expect(intake({ facilityId, meterPointId, duplicateResolution, siteType: 'consumption' }))
+      .rejects.toThrow('command captured')
+    const point = io.commands.at(-1)!.metering_point
+    expect(point).toMatchObject({ meter_point_id: meterPointId, metering_point_id: meterPointId })
+    return point
+  }
+  expect(await create(valid, valid)).toMatchObject({ ediel_metering_point_id: valid })
+  expect(await create(valid, '735999888000000024')).not.toHaveProperty('ediel_metering_point_id')
+  expect(await create(null, valid)).not.toHaveProperty('ediel_metering_point_id')
+  expect(await create(invalid, invalid)).not.toHaveProperty('ediel_metering_point_id')
+  expect(await create(valid, valid, 'update_existing')).not.toHaveProperty('ediel_metering_point_id')
+})
