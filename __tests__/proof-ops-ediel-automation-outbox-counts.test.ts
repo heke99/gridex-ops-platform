@@ -53,7 +53,7 @@ it('counts an older production failure and queued row behind 100 newer test send
   expect(dashboard.metrics.outboxFailed).toBe(1)
   expect(dashboard.metrics.outboxQueued).toBe(1)
   const html = renderToStaticMarkup(await AutomationPage())
-  expect(html).toMatch(/Outbox fel<\/p><p[^>]*>1<\/p>/)
+  expect(html).toMatch(/Fel i utkorgen<\/p><p[^>]*>1<\/p>/)
 })
 
 it('shows an unavailable outbox count as unknown with a warning instead of zero', async () => {
@@ -62,5 +62,5 @@ it('shows an unavailable outbox count as unknown with a warning instead of zero'
   expect(dashboard.metrics.outboxFailed).toBeNull()
   expect(dashboard.warnings.join(' ')).toContain('Utkorgens fel kunde inte räknas.')
   const html = renderToStaticMarkup(await AutomationPage())
-  expect(html).toMatch(/Outbox fel<\/p><p[^>]*>Okänt<\/p>/)
+  expect(html).toMatch(/Fel i utkorgen<\/p><p[^>]*>Okänt<\/p>/)
 })

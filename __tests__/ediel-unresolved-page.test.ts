@@ -145,8 +145,8 @@ describe('Ediel unresolved list and overview', () => {
 
     const list = renderToStaticMarkup(await EdielUnresolvedPage())
     const overview = renderToStaticMarkup(await EdielAutomationPage())
-    expect(count(list, 'Unresolved')).toBe('2')
-    expect(count(overview, 'Unresolved')).toBe('2')
+    expect(count(list, 'Osäkra matchningar')).toBe('2')
+    expect(count(overview, 'Osäkra matchningar')).toBe('2')
     expect(list).toContain(`href="/admin/ediel/messages/${sourceId}"`)
     expect(list).toContain(`href="/admin/ediel/messages/${oldMessageId}"`)
     expect(list.indexOf('legacy_review')).toBeLessThan(list.indexOf('tenant_not_found'))
@@ -163,7 +163,7 @@ describe('Ediel unresolved list and overview', () => {
     expect(list).toContain('Original utan bolag med hotad svarstid')
     expect(list).toMatch(/Mottagande part är oklar\. Svaret ska vara sänt senast 2026-11-18 11:34/)
     expect(list).not.toMatch(/avslutad_fixture|annan_fixture|frammande_fixture/)
-    expect(count(list, 'Unresolved')).toBe('0')
+    expect(count(list, 'Osäkra matchningar')).toBe('0')
   })
 
   it('lists other company-less cases apart from the selected company and does not claim that nothing is waiting', async () => {
@@ -176,9 +176,9 @@ describe('Ediel unresolved list and overview', () => {
     expect(list).toContain(`href="/admin/inbound-mail/${id(40)}"`)
     expect(list).toContain(`href="/admin/ediel/messages/${id(42)}"`)
     expect(list).not.toMatch(/teknisk_fixture|avslutad_fixture|Inga osäkra matchningar/)
-    expect(count(list, 'Unresolved')).toBe('0')
+    expect(count(list, 'Osäkra matchningar')).toBe('0')
     const overview = renderToStaticMarkup(await EdielAutomationPage())
-    expect(count(overview, 'Unresolved')).toBe('0')
+    expect(count(overview, 'Osäkra matchningar')).toBe('0')
     expect(count(overview, 'Utan bolag')).toBe('2')
   })
 
@@ -193,8 +193,8 @@ describe('Ediel unresolved list and overview', () => {
   it('shows zero and the empty-state confirmation after a successful scoped read', async () => {
     const list = renderToStaticMarkup(await EdielUnresolvedPage())
     const overview = renderToStaticMarkup(await EdielAutomationPage())
-    expect(count(list, 'Unresolved')).toBe('0')
-    expect(count(overview, 'Unresolved')).toBe('0')
+    expect(count(list, 'Osäkra matchningar')).toBe('0')
+    expect(count(overview, 'Osäkra matchningar')).toBe('0')
     expect(list).toContain('Inga osäkra matchningar just nu.')
     expect(list + overview).not.toMatch(/kunde inte läsas|ediel_unresolved_items|Migration\/åtkomst/)
   })
@@ -204,15 +204,15 @@ describe('Ediel unresolved list and overview', () => {
     const list = renderToStaticMarkup(await EdielUnresolvedPage())
     const overview = renderToStaticMarkup(await EdielAutomationPage())
     for (const html of [list, overview]) {
-      expect(count(html, 'Unresolved')).toBe('Okänt')
+      expect(count(html, 'Osäkra matchningar')).toBe('Okänt')
       expect(html).toContain('Osäkra matchningar kunde inte läsas.')
       expect(html).not.toMatch(/Inga osäkra matchningar|internal_fixture|ediel_unresolved_items/)
       expect(count(html, 'SLA kritisk')).toBe('1')
     }
-    expect(count(list, 'Manual decisions')).toBe('1')
-    expect(count(list, 'Outbox stopp')).toBe('1')
-    expect(count(overview, 'Manual review')).toBe('1')
-    expect(count(overview, 'Outbox fel')).toBe('1')
+    expect(count(list, 'Manuella beslut')).toBe('1')
+    expect(count(list, 'Stopp i utkorgen')).toBe('1')
+    expect(count(overview, 'Manuell granskning')).toBe('1')
+    expect(count(overview, 'Fel i utkorgen')).toBe('1')
   })
 
   it('counts outbox stops exactly per status in the selected company, not from the newest row sample', async () => {
@@ -224,10 +224,10 @@ describe('Ediel unresolved list and overview', () => {
     io.outboxSample = Array.from({ length: 100 }, (_, n) => ({ id: id(100 + n), company_id: companyId, status: 'sent' }))
     try {
       const list = renderToStaticMarkup(await EdielUnresolvedPage())
-      expect(count(list, 'Outbox stopp')).toBe('3')
+      expect(count(list, 'Stopp i utkorgen')).toBe('3')
       io.outboxCountFails = true
       const unavailable = renderToStaticMarkup(await EdielUnresolvedPage())
-      expect(count(unavailable, 'Outbox stopp')).toBe('Okänt')
+      expect(count(unavailable, 'Stopp i utkorgen')).toBe('Okänt')
     } finally {
       fixtures.ediel_outbox = [{ id: id(22), company_id: companyId, status: 'failed' }]
     }

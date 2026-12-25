@@ -23,7 +23,8 @@ const warning = {id:'e',ediel_message_id:'msg',company_id:'tenant',event_type:'v
 async function render(event:unknown){
  io.events.mockResolvedValueOnce(event ? [event] : [])
  const html=renderToStaticMarkup(await Page({params:Promise.resolve({id:'msg'})}))
- const issues=html.split('Avvikelser och dubbletter')[1]?.split('Alla events')[0]
+ expect(html.split('Avvikelser och dubbletter')[1]).toContain('Alla händelser')
+ const issues=html.split('Avvikelser och dubbletter')[1]?.split('Alla händelser')[0]
  expect(issues).toBeTruthy()
  return issues
 }

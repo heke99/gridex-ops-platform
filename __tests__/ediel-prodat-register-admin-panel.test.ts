@@ -17,14 +17,14 @@ describe('object-scoped admin form contract',()=>{
  it('shows a resume form for an approved partial batch with immutable choices and no reject button',()=>{
   const decisions=['A','B'].map(meteringPointId=>({meteringPointId,identityAgency:'89',mode:'create_new_customer'}))
   const s=html(row({status:'approved',review_decision:{objectApplication:{version:1,decisions,receipts:[{key:'A',result:{customer_id:'a'}}]}}}))
-  expect(s).toContain('Återuppta');expect(s).toContain('1 av 2');expect(s).not.toContain('Avvisa case');expect(s).not.toContain('<select')
+  expect(s).toContain('Återuppta');expect(s).toContain('1 av 2');expect(s).not.toContain('Avvisa ärende');expect(s).not.toContain('<select')
   expect(s.match(/name="objectMode"/g)).toHaveLength(2)
  })
  it('does not offer reapplication of a completed batch',()=>{
   const s=html(row({status:'applied'}));expect(s).not.toContain('name="objectMode"');expect(s).not.toContain('Godkänn och applicera')
  })
  it('retains the legacy single-object form',()=>{
-  const s=html(row({proposed_action:{objects:[{meteringPointId:'A',identityAgency:'89',registers:[]}]}}));expect(s).toContain('name="mode"');expect(s).not.toContain('name="objectMode"')
+  const s=html(row({proposed_action:{objects:[{meteringPointId:'A',identityAgency:'89',registers:[]}]}}));expect(s).toContain('Avvisa ärende');expect(s).toContain('name="mode"');expect(s).not.toContain('name="objectMode"')
  })
  it('does not embed source identifiers as HTML',()=>{
   const r=row();(r.proposed_action.objects as {meteringPointId:string}[])[0].meteringPointId='<script>bad</script>'

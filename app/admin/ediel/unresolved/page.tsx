@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import { closeWrongRecipientContrl } from './manualActions'
 import ManualResponses from './ManualResponses'
@@ -37,7 +38,7 @@ function UnattributedNotices({ items }: { items: UnattributedNotice[] | null }) 
       {items === null ? <p role="alert">Original utan bolag kunde inte läsas.</p> : items.map((item) => (
         <article key={item.id} role="alert" className="rounded-2xl border border-red-200 bg-white p-4 text-sm">
           <p className="font-semibold">{text(item.reason)} {item.dueAt ? `Svaret ska vara sänt senast ${formatAdminDateTime(item.dueAt)}.` : 'Svarsfristen kunde inte räknas. Kontrollera mottagningstiden.'}</p>
-          <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+          <p className="mt-2 text-xs text-slate-500">Meddelande: {text(item.messageCode)} · Miljö: {operatorLabel(item.environment, 'Okänd miljö')} · {dateText(item.createdAt)}</p>
           {item.mailId ? <p className="mt-3"><Link className="font-bold underline" href={`/admin/inbound-mail/${item.mailId}`}>Öppna mejlet</Link></p> : null}
         </article>
       ))}
@@ -58,7 +59,7 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
           <div>
             <p className="font-semibold">{item.contrlVersion ? 'Granska motpartens CONTRL vid fel mottagare.' : item.reason ?? 'Säker automatisk matchning saknas.'}</p>
             {item.issueType === UNREADABLE_MAIL_ISSUE_TYPE || item.issueType === 'ediel_unmatched_ack' || item.issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE ? <p>Ingen fastställd frist</p> : null}
-            <p className="mt-2 text-xs text-slate-500">{item.issueType} · Miljö: {text(item.environment)} · {dateText(item.createdAt)}</p>
+            <p className="mt-2 text-xs text-slate-500">{item.issueType} · Miljö: {operatorLabel(item.environment, 'Okänd miljö')} · {dateText(item.createdAt)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {item.issueType === WRONG_RECIPIENT_NOTICE_ISSUE_TYPE || item.issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE ? (
@@ -144,16 +145,16 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Osäkra matchningar"
-        subtitle="Meddelanden där bolag, route, kund eller mätpunkt inte kunde avgöras säkert. De skickas inte automatiskt."
+        subtitle="Meddelanden där bolag, sändningsväg, kund eller mätpunkt inte kunde avgöras säkert. De skickas inte automatiskt."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
       />
       <main className="space-y-6 p-8">
         <section className="grid gap-4 md:grid-cols-4">
-          <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Unresolved</p><p className="mt-2 text-3xl font-black">{unresolvedOpen ?? 'Okänt'}</p></div>
-          <div className="rounded-3xl border border-amber-200 bg-white p-5 text-slate-950"><p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Manual decisions</p><p className="mt-2 text-3xl font-black">{traceManualReviews.length}</p></div>
-          <Link href="/admin/ediel/outbox" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Outbox stopp</p><p className="mt-2 text-3xl font-black">{outboxStops ?? 'Okänt'}</p></Link>
+          <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-amber-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Osäkra matchningar</p><p className="mt-2 text-3xl font-black">{unresolvedOpen ?? 'Okänt'}</p></div>
+          <div className="rounded-3xl border border-amber-200 bg-white p-5 text-slate-950"><p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">Manuella beslut</p><p className="mt-2 text-3xl font-black">{traceManualReviews.length}</p></div>
+          <Link href="/admin/ediel/outbox" className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-950"><p className="text-xs font-black uppercase tracking-[0.18em]">Stopp i utkorgen</p><p className="mt-2 text-3xl font-black">{outboxStops ?? 'Okänt'}</p></Link>
           <Link href="/admin/ediel/automation" className={`rounded-3xl border bg-white p-5 text-slate-950 ${criticalSlaCount ? 'border-red-200' : 'border-slate-200'}`}>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">SLA kritisk</p>
             <p className="mt-2 text-3xl font-black">{criticalSlaCount ?? 'Okänt'}</p>
@@ -187,13 +188,16 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
               <article key={text(item.id)} className="rounded-3xl border border-amber-200 bg-white p-5 shadow-sm">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900">{text(item.issue_type)} · {text(item.status)}</span>
+                    <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-900">{operatorLabel(item.issue_type, 'Osäker matchning')} · {operatorLabel(item.status)}</span>
                     <h2 className="mt-3 text-lg font-black text-slate-950">Behöver granskas</h2>
-                    <p className="mt-2 text-sm font-medium leading-6 text-slate-700">{item.issue_type === UNREADABLE_MAIL_ISSUE_TYPE && item.reason ? text(item.reason) : 'Säker automatisk matchning saknas.'}</p>
+                    <p className="mt-2 text-sm font-medium leading-6 text-slate-700">{item.issue_type === UNREADABLE_MAIL_ISSUE_TYPE
+                      ? operatorNotice(item.reason, 'Öppna mejlet och kontrollera varför det inte kunde läsas.')
+                      : 'Kontrollera kopplingen till bolaget och ärendet innan du går vidare.'}</p>
+                    <DiagnosticDetails allowed={isPlatformAdmin}>{text(item.issue_type)} · {text(item.status)}</DiagnosticDetails>
                   </div>
                   <CaseLink issueType={item.issue_type} mailId={item.inbound_email_message_id} messageId={messageId} />
                 </div>
-                <p className="mt-3 text-xs text-slate-500">Bolag: {text(item.company_id)} · Miljö: {text(item.environment)} · {dateText(item.created_at)}</p>
+                <p className="mt-3 text-xs text-slate-500">Bolag: {text(item.company_id)} · Miljö: {operatorLabel(item.environment, 'Okänd miljö')} · {dateText(item.created_at)}</p>
               </article>
             )
           })}

@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import type { PostgrestError } from "@supabase/supabase-js";
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
@@ -88,7 +89,17 @@ function importMessages(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string" && item.length > 0) : [];
 }
 
-function issueText(row: ImportRow): string {
+function fieldLabel(value: string) {
+  const fields: Record<string, string> = {
+    customer_number: 'Kundnummer', email: 'E-postadress', phone: 'Telefonnummer', first_name: 'Förnamn',
+    last_name: 'Efternamn', full_name: 'Namn', personal_number: 'Personnummer', org_number: 'Organisationsnummer',
+    facility_id: 'Anläggnings-ID', metering_point_id: 'Mätpunkts-ID', company_name: 'Företagsnamn',
+    address: 'Adress', postal_code: 'Postnummer', city: 'Ort',
+  }
+  return Object.hasOwn(fields, value) ? fields[value] : operatorNotice(value, 'Kontrollera fälten i importfilen')
+}
+
+function issueText(row: ImportRow, technical = false): string {
   const issues = row.issues && typeof row.issues === "object"
     ? row.issues as Record<string, unknown>
     : {};
@@ -97,11 +108,11 @@ function issueText(row: ImportRow): string {
   const duplicateWarnings = importMessages(issues.duplicateWarnings);
   const warnings = importMessages(row.warnings);
   const parts: string[] = [];
-  if (missingFields.length) parts.push(`Saknas: ${missingFields.join(", ")}`);
-  if (uncertainFields.length) parts.push(`Osäkert: ${uncertainFields.join(", ")}`);
-  if (duplicateWarnings.length) parts.push(`Dubblett: ${duplicateWarnings.join(", ")}`);
-  if (warnings.length) parts.push(warnings.slice(0, 3).join(" · "));
-  if (row.error_message) parts.push(row.error_message);
+  if (missingFields.length) parts.push(`Saknas: ${missingFields.map(value => technical ? value : fieldLabel(value)).join(", ")}`);
+  if (uncertainFields.length) parts.push(`Osäkert: ${uncertainFields.map(value => technical ? value : fieldLabel(value)).join(", ")}`);
+  if (duplicateWarnings.length) parts.push(`Dubblett: ${duplicateWarnings.map(value => technical ? value : operatorNotice(value, 'Jämför med befintliga kunder')).join(", ")}`);
+  if (warnings.length) parts.push(warnings.slice(0, 3).map(value => technical ? value : operatorNotice(value, 'Kontrollera raden i importfilen.')).join(" · "));
+  if (row.error_message) parts.push(technical || row.status === "rejected" ? row.error_message : operatorNotice(row.error_message, "Raden har ett fel. Kontrollera importfilen innan du går vidare."));
   return parts.join(" · ") || "—";
 }
 
@@ -151,7 +162,7 @@ function rowStatusLabel(status: string | null | undefined): string {
     case "rejected":
       return "Avvisad";
     default:
-      return status ?? "Okänd";
+      return "Okänd importstatus";
   }
 }
 
@@ -397,10 +408,13 @@ export default async function CustomerImportQueuePage() {
                             </span>
                           </div>
                           {isPlatformAdmin ? <div className="text-slate-700">
-                            Confidence: {row.parser_confidence ?? "—"}%
+                            Tolkningssäkerhet: {row.parser_confidence ?? "—"}%
                           </div> : null}
                           <div className="space-y-2 text-slate-700">
                             <div>{issueText(row)}</div>
+                            {isPlatformAdmin && issueText(row, true) !== issueText(row) ? (
+                              <DiagnosticDetails allowed>{issueText(row, true)}</DiagnosticDetails>
+                            ) : null}
                             {isPlatformAdmin && row.normalized_payload ? (
                               <details className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
                                 <summary className="cursor-pointer font-semibold text-slate-700">
