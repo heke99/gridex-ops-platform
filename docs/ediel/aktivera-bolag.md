@@ -59,7 +59,15 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 
 * På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Efter den simulerade sändningen visade det första bytet nätägarens bekräftade startdatum och väntade till svensk midnatt. Kontrollera att anläggnings-id i intaget stämmer med mätpunktens id. För nya kunder med samma giltiga svenska anläggnings-id i båda fälten sparas det nu även på mätpunktens Ediel-koppling. Äldre rader ändras inte av intaget.
 * Kontrollera att APERAK hör till rätt bolag och rätt original. En gemensam nätägare ska ha kvar sin koppling i svaret. Vid flera möjliga träffar behöver du kontrollera vilket Ediel-id och vilken miljö som hör till rutten.
-* Nätägarens simulerade E66 för det första bekräftade dygnet togs emot på rätt kund och punkt. Utan underlag om utfärdarens historik väntar mätvärdena på granskning. Med simulerat externt underlag stannade normaliseringen på `utilts_consumption_grid_owner_changed`. Den prövar nätägaren mot det egna bolaget. Inga kvartar gick då vidare till fakturering och inget första fakturautkast kunde verifieras. Låt ärendet vänta på granskning. Registrera inte dubbla mätvärden eller en kopia av nätägaren.
+* Kontrollera att nätägarens E66 gäller rätt kund och mätpunkt under leveransen. Utan styrkt historik för utfärdaren väntar värdena på granskning. Registrera inga dubbla mätvärden och skapa ingen lokal kopia av en gemensam nätägare.
+
+### Öppna första fakturautkastet
+
+1. Välj rätt bolag under **/admin/billing/settings**. Kontrollera betalningstid, leveranssätt, OCR och betalningsreferens. Välj **Spara faktureringsinställningar**. I provet användes 30 dagar, leverans enligt kundens avtal, OCR från fakturanumret och OCR som betalningsreferens.
+2. Välj leveransmånaden under **/admin/billing**. När mätvärdena har kontrollerats och underlaget är prissatt väljer du **Uppdatera fakturaunderlag**.
+3. Om raden visar **Förbereds** finns ännu inget färdigt utkast att granska. Kontrollera att raden visar **Klar för granskning** och att **Visa faktura** leder till rätt faktura. Jämför kund, period, förbrukning och belopp med underlaget. Stanna före godkännande och utskick i provet.
+
+I det lokala provet med simulerad historik innehöll den första leveransdagen 96 kvartsvärden om 1 kWh vardera. Vid 100 öre per kWh blev utkastet 96 kr före moms och 120 kr inklusive moms. Det tidigare manuella värdet ingick inte.
 
 ### Lokalt prov för ett nytt bolag
 
