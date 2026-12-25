@@ -128,8 +128,34 @@ describe('avsändarens egna värden kan aldrig bli resultat', () => {
   it('låter underkännandet vinna när samma metod står två gånger', () => {
     for (const values of [['dkim=pass', 'dkim=fail'], ['dkim=fail', 'dkim=pass'], ['dkim=none', 'dkim=pass', 'dkim=fail']]) expect(line('spf=pass', ...values).dkim).toBe('fail')
   })
+  // r4456: 24.10d
+  it.each([65_532, 65_533, 65_536, 65_537])('läser hela huvudet upp till samma gräns som MIME-läsaren: %i tecken', size => {
+    for (const eol of ['\r\n', '\n']) {
+      const head = (results: string) => {
+        const lines = [`Authentication-Results: ${host}; ${results}`, hop, 'X-Fyll: '].join(eol)
+        return receiverChecks(lines + 'x'.repeat(size - lines.length) + eol + eol + 'text', { authservId: host, receivedBy: host })
+      }
+      expect(head('spf=pass; dkim=fail; dmarc=pass')).toEqual(size > 65_536 ? failed : { ...pass, dkim: 'fail' })
+      expect(head('spf=pass; dkim=pass; dmarc=pass')).toEqual(size > 65_536 ? failed : pass)
+    }
+  })
+  it('underkänner när huvudets slut saknas, men bara för en inställd server', () => {
+    expect(receiverChecks([report, hop].join('\r\n'), { authservId: host, receivedBy: host })).toEqual(failed)
+    expect(receiverChecks([report, hop].join('\r\n'), null)).toEqual(unknown)
+  })
+  it('underkänner en adress vars citattecken servern inte har skyddat', () => {
+    expect(line('spf=pass smtp.mailfrom=""u("@b.invalid"', 'dkim=fail header.i=""v) y="@b.invalid"', 'dmarc=pass')).toEqual(failed)
+    for (const mark of ['@', ' ', ';', ',', '@u ']) expect(line(`spf=pass smtp.mailfrom=""${mark}("@b.invalid"`, `dkim=fail header.i=""${mark}) y="@b.invalid"`, 'dmarc=pass'), mark).toEqual(failed)
+    expect(line('spf=pass smtp.mailfrom="a b"@b.invalid', 'dkim=pass header.i="a;(b"@b.invalid (k)', 'dmarc=pass header.from="b.invalid"(k)')).toEqual(pass)
+    expect(line('spf=pass (a "b" c) smtp.mailfrom="a"', 'dkim=pass (a; b)', 'dmarc=pass')).toEqual(pass)
+  })
+  it.each(['neutral', 'none'])('räknar inte %s och pass för samma metod i samma rad som godkänt', value => {
+    expect(line(`spf=${value} smtp.mailfrom=x;spf=pass;dkim=pass;dmarc=pass;y=@b.invalid`, `dkim=${value}`, `dmarc=${value}`)).toEqual(unknown)
+    expect(line('dkim=pass header.d=a.invalid', `dkim=${value} (no key)`, 'spf=pass', 'dmarc=pass')).toEqual({ ...pass, dkim: 'unknown' })
+    expect(line('dkim=pass', `dkim=${value}`, 'dkim=fail').dkim).toBe('fail')
+  })
   it('läser vanliga rader som förut', () => {
-    expect(line('dkim=pass (2048-bit key) header.d=a.invalid header.i=@a.invalid header.b="a/b+c="', 'dkim=pass header.d=b.invalid', 'dkim=neutral (no key)', 'spf=pass (mx: domain of a@b.invalid designates 192.0.2.1 as permitted sender) smtp.mailfrom=a@b.invalid', 'dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=b.invalid', 'dkim-atps=neutral', 'compauth=pass reason=100', 'x-other.thing=ok any text', '')).toEqual(pass)
+    expect(line('dkim=pass (2048-bit key) header.d=a.invalid header.i=@a.invalid header.b="a/b+c="', 'dkim=pass header.d=b.invalid', 'spf=pass (mx: domain of a@b.invalid designates 192.0.2.1 as permitted sender) smtp.mailfrom=a@b.invalid', 'dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=b.invalid', 'dkim-atps=neutral', 'compauth=pass reason=100', 'x-other.thing=ok any text', '')).toEqual(pass)
     expect(line('spf=softfail reason="not; listed (yet)"', 'dkim/1=pass policy.unknown-thing="x"', 'dmarc=pass action=none')).toEqual({ ...pass, spf: 'fail' })
     expect(line('none')).toEqual(unknown)
     for (const name of [`${host} 1`, `"${host}"`, `(kommentar; spf=fail) ${host} (x) 1`]) expect(read(`Authentication-Results: ${name}; spf=pass; dkim=pass; dmarc=pass`, hop), name).toEqual(pass)

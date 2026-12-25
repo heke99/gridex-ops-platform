@@ -178,6 +178,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
       : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
+    if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(['search_path=pg_catalog'])
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)
