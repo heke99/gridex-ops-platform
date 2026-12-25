@@ -233,13 +233,19 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
       expect(sql).toContain(from)
       await io.db.exec(sql.replace(from, () => to))
     }
+    // 20270120541400 lade senare till mottagna leveranser först i samma kö. Den delen tas bort före och läggs tillbaka efter.
+    const reception = readFileSync('supabase/migrations/20270120541400_supply_reception_alarm.sql', 'utf8')
+    const receptionRows = /\$addition\$([\s\S]*?)\$addition\$/.exec(reception)![1]
     const added = `WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' `
     await io.db.exec('begin')
     try {
       // Köns form före ändringen: samma resultat igen, med samma ägare och rättigheter.
+      await replaceBody(receptionRows, '')
       await replaceBody(added, '')
       await io.db.exec(migration)
+      await io.db.exec(reception)
       expect(await rows(queues)).toEqual(before)
+      await replaceBody(receptionRows, '')
       await replaceBody(added, 'WHEN false THEN NULL ')
       await expect(io.db.exec(migration)).rejects.toThrow('ops_alarm_wrong_recipient_prerequisite_changed')
     } finally { await io.db.exec('rollback') }

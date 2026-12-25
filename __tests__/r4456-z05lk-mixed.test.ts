@@ -1,7 +1,7 @@
 // r4456: PM.10, NY.63
 import { randomUUID } from 'node:crypto'
 import { beforeAll, expect, it } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 import { apply, db, end, parties, query, seed, setupMoveOut, start } from './helpers/z05lkMoveOut'
 
 setupMoveOut(['20270120250000_z05lk_independent_end','20270120250001_z05lk_ack_scope','20270120577001_z05lk_confirmed_window'])
@@ -223,7 +223,8 @@ it('prissätter slutfakturan efter egen Z08LK och Z05LK på det sätt PostgREST 
   try {
     // Den riktiga prövningen av det sända originalet, med sitt lås. Så här gick det före rättningen.
     await db.exec(acceptedOriginal)
-    await expect(read()).rejects.toMatchObject({ code: '25006' })
+    // Finns rättningen redan i bilden är den tidigare funktionen den inre läsningen, som prövas direkt efter.
+    if (!isCaptured('20270120577102_interval_pricing_locked_read.sql')) await expect(read()).rejects.toMatchObject({ code: '25006' })
     await applyForwardMigration(db,'20270120577102_interval_pricing_locked_read')
     await expect(read('gridex_billing_source.read_interval_pricing_snapshot_v1')).rejects.toMatchObject({ code: '25006' })
     // Provet saknar leverantörens kvitto. Den riktiga prövningen når ändå förbi låset och nekar av rätt skäl.
