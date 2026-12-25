@@ -42,9 +42,10 @@ END $areas$;`
 /**
  * Registers a transport agent the way the product requires: the assignment is
  * first saved inactive, then the agreements, the notice and the national
- * approval are recorded, and only then is it enabled. SYNTHETIC evidence.
+ * approval are recorded, and only then is it enabled. The start is a past working
+ * day, since an assignment never starts on a holiday. SYNTHETIC evidence.
  */
-export function enabledTransportAgentSql(input: { companyId: string; actorUserId: string; environment: 'test' | 'production'; transportActorId: string; startedAgo: string }): string {
+export function enabledTransportAgentSql(input: { companyId: string; actorUserId: string; environment: 'test' | 'production'; transportActorId: string }): string {
   const company = literal(input.companyId), actor = literal(input.actorUserId), environment = literal(input.environment), agent = literal(input.transportActorId)
   return supplierAreasReadySql(input.companyId, input.actorUserId, input.environment) + `DO $agent$
 DECLARE relation uuid; proof jsonb;
@@ -54,7 +55,7 @@ BEGIN
   INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,
     edi_agreement_reference,edi_agreement_signed_on,mandate_roles,mandate_scope,mandate_functions,agent_start_notice_on,notice_reference,
     assignment_reference,assignment_signed_on,processing_reference,processing_signed_on)
-  VALUES(${company},${environment},${agent},'ediel_transport_agent',false,clock_timestamp()-interval ${literal(input.startedAgo)},
+  VALUES(${company},${environment},${agent},'ediel_transport_agent',false,TIMESTAMPTZ '2026-09-14 00:00 Europe/Stockholm',
     'SYNTHETIC EDI agreement',DATE '2020-01-01',
     (SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=${company} AND environment=${environment}),
     'SYNTHETIC scope','SYNTHETIC functions',DATE '2020-01-01','SYNTHETIC notice','SYNTHETIC assignment',DATE '2020-01-01','SYNTHETIC processing',DATE '2020-01-01')
