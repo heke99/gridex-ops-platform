@@ -1,4 +1,5 @@
 import { receivedProdatEditionDate } from '@/lib/ediel/rulebook/prodatRulePackEdition'
+import {PRODAT_MAX_BYTES} from '@/lib/ediel/prodat/prodatLargeMessage'
 import { parseCanonicalEdielPayload } from '@/lib/ediel/core/canonicalMessage'
 import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { stockholmBusinessDate } from '@/lib/ediel/core/executionContext'
@@ -20,7 +21,7 @@ export async function resolveMeterChangeSourceBirthProfile(input: Readonly<{
   environment: string
 }>) {
   const { rawPayload, receivedAt, applicationReference, environment } = input
-  if (typeof rawPayload !== 'string' || Buffer.byteLength(rawPayload, 'utf8') > 262144) return null
+  if (typeof rawPayload !== 'string' || Buffer.byteLength(rawPayload, 'utf8') > PRODAT_MAX_BYTES) return null
   const canonical = parseCanonicalEdielPayload({ rawPayload, direction: 'inbound', standardHint: 'edifact' })
   if (canonical.family !== 'PRODAT' || canonical.messageCode !== 'Z10'
     || canonical.applicationReference !== '23-DDQ-PRODAT') return null

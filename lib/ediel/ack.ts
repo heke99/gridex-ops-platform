@@ -375,6 +375,7 @@ function buildAperakSegments(params: {
   utiltsHeaderRejected?: boolean
   heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
 }) {
   const sourceDocument = usesUtiltsAperakProfile(params.sourceMessage.message_family)
     ? readPhysicalUtiltsDocumentIdentity(params.sourceMessage.raw_payload) : null
@@ -412,6 +413,7 @@ function buildAperakSegments(params: {
     utiltsHeaderRejected: params.utiltsHeaderRejected,
     heldReply:checkedHeldReply(params.heldReply,params.sourceMessage),
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
   })
 
   return rendered.segments.filter((segment) => !segment.toUpperCase().startsWith('UNH+'))
@@ -799,6 +801,8 @@ function buildAckDraft(params: {
   utiltsHeaderRejected?: boolean
   heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
+  /** Installations that this answer leaves open. Each gets its own later answer. */
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -863,7 +867,7 @@ function buildAckDraft(params: {
   const supplied=params.prodatCommonHeaderRejectionEvidence
   const common=supplied?prodatCommonHeaderRejectionQualification({evidence:supplied,companyId:params.sourceMessage.company_id??'',
     environment:params.sourceMessage.environment,sourceMessageId:params.sourceMessage.id}):null
-  if(supplied&&(!common||params.ackFamily!=='APERAK'||outcome!=='negative'||commonHeaderRejectionField(common)?.fieldCode!=='311'
+  if(supplied&&(!common||params.ackFamily!=='APERAK'||outcome!=='negative'||!['311','223'].includes(commonHeaderRejectionField(common)?.fieldCode??'')
     ||commonHeaderOriginalSource(common)?.raw_payload!==params.sourceMessage.raw_payload))throw Error('ack_common_header_source_scope_mismatch')
   const applicationReference = common?commonHeaderReplyApplicationReference(common):originalApplication[0]||null
 
@@ -887,6 +891,7 @@ function buildAckDraft(params: {
             utiltsHeaderRejected: params.utiltsHeaderRejected,
             heldReply:params.heldReply,
             prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+            prodatOpenObjectLineIndices:common?.openObjects?.map(own=>own.lineIndex)??params.prodatOpenObjectLineIndices,
           })
         : buildUtiltsErrSegments({
             sourceMessage: params.sourceMessage,
@@ -1087,6 +1092,7 @@ export function buildAperakDraft(params: {
   utiltsHeaderRejected?: boolean
   heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -1104,6 +1110,7 @@ export function buildAperakDraft(params: {
     utiltsHeaderRejected: params.utiltsHeaderRejected,
     heldReply:params.heldReply,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
   })
 }
 
@@ -1137,6 +1144,7 @@ export function buildAckDraftForSource(params: {
   utiltsHeaderRejected?: boolean
   heldReply?:HeldProdatReply
   prodatAcknowledgementLineIndices?:readonly number[]
+  prodatOpenObjectLineIndices?:readonly number[]
   ackSourceQualification?: SourceQualifiedOutboundAck
   prodatCommonHeaderRejectionEvidence?:ProdatCommonHeaderRejectionEvidence
 }): CreateEdielMessageInput {
@@ -1161,6 +1169,7 @@ export function buildAckDraftForSource(params: {
       utiltsHeaderRejected: params.utiltsHeaderRejected,
     heldReply:params.heldReply,
     prodatAcknowledgementLineIndices:params.prodatAcknowledgementLineIndices,
+    prodatOpenObjectLineIndices:params.prodatOpenObjectLineIndices,
       ackSourceQualification:params.ackSourceQualification,
     prodatCommonHeaderRejectionEvidence:params.prodatCommonHeaderRejectionEvidence,
     })

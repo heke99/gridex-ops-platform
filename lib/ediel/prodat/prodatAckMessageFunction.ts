@@ -40,6 +40,22 @@ export function prodatSequenceRejection(params:{
  }))}
 }
 
+/** True when every installation lacks its own metering point (209) or case reference (226) and has a qualified error for it.
+ * No line can then be matched with an earlier message, and the answer needs no such match. */
+export function prodatUnidentifiedRejection(params:{
+ sourceWire:ReturnType<typeof tokenizeEdifact>|null;messageCode?:string|null;errors?:readonly AperakEngineApplicationError[]|null
+}):boolean{
+ const {sourceWire,errors}=params
+ if(!sourceWire||!errors?.length||!errors.every(isQualifiedProdatApplicationError))return false
+ const {groups}=prodatRegisterGroups(prodatRegisterMessageSegments(sourceWire.segments,sourceWire.una),sourceWire.una,params.messageCode)
+ const owners=groups.filter(group=>group.registerPosition===1)
+ return owners.length>0&&owners.every(group=>{
+  const references=group.segments.filter(token=>token.tag==='RFF'&&segmentComposite(token,1,sourceWire.una)[0]==='LI')
+  const missing=[...(group.itemId?[]:['209']),...(references.some(token=>segmentComposite(token,1,sourceWire.una)[1]?.trim())?[]:['226'])]
+  return missing.some(field=>errors.some(error=>error.fieldCode===field&&error.prodatOccurrence?.lineIndex===group.lineIndex))
+ })
+}
+
 /** True when the metering point and case reference together belong to exactly one installation of
  * the original, as its first LIN states them. The answer guide and the database match an answer the
  * same way: on the case reference, or on the metering point when the original has none. */
@@ -186,8 +202,9 @@ export function prodatAckObjectScopes(params:{
    const qualifiedIdentity=firstGroup&&(firstGroup.itemId
     ?first.filter(candidate=>candidate.itemId===firstGroup.itemId&&candidate.identityAgency===firstGroup.identityAgency).length===1
     :(isProdatIdentityOmissionScope(sourceCode,firstGroup,sourceWire.una)
-      || hasProdatRejectedIdentityDiagnostic({code: sourceCode, group: firstGroup,
-        rawSegments: sourceWire.segments.map(token=>token.raw), una: sourceWire.una}, error.prodatFieldDiagnostic))&&uniqueOwn(actual.lineItemReference))
+      // Its other errors are named through the same own reference when the missing installation itself is rejected.
+      || params.applicationErrors!.some(candidate=>candidate.prodatOccurrence?.lineIndex===firstGroup.lineIndex&&hasProdatRejectedIdentityDiagnostic({code: sourceCode, group: firstGroup,
+        rawSegments: sourceWire.segments.map(token=>token.raw), una: sourceWire.una}, candidate.prodatFieldDiagnostic)))&&uniqueOwn(actual.lineItemReference))
    if(!firstGroup||firstGroup.registerPosition!==1||!qualifiedIdentity
     ||(actual.lineItemReference?!uniqueOwn(actual.lineItemReference):actual.ownReferences?.lineItemReference.kind!=='absent'))throw new Error('aperak_prodat_requested_scope_unqualified')
    return scopeFor(firstGroup)
@@ -198,6 +215,25 @@ export function prodatAckObjectScopes(params:{
  const references=selected.map(group=>all[first.indexOf(group)])
  if(!references.length||references.some(ref=>!uniqueOwn(ref)))throw new Error('aperak_prodat_own_line_reference_required')
  return selected.map(scopeFor)
+}
+
+/** The errors whose own installation an answer can name. Everything is returned as it is when all of them can, when an error
+ * belongs to the header or to the LIN sequence of the whole message (314), or when none can. An installation keeps all its errors or none: half an answer is not an answer. */
+export function nameableProdatErrors<T extends AperakEngineApplicationError>(source:{raw_payload?:string|null;message_code?:string|null},errors:readonly T[]|null|undefined):readonly T[]|null|undefined{
+ const sourceWire=source.raw_payload?tokenizeEdifact(source.raw_payload):null,unh=sourceWire?.segments.find(token=>token.tag==='UNH')
+ if(!sourceWire||!unh||segmentComposite(unh,2,sourceWire.una)[0]!=='PRODAT'||!errors?.length||errors.some(error=>error.prodatOccurrence?.scope==='header')
+  ||prodatSequenceRejection({sourceWire,messageCode:source.message_code,errors}).defect)return errors
+ const nameable=(applicationErrors:readonly T[])=>{try{return prodatAckObjectScopes({sourceWire,messageCode:source.message_code,outcome:'negative',applicationErrors}).length>0}catch{return false}}
+ if(nameable(errors))return errors
+ const line=(error:T)=>error.prodatOccurrence?.lineIndex??null,rows=Map.groupBy(errors,line)
+ const named=[...rows.values()].filter(own=>nameable(own)).flat()
+ return named.length?errors.filter(error=>named.includes(error)):errors
+}
+
+/** The installations of the original, as LIN positions, that an answer for the given first lines leaves open. */
+export function otherProdatObjectLineIndices(sourceWire:ReturnType<typeof tokenizeEdifact>,messageCode:string|null|undefined,answeredFirstLineIndices:readonly (number|null)[]):number[]{
+ return prodatRegisterGroups(prodatRegisterMessageSegments(sourceWire.segments,sourceWire.una),sourceWire.una,messageCode).groups
+  .filter(group=>group.registerPosition===1&&!answeredFirstLineIndices.includes(group.segments[0].index)).map(group=>group.lineIndex)
 }
 
 /** Compatibility reference projection. Missing original LI remains an explicit

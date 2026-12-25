@@ -35,6 +35,13 @@ export async function createProdatSourceValidationSql(){
  const schema=readFileSync('supabase/schema.sql','utf8')
  await db.exec(z02ReadingSql(schema))
  for(const name of CURRENT_VALIDATORS)await db.exec(currentDefinition(schema,name))
+ // This small replay database contains no mailbox tables. Apply just the
+ // forward migration's physical LIN check to the captured validator.
+ const forwardSql=readFileSync('supabase/migrations/20270120602000_ediel_prodat_receive_every_subtype.sql','utf8')
+ const swap=forwardSql.match(/CREATE FUNCTION pg_temp\.swap_v1[^]*?END \$swap\$;/)?.[0]
+ const physical=forwardSql.match(/SELECT pg_temp\.swap_v1\('public\.gridex_record_prodat_object_validation_v1[^]*?nullif\(lin#>>[^]*?\$new\$\);/)?.[0]
+ if(!swap||!physical)throw Error('missing_forward_physical_validation')
+ if(!currentDefinition(schema,CURRENT_VALIDATORS[0]).includes("nullif(lin#>>'{elements,3,0}'"))await db.exec(swap+'\n'+physical)
  await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_ack_authority;CREATE SCHEMA IF NOT EXISTS gridex_ediel_ack_guide')
  for(const name of CURRENT_ANSWER_RULES)await db.exec(currentDefinition(schema,name))
  return {

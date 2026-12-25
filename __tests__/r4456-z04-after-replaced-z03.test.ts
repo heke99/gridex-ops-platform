@@ -3,6 +3,7 @@
 // Hela databasen i PGlite, och meddelandet går genom det riktiga inkommande flödet. Två delar är ersatta: bindningen
 // och köandet av det nya Z03:t, som kräver ett helt marknadsunderlag. De körs på riktigt i det nativa provet
 // scripts/ediel-corrected-customer-sources-native.test.ts, där samma fall finns. Inget sänds.
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -36,7 +37,7 @@ async function tamper(statement: string, params: unknown[] = []) {
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
-  io.db = await startSupplyReceptionStack(async () => undefined)
+  io.db = await startSupplyReceptionStack(installReceivedProdat)
   for (const [subtype, process, event] of [['L', 'supplier_switch_confirmation', 'confirm_supplier_change'], ['LK', 'customer_and_supplier_change_confirmation', 'confirm_customer_and_supplier_change']] as const) {
     await io.db.query(`insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
       select id,'Z04',$1,'inbound',$2,'PRODAT:Z04:'||$1||':26.A:r3',$3::jsonb,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`,

@@ -1,3 +1,4 @@
+import { rememberMessageReading } from '@/lib/ediel/prodat/prodatLargeMessage'
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { parseUna } from '@/lib/ediel/core/una'
 import { prodatRegisterFieldState, prodatRegisterLocalSegments, prodatRegisterTokens, type ProdatRegisterSegment } from '@/lib/ediel/prodat/prodatRegisterFields'
@@ -36,6 +37,11 @@ export function isolatedSequenceSource(group: ProdatRegisterGroup) {
  * Multiple physical meters must have distinct object IDs (P annex2 p114).
  */
 export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], una = parseUna(null), fallbackCode?: string | null) {
+  return rememberedGroups(source, una, fallbackCode)
+}
+const rememberedGroups = rememberMessageReading((source, una, fallbackCode: string | null | undefined) =>
+  readRegisterGroups(source as readonly ProdatRegisterSegment[], una, fallbackCode))
+function readRegisterGroups(source: readonly ProdatRegisterSegment[], una: ReturnType<typeof parseUna>, fallbackCode?: string | null) {
   const tokens = prodatRegisterTokens(source, una)
   const groups: ProdatRegisterGroup[] = []
   const problems: ProdatRegisterProblem[] = []
@@ -136,6 +142,10 @@ export function prodatRegisterGroups(source: readonly ProdatRegisterSegment[], u
 /** Field/policy entry points validate one message; another UNH is not an
  * additional register. Canonical AST calls the grouping function per message. */
 export function prodatRegisterMessageSegments(source: readonly ProdatRegisterSegment[], una = parseUna(null)): EdifactTokenizedSegment[] {
+  return rememberedMessage(source, una, null)
+}
+const rememberedMessage = rememberMessageReading((source, una, _extra: null) => readMessageSegments(source as readonly ProdatRegisterSegment[], una))
+function readMessageSegments(source: readonly ProdatRegisterSegment[], una: ReturnType<typeof parseUna>): EdifactTokenizedSegment[] {
   const tokens = prodatRegisterTokens(source,una)
   const start = tokens.findIndex(token => token.tag === 'UNH')
   if (start >= 0 && segmentComposite(tokens[start],2,una)[0] !== 'PRODAT') return []

@@ -217,6 +217,9 @@ export function renderAperakEdiel(params: {
    * own-negative object may be projected before the processing owner has
    * supplied its siblings' outcomes. Object scope stays exact. */
   prodatProspectiveObjectProjection?: true
+  /** NY.02: installations that the stored evidence of a subtype rejection (223) leaves to a person. A faulty
+   * installation is rejected alone; these are named by their LIN ordinal and may not appear in the answer. */
+  prodatOpenObjectLineIndices?: readonly number[]
 }): AperakEngineResult {
   const isUtiltsSource = usesUtiltsAperakProfile(params.source.messageFamily)
   let headerRejected = Boolean(params.utiltsHeaderRejected)
@@ -402,16 +405,15 @@ export function renderAperakEdiel(params: {
   // object does not grant success for an untouched sibling. Only actual own
   // outcomes supplied by the processing owner may complete a mixed response.
   if (hasProdatWire && bgmFunction === '34' && sourceWire) {
-    const objects = prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups.filter(group => group.registerPosition === 1)
+    const objects = prodatRegisterGroups(sourceWire.segments, sourceWire.una).groups.filter(group => group.registerPosition === 1).map(group => {
+      const refs = group.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
+      return { lineIndex: group.lineIndex, segmentIndex: group.segments[0].index, itemId: group.itemId, li: refs.length === 1 ? segmentComposite(refs[0], 1, sourceWire.una)[1] : null }
+    })
     const answered = new Set<number>()
     const rejected = new Set<number>()
     for (const error of errors) {
-      const matches = objects.filter(group => {
-        const refs = group.segments.filter(segment => segment.tag === 'RFF' && segmentComposite(segment, 1, sourceWire.una)[0] === 'LI')
-        const li = refs.length === 1 ? segmentComposite(refs[0], 1, sourceWire.una)[1] : null
-        return (error.lineItemReference ? error.lineItemReference === li : error.referenceNumber === group.itemId)
-          && (!error.referenceNumber || error.referenceNumber === group.itemId)
-      })
+      const matches = objects.filter(({ itemId, li }) => (error.lineItemReference ? error.lineItemReference === li : error.referenceNumber === itemId)
+        && (!error.referenceNumber || error.referenceNumber === itemId))
       if (matches.length !== 1) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
       if (params.heldReply && (error.ercCode !== positiveObjectErc && !error.prodatFieldDiagnostic
         || error.ercCode === positiveObjectErc && rejected.has(matches[0].lineIndex)
@@ -425,14 +427,13 @@ export function renderAperakEdiel(params: {
       // KQ7, A204. Even a complete list needs a protected receipt for each positive.
       const reply = params.heldReply
       if (params.outcome !== 'negative' || !rejected.size || !objects.every(group => {
-        const ref = group.segments.find(token => token.tag === 'RFF' && segmentComposite(token, 1, sourceWire.una)[0] === 'LI')
-        const li = ref ? segmentComposite(ref, 1, sourceWire.una)[1] || null : null
-        const status = heldReplyOutcome(reply, params.source.id, params.source.rawPayload, group.segments[0].index, group.itemId, li)
+        const status = heldReplyOutcome(reply, params.source.id, params.source.rawPayload, group.segmentIndex, group.itemId, group.li ?? null)
         return status === (rejected.has(group.lineIndex) ? 'rejected' : answered.has(group.lineIndex) ? 'positive' : 'held')
       })) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
-    } else if (params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex))) {
-      throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
     }
+    const open = params.prodatOpenObjectLineIndices ?? []
+    if (open.some(lineIndex => answered.has(lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_SCOPE_MISMATCH')
+    if (!params.heldReply && params.prodatProspectiveObjectProjection !== true && objects.some(object => !answered.has(object.lineIndex) && !open.includes(object.lineIndex))) throw new Error('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
   }
 
   for (const [errorIndex, error] of errors.entries()) {

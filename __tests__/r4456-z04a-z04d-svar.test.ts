@@ -1,6 +1,7 @@
 // r4456: NY.19, NY.35, NY.51, NY.60, SV.08, NY.48, NY.49, J04
 // Mottagen Z04A och Z04D genom det riktiga inkommande flödet mot hela databasschemat i PGlite. Tre bolag:
 // Gridex egen elhandel och två uppdragsbolag. Inget sänds; försändelsen stannar i den egna utkorgen.
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { pendingConsumption } from './helpers/productionReference'
@@ -66,12 +67,7 @@ async function counts() {
 beforeAll(async () => {
   for (const [key, value] of Object.entries(smtpEnvironment)) vi.stubEnv(key, value)
   io.db = await startSupplyReceptionStack(async db => {
-    await applyForwardMigration(db, MIGRATION)
-    await applyForwardMigration(db, '20270110120000_last_resort_role.sql')
-    await applyForwardMigration(db, '20270120520000_last_resort_area_hold')
-    await applyForwardMigration(db, '20270120330000_ediel_match_production_reference')
-    await applyForwardMigration(db, '20270120335000_ediel_saved_production_reference')
-    await applyForwardMigration(db, '20270120433001_ediel_first_production_reference')
+    await installReceivedProdat(db)
   })
   for (const c of companies) await pendingConsumption(io.db, c, '735123456789012352')
 }, 300_000)
@@ -258,21 +254,16 @@ describe('flera anläggningar i samma meddelande', () => {
     await expect(guard(answer.wire.replace("RFF+LI:SPARR'", "RFF+LI:SPARR-3'"))).rejects.toThrow('prodat_mixed_ack_own_commit_mismatch')
   }, T)
 
-  it('fler anläggningar än systemet kan pröva ger en uppgift, och går inte den att skapa syns båda felen', async () => {
-    const wire = (reference: string, count = 17) => notice(clientA, { subtype: 'A', count, reference }), messageId = await receive(io.db, clientA, wire('MANGA'))
-    await expect(again(clientA, messageId)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
-    expect(await summary(messageId)).toEqual(['CONTRL:positive:queued'])
-    const own = await tasks(messageId)
-    expect(own).toMatchObject([{ company: clientA.id, status: 'open', priority: 'critical', periods: ['transition'] }])
-    expect(own[0].description).toContain('Meddelandet gäller 17 anläggningar.')
-    expect(own[0].description).toContain('inte besvarat')
-    // Över databasens gräns för segment kan inte ens anläggningarna läsas där. Uppgiften skapas ändå.
-    const largest = await receive(io.db, clientA, wire('MANGA160', 160))
-    await expect(again(clientA, largest)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
-    expect(await tasks(largest)).toMatchObject([{ priority: 'critical', periods: [], description: expect.stringContaining('Meddelandet gäller 160 anläggningar.') }])
+  it('fler än 999 anläggningar är ett syntaxfel: bara negativ CONTRL och inget kvitto', async () => {
+    const messageId = await arrive(clientA, notice(clientA, { subtype: 'A', count: 1000, reference: 'MANGA' }))
+    expect((await summary(messageId)).map(line => line.replace(/:[^:]*$/, ''))).toEqual(['CONTRL:negative'])
+    expect(await rows('select 1 from gridex_received_sources.supply_reception_receipts where source_message_id=$1', [messageId])).toEqual([])
+  }, T)
+
+  it('kan meddelandet inte prövas och uppgiften inte skapas syns båda felen', async () => {
     io.replies = { ediel_record_supply_reception_v1: { data: null, error: { message: 'synthetic_reception_failure' } } }
-    const failing = await receive(io.db, clientA, wire('MANGA2'))
-    await expect(again(clientA, failing)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
+    const failing = await receive(io.db, clientB, changedOwn(notice(clientB, { subtype: 'A', count: 2 }), 1, /CAV\+Z26'/, "CAV+Z70'"))
+    await expect(again(clientB, failing)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
     expect(await rows(`select event_status status, message from ediel_message_events where ediel_message_id=$1 and message like 'Uppgiften till handläggare%'`, [failing]))
       .toEqual([{ status: 'error', message: expect.stringContaining('synthetic_reception_failure') }])
   }, T)
@@ -400,22 +391,16 @@ describe('felaktiga meddelanden avvisas som förut', () => {
 })
 
 describe('när något går fel', () => {
-  it.each(['A', 'D'] as const)('ett Z04%s utan anläggnings-id som inte kan besvaras automatiskt går till en handläggare inom svarstiden', async subtype => {
-    const withoutId = (line: string) => changed(notice(clientA, { subtype }), /LIN\+1\+\+[^']*'/, line)
-    // Raden finns men är tom: prövningen avvisar, men svaret kan inte adresseras till något objekt.
-    const messageId = await arrive(clientA, withoutId("LIN+1++'"), '2026-12-22T11:05:00Z')
-    // Själva raden saknar fältet: prövningen kan inte fastställas och felet syns.
-    const unconfirmed = await receive(io.db, clientA, withoutId("LIN+1'"), '2026-12-22T11:05:00Z')
-    await expect(again(clientA, unconfirmed)).rejects.toThrow('prodat_canonical_source_validation_unconfirmed')
-    for (const id of [messageId, unconfirmed]) {
-      expect(await summary(id)).toEqual(['CONTRL:positive:queued'])
-      const own = await tasks(id)
-      expect(own).toMatchObject([{ company: clientA.id, status: 'open', priority: 'critical' }])
-      expect(own[0].description).toContain('inte besvarat')
-      expect(new Date(own[0].due).toISOString()).toBe('2026-12-22T11:35:00.000Z')
+  it.each(['A', 'D'] as const)('ett Z04%s utan anläggnings-id avvisas med radens egen referens, även när raden är helt tom', async subtype => {
+    for (const line of ["LIN+1++'", "LIN+1'"]) {
+      const messageId = await arrive(clientA, changed(notice(clientA, { subtype }), /LIN\+1\+\+[^']*'/, line), '2026-12-22T11:05:00Z')
+      const sent = await answers(messageId), own = await tasks(messageId)
+      expect(sent.map(a => `${a.family}:${a.outcome}:${a.outbox}`)).toEqual(['APERAK:negative:queued', 'CONTRL:positive:queued'])
+      expect(groups(sent[0].wire)).toEqual([expect.stringMatching(/^41 209 {2}\S+$/)])
+      await again(clientA, messageId)
+      expect(await answers(messageId)).toEqual(sent)
+      expect(await tasks(messageId)).toEqual(own)
     }
-    await again(clientA, messageId)
-    expect(await tasks(messageId)).toHaveLength(1)
   }, T)
 
   it('ett databasfel i verkställandet stoppar varken svar eller uppgift', async () => {

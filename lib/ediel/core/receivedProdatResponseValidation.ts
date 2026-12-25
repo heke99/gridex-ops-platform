@@ -28,13 +28,15 @@ export function buildReceivedProdatResponseValidation(message:EdielMessageRow,de
   const wire=tokenizeEdifact(message.raw_payload),groups=prodatRegisterGroups(wire.segments,wire.una).groups
   const registered=decision.prodatRegisterValidation
   if(!registered||registered.owner!=='validateProdatRegisterPolicy'||registered.coverage!=='canonical_register_only')return null
+  const ambiguous=new Set<number>()
   const objects:ReceivedProdatResponseValidation['objects']=registered.objects.map(object=>{
    const registers=object.registers.map(register=>groups.find(group=>group.segments[0].index===register.segmentIndex))
    if(!registers.length||registers.some(group=>!group))throw Error('prodat_response_actual_register_owner_required')
    const first=registers[0]!
 
    const refs=first.segments.filter(segment=>segment.tag==='RFF'&&segmentComposite(segment,1,wire.una)[0]==='LI')
-   if(refs.length>1)throw Error('prodat_response_own_reference_unavailable')
+   // Two own references name no case: no answer can be made for this installation, and the others keep theirs.
+   if(refs.length>1)ambiguous.add(first.segments[0].index)
    return {lineIndex:first.segments[0].index,registerLineIndices:registers.map(group=>group!.segments[0].index),id:first.itemId,
     li:refs.length===1?segmentComposite(refs[0],1,wire.una)[1]||null:null,outcome:'held'}
   })
@@ -62,6 +64,7 @@ export function buildReceivedProdatResponseValidation(message:EdielMessageRow,de
     const matches=objects.filter(object=>(li!==null?object.li===li:object.id===id)&&(id===null||object.id===id))
     if(scope==='object'&&matches.length!==1)return null
     const object=scope==='object'?matches[0]:null
+    if(object&&ambiguous.has(object.lineIndex))continue
     if(ercCode==='100'){
      // A protocol-positive plan is not an accepted own application. Preserve
      // held objects without inventing an ERC100 that the source SQL rejects.
@@ -100,7 +103,7 @@ export function bindReceivedProdatResponseValidation(value:unknown,raw:string):R
     ||object.lineIndex!==object.registerLineIndices[0]||object.registerLineIndices.some(index=>seen.includes(index)||!allIndices.includes(index)))return null
    const registers=object.registerLineIndices.map(index=>groups.find(group=>group.segments[0].index===index)!)
    const first=registers[0],refs=first.segments.filter(segment=>segment.tag==='RFF'&&segmentComposite(segment,1,wire.una)[0]==='LI')
-   if(refs.length>1||registers.some(group=>group.itemId!==first.itemId||group.identityAgency!==first.identityAgency)||object.id!==first.itemId||object.li!==(refs.length===1?segmentComposite(refs[0],1,wire.una)[1]||null:null))return null
+   if(refs.length>1&&object.outcome!=='held'||registers.some(group=>group.itemId!==first.itemId||group.identityAgency!==first.identityAgency)||object.id!==first.itemId||object.li!==(refs.length===1?segmentComposite(refs[0],1,wire.una)[1]||null:null))return null
    seen.push(...object.registerLineIndices)
   }
   if(!isDeepStrictEqual([...seen].sort((a,b)=>a-b),allIndices))return null

@@ -7,10 +7,9 @@ import { buildAckDraftForSource } from '@/lib/ediel/ack'
 import { readProdatCommonHeaderRejectionEvidence } from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import { observeReceivedProdatHeaderRejection } from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
-import { applyPendingMigrations } from './helpers/pendingMigrations'
+import { topLevelStatements } from './helpers/forwardMigration'
+import { installReceivedProdat } from './helpers/installReceivedProdat'
 import { readMigration } from './helpers/canonicalPgliteSchema'
-import { ruleEditionBlock } from './helpers/smodeDb'
 import { reachableOutboxErrors } from './helpers/outboxRowErrors'
 import { addProductionConstraints } from './helpers/r443ProductionForm'
 
@@ -27,11 +26,7 @@ const value = async (sql: string, args: unknown[] = []) => (await db.query<{ v: 
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(march) })
   db = await createFullCanonicalDatabase()
-  await db.exec(ruleEditionBlock(readMigration('20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql')))
-  // Alla föregångare i samma ordning som i drift, även 10.2b (20270120540200) som ändrar samma kontroll av utkorgen.
-  await applyPendingMigrations(db, '20270120566001')
-  await applyForwardMigration(db, '20270120566001_prodat_renew_unsent_header')
-  await applyForwardMigration(db, '20270120567001_ediel_outbox_row_hold')
+  await installReceivedProdat(db)
   // Load the registered header, correction and process projections from the public migrations.
   for (const [file, name] of [
     ['20260930205320_ediel_prodat_common_header_rejection_authority', 'gridex_ediel_common_header.source_editions'],
@@ -44,9 +39,7 @@ beforeAll(async () => {
   }
   await db.exec(addProductionConstraints())
   // Seed the already received originals, without invoking intake or transport.
-  await db.exec(`set session_replication_role=replica;
-    insert into public.ediel_rule_packs(market,family,guide_version,guide_revision,unh_association_code,valid_from,status,source_document,source_hash)
-    values('electricity','PRODAT','26.A','3','E2SE6A','2026-04-01','active','synthetic',repeat('a',64))`)
+  await db.exec("set session_replication_role=replica")
   for (const [i, legal] of actors.entries()) {
     await db.query("insert into public.companies(id,name,status) values($1,'Fixture','active')",[id(i)])
     await db.query("insert into public.tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from) values($1,'test',$2,'EdielId',$3,'2026-01-01')", [id(i), id(10+i), legal])
@@ -182,6 +175,15 @@ it.each(['202','311','223'])('also answers an April original for %s and keeps th
     const {draft,check,raw:source} = await original(1,field,april)
     expect(observeAssignedProdatHeaderNegativeField(source.replace('270401:0000','270331:2359'))).toBeNull()
     expect(observeAssignedProdatHeaderNegativeField(source.replace('E2SE7A','UNKNOWN'))).toBeNull()
+    if (field==='223') {
+      const both=source.replace("RFF+LI:OWN'UNT+9+", "RFF+LI:OWN'LIN+2++735999000000000002:::9'RFF+LI:SECOND'UNT+11+")
+      expect(both).toContain('LIN+2++')
+      const proof=await value(`(with c as (select gridex_ediel_header_negative_birth.classify_subtypes_v1($1) as v)
+        select gridex_ediel_header_negative_birth.subtype_evidence_v1(
+          gridex_ediel_header_negative_birth.family_basis_v1($2,'test',$1,$3,$3,c.v),c.v)
+        from c)`,[both,id(1),april])
+      expect(proof).toMatchObject({negativeObjects:[{fieldCode:'223'},{fieldCode:'223'}]})
+    }
     const previous = source.replace('E2SE7A','E2SE6A')
     expect(observeAssignedProdatHeaderNegativeField(previous.replace('270401:0000','270414:2359'))).toBe(field)
     // The intake observer also sees the previous version in log mode.

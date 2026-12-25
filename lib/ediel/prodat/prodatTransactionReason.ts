@@ -7,6 +7,7 @@ import {prodatCharacteristicValues} from './prodatCharacteristicFields'
 import {prodatFieldDiagnostic,prodatLocalDiagnostic} from './prodatFieldDiagnostic'
 import {projectProdatDiagnostics} from './prodatDiagnosticProjection'
 import {prodatRegisterRuleScopes} from './prodatRegisterGroups'
+import {rememberMessageReading} from './prodatLargeMessage'
 import {prodatRegisterTokens} from './prodatRegisterFields'
 
 const sourceRule='PRODAT26A:§2.6:P64–65:annex4:P122:223'
@@ -15,7 +16,11 @@ const sourceRule='PRODAT26A:§2.6:P64–65:annex4:P122:223'
  * policy-success, policy-failure and public ACK consumers; no policy snapshot
  * can supply another object's reason or references. Full syntax runs earlier. */
 export function evaluateProdatTransactionReason(input:{rawSegments:readonly string[];una?:EdifactServiceStringAdvice;code?:string|null}){
- const una=input.una??parseUna(null),tokens=prodatRegisterTokens(input.rawSegments,una)
+ return rememberedReason(input.rawSegments,input.una??parseUna(null),input.code)
+}
+const rememberedReason=rememberMessageReading((rawSegments,una,code:string|null|undefined)=>readTransactionReason({rawSegments:rawSegments as readonly string[],una,code}))
+function readTransactionReason(input:{rawSegments:readonly string[];una:EdifactServiceStringAdvice;code?:string|null}){
+ const una=input.una,tokens=prodatRegisterTokens(input.rawSegments,una)
  const bgms=tokens.filter(t=>t.tag==='BGM'),firstLin=tokens.findIndex(t=>t.tag==='LIN')
  const code=bgms.length===1?segmentComposite(bgms[0],1,una)[0]?.trim().toUpperCase()??'':bgms.length===0&&!tokens.some(t=>t.tag==='UNH')?input.code??'':''
  const issues:EdielRulebookIssue[]=[]

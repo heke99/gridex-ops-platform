@@ -25,11 +25,16 @@ export async function persistAtomicOutboundAck(input:CreateEdielMessageInput,aut
   'messageCreatedAt','validatedAt'] as const
  const draft=Object.fromEntries(keys.filter(key=>input[key]!==undefined).map(key=>[key,input[key]]))
  const rawScope=authority.sourceMessage.message_family==='PRODAT'&&authority.ackFamily==='APERAK'
- const rpc=supabaseService.rpc.bind(supabaseService) as unknown as (name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown}>
- const {data,error}=await rpc(rawScope?'ediel_create_outbound_ack_scope_atomic_v2':'ediel_create_outbound_ack_atomic_v1',{p_company_id:authority.companyId,p_environment:authority.environment,
+ const rpc=supabaseService.rpc.bind(supabaseService) as unknown as (name:string,args:Record<string,unknown>)=>PromiseLike<{data:unknown;error:unknown;status?:number}>
+ const create=()=>rpc(rawScope?'ediel_create_outbound_ack_scope_atomic_v2':'ediel_create_outbound_ack_atomic_v1',{p_company_id:authority.companyId,p_environment:authority.environment,
   p_source_message_id:authority.sourceMessage.id,p_source_payload_hash:createHash('sha256').update(authority.sourceMessage.raw_payload??'','utf8').digest('hex'),
   p_actor_user_id:authority.actorUserId,p_ack_family:authority.ackFamily,...(rawScope?{}:{p_sequence_field:authority.sequenceField,p_sequence_value:authority.sequenceValue}),
   p_outcome:authority.outcome,p_draft:draft,p_common_smtp:authority.commonSmtp??null})
+ let {data,error,status}=await create()
+ // Only a lock that the database itself refused is tried again. Nothing was written, unlike when a commit is uncertain.
+ if((error as {code?:unknown}|null)?.code==='55P03'&&status!==0&&![502,503,504].includes(status??0)){
+  await new Promise(resolve=>setTimeout(resolve,50));({data,error,status}=await create())
+ }
  if(error){
   if(rawScope)await reviewHeaderEdition(error,authority.sourceMessage,authority.actorUserId)
   throw error

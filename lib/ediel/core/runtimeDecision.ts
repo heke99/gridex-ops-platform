@@ -4,12 +4,12 @@ import { receivedAreaAnswerIssues } from '@/lib/ediel/lastResort/receivedArea'
 type AreaIssues = Awaited<ReturnType<typeof receivedAreaAnswerIssues>>
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import {fetchReceivedZ02EndUserAddressContext,type ReceivedZ02EndUserAddressContext} from '@/lib/ediel/prodat/receivedZ02EndUserAddressContext'
-import {prodatSequenceRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
+import {prodatSequenceRejection,prodatUnidentifiedRejection} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 import {resolveReceivedZ05RejectedIdentityRuntime} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRuntime'
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {loadReceivedZ04HAddressContext,type ReceivedZ04HAddressContext} from '@/lib/ediel/core/receivedZ04HAddressAvailability'
 import {observeReceivedZ04HStructuralFields,loadReceivedZ04HStructuralFieldRejection,readReceivedZ04HStructuralFieldWitness,ownReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receivedZ04HStructuralFieldRejection'
-import {observeReceivedProdatHeaderRejection,loadReceivedProdatHeaderRejection,readReceivedProdatHeaderRejectionErrors,ownReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
+import {isStoredWithSubtypeProblem,observeReceivedProdatHeaderRejection,loadReceivedProdatHeaderRejection,readReceivedProdatHeaderRejectionErrors,ownReceivedProdatHeaderRejection} from '@/lib/ediel/prodat/receivedProdatHeaderRejection'
 import {observeReceivedZ04HRequiredFields,loadReceivedZ04HRequiredFieldRejection,readReceivedZ04HRequiredFieldWitness,ownReceivedZ04HRequiredFieldRejection} from '@/lib/ediel/prodat/receivedZ04HRequiredFieldRejection'
 import {loadProdatOwnSourceReadingContext,type ProdatOwnSourceReadingContext} from './prodatOwnSourceRegisterReadingDeclarations'
 import {loadProdatZ10OwnSourceReadingContext,type ProdatZ10OwnSourceReadingContext} from './prodatZ10OwnSourceRegisterReadingDeclarations'
@@ -218,7 +218,7 @@ function applyProdatPolicyDecision(params: {
   let prodatSourceFunctionValidation:ReceivedProdatSourceFunctionValidation|undefined
   let prodatApplicationValidation:ProdatApplicationObjectValidation|undefined
   let prodatRegisterValidation: ProdatRegisterValidationEvidence | undefined
-  const prodatIgnoredFields: ProdatIgnoredField[] = []
+  const prodatIgnoredFields: ProdatIgnoredField[] = [], ignored = new Set<string>()
   const fieldIssues = validateCanonicalPolicyFields({
     areaIssues: params.areaIssues,
     sourceMessage:params.sourceMessage,
@@ -234,7 +234,7 @@ function applyProdatPolicyDecision(params: {
     receivedReportingContext:params.receivedReportingContext,
     onSourceFunctionObjects: evidence => {prodatSourceFunctionValidation=evidence},
     onApplicationObjects: evidence => { prodatApplicationValidation = evidence },
-    onIgnoredField: field => { if (!prodatIgnoredFields.some(existing => JSON.stringify(existing) === JSON.stringify(field))) prodatIgnoredFields.push(field) },
+    onIgnoredField: field => { const key = JSON.stringify(field); if (!ignored.has(key)) { ignored.add(key); prodatIgnoredFields.push(field) } },
     // Registrets fältregler: läget aktiv verkar redan som issues ovan; läget logg mäts här och styr inte kvittensen.
     onRegelutfall: utfall => { if (params.regelMatning) params.regelMatning.value = prodatLoggRegelMatning(utfall) },
   })
@@ -952,6 +952,11 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     ownSourceReadingContext,ownSourceReadingActorUserId,ownZ10SourceReadingContext,ownZ10SourceReadingActorUserId,
     receivedZ04HAddressContext:null as ReceivedZ04HAddressContext|null,receivedZ04HAddressActorUserId:receivedReportingActorUserId}
   let base=resolveCanonicalRuntimeDecisionCore(message,facts,options)
+  // The policy above follows the first readable subtype. Without one subtype for the message there is no policy.
+  if(base.policy&&base.syntaxDecision==='accepted'&&isStoredWithSubtypeProblem(message))
+    base=buildResult({canonical:base.canonical,policy:null,utiltsBusinessOutcome:null,syntaxDecision:'accepted',applicationDecision:'manual_review',
+      functionalDecision:'not_applicable',responsePlan:base.responsePlan.filter(plan=>plan.family==='CONTRL'),issues:base.issues,sourceRules:base.sourceRules,
+      decisionTrace:[...base.decisionTrace,'Anläggningarna har inte en gemensam giltig undertyp (223); ingen policy eller affärsverkan.'],syntax:base.validationReport.syntax})
   // Requalify the present executor's READ authority for each actual received
   // Z02 assessment. A prior opaque token is not a cached permission grant.
   if(message.direction==='inbound'&&base.canonical.family==='PRODAT'&&base.canonical.messageCode==='Z02'
@@ -959,7 +964,10 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
    // R5.22: a wrong LIN number (314) already rejects the whole message. The address (229) of the Z01 then decides
    // nothing, and its read, which needs one correct line, must not take the rule evidence that the answer needs.
    &&!prodatSequenceRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
-    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors}).qualified){
+    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors}).qualified
+   // The same holds when every line is already rejected because it lacks its own installation (209) or reference (226).
+   &&!prodatUnidentifiedRejection({sourceWire:message.raw_payload?tokenizeEdifact(message.raw_payload):null,messageCode:'Z02',
+    errors:base.responsePlan.find(plan=>plan.family==='APERAK'&&plan.outcome==='negative')?.applicationErrors})){
    // Syntax and the resolved physical subtype qualify before lazy caller actor
    // access. Only this invocation's fresh READ enters the private core port;
    // caller opaque-context properties are never read or spread.
@@ -992,7 +1000,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
     attachProdatRegelMatning(held,base.prodatRegelMatning)
     // Attach historical evidence only to the unchanged held report. No address
     // availability or accepted APP/FUNCTION/response owner is established here.
-    if(originalNull&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){
+    // The same evidence carries a rejection of the installations that are wrong whatever the address says (NY.02).
+    if((originalNull||responsePlan.some(response=>response.family==='APERAK'))&&actorUserId&&historyScope&&historyCompanyId&&sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical)){
      try{
       await assertEdielTenantActor({companyId:historyCompanyId,actorUserId,permissionAnyOf:['ediel.read','communication.read']})
       if(!sameReceivedZ02HeldHistoryScope(historyScope,message,selectedPolicy,base.canonical))return held
@@ -1003,6 +1012,8 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       held.validationReport={...held.validationReport,rulePackEvidence:{profileKey:evidence.profileKey,
        ...(evidence.databaseProfileKey!==undefined?{databaseProfileKey:evidence.databaseProfileKey}:{}),messageProfileId:evidence.messageProfileId,
        rulePackId:evidence.rulePackId,sourceHash:evidence.sourceHash,version:evidence.originalVersion,snapshot:evidence.originalSnapshot}}
+      const facet=buildReceivedProdatResponseValidation(message,held)
+      if(facet?.responses.length)initialProdatResponseOwners.set(held,{sourceIdentity:prodatResponseSourceIdentity(message),decisionHash:evidenceHash(JSON.stringify(held)),facet})
      }catch{ /* A denied/unavailable current READ or registry leaves the original hold intact. */ }
     }
     return held
@@ -1012,7 +1023,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   // an operational H profile. The committed actual syntax and frozen family
   // guide READ authorize only this typed national rejection, never business.
   if(base.syntaxDecision==='accepted'&&!base.policy&&message.direction==='inbound'&&base.canonical.family==='PRODAT'
-    &&message.raw_payload&&observeReceivedProdatHeaderRejection(message.raw_payload).length===1){
+    &&message.raw_payload&&observeReceivedProdatHeaderRejection(message.raw_payload).length>0){
     const actor=facts.actorUserId
     if(actor){
       const token=await loadReceivedProdatHeaderRejection(message,actor)

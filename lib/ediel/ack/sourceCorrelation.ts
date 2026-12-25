@@ -87,8 +87,9 @@ function prodatObjectGroups(wire:Wire){
   const groups:Array<{objectId:string|null;lineItemReference:string|null;outcome:'positive'|'negative'}>=[]
   for(const [index,segment]of wire.segments.entries()){
     if(segment.tag!=='ERC')continue
-    const next=wire.segments.findIndex((part,position)=>position>index&&part.tag==='ERC')
-    const own=wire.segments.slice(index,next<0?wire.segments.length:next)
+    let next=index+1
+    while(next<wire.segments.length&&wire.segments[next].tag!=='ERC')next++
+    const own=wire.segments.slice(index,next)
     const refs=(qualifier:string)=>references({...wire,segments:own},qualifier)
     const li=refs('LI'),id=refs('Z07'),result=classify(wire,[component(wire,segment,1)])
     if(li.length>1||id.length>1||result.outcome!=='positive'&&result.outcome!=='negative'
@@ -98,16 +99,13 @@ function prodatObjectGroups(wire:Wire){
   return groups
 }
 function prodatSourceObjectOutcomes(ack:Wire,source:Wire):NonNullable<InboundAckSourceCorrelation['prodatObjectOutcomes']>{
-  const originals=prodatRegisterGroups(source.segments,source.una).groups.filter(group=>group.registerPosition===1)
+  const originals=prodatRegisterGroups(source.segments,source.una).groups.filter(group=>group.registerPosition===1).map(group=>({group,li:one(references({...source,segments:group.segments},'LI'))}))
   const results=new Map<number,NonNullable<InboundAckSourceCorrelation['prodatObjectOutcomes']>[number]>()
   for(const own of prodatObjectGroups(ack)){
-    const matches=originals.filter(group=>{
-      const li=one(references({...source,segments:group.segments},'LI'))
-      return (own.lineItemReference!==null?li===own.lineItemReference:group.itemId===own.objectId)
-        &&(own.objectId===null||group.itemId===own.objectId)
-    })
+    const matches=originals.filter(({group,li})=>(own.lineItemReference!==null?li===own.lineItemReference:group.itemId===own.objectId)
+      &&(own.objectId===null||group.itemId===own.objectId))
     if(matches.length!==1)throw Error('ack_prodat_original_object_scope_ambiguous')
-    const original=matches[0],li=one(references({...source,segments:original.segments},'LI'))
+    const {group:original,li}=matches[0]
     if(li!==own.lineItemReference||own.lineItemReference===null&&own.outcome!=='negative')throw Error('ack_prodat_original_object_scope_mismatch')
     const firstLineIndex=original.segments[0].index,prior=results.get(firstLineIndex)
     if(prior&&prior.outcome!==own.outcome)throw Error('ack_object_result_conflict')

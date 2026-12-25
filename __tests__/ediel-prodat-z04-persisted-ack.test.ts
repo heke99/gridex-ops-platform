@@ -84,6 +84,8 @@ function physicalReceipt(requested:string,ack:Record<string,unknown>){
  return {version:2,requestedPayloadHash:payloadHash(requested),requestedScopes,ackScopes,
   requestedScopesHash:payloadHash(JSON.stringify(requestedScopes)),ackScopesHash:payloadHash(JSON.stringify(ackScopes))}
 }
+// The task for lines without an answer has its own tests against the whole database (r4456-prodat-blandat).
+vi.mock('@/lib/ediel/flows/prodatAnswerReview',()=>({recordAnswerReview:async()=>undefined}))
 vi.mock('@/lib/ediel/mailReadiness',()=>({assertEdielSmtpReadiness:()=>({from:'configured@example.invalid',host:'smtp.example.invalid',port:465})}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:(name:string,args:Record<string,unknown>)=>{
  state.authorityCalls.push({name,args:structuredClone(args)})
@@ -523,7 +525,7 @@ it.each([
  expect(state.effects.filter(effect=>effect!=='actor')).toEqual([])
 })
 
-it('holds an incomplete two-object BGM34 response without inventing a sibling outcome or changing the physical original',async()=>{
+it('rejects the faulty installation of a two-object BGM34 response alone without inventing a sibling outcome or changing the physical original',async()=>{
  const original=structuredClone(state.source!)
  const decision=resolveCanonicalRuntimeDecision(state.source!)
  expect(decision).toMatchObject({syntaxDecision:'accepted',applicationDecision:'rejected'})
@@ -533,15 +535,12 @@ it('holds an incomplete two-object BGM34 response without inventing a sibling ou
  expect(() => buildAperakDraft({sourceMessage:state.source!,outcome:'negative',applicationErrors:plan.applicationErrors})).toThrow('APERAK_PRODAT_OBJECT_OUTCOME_MISSING')
  const input={actorUserId:'00000000-0000-4000-8000-000000000009',edielMessageId:state.source!.id}
  await processInboundEdielMessage(input)
- // The sibling was never applied by this safe-stop path. A processed BGM34
- // cannot omit its outcome or fabricate success; the real send validator holds it.
- expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events)).toEqual([['CONTRL','positive']])
- expect(state.events,JSON.stringify(state.events)).toEqual(expect.arrayContaining([expect.objectContaining({
-  message:expect.stringContaining('APERAK_PRODAT_OBJECT_OUTCOME_MISSING'),
-  payload:expect.objectContaining({blockedBy:'canonical_inbound_ack_guard',ackFamily:'APERAK',sourceMessageId:original.id}),
- })]))
- expect(state.outbox).toHaveLength(1)
- expect(state.outbox[0]).toMatchObject({status:'queued',company_id:original.company_id,environment:'test',source_message_id:original.id})
+ // NY.02: the faulty installation is rejected alone. The sibling was never applied here, so no answer names it.
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome]),JSON.stringify(state.events)).toEqual([['CONTRL','positive'],['APERAK','negative']])
+ const answer=String(state.messages[1].raw_payload)
+ expect(answer.match(/ERC\+[^:']*|RFF\+(?:Z07|LI):[^']*/g)).toEqual(['ERC+41','RFF+Z07:735123456789012345','RFF+LI:CASE-735123456789012345'])
+ expect(state.outbox).toHaveLength(2)
+ for(const row of state.outbox)expect(row).toMatchObject({status:'queued',company_id:original.company_id,environment:'test',source_message_id:original.id})
  const before={ids:state.messages.map(row=>row.id),locks:state.outbox.map(row=>row.lock_key)}
  await processInboundEdielMessage(input)
  expect({ids:state.messages.map(row=>row.id),locks:state.outbox.map(row=>row.lock_key)}).toEqual(before)
@@ -885,8 +884,9 @@ it('rechecks current tenant membership before any retained ACK/outbox replay eff
 it('a failed actual syntax-owner commit cannot fabricate a technical reply',async()=>{
  state.syntaxFacetAvailable=false
  await processInboundEdielMessage({actorUserId:fixtureActor,edielMessageId:state.source!.id})
- expect(state.messages).toEqual([])
- expect(state.outbox).toEqual([])
+ // Only the rejection of the faulty installation (NY.02), as for a message with that installation only.
+ expect(state.messages.map(row=>[row.message_family,row.ack_outcome])).toEqual([['APERAK','negative']])
+ expect(state.outbox).toHaveLength(1)
  expect(state.effects).toEqual([])
  expect(state.authorityCalls.some(row=>row.name==='ediel_require_technical_syntax_ack_basis_v2')).toBe(true)
  expect(state.authorityCalls.some(row=>row.name==='ediel_record_technical_syntax_facet_v2')).toBe(true)

@@ -1,4 +1,5 @@
 // masterplan: P-07, AT-P-07
+// r4456: GR.15, FK-PF-Z14N-258
 import {expect,it} from 'vitest'
 import {resolveCanonicalEdielPolicy} from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {validateCanonicalPolicyFields} from '@/lib/ediel/rulebook/canonicalPolicyFieldValidator'
@@ -41,7 +42,6 @@ it.each([
  ['foreigncode','Z04','L',[['LIN','1'],...characteristic('Z13','Z22')]],
  ['unknownreason','Z14','N',[['LIN','1'],...characteristic('Z13','N')]],
  ['partialidentity','Z14','N',[['LIN','1','',['','','','9']],...characteristic('Z13','Z96')]],
- ['register','Z14','N',[['LIN','1','','',['1','1']],...characteristic('Z13','Z96')]],
  ['sequence','Z14','N',[['LIN','0'],...characteristic('Z13','Z96')]],
  ['repeatedreason','Z14','N',[['LIN','1'],...characteristic('Z13','Z96'),...characteristic('Z13','Z96')]],
 ] as [string,string,string,Parts[]][])('does not mint omission privileges for %s',(_name,code,reason,body)=>{
@@ -49,6 +49,12 @@ it.each([
  expect(result.register.objects[0].disposition).not.toBe('accepted')
  const forged=structuredClone(result.register);forged.objects[0].disposition='accepted';forged.objects[0].reasons=[]
  expect(bindReceivedRegisterValidation(forged,result.payload)).toBeNull()
+})
+// GR.15, FK-PF-Z14N-258: a register index is not used in Z14N and is ignored, so the missing installation stays allowed.
+it.each([['1','1'],['1','BAD']])('keeps the omission when the unused register index is %s:%s',(...index)=>{
+ const result=assess('Z14','N',[['LIN','1','','',index],...characteristic('Z13','Z96')])
+ expect(result.register.objects.map(object=>object.disposition)).toEqual(['accepted'])
+ expect(bindReceivedRegisterValidation(result.register,result.payload)).toEqual(result.register)
 })
 it('does not erase or borrow another physical object when binding absence',()=>{
  const first=assess('Z14','N',[['LIN','1'],...characteristic('Z13','Z96'),['RFF',['LI','ONE']],['LIN','2'],...characteristic('Z13','Z96'),['RFF',['LI','TWO']]])

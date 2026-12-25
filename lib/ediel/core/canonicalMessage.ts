@@ -1,6 +1,6 @@
 import { segmentComposite,segmentUntrimmedRaw, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import { prodatReferenceEntries } from '@/lib/ediel/prodat/prodatReferenceFields'
-import { prodatCharacteristicValue } from '@/lib/ediel/prodat/prodatCharacteristicFields'
+import { prodatMessageSubtype } from '@/lib/ediel/prodat/prodatSubtypeProblem'
 import { parseUna, type EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 // lib/ediel/core/canonicalMessage.ts
 
@@ -263,7 +263,7 @@ function parseEdifactCanonical(rawPayload: string, direction: EdielMessageRow['d
     messageStandard: 'edifact',
     messageCode,
     subtype: family === 'PRODAT'
-      ? prodatCharacteristicValue('223', facts.segments, parseUna(rawPayload))?.toUpperCase() ?? null
+      ? prodatMessageSubtype(facts.segments, parseUna(rawPayload), messageCode)
       : cciCavSubtype(facts.segments, una),
     direction,
     version: cleanString(segmentComposite(facts.unh, 2, una)[4]),

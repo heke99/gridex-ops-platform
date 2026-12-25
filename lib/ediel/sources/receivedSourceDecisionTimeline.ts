@@ -1,3 +1,4 @@
+import {PRODAT_MAX_BYTES,PRODAT_MAX_FACT_BYTES,PRODAT_MAX_SEGMENTS} from '@/lib/ediel/prodat/prodatLargeMessage'
 import {isReviewedStructuralBusiness} from './reviewedStructuralSource'
 import {isReviewedClosureBusiness} from './reviewedClosureSource'
 import {isDeepStrictEqual} from 'node:util'
@@ -29,7 +30,7 @@ export type SourceDecisionTimeline = {
     asOf: RecordedSourceAssessment | null; revisions: Revision[]
   }[]
 }
-const LIMIT = {sources: 1000, assessments: 128, wireBytes: 262144, factBytes: 262144, inputBytes: 6291456, readsetBytes: 8388608, segments: 32768}
+const LIMIT = {sources: 1000, assessments: 128, wireBytes: PRODAT_MAX_BYTES, factBytes: PRODAT_MAX_FACT_BYTES, inputBytes: 6291456, readsetBytes: 8388608, segments: 32768}
 const hash = (value: unknown): value is string => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 const keys = (value: unknown, expected: readonly string[]): value is RecordValue => isEvidenceRecord(value)
   && Object.keys(value).length === expected.length && expected.every(key => Object.hasOwn(value, key))
@@ -188,7 +189,7 @@ export function inspectReceivedSourceDecisionTimeline(input: unknown, receipt: u
         if (source.assessments.length) {
           requireBoundary(sourceReceived !== null, 'timeline_source_receipt_missing')
           segmentCount = tokenizeEdifact(source.rawPayload).segments.length
-          withinBudget(segmentCount <= 8192)
+          withinBudget(segmentCount <= PRODAT_MAX_SEGMENTS)
         }
       }
       const checked: CheckedRevision[] = []

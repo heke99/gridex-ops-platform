@@ -19,7 +19,8 @@ export const clientA = company(200, 'Uppdragsbolag A', '41002')
 export const clientB = company(300, 'Uppdragsbolag B', '41003')
 export const companies = [gridex, clientA, clientB]
 export const NETWORK = '61001'
-const BRP = '99876', MAILBOX = id(50), OPS_ADDRESS = 'configured@example.invalid'
+const BRP = '99876'
+export const MAILBOX = id(50), OPS_ADDRESS = 'configured@example.invalid'
 /** Avsändarkontot som provet sätter i miljön. Det är samma konto som den gemensamma inkorgen. */
 export const smtpEnvironment = { EDIEL_SMTP_FROM: OPS_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
   EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato', EMAIL_PROVIDER: 'resend' }
@@ -28,7 +29,7 @@ const q = (value: unknown) => value === null ? 'null' : `'${String(typeof value 
 /** Bolagets egen produktionsavtalsprodukt: 'active' är på, 'paused' är av. Prislistans revisionsräknare hör inte hit. */
 export const productionProduct = (db: PGlite, c: Company, status: 'active' | 'paused') => quietly(db, `insert into contract_products(company_id,product_code,name,product_category,status,energy_direction)
   values (${q(c.id)},${q(`PROD-${c.ediel}`)},'Syntetisk produktion','production',${q(status)},'production')`)
-const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
+export const quietly = (db: PGlite, sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 
 async function seedCompany(db: PGlite, c: Company) {
   await quietly(db, `insert into auth.users(id,email,email_confirmed_at) values (${q(c.actor)},${q(`${c.actor}@example.invalid`)},now());
@@ -56,7 +57,9 @@ export async function startSupplyReceptionStack(migration: (db: PGlite) => Promi
   await migration(db)
   // Regelutgåvans rader ingår inte i schemaexporten. Svarstiden läses därifrån.
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
-  await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources', 'gridex_ediel_readiness.source_editions',
+  const installed = (await db.query("select 1 from public.ediel_rule_packs limit 1")).rows.length > 0
+  if (!installed) await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'])
+  await insertMigrationReferenceRows(db, ['gridex_ediel_readiness.source_editions',
     'gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_transport.technical_expectation_editions',
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   // De två profilernas värden är de som regelverkets migreringar ger; de skrivs där i flera steg.
