@@ -6,7 +6,8 @@ const characters = ['\\', '%', '_', '"', 'a', "'", ',', '.', '(', ')', '*', ' ',
 
 it('skyddar varje specialtecken och varje kombination precis som de två tidigare stegen', () => {
   // Först jokertecknen i LIKE, sedan citattecknen i PostgREST.
-  const previous = (text: string) => text.replace(/[\\%_]/g, '\\$&').replace(/["\\]/g, '\\$&')
+  const protect = (text: string, special: string) => [...text].map(character => special.includes(character) ? '\\' + character : character).join('')
+  const previous = (text: string) => protect(protect(text, '\\%_'), '"\\')
   let texts = ['']
   for (let length = 1; length <= 4; length++) {
     texts = texts.flatMap(text => characters.map(character => text + character))
