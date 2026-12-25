@@ -49,9 +49,9 @@ const request = '/admin/operations/tasks'
 const customer = '/admin/customers/' + target.customerId
 const detail = '/admin/ediel/messages/' + message
 async function tasks() {
-  io.tasks.mockResolvedValue([{ id: id(9), company_id: target.companyId, customer_id: target.customerId,
+  io.tasks.mockResolvedValue({ page: 1, pages: 1, tasks: [{ id: id(9), company_id: target.companyId, customer_id: target.customerId,
     task_type: 'ediel_supply_reception', status: 'open', priority: 'high', title: 'Kontrollera mottagningsplikten',
-    created_at: now, metadata: { lastResortMessageId: id(10), receptionPeriods: ['mandatory_purchase'] } }])
+    created_at: now, metadata: { lastResortMessageId: id(10), receptionPeriods: ['mandatory_purchase'] } }] })
   const Page = (await import('@/app/admin/operations/tasks/page')).default
   return render(await Page({ searchParams: Promise.resolve({}) }))
 }
