@@ -1,4 +1,5 @@
-import { it, expect } from 'vitest';
+// r4456: V03, PRODAT-VERSION-SAND
+import { it, expect, vi } from 'vitest';
 import { buildTgtRegisterFactNotes, readTgtRegisterFacts } from '@/lib/ediel/testing/tgtRegisterFacts';
 import { buildEdielTgtDraft } from '@/lib/ediel/testing/tgtEdifact.part-4';
 import type { EdielTestRunRow } from '@/lib/ediel/types';
@@ -32,9 +33,26 @@ function prepared() {
         throw new Error('expected test source');
     const trusted: TgtDateEventValidationContext = { source: f.dateEventSource, objects: f.dateEventObjects! };
     const draft = buildEdielTgtDraft({ actorUserId: 'ACTOR', testRunId: 'RUN', testSuite: 'PRODAT', roleCode: 'supplier', testCaseCode: '2.5.3', stepNo: 1, importedTestData: c.testData, registerFacts: f, dateEventContext: trusted, systemTestContext: { companyId: 'tenant', testSuite: 'TGT', actorSettingId: 'ACTORSETTING', actorEdielId: '12345', actorName: null, senderSubaddress: null, testPortalEdielId: '54321', testPortalName: null, testPortalEmail: null, defaultReceiverSubaddress: 'PRODAT', testBrpEdielId: '11111', testBrpName: null, settings: null } });
-    const row: Partial<EdielMessageRow> = { ...dateEventDraftRow(draft.messageInput), id: 'MSG', message_family: 'PRODAT', message_version: '26A', message_standard: 'edifact', mime_type: 'application/EDIFACT', raw_payload: draft.rawPayload, parsed_payload: { ...draft.messageInput.parsedPayload, rulebookAllowInvalidSend: true } };
+    const row: Partial<EdielMessageRow> = { ...dateEventDraftRow(draft.messageInput), id: 'MSG', message_family: 'PRODAT', message_version: draft.messageInput.messageVersion, message_standard: 'edifact', mime_type: 'application/EDIFACT', raw_payload: draft.rawPayload, parsed_payload: { ...draft.messageInput.parsedPayload, rulebookAllowInvalidSend: true } };
     return { row: row as EdielMessageRow, trusted, draft, c };
 }
+it.each([
+    ['2027-03-31T21:59:59Z', '26A', 'E2SE6A'],
+    ['2027-03-31T22:00:00Z', '27A', 'E2SE7A'],
+    ['2027-10-30T22:15:00Z', '27A', 'E2SE7A'],
+])('uses one current guide for the generated draft and persisted message at %s', (instant, guide, wire) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+        vi.setSystemTime(new Date(instant));
+        const { draft, row, trusted } = prepared();
+        expect(draft.messageInput.messageVersion).toBe(guide);
+        expect(draft.rawPayload).toContain(`+PRODAT:D:97A:UN:${wire}'`);
+        expect(() => assertRulebookAllowsSend(row, trusted)).not.toThrow();
+        expect(() => assertEdielSendLock(row, trusted)).not.toThrow();
+        const stale = { ...row, message_version: guide === '27A' ? '26A' : '27A' };
+        expect(() => assertRulebookAllowsSend(stale, trusted)).toThrow();
+    } finally { vi.useRealTimers(); }
+});
 it('authorized actual TGT draft passes both persisted guards with separately supplied scope', () => { const { row, trusted, draft } = prepared(); expect(draft.validationIssues.filter(i => i.code.includes('DATE_EVENT'))).toEqual([]); expect(preflightEdielMessageRow(row, 'send', trusted).issues.filter(i => i.code.includes('DATE_EVENT') || i.code.includes('EVIDENCE_INVALID'))).toEqual([]); expect(() => assertRulebookAllowsSend(row, trusted)).not.toThrow(); expect(() => assertEdielSendLock(row, trusted)).not.toThrow(); });
 for (const mutation of ['missing_context', 'production', 'company', 'run', 'step', 'legal', 'unb', 'row_receiver', 'subaddress', 'route', 'source_kind', 'event'] as const)
     it(`normal and missing-snapshot guards reject ${mutation}`, () => {
