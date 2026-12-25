@@ -1,3 +1,4 @@
+// r4456: V03
 import { tgtCompany, tgtOtherCompany, tgtActor, tgtRun, tgtDraftInput, tgtSourcePort } from './fixtures/ediel-tgt-orchestration-source-port'
 import { msg } from './fixtures/prodat-prior-flow'
 import { getEdielTgtTestCaseByCode, originalZ14Variant } from '@/lib/ediel/testing/tgtRegistry.part-4'
@@ -274,7 +275,7 @@ it('does not store a Z14 mock when the actual run is for a different case', asyn
   expect(io.attach).not.toHaveBeenCalled()
 })
 
-it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])('qualifies the synthetic %s portal response from the registered step', async (code, expected) => {
+async function simulateZ14(code: string) {
   const esco = { ...run, role_code: 'esco', test_case_code: code } as EdielTestRunRow
   io.runs.mockResolvedValue([esco])
   evaluation.testRun = esco
@@ -284,6 +285,23 @@ it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])
   await createMockPortalMessageForNextStep(args)
   expect(io.create).toHaveBeenCalledTimes(1)
   const input = io.create.mock.calls[0][0]
+  return input
+}
+
+it.each([
+  ['2027-03-31T21:59:59Z', '26A', 'E2SE6A'],
+  ['2027-03-31T22:00:00Z', '27A', 'E2SE7A'],
+])('the simulated portal uses the current Swedish guide at %s', async (instant, guide, association) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(instant) })
+  try {
+    const input = await simulateZ14('8.1.2')
+    expect(input.messageVersion).toBe(guide)
+    expect(input.rawPayload).toContain(`+PRODAT:D:97A:UN:${association}'`)
+  } finally { vi.useRealTimers() }
+})
+
+it.each([['E5', 'Z14V'], ['E6', 'Z14N'], ['8.1.2', 'Z14N'], ['8.1.3', 'Z14VH']])('qualifies the synthetic %s portal response from the registered step', async (code, expected) => {
+  const input = await simulateZ14(code)
   expect(input.parsedPayload.mockOnly).toBe(true)
   expect(originalZ14Variant(incoming({ message_code: 'Z14', raw_payload: input.rawPayload }))).toBe(expected)
   expect(io.attach).toHaveBeenCalledTimes(1)
