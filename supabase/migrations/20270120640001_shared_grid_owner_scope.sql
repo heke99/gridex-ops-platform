@@ -5,6 +5,8 @@ SET LOCAL lock_timeout='5s';
 -- Direct links retain their UUID. For a lookup by business key, ambiguity
 -- at the preferred level stops selection even when both names are equal.
 -- Preserve the identity, owner, security mode and ACL of every entry point.
+-- Default values are compared as text: their stored form also holds the position in the
+-- statement that created the function, which differs between databases.
 DO $shared$
 DECLARE
   target oid;
@@ -97,7 +99,7 @@ BEGIN
     ('public.gridex_list_customer_operation_events',1,$old$    on grid_owner.id = coalesce(meter.grid_owner_id, site.grid_owner_id)$old$,$new$    on grid_owner.id = coalesce(meter.grid_owner_id, site.grid_owner_id) and (grid_owner.company_id = event.company_id or grid_owner.company_id is null)$new$),
     ('gridex_received_sources.owner_rows_match',1,$old$ WHEN 'gridOwner' THEN relation_name:='grid_owners'; columns_text:='id,name,ediel_id,is_active,lifecycle_status,default_prodat_subaddress,default_utilts_subaddress,communication_email,email,environment'; predicate_text:='id=$4';$old$,$new$ WHEN 'gridOwner' THEN relation_name:='grid_owners'; columns_text:='id,name,ediel_id,is_active,lifecycle_status,default_prodat_subaddress,default_utilts_subaddress,communication_email,email,environment'; predicate_text:='id=$4 AND (company_id=$2 OR company_id IS NULL) AND environment=$3';$new$)
   LOOP
-    SELECT p.oid,p.prosrc,pg_get_functiondef(p.oid),to_jsonb(p)-'prosrc'
+    SELECT p.oid,p.prosrc,pg_get_functiondef(p.oid),to_jsonb(p)-'prosrc'-'proargdefaults'||jsonb_build_object('defaults',pg_get_expr(p.proargdefaults,0))
       INTO STRICT target,body,definition,metadata
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname||'.'||p.proname=entry AND p.prokind='f';
@@ -106,7 +108,7 @@ BEGIN
     END IF;
     EXECUTE replace(definition,previous,replacement);
     IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=target AND p.prosrc=replace(body,previous,replacement)
-      AND to_jsonb(p)-'prosrc'=metadata) THEN
+      AND (to_jsonb(p)-'prosrc'-'proargdefaults'||jsonb_build_object('defaults',pg_get_expr(p.proargdefaults,0)))=metadata) THEN
       RAISE EXCEPTION 'grid_owner_unexpected_result: %',entry USING ERRCODE='55000';
     END IF;
   END LOOP;

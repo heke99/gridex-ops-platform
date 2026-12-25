@@ -21,14 +21,13 @@ import {
   missingWindows,
   type ConsumptionEstimate,
 } from "@/lib/billing/consumptionEstimate";
-import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
 import { checkHistoryNeedsInParts, historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
 import { storeUnderlayGenerationReceipt, type UnderlayGenerationRow } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
 import { isUuid } from "@/lib/validation/uuid";
-import { canonicalFixedBaseRate, isCanonicalZeroInvoiceFeeOnly, planPriceWindows, type PriceWindow } from "./underlayPriceWindows";
+import { canonicalFixedBaseRate, estimateStepMs, isCanonicalZeroInvoiceFeeOnly, planPriceWindows, type PriceWindow } from "./underlayPriceWindows";
 import { UnderlaySnapshotError, compactE66SourceMetadata, conflictedPriceContract, isPriceTimelineConflict, refusedPriceBasisContract } from "./underlayStoreIssues";
 import {
   addDays,
@@ -470,15 +469,6 @@ function snapshotPayload(snapshot: JsonRecord | null): JsonRecord {
       ? snapshot.price_components_snapshot
       : [],
   };
-}
-
-/** Interval step for estimates: the contract's resolution (quarter-hour or hour). */
-function estimateStepMs(contract: JsonRecord | null, snapshotJson: JsonRecord): number {
-  const resolution = meteringResolutionForContract({
-    contractType: text(contract?.contract_type),
-    priceSnapshot: snapshotJson,
-  });
-  return resolution === "quarter_hour" ? 15 * 60_000 : 60 * 60_000;
 }
 
 export function estimatedItems(

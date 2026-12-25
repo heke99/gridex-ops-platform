@@ -379,7 +379,8 @@ describe('R5.14: listan över värden som får gallras', () => {
     expect(small.length).toBeGreaterThan(2)
     expect(small.flatMap(page => page.rows)).toEqual(all[0].rows)
     expect(all[0]).toMatchObject({ companyId: A, day: '2034-01-01', deletionActivated: false, policy: { otherMonths: 72, accountingMonths: 84, fiscalYearEnd: null } })
-    expect(JSON.stringify(all)).not.toContain('4711')
+    // Slumpade id kan innehålla siffrorna 4711, därför prövas texten utan id.
+    expect(JSON.stringify(all).replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, '')).not.toContain('4711')
     for (const args of [[null, '2034-01-01', null, 10], [A, null, null, 10], [A, '2034-01-01', null, 0], [A, '2034-01-01', null, 201]]) {
       await expect(asService('select public.gridex_metering_retention_list_v1($1,$2,$3,$4)', args)).rejects.toThrow('metering_retention_invalid_query')
     }

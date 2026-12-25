@@ -1,3 +1,4 @@
+import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { isPriceArea } from "@/lib/pricing/types";
 import { lastIncludedBillingDate, stockholmCivilDate } from "./underlayContractCoverage";
 import { addDays, instantMicros, localDateBoundary, object, text, type JsonRecord } from "./underlayIntervals";
@@ -44,4 +45,13 @@ export function planPriceWindows(segment: { start: string; end: string }, snapsh
     cursor = windowEnd;
   }
   return cursor === segmentEnd ? windows : null;
+}
+
+/** Interval step for estimates: the contract's resolution (quarter-hour or hour). */
+export function estimateStepMs(contract: JsonRecord | null, snapshotJson: JsonRecord): number {
+  const resolution = meteringResolutionForContract({
+    contractType: text(contract?.contract_type),
+    priceSnapshot: snapshotJson,
+  });
+  return resolution === "quarter_hour" ? 15 * 60_000 : 60 * 60_000;
 }
