@@ -1,7 +1,7 @@
 import { loadTenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
-import { sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
+import { readInvoiceOffset, sendApprovedInvoiceExportRun } from '@/lib/billing/invoiceApprovedDispatch'
 import { assertInvoiceTestCustomer } from '@/lib/ediel/testing/invoiceTestCenterWorkspace'
 
 type Row = Record<string, unknown>
@@ -107,7 +107,7 @@ export async function approveAndSendInvoiceTestItem(input: {
       .maybeSingle(),
     supabaseService
       .from('customer_invoices')
-      .select('id,status,metadata,calculation_snapshot_sha256,amount_inc_vat,price_area_code,total_kwh,consumption_kwh')
+      .select('id,status,metadata,calculation_snapshot_sha256,amount_inc_vat,amount_to_pay,price_area_code,total_kwh,consumption_kwh')
       .eq('company_id', input.companyId)
       .eq('invoice_export_item_id', input.itemId)
       .maybeSingle(),
@@ -173,6 +173,7 @@ export async function approveAndSendInvoiceTestItem(input: {
   if (!priceArea || !['SE1', 'SE2', 'SE3', 'SE4'].includes(priceArea)) throw new Error('Fakturatest blockerad: giltigt elområde saknas.')
 
   const approvedAt = new Date().toISOString()
+  const offset = await readInvoiceOffset(input.companyId, invoice)
   const reviewHash = sha256({
     invoice_export_item_id: input.itemId,
     billing_underlay_id: underlayId,
@@ -182,6 +183,7 @@ export async function approveAndSendInvoiceTestItem(input: {
     total_inc_vat: invoiceTotal,
     price_area: priceArea,
     test_center: INVOICE_TEST_APPROVAL_VERSION,
+    ...(offset ? { production_offset_sha256: offset.sha256 } : {}),
   })
   const approval = {
     status: 'approved',
@@ -190,6 +192,7 @@ export async function approveAndSendInvoiceTestItem(input: {
     review_hash: reviewHash,
     calculation_snapshot_sha256: calculationHash,
     approval_source: 'invoice_test_center',
+    ...(offset ? { production_offset_sha256: offset.sha256 } : {}),
   }
   // Export item and invoice mirror are approved together or not at all.
   const { data: receipt, error: approvalError } = await supabaseService.rpc('gridex_approve_invoice_test_item_v1', {

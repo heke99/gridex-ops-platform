@@ -11,6 +11,7 @@ import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/auto
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
 import { prepareProductionMonth } from '@/lib/production/compensationMonth'
+import { productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { runMeteringMarketDataAutopilot, type MeteringAutopilotResult } from '@/lib/metering/monthlyAutopilot'
 
 type JsonRecord = Record<string, unknown>
@@ -94,6 +95,22 @@ async function finishRun(input: {
   if (result.data !== input.automationRunId) throw new Error('Faktureringskörningen kunde inte slutföras atomiskt.')
 }
 
+/** Sena och rättade värden i äldre månader. Bara underlaget räknas om; en skickad elfaktura ändras aldrig. */
+async function refreshOlderProductionMonths(input: { companyId: string; periodMonth: string; actorUserId: string; run: { id: string; lockToken: string } }) {
+  if (!productionOffsetEnabled()) return null
+  const { data, error } = await supabaseService.rpc('ediel_stale_production_periods_v1' as never, {
+    p_company_id: input.companyId, p_run_month: input.periodMonth, p_actor_user_id: input.actorUserId, p_run_id: input.run.id, p_lock_token: input.run.lockToken,
+  } as never)
+  if (error) throw error
+  const months = data as unknown as string[]
+  if (!Array.isArray(months) || months.some(month => !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month >= input.periodMonth)) throw new Error('production_month_scope_invalid')
+  let blocked = 0
+  for (const billingMonth of months) {
+    blocked += (await prepareProductionMonth({ companyId: input.companyId, billingMonth, actorUserId: input.actorUserId, automationRun: input.run })).blocked
+  }
+  return { months, blocked }
+}
+
 export async function runMonthlyBillingAutomationForCompany(input: { companyId: string; billingMonth?: string | null; actorUserId?: string | null; companyConfig?: JsonRecord | null; retryRunId?: string }): Promise<MonthlyBillingAutomationCompanyResult> {
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
@@ -120,10 +137,12 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
       result: MonthlyBillingAutomationCompanyResult
     }> => {
       try {
+        const olderProduction = await refreshOlderProductionMonths({ companyId: input.companyId, periodMonth, actorUserId, run: { id: automationRunId, lockToken } })
+        const older = olderProduction?.months.length ? { older_production: olderProduction } : {}
         const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: periodMonth })
         if (periodLock && ['locked', 'exported', 'closed'].includes(String(periodLock.status))) {
           return {
-            terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status } },
+            terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status, ...older } },
             result: { companyId: input.companyId, billingMonth: periodMonth, status: 'completed', automationRunId, prepared: 0, blocked: 0, failed: 0 },
           }
         }
@@ -162,11 +181,11 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // to preparation; stored review underlays are already counted there.
         const unsavedReviewUnderlays = underlayResult.results.filter(row =>
           row.status === 'needs_review' && !row.underlayId).length
-        const blocked = brp.blocked + preparation.blocked + meteringBlockers + production.blocked +
+        const blocked = brp.blocked + preparation.blocked + meteringBlockers + production.blocked + (olderProduction?.blocked ?? 0) +
           (preparation.timelineReviewsWithoutUnderlays ?? 0) + unsavedReviewUnderlays
         const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
         return {
-          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), ...(brp.missingReviewTasks.length ? { brp_review_tasks_failed: brp.missingReviewTasks } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
+          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...older, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), ...(brp.missingReviewTasks.length ? { brp_review_tasks_failed: brp.missingReviewTasks } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
           result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
         }
       } catch {
