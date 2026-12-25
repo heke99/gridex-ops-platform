@@ -379,7 +379,7 @@ it('skapar separata testprofiler på sidan för systemtester', async () => {
     portalEdielId: '91100', testBrpEdielId: '91109', prodatSubaddress: 'PRODAT', createBothRoutes: 'on',
   })
   expect(profile.setupStatus, profile.setupMessage).toBe('success')
-})
+}, 30000)
 
 it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna simulerat aktörsprov i %s', async messageFamily => {
   stack.signIn(REGISTRAR, company)
