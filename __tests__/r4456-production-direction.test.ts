@@ -307,7 +307,10 @@ describe('a consumption id never leads to the production point that refers to it
     const consumption = point(A, REFERENCE), production = fedIn(), old = point(A, OWN, { ediel_reference: REFERENCE })
     expect([consumption, production, old].map(row => switchPointIdentifier(row, false))).toEqual([REFERENCE, OWN, OWN])
     expect(switchPointIdentifier({ ediel_reference: REFERENCE, product_direction: 'production' }, false)).toBe('')
-    expect(switchPointIdentifier({ ediel_reference: 'OLD-REFERENCE', meter_point_id: null }, false)).toBe('OLD-REFERENCE')
+    // NY.61, 25.18: referensfältet används bara när det innehåller ett riktigt anläggnings-id. En egen referens skickas aldrig som ett.
+    expect(switchPointIdentifier({ ediel_reference: REFERENCE, meter_point_id: null }, false)).toBe(REFERENCE)
+    expect(switchPointIdentifier({ ediel_reference: 'OLD-REFERENCE', meter_point_id: null }, false)).toBe('')
+    expect(switchPointIdentifier({ ediel_reference: 'OLD-REFERENCE', meter_point_id: OWN }, false)).toBe(OWN)
     expect(switchPointIdentifier(consumption, true)).toBe('')
   })
   it('Z01 asks about the consumption point when a linked production is on the same site, per company', async () => {
