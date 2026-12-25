@@ -95,6 +95,28 @@ jobs:
           set -uo pipefail
           code=0; for s in typecheck typecheck:tests; do k=0; npm run -s "$s" > "../$s.txt" 2>&1 || { k=$?; code=1; }; echo "PROV-RESULTAT-START"; echo "PROV $s: $(grep -c 'error TS' "../$s.txt" || true) fel, kod $k"; grep 'error TS' "../$s.txt" | head -40 | sed 's/^/PROV   - /' || true; done
           exit "$code"
+  build:
+    needs: plan
+    if: needs.plan.outputs.typecheck == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ needs.plan.outputs.sha }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Build and measure the browser bundle
+        run: |
+          set -uo pipefail
+          code=0; npm run build > ../bygg.txt 2>&1 || code=$?
+          echo "PROV-RESULTAT-START"; echo "PROV bygge kod $code"
+          [ "$code" = 0 ] || { tail -40 ../bygg.txt | sed 's/^/PROV   /'; exit "$code"; }
+          npm run -s quality:bundle-budget 2>&1 | sed 's/^/PROV   /' || code=$?
+          for r in 'customers/[id]' customers/intake contracts; do echo "PROV $(find ".next/static/chunks/app/admin/$r" -name '*.js' -printf '%s\n' | paste -sd+ | bc) $r"; done
+          exit "$code"
   native:
     needs: plan
     if: needs.plan.outputs.native != '[]'
