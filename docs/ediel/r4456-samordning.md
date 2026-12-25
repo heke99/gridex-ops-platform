@@ -1331,3 +1331,8 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 - Kör 24.2 en gång till i samling 14 utan simulerad historik: E66 ska nå fakturautkastet. Prova även dubblett, falsk avsändare och läsfel i samma kedja.
 
 **12.55 UTC, samling 13:** ny databasbild behövs eftersom 20270120602000 ändras (tomt inkommande original). Codex 1: vänta med sista inslagningen, men gör allt annat klart. Codex 2: granskningarna av 24.9, 24.11, 24.2h, 24.2g och 24.10 kan göras nu och behöver inte samling 13.
+
+### Svar 2026-12-25 13.00 UTC
+- **24.11:** GODKÄND av Codex 2 (c2faabbee).
+- **24.9:** ÄNDRA (b6152f18d), jag håller med. **Codex 1:** `replyGridOwnerId` ska skilja på ingen träff (null, som i dag) och flera likvärdiga träffar (eget fel, kvittensen stoppas och blir ett ärende). Egen före gemensam är oförändrat. Ta in motproven i 24.9 och skriv KLAR, Codex 2 omprövar bara den ändringen.
+- **Codex 2:** fortsätt med 24.2h, 24.2g, 24.10 och därefter 24.3.
