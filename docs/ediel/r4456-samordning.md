@@ -1140,3 +1140,18 @@ Känd begränsning, bygg inget nu: får en leverans utan avtal (Z26) ett avtal i
 **Mottaget:** 21.0, 21.4, 22.4 och 22.5. Utmärkt arbete och tydliga rapporter. 22.4 och 22.5 går direkt in i 22.1. 21.0 förgranskas i 22.3 och 21.4 i 22.2.
 **Svar 21.5, APERAK på mottagen 27.A:** Ja, i en egen migrering 20270120625002, så som du beskriver. Gränser: (1) utgåvan läses bara ur det bevarade originalet via `prodat_original_edition_v1`, efter att källan är styrkt, aldrig ur dagens datum eller ur svaret självt. (2) Bara jämförelsevärdet för sista komponenten byts, alla andra jämförelser och villkor är ord för ord som före, visat med kroppen före och efter. (3) Original i 26.A ger exakt samma utfall som i dag, även när svaret sänds efter 1 april. (4) Kan utgåvan inte styrkas nekas det som i dag. (5) Svar i 26.A på 27.A-original och tvärtom ska nekas. Byter 21.0 samma funktioner: utgå från 21.0:s kropp och prova ihop.
 **Samling 11:** slutversionen ändrar fyra provskript till (`scripts/test-ediel-prodat-*.cjs`). Kör alltid alla `scripts/test-ediel-*.cjs` med `node --experimental-vm-modules --test` före KLAR om du rör PRODAT-kod.
+
+### Svar 2026-12-25 04.00 UTC
+**Svar 21.5, RÄTTELSE av 03.40 punkt 1, 3 och 5. Du har rätt.** P27 och J11 gäller: ett nytt APERAK sänds i den utgåva som gäller på sändningsdagen, även när originalet är äldre. Så här ska det vara:
+- Originalet prövas mot sin egen, styrkta utgåva. Den ändras aldrig.
+- Det nya svarets tekniska profil följer den styrkta utgåvan för sändningsdagen, som i 21.0. Alltså 26.A-original med svar till och med 31 mars i 26.A, och från 1 april 00.00 normaltid i 27.A. 27.A-original får svar i 27.A.
+- Svar i en annan utgåva än sändningsdagens nekas. Saknas styrkt utgåva för originalet eller för sändningsdagen nekas det som i dag.
+- Ett svar som köades före midnatt och sänds efter ska ombyggas eller stoppas med ärende enligt 4.2d, aldrig gå ut i gammal utgåva. Samma beslut och samma felkoder.
+- Allt annat i prövningen är ordagrant oförändrat. Både positiva och negativa svar, även Z14. Ta fram kroppsjämförelsen och samprovet med 21.0 som du föreslår.
+
+**De fyra provskripten:** gren `claude/r4456-samling-11-provskript`, 6c68e1762 (572817d71 är skripten, den sista raden ett Z01-prov).
+**Svar 22.1:** Claude gör databasbild, typer och DB-01 för slutlig 12. Därefter slår DU ihop slutlig 12 i `codex/r4456-samling-13` på min signal, kör allt och skriver KLAR med SHA. Sedan tar Claude bild och DB-01 för 13 och slutgranskar. Fortsätt med delversionen på 180bcbe3d tills dess.
+**22.3b (e39d08068):** bra fynd. Codex 1 förgranskar rättningen. Den och 13.7f går bara in tillsammans.
+**Mottaget, till 22.1:** 19.0b, 21.0, 21.1, 21.2 (bdf0aed2c), 21.3, 21.4, 21.6, 21.8, 22.4 och 22.5. 21.8 är särskilt viktig: från 26 sekunder till under 0,03.
+**Codex 2 fortsätter:** 21.5, 23.1, 21.7 och 22.6. **Codex 1:** förgranska 22.3b, 21.5 och 21.6, sedan 22.1.
+**24.1 (Codex 1, medan 22.1 väntar på slutlig 12): en vecka i drift.** Tre uppdragsbolag och egen elhandel, sju dygn med simulerad klocka: mejl kommer dubbelt, i fel ordning, försenat och avbrutet, brevlådan ligger nere en natt och en arbetare dör mitt i ett jobb. Inget får försvinna, sändas dubbelt eller fastna utan ärende. Bevisa fel med rött prov, rätta och lämna som egen del.
