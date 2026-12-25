@@ -31,7 +31,7 @@ function storageService(db: PGlite) {
   async function upload(bucket: string, path: string, file: Blob | Buffer) {
     const key = bucket + '/' + path
     if (files.has(key)) throw Error('Dokumentet finns redan')
-    const bytes = file instanceof Blob ? file : new Blob([new Uint8Array(file)], { type: 'application/pdf' })
+    const bytes = file instanceof Blob ? file : new Blob([new Uint8Array(file)], { type: bucket === 'ediel-files' ? 'message/rfc822' : 'application/pdf' })
     const inserted = await db.query(`insert into storage.objects(bucket_id,name,metadata)
       select id,$2,jsonb_build_object('size',$3::bigint,'mimetype',$4::text)
       from storage.buckets where id=$1 and not public returning id`, [bucket, path, bytes.size, bytes.type])
@@ -59,13 +59,13 @@ function gridCertificate() {
 
 export async function platform(db: PGlite) {
   await db.exec(`insert into storage.buckets(id,name,public) values
+    ('ediel-files','ediel-files',false),
     ('customer-documents','customer-documents',false),
     ('customer-contract-documents','customer-contract-documents',false) on conflict do nothing`)
   customerFiles = storageService(db)
   await db.exec('grant usage on schema extensions to service_role')
   await loadRetentionCatalogs(db)
   await installSendLockFunctions(db)
-  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs'])
   await db.exec(addProductionConstraints(false))
   for (const [file, table] of [
     ['20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions', 'gridex_ediel_readiness.source_editions'],
@@ -80,7 +80,14 @@ export async function platform(db: PGlite) {
     '20261231870000_ediel_portal_proof_super_admin_approval', '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient',
     '20270120543000_brp_onboarding_register', '20270120543100_agent_activation', '20270120543200_onboarding_routes',
     '20270120543300_ediel_operations_contact',
+    '20270120632001_sender_profile_approval', '20270120633001_imported_contract_pdf_archive',
   ]) await applyForwardMigration(db, name)
+
+  await insertMigrationReferenceRows(db, [
+    'gridex_correction_process.epochs', 'gridex_contract_source_intake.kinds',
+    'gridex_ediel_transport.technical_expectation_editions', 'gridex_ediel_ack_guide.editions',
+    'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
+  ])
 
   const mapping = readFileSync('supabase/migrations/20260802203000_canonical_runtime_consistency_hardening.sql', 'utf8')
   await db.exec(mapping.match(/^insert into public.canonical_tenant_access_role_mapping[\s\S]*?;/m)![0])
@@ -124,7 +131,7 @@ export async function platform(db: PGlite) {
     super_admin: getRoleProfilePermissions('super_admin'),
     company_admin: getRoleProfilePermissions('company_admin'),
     operations_agent: [...getRoleProfilePermissions('operations_agent'), ...permissions],
-    operations_manager: [...getRoleProfilePermissions('operations_manager'), ...permissions, 'ediel.source.review'],
+    operations_manager: [...getRoleProfilePermissions('operations_manager'), ...permissions, 'contracts.create', 'operations.write', 'ediel.source.review'],
   }
   const keys = (entries: string[]) => [...new Set(entries)].map(k => "'" + k + "'").join(',')
   // Syntetisk extern aktörskatalog. Ingen av aktörerna har ännu kopplats till ett bolag.
@@ -169,7 +176,7 @@ export async function platform(db: PGlite) {
       values ('Provnät','${GRID.area}','${GRID.ediel}','${GRID.actor}','nat@prov.example.invalid');
     insert into public.platform_actor_routes(actor_id,message_family,environment,communication_address,is_verified,status,subaddress,
       party_id,interchange_party_id,communication_type,registry_market,auto_send_allowed,metadata,application_reference)
-      select '${GRID.actor}',family,'production','nat@prov.example.invalid',true,'active',family,
+      select '${GRID.actor}',family,'production','nat@prov.example.invalid',true,'active',case when family='PRODAT' then family end,
         '${GRID.ediel}','${GRID.ediel}','smtp','EL',true,case when family='PRODAT' then '{"message_code":"Z03"}'::jsonb else '{}'::jsonb end,
         case when family='PRODAT' then '23-DDQ-PRODAT' end
       from unnest(array['PRODAT','UTILTS']) family;
@@ -191,4 +198,6 @@ export async function platform(db: PGlite) {
         select r.id,r.actor_id,'EL',sha,record_sha,gridex_registry_import.route_tuple_v1(r) from src,public.platform_actor_routes r
         where r.actor_id='${GRID.actor}' returning route_id,source_sha256)
     insert into gridex_registry_import.route_market_current(route_id,source_sha256) select route_id,source_sha256 from s`)
+  await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
+  await db.exec('analyze')
 }

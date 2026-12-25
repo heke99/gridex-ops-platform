@@ -225,12 +225,14 @@ export async function normalizeGridOwnerIdToOps(input: {
 export async function intakeGridOwnerEdielId(companyId: string, ownerId: string): Promise<string | null> {
   const db = tenantDb(companyId)
   const columns = 'is_active,lifecycle_status,excluded_from_electricity_scope,is_electricity_grid_owner_scope,can_start_supplier_switch,ediel_id'
-  const own = await db.from('gridex_verified_grid_owners_v').select(columns).eq('grid_owner_id', ownerId)
+  const ownQuery = db.from('gridex_verified_grid_owners_v').select(columns) as ReturnType<ReturnType<typeof supabaseService.from>['select']>
+  const own = await ownQuery.eq('grid_owner_id', ownerId)
   if (own.error) throw own.error
   const rows = own.data?.length ? own : await db.unscoped().from('gridex_verified_grid_owners_v')
     .select(columns).is('company_id', null).eq('grid_owner_id', ownerId)
   if (rows.error) throw rows.error
-  const ids = new Set((rows.data ?? []).filter(isCustomerGridOwner).map(row => row.ediel_id))
+  const candidates = (rows.data ?? []) as Array<Parameters<typeof isCustomerGridOwner>[0]>
+  const ids = new Set(candidates.filter(isCustomerGridOwner).map(row => row.ediel_id))
   const [id] = ids
   return ids.size === 1 && id && /^[0-9]{5}$/.test(id) ? id : null
 }

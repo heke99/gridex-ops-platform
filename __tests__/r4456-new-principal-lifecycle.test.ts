@@ -28,7 +28,14 @@ vi.mock('next/navigation', () => ({
   unstable_rethrow: (e: { url?: string }) => { if (e?.url) throw e },
 }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: boundary.sent }) } }))
-vi.mock('@/lib/ediel/security/expisoftCertificateDirectory', () => ({ fetchReceiverCertificatesFromExpisoft: async () => ({ certificatesFound: 0 }) }))
+// Bara den externa katalogen ersätts. Uppslag, belägg och beslut om TLS
+// registreras och prövas av den ordinarie klienten och av databasen.
+vi.mock('ldapts', () => ({
+  Client: class {
+    async search() { return { searchEntries: [] } }
+    async unbind() {}
+  }
+}))
 vi.mock('@/lib/email/providers', () => ({
   getEmailProvider: () => ({
     sendEmail: async (mail: { to: string, html: string }) => {
@@ -507,7 +514,7 @@ it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattfo
 
 it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () => {
   stack.signIn(APPROVER, company)
-  const { openCompanyProductionRoutesAction, materializeCompanyGridOwnerRouteAction } = await import('@/app/admin/ediel/route-readiness/actions')
+  const { openCompanyProductionRoutesAction, materializeCompanyGridOwnerRouteAction, bulkMaterializeOperationalRoutesAction } = await import('@/app/admin/ediel/route-readiness/actions')
   const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
   const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
   const before = await routePage()
@@ -518,9 +525,18 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
     const fields = Object.fromEntries(Array.from(button.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]]))
     expect(fields.companyId).toBe(company)
     expect(['PRODAT', 'UTILTS']).toContain(fields.messageFamily)
-    if (fields.messageFamily === 'PRODAT') expect(fields.messageCode).toBe('Z03')
+    if (fields.messageFamily === 'UTILTS') {
+      expect(before.includes('Apply + repair')).toBe(true)
+      const filter = { companyId: company, messageFamily: 'UTILTS', environment: 'production' }
+      const planned = await submit(bulkMaterializeOperationalRoutesAction, { ...filter, mode: 'dry-run' })
+      expect(planned.code, planned.code).toBe('bulk_dry_run_completed')
+      const applied = await submit(bulkMaterializeOperationalRoutesAction, { ...filter, mode: 'apply' })
+      expect(applied.code, applied.code).toBe('bulk_materialized_and_repaired')
+      continue
+    }
+    expect(fields.messageCode).toBe('Z03')
     const result = await submit(materializeCompanyGridOwnerRouteAction, fields)
-    expect(result.status, result.code).toBe('ok')
+    expect(result.status, fields.messageFamily + ' ' + result.code).toBe('ok')
   }
   const approval = (await routePage()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes(company) && r.includes('Godkänn första production-send'))
   expect(approval).toBeUndefined()
@@ -530,13 +546,14 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
   expect(opened.code).toBe('production_routes_some_closed')
   expect(checked.match(/Det här är en mall från ruttguiden/g)).toHaveLength(2)
   const summary = checked.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-  const report = summary.slice(summary.indexOf('Provnät · PRODAT/Z03'), summary.indexOf('Provnät · PRODAT/Z03') + 340)
   expect(summary.includes('mottagare ' + GRID.ediel + ' Production send lock är inte godkänt.')).toBe(false)
-  expect(report).toContain('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)
-  expect(report).toContain('operativ route Ja · production lock approved')
+  // The list contains only missing or blocked routes after the recheck.
+  expect(summary.includes('Provnät · PRODAT/Z03 · production Ediel-ID ' + GRID.ediel)).toBe(false)
+  expect(summary.includes('production lock locked')).toBe(false)
   expect(boundary.sent).not.toHaveBeenCalled()
 }, 120000)
 
+const point = '735999888000000017'
 let customerId = '', siteId = '', pointId = '', networkId = '', startDate = '', contractId = ''
 async function customerStorage() {
   const { supabaseService } = await import('@/lib/supabase/service')
@@ -573,7 +590,6 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
   const { canPresentAdminLink } = await import('@/lib/admin/actionPresentation')
   expect(canPresentAdminLink(await requireAdminPageKeyAccess('customers.intake'), { allOf: ['contracts.create'] })).toBe(true)
   const contractOfferId = html.match(/<option[^>]*value="([a-f0-9-]+)"[^>]*>Fast el SE3/)?.[1]
-  const point = '735999888000000017'
   const pdf = (kind: string) => new File([new Uint8Array(minimalPdf(kind))], kind + '.pdf', { type: 'application/pdf' })
   const { storage, upload } = await customerStorage()
   const { initialIntakeActionState } = await import('@/app/admin/customers/actionState')
@@ -582,7 +598,9 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
   const start = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 3, 0))
   const signed = today.toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
   try {
-    const result = await createCustomerAction(initialIntakeActionState, form({
+    expect(html.includes('name="billingAddressSameAsSite"')).toBe(true)
+    const intake = form({
+      billingAddressSameAsSite: 'on', invoiceEmail: 'kund@prov.example.invalid',
       customerType: 'private', intakeFlowType: 'switch', firstName: 'Syntetisk', lastName: 'Kund',
       personalNumber: '199001011239', email: 'kund@prov.example.invalid', street: 'Provgatan 2', postalCode: '12345',
       city: 'Stockholm', country: 'SE', facilityId: point, meterPointId: point, gridAreaCode: GRID.area, priceAreaCode: 'SE3',
@@ -591,8 +609,16 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
       requestedStartMode: 'specific_date', contractStartDate: start.toISOString().slice(0, 10),
       authorizationStatus: 'signed', authorizationValidFrom: signed, authorizationValidTo: new Date(start.getTime() + 86400000 * 30).toISOString().slice(0, 10),
       signedPowerOfAttorneyFile: pdf('Fullmakt'), contractSigningMethod: 'uploaded_signed', contractSignedDate: signed,
-      signedAgreementFile: pdf('Avtal'), postCreateAction: 'open_customer',
-    }))
+      postCreateAction: 'open_customer',
+    })
+    const tooLarge = new File([new Uint8Array(minimalPdf('Avtal')), new Uint8Array(Math.floor(10.1 * 1024 * 1024))], 'Avtal.pdf', { type: 'application/pdf' })
+    intake.set('signedAgreementFile', tooLarge)
+    const rejected = await createCustomerAction(initialIntakeActionState, intake)
+    expect(rejected.fieldErrors.signedAgreementFile).toMatch(/högst 10 M/i)
+    expect(rejected.createdCustomerId).toBeFalsy()
+    expect(upload).not.toHaveBeenCalled()
+    intake.set('signedAgreementFile', pdf('Avtal'))
+    const result = await createCustomerAction(initialIntakeActionState, intake)
     customerId = result.createdCustomerId!
     contractId = result.createdContractId!
     pointId = result.createdMeteringPointId!
@@ -629,11 +655,12 @@ it('hämtar en verifierad arkivkopia och oförändrat original från skilda flik
   const { storage } = await customerStorage()
   try {
     const result = await GET(new NextRequest(base + link![1]), { params: Promise.resolve({ documentId: link![2] }) })
-    expect(result.status).toBe(307)
-    const location = result.headers.get('location')!
-    expect(location).toContain(base + '/lagring/customer-documents/' + customerId + '/site-' + siteId + '/complete_agreement/')
-    const file = customerFiles.get(location.slice((base + '/lagring/').length))
-    const original = Buffer.from(await file!.arrayBuffer())
+    expect(result.status).toBe(200)
+    expect(result.headers.get('content-type')).toBe('application/pdf')
+    expect(result.headers.get('content-disposition')).toMatch(/^attachment/)
+    expect(result.headers.get('cache-control')).toContain('no-store')
+    expect(result.headers.get('location')).toBeNull()
+    const original = Buffer.from(await result.arrayBuffer())
     expect(original).toEqual(minimalPdf('Avtal'))
     const { GET: readArchive } = await import('@/app/api/admin/customer-contract-documents/[documentId]/route')
     const copy = await readArchive(new Request(base + archive![1]), { params: Promise.resolve({ documentId: archive![2] }) })
@@ -766,13 +793,14 @@ it('bifogar en separat signerad fullmakt för leverantörsbyte till exakt kundav
 
 let firstSwitchId = ''
 it('öppnar ett byte för den första kunden med inskannat avtal och separat fullmakt', async () => {
-  stack.signIn(REGISTRAR, company)
+  stack.signIn(users[2].id, company)
   const before = stack.calls.length
   const { storage } = await customerStorage()
   try {
     expect(await switchFromCard()).toBeUndefined()
   } finally { storage.mockRestore() }
   expect(switchErrors).toEqual([])
+  stack.signIn(REGISTRAR, company)
   const row = await readSwitch(pointId, 1)
   expect(row).toContain('Syntetisk Kund')
   expect(row).toContain(name)
@@ -831,13 +859,14 @@ it('visar inget utkast för en månad före den avtalade leveransstarten', async
 
 // Digital signering använder ordinarie kundsida och arkiverar både avtalet och fullmakten.
 const digitalPoint = '735999888000000024'
-let digitalCustomerId = '', digitalSiteId = '', digitalPointId = '', switchId = ''
+let digitalContractId = '', digitalCustomerId = '', digitalSiteId = '', digitalPointId = '', switchId = ''
 
 it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', async () => {
   stack.signIn(REGISTRAR, company)
   const { publishContractChannelAction } = await import('@/app/admin/contracts/actions')
   const published = await submit(publishContractChannelAction, { company_id: company, id: offerId, channel: 'internal', return_surface: 'contracts' })
   expect(published.success, published.error).toBeTruthy()
+  stack.signIn(users[2].id, company)
   const intake = (await import('@/app/admin/customers/intake/page')).default
   const html = await page(intake({ searchParams: Promise.resolve({ new: '1' }) }))
   const contractOfferId = html.match(/<option[^>]*value="([a-f0-9-]+)"[^>]*>Fast el SE3/)?.[1]
@@ -860,6 +889,7 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
   digitalCustomerId = customer.createdCustomerId!
   digitalSiteId = customer.createdSiteId!
   digitalPointId = customer.createdMeteringPointId!
+  digitalContractId = customer.createdContractId!
   expect(customer.createdContractId).toBeTruthy()
   expect(customer.signingLinkStatus, customer.signingLinkMessage ?? undefined).toBe('sent')
   expect(boundary.inbox).toHaveLength(1)
@@ -900,7 +930,7 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
 }, 120000)
 
 it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan att påbörja leverans', async () => {
-  stack.signIn(REGISTRAR, company)
+  stack.signIn(users[2].id, company)
   const { storage } = await customerStorage()
   try {
     const before = stack.calls.length
@@ -908,6 +938,7 @@ it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan a
     expect(outcome).toBeUndefined()
     expect(stack.calls.slice(before).filter(c => c.method === 'POST' && c.path === 'rpc/gridex_create_supplier_switch_v1'))
       .toEqual([expect.objectContaining({ role: 'authenticated' })])
+    stack.signIn(REGISTRAR, company)
     const row = await readSwitch(digitalPointId, 2)
     expect(row).toContain(digitalPoint)
     expect(row).toContain('Digital Provkund')
@@ -921,7 +952,7 @@ it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan a
   } finally { storage.mockRestore() }
 }, 120000)
 
-it('förbereder Z03 för den första kundens byte utan att skicka', async () => {
+it('visar varför handläggaren ännu inte kan förbereda Z03', async () => {
   stack.signIn(REGISTRAR, company)
   const { storage } = await customerStorage()
   try {
@@ -936,10 +967,85 @@ it('förbereder Z03 för den första kundens byte utan att skicka', async () => 
     expect(prepare).toBeTruthy()
     const { prepareZ03WithReasonAction } = await import('@/app/admin/operations/switches/prepare-outbound-action')
     expect(field(prepare!, 'switchRequestId')).toBe(id)
-    const prepared = await prepareZ03WithReasonAction(null, form({ switchRequestId: id, forceRegenerate: field(prepare!, 'forceRegenerate') }))
-    expect(prepared, prepared?.error).toBeNull()
+    const request = () => prepareZ03WithReasonAction(null, form({ switchRequestId: id, forceRegenerate: field(prepare!, 'forceRegenerate') }))
+    // Platform administration cannot substitute for an accepted company membership.
+    const denied = await request()
+    expect(denied?.error).toContain('aktivt medlemskap')
+    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+    stack.signIn(users[0].id, company)
+    expect((await request())?.error).toContain('rätt behörighet')
+    stack.signIn(users[2].id, company)
+    const missing = await request()
+    expect(missing?.error).toContain('Registrera kundens uppgifter ur avtalet')
+    stack.signIn(REGISTRAR, company)
+    expect((await summary()).includes('Befintliga Z03: 0')).toBe(true)
+  } finally { storage.mockRestore() }
+}, 120000)
+
+for (const kind of ['masterdata_declaration', 'contract_requested_method']) {
+  it('registrerar och låter en annan handläggare godkänna ' + kind + ' från samma avtalsfil', async () => {
+    stack.signIn(users[1].id, company)
+    const { storage } = await customerStorage()
+    const originals = (await import('@/app/admin/ediel/contract-originals/page')).default
+    const { registerContractSourceAction, reviewContractOriginalAction } = await import('@/app/admin/ediel/contract-originals/actions')
+    const screen = (artifactId?: string) => page(originals({ searchParams: Promise.resolve({ contractId, artifactId }) }))
+    try {
+      const first = (await screen()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('value="' + kind + '"') && r.includes('name="sourceVersion"'))
+      expect(first).toBeTruthy()
+      expect(field(first!, 'contractId')).toBe(contractId)
+      const supplied: Fields = kind === 'masterdata_declaration'
+        ? { identityType: 'person', identity: '199001011239', name: 'Kund', firstName: 'Syntetisk', street: 'Provgatan 2',
+            box: '', careOf: '', postalCode: '12345', city: 'Stockholm', country: 'SE', validFrom: startDate }
+        : { requestedMethod: 'Z04' }
+      const result = await submit(registerContractSourceAction, {
+        kind, contractId, environment, sourceVersion: '1', sourceReference: 'Avtalet, sida 1',
+        agreement: new File([new Uint8Array(minimalPdf('Avtal'))], 'Avtal.pdf', { type: 'application/pdf' }),
+        ...supplied,
+      })
+      expect(result.artifactId, result.error).toBeTruthy()
+      const artifactId = result.artifactId
+      expect((await screen(artifactId)).includes('name="decision"')).toBe(false)
+      stack.signIn(users[2].id, company)
+      const review = (await screen(artifactId)).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('name="decision"'))
+      expect(review).toBeTruthy()
+      const reviewed = await submit(reviewContractOriginalAction, {
+        artifactId: field(review!, 'artifactId'), sourceHash: field(review!, 'sourceHash'),
+        agreementHash: field(review!, 'agreementHash'), claimsHash: field(review!, 'claimsHash'),
+        decision: 'approve', reason: 'Kontrollerad mot samma signerade avtal.',
+      })
+      expect(reviewed.error).toBeUndefined()
+      expect((await screen(artifactId)).includes('Bekräfta tillgänglighet för avtalsprocessen')).toBe(true)
+    } finally { storage.mockRestore() }
+  }, 120000)
+}
+
+it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskats', async () => {
+  stack.signIn(users[2].id, company)
+  const { storage } = await customerStorage()
+  try {
+    const id = firstSwitchId
+    const detail = (await import('@/app/admin/operations/switches/[id]/page')).default
+    const summary = () => page(detail({ params: Promise.resolve({ id }) }))
+    const business = await summary()
+    const check = business.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Kontrollera uppgifter'))
+    expect(check).toBeTruthy()
+    expect(field(check!, 'request_id')).toBe(id)
+    const { processCustomerOperationJobs } = await import('@/lib/customer-operations/automation')
+    const result = await processCustomerOperationJobs({ workerId: 'lokalt-prov-kundbyte', limit: 10 })
+    // Ett jobb per underskrift och ett per ärende. Operatören är medlem,
+    // men administratören som registrerade första avtalet saknar medlemskap.
+    // Ett äldre uppdrag får därför inte använda den nya aktörens behörighet.
+    expect(result).toMatchObject({ claimed: 4, completed: 1, failed: 0, statusNotPersisted: 0 })
+    stack.signIn(REGISTRAR, company)
     const ready = await summary()
     expect(ready.includes('Befintliga Z03: 1')).toBe(true)
+    expect(result.needsReview).toBeGreaterThanOrEqual(1)
+    const events = (await import('@/app/admin/events/page')).default
+    const history = await page(events({ searchParams: Promise.resolve({}) }))
+    expect(history.includes('/admin/ediel/contract-originals?contractId=' + digitalContractId)).toBe(true)
+    expect(result.errors).toEqual([expect.stringMatching(/ediel_tenant_actor_forbidden$/)])
+    const other = await page(detail({ params: Promise.resolve({ id: switchId }) }))
+    expect(other.includes('Befintliga Z03: 0')).toBe(true)
     expect(ready.includes('Inga kopplade Ediel-meddelanden ännu.')).toBe(false)
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }

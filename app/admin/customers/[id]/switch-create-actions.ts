@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveSwitchRuntimeEnvironment } from "@/lib/ediel/flows/switchEnvironment";
 import { planSwitchStart, recordSwitchDateTask, signedSwitchStart, switchStartSnapshot } from "@/lib/operations/switchStartIntent";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -14,6 +15,7 @@ import {
   resolveOwnElectricitySupplier,
   setOwnElectricitySupplier,
 } from "@/lib/masterdata/selfSupplier";
+import { evaluateSignedSwitchReadiness } from "@/lib/operations/switchRequestReadiness";
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness";
 import {
   createSupplierSwitchEvent,
@@ -122,18 +124,25 @@ async function findBestSupplierSwitchRoute(params: {
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   gridOwnerId: string | null;
   companyId: string;
+  environment?: "test" | "production";
 }): Promise<RouteRow | null> {
   const { supabase, gridOwnerId, companyId } = params;
 
   if (!gridOwnerId) return null;
 
-  const preferred = await supabase
-    .from("communication_routes")
-    .select(
-      "id, route_type, route_name, target_system, target_email, is_active",
-    )
-    .eq("is_active", true)
-    .eq("route_scope", "supplier_switch")
+  function routes() {
+    const query = supabase
+      .from("communication_routes")
+      .select("id, route_type, route_name, target_system, target_email, is_active")
+      .eq("is_active", true)
+      .eq("route_scope", "supplier_switch");
+    if (!params.environment) return query;
+    return params.environment === "production"
+      ? query.eq("environment_type", "production")
+      : query.in("environment_type", ["tgt_test", "agt_test", "bilateral_test"]);
+  }
+
+  const preferred = await routes()
     .eq("grid_owner_id", gridOwnerId)
     .or(`company_id.eq.${companyId},company_id.is.null`)
     .order("created_at", { ascending: false })
@@ -143,13 +152,7 @@ async function findBestSupplierSwitchRoute(params: {
   if (preferred.error) throw preferred.error;
   if (preferred.data) return preferred.data as RouteRow;
 
-  const fallback = await supabase
-    .from("communication_routes")
-    .select(
-      "id, route_type, route_name, target_system, target_email, is_active",
-    )
-    .eq("is_active", true)
-    .eq("route_scope", "supplier_switch")
+  const fallback = await routes()
     .is("grid_owner_id", null)
     .or(`company_id.eq.${companyId},company_id.is.null`)
     .order("created_at", { ascending: false })
@@ -161,6 +164,7 @@ async function findBestSupplierSwitchRoute(params: {
 }
 
 async function ensureOutboundForSwitch(params: {
+  environment?: "test" | "production";
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   userId: string;
   requestRow: Record<string, unknown> & {
@@ -206,7 +210,7 @@ async function ensureOutboundForSwitch(params: {
   }
 
   const route = await findBestSupplierSwitchRoute({
-    supabase,
+    supabase, environment: params.environment,
     gridOwnerId: requestRow.grid_owner_id,
     companyId: requestRow.company_id ?? "",
   });
@@ -215,7 +219,10 @@ async function ensureOutboundForSwitch(params: {
     ? mapRouteTypeToChannelType(route.route_type)
     : "unresolved";
 
+  // Z03 may only reuse a queue entry owned by this exact request in its
+  // original environment. A later change of environment must stop the reuse.
   const outboundPayload = {
+    ...(params.environment ? { environment: params.environment, operation_id: requestRow.id } : {}),
     switch_request_id: requestRow.id,
     request_type: requestRow.request_type,
     current_supplier_name: requestRow.current_supplier_name,
@@ -239,6 +246,7 @@ async function ensureOutboundForSwitch(params: {
       request_type: "supplier_switch",
       source_type: "supplier_switch_request",
       source_id: requestRow.id,
+      ...(params.environment ? { operation_id: requestRow.id } : {}),
       status: "queued",
       channel_type: channelType,
       payload: outboundPayload,
@@ -662,12 +670,9 @@ export async function createDynamicSupplierSwitchRequestAction(
     await assertNoActiveSwitchLifecycleBlock(supabase, {
       companyId, customerId, siteId, meteringPointId: scope.pointId, contractId: intent.contract.id,
     });
-    readiness = evaluateSiteSwitchReadiness({
-      site: refreshedSite, meteringPoints, powersOfAttorney,
-      contractId: intent.contract.id, meteringPointId: intent.contract.metering_point_id ?? null,
+    readiness = evaluateSignedSwitchReadiness({
+      site: refreshedSite, meteringPoints, powersOfAttorney, intent, pointId: scope.pointId,
     });
-    readiness.issues = readiness.issues.filter(issue => issue.code !== "move_in_date_missing");
-    readiness.isReady = readiness.issues.length === 0;
   }
   const plan = intent ? planSwitchStart({ requestType, requestedStartDate }, intent) : null;
   await syncOperationTasksFromReadiness(supabase, readiness, companyId);
@@ -736,6 +741,9 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   if (normalSwitch && !intent) throw new Error("Kontrollera kundens signerade avtal och startval.");
+  const environment = normalSwitch && !plan?.review
+    ? await resolveSwitchRuntimeEnvironment({ companyId })
+    : undefined;
   const validationSnapshot = {
     ...(plan ? { startDateCalculation: plan.calculation } : {}),
     isReady: readiness.isReady,
@@ -821,13 +829,28 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   const outboundResult = await ensureOutboundForSwitch({
-    supabase,
+    supabase, environment,
     userId: user.id,
     requestRow: {
       ...requestRow,
       request_type: requestType,
     },
   });
+
+  if (normalSwitch && intent && plan) {
+    // The operator's queued request is also the source of the scheduled job.
+    // The job keeps its own operation id and the shared customer/site retry key.
+    const { enqueueSupplierSwitchAutomation } = await import("@/lib/customer-operations/automation");
+    await enqueueSupplierSwitchAutomation({
+      companyId, customerId, siteId, meteringPointId: meteringPoint.id,
+      actorUserId: user.id, source: "customer_card_normal_switch",
+      payloadContext: {
+        supplier_switch_request_id: requestRow.id,
+        contract_id: intent.contract.id,
+        requested_start_date: plan.date,
+      },
+    });
+  }
 
   await insertAuditLog({
     actorUserId: user.id,
