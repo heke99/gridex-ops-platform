@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import { withEarlyStartEvidence } from '@/lib/customer-legal/earlyStartRequest'
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import SupplierSwitchBusinessView, { SupplierSwitchRetryFields, supplierSwitchRequestTypeLabel } from '@/components/admin/customers/SupplierSwitchBusinessView'
@@ -206,7 +207,7 @@ function buildTimeline(params: {
  id: `switch-event:${event.id}`,
  occurredAt: event.created_at,
  source: 'switch_event',
- title: 'Leverantörsbyte event',
+ title: 'Händelse för bytet',
  description: event.message ?? `${event.event_type} · ${event.event_status}`,
  status: event.event_status,
  })
@@ -234,7 +235,7 @@ function buildTimeline(params: {
  id: `ediel:${message.id}`,
  occurredAt: edielOccurredAt(message),
  source: 'ediel_message',
- title: 'Ediel message',
+ title: 'Ediel-meddelande',
  description: `${message.direction} · ${message.message_family} ${message.message_code} · ${message.status}`,
  status: message.status,
  })
@@ -245,7 +246,7 @@ function buildTimeline(params: {
  id: `utskick-event:${event.id}`,
  occurredAt: event.created_at,
  source: 'utskick_event',
- title: 'Dispatch event',
+ title: 'Händelse för utskick',
  description: event.message ?? `${event.event_type} · ${event.event_status}`,
  status: event.event_status,
  })
@@ -641,9 +642,9 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
  <div>Skapad: <span className="font-medium">{formatDateTime(request.created_at)}</span></div>
- <div>Submitted: <span className="font-medium">{formatDateTime(request.submitted_at)}</span></div>
- <div>Completed: <span className="font-medium">{formatDateTime(request.completed_at)}</span></div>
- <div>Failed: <span className="font-medium">{formatDateTime(request.failed_at)}</span></div>
+ <div>Inskickad: <span className="font-medium">{formatDateTime(request.submitted_at)}</span></div>
+ <div>Slutförd: <span className="font-medium">{formatDateTime(request.completed_at)}</span></div>
+ <div>Misslyckad: <span className="font-medium">{formatDateTime(request.failed_at)}</span></div>
  </div>
  </div>
 
@@ -653,8 +654,8 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
  <div className="mt-3 space-y-2 text-sm text-slate-700 ">
  <div>Kund: <span className="font-medium"><CustomerName id={request.customer_id} /></span></div>
- <div>Site ID: <span className="font-medium">{request.site_id}</span></div>
- <div>Mätpunkt ID: <span className="font-medium">{request.metering_point_id}</span></div>
+ <div>Anläggningens id: <span className="font-medium">{request.site_id}</span></div>
+ <div>Mätpunktens id: <span className="font-medium">{request.metering_point_id}</span></div>
  <div>Extern referens: <span className="font-medium">{request.external_reference ?? '—'}</span></div>
  </div>
  </div>
@@ -662,12 +663,12 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  {request.failure_reason ? (
  <div className="mt-5 rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
- {request.failure_reason}
+ <OperationFailure reason={request.failure_reason} kind="switch" />
  </div>
  ) : null}
  {request.pause_reason ? (
  <div className="mt-5 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
- <strong>Pausorsak</strong> {request.pause_reason}
+ <OperationFailure reason={request.pause_reason} kind="pause" />
  </div>
  ) : null}
  </div>
@@ -818,7 +819,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  </div>
 
  <div className="rounded-2xl bg-slate-50 px-4 py-3 text-sm ">
- <div className="text-slate-700 ">Ny leverantör på site</div>
+ <div className="text-slate-700 ">Ny leverantör på anläggningen</div>
  <div className="mt-1 font-medium text-slate-900 ">
  {request.incoming_supplier_name}
  </div>
@@ -913,7 +914,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  {outboundRequest.failure_reason ? (
  <div className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-700 ">
- {outboundRequest.failure_reason}
+ <OperationFailure reason={outboundRequest.failure_reason} kind="message" />
  </div>
  ) : null}
  </div>
@@ -922,10 +923,10 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Ediel direkt från switchdetaljen
+ Förbered meddelanden för leverantörsbytet
  </h2>
  <p className="mt-2 text-sm text-slate-700 ">
- Här använder du samma switchrequest som i operations, utan parallellt flöde. Actions går mot samma Ediel orchestrator och samma route resolution.
+ Meddelandet kopplas till det här bytet. Kontrollera uppgifterna innan du förbereder det.
  </p>
 
  <div className="mt-5 grid gap-4 md:grid-cols-3">
@@ -934,7 +935,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <input type="hidden" name="forceRegenerate" value="true" />
  <div className="text-sm font-semibold text-slate-900 ">Förbered Z03</div>
  <p className="mt-2 text-sm text-slate-700 ">
- Skapar outbound PRODAT Z03 från exakt detta switchärende.
+ Förbereder ett utgående PRODAT Z03 för det här bytet.
  </p>
  <div className="mt-3 text-xs text-slate-700 ">
  Befintliga Z03: {z03Messages.length}
@@ -948,7 +949,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <input type="hidden" name="switchRequestId" value={request.id} />
  <div className="text-sm font-semibold text-slate-900 ">Förbered Z05</div>
  <p className="mt-2 text-sm text-slate-700 ">
- Skapar outbound PRODAT Z05 från exakt detta switchärende.
+ Förbereder ett utgående PRODAT Z05 för det här bytet.
  </p>
  <div className="mt-3 text-xs text-slate-700 ">
  Befintliga Z05: {z05Messages.length}
@@ -962,7 +963,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  <input type="hidden" name="switchRequestId" value={request.id} />
  <div className="text-sm font-semibold text-slate-900 ">Förbered Z09</div>
  <p className="mt-2 text-sm text-slate-700 ">
- Skapar outbound PRODAT Z09 från exakt detta switchärende.
+ Förbereder ett utgående PRODAT Z09 för det här bytet.
  </p>
  <div className="mt-3 text-xs text-slate-700 ">
  Befintliga Z09: {z09Messages.length}
@@ -1093,7 +1094,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  {canUpdateManualStatus ? (
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Uppdatera switchstatus
+ Uppdatera bytets status
  </h2>
 
  <form
@@ -1129,7 +1130,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  />
 
  <button className="w-full rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white ">
- Spara switchstatus
+ Spara bytets status
  </button>
  </form>
  </div>
@@ -1137,13 +1138,13 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Senaste switch-events
+ Senaste händelser för bytet
  </h2>
 
  <div className="mt-5 space-y-3">
  {switchEvents.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga switch-events ännu.
+ Inga händelser för bytet ännu.
  </div>
  ) : (
  switchEvents.slice(0, 8).map((event) => (
@@ -1175,13 +1176,13 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
 
  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">
- Dispatch-events
+ Händelser för utskick
  </h2>
 
  <div className="mt-5 space-y-3">
  {outboundDispatchEvents.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-700 ">
- Inga utskick-events ännu.
+ Inga händelser för utskick ännu.
  </div>
  ) : (
  outboundDispatchEvents.map((event) => (

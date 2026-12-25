@@ -194,7 +194,7 @@ it.each(['accepted', 'completed', 'cancelled_before_start', 'rejected'])('keeps 
   io.platform = true
   io.status = status
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
-  expect(html).not.toContain('Spara switchstatus')
+  expect(html).not.toContain('Spara bytets status')
   expect(html).toContain('Syntetisk kund')
 })
 
@@ -202,7 +202,7 @@ it('keeps technical details readable for a paused switch company without offerin
   io.platform = true
   io.companyStatus = 'paused'
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
-  expect(html).not.toContain('Spara switchstatus')
+  expect(html).not.toContain('Spara bytets status')
   expect(html).toContain('Syntetisk kund')
 })
 
@@ -283,4 +283,15 @@ it('keeps a paused switch readable without offering retry even when the company 
   const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
   expect(html).toContain('Syntetisk kund')
   expect(html).not.toContain('Försök skicka igen')
+})
+
+// r4456: 19.4
+it('warns about uncertain delivery before the technical switch details without recommending a resend', async () => {
+  io.platform = true
+  io.failureReason = 'delivery_uncertain_after_provider_send'
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  expect(html).toContain('Det är oklart om meddelandet kom fram')
+  expect(html).toContain('Kontrollera leveransen innan du gör ett nytt försök')
+  expect(html).not.toContain('Site ID:')
+  expect(html).toContain('delivery_uncertain_after_provider_send')
 })

@@ -1,3 +1,4 @@
+import { OperationFailure } from '@/components/admin/OperationFailure'
 import { waitingProduction } from '@/lib/ediel/production/productionReceipt'
 import * as crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -117,6 +118,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
       },
     }
     if (name === 'next/link') return { default: ({ href, children }: { href: string; children: React.ReactNode }) => React.createElement('a', { href }, children) }
+    if (name === '@/components/admin/OperationFailure') return { OperationFailure }
     if (name === '@/components/admin/AdminHeader') return { default: ({ title }: { title: string }) => React.createElement('h1', null, title) }
     if (name === '@/components/admin/CustomerName') return { default: () => React.createElement('span', null, 'Syntetisk kund') }
     if (name === '@/components/admin/ui/AdminActionsMenu') return { default: ({ label = 'Mer', children }: { label?: string; children: React.ReactNode }) => React.createElement('div', null, React.createElement('span', null, label), children) }
@@ -805,7 +807,9 @@ it('retains the outbound platform diagnostics and its permitted technical status
   const html = await render('outbound')
   expect(html).toContain('RAW-FAILURE-MARKER')
   expect(html).toContain('RAW-BATCH-MARKER')
-  expect(html).toContain('Uppdatera dispatch-status')
+  expect(html).toContain('Uppdatera utskicksstatus')
+  expect(html).toContain('Kontrollera mottagare och kommunikationsväg')
+  expect(html).not.toContain('route-fix')
 })
 it('does not offer an outbound customer link or reveal customer names without the target read policy', async () => {
   permissions = ['metering.read']

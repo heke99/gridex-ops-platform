@@ -110,6 +110,7 @@ it.each(['acknowledged', 'awaiting_aperak', 'INTERNAL_NEW_STATUS'])('list uses b
   expect(html).not.toContain('RAW-REF')
   expect(html).not.toContain('RAW-PENDING-FAILURE')
   expect(html).not.toContain('Route profile:')
+  expect(html).not.toContain('Kommunikationsprofil:')
   expect(html).not.toContain('EDIEL-meddelande')
   expect(html).not.toContain('>PRODAT<')
   expect(html).toContain('<option value="UTILTS">Mätvärden</option>')
@@ -123,7 +124,10 @@ it.each(['acknowledged', 'awaiting_aperak', 'INTERNAL_NEW_STATUS'])('list uses b
 it('list preserves platform routing diagnostics and external reference', async () => {
   io.platform = true
   const html = renderToStaticMarkup(await MessagesPage({ searchParams: Promise.resolve({}) }))
-  expect(html).toContain('Route profile:')
+  expect(html).toContain('Kommunikationsprofil:')
+  expect(html).not.toContain('Route profile:')
+  expect(html).toContain('Kontrollera meddelandet och dess leveransstatus')
+  expect(html.replace(/<details[\s\S]*?<\/details>/g, '')).not.toContain('RAW-PENDING-FAILURE')
   expect(html).toContain('RAW-PENDING-FAILURE')
   expect(html).toContain('RAW-REF')
 })

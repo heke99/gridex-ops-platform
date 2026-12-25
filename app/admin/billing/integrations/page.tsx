@@ -1,3 +1,4 @@
+import { formatStatusLabel } from '@/lib/ui/format'
 import BillingIntegrationBusinessView from '@/components/admin/billing/BillingIntegrationBusinessView'
 import AdminDisclosurePanel from "@/components/admin/ui/AdminDisclosurePanel"
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -15,6 +16,18 @@ import {
 import { listInvoiceProviderCatalog, loadTenantInvoiceProviderSelection } from '@/lib/billing/providers/registry'
 
 export const dynamic = 'force-dynamic'
+
+function connectionStatus(value: unknown) {
+  if (value === 'incomplete') return 'Ofullständig'
+  if (value === 'disabled') return 'Avstängd'
+  return formatStatusLabel(typeof value === 'string' ? value : null, 'Status saknas', 'Okänd status. Kontrollera uppgifterna.')
+}
+
+function connectionAdvice(code: unknown) {
+  if (code === 'connection_test_failed') return 'Kontrollera anslutningsuppgifterna för bolaget och testa anslutningen igen.'
+  if (code === 'connection_test_required') return 'Anslutningen behöver testas. Välj Testa Aptic-anslutning.'
+  return 'Anslutningen behöver ses över. Be den som ansvarar för anslutningen att granska inställningarna.'
+}
 
 function envStatus(name: string) {
   return process.env[name] ? 'Konfigurerad' : 'Saknas'
@@ -81,6 +94,14 @@ export default async function BillingIntegrationsPage({
         loadTenantInvoiceProviderSelection(companyId).catch(() => { settingsUnavailable = true; return null }),
       ])
     : [[], null]
+  function providerName(provider: unknown) {
+    const label = catalog.find(entry => entry.provider === provider)?.label
+    if (label) return label
+    if (provider === 'capway_aptic') return 'Capway/Aptic'
+    if (provider === 'nordfin') return 'Nordfin'
+    if (provider === 'file_export') return 'Filexport'
+    return 'Annan leverantör'
+  }
   const selectedConnection = selection?.invoice_export_target_system
     ? connections.find(
         (row) =>
@@ -124,7 +145,7 @@ export default async function BillingIntegrationsPage({
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
         title="Fakturaintegrationer"
-        subtitle="Styr fakturaexport, Capway/Aptic, fakturaköp och providerstatus per elhandelsbolag."
+        subtitle="Styr fakturaexport, Capway/Aptic, fakturaköp och anslutningar per elhandelsbolag."
         userEmail={admin.email}
         workspaceName={companyName}
       />
@@ -258,11 +279,8 @@ export default async function BillingIntegrationsPage({
                 Anslutningsstatus för Capway/Aptic
               </h2>
               <p className="mt-2 max-w-4xl text-sm leading-6 text-amber-950">
-                Export är blockerad tills tenantens auth och Aptic API faktiskt är
-                verifierade. Testet kör dokumenterade GET /v1/Invoices/Ping från
-                Gridex OPS-runtime och sparar bara status/resultat, aldrig
-                credentials. Ett lyckat test aktiverar inte billing eller
-                fakturaexport.
+                Testa att bolaget kan logga in och nå Aptic innan du aktiverar fakturaexport.
+                Ett godkänt test startar varken fakturering eller export.
               </p>
             </div>
             <form action={testCapwayConnectionAction}>
@@ -277,19 +295,23 @@ export default async function BillingIntegrationsPage({
 
           <div className="mt-4 grid min-w-0 grid-cols-2 gap-2 xl:grid-cols-4">
             {[
-              'CAPWAY_APTIC_TEST_TOKEN_URL',
-              'CAPWAY_APTIC_TEST_BASE_URL',
-              'CAPWAY_APTIC_TEST_CLIENT_ID',
-              'CAPWAY_APTIC_TEST_CLIENT_SECRET',
-            ].map((name) => (
+              ['CAPWAY_APTIC_TEST_TOKEN_URL', 'Adress för inloggning'],
+              ['CAPWAY_APTIC_TEST_BASE_URL', 'Adress till Aptic'],
+              ['CAPWAY_APTIC_TEST_CLIENT_ID', 'Klientens id'],
+              ['CAPWAY_APTIC_TEST_CLIENT_SECRET', 'Klientens hemlighet'],
+            ].map(([name, label]) => (
               <div
                 key={name}
                 className="rounded-2xl border border-amber-200 bg-white p-4 text-sm"
               >
-                <div className="break-all font-mono text-xs text-slate-600">{name}</div>
+                <div className="break-words text-xs text-slate-600">{label}</div>
                 <div className="mt-1 font-semibold text-slate-950">
                   {envStatus(name)}
                 </div>
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer">Tekniskt namn</summary>
+                  <code className="break-all">{name}</code>
+                </details>
               </div>
             ))}
           </div>
@@ -299,24 +321,24 @@ export default async function BillingIntegrationsPage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="font-semibold text-slate-950">
-                    {fmt(capwayTest.display_name) || 'Capway/Aptic test'}
+                    {capwayTest.display_name ? fmt(capwayTest.display_name) : 'Capway/Aptic test'}
                   </div>
                   <div className="mt-1 text-slate-600">
-                    Status: {fmt(capwayTest.status)} · senast testad{' '}
-                    {fmt(capwayTest.last_tested_at) || 'aldrig'}
+                    Status: {connectionStatus(capwayTest.status)} · senast testad{' '}
+                    {capwayTest.last_tested_at ? fmt(capwayTest.last_tested_at) : 'aldrig'}
                   </div>
                 </div>
                 <span
                   className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(capwayTest.status)}`}
                 >
-                  {fmt(capwayTest.status)}
+                  {connectionStatus(capwayTest.status)}
                 </span>
               </div>
               {Object.keys(capwayLastTest).length > 0 ? (
                 <div className="mt-3 text-xs text-slate-600">
                   Senaste test: {capwayLastTest.ok === true ? 'godkänt' : 'ej godkänt'}
-                  {typeof capwayLastTest.error === 'string'
-                    ? ` · ${capwayLastTest.error}`
+                  {capwayLastTest.ok === false && !capwayIssues.some(issue => isObject(issue) && issue.code === 'connection_test_failed')
+                    ? ` · ${connectionAdvice('connection_test_failed')}`
                     : ''}
                 </div>
               ) : null}
@@ -326,7 +348,7 @@ export default async function BillingIntegrationsPage({
                     const row = isObject(issue) ? issue : {}
                     return (
                       <div key={`${String(row.code ?? 'issue')}-${index}`}>
-                        • {String(row.message ?? row.code ?? "Behöver åtgärdas")}
+                        • {connectionAdvice(row.code)}
                       </div>
                     )
                   })}
@@ -358,16 +380,16 @@ export default async function BillingIntegrationsPage({
                 <div key={String(row.id)} className="min-w-0 break-words p-4 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="font-semibold">
-                      {fmt(row.display_name) || fmt(row.provider)}
+                      {row.display_name ? fmt(row.display_name) : providerName(row.provider)}
                     </div>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(row.status)}`}
                     >
-                      {fmt(row.status)}
+                      {connectionStatus(row.status)}
                     </span>
                   </div>
                   <div className="mt-2 text-slate-600">
-                    {fmt(row.provider)} · {fmt(row.environment)}
+                    {providerName(row.provider)} · {row.environment === 'production' ? 'Produktion' : row.environment === 'test' ? 'Test' : 'Miljö saknas'}
                   </div>
                 </div>
               ))}
@@ -391,12 +413,12 @@ export default async function BillingIntegrationsPage({
                 <div key={String(row.id)} className="min-w-0 break-words p-4 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="font-semibold">
-                      {fmt(row.billing_month)} · {fmt(row.provider)}
+                      {fmt(row.billing_month)} · {providerName(row.provider)}
                     </div>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(row.status)}`}
                     >
-                      {fmt(row.status)}
+                      {connectionStatus(row.status)}
                     </span>
                   </div>
                   <div className="mt-2 text-slate-600">
@@ -445,16 +467,20 @@ export default async function BillingIntegrationsPage({
               <div key={String(row.id)} className="min-w-0 break-words p-4 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="font-semibold">
-                    {fmt(row.event_type)} · {fmt(row.provider)}
+                    Fakturahändelse · {providerName(row.provider)}
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer">Teknisk händelsetyp</summary>
+                      {fmt(row.event_type)}
+                    </details>
                   </div>
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-semibold ${statusBadge(row.status)}`}
                   >
-                    {fmt(row.status)}
+                    {connectionStatus(row.status)}
                   </span>
                 </div>
                 <div className="mt-2 text-slate-600">
-                  Faktura-GUID: {fmt(row.provider_invoice_guid) || 'saknas'} ·
+                  Fakturans id: {row.provider_invoice_guid ? fmt(row.provider_invoice_guid) : 'saknas'} ·
                   mottagen {fmt(row.received_at)}
                 </div>
               </div>
