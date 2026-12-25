@@ -15,7 +15,7 @@ export type EdielOutboxRun = {
   deliveryUncertain: number
   staleDeliveryUncertain: number
   results: Array<Record<string, unknown>>
-  stoppedBy: 'queue_empty' | 'budget' | 'repeated_rows' | 'dependency_failure' | null
+  stoppedBy: 'queue_empty' | 'budget' | 'repeated_rows' | 'dependency_failure' | 'smtp_unavailable' | null
 }
 
 export async function processEdielOutbox(params: {
@@ -99,6 +99,11 @@ export async function processEdielOutbox(params: {
         await journal.note({kind:'outcome',...claimBinding,
           status:result.status==='delivery_uncertain' && result.transportVerified ? 'transport_verified_local_followup_failed' : result.status,
           ...(result.status==='sent' ? {delivery:result.delivery} : {})})
+        // Every message goes through the same mail server. The rest of the queue keeps its tries until it answers.
+        if (result.status !== 'sent' && result.serverUnavailable) {
+          run.stoppedBy = 'smtp_unavailable'
+          break
+        }
         if (result.status==='delivery_uncertain' && result.persistenceFailed) {
           run.stoppedBy='dependency_failure'
           break

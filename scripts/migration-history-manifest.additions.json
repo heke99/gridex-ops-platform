@@ -912,6 +912,7 @@
     "20270120649001_inbound_claim_service_only.sql": "07f90d706cd4656a348c54885336575a420f87f5799f19f9d6b179865c1bd8ca",
     "20270120650001_company_scope_in_service_functions.sql": "66393b1e120577c4e108682f6f889eb9949106c1f6f2c83c7817399f68db9622",
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1",
-    "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253"
+    "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
+    "20270120656001_ediel_unsent_outbox_retry.sql": "7d1143c31889e5839be0c69ff23af6de945924da2fe74f002c0d5480e211a263"
   }
 }

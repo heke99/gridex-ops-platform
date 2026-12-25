@@ -21,6 +21,26 @@ export class SmtpCertificateRejectedBeforeSmtpError extends Error {
   }
 }
 
+/**
+ * The file certainly never left us: no SMTP byte was sent. `before_implicit_tls` is a refused, unresolved or
+ * broken connection to the server. `before_provider_call` is a local fault before the connection was tried.
+ */
+export class SmtpUnsentError extends Error {
+  readonly code = 'ediel_smtp_unsent'
+  constructor(readonly phase: 'before_implicit_tls' | 'before_provider_call', cause: unknown) {
+    const detail = cause instanceof Error ? cause.message || (cause as NodeJS.ErrnoException).code : null
+    super(detail || 'ediel_smtp_unsent', { cause })
+    this.name = 'SmtpUnsentError'
+  }
+}
+
+/** The mail library resolves the host name and opens the connection before it speaks SMTP. */
+export function isSmtpConnectFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const { code, command, syscall, responseCode } = error as Record<string, unknown>
+  return !responseCode && (syscall === 'connect' || (code === 'EDNS' && command === 'CONN'))
+}
+
 // Plain database messages can contain row values. Keep a closed code category
 // and the original cause; observation must not undo SMTP uncertainty.
 function smtpUncertainCauseMessage(cause: unknown): string {
@@ -71,6 +91,8 @@ function smtpUncertainCauseMessage(cause: unknown): string {
 
 export class SmtpDeliveryUncertainError extends Error {
   readonly code = 'ediel_delivery_uncertain'
+  /** The journal did not answer when the attempt asked to start, so SMTP was never called. Only the journal may clear it. */
+  smtpNeverCalled = false
   constructor(cause: unknown, readonly smtpMessageId: string | null = null) {
     super(smtpUncertainCauseMessage(cause), { cause })
     this.name = 'SmtpDeliveryUncertainError'
@@ -79,6 +101,7 @@ export class SmtpDeliveryUncertainError extends Error {
 
 export function isSmtpDeliveryUncertain(error: unknown): boolean {
   if (error instanceof SmtpDeliveryUncertainError) return true
+  if (error instanceof SmtpUnsentError) return false
   if (!error || typeof error !== 'object') return false
   const smtp = error as { code?: unknown; command?: unknown; responseCode?: unknown; syscall?: unknown }
   // SMTP's explicit negative response is different from losing the response.

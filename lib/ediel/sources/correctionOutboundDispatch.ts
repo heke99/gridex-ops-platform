@@ -11,8 +11,9 @@ import type {ProdatTransportRetryBasis} from '@/lib/ediel/recovery/transportRetr
 import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
-import {SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError} from '@/lib/ediel/transport/smtpOutcome'
+import {isSmtpConnectFailure,SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError,SmtpUnsentError} from '@/lib/ediel/transport/smtpOutcome'
 import {smtpErrorEvidence,smtpResultEvidence} from '@/lib/ediel/transport/smtpEvidence'
+import {isTemporaryFault} from '@/lib/ediel/transport/temporaryFault'
 import type {EdielMessageRow} from '@/lib/ediel/types'
 import {transportExceptionBinding,type TransportExceptionAuthorization} from '@/lib/ediel/transport/exception/source'
 import {edielNewBusinessRefusal} from '@/lib/tenant/newBusinessGate'
@@ -97,7 +98,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    let entered:Receipt
    try{entered=await call('enter')}
    // NY.68, J10: spärrens nej, eller en PRODAT-utgåva som gick ut vid midnatt, rullar tillbaka anropet. Försöket är bara reserverat och släpps.
-   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error)||isCancelledProdatTransport(error,message))entryAttempted=false;throw error}
+   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error)||isCancelledProdatTransport(error,message))entryAttempted=false;else if(isTemporaryFault(error))throw new SmtpUnsentError('before_provider_call',error);throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)
@@ -129,8 +130,12 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
     if(error instanceof SmtpCertificateRejectedBeforeSmtpError && captured?.facts?.classification==='pre_connect_negative'
       && captured.observationClock==='database_provider_result_capture'
       && typeof captured.observedAt==='string' && Number.isFinite(Date.parse(captured.observedAt)))throw error
+    if((error instanceof SmtpUnsentError||isSmtpConnectFailure(error))&&captured?.facts?.classification==='pre_connect_negative')
+     throw error instanceof SmtpUnsentError?error:new SmtpUnsentError('before_implicit_tls',error)
    }
-   throw error instanceof SmtpDeliveryUncertainError?error:new SmtpDeliveryUncertainError(error)
+   const uncertain=error instanceof SmtpDeliveryUncertainError?error:new SmtpDeliveryUncertainError(error)
+   uncertain.smtpNeverCalled=error instanceof SmtpUnsentError&&error.phase==='before_provider_call'
+   throw uncertain
   }
   if(scoped&&prepared){try{const released=await call('release');await witness(released)}catch{/* stale/ambiguous owner cannot release */}}
   throw error
