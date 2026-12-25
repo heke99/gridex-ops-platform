@@ -22,6 +22,7 @@ import {
 } from "@/lib/billing/consumptionEstimate";
 import { meteringResolutionForContract } from "@/lib/metering/contractMeteringResolution";
 import { ensureHistoricalMeteringRequest } from "@/lib/billing/historyRequest";
+import { historyNeedResult, holdRefusedHistoryNeeds } from "@/lib/billing/underlayHistoryNeed";
 import { storeUnderlayGenerationReceipt } from "@/lib/billing/underlayGenerationReceipt";
 import { newestDeliveries, readValueVersions } from "@/lib/billing/newestDeliveries";
 import { directionMismatchWarnings, heldUnderlayScope, inHeldScope, underlayWriteError, type HeldUnderlayPoint } from "@/lib/billing/underlayPeriodOverlap";
@@ -35,7 +36,6 @@ import {
   localDateBoundary,
   object,
   ongoingReceivedSupplyStart,
-  historyNeedInstant,
   plannedMarketWindow,
   quantityKwh,
   segmentBounds,
@@ -1064,21 +1064,7 @@ async function generateBillingUnderlaysOnce(
           customerId
         ) {
           if (input.intentKey) {
-            results.push({
-              underlayId: null,
-              status: "needs_review",
-              sourceTable: "normalized_metering_values",
-              sourceRows: 0,
-              warnings: ["history_request_pending: Historikbehovet behöver verifieras före beställning."],
-              historyNeed: {
-                state: "awaiting_qualification",
-                customerId,
-                meteringPointId,
-                supplyPeriodId: text(period.id),
-                start: historyNeedInstant(entry.start),
-                end: historyNeedInstant(entry.end),
-              },
-            });
+            results.push(historyNeedResult({ customerId, meteringPointId, supplyPeriodId: text(period.id), start: entry.start, end: entry.end }, 0));
             continue;
           }
           try {
@@ -1381,21 +1367,7 @@ async function generateBillingUnderlaysOnce(
           customerId
         ) {
           if (input.intentKey) {
-            results.push({
-              underlayId: null,
-              status: "needs_review",
-              sourceTable: "normalized_metering_values",
-              sourceRows: segmentRows.length,
-              warnings: ["history_request_pending: Historikbehovet behöver verifieras före beställning."],
-              historyNeed: {
-                state: "awaiting_qualification",
-                customerId,
-                meteringPointId,
-                supplyPeriodId: text(period.id),
-                start: historyNeedInstant(entry.start),
-                end: historyNeedInstant(entry.end),
-              },
-            });
+            results.push(historyNeedResult({ customerId, meteringPointId, supplyPeriodId: text(period.id), start: entry.start, end: entry.end }, segmentRows.length));
             continue;
           }
           try {
@@ -1700,6 +1672,12 @@ async function generateBillingUnderlaysOnce(
         }
         break;
       } catch (error) {
+        // Ett nekat historikbehov håller bara den kunden. Databasen prövar de övriga på nytt.
+        const reviewed = holdRefusedHistoryNeeds(error, input.companyId, results);
+        if (reviewed) {
+          results.splice(0, results.length, ...reviewed);
+          continue;
+        }
         // A refused price basis is isolated on every pass: only that contract is
         // held for review and the remaining commands are re-sent as a new batch.
         const basisContractId = refusedPriceBasisContract(error, input.companyId);

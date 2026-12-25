@@ -34,11 +34,11 @@ export type HeldUnderlayPoint = {
   meteringPointId: string
   /** null: riktningen är okänd och hela mätpunkten hålls. */
   energyDirection: string | null
-  reason: 'overlap' | 'invoiced' | 'exported' | 'locked' | 'not_ready' | 'direction_unknown'
+  reason: 'overlap' | 'invoiced' | 'exported' | 'locked' | 'not_ready' | 'direction_unknown' | 'history_need'
   underlayId: string | null
   message: string
 }
-const HELD_MESSAGES: Record<Exclude<HeldUnderlayPoint['reason'], 'overlap'>, string> = {
+const HELD_MESSAGES: Record<Exclude<HeldUnderlayPoint['reason'], 'overlap' | 'history_need'>, string> = {
   invoiced: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att perioden fakturerats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift.',
   exported: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats efter att underlaget exporterats. Underlaget är oförändrat tills någon har beslutat i uppgiften om rättad mätuppgift.',
   locked: 'billing_source_finalized_underlay_requires_correction: Mätvärdena har rättats men underlaget eller perioden är låst. Underlaget är oförändrat och behöver granskas.',
