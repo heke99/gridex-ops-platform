@@ -55,7 +55,7 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
   const statusLabel = archiveHeld ? 'Arkivspärr' : deliveryUncertain ? 'Leveransoviss' : mailStatus(row.status)
   const errorLabel = archiveHeld
     ? 'Arkivkopian för sändningsförsöket kunde inte verifieras. Kontrollera arkivet före avstämning.'
-    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : outboxErrorText(row.last_error) ?? mailFailure(row.last_error)
+    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : outboxErrorText(row.last_error, row.status === 'blocked') ?? mailFailure(row.last_error)
   const messageLinkLabel = archiveHeld ? 'Öppna meddelandets arkiv'
     : deliveryUncertain ? 'Öppna meddelande för avstämning' : 'Meddelande'
   return (

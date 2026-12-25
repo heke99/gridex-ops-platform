@@ -73,3 +73,25 @@ it('lämnar inte ut databasfel från testmiljön vid saknade lås eller körning
   expect(html).toContain('Kontrollera testunderlaget')
   expect(html).not.toMatch(/permission denied|private_detail|Inga testkörningar ännu/)
 })
+
+it.each([
+  ['Secret reference måste börja med env:, till exempel env:EDIEL_PRODUCTION_SMIME_P12_BASE64.', 'Börja hänvisningen med env:'],
+  ['P12 secret reference pekar på PRIVATE_DETAIL, men env-värdet finns inte i runtime. Lägg in variabeln i Vercel Production och redeploya.', 'Miljövariabeln för P12 saknas'],
+  ['Både P12 secret reference och password secret reference krävs för env-baserad inbound-dekryptering.', 'både P12 och lösenordet'],
+  ['PIN/lösenord krävs när inklistrat innehåll är base64-kodad .p12/.pfx.', 'Ange PIN eller lösenord'],
+  ['P12-certifikatet kunde inte öppnas med angiven PIN. Kontrollera PIN och att filen är en giltig .p12/.pfx. PRIVATE_DETAIL', 'Kontrollera PIN och att filen'],
+  ['Certifikatuppladdning stöder .p12/.pfx för privata certifikat och .pem/.cer/.crt för mottagarens publika certifikat.', 'Välj .p12 eller .pfx'],
+  ['P12/PFX med privat nyckel får inte importeras som mottagarcertifikat. Importera mottagarens publika .cer/.pem som outbound_recipient i stället.', 'Välj mottagarens publika certifikat'],
+])('ger nästa steg för certifikat utan att visa tekniska detaljer (%s)', async (certMessage, expected) => {
+  const { default: Certificates } = await import('@/app/admin/ediel/certificates/page')
+  const html = renderToStaticMarkup(await Certificates({ searchParams: Promise.resolve({ certStatus: 'error', certMessage }) }))
+  expect(html).toContain(expected)
+  expect(html).not.toMatch(/PRIVATE_DETAIL|secret reference|outbound_recipient i stället/)
+})
+
+it('visar vilka uppgifter som saknas för testet', async () => {
+  const { default: TestCenter } = await import('@/app/admin/ediel/test-center/page')
+  const runMessage = 'Bolag, testkund, Ediel-meddelande och fakturamånad krävs.'
+  const html = renderToStaticMarkup(await TestCenter({ searchParams: Promise.resolve({ runStatus: 'error', runMessage }) }))
+  expect(html).toContain(runMessage)
+})

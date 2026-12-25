@@ -165,6 +165,29 @@ function certificateLabel(value: string) {
   return Object.hasOwn(certificateLabels, value) ? certificateLabels[value] : 'Uppgift saknas eller är okänd'
 }
 
+const certificateErrors = new Map([
+  ['Secret reference måste börja med env:, till exempel env:EDIEL_PRODUCTION_SMIME_P12_BASE64.', 'Börja hänvisningen med env: följt av miljövariabelns namn.'],
+  ['Secret reference har ogiltigt env-namn. Använd bara stora bokstäver, siffror och underscore.', 'Använd bara stora bokstäver, siffror och understreck efter env:.'],
+  ['Ladda upp/klistra in certifikat, klistra in Unika identifieraren eller registrera env-referens för privat P12/PFX.', 'Ladda upp eller klistra in certifikatet, ange dess unika identifierare eller hänvisa till en miljövariabel med env:.'],
+  ['Använd antingen env-referens eller uppladdat/inklistrat certifikat, inte båda samtidigt.', 'Välj ett sätt att registrera certifikatet. Rensa filen och det inklistrade innehållet om du använder env:.'],
+  ['Både P12 secret reference och password secret reference krävs för env-baserad inbound-dekryptering.', 'Ange miljövariabler för både P12 och lösenordet. Börja med env:.'],
+  ['Certifikatet saknar P12 secret reference eller password secret reference.', 'Kontrollera att certifikatet har hänvisningar till både P12 och lösenordet.'],
+  ['Env-baserad P12/PFX innehåller privat material och får inte registreras som outbound_recipient.', 'Välj mottagarens publika certifikat. En privat P12/PFX får inte användas som mottagarcertifikat.'],
+  ['P12/PFX med privat nyckel får inte importeras som mottagarcertifikat. Importera mottagarens publika .cer/.pem som outbound_recipient i stället.', 'Välj mottagarens publika certifikat i .cer eller .pem utan privat nyckel.'],
+  ['Publikt PEM/CER utan privat nyckel får bara importeras som mottagarens publika certifikat (usage=outbound_recipient). För inbound_private/sender_signing krävs vårt privata P12/PFX.', 'Välj mottagarcertifikat för ett publikt certifikat. För dekryptering eller signering krävs eget P12/PFX med privat nyckel.'],
+  ['Certifikatuppladdning stöder .p12/.pfx för privata certifikat och .pem/.cer/.crt för mottagarens publika certifikat.', 'Välj .p12 eller .pfx för privata certifikat och .pem, .cer eller .crt för mottagarens publika certifikat.'],
+  ['Inklistrad base64 för .p12/.pfx är tom.', 'Klistra in hela det base64-kodade P12- eller PFX-certifikatet.'],
+  ['PIN/lösenord krävs för att validera P12-filen.', 'Ange PIN eller lösenord för P12-filen.'],
+  ['PIN/lösenord krävs för att validera P12-certifikatet.', 'Ange PIN eller lösenord för P12-certifikatet.'],
+  ['PIN/lösenord krävs när inklistrat innehåll är base64-kodad .p12/.pfx.', 'Ange PIN eller lösenord för det inklistrade certifikatet.'],
+  ['P12-env innehåller ingen base64-data.', 'Miljövariabeln för P12 är tom. Kontrollera att den innehåller base64-kodade data.'],
+  ['P12-filen är tom.', 'P12-filen är tom. Välj en fil med certifikatet.'],
+  ['P12-filen innehåller inget publikt certifikat.', 'Välj en P12-fil som innehåller det publika certifikatet.'],
+  ['Kunde inte läsa SHA-256 fingerprint från P12-certifikatet.', 'Certifikatets fingeravtryck kunde inte läsas. Kontrollera P12-filen.'],
+  ['Inklistrat certifikat måste innehålla BEGIN CERTIFICATE eller vara base64-kodad .p12/.pfx.', 'Ta med BEGIN CERTIFICATE eller klistra in en base64-kodad .p12 eller .pfx.'],
+  ['Certifikatet kunde inte raderas. Arkivera det i stället om det fortfarande används av historik eller relationsdata.', 'Certifikatet kunde inte raderas. Arkivera det om det används i historiken.'],
+])
+
 function certificateFeedback(status: string, message: string) {
   if (status === 'success') {
     if (message === 'Certifikatet arkiverades/inaktiverades.' || message === 'Certifikatet raderades.') return message
@@ -174,7 +197,15 @@ function certificateFeedback(status: string, message: string) {
     return 'Läs in sidan på nytt för att kontrollera certifikatet.'
   }
   if (message === 'Certifikat-id saknas.' || message === 'Certifikatet hittades inte.') return 'Certifikatet hittades inte. Läs in sidan på nytt och välj certifikat.'
-  if (message === 'PIN/lösenord krävs för att validera P12-filen.') return 'P12 kunde inte valideras. Kontrollera hänvisningen till lösenordet.'
+  const advice = certificateErrors.get(message)
+  if (advice) return advice
+  // Visa aldrig miljövariabelns namn eller bibliotekets tekniska feltext.
+  if (/^(P12|Password) secret reference måste börja med env:\.$/.test(message)) return 'Börja hänvisningen med env: följt av miljövariabelns namn.'
+  if (/^(P12|Password) secret reference har ogiltigt env-namn\.$/.test(message)) return 'Använd bara stora bokstäver, siffror och understreck efter env:.'
+  if (message.startsWith('P12 secret reference pekar på ')) return 'Miljövariabeln för P12 saknas. Be administratören kontrollera hänvisningen.'
+  if (message.startsWith('Password secret reference pekar på ')) return 'Miljövariabeln för lösenordet saknas. Be administratören kontrollera hänvisningen.'
+  if (message.startsWith('P12-certifikatet kunde inte öppnas med angiven PIN.')) return 'P12-certifikatet kunde inte öppnas. Kontrollera PIN och att filen är en giltig .p12 eller .pfx.'
+  if (message.startsWith('Det inklistrade PEM-certifikatet kunde inte läsas.')) return 'PEM-certifikatet kunde inte läsas. Klistra in hela certifikatet med start- och slutrad.'
   return 'Åtgärden kunde inte bekräftas. Kontrollera certifikatets uppgifter och läs in sidan på nytt.'
 }
 
@@ -359,10 +390,10 @@ export default async function EdielCertificatesPage({
               placeholder="PIN/lösenord endast om du laddar upp/klistrar in P12"
               className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
-            <input aria-label="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
+            <input aria-label="Hänvisning till P12, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               name="p12SecretReference"
               defaultValue="env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
-              placeholder="P12 secret reference, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
+              placeholder="Hänvisning till P12, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_BASE64"
               className="rounded-xl border border-blue-300 bg-blue-50 px-3 py-2 text-sm"
             />
             <input aria-label="Hänvisning till lösenord, t.ex. env:EDIEL_PRODUCTION_SMIME_P12_PASSWORD"

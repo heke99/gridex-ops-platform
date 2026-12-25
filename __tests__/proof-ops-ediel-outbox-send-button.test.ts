@@ -60,3 +60,26 @@ it('links a failed or blocked row to its attempt only when the database says tha
   possiblyDelivered.mockResolvedValueOnce(null)
   expect(renderToStaticMarkup(await EdielOutboxPage())).toContain('Det kunde inte läsas vilka sändningar som kan ha lämnat oss.')
 })
+
+it.each([
+  ['ediel_new_business_stopped: Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.', 'Bolagets aktörstest är inte godkänt. Nya affärer får inte sändas.'],
+  ['ediel_new_business_handler_required: Aktörstestet har gått ut. En handläggare måste ta ärendet, eftersom det har en frist.', 'Aktörstestet har gått ut. En handläggare måste ta ärendet'],
+  ['Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.', 'Den här sänds aldrig.'],
+  ['Sändning pausad i väntan på nytt certifikat.', 'Sändning pausad i väntan på nytt certifikat.'],
+  ['receiver_certificate_directory_unavailable', 'provas igen automatiskt'],
+  ['canonical_production_not_live:paused', 'pausad'],
+  ['first_live_send_approval_required', 'första produktionsutskicket'],
+  ['receiver_ediel_id_missing', 'Mottagarens Ediel-ID saknas'],
+  ['prodat_receiver_not_ready:missing_or_invalid_certificate,missing_prodat_route,PRIVATE_DETAIL', 'Kontrollera mottagarens certifikat. Kontrollera sändningsvägen för PRODAT.'],
+  ['utilts_receiver_not_ready:route_not_verified', 'Verifiera sändningsvägen'],
+])('visar orsaken i utkorgen för %s', async (lastError, expected) => {
+  const previous = rows[1].last_error
+  rows[1].last_error = lastError
+  try {
+    const html = renderToStaticMarkup(await EdielOutboxPage())
+    expect(html).toContain(expected)
+    expect(html).not.toMatch(/PRIVATE_DETAIL|ediel_new_business_|receiver_not_ready|canonical_production_/)
+  } finally {
+    rows[1].last_error = previous
+  }
+})
