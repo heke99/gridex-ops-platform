@@ -236,11 +236,18 @@ export async function uploadCustomerIntakeDocuments(params: {
     const wait = params.contractId
       ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => "unknown" as const)
       : null;
-    const archiveMissing = params.contractId && wait && wait !== "unknown" && !wait.waiting
-      && !await archiveImportedContractPdf({
-        companyId: params.companyId, customerId: params.customerId, contractId: params.contractId,
-        actorUserId: params.actorUserId,
-      }).then(() => true, () => false);
+    let archiveMissing = false;
+    if (params.contractId && wait && wait !== "unknown" && !wait.waiting) {
+      try {
+        await archiveImportedContractPdf({
+          companyId: params.companyId, customerId: params.customerId, contractId: params.contractId,
+          actorUserId: params.actorUserId,
+        });
+      } catch {
+        // The signed original is already saved. Retry from the contract card.
+        archiveMissing = true;
+      }
+    }
     result.uploadedLabels.push(archiveMissing
       ? "signerat avtal (originalet är sparat men arkivkopian saknas. Öppna Avtal och välj Skapa arkivkopia.)"
       : wait === "unknown"

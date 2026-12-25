@@ -19,7 +19,8 @@ create table gridex_contract_archive.imported_pdf_proofs (
   actor_user_id uuid not null,
   verified_at timestamptz not null default clock_timestamp(),
   original_deleted_at timestamptz,
-  check (source_path like customer_id::text || '/%'),
+  check (source_path like customer_id::text || '/%' or
+    source_path like 'companies/' || company_id || '/customers/' || customer_id || '/complete_agreement/%'),
   check (archive_path = company_id::text || '/' || contract_id::text || '/signed-contract-' || sha256 || '.pdf')
 );
 alter table gridex_contract_archive.imported_pdf_proofs enable row level security;
@@ -97,7 +98,8 @@ begin
       and file_size_bytes between 1 and 2097152
       and metadata @> '{"source":"customer_intake","documentRole":"signed_agreement"}'
       and (site_id is null or site_id = coalesce(c.customer_site_id,c.site_id))
-      and file_path ~ ('^' || c.customer_id || '/' || coalesce('site-' || site_id,'customer') || '/complete_agreement/[^/]+$')
+      and (file_path ~ ('^' || c.customer_id || '/' || coalesce('site-' || site_id,'customer') || '/complete_agreement/[^/]+$')
+        or file_path ~ ('^companies/' || c.company_id || '/customers/' || c.customer_id || '/complete_agreement/[^/]+$'))
       for share;
   if exists (select from public.customer_authorization_documents
     where storage_bucket = s.storage_bucket and file_path = s.file_path and id <> s.id) then
@@ -223,6 +225,7 @@ declare
   f regprocedure := 'gridex_ediel_retention.record_basis_v1(uuid,text,uuid)'::regprocedure;
   body text;
   anchor text;
+  pdf_check text;
 begin
   select pg_get_userbyid(proowner) into strict owner_role from pg_proc where oid = f;
   if owner_role <> migration_role then
@@ -235,9 +238,13 @@ begin
     set local role gridex_ediel_retention_owner;
   end if;
   body := pg_get_functiondef(f);
-  anchor := $a$source:=rowdata->>'document_sha256';path:=rowdata->>'storage_path';$a$;
-  if strpos(body,anchor) = 0 then raise exception 'missing_pdf_basis_reader'; end if;
-  execute replace(body,anchor,'rowdata:=gridex_contract_archive.imported_pdf_record_v1(rowdata); ' || anchor);
+  -- Bara platskontrollen ska läsa kopian. Beslutet ska fortfarande bära
+  -- kontrollsumman av den låsta, oförändrade dokumentraden för slutkvittot.
+  pdf_check := substring(body from $a$source:=rowdata->>'document_sha256';path:=rowdata->>'storage_path';.*?retention_actual_signed_pdf_archive_required';END IF;$a$);
+  if pdf_check is null then raise exception 'missing_pdf_basis_reader'; end if;
+  execute replace(body,pdf_check,
+    'declare pdf_record jsonb := gridex_contract_archive.imported_pdf_record_v1(rowdata); begin ' ||
+    replace(pdf_check,'rowdata','pdf_record') || ' end;');
 
   -- Samma tombstone och lagringsuppdrag, också vid återupptaget borttagande.
   body := pg_get_functiondef('public.ediel_begin_customer_record_retention_v1(uuid,uuid,uuid)'::regprocedure);
