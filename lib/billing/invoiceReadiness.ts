@@ -286,7 +286,12 @@ export async function lockBillingPeriodForInvoiceExport(input: {
   })
 }
 
-type InvoiceReadinessScope = { companyId: string; billingMonth: string }
+type InvoiceReadinessScope = {
+  companyId: string
+  billingMonth: string
+  /** Selected single drafts in a locked preparation. No effect on invoice eligibility. */
+  freezeBeforePricingFor?: ReadonlySet<string>
+}
 
 type MonthInvoiceReadiness = {
   billingMonth: string
@@ -474,7 +479,13 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
 
   const missingPricing = underlays.filter((row) => row.calculated_total_sek_inc_vat === null || row.calculated_total_sek_inc_vat === undefined)
-  for (const row of missingPricing) blockedUnderlayIds.add(String(row.id))
+  // The draft owner needs the immutable terms before its first price calculation.
+  // Defer this one reason until after the freeze. Every other blocker, including
+  // incomplete coverage, still prevents the freeze. A price is always required
+  // for invoice readiness and for the separate series owner.
+  for (const row of missingPricing) {
+    if (captureIds || !input.freezeBeforePricingFor?.has(String(row.id))) blockedUnderlayIds.add(String(row.id))
+  }
   if (missingPricing.length > 0) {
     recordIssue(missingPricing.map(row => String(row.id)), { code: 'missing_pricing', message: `${missingPricing.length} underlag saknar prisberäkning.`, severity: 'blocked' })
   }
@@ -894,6 +905,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     }
   }
 
+  for (const row of missingPricing) blockedUnderlayIds.add(String(row.id))
   const totalKwh = sumUtiltsDecimals(underlays.flatMap(row => isCanonicalUtiltsDecimal(row.total_kwh) ? [row.total_kwh] : []))
 
   const readyUnderlayIds = underlays

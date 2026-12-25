@@ -1,0 +1,473 @@
+// r4456: 21.1, 19.0, 15.4, NY.29, NY.54
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { randomUUID } from 'node:crypto'
+import { recountEdifactUnt } from './helpers/recountEdifactUnt'
+import { hourlyDayWire } from './helpers/agentMeterDay'
+import { NETWORK, gridex } from './helpers/supplyReceptionStack'
+import { productionForm } from './helpers/r443ProductionForm'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { smtpEnvironment } from './helpers/supplyReceptionStack'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { agentChain, principals } from './helpers/agentSupplyChain'
+const delivery = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error('external_delivery_forbidden')
+  }),
+)
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+const jobs = vi.hoisted(() => [] as Array<() => Promise<void>>)
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (job: () => Promise<void>) => jobs.push(job),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+const lookupFailure = vi.hoisted(() => ({ point: '', hits: 0 }))
+vi.mock('@/lib/ediel/matching', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/matching')>()
+  return {
+    ...actual,
+    matchMeteringPointIdByIdentifier: async (args: Parameters<typeof actual.matchMeteringPointIdByIdentifier>[0]) => {
+      if (args.requireUnique && args.identifiers.includes(lookupFailure.point)) {
+        lookupFailure.hits++
+        throw new Error('test_registry_read_failed')
+      }
+      return actual.matchMeteringPointIdByIdentifier(args)
+    },
+  }
+})
+const stack = createNativeRestStack()
+const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
+beforeAll(async () => {
+  for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
+  let installed = Date.parse('2026-11-20T08:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
+  try {
+    await chain.start()
+  } finally {
+    clock.mockRestore()
+  }
+  await applyForwardMigration(stack.db(), '20270120588001_inbound_claim_order')
+  await applyForwardMigration(stack.db(), '20270120596000_planned_move_out_history_need')
+  await applyForwardMigration(stack.db(), '20270120600000_former_customer_billing_period')
+  await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
+  await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
+  await applyForwardMigration(stack.db(), '20270120601000_e66_unknown_point')
+  for (const c of productionForm.checks.filter((row) =>
+    ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
+  )) {
+    await stack.db().exec(`alter table ${c.table} add constraint "r154_${c.name}" ${c.production} not valid`)
+  }
+}, 300000)
+afterAll(async () => {
+  vi.useRealTimers()
+  for (const job of jobs.splice(0)) await job()
+  await stack.stop()
+  vi.unstubAllEnvs()
+  expect(delivery).not.toHaveBeenCalled()
+  expect(stack.unsupported).toEqual([])
+})
+
+const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
+  return {
+    ...actual,
+    pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
+      const stored: string[] = []
+      for (const { uid, source } of inbox.sources.splice(0))
+        stored.push(
+          (
+            await actual.storeMailboxFetchMessage({
+              mailbox: box,
+              message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source },
+              transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 },
+            })
+          ).id,
+        )
+      return {
+        mailboxId: box.id,
+        mailboxName: box.mailbox_name,
+        companyId: box.company_id,
+        environment: box.environment,
+        outcome: 'complete',
+        fetched: stored.length,
+        stored: stored.length,
+        deduped: 0,
+        errors: [],
+        inboundEmailMessageIds: stored,
+        dedupedInboundEmailMessageIds: [],
+      }
+    },
+  }
+})
+
+import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller.part-3'
+import { runMonthlyBillingAutomationForCompany } from '@/lib/billing/monthlyAutomation'
+import { registerUtiltsIssuer, seedUtiltsIssuerHistoryGround } from '@/scripts/helpers/utiltsConsumptionParties'
+vi.mock('@/lib/inbound-mail/runDurableE66', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/inbound-mail/runDurableE66')>()
+  return {
+    ...actual,
+    prepareDurableE66Work: async (input: Parameters<typeof actual.prepareDurableE66Work>[0]) => {
+      for (const id of input.sourceIds) {
+        if (
+          (await rows('select 1 from gridex_utilts_issuer.source_absence_grounds where source_message_id=$1', [id]))
+            .length
+        )
+          continue
+        const statements: string[] = []
+        seedUtiltsIssuerHistoryGround(
+          <T>(sql: string) => {
+            statements.push(sql)
+            return undefined as T
+          },
+          (value) => "'" + String(value).replaceAll("'", "''") + "'",
+          id,
+          input.actorUserId,
+        )
+        for (const sql of statements) await stack.db().exec(sql)
+      }
+      return actual.prepareDurableE66Work(input)
+    },
+  }
+})
+const rows = async <T = Record<string, unknown>>(q: string, params: unknown[] = []) =>
+  (await stack.db().query<T>(q, params)).rows
+
+let serial = 0
+it.each(principals.slice(0, 3))(
+  'hela kedjan för $key',
+  async (c) => {
+    vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
+    const account = await chain.switchIn(c)
+    const period = await chain.activate(account)
+    await chain.moveOut(account, period)
+    const statements: string[] = []
+    registerUtiltsIssuer(
+      <T>(sql: string) => {
+        statements.push(sql)
+        return undefined as T
+      },
+      (value) => "'" + String(value).replaceAll("'", "''") + "'",
+      NETWORK,
+      c.actor,
+    )
+    for (const sql of statements) await stack.db().exec(sql)
+    await stack.db().exec(`set session_replication_role=replica;
+    update ediel_mailboxes set is_active=true,imap_host='imap.example.invalid',username='test',metadata='{"scope":"platform_shared"}';
+    update companies set billing_automation_enabled=true,invoice_export_enabled=true,billing_provider_environment='test',invoice_export_target_system='file_export';
+    insert into ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
+    select gen_random_uuid(),company_id,communication_route_id,'Synthetic E66',environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,'23-DDQ-E66-T',is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email from ediel_route_profiles where id='${c.profile}';
+    insert into admin_users(user_id,role,is_active) values ('${c.actor}','super_admin',true);
+    set session_replication_role=origin`)
+    const next = randomUUID(),
+      site = randomUUID(),
+      identity = '199001011235'
+    if (c.n === 2) {
+      const db = stack.db()
+      // Only the incoming customer's registration is a fixture. The outgoing period
+      // is closed by Z05 and its readings do not arrive until after the handover.
+      await db.transaction(async (tx) => {
+        await tx.exec('set local session_replication_role=replica')
+        await tx.query(
+          "insert into customers(id,company_id,customer_type,full_name,personal_number) values($1,$2,'private','Syntetisk Kund',$3)",
+          [next, c.id, identity],
+        )
+        await tx.query('insert into customer_sites(id,company_id,customer_id,grid_owner_id) values($1,$2,$3,$4)', [
+          site,
+          c.id,
+          next,
+          c.grid,
+        ])
+        // This local company has already opted in to period attribution.
+        await tx.query("insert into metering_period_attribution_settings(company_id,mode) values($1,'aktiv')", [c.id])
+        await tx.exec('set local session_replication_role=origin; set local role service_role')
+        const result = await tx.query(
+          "select gridex_transfer_metering_point_customer_v1($1,$2,$3,$4,'2026-11-16') transfer",
+          [c.id, account.pointId, next, site],
+        )
+        expect(result.rows).toMatchObject([
+          { transfer: { transferred: true, previousCustomerId: account.customer, customerId: next } },
+        ])
+      })
+      const successor = agentChain(stack, { start: '2026-11-16', end: '2026-12-01' })
+      const registration = await successor.switchIn(c, 'regular', {
+        transferred: true,
+        pointId: account.pointId,
+        customer: next,
+        site,
+        identity,
+      })
+      const incoming = await successor.activate(registration)
+      expect(
+        (
+          await db.query('select customer_id from customer_supply_periods where company_id=$1 and id=$2', [
+            c.id,
+            incoming,
+          ])
+        ).rows,
+      ).toEqual([{ customer_id: next }])
+    }
+    const make = (day: number, kwh = c.n, external = account.point, next?: number) =>
+      hourlyDayWire(
+        {
+          companyId: c.id,
+          actorUserId: c.actor,
+          pointId: account.pointId,
+          external,
+          customerId: account.customer,
+          siteId: account.site,
+          gridId: c.grid,
+          sender: c.ediel,
+          agent: gridex.ediel,
+          receiver: NETWORK,
+        },
+        2026,
+        11,
+        day,
+        () => String(kwh),
+        true,
+        false,
+        next,
+      ).raw
+    const inject = async (payload: string, interrupt = false) => {
+      const source = Buffer.from(
+        [
+          'From: sender@example.invalid',
+          'To: configured@example.invalid',
+          'Message-ID: <' + randomUUID() + '@example.invalid>',
+          'Content-Type: text/plain; charset=utf-8',
+          '',
+          payload,
+        ].join('\r\n'),
+      )
+      inbox.sources.push({ uid: ++serial, source })
+      for (let i = 0; i < 6; i++) {
+        const run = await runInboundEdielMailEngine({
+          environment: 'test',
+          force: true,
+          actorUserId: c.actor,
+          resumeDurableE66: true,
+          allowTestEnvironmentBusinessEffects: true,
+        })
+        if (interrupt && i === 0) {
+          expect(JSON.stringify(run.debug.autoProcessErrors)).toContain('interrupted_test_completion')
+          await stack.db().exec(`drop trigger interrupt_finish on gridex_e66_intake.registration_rejections;
+          update gridex_e66_intake.work set lease_until=now()-interval '1 second', ready_at=now()-interval '1 second'
+          where company_id='${c.id}' and phase='qualification'`)
+          expect(
+            await rows(
+              `select gridex_e66_intake.request_upgrade_state_v1(source_id) as resume
+          from gridex_e66_intake.registration_rejections where company_id=$1 and completed_at is null`,
+              [c.id],
+            ),
+          ).toEqual([{ resume: 'qualify_normally' }])
+        } else {
+          expect(run.debug.autoProcessErrors).toEqual([])
+        }
+      }
+    }
+    const totals = () =>
+      rows(
+        `select customer_id,count(*)::int hours,sum(quantity_kwh)::int kwh from normalized_metering_values
+      where company_id=$1 and revision_status='current' group by customer_id`,
+        [c.id],
+      )
+    if (c.n === 3) {
+      const foreign = await chain.switchIn(principals[3], 'unplanned')
+      const pending = await chain.switchIn(c, 'unplanned')
+      // A real Z03 with the same external number. Only the other company has
+      // registered the external number on a metering point so far.
+      await stack.db().exec(`set session_replication_role=replica;
+      update metering_points set metering_point_id='735999888000000079',meter_point_id='735999888000000079',ediel_metering_point_id='735999888000000079'
+      where company_id='${c.id}' and id='${pending.pointId}'; set session_replication_role=origin`)
+      expect(await rows('select company_id from metering_points where metering_point_id=$1', [pending.point])).toEqual([
+        { company_id: foreign.c.id },
+      ])
+      const cases = () =>
+        rows(
+          `select i.extracted_identifiers, i.suggested_matches, i.candidate_company_ids, i.status from ediel_unresolved_items i
+      where i.company_id=$1 and i.extracted_identifiers->>'externalMeteringPointId'=$2`,
+          [c.id, pending.point],
+        )
+      await stack.db().exec(`create function pg_temp.block_completion() returns trigger language plpgsql as $$
+      begin raise exception 'interrupted_test_completion'; end $$;
+      create trigger interrupt_finish before update of completed_at on gridex_e66_intake.registration_rejections
+      for each row execute function pg_temp.block_completion()`)
+      const unknown = make(14, 1, pending.point)
+      await inject(unknown, true)
+      expect(
+        await rows(
+          `select w.phase, r.rejection_reason, r.completed_at is not null done, a.ack_outcome,
+      a.status, a.raw_payload like '%+E10::260%' as e10, a.immutable_payload_hash=r.response_sha256 sealed
+      from gridex_e66_intake.work w join gridex_e66_intake.registration_rejections r using(source_id,company_id)
+      join ediel_messages a on a.related_message_id=w.source_id and a.company_id=w.company_id
+      where w.company_id=$1 and a.message_family='UTILTS_ERR'`,
+          [c.id],
+        ),
+      ).toEqual([
+        {
+          phase: 'registration_rejected',
+          rejection_reason: 'UTILTS_E66_UNKNOWN_METERING_POINT',
+          done: true,
+          ack_outcome: 'negative',
+          status: 'draft',
+          e10: true,
+          sealed: true,
+        },
+      ])
+      expect(await totals()).toEqual([])
+      const expectedCase = [
+        {
+          extracted_identifiers: {
+            reason: 'UTILTS_E66_UNKNOWN_METERING_POINT',
+            externalMeteringPointId: pending.point,
+            switchRequestId: pending.switchId,
+          },
+          suggested_matches: [],
+          candidate_company_ids: [],
+          status: 'open',
+        },
+      ]
+      expect(await cases()).toEqual(expectedCase)
+      const route = (await rows(
+        `select m.message_family,m.application_reference,m.status,o.status as queued, m.raw_payload,
+      m.route_profile_id=o.route_profile_id and m.company_id=o.company_id and m.environment=o.environment same_route
+      from ediel_messages m left join ediel_outbox o on o.ediel_message_id=m.id
+      where m.company_id=$1 and m.related_message_id in (select source_id from gridex_e66_intake.registration_rejections)
+      order by m.message_family`,
+        [c.id],
+      )) as { raw_payload: string }[]
+      expect(route).toMatchObject(
+        ['CONTRL', 'UTILTS_ERR'].map((message_family) => ({
+          message_family,
+          application_reference: '23-DDQ-E66-T',
+          status: 'draft',
+          queued: 'queued',
+          same_route: true,
+        })),
+      )
+      expect(route).toHaveLength(2)
+      const err = route[1].raw_payload
+      for (const part of [
+        `NAD+MS+${c.ediel}:`,
+        `NAD+MR+${NETWORK}:`,
+        `LOC+172+${pending.point}::9`,
+        'STS+E01::260+41+E10::260',
+        'RFF+TN:' + unknown.match(/IDE\+24\+([^']+)/)?.[1],
+        'RFF+E66:' + unknown.match(/BGM\+[^+]+\+([^+]+)/)?.[1],
+      ])
+        expect(err).toContain(part)
+      const known = make(13)
+      const mixed = recountEdifactUnt(
+        known.replace('UNT+', unknown.slice(unknown.indexOf('IDE+24+'), unknown.indexOf('UNT+')) + 'UNT+'),
+      )
+      await inject(mixed)
+      expect(await cases()).toEqual(expectedCase)
+      expect(await totals()).toEqual([])
+      expect(
+        await rows(
+          `select w.phase,w.ready_at>now() as deferred,w.lease_token is null released
+      from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where w.company_id=$1 and m.raw_payload=$2`,
+          [c.id, mixed],
+        ),
+      ).toEqual([{ phase: 'qualification', deferred: true, released: true }])
+
+      // A read error must be retained for review, never converted into E10.
+      const unreadable = '735999888000000055'
+      lookupFailure.point = unreadable
+      try {
+        await inject(make(13, 1, unreadable))
+      } finally {
+        lookupFailure.point = ''
+      }
+      expect(lookupFailure.hits).toBeGreaterThan(0)
+      // The own and the pending row refer to the same external ID through
+      // different columns. No unique match is possible.
+      const ambiguous = '735999888000000062'
+      await stack.db().exec(`set session_replication_role=replica;
+      update metering_points set meter_point_id='${ambiguous}' where company_id='${c.id}' and id='${pending.pointId}';
+      update metering_points set metering_point_id='${ambiguous}' where company_id='${c.id}' and id='${account.pointId}';
+      set session_replication_role=origin`)
+      await inject(make(12, 1, ambiguous))
+      await stack.db().exec(`set session_replication_role=replica;
+      update metering_points set metering_point_id='${account.point}' where company_id='${c.id}' and id='${account.pointId}';
+      set session_replication_role=origin`)
+      expect(
+        await rows(
+          `select extracted_identifiers->>'externalMeteringPointId' as point from ediel_unresolved_items
+      where company_id=$1 and status='open' and extracted_identifiers->>'reason'='metering_point_not_matched_within_tenant'
+      order by 1`,
+          [c.id],
+        ),
+      ).toEqual([{ point: unreadable }, { point: ambiguous }])
+      expect(
+        await rows(`select count(*)::int as n from ediel_messages where company_id=$1 and message_family='UTILTS_ERR'`, [
+          c.id,
+        ]),
+      ).toEqual([{ n: 1 }])
+      expect(
+        await rows(
+          `select count(*)::int as n from gridex_e66_intake.work where company_id=$1 and phase='qualification'
+      and lease_token is null and ready_at>now()`,
+          [c.id],
+        ),
+      ).toEqual([{ n: 3 }])
+      expect(await totals()).toEqual([])
+    }
+    const last = make(15, c.n, account.point, c.n === 2 ? c.n + 10 : undefined)
+    await inject(last)
+    await inject(make(14))
+    if (c.n === 1) await inject(last)
+    const expected = [{ customer_id: account.customer, hours: 48, kwh: c.n * 48 }]
+    if (c.n === 2) expected.push({ customer_id: next, hours: 24, kwh: (c.n + 10) * 24 })
+    expect(await totals()).toHaveLength(expected.length)
+    expect(await totals()).toEqual(expect.arrayContaining(expected))
+    expect(
+      await rows(
+        `select a.message_family, a.ack_outcome, count(*)::int n
+    from gridex_e66_intake.work w join ediel_messages a on a.related_message_id=w.source_id and a.company_id=w.company_id
+    where w.company_id=$1 and w.phase='complete' group by 1,2 order by 1`,
+        [c.id],
+      ),
+    ).toEqual([{ message_family: 'APERAK', ack_outcome: 'positive', n: 2 }])
+    if (c.n === 1)
+      expect(
+        await rows(
+          `select status from customer_operation_tasks where company_id=$1
+    and task_type='ediel_duplicate_response_held'`,
+          [c.id],
+        ),
+      ).toEqual([{ status: 'open' }])
+    const monthly = () =>
+      runMonthlyBillingAutomationForCompany({ companyId: c.id, actorUserId: c.actor, billingMonth: '2026-11' })
+    const result = await monthly()
+    expect(result).toMatchObject({ prepared: 1, blocked: c.n === 2 ? 1 : 0, failed: 0 })
+    const invoices = () =>
+      rows('select id,status,customer_id,total_kwh from customer_invoices where company_id=$1', [c.id])
+    const drafts = await invoices()
+    expect(
+      await rows('select customer_id,total_kwh::int kwh from billing_underlays where company_id=$1 and customer_id=$2', [
+        c.id,
+        account.customer,
+      ]),
+    ).toEqual([{ customer_id: account.customer, kwh: c.n * 48 }])
+    expect(drafts).toMatchObject([{ status: 'draft', customer_id: account.customer }])
+    expect(Number(drafts[0].total_kwh)).toBe(48 * c.n)
+    if (c.n === 1) {
+      await stack.db().exec(`set session_replication_role=replica;
+      update customer_invoices set status='issued',issued_at=now() where id='${drafts[0].id}';
+      set session_replication_role=origin`)
+      vi.setSystemTime(new Date('2026-12-10T11:00:00+01:00'))
+      await inject(make(14, c.n + 2))
+      const corrected = await monthly()
+      expect(corrected).toMatchObject({ status: 'completed_with_blockers', prepared: 0, failed: 0, blocked: 1 })
+      expect(JSON.stringify(corrected.underlayResult)).toContain('billing_source_finalized_underlay_requires_correction')
+      expect(await totals()).toEqual([{ customer_id: account.customer, hours: 48, kwh: 96 }])
+      expect(await invoices()).toEqual([{ ...drafts[0], status: 'issued' }])
+    }
+  },
+  360000,
+)
