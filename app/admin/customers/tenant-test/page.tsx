@@ -92,7 +92,7 @@ export default async function CustomerTenantTestPage() {
  <div className="space-y-6 p-8">
  {error ? (
  <section className="rounded-3xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 ">
- Kör migrationen för Batch 1/2 först. Säkerhetsvyn kunde inte läsas: {error.message}
+ Säkerhetsvyn kunde inte läsas. Kontrollera åtkomsten och databasversionen.
  </section>
  ) : null}
 
@@ -139,7 +139,7 @@ export default async function CustomerTenantTestPage() {
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">Batch 3 server-action kontroll</h2>
  <p className="mt-1 text-sm text-slate-700 ">Denna rapport visar vilka roll-/server-action-kontroller som ska verifieras efter Batch 3: prismotor, fakturering, import, audit och bolagsscope.</p>
- {batch3Error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Kör Batch 3-migrationen för att visa roll/action-rapporten: {batch3Error.message}</p> : null}
+ {batch3Error ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Rollrapporten kunde inte läsas. Kontrollera åtkomsten och databasversionen.</p> : null}
  <div className="mt-5 grid gap-3 lg:grid-cols-2">
  {batch3Rows.map((row) => (
  <article key={`${row.role_key}-${row.test_area}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">
@@ -157,7 +157,7 @@ export default async function CustomerTenantTestPage() {
  <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm ">
  <h2 className="text-lg font-semibold text-slate-950 ">Batch 4C roll- och exportkontroller</h2>
  <p className="mt-1 text-sm text-slate-700 ">Kontrollerar att fakturering, partnerexport, audit och server actions har rätt bolags- och rollgränser.</p>
- {batch4cError ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Kör Batch 4C-migrationen för att visa rapporten: {batch4cError.message}</p> : null}
+ {batch4cError ? <p className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 ">Rapporten kunde inte läsas. Kontrollera åtkomsten och databasversionen.</p> : null}
  <div className="mt-5 grid gap-3 lg:grid-cols-2">
  {batch4cRows.map((row) => (
  <article key={`${row.role_key}-${row.test_area}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 ">

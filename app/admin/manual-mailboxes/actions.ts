@@ -1,5 +1,6 @@
 "use server";
 
+import { mailboxFeedback } from './feedback'
 import { unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -44,16 +45,16 @@ function boolValue(formData: FormData, key: string): boolean {
 function validateSecretReference(raw: string | null): string | null {
   if (!raw) return null;
   if (!raw.startsWith("env:")) {
-    throw new Error("Secret reference måste peka på env, t.ex. env:MANUAL_OPS_IMAP_PASS.");
+    throw new Error("Ange en hänvisning till en miljövariabel som börjar med env:.");
   }
   if (/password\s*=|pass\s*=|pwd\s*=|:\/\/[^/]*:[^/@]+@/i.test(raw)) {
-    throw new Error("Lösenord får inte sparas i databasen. Spara bara secret_reference.");
+    throw new Error("Lösenord får inte sparas i databasen. Ange bara en hänvisning till miljövariabeln.");
   }
   return raw;
 }
 
 function redirectWith(status: "success" | "error", message: string): never {
-  const params = new URLSearchParams({ status, message });
+  const params = new URLSearchParams({ status, message: mailboxFeedback(status, message) });
   redirect(`/admin/manual-mailboxes?${params.toString()}`);
 }
 

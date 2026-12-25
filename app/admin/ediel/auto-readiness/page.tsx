@@ -1,3 +1,5 @@
+import { readinessLabel } from './labels'
+import { mailEnvironment } from '@/lib/ui/mailLabels'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { listActorSendReadiness, type ActorSendReadinessRow } from '@/lib/ediel/operations/actorAutoReadiness'
@@ -157,37 +159,47 @@ function field(value: string | number | boolean | null | undefined) {
   return String(value)
 }
 
+function roleLabel(role: string) {
+  const value = role.toLowerCase()
+  if (actorMatchesRoleFilter([value], 'grid_owner')) return 'Nätägare'
+  if (actorMatchesRoleFilter([value], 'electricity_supplier')) return 'Elleverantör'
+  if (actorMatchesRoleFilter([value], 'energy_service_company')) return 'Energitjänsteföretag'
+  if (actorMatchesRoleFilter([value], 'system_supplier')) return 'Systemleverantör'
+  if (actorMatchesRoleFilter([value], 'gas')) return 'Gasnät'
+  if (value === 'bsp') return 'Leverantör av balanstjänster'
+  if (actorMatchesRoleFilter([value], 'balance_responsible_party')) return 'Balansansvarig'
+  return ['electricity_grid_owner', 'balance_responsible', 'other'].includes(value) ? statusLabel(value) : 'Övrig roll'
+}
+
 function statusLabel(value: string | null | undefined) {
   switch (value) {
     case 'ready': return 'Klar'
     case 'partial': return 'Delvis klar'
     case 'blocked': return 'Blockerad'
     case 'missing_required_certificate': return 'Saknar PRODAT-certifikat'
-    case 'no_electricity_routes': return 'Saknar elroutes'
-    case 'ready_for_auto_send': return 'Redo för auto-send'
+    case 'no_electricity_routes': return 'Saknar sändningsvägar för elhandel'
+    case 'ready_for_auto_send': return 'Redo för automatiska utskick'
     case 'missing_certificate': return 'Saknar certifikat'
     case 'missing_or_invalid_certificate': return 'Saknar/ogiltigt certifikat'
-    case 'missing_prodat_route': return 'Saknar PRODAT-route'
+    case 'missing_prodat_route': return 'Saknar sändningsväg för PRODAT'
     case 'unsafe_or_missing_subaddress': return 'Saknar/osäker subadress'
     case 'missing_contact_path': return 'Saknar kontaktväg'
     case 'missing_ediel_id': return 'Saknar Ediel-ID'
     case 'expired_certificate': return 'Certifikat utgånget'
     case 'certificate_expires_soon': return 'Certifikat går ut snart'
-    case 'route_not_verified': return 'Route ej verifierad'
-    case 'missing_smtp_address': return 'Saknar SMTP'
-    case 'party_id_mismatch': return 'Ediel-ID mismatch'
+    case 'missing_smtp_address': return 'Saknar e-postadress för SMTP'
     case 'needs_manual_review': return 'Behöver granskning'
     case 'needs_review': return 'Behöver granskning'
-    case 'manual_review_required': return 'Manuell review'
+    case 'manual_review_required': return 'Manuell granskning'
     case 'excluded_from_electricity_scope': return 'Exkluderad från elhandel'
-    case 'gas_grid_owner': return 'Gas / separat scope'
+    case 'gas_grid_owner': return 'Gas, separat hantering'
     case 'electricity_grid_owner': return 'Elnät'
     case 'electricity_supplier': return 'Elhandlare'
     case 'system_supplier': return 'Systemleverantör'
     case 'energy_service_company': return 'Energitjänst/ASP/ESP'
     case 'balance_responsible': return 'Balansansvarig'
     case 'other': return 'Övrigt'
-    default: return field(value)
+    default: return readinessLabel(value)
   }
 }
 
@@ -349,24 +361,24 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
   const queryFilter = String(params.q ?? '').trim().toLowerCase()
   const loadErrors: string[] = []
   const [rawRows, runs, certificates, roleReadiness, gridOwnerReadiness] = await Promise.all([
-    listActorSendReadiness(3000).catch((error) => {
-      loadErrors.push(`Readiness kunde inte laddas: ${error instanceof Error ? error.message : String(error)}`)
+    listActorSendReadiness(3000).catch(() => {
+      loadErrors.push('Sändningsberedskapen kunde inte läsas.')
       return [] as ActorSendReadinessRow[]
     }),
-    loadRuns().catch((error) => {
-      loadErrors.push(`Körningshistorik kunde inte laddas: ${error instanceof Error ? error.message : String(error)}`)
+    loadRuns().catch(() => {
+      loadErrors.push('Körningshistoriken kunde inte läsas.')
       return [] as RunRow[]
     }),
-    loadCertificates().catch((error) => {
-      loadErrors.push(`Certifikatkontroller kunde inte laddas: ${error instanceof Error ? error.message : String(error)}`)
+    loadCertificates().catch(() => {
+      loadErrors.push('Certifikatkontrollerna kunde inte läsas.')
       return [] as CertRow[]
     }),
-    loadRoleReadinessSummary().catch((error) => {
-      loadErrors.push(`Rollbaserad readiness kunde inte laddas: ${error instanceof Error ? error.message : String(error)}`)
+    loadRoleReadinessSummary().catch(() => {
+      loadErrors.push('Beredskapen per roll kunde inte läsas.')
       return [] as RoleReadinessRow[]
     }),
-    loadGridOwnerSupplierSwitchReadiness().catch((error) => {
-      loadErrors.push(`Nätägare-readiness kunde inte laddas: ${error instanceof Error ? error.message : String(error)}`)
+    loadGridOwnerSupplierSwitchReadiness().catch(() => {
+      loadErrors.push('Nätägarnas beredskap kunde inte läsas.')
       return [] as GridOwnerSupplierSwitchRow[]
     }),
   ])
@@ -408,13 +420,13 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
     <main className="space-y-6">
       <AdminHeader
         title="Aktörsberedskap och autosändning"
-        subtitle="Rollbaserad readiness: leverantörsbyte räknar bara elnät, medan gas, systemleverantörer och övriga roller visas separat."
+        subtitle="Beredskap per roll. Leverantörsbyte räknar bara elnät, medan gas, systemleverantörer och övriga roller visas separat."
       />
 
       {loadErrors.length > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <div className="font-semibold">Adminvyn laddades med varningar</div>
-          <div className="mt-1">Sidan kraschar inte längre om certifikat-/readiness-data är ofullständig. Kontrollera dessa fel i serverloggen:</div>
+          <div className="mt-1">Uppgifterna är ofullständiga. Läs in sidan på nytt innan du fattar beslut.</div>
           <ul className="mt-2 list-disc space-y-1 pl-5">
             {loadErrors.map((error) => <li key={error}>{error}</li>)}
           </ul>
@@ -425,7 +437,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
           <div className="text-2xl font-semibold">{gridOwnerMetric.ready}/{gridOwnerMetric.total}</div>
           <div className="mt-1 text-sm font-medium">Nätägare redo för elhandel</div>
-          <div className="mt-1 text-xs">Endast elnät i supplier-switch scope.</div>
+          <div className="mt-1 text-xs">Endast elnät som omfattas av leverantörsbyte.</div>
         </div>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-red-900">
           <div className="text-2xl font-semibold">{gridOwnerMetric.missingCertificate}</div>
@@ -434,8 +446,8 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
           <div className="text-2xl font-semibold">{gridOwnerMetric.missingRoute}</div>
-          <div className="mt-1 text-sm font-medium">PRODAT-route saknas</div>
-          <div className="mt-1 text-xs">Manuell review. Ingen gissad route skapas.</div>
+          <div className="mt-1 text-sm font-medium">Sändningsväg för PRODAT saknas</div>
+          <div className="mt-1 text-xs">Manuell granskning. Kontrollera sändningsvägen.</div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-slate-800">
           <div className="text-2xl font-semibold">{gridOwnerMetric.excluded}</div>
@@ -467,20 +479,20 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
         ))}
         {actorSummaries.length === 0 ? (
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 md:col-span-4">
-            Readiness-vyn saknas eller har inga rader. Kör migrationen och importera actor registry först.
+            Inga uppgifter om sändningsberedskap visas. Kontrollera aktörsregistret och filtren.
           </div>
         ) : null}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
         <form action={runActorReadinessBackfillAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-950">1. Backfilla och verifiera</h2>
-          <p className="mt-1 text-sm text-slate-600">Matchar importerad aktörsdata, verifierar säkra PRODAT/UTILTS-routes och skapar certifikatkontroller.</p>
-          <button className="mt-4 rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Kör backfill nu</button>
+          <h2 className="text-base font-semibold text-slate-950">1. Komplettera och verifiera</h2>
+          <p className="mt-1 text-sm text-slate-600">Matchar importerad aktörsdata, verifierar säkra sändningsvägar för PRODAT och UTILTS och skapar certifikatkontroller.</p>
+          <button className="mt-4 rounded-xl bg-slate-950 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800">Komplettera nu</button>
         </form>
         <form action={applyActorAutoSendReadinessAction} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h2 className="text-base font-semibold text-slate-950">2. Aktivera automatiskt skick</h2>
-          <p className="mt-1 text-sm text-slate-600">Aktiverar bara routes där allt är grönt. PRODAT kräver giltigt mottagarcertifikat.</p>
+          <p className="mt-1 text-sm text-slate-600">Aktiverar bara sändningsvägar där allt är grönt. PRODAT kräver giltigt mottagarcertifikat.</p>
           <button className="mt-4 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700">Aktivera där säkert</button>
         </form>
       </section>
@@ -495,8 +507,8 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
           </form>
           <form action={confirmSafeBlankSubaddressesAction}>
             <h3 className="text-sm font-semibold text-slate-950">Bekräfta tom subadress</h3>
-            <p className="mt-1 text-sm text-slate-600">Markerar unika, verifierade routes där registret visar att subadress inte krävs.</p>
-            <button className="mt-3 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Bekräfta säkra routes</button>
+            <p className="mt-1 text-sm text-slate-600">Markerar unika, verifierade sändningsvägar där registret visar att subadress inte krävs.</p>
+            <button className="mt-3 rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Bekräfta säkra sändningsvägar</button>
           </form>
         </div>
       </details>
@@ -511,20 +523,20 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
               <option value="energy_service_company">Energitjänsteföretag</option>
               <option value="balance_responsible_party">Balansansvariga</option>
               <option value="system_supplier">Systemleverantörer</option>
-              <option value="gas">Gas / separat scope</option>
+              <option value="gas">Gas, separat hantering</option>
             </select>
           </label>
-          <label className="text-xs font-bold text-slate-700">Route-scope
-            <select aria-label="Route-scope" name="family" defaultValue={familyFilter} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+          <label className="text-xs font-bold text-slate-700">Sändningsvägar
+            <select aria-label="Sändningsvägar" name="family" defaultValue={familyFilter} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
               <option value="electricity">Elhandel: PRODAT/UTILTS utan GAS</option>
               <option value="PRODAT">PRODAT</option>
               <option value="UTILTS">UTILTS</option>
               <option value="DELFOR">DELFOR</option>
-              <option value="all">Alla route-typer</option>
+              <option value="all">Alla typer av sändningsvägar</option>
             </select>
           </label>
-          <label className="text-xs font-bold text-slate-700">Readiness
-            <select aria-label="Readiness" name="status" defaultValue={statusFilter} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+          <label className="text-xs font-bold text-slate-700">Sändningsberedskap
+            <select aria-label="Sändningsberedskap" name="status" defaultValue={statusFilter} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
               <option value="all">Alla statusar</option>
               <option value="ready">Klar</option>
               <option value="partial">Delvis klar</option>
@@ -541,7 +553,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
             <a href="/admin/ediel/auto-readiness" className="rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Rensa</a>
           </div>
         </div>
-        <p className="mt-2 text-xs text-slate-500">Visar {actorSummaries.length} aktörer baserat på {filteredRows.length} route-rader. Leverantörsbyte räknar bara elnät; gas och övriga roller visas separat och blockerar inte elflödet.</p>
+        <p className="mt-2 text-xs text-slate-500">Visar {actorSummaries.length} aktörer baserat på {filteredRows.length} sändningsvägar. Leverantörsbyte räknar bara elnät; gas och övriga roller visas separat och blockerar inte elflödet.</p>
       </form>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -550,7 +562,7 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
             <h2 className="text-lg font-semibold text-slate-950">Aktörer</h2>
             <p className="text-sm text-slate-600">En rad per aktör. Öppna raden för PRODAT/UTILTS, certifikat och blockerande orsaker.</p>
           </div>
-          <a href="/admin/ediel/routes" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Öppna routes</a>
+          <a href="/admin/ediel/routes" className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Öppna sändningsvägar</a>
         </div>
         <div className="space-y-3">
           {actorSummaries.map((actor) => (
@@ -559,19 +571,19 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                 <div className="grid gap-3 md:grid-cols-[1.7fr_1fr_1fr_1.2fr] md:items-center">
                   <div>
                     <div className="font-semibold text-slate-950">{field(actor.actor_name)}</div>
-                    <div className="text-xs text-slate-500">Ediel-ID: {field(actor.ediel_id)} · Roller: {actor.actor_roles.join(', ') || '—'}</div>
+                    <div className="text-xs text-slate-500">Ediel-ID: {field(actor.ediel_id)} · Roller: {actor.actor_roles.map(roleLabel).join(', ') || '—'}</div>
                   </div>
                   <div className="text-xs text-slate-600">
                     <div>PRODAT: {actor.prodatCount}</div>
                     <div>UTILTS: {actor.utiltsCount}</div>
-                    <div>Auto-send: {actor.autoSendEnabledCount}/{actor.routeCount}</div>
+                    <div>Automatiska utskick: {actor.autoSendEnabledCount}/{actor.routeCount}</div>
                   </div>
                   <div>
                     <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${tone(actor.status)}`}>{statusLabel(actor.status)}</span>
                     {actor.primaryBlocker ? <div className="mt-1 text-xs text-slate-500">Hinder: {statusLabel(actor.primaryBlocker)}</div> : null}
                   </div>
                   <div className="text-xs text-slate-600">
-                    <div>Redo routes: {actor.readyCount}/{actor.routeCount}</div>
+                    <div>Klara sändningsvägar: {actor.readyCount}/{actor.routeCount}</div>
                     <div>Saknar krävt certifikat: {actor.missingRequiredCertificateCount}</div>
                     <div>Hårda fel: {actor.hardBlockedCount}</div>
                   </div>
@@ -581,9 +593,9 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                 <table className="min-w-full divide-y divide-slate-200 text-xs">
                   <thead className="bg-slate-100 text-left uppercase tracking-wide text-slate-500">
                     <tr>
-                      <th className="px-3 py-2">Route</th>
+                      <th className="px-3 py-2">Sändningsväg</th>
                       <th className="px-3 py-2">Transport</th>
-                      <th className="px-3 py-2">Auto-send</th>
+                      <th className="px-3 py-2">Automatiska utskick</th>
                       <th className="px-3 py-2">Certifikat</th>
                       <th className="px-3 py-2">Saknas</th>
                     </tr>
@@ -592,12 +604,12 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                     {actor.routes.filter((row) => routeMatchesFamilyFilter(row, familyFilter)).map((row) => (
                       <tr key={row.route_id} className="align-top">
                         <td className="px-3 py-3">
-                          <div className="font-medium text-slate-900">{field(row.message_family)} · {field(row.environment)}</div>
-                          <div className="text-slate-500">Subadress: {field(row.subaddress)} · App ref: {field(row.application_reference)}</div>
+                          <div className="font-medium text-slate-900">{field(row.message_family)} · {mailEnvironment(row.environment)}</div>
+                          <div className="text-slate-500">Subadress: {field(row.subaddress)} · Applikationsreferens: {field(row.application_reference)}</div>
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           <div>SMTP: {field(row.communication_address)}</div>
-                          <div>Party: {field(row.party_id)} · UNB: {field(row.interchange_party_id)}</div>
+                          <div>Aktör: {field(row.party_id)} · UNB: {field(row.interchange_party_id)}</div>
                         </td>
                         <td className="px-3 py-3">
                           <span className={`inline-flex rounded-full border px-2 py-0.5 font-medium ${tone(row.readiness_status)}`}>{statusLabel(row.readiness_status)}</span>
@@ -605,17 +617,17 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           <div>Krävs: {row.requires_certificate ? 'Ja' : 'Nej'}</div>
-                          <div>Status: {field(row.certificate_status)}</div>
+                          <div>Status: {readinessLabel(row.certificate_status)}</div>
                           <div>Gäller till: {field(row.certificate_valid_to)}</div>
-                          <div>Fingerprint: {row.certificate_fingerprint_sha256 ? `${String(row.certificate_fingerprint_sha256).slice(0, 16)}…` : '—'}</div>
+                          <div>Fingeravtryck: {row.certificate_fingerprint_sha256 ? `${String(row.certificate_fingerprint_sha256).slice(0, 16)}…` : '—'}</div>
                         </td>
                         <td className="px-3 py-3 text-slate-700">
                           {asTextArray(row.blocking_reasons).length === 0 && asTextArray(row.warnings).length === 0 ? 'Inga blockerande punkter' : null}
                           {asTextArray(row.blocking_reasons).map((reason) => (
-                            <div key={reason} className="mb-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-red-800">{reason}</div>
+                            <div key={reason} className="mb-1 rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-red-800">{statusLabel(reason)}</div>
                           ))}
                           {asTextArray(row.warnings).map((warning) => (
-                            <div key={warning} className="mb-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">{warning}</div>
+                            <div key={warning} className="mb-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-amber-900">{statusLabel(warning)}</div>
                           ))}
                         </td>
                       </tr>
@@ -634,12 +646,12 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
           <div className="mt-3 space-y-2 text-sm">
             {runs.map((run) => (
               <div key={run.id} className="rounded-xl border border-slate-200 p-3">
-                <div className="font-medium text-slate-950">{run.run_type} · {run.status}</div>
+                <div className="font-medium text-slate-950">{readinessLabel(run.run_type)} · {readinessLabel(run.status)}</div>
                 <div className="text-xs text-slate-500">Start: {run.started_at} · Klar: {field(run.finished_at)}</div>
-                <div className="mt-1 text-xs text-slate-600">Aktörer {field(run.checked_actor_count)} · Routes {field(run.checked_route_count)} · Certifikat {field(run.checked_certificate_count)} · Auto på {field(run.auto_enabled_count)} · Auto av {field(run.auto_disabled_count)}</div>
+                <div className="mt-1 text-xs text-slate-600">Aktörer {field(run.checked_actor_count)} · Sändningsvägar {field(run.checked_route_count)} · Certifikat {field(run.checked_certificate_count)} · Auto på {field(run.auto_enabled_count)} · Auto av {field(run.auto_disabled_count)}</div>
               </div>
             ))}
-            {runs.length === 0 ? <div className="text-sm text-slate-500">Inga readiness-körningar ännu.</div> : null}
+            {runs.length === 0 ? <div className="text-sm text-slate-500">Inga beredskapskontroller visas.</div> : null}
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -647,12 +659,12 @@ export default async function EdielAutoReadinessPage({ searchParams }: PageProps
           <div className="mt-3 space-y-2 text-sm">
             {certificates.map((cert) => (
               <div key={cert.id} className="rounded-xl border border-slate-200 p-3">
-                <div className="font-medium text-slate-950">Ediel-ID {field(cert.ediel_id)} · {cert.environment} · {cert.purpose}</div>
-                <div className="text-xs text-slate-600">Status: {cert.status} · Gäller till: {field(cert.valid_to)}</div>
-                <div className="text-xs text-slate-500">Nästa kontroll: {field(cert.next_check_at)} · Fingerprint: {cert.fingerprint_sha256 ? `${String(cert.fingerprint_sha256).slice(0, 18)}…` : '—'}</div>
+                <div className="font-medium text-slate-950">Ediel-ID {field(cert.ediel_id)} · {mailEnvironment(cert.environment)} · {readinessLabel(cert.purpose)}</div>
+                <div className="text-xs text-slate-600">Status: {readinessLabel(cert.status)} · Gäller till: {field(cert.valid_to)}</div>
+                <div className="text-xs text-slate-500">Nästa kontroll: {field(cert.next_check_at)} · Fingeravtryck: {cert.fingerprint_sha256 ? `${String(cert.fingerprint_sha256).slice(0, 18)}…` : '—'}</div>
               </div>
             ))}
-            {certificates.length === 0 ? <div className="text-sm text-slate-500">Inga certifikatposter ännu. Kör backfill för att skapa saknade certifikatkontroller.</div> : null}
+            {certificates.length === 0 ? <div className="text-sm text-slate-500">Inga certifikat visas. Kontrollera att underlaget kunde läsas.</div> : null}
           </div>
         </div>
       </section>

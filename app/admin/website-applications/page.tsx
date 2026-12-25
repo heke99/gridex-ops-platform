@@ -233,8 +233,7 @@ function safeOperationalMessage(value: string | null | undefined) {
     return "Kundavtalets databasstruktur behöver uppdateras innan ansökan kan fortsätta.";
   if (/Failing row contains/i.test(message))
     return "Databasen stoppade ansökan. Kontrollera loggen och uppdatera databasen innan du kör igen.";
-  if (message.length > 180) return `${message.slice(0, 180)}…`;
-  return message;
+  return "Ett fel uppstod. Öppna ansökan och kontrollera uppgifterna.";
 }
 
 function isFailedApplication(item: WebsiteApplicationAdminRow) {

@@ -822,12 +822,7 @@ export function CustomerWebsiteTraceabilityCard({
       ) : null}
       {latestApplication?.error_stage ? (
         <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800 ">
-          Senaste ansökan från hemsida har fel: {latestApplication.error_stage}{" "}
-          ·{" "}
-          {latestApplication.error_message ??
-            latestApplication.error_code ??
-            "okänt fel"}
-          .
+          Ett fel uppstod i den senaste webbansökan. Öppna ansökan och kontrollera uppgifterna.
         </div>
       ) : null}
     </section>

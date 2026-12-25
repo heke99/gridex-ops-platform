@@ -1,3 +1,4 @@
+import { mailStatus, mailEnvironment } from '@/lib/ui/mailLabels'
 import Link from "next/link";
 import vercelConfig from "@/vercel.json";
 import { MAILBOX_POLL_PARTIAL, isMailboxPollPartialNotice } from "@/lib/inbound-mail/edielMailboxPoller.part-1";
@@ -291,8 +292,8 @@ export default async function InboundMailPage(props: {
   return (
     <div>
       <AdminHeader
-        title="Inbound Mail Engine"
-        subtitle="Platform-only yta för Ediel-mailboxar, raw payload, parserresultat och osäkra matchningar. Vanliga elbolag ska inte se denna tekniska vy."
+        title="Inkommande Ediel-mejl"
+        subtitle="Hantera brevlådor, originalmeddelanden och osäkra matchningar. Endast för plattformsadministratörer."
         userEmail={admin.email}
         workspaceMode="platform"
       />
@@ -326,16 +327,16 @@ export default async function InboundMailPage(props: {
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-                Engine-körning
+                Hantering
               </p>
               <h2 className="mt-2 text-lg font-semibold text-slate-950">
-                Pollning och köprocessor
+                Hämta mejl och bearbeta kön
               </h2>
               <p className="mt-1 text-sm text-slate-700">
-                Normal drift kör shared mailbox via cron var 5:e minut. För
+                Den delade brevlådan kontrolleras automatiskt var femte minut. För
                 AGT/aktörstest mot Edielportalen ska du använda
-                production-knappen. Manuell import hämtar även redan lästa
-                senaste mail och markerar inte mail som läst.
+                knappen för AGT/produktion. Manuell import tar även med nyligen
+                lästa mejl och lämnar läsmarkeringen oförändrad.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -353,14 +354,14 @@ export default async function InboundMailPage(props: {
               </form>
               <form action={processInboundMailQueueAction}>
                 <button className="rounded-2xl border border-emerald-100 bg-white px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
-                  Processa kö
+                  Bearbeta kön
                 </button>
               </form>
               <Link
                 href="/admin/inbound-mail/diagnostics"
                 className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Diagnostics
+                Diagnostik
               </Link>
             </div>
           </div>
@@ -372,14 +373,14 @@ export default async function InboundMailPage(props: {
 
         <section className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-            Produktionssetup
+            Inställningar
           </p>
           <h2 className="mt-2 text-lg font-semibold text-slate-950">
-            Shared Ediel-mailbox per miljö
+            Delad Ediel-brevlåda per miljö
           </h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
-            Spara endast `secret_reference`, aldrig lösenord. Tenant routing
-            sker efter EDIFACT-innehåll, inte från e-postadressen.
+            Spara bara en hänvisning till lösenordet. Systemet väljer bolag
+            utifrån innehållet i EDIFACT-meddelandet.
           </p>
 
           <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -421,13 +422,13 @@ export default async function InboundMailPage(props: {
                 defaultValue="production"
                 className="rounded-2xl border border-slate-300 px-4 py-3 text-sm"
               >
-                <option value="test">test</option>
-                <option value="production">production</option>
+                <option value="test">Test</option>
+                <option value="production">Produktion</option>
               </select>
             </label>
             <label className="grid gap-1">
               <span className="text-xs font-semibold text-slate-700">
-                Mailboxnamn
+                Brevlådans namn
               </span>
               <input
                 name="mailbox_name"
@@ -450,10 +451,10 @@ export default async function InboundMailPage(props: {
             </label>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 xl:col-span-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">IMAP inbound</p>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Inkommande via IMAP</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-host</span>
+                  <span className="text-xs font-semibold text-slate-700">IMAP-server</span>
                   <input name="imap_host" defaultValue="imap.strato.de" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1">
@@ -461,29 +462,29 @@ export default async function InboundMailPage(props: {
                   <input name="imap_port" type="number" defaultValue={993} className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">IMAP-folder</span>
+                  <span className="text-xs font-semibold text-slate-700">IMAP-mapp</span>
                   <input name="imap_folder" defaultValue="INBOX" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700">
                   <input name="imap_secure" type="checkbox" defaultChecked /> SSL/TLS
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">IMAP username</span>
+                  <span className="text-xs font-semibold text-slate-700">IMAP-användarnamn</span>
                   <input name="username" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">IMAP password secret reference</span>
+                  <span className="text-xs font-semibold text-slate-700">Hänvisning till IMAP-lösenord</span>
                   <input name="secret_reference" defaultValue="env:EDIEL_IMAP_PASS" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" required />
                 </label>
               </div>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 xl:col-span-3">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">SMTP outbound</p>
-              <p className="mt-1 text-xs text-slate-600">Detta visar och sparar SMTP-konfiguration för shared mailbox. Ediel-utskick använder fortfarande EDIEL_SMTP_* i runtime om inget routespecifikt anges.</p>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-slate-500">Utgående via SMTP</p>
+              <p className="mt-1 text-xs text-slate-600">Här sparar du inställningar för den delade brevlådan. Ediel-utskick använder serverns SMTP-inställningar om sändningsvägen saknar egna inställningar.</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">SMTP-host</span>
+                  <span className="text-xs font-semibold text-slate-700">SMTP-server</span>
                   <input name="smtp_host" defaultValue="smtp.strato.de" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1">
@@ -494,26 +495,26 @@ export default async function InboundMailPage(props: {
                   <input name="smtp_secure" type="checkbox" defaultChecked /> SSL/TLS
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-slate-700">SMTP till default</span>
+                  <span className="text-xs font-semibold text-slate-700">Förvald mottagare för SMTP</span>
                   <input name="smtp_to" placeholder="tomt = route styr" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">SMTP from</span>
+                  <span className="text-xs font-semibold text-slate-700">Avsändare för SMTP</span>
                   <input name="smtp_from" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-2">
-                  <span className="text-xs font-semibold text-slate-700">SMTP username</span>
+                  <span className="text-xs font-semibold text-slate-700">SMTP-användarnamn</span>
                   <input name="smtp_username" placeholder="ediel@gridex.se" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
                 <label className="grid gap-1 md:col-span-4">
-                  <span className="text-xs font-semibold text-slate-700">SMTP password secret reference</span>
+                  <span className="text-xs font-semibold text-slate-700">Hänvisning till SMTP-lösenord</span>
                   <input name="smtp_secret_reference" defaultValue="env:EDIEL_SMTP_PASS" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm" />
                 </label>
               </div>
             </div>
             <div className="xl:col-span-3">
               <button className="rounded-2xl bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800">
-                Spara shared mailbox
+                Spara delad brevlåda
               </button>
             </div>
           </form>
@@ -522,26 +523,26 @@ export default async function InboundMailPage(props: {
         <section className="grid gap-4 md:grid-cols-3">
           <div className="rounded-3xl border border-emerald-100 bg-white p-5 shadow-sm shadow-emerald-950/5">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-              Inkommande mail
+              Inkommande mejl
             </p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">
               <CountValue value={totalMessages} />
             </p>
             <CountUnavailable value={totalMessages} />
             <p className="mt-1 text-sm text-slate-700">
-              Sparade raw email/EDIFACT-payloads.
+              Sparade originalmejl och EDIFACT-meddelanden.
             </p>
           </div>
           <div className="rounded-3xl border border-amber-100 bg-white p-5 shadow-sm shadow-amber-950/5">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-700">
-              Manual review
+              Manuell granskning
             </p>
             <p className="mt-2 text-3xl font-semibold text-slate-950">
               <CountValue value={manualReviewCount} />
             </p>
             <CountUnavailable value={manualReviewCount} />
             <p className="mt-1 text-sm text-slate-700">
-              Osäkra tenant-/kund-/request-matchningar.
+              Kontrollera kopplingen till bolag, kund och begäran.
             </p>
           </div>
           <div className="rounded-3xl border border-red-100 bg-white p-5 shadow-sm shadow-red-950/5">
@@ -553,7 +554,7 @@ export default async function InboundMailPage(props: {
             </p>
             <CountUnavailable value={failedCount} />
             <p className="mt-1 text-sm text-slate-700">
-              Mail eller köjobb som behöver åtgärd.
+              Mejl eller jobb i kön som behöver åtgärd.
             </p>
           </div>
         </section>
@@ -562,21 +563,21 @@ export default async function InboundMailPage(props: {
           <div className="flex items-center justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald-700">
-                Mailboxar
+                Brevlådor
               </p>
               <h2 className="mt-2 text-lg font-semibold text-slate-950">
-                Aktiva Ediel-mailboxar
+                Aktiva Ediel-brevlådor
               </h2>
             </div>
             <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-              Shared Ediel-mailboxar pollas var 5:e minut
+              Delade Ediel-brevlådor kontrolleras var femte minut
             </span>
           </div>
 
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {mailboxes.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 p-4 text-sm text-slate-700">
-                Inga mailboxar finns ännu.
+                Inga brevlådor finns ännu.
               </div>
             ) : (
               mailboxes.map((mailbox) => {
@@ -598,10 +599,9 @@ export default async function InboundMailPage(props: {
                           mailbox.id}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        {mailbox.environment ?? "test"} ·{" "}
+                        {mailEnvironment(mailbox.environment)} ·{" "}
                         {mailbox.poll_interval_minutes ?? 5} min ·{" "}
-                        {(mailbox.metadata?.scope as string | undefined) ??
-                          (mailbox.company_id ? "tenant" : "legacy shared")}
+                        {mailbox.metadata?.scope === 'platform_shared' ? 'Delad' : mailbox.company_id ? 'Bolagsspecifik' : 'Omfattning behöver kontrolleras'}
                       </p>
                     </div>
                     <span
@@ -612,27 +612,27 @@ export default async function InboundMailPage(props: {
                   </div>
 
                   <div className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-700">
-                    <p className="font-bold text-slate-900">IMAP inbound</p>
-                    <p>Host: {mailbox.imap_host ?? "saknas"}:{mailbox.imap_port ?? 993} · {imapSecure ? "SSL/TLS" : "utan SSL"}</p>
-                    <p>Username: {mailbox.username ?? "saknas"}</p>
+                    <p className="font-bold text-slate-900">Inkommande via IMAP</p>
+                    <p>Server: {mailbox.imap_host ?? "saknas"}:{mailbox.imap_port ?? 993} · {imapSecure ? "SSL/TLS" : "utan SSL"}</p>
+                    <p>Användarnamn: {mailbox.username ?? "saknas"}</p>
                     <p>Folder: {imapFolder}</p>
-                    <p>Secret: {envName(mailbox.secret_reference)}</p>
+                    <p>Lösenordshänvisning: {envName(mailbox.secret_reference)}</p>
                   </div>
 
                   <div className="mt-3 rounded-xl bg-white p-3 text-xs text-slate-700">
-                    <p className="font-bold text-slate-900">SMTP outbound</p>
-                    <p>Host: {mailbox.smtp_host ?? "saknas"}:{mailbox.smtp_port ?? 465} · {smtpSecure ? "SSL/TLS" : "utan SSL"}</p>
-                    <p>From: {mailbox.smtp_from ?? mailbox.email_address ?? "saknas"}</p>
-                    <p>Username: {smtpUsername ?? "saknas"}</p>
-                    <p>Secret: {envName(smtpSecretReference)}</p>
+                    <p className="font-bold text-slate-900">Utgående via SMTP</p>
+                    <p>Server: {mailbox.smtp_host ?? "saknas"}:{mailbox.smtp_port ?? 465} · {smtpSecure ? "SSL/TLS" : "utan SSL"}</p>
+                    <p>Från: {mailbox.smtp_from ?? mailbox.email_address ?? "saknas"}</p>
+                    <p>Användarnamn: {smtpUsername ?? "saknas"}</p>
+                    <p>Lösenordshänvisning: {envName(smtpSecretReference)}</p>
                   </div>
 
                   <p className="mt-3 text-xs text-slate-600">
-                    Senast pollad: {mailbox.last_polled_at ?? "—"}
+                    Senast kontrollerad: {mailbox.last_polled_at ?? "—"}
                   </p>
                   {mailbox.last_successful_poll_at ? (
                     <p className="mt-1 text-xs text-emerald-700">
-                      Senast fullständig pollning: {mailbox.last_successful_poll_at}
+                      Senaste fullständiga hämtning: {mailbox.last_successful_poll_at}
                     </p>
                   ) : null}
                   {mailbox.locked_at ? (
@@ -648,7 +648,7 @@ export default async function InboundMailPage(props: {
                     </p>
                   ) : mailbox.last_error ? (
                     <p className="mt-2 text-xs font-medium text-red-700">
-                      {mailbox.last_error}
+                      Ett fel uppstod. Kontrollera brevlådans anslutning och körningshistorik.
                     </p>
                   ) : null}
 
@@ -701,7 +701,7 @@ export default async function InboundMailPage(props: {
               Cron health
             </p>
             <h2 className="mt-2 text-lg font-semibold text-slate-950">
-              Senaste poll-körningar
+              Senaste hämtningar
             </h2>
           </div>
           <div className="overflow-x-auto">
@@ -710,7 +710,7 @@ export default async function InboundMailPage(props: {
                 <tr>
                   <th className="px-4 py-3">Miljö</th>
                   <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Mailboxar</th>
+                  <th className="px-4 py-3">Brevlådor</th>
                   <th className="px-4 py-3">Mail</th>
                   <th className="px-4 py-3">Jobb</th>
                   <th className="px-4 py-3">Detalj</th>
@@ -721,7 +721,7 @@ export default async function InboundMailPage(props: {
                 {pollRunsUnavailable ? (
                   <tr>
                     <td colSpan={7} role="alert" className="px-4 py-6 text-center text-red-700">
-                      Poll-körningarna kunde inte läsas. Ladda om sidan för att försöka igen.
+                      Hämtningshistoriken kunde inte läsas. Ladda om sidan för att försöka igen.
                     </td>
                   </tr>
                 ) : pollRuns.length === 0 ? (
@@ -730,31 +730,31 @@ export default async function InboundMailPage(props: {
                       colSpan={7}
                       className="px-4 py-6 text-center text-slate-600"
                     >
-                      Inga poll-körningar loggade ännu.
+                      Inga hämtningar har registrerats ännu.
                     </td>
                   </tr>
                 ) : null}
                 {pollRuns.map((run) => (
                   <tr key={run.id}>
-                    <td className="px-4 py-3">{run.environment ?? "—"}</td>
-                    <td className="px-4 py-3">{run.status ?? "—"}</td>
+                    <td className="px-4 py-3">{mailEnvironment(run.environment)}</td>
+                    <td className="px-4 py-3">{mailStatus(run.status)}</td>
                     <td className="px-4 py-3">
-                      {run.configured_mailboxes ?? 0} konfig ·{" "}
-                      {run.due_mailboxes ?? 0} due · {run.skipped_locked ?? 0}{" "}
-                      låsta · {run.skipped_not_due ?? 0} ej due
+                      {run.configured_mailboxes ?? 0} konfigurerade ·{" "}
+                      {run.due_mailboxes ?? 0} aktuella · {run.skipped_locked ?? 0}{" "}
+                      låsta · {run.skipped_not_due ?? 0} ännu inte aktuella
                     </td>
                     <td className="px-4 py-3">
                       {run.fetched_messages ?? 0} hämtade ·{" "}
                       {run.stored_emails ?? 0} sparade ·{" "}
-                      {run.deduped_emails ?? 0} dedupe
+                      {run.deduped_emails ?? 0} dubbletter
                     </td>
                     <td className="px-4 py-3">
-                      {run.processed_jobs ?? 0} processed ·{" "}
-                      {run.failed_jobs ?? 0} failed
+                      {run.processed_jobs ?? 0} behandlade ·{" "}
+                      {run.failed_jobs ?? 0} misslyckade
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.results)
-                        ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} mailbox-resultat`
+                        ? `${((run.metadata as Record<string, unknown>).results as unknown[]).length} brevlåderesultat`
                         : "—"}
                       {qualificationReviewSummary(run.metadata)}
                       {partialMailboxCount(run.metadata) > 0 ? (
@@ -764,13 +764,13 @@ export default async function InboundMailPage(props: {
                       ) : null}
                       {(run.metadata as Record<string, unknown> | null)?.configurationError ? (
                         <div className="mt-1 font-medium text-red-700">
-                          {String((run.metadata as Record<string, unknown>).configurationError)}
+                          Inställningarna kunde inte användas. Kontrollera brevlådorna för den valda miljön.
                         </div>
                       ) : null}
                       {Array.isArray((run.metadata as Record<string, unknown> | null)?.autoProcessErrors) &&
                       (((run.metadata as Record<string, unknown>).autoProcessErrors as unknown[]).length > 0) ? (
                         <div className="mt-1 font-medium text-amber-700">
-                          Auto-processfel: {((run.metadata as Record<string, unknown>).autoProcessErrors as unknown[]).length}
+                          Fel vid automatisk behandling: {((run.metadata as Record<string, unknown>).autoProcessErrors as unknown[]).length}
                         </div>
                       ) : null}
                     </td>
@@ -788,7 +788,7 @@ export default async function InboundMailPage(props: {
               Inkommande
             </p>
             <h2 className="mt-2 text-lg font-semibold text-slate-950">
-              Senaste mail och parserresultat
+              Senaste mejl och tolkningar
             </h2>
           </div>
           <div className="overflow-x-auto">
@@ -821,8 +821,8 @@ export default async function InboundMailPage(props: {
                         {parsed?.message_code ?? ""}
                       </td>
                       <td className="px-4 py-4 text-slate-700">
-                        {message.processing_status ?? "received"} ·{" "}
-                        {message.match_status ?? "not_checked"}
+                        {mailStatus(message.processing_status ?? "received")} ·{" "}
+                        {mailStatus(message.match_status ?? "not_checked")}
                       </td>
                       <td className="px-4 py-4 text-xs text-slate-600">
                         <div>UNB: {parsed?.interchange_reference ?? "—"}</div>

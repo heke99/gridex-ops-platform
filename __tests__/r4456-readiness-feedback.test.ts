@@ -1,0 +1,75 @@
+// r4456: 19.4
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+import ReadinessPage from '@/app/admin/ediel/auto-readiness/page'
+
+vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminAccess: async () => ({}) }))
+vi.mock('@/app/admin/ediel/auto-readiness/actions', () => ({
+  applyActorAutoSendReadinessAction: vi.fn(), confirmSafeBlankSubaddressesAction: vi.fn(),
+  refreshActorCertificatesAction: vi.fn(), runActorReadinessBackfillAction: vi.fn(),
+}))
+const route = Object.freeze({
+  actor_id: 'a', actor_name: 'Testel', actor_roles: ['electricity_supplier'], route_id: 'r',
+  message_family: 'PRODAT', environment: 'production', readiness_status: 'blocked',
+  blocking_reasons: ['party_id_mismatch', 'route_not_verified', 'private_detail'],
+  warnings: ['certificate_check_due'], certificate_status: 'expires_soon',
+})
+vi.mock('@/lib/ediel/operations/actorAutoReadiness', () => ({
+  listActorSendReadiness: async () => [route],
+}))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
+  from(table: string) {
+    const query = {
+      select: () => query, limit: () => query, order: () => query, not: () => query, is: () => query, eq: () => query,
+      then: (resolve: (result: unknown) => void) => resolve(table === 'platform_actor_readiness_runs'
+        ? { data: [{ id: 'check', run_type: 'certificate_refresh', status: 'completed_with_issues' }] }
+        : { error: { message: 'permission denied private_detail' } }),
+    }
+    return query
+  },
+} }))
+
+it('anger svenska kontrollsteg per hinder och skiljer på ofullständig läsning och varningar', async () => {
+  const html = renderToStaticMarkup(await ReadinessPage({}))
+  expect(html).toContain('Kontrollera aktörens Ediel-ID')
+  expect(html).toContain('Verifiera sändningsvägen')
+  expect(html).toContain('Kontrollera certifikatet nu')
+  expect(html).toContain('Kontrollera underlaget för sändningsvägen')
+  expect(html).toContain('Certifikatkontroll · Klar med avvikelser')
+  expect(html).toContain('Certifikatkontrollerna kunde inte läsas')
+  expect(html).not.toMatch(/permission denied|private_detail|route_not_verified|certificate_check_due|party_id_mismatch|completed_with_issues/)
+  expect(route.blocking_reasons).toEqual(['party_id_mismatch', 'route_not_verified', 'private_detail'])
+})
+
+vi.mock('@/lib/tenant/scope', () => ({ getOperationalCompanyScope: async () => ({ companyId: null }) }))
+vi.mock('@/app/admin/ediel/certificates/actions', () => ({
+  archiveEdielCertificateAction: vi.fn(), deleteEdielCertificateAction: vi.fn(),
+  importEdielP12CertificateAction: vi.fn(), validateEdielP12EnvCertificateAction: vi.fn(),
+}))
+vi.mock('@/app/admin/ediel/test-center/actions', () => ({
+  prepareEdielTestCenterRunAction: vi.fn(), releaseEdielTestRunLockAction: vi.fn(),
+}))
+
+it('visar svenska val på certifikatsidan med ursprungliga formulärvärden', async () => {
+  const { default: Certificates } = await import('@/app/admin/ediel/certificates/page')
+  const html = renderToStaticMarkup(await Certificates({
+    searchParams: Promise.resolve({ certStatus: 'error', certMessage: 'sql_error private_detail' }),
+  }))
+  expect(html).toContain('Certifikaten kunde inte läsas')
+  expect(html).toContain('Kontrollera certifikatets uppgifter')
+  expect(html).toContain('value="tenant_owned">Bolagets eget')
+  expect(html).toContain('value="encryption">Kryptering')
+  expect(html).not.toMatch(/permission denied|private_detail|>production<|>platform_shared</)
+})
+
+it('lämnar inte ut databasfel från testmiljön vid saknade lås eller körningshistorik', async () => {
+  const { default: TestCenter } = await import('@/app/admin/ediel/test-center/page')
+  const html = renderToStaticMarkup(await TestCenter({
+    searchParams: Promise.resolve({ runStatus: 'error', runMessage: 'sql_error private_detail' }),
+  }))
+  expect(html).toContain('Testkörningarna kunde inte läsas')
+  expect(html).toContain('Testlåsen kunde inte läsas')
+  expect(html).toContain('Kontrollera testunderlaget')
+  expect(html).not.toMatch(/permission denied|private_detail|Inga testkörningar ännu/)
+})

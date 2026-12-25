@@ -23,9 +23,11 @@ vi.mock('@/lib/supabase/server', () => ({
     from(table: string) {
       state.calls.push(table)
       const rows: Record<string, unknown[]> = {
-        grid_owner_information_requests: [{ id: 'request-a', case_reference: 'SYN-REQUEST' }],
+        grid_owner_information_requests: [{ id: 'request-a', case_reference: 'SYN-REQUEST',
+          request_type: 'facility_lookup', status: 'blocked_missing_poa', dispatch_status: 'blocked',
+          last_error_code: 'blocked_missing_poa', last_error_message: 'permission denied PRIVATE_DETAIL' }],
         manual_inbound_messages: [{ id: 'inbound-a', request_id: 'request-a', resolution_status: 'unmatched', subject: 'SYN-INBOUND' }],
-        manual_email_outbox: [{ id: 'outbox-a', request_id: 'request-a', status: 'sent', provider_message_id: 'SYN-OUTBOX' }],
+        manual_email_outbox: [{ id: 'outbox-a', request_id: 'request-a', status: 'sent', provider_message_id: 'SYN-OUTBOX', last_error: 'unknown_failure PRIVATE_DETAIL' }],
       }
       const query = {
         select: () => query,
@@ -120,4 +122,12 @@ it('visar ett meddelande som väntar på en behörig handläggare med bara tid o
   const html = await renderPage()
   expect(html).toContain('Väntar på behörig handläggare')
   expect(html).toContain('2026-12-22 09:00 · referens abcdef01')
+})
+
+it('ger ett nästa steg vid saknad fullmakt utan att visa databasfel', async () => {
+  const html = await renderPage()
+  expect(html).toContain('Fullmakt saknas')
+  expect(html).toContain('Kontrollera fullmakten')
+  expect(html).toContain('Sökning efter anläggning')
+  expect(html).not.toMatch(/PRIVATE_DETAIL|unknown_failure|blocked_missing_poa|facility_lookup|dispatch:|>unknown</)
 })

@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 
 const rows = [
-  { id: 'row-failed', company_id: 'c', environment: 'production', status: 'failed', last_error: 'smtp_550', created_at: '2026-11-01T00:00:00Z' },
-  { id: 'row-blocked', company_id: 'c', environment: 'test', status: 'blocked', created_at: '2026-11-01T00:00:00Z' },
+  { id: 'row-failed', company_id: 'c', environment: 'production', status: 'failed', last_error: 'smtp_550', ack_outcome: 'negative', created_at: '2026-11-01T00:00:00Z' },
+  { id: 'row-blocked', company_id: 'c', environment: 'test', status: 'blocked', last_error: 'relation PRIVATE_DETAIL does not exist', created_at: '2026-11-01T00:00:00Z' },
   { id: 'row-queued', company_id: 'c', environment: 'production', status: 'queued', created_at: '2026-11-02T00:00:00Z' },
 ]
 const work = (list: typeof rows) => ({ rows: list, warning: null, count: list.length })
@@ -41,7 +41,13 @@ it('renders the send form only for the claimable queued row, not for failed or b
   const html = renderToStaticMarkup(await EdielOutboxPage())
   const forms = [...html.matchAll(/name="outboxItemId" value="([^"]+)"/g)].map(match => match[1])
   expect(forms).toEqual(['row-queued'])
-  expect(html).toContain('smtp_550')
+  expect(html).toContain('Mejlservern avvisade meddelandet')
+  expect(html).toContain('Kontrollera mottagaradressen')
+  expect(html).toContain('Negativ kvittens')
+  expect(html).toContain('I kö')
+  expect(html).not.toMatch(/smtp_550|PRIVATE_DETAIL|Outbox processor|Outcome:|>failed<|>queued<|>blocked</)
+  expect(rows[0].last_error).toBe('smtp_550')
+  expect(rows[1].last_error).toBe('relation PRIVATE_DETAIL does not exist')
 })
 
 it('links a failed or blocked row to its attempt only when the database says that the file may have left us', async () => {

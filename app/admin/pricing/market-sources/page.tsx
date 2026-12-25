@@ -74,7 +74,7 @@ export default async function MarketSourcesPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-slate-950">{row.source_name}</h2>
-                <p className="mt-1 text-sm text-slate-600">{row.source_key} · providerstatus {formatStatusLabel(row.status)}</p>
+                <p className="mt-1 text-sm text-slate-600">{row.source_key} · Källans status: {formatStatusLabel(row.status, '—', 'Okänd')}</p>
               </div>
               <div className={`rounded-full px-3 py-1 text-xs font-semibold ${row.last_error ? 'bg-red-100 text-red-800' : row.last_success_at ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
                 {row.last_error ? 'Senaste test misslyckades' : row.last_success_at ? 'Anslutning verifierad' : 'Inte testad'}
@@ -87,15 +87,15 @@ export default async function MarketSourcesPage() {
               <label className="text-sm">Prioritet<input name="priority" type="number" min="0" defaultValue={row.priority} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
               <label className="text-sm">Max dataålder, minuter<input name="max_age_minutes" type="number" min="1" defaultValue={row.max_age_minutes} className="mt-1 h-11 w-full rounded-xl border px-3" /></label>
               <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Elområden</legend>{['SE1','SE2','SE3','SE4'].map((area) => <label key={area} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="price_areas" value={area} defaultChecked={row.price_areas.includes(area)} />{area}</label>)}</fieldset>
-              <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Upplösningar</legend>{['monthly','hourly','quarterly'].map((resolution) => <label key={resolution} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="supported_resolutions" value={resolution} defaultChecked={row.supported_resolutions.includes(resolution)} />{resolution}</label>)}</fieldset>
-              <label className="rounded-2xl border p-4 text-sm"><input type="checkbox" name="allow_indicative_latest" defaultChecked={row.allow_indicative_latest} className="mr-2" />Tillåt senaste indikativa data som fallback</label>
-              <label className="text-sm">Forecast-policy<select name="forecast_policy" defaultValue={row.forecast_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="latest_available_indication">Senaste tillgängliga indikation</option><option value="require_forecast">Kräv forecast</option><option value="disabled">Ingen framtidsfallback</option></select></label>
-              <label className="text-sm">Portfolio-policy<select name="portfolio_policy" defaultValue={row.portfolio_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="require_locked_period_price">Kräv låst periodpris</option><option value="indicative_until_locked">Indikativt tills periodpris låsts</option><option value="disabled">Portfolioquote avstängd</option></select></label>
+              <fieldset className="rounded-2xl border p-4 text-sm"><legend className="px-1 font-semibold">Upplösningar</legend>{['monthly','hourly','quarterly'].map((resolution) => <label key={resolution} className="mr-4 inline-flex items-center gap-1"><input type="checkbox" name="supported_resolutions" value={resolution} defaultChecked={row.supported_resolutions.includes(resolution)} />{resolution === 'monthly' ? 'Månad' : resolution === 'hourly' ? 'Timme' : 'Kvart'}</label>)}</fieldset>
+              <label className="rounded-2xl border p-4 text-sm"><input type="checkbox" name="allow_indicative_latest" defaultChecked={row.allow_indicative_latest} className="mr-2" />Använd det senaste preliminära priset om ordinarie pris saknas</label>
+              <label className="text-sm">Prognosinställning<select name="forecast_policy" defaultValue={row.forecast_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="latest_available_indication">Senaste tillgängliga indikation</option><option value="require_forecast">Kräv prognos</option><option value="disabled">Inget ersättningspris för framtida perioder</option></select></label>
+              <label className="text-sm">Portföljinställning<select name="portfolio_policy" defaultValue={row.portfolio_policy} className="mt-1 h-11 w-full rounded-xl border bg-white px-3"><option value="require_locked_period_price">Kräv låst periodpris</option><option value="indicative_until_locked">Indikativt tills periodpris låsts</option><option value="disabled">Prisförslag för portföljen avstängda</option></select></label>
               <div className="flex items-end"><button className="h-11 w-full rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white">Spara policy</button></div>
             </form>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 text-xs text-slate-700">
-              <div>Senast testad: {row.last_tested_at ?? '—'} · Senast lyckad: {row.last_success_at ?? '—'}{row.last_error ? ` · Fel: ${row.last_error}` : ''}</div>
+              <div>Senast testad: {row.last_tested_at ?? '—'} · Senast lyckad: {row.last_success_at ?? '—'}{row.last_error ? ' · Kontrollera priskällans inställningar och testa anslutningen igen.' : ''}</div>
               <form action={testMarketSourceConnectionAction}><input type="hidden" name="source_key" value={row.source_key} /><button className="rounded-xl border border-slate-300 bg-white px-4 py-2 font-semibold">Testa anslutning</button></form>
             </div>
           </section>

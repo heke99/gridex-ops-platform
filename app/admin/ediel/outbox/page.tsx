@@ -1,3 +1,4 @@
+import { mailFailure, mailStatus, mailEnvironment } from '@/lib/ui/mailLabels'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -51,10 +52,10 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
   const lock = lockText(row)
   const deliveryUncertain = row.status === 'delivery_uncertain'
   const archiveHeld = isEdielOutboxArchiveHeld(row)
-  const statusLabel = archiveHeld ? 'Arkivspärr' : deliveryUncertain ? 'Leveransoviss' : text(row.status)
+  const statusLabel = archiveHeld ? 'Arkivspärr' : deliveryUncertain ? 'Leveransoviss' : mailStatus(row.status)
   const errorLabel = archiveHeld
     ? 'Arkivkopian för sändningsförsöket kunde inte verifieras. Kontrollera arkivet före avstämning.'
-    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : outboxErrorText(row.last_error) ?? text(row.last_error)
+    : deliveryUncertain ? 'Leveransen behöver stämmas av.' : outboxErrorText(row.last_error) ?? mailFailure(row.last_error)
   const messageLinkLabel = archiveHeld ? 'Öppna meddelandets arkiv'
     : deliveryUncertain ? 'Öppna meddelande för avstämning' : 'Meddelande'
   return (
@@ -65,7 +66,7 @@ function OutboxRow({ row, possiblyDelivered }: { row: EdielAutomationRow; possib
       </td>
       <td className="px-4 py-4">
         <div className="font-black text-slate-950">{text(row.message_family)} {text(row.message_code)}</div>
-        <div className="mt-1 text-xs text-slate-500">Outcome: {text(row.ack_outcome)} · Miljö: {text(row.environment)}</div>
+        <div className="mt-1 text-xs text-slate-500">{row.ack_outcome === 'positive' ? 'Positiv kvittens' : row.ack_outcome === 'negative' ? 'Negativ kvittens' : 'Kvittensutfall saknas'} · Miljö: {mailEnvironment(row.environment)}</div>
       </td>
       <td className="px-4 py-4 text-sm text-slate-700">{text(row.attempts)}</td>
       <td className="px-4 py-4 text-sm text-slate-700">{deliveryUncertain || archiveHeld ? `Uppdaterad: ${dateText(row.updated_at)}` : <>{dateText(row.created_at)}<br />{row.sent_at ? <span>Skickat: {dateText(row.sent_at)}</span> : null}</>}</td>
@@ -106,7 +107,7 @@ function WorkloadStatus({ ready, problems }: Workload) {
   )
 }
 
-function OutboxSection({ id, title, subtitle, tone, rows, possiblyDelivered, workload, emptyMessage = 'Inga outbox-poster i urvalet.' }: { id?: string; title: string; subtitle: string; tone: string; rows: EdielAutomationRow[]; possiblyDelivered?: ReadonlySet<string> | null; workload?: Workload; emptyMessage?: string }) {
+function OutboxSection({ id, title, subtitle, tone, rows, possiblyDelivered, workload, emptyMessage = 'Inga poster i utkorgen i urvalet.' }: { id?: string; title: string; subtitle: string; tone: string; rows: EdielAutomationRow[]; possiblyDelivered?: ReadonlySet<string> | null; workload?: Workload; emptyMessage?: string }) {
   const listIncomplete = workload?.ready.warning || workload?.problems.warning
   return (
     <section id={id} aria-label={title} className={`overflow-hidden rounded-3xl border ${tone} shadow-sm`}>
@@ -118,10 +119,10 @@ function OutboxSection({ id, title, subtitle, tone, rows, possiblyDelivered, wor
       <div className="overflow-x-auto">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase tracking-[0.12em] text-slate-500">
-            <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Försök</th><th className="px-4 py-3">Tid</th><th className="px-4 py-3">Fel / send-guard</th><th className="px-4 py-3">Åtgärd</th></tr>
+            <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Försök</th><th className="px-4 py-3">Tid</th><th className="px-4 py-3">Fel och spärrar</th><th className="px-4 py-3">Åtgärd</th></tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? <tr><td className="px-4 py-6 text-slate-500" colSpan={6}><span role="status">{listIncomplete ? 'Urvalet av outbox-poster är ofullständigt.' : emptyMessage}</span></td></tr> : null}
+            {rows.length === 0 ? <tr><td className="px-4 py-6 text-slate-500" colSpan={6}><span role="status">{listIncomplete ? 'Urvalet av poster i utkorgen är ofullständigt.' : emptyMessage}</span></td></tr> : null}
             {rows.map((row) => <OutboxRow key={text(row.id)} row={row} possiblyDelivered={possiblyDelivered} />)}
           </tbody>
         </table>
@@ -200,8 +201,8 @@ export default async function EdielOutboxPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
-        title="Ediel outbox"
-        subtitle="Backendkontrollerad kö för CONTRL, APERAK och UTILTS_ERR. Den skyddar mot dubbla ACK:ar och skickar bara via befintlig SMTP-/route-preflight."
+        title="Ediels utkorg"
+        subtitle="Kö för CONTRL, APERAK och UTILTS_ERR. Systemet kontrollerar dubbletter och sändningsväg före utskick."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
         workspaceMode={isPlatformAdmin ? 'platform' : 'tenant'}
@@ -210,10 +211,10 @@ export default async function EdielOutboxPage() {
         <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Outbox processor</p>
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-emerald-800">Hantera utkorgen</p>
               <h1 className="mt-2 text-2xl font-black text-slate-950">{readyCount === null ? 'Antalet redo för kontroll/skick är okänt' : `${readyCount} poster redo för kontroll/skick`}</h1>
               <p className="mt-2 max-w-3xl text-sm font-medium leading-6 text-slate-700">
-                Kör detta efter inbound-synk eller via cron/API-runner. Själva SMTP-skicket använder samma transport- och certifikatskydd som vanliga Ediel-send.
+                Kör kön efter att inkommande meddelanden har hämtats. Schemalagda och manuella utskick har samma kontroller av anslutning och certifikat.
               </p>
             </div>
             <ProcessOutboxForm />
@@ -269,8 +270,8 @@ export default async function EdielOutboxPage() {
         />
 
         <OutboxSection
-          title="Produktions-outbox"
-          subtitle="Produktionsskick är låst tills send-guard passerar (företagsscope, produktions-route, produktions-avsändare, produktionsgodkännande, certifikat). Send-guardens orsak visas i felkolumnen. Produktionsgodkännande sker på route-readiness, inte här."
+          title="Utkorg för produktion"
+          subtitle="Utskick kräver rätt bolag, sändningsväg, avsändare, godkännande och certifikat. Kontrollera spärrarna i felkolumnen. Godkänn sändningsvägen på sidan för produktionsberedskap."
           tone="border-amber-200 bg-amber-50/40"
           rows={productionItems}
           possiblyDelivered={possiblyDelivered}
@@ -278,8 +279,8 @@ export default async function EdielOutboxPage() {
         />
 
         <OutboxSection
-          title="Test-outbox"
-          subtitle="Testskick använder enbart test-route och test-avsändare och kräver aldrig produktionsgodkännande."
+          title="Utkorg för test"
+          subtitle="Testutskick använder bara sändningsvägar och avsändare för test. Produktionsgodkännande krävs inte."
           tone="border-sky-200 bg-sky-50/40"
           rows={testItems}
           possiblyDelivered={possiblyDelivered}
@@ -288,7 +289,7 @@ export default async function EdielOutboxPage() {
 
         {otherItems.length > 0 ? (
           <OutboxSection
-            title="Outbox utan tydlig miljö"
+            title="Utkorg utan tydlig miljö"
             subtitle="Poster utan giltig miljö behöver granskas före sändning."
             tone="border-slate-200 bg-white"
             rows={otherItems}

@@ -208,3 +208,11 @@ it.each([false, true])('keeps raw application payloads restricted to platform=%s
     expect(text).not.toContain('internal-contract-id')
   }
 })
+
+it('visar nästa steg vid ett okänt ansökningsfel utan intern databastext', async () => {
+  io.rows = [application({ status: 'failed', work_state: 'failed', error_stage: 'insert_contract',
+    error_message: 'permission denied PRIVATE_DETAIL', error_code: 'internal_error' })]
+  const text = visibleText(renderToStaticMarkup(await ApplicationsPage({ searchParams: Promise.resolve({}) })))
+  expect(text).toContain('Öppna ansökan och kontrollera uppgifterna')
+  expect(text).not.toMatch(/PRIVATE_DETAIL|internal_error|insert_contract/)
+})
