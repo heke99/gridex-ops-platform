@@ -12,6 +12,7 @@ import {
   type EdielAperakApplicationError,
 } from '@/lib/ediel/ack'
 import { createCanonicalAckMessage, createCanonicalOutboundMessage } from '@/lib/ediel/core/kernel'
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import { canonicalProdatProfileForMessage } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { tgtCanonicalDraftRouteRequest } from '@/lib/ediel/testing/tgtCanonicalDraftRoute'
 import { bindSourceQualifiedPositiveFixtureDraft, resolveSourceQualifiedPositiveFixtureDraft } from '@/lib/ediel/testing/positiveFixtureAuthority'
@@ -501,7 +502,10 @@ function buildAgtProdatOutboundInput(params: {
 
   const ack = deriveEdielAckDefaults({ family: 'PRODAT', code })
 
+  const createdAt = new Date()
+  const { messageTypeToken, selectedVersion } = selectRulebookVersion({ family: 'PRODAT', asOf: createdAt })
   const envelope = buildEdifactEnvelope({
+    createdAt,
     acknowledgementRequest: ack.requiresContrl,
     senderEdielId: params.actor.actorEdielId,
     senderSubAddress: params.actor.senderSubAddress,
@@ -509,7 +513,7 @@ function buildAgtProdatOutboundInput(params: {
     receiverSubAddress: params.actor.receiverSubAddress,
     applicationReference: params.actor.applicationReference ?? '23-DDQ-PRODAT',
     testFlag: 1,
-    messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A',
+    messageTypeToken,
     segments: rendered.segments,
   })
 
@@ -521,7 +525,7 @@ function buildAgtProdatOutboundInput(params: {
     messageStandard: 'edifact',
     messageFamily: 'PRODAT',
     messageCode: code,
-    messageVersion: '26A',
+    messageVersion: selectedVersion,
     processType: canonicalProdatProfileForMessage(code)?.processGroup ?? null,
     environment: 'test',
     testFlag: 1,
