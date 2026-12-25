@@ -11,6 +11,7 @@ import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDataba
 import reviewed from './fixtures/protected-customer-catalogue.json'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { installSendLockFunctions } from './helpers/pendingMigrations'
 
 const names = (groups: { reason: string; names: string[] }[]) => groups.flatMap(group => group.names.map(name => name.includes('.') && !name.includes('(') || /^\w+\.\w+\(/.test(name) ? name : `public.${name}`)).sort()
 const TABLES = names(reviewed.tables), FUNCTIONS = names(reviewed.functions), UNANSWERED = names(reviewed.unanswered)
@@ -23,6 +24,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   // Schemabilden saknar rader. Senare migreringar läser regelpaketen som redan finns.
   await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'], isCaptured)
+  await installSendLockFunctions(db)
   const migrations = fs.readdirSync('supabase/migrations').filter(name => /^\d{14}_.*\.sql$/.test(name) && name >= '20261222').sort()
   for (const name of migrations) await applyForwardMigration(db, name)
 }, 600_000)
