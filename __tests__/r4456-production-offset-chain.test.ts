@@ -173,6 +173,7 @@ describe('what the customer, the company and the partner see', () => {
     await db.query(`update public.invoice_export_items set status='sent',provider_invoice_guid='guid-1',customer_contract_id=$2 where id=$1`, [itemId(1), id(70001)])
     await db.query(`insert into public.customer_contracts(id,company_id,customer_id,contract_type,contract_name) values ($1,$2,$3,'fixed','Elavtal')`, [id(70001), id(1), id(21)])
     await db.query('update public.billing_underlays set customer_contract_id=$2,contract_id=$2 where id=$1', [id(1201), id(70001)])
+    await db.query('update public.customer_invoices set customer_contract_id=$2,contract_id=$2 where id=$1', [invoiceId(1), id(70001)])
     for (const [k, amount] of [[1, 1000], [2, 940]]) await db.query(`insert into public.invoice_provider_events(id,company_id,provider,environment,provider_invoice_guid,event_type,payload,matched_invoice_export_item_id,received_at,idempotency_hash)
       values ($1,$2,'nordfin','production','guid-1','invoice.paid',$3,$4,now()+$5*interval '1 second',$1::uuid::text)`, [id(880000 + k), id(1), JSON.stringify({ total_amount: amount, currency: 'SEK' }), itemId(1), k])
     await db.exec('set session_replication_role=origin')
