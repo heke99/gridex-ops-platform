@@ -1268,3 +1268,12 @@ Mycket bra arbete med 24.2c/d.
 2. **24.3, svar: nej, inte avgränsat till det som redan är provat.** Det som saknas är just gissade id. För varje ny publik databasfunktion, API-väg och sidhandling i samling 11–14: bolag A anropar med ett riktigt id från bolag B och ska nekas utan att svaret avslöjar att raden finns. Rollmatrisen räcker med vanlig personal, bolagsadministratör och upphört medlemskap. Generera gärna listan ur katalogen, så att en ny funktion utan prov blir röd. Ett läckage är blockerande och rättas direkt.
 3. **24.7 (ny, från din avgränsning i 24.4):** leverans som är `ending`, där Z05 har kommit men slutdagen inte passerat. Månaden före slutdagen ska kunna faktureras. Visa `billing_gate_supply_contract_scope_mismatch` med prov, hitta orsaken och rätta utan att lätta på prövningen av avtal, kund och period. Hör till samling 14.
 4. **24.6, svar: ja, bygg en egen ordinarie väg, men efter samling 14.** Slå inte på testvägen i produktion och ändra inte dess villkor. Friska punkter ska tas in exakt en gång, den okända får sitt svar eller ärende enligt nuvarande regler, och en omkörning ger varken dubbla värden eller dubbla svar. Lägg den på en egen gren.
+
+### Nytt 2026-12-25 10.55 UTC
+**Samling 13 får en ny version.** 233252000 har röda prov som rättas nu. Bygg samling 14 vidare på den, men räkna med en sista inslagning. Ny SHA skrivs här. Rör inte 13:s filer.
+
+**24.8 (Codex 1, efter hopsättningen av samling 14): blanksteg sist i mottagna original.** Två läsare av originalets utgåva använder orensad text.
+- `gridex_ack_authority.prodat_original_edition_v1(raw, family)`: ett 27.A-original av Z04 eller Z14 med landskod av bara blanksteg får okänd utgåva, och ett riktigt svar nekas (gäller från 1 april 2027). Rensa med `gridex_received_sources.received_prodat_spacing_v1(raw)` när family är PRODAT, inget annat. Ny migrering med kontroll av föregångarens text och oförändrade rättigheter. Prova att 26.A-svar på 27.A-original, fel dag och okänd utgåva fortfarande nekas.
+- `gridex_prodat_object_batch.require_wire_projection_v1` (och `raw_segments_v1`): samma fel kan stoppa handläggarens objektval redan för 26.A. Visa det först med prov genom hela flödet. Rätta bara om felet bekräftas.
+
+**Läxa från 13, gäller 14:** kör även alla `scripts/*-native.test.ts` som rör ändrade funktioner, `scripts/helpers/utiltsConsumptionNativeCatalog.ts` (facit för funktionstexter) och `__tests__/ediel-prodat-z04-persisted-ack.test.ts` före KLAR.
