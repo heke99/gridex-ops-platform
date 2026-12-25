@@ -101,6 +101,7 @@ export async function platform(db: PGlite) {
     '20270120635001_catalog_intake_price_receipt',
     '20270120636001_bill_consumption_before_scheduled_end',
     '20270120637001_ack_shared_grid_owner',
+    '20270120638001_utilts_received_sender_history',
     '20270120639001_imported_contract_price_hash',
     '20270120640001_shared_grid_owner_scope',
   ]) await applyForwardMigration(db, name)
@@ -222,12 +223,5 @@ export async function platform(db: PGlite) {
         where r.actor_id='${GRID.actor}' returning route_id,source_sha256)
     insert into gridex_registry_import.route_market_current(route_id,source_sha256) select route_id,source_sha256 from s`)
   await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
-  const { registerUtiltsIssuer } = await import('@/scripts/helpers/utiltsConsumptionParties')
-  const issuerStatements: string[] = []
-  registerUtiltsIssuer(<T>(sql: string) => {
-    issuerStatements.push(sql)
-    return undefined as T
-  }, value => "'" + String(value).replaceAll("'", "''") + "'", GRID.ediel, REGISTRAR)
-  for (const sql of issuerStatements) await db.exec(sql)
   await db.exec('analyze')
 }

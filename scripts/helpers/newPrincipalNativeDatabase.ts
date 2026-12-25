@@ -125,30 +125,3 @@ export async function nativeDatabase() {
     },
   }
 }
-
-// Additional proof only. The external test issuer provides evidence for this
-// newly admitted source. It has no earlier deliveries in its private namespace.
-export async function provideExternalHistory(source: string, actor: string) {
-  const { seedUtiltsIssuerHistoryGround } = await import('./utiltsConsumptionParties')
-  const db = await connection(name)
-  try {
-    if (
-      (await db.query('select 1 from gridex_utilts_issuer.source_absence_grounds where source_message_id=$1', [source]))
-        .rows.length
-    )
-      return
-    const statements: string[] = []
-    seedUtiltsIssuerHistoryGround(
-      <T>(sql: string) => {
-        statements.push(sql)
-        return undefined as T
-      },
-      (value) => "'" + String(value).replaceAll("'", "''") + "'",
-      source,
-      actor,
-    )
-    for (const sql of statements) await db.query(sql)
-  } finally {
-    await db.end()
-  }
-}

@@ -59,7 +59,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 
 * På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Efter den simulerade sändningen visade det första bytet nätägarens bekräftade startdatum och väntade till svensk midnatt. Kontrollera att anläggnings-id i intaget stämmer med mätpunktens id. För nya kunder med samma giltiga svenska anläggnings-id i båda fälten sparas det nu även på mätpunktens Ediel-koppling. Äldre rader ändras inte av intaget.
 * Kontrollera att APERAK hör till rätt bolag och rätt original. En gemensam nätägare ska ha kvar sin koppling i svaret. Vid flera möjliga träffar behöver du kontrollera vilket Ediel-id och vilken miljö som hör till rutten.
-* Kontrollera att nätägarens E66 gäller rätt kund och mätpunkt under leveransen. Utan styrkt historik för utfärdaren väntar värdena på granskning. Registrera inga dubbla mätvärden och skapa ingen lokal kopia av en gemensam nätägare.
+* Kontrollera att nätägarens E66 gäller rätt kund och mätpunkt under leveransen. Kontrollera avsändaren och mottagarens mejlkontroller. En oklar avsändare eller ett läsfel kräver granskning. Registrera inga dubbla mätvärden och skapa ingen lokal kopia av en gemensam nätägare.
 
 ### Öppna första fakturautkastet
 
@@ -67,7 +67,7 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 2. Välj leveransmånaden under **/admin/billing**. När mätvärdena har kontrollerats och underlaget är prissatt väljer du **Uppdatera fakturaunderlag**.
 3. Om raden visar **Förbereds** finns ännu inget färdigt utkast att granska. Kontrollera att raden visar **Klar för granskning** och att **Visa faktura** leder till rätt faktura. Jämför kund, period, förbrukning och belopp med underlaget. Stanna före godkännande och utskick i provet.
 
-I det lokala provet med simulerad historik innehöll den första leveransdagen 96 kvartsvärden om 1 kWh vardera. Vid 100 öre per kWh blev utkastet 96 kr före moms och 120 kr inklusive moms. Det tidigare manuella värdet ingick inte.
+I det lokala provet utan simulerad historik innehöll den första leveransdagen 96 kvartsvärden om 1 kWh vardera. Vid 100 öre per kWh blev utkastet 96 kr före moms och 120 kr inklusive moms. Det tidigare manuella värdet ingick inte.
 
 ### Lokalt prov för ett nytt bolag
 
@@ -90,12 +90,12 @@ Ange den lokala sökvägen, socketkatalogen och porten i `PG_MODULES`, `TEST_SOC
 ```sh
 env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NEXT_TELEMETRY_DISABLED=1 npm_config_offline=true \
   NODE_PATH="$PG_MODULES" R4456_NATIVE_SOCKET="$TEST_SOCKET" R4456_NATIVE_PORT="$TEST_PORT" \
-  R4456_SIMULATED_ISSUER=0 NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" \
+  NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" \
   node_modules/.bin/vitest run --config scripts/r4456-new-principal-native.config.mts \
   --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
 ```
 
-Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
+Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. Ett nytt bolag tar emot det första dygnet utan förregistrerad utfärdarhistorik. Därefter provas två dubbletter, en underkänd mejlkontroll och ett läsfel. Fakturautkastet ska vara oförändrat efter varje försök. Samtliga transportsteg körs lokalt.
 
 ## Återaktivering efter ändrade uppgifter
 

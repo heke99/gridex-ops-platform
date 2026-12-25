@@ -53,17 +53,3 @@ vi.mock('@/__tests__/helpers/newPrincipalPlatform', async (original) => {
   }
 })
 import '@/__tests__/r4456-new-principal-lifecycle.test'
-
-vi.mock('@/lib/inbound-mail/runDurableE66', async (original) => {
-  const actual = await original<typeof import('@/lib/inbound-mail/runDurableE66')>()
-  return {
-    ...actual,
-    prepareDurableE66Work: async (input: Parameters<typeof actual.prepareDurableE66Work>[0]) => {
-      if (process.env.R4456_SIMULATED_ISSUER === '1') {
-        const { provideExternalHistory } = await import('./helpers/newPrincipalNativeDatabase')
-        for (const source of input.sourceIds) await provideExternalHistory(source, input.actorUserId)
-      }
-      return actual.prepareDurableE66Work(input)
-    },
-  }
-})

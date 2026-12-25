@@ -95,9 +95,15 @@ function field(html: string, key: string) {
   return value!
 }
 
+let firstDeliveryWire = '',
+  firstDraftId: string | null = null
+let failIssuerRead = false,
+  failedReads = 0
+const reviewWrites: string[] = []
 beforeAll(async () => {
   for (const [key, value] of Object.entries({
     ...BUILD, NEXT_PUBLIC_APP_URL: base, PUBLIC_SIGNING_BASE_URL: base,
+    GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_HOST: 'imap.example.invalid', GRIDEX_SHARED_EDIEL_PRODUCTION_AUTHSERV_ID: 'mx.example.invalid',
     EDIEL_SMTP_FROM: SHARED_ADDRESS, EDIEL_SMTP_HOST: 'smtp.example.invalid', EDIEL_SMTP_PORT: '465',
     EDIEL_SMTP_USER: 'synthetic-user', EDIEL_SMTP_PASS: 'synthetic-only', EDIEL_EMAIL_PROVIDER: 'strato',
   })) vi.stubEnv(key, value)
@@ -127,7 +133,16 @@ beforeAll(async () => {
         return current ? Response.json({ ...user, email: current.email, email_confirmed_at: '2026-01-01T00:00:00Z' }) : Response.json(user, { status: response.status })
       }
     }
+    if (failIssuerRead && url.pathname === '/rest/v1/rpc/gridex_read_utilts_issuer_identity_authority_v1') {
+      failedReads++
+      return Response.json({ message: 'Synthetic read error' }, { status: 503 })
+    }
+    const review =
+      failIssuerRead && req.method === 'POST' && url.pathname === '/rest/v1/ediel_manual_review_items'
+        ? await req.clone().json()
+        : null
     const response = await rest(req)
+    if (review && response.ok) reviewWrites.push(review.ediel_message_id)
     if (response.ok && url.pathname === '/rest/v1/rpc/gridex_seal_e66_with_request_handoff_v1') {
       const sealed = await response.clone().json()
       if (sealed?.state === 'complete') sealedValues = sealed.observationCount
@@ -1178,9 +1193,9 @@ if (useNativeTransportProof) {
       },
       startDate,
     )
+    firstDeliveryWire = wire
     acceptIncoming(mailboxSource(wire, SHARED_ADDRESS))
-    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
-    for (let i = 0; i < (simulated ? 22 : 4) && !sealedValues; i++) {
+    for (let i = 0; i < 22 && !sealedValues; i++) {
       const run = await runInboundEdielMailEngine({
         environment,
         actorUserId: users[2].id,
@@ -1208,9 +1223,9 @@ if (useNativeTransportProof) {
     const policy = resolveCanonicalMessagePolicy(message)!
     const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
     const issuer = utiltsIssuerIdentityFacts({ authority, message, policy })
-    if (simulated) expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
-    else
-      expect(issuer).toMatchObject({ status: 'held', holdReason: 'ediel_utilts_identity_history_coverage_unavailable' })
+    expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
+    const { mailChecksSummary } = await import('@/lib/ediel/utilts/mailChecks')
+    expect(await mailChecksSummary(company, message.id)).toContain('DMARC okänd')
     const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
     const { NextRequest } = await import('next/server')
     const res = await POST(
@@ -1231,18 +1246,12 @@ if (useNativeTransportProof) {
     const { data } = await res.json()
     expect(res.ok).toBe(true)
     expect(normalizationErrors).toEqual([])
-    expect(sealedValues).toBe(simulated ? 96 : 0)
-    if (simulated) expect(data).toMatchObject({
+    expect(sealedValues).toBe(96)
+    expect(data).toMatchObject({
       sourceRows: 96,
       needsReview: 0,
       readyForPricing: 1,
       results: [{ status: 'ready_for_pricing', sourceRows: 96, underlayId: expect.any(String) }],
-    })
-    else expect(data).toMatchObject({
-      sourceRows: 0,
-      needsReview: 1,
-      readyForPricing: 0,
-      results: [{ status: 'needs_review', underlayId: null, historyNeed: { customerId, meteringPointId: pointId } }],
     })
     stack.signIn(REGISTRAR, company)
     await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
@@ -1265,26 +1274,135 @@ if (useNativeTransportProof) {
       billingMonth: month,
       activePath: { provider: 'file_export', environment },
     })
-    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(!simulated)
-    if (simulated) {
-      expect(drafts).toMatchObject([{
-        customerId, billingMonth: month, underlayId: data.results[0].underlayId,
-        totalKwh: 96, status: 'ready_for_review', blocker: null,
-        customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
-      }])
-      // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
-      expect(drafts[0].amountIncVat).toBe(120)
-      const invoiceExportItemId = drafts[0].invoiceExportItemId!
-      expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
-      expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
-        lifecycleStage: 'invoice_projected',
-        customer: { id: customerId },
-        invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
-      })
-    } else {
-      expect(drafts).toEqual([])
-      expect(after.includes('name="approval_selection_sha256"')).toBe(false)
-    }
+    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(false)
+    firstDraftId = drafts[0].customerInvoiceId
+    expect(drafts).toMatchObject([
+      {
+        customerId,
+        billingMonth: month,
+        underlayId: data.results[0].underlayId,
+        totalKwh: 96,
+        status: 'ready_for_review',
+        blocker: null,
+        customerInvoiceId: expect.any(String),
+        invoiceExportItemId: expect.any(String),
+      },
+    ])
+    // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
+    expect(drafts[0].amountIncVat).toBe(120)
+    const invoiceExportItemId = drafts[0].invoiceExportItemId!
+    expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
+    expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
+      lifecycleStage: 'invoice_projected',
+      customer: { id: customerId },
+      invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
+    })
     expect(boundary.deliveries).toHaveLength(1)
   }, 300000)
+  it.each(['dubblett 505', 'dubblett 203', 'felaktig avsändare', 'läsfel'])(
+    'stoppar %s i samma brevlåda efter första utkastet',
+    async (kind) => {
+      stack.signIn(users[2].id, company)
+      const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
+      const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+      const { listEdielMessages } = await import('@/lib/ediel/db')
+      const before = await listEdielMessages({ companyId: company, direction: 'inbound', family: 'UTILTS' })
+      const duplicate = kind.startsWith('dubblett')
+      let wire = await simulatedMeterDay(
+        {
+          companyId: company,
+          actorUserId: users[2].id,
+          customerId,
+          siteId,
+          pointId,
+          gridId: networkId,
+          external: point,
+          sender: supplierId,
+          agent: transportId,
+        },
+        startDate,
+        duplicate ? '1' : kind === 'läsfel' ? '3' : '2',
+      )
+      if (kind === 'dubblett 203') {
+        const original = firstDeliveryWire.match(/UNZ\+1\+([^']+)'/)![1]
+        wire = firstDeliveryWire.replaceAll(original, crypto.randomUUID().replaceAll('-', '').slice(0, 14))
+      }
+      const report = kind === 'felaktig avsändare' ? 'fail' : 'pass'
+      const header =
+        'Authentication-Results: mx.example.invalid; spf=pass; dkim=pass; dmarc=' +
+        report +
+        '\r\nReceived: from sender.invalid by mx.example.invalid with ESMTPS\r\n' +
+        (report === 'fail' ? 'Authentication-Results: mx.example.invalid; spf=pass; dkim=pass; dmarc=pass\r\n' : '')
+      acceptIncoming(Buffer.concat([Buffer.from(header), mailboxSource(wire, SHARED_ADDRESS)]))
+      failIssuerRead = kind === 'läsfel'
+      try {
+        const result = await runInboundEdielMailEngine({
+          environment,
+          actorUserId: users[2].id,
+          sharedOnly: true,
+          force: true,
+          resumeDurableE66: true,
+        })
+        const messages = await listEdielMessages({ companyId: company, direction: 'inbound', family: 'UTILTS' })
+        const added = messages.filter((row) => !before.some((prior) => prior.id === row.id))
+        const [m] = added
+        const replies = await listEdielMessages({ companyId: company, direction: 'outbound', family: 'APERAK' })
+        const related = replies.filter((row) => row.related_message_id === m?.id)
+        expect(result.failedJobs).toBe(0)
+        expect(result.debug.autoProcessErrors).toEqual([])
+        expect(added).toHaveLength(1)
+        if (duplicate) {
+          expect(related).toHaveLength(1)
+          expect(related[0].ack_outcome).toBe('negative')
+          const finished = await stack.db().query(
+            `select w.phase, w.lease_token is null as released, r.response_message_id
+               from gridex_e66_intake.work w join gridex_e66_intake.registration_rejections r using (source_id)
+              where w.company_id=$1 and w.source_id=$2 and r.completed_at is not null`,
+            [company, m.id],
+          )
+          expect(finished.rows).toEqual([
+            { phase: 'registration_rejected', released: true, response_message_id: related[0].id },
+          ])
+          expect(related[0].raw_payload).toContain('+' + kind.slice(-3) + '::260+')
+          expect(related[0].raw_payload).toContain('ERC+42')
+          expect(related[0].raw_payload?.includes('RFF+ACW')).toBe(kind === 'dubblett 505')
+        } else {
+          expect(related.some((row) => row.ack_outcome === 'positive')).toBe(false)
+          const reviews = await stack.db().query(
+            `select status from public.ediel_manual_review_items where company_id=$1 and ediel_message_id=$2
+              and issue_type='UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE'`,
+            [company, m.id],
+          )
+          expect(reviews.rows).toEqual([{ status: 'open' }])
+          if (failIssuerRead) {
+            expect(failedReads).toBeGreaterThanOrEqual(2)
+            expect(reviewWrites).toContain(m.id)
+          } else {
+            const { mailChecksSummary } = await import('@/lib/ediel/utilts/mailChecks')
+            expect(await mailChecksSummary(company, m.id)).toContain('DMARC underkänd')
+          }
+        }
+        const { listInvoiceReviewRows } = await import('@/lib/billing/invoiceReviewData')
+        expect(
+          await listInvoiceReviewRows({
+            companyId: company,
+            billingMonth: startDate.slice(0, 7),
+            activePath: { provider: 'file_export', environment },
+          }),
+        ).toMatchObject([
+          {
+            customerInvoiceId: firstDraftId,
+            customerId,
+            totalKwh: 96,
+            amountIncVat: 120,
+            status: 'ready_for_review',
+          },
+        ])
+        expect(boundary.deliveries).toHaveLength(1)
+      } finally {
+        failIssuerRead = false
+      }
+    },
+    180000,
+  )
 }
