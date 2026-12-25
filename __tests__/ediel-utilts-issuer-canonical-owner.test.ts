@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {createHash} from 'node:crypto'
-const io=vi.hoisted(()=>({rpc:vi.fn(),registry:vi.fn()}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc}}))
+const io=vi.hoisted(()=>({rpc:vi.fn(),registry:vi.fn(),review:vi.fn()}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{rpc:io.rpc,from:(table:string)=>{expect(table).toBe('ediel_manual_review_items');return {upsert:io.review}}}}))
 vi.mock('@/lib/ediel/rulebook/canonicalRulePackRegistry',()=>({resolveCanonicalRulePack:io.registry}))
 import * as engine from '@/lib/ediel/utiltsEngine'
 import {resolveCanonicalRuntimeDecisionWithRegistry,readCanonicalUtiltsIssuerIdentityAuthority,finalizeCanonicalUtiltsRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
@@ -79,8 +79,11 @@ describe('same-owner UTILTS issuer authority integration',()=>{
   const message=source();message.raw_payload=recountEdifactUnt(message.raw_payload!.replace('IDE+24+GRIDEX2607E66001','IDE+24+'))
   if(kind==='returned')io.rpc.mockResolvedValue({data:null,error:{message:'network unavailable'}})
   else io.rpc.mockRejectedValue(new Error('network unavailable'))
+  io.review.mockReset().mockResolvedValue({error:null})
   const run=vi.spyOn(engine,'runUtiltsRuntimeForMessage')
   const decision=await resolveCanonicalRuntimeDecisionWithRegistry(message)
+  expect(io.review).toHaveBeenCalledWith(expect.objectContaining({company_id:company,ediel_message_id:message.id,status:'open'}),
+    {onConflict:'ediel_message_id,issue_type',ignoreDuplicates:true})
   expect(run.mock.calls.filter(([,options])=>!options?.guideOnly)).toHaveLength(1)
   expect(decision.responsePlan).toContainEqual(expect.objectContaining({family:'APERAK',outcome:'negative',applicationErrors:expect.arrayContaining([expect.objectContaining({ercCode:'41',fieldCode:'505'})])}))
   expect(decision.utiltsTransactionValidation?.transactions.every(own=>own.disposition!=='accepted')).toBe(true)

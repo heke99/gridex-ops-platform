@@ -9,6 +9,7 @@ import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactToken
 import { escapeEdifactValue } from '@/lib/ediel/core/edifactSerializer'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { canonicalUtiltsTransactions } from '@/lib/ediel/utilts/canonicalObservationScope'
+import { issuerHeaderTuple } from '@/lib/ediel/utiltsEngine'
 import { resolveUtiltsHeaderGuideIssues } from '@/lib/ediel/utilts/headerGuide'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { originalAckPartyIdentities, originalAckLegalNadSegment } from '@/lib/ediel/core/originalAckPartyIdentities'
@@ -42,6 +43,8 @@ export type AperakEngineApplicationError = {
 }
 
 export type AperakEngineSource = {
+  companyId?: string | null
+  environment?: string
   id: string
   rawPayload?: string | null
   messageFamily: string
@@ -253,6 +256,11 @@ export function renderAperakEdiel(params: {
     const derived = [...new Set(resolveUtiltsHeaderGuideIssues(source, messageCode)
       .map(issue => [issue.aperakErcCode, issue.aperakFieldCode, issue.aperakText])
       .map(error => JSON.stringify(error)))].sort()
+    const issuerTuple = issuerHeaderTuple(params.applicationErrors, params.source)
+    if (issuerTuple) {
+      derived.push(issuerTuple)
+      derived.sort()
+    }
     const supplied = (params.applicationErrors ?? []).map(error => JSON.stringify([error.ercCode, error.fieldCode, error.text])).sort()
     if (!unh || segmentComposite(unh, 2, wire.una)[0] !== 'UTILTS' || !validateEdifactSyntax(source).ok
       || derived.length === 0 || JSON.stringify(derived) !== JSON.stringify(supplied)) {
