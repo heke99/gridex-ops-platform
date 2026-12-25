@@ -1,9 +1,12 @@
 {
- "sha": "ea8932cfcdf7c22354d439caf322a58a1fb7b360",
- "shards": 1,
+ "sha": "43e52e18220f723c41d2e3b4f84f3d63d77edb77",
+ "shards": 2,
  "typecheck": false,
  "files": [
-  "__tests__/r4456-certificate-in-service.test.ts"
+  "__tests__/energy-lookup-cache-purge-cron.test.ts",
+  "__tests__/r4456-cron-restart.test.ts",
+  "__tests__/svk-backoff-metadata-write.test.ts",
+  "__tests__/svk-reconciliation-retry-bound.test.ts"
  ],
  "native": []
 }
