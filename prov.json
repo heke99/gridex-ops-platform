@@ -1,24 +1,9 @@
 {
- "sha": "233c76b0ec4a618125d303dbb0818b24e7370df7",
- "shards": 2,
- "typecheck": true,
- "files": [
-  "__tests__/billing-ended-supply-market-start.test.ts",
-  "__tests__/billing-gate-admin-move-out.test.ts",
-  "__tests__/billing-underlay-interval-coverage.test.ts",
-  "__tests__/billing-underlay-receipt-recovery.test.ts",
-  "__tests__/ediel-r443-supply-period-billing.test.ts",
-  "__tests__/ediel-u-09-estimate-never-actual.test.ts",
-  "__tests__/ops-1811b-13-contract-coverage-confirmed-start.test.ts",
-  "__tests__/r443-billing-month-held-points.test.ts",
-  "__tests__/r443-billing-underlay-overlap.test.ts",
-  "__tests__/r4456-agent-full-month.test.ts",
-  "__tests__/r4456-agent-supply-chain.test.ts",
-  "__tests__/r4456-agent-supply-clock.test.ts",
-  "__tests__/r4456-billing-stockholm-boundaries.test.ts",
-  "__tests__/r4456-f1b-monthly-batch.test.ts",
-  "__tests__/r4456-planned-move-out-history-need.test.ts",
-  "__tests__/r4456-z05lk-billing.test.ts"
- ],
- "native": []
+ "sha": "3e0772de1fc608191f751262902fb22f55091565",
+ "shards": 1,
+ "typecheck": false,
+ "files": [],
+ "native": [
+  "scripts/ediel-sc014-technical-intake-native.test.ts"
+ ]
 }
