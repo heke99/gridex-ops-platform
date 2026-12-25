@@ -92,6 +92,8 @@ export function outboxErrorText(lastError: unknown, blocked = false): string | n
   if (lastError.includes('ediel_permission_termination_date_not_today')) return 'Uppsägningen skickades inte: den bär ett tidigare datum. Begär uppsägningen igen, så skapas en ny med dagens datum.'
   if (lastError.includes('ediel_permission_correction_date_not_today')) return 'Rättelsen skickades inte: den bär ett tidigare datum. Gör om rättelsen med dagens datum.'
   if (lastError === 'Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.') return lastError
+  if (lastError.startsWith('ediel_smtp_connection_retry_wait: ')) return 'E-postservern gick inte att nå. Meddelandet är osänt och försöks igen av sig självt.'
+  if (lastError.startsWith('ediel_unsent_retry_wait: ')) return 'Ett tillfälligt fel stoppade sändningen. Meddelandet är osänt och försöks igen av sig självt.'
   const edition = 'outbound_dispatch_prodat_edition_expired: '
   if (lastError.startsWith(edition)) {
     const hint = lastError.slice(edition.length).trim()

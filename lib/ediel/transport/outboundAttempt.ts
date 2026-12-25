@@ -12,7 +12,8 @@ import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackE
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import { sendEdielEmail, type SendEdielEmailInput } from '@/lib/email/sendEdielEmail'
-import { SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError } from './smtpOutcome'
+import { isSmtpConnectFailure, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from './smtpOutcome'
+import { isTemporaryFault } from './temporaryFault'
 import { smtpErrorEvidence, smtpResultEvidence } from './smtpEvidence'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { OutboundDispatchOwner } from '@/lib/ediel/sources/correctionOutboundDispatch'
@@ -115,6 +116,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
     ? context.owner : null
   let capturedSmtpEndpoint: unknown = null
   let requireReleaseReceipt = false
+  let neverCalled: unknown = null
   let prepared = false, entered = false, observed = false, callbackUsed = false
   const call = async (action: string, extra: Record<string, unknown> = {}): Promise<Receipt> => {
     const localBinding = localWorker && capturedSmtpEndpoint && (action === 'prepare' || action === 'enter')
@@ -177,6 +179,8 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
       } catch (error) {
         // This SQL refusal is only raised before entry and rolls back the RPC.
         if (isCancelledAperakTransport(error) || isCancelledProdatTransport(error, message) || isEdielWorkerFenceLost(error) || edielNewBusinessRefusal(error)) entered = false
+        // SMTP is only called after a confirmed entry. If the entry committed anyway, the journal gets this as its outcome.
+        else if (entered && isTemporaryFault(error)) neverCalled = error
         throw error
       }
       if (authorization.proceed !== true) throw new Error('ediel_transport_entry_denied')
@@ -195,13 +199,19 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
     if (error instanceof AcceptedProjection) return error.result
     if (entered) {
       if (!observed) {
-        const result = smtpErrorEvidence(error)
+        const result = smtpErrorEvidence(neverCalled ? new SmtpUnsentError('before_provider_call', neverCalled) : error)
         let receipt: Receipt | undefined
         try { receipt = await call('observe', { result }) } catch { /* committed entry remains no-resend authority */ }
         if (error instanceof SmtpCertificateRejectedBeforeSmtpError && receipt?.state === 'observed'
           && receipt.classification === 'pre_connect_negative'
           && typeof receipt.observedAt === 'string' && Number.isFinite(Date.parse(receipt.observedAt))) {
           throw error
+        }
+        // Nothing was handed to the mail library. The journal decides again before the row is queued.
+        if (error instanceof SmtpUnsentError && error.phase === 'before_provider_call') throw error
+        if ((error instanceof SmtpUnsentError || isSmtpConnectFailure(error)) && receipt?.state === 'observed'
+          && receipt.classification === 'pre_connect_negative') {
+          throw error instanceof SmtpUnsentError ? error : new SmtpUnsentError('before_implicit_tls', error)
         }
         const code = result.smtpCode
         const replyCode = result.error.response?.match(/^([45]\d{2})(?:[ -]|$)/)?.[1]
@@ -251,7 +261,9 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
           }
         }
       }
-      throw error instanceof SmtpDeliveryUncertainError ? error : new SmtpDeliveryUncertainError(error)
+      const uncertain = error instanceof SmtpDeliveryUncertainError ? error : new SmtpDeliveryUncertainError(error)
+      uncertain.smtpNeverCalled = neverCalled !== null
+      throw uncertain
     }
     if (prepared) {
       let receipt: Receipt | undefined

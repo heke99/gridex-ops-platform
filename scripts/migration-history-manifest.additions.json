@@ -921,6 +921,7 @@
     "20270120655401_company_invoice_reference.sql": "134f4c414bc85947255bef5527ffd0ef57caef2a9f8ce920cd922eaf00c1e1db",
     "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661",
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
-    "20270120655701_attestation_lock_order.sql": "58a5247ee806f49e19dddee8c16fed210302158720f9b5de6cd41fabe1f80adf"
+    "20270120655701_attestation_lock_order.sql": "58a5247ee806f49e19dddee8c16fed210302158720f9b5de6cd41fabe1f80adf",
+    "20270120656001_ediel_unsent_outbox_retry.sql": "7d1143c31889e5839be0c69ff23af6de945924da2fe74f002c0d5480e211a263"
   }
 }

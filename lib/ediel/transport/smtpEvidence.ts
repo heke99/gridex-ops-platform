@@ -1,4 +1,4 @@
-import { SmtpCertificateRejectedBeforeSmtpError } from './smtpOutcome'
+import { SmtpCertificateRejectedBeforeSmtpError, SmtpUnsentError } from './smtpOutcome'
 
 type SmtpResult = { accepted: unknown[]; rejected: unknown[]; messageId?: string; response?: string }
 
@@ -23,6 +23,12 @@ export function smtpErrorEvidence(error: unknown) {
     return { smtpCode: null, queueId: null,
       error: {message:error.message, code:error.tlsCode, phase:'implicit_tls_handshake',
         command:null, responseCode:null, response:null, syscall:null} }
+  }
+  if (error instanceof SmtpUnsentError) {
+    const cause = error.cause as { code?: unknown; syscall?: unknown } | null | undefined
+    return { smtpCode: null, queueId: null,
+      error: {message:error.message, code:typeof cause?.code === 'string' ? cause.code : error.code, phase:error.phase,
+        command:null, responseCode:null, response:null, syscall:typeof cause?.syscall === 'string' ? cause.syscall : null} }
   }
   const e = error as { message?: unknown; code?: unknown; command?: unknown; responseCode?: unknown; response?: unknown; syscall?: unknown } | null
   const response = typeof e?.response === 'string' ? e.response : null

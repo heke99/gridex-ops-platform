@@ -16,7 +16,9 @@ import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
 import { expiredQueuedProdat } from '@/lib/ediel/rulebook/expiredQueuedProdat'
 import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
-import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
+import { isSmtpDeliveryUncertain, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from '@/lib/ediel/transport/smtpOutcome'
+import { isTemporaryFault } from '@/lib/ediel/transport/temporaryFault'
+import { retryUnsentOutboxItem } from '@/lib/ediel/outbox/unsentRetry'
 import { readAcceptedEdielTransportProjection } from '@/lib/ediel/transport/acceptedProjection'
 import { repairAcceptedEdielMessageProjection } from '@/lib/ediel/transport/acceptedProjectionRepair'
 import { CANCELLED_APERAK_TRANSPORT, EDIEL_WORKER_FENCE_LOST, isCancelledAperakTransport, isEdielWorkerFenceLost, LocalTestTransportWaitError, LocalTestTransportWaitUnconfirmedError, SmtpPermanentRejectionError, SmtpTransientRefusalWaitError } from '@/lib/ediel/transport/outboundAttempt'
@@ -124,7 +126,9 @@ export async function sendOutboxItem(params: {
   | { status: 'sent'; messageId: string | null; delivery: 'new_acceptance' | 'repaired_projection' }
   | { status: 'failed' | 'blocked' | 'delivery_uncertain'; messageId: string | null; error?: string | null; persistenceFailed?: boolean;
       /** OPS-1711-54: the transport accepted the message (verified) and only a local follow-up step failed. */
-      transportVerified?: true }
+      transportVerified?: true
+      /** The mail server could not be reached. The row waits, and the run must not try the rest of the queue. */
+      serverUnavailable?: true }
 > {
   const workerId = clean(params.workerId) ?? `ediel-outbox-direct-${params.actorUserId}`
   let sendAttemptId = clean(params.sendAttemptId)
@@ -480,7 +484,21 @@ export async function sendOutboxItem(params: {
       return { status: cancelled ? 'blocked' : 'failed', messageId: null, error: lastError }
     }
 
-    if (providerAccepted || isSmtpDeliveryUncertain(error)) {
+    // The file has certainly not left us: a server that cannot be reached, or a fault that can pass by itself.
+    let journalUncertain = false
+    const neverCalled = error instanceof SmtpDeliveryUncertainError && error.smtpNeverCalled
+    if (!providerAccepted && !directoryWait && (neverCalled || !isSmtpDeliveryUncertain(error))
+      && (neverCalled || error instanceof SmtpUnsentError || error instanceof SmtpCertificateRejectedBeforeSmtpError || isTemporaryFault(error))) {
+      const retry = await retryUnsentOutboxItem({ companyId, outboxId: params.outboxItemId, sendAttemptId, workerId, error: errorMessage })
+      if (retry.state === 'not_owned') throw new Error('ediel_outbox_claim_lost_before_status_update')
+      if (retry.state === 'queued' || retry.state === 'blocked') {
+        return { status: 'blocked', messageId: null, error: errorMessage, ...(retry.connection ? { serverUnavailable: true as const } : {}) }
+      }
+      if (retry.state === 'failed') return { status: 'failed', messageId: null, error: errorMessage }
+      journalUncertain = retry.state === 'may_have_left'
+    }
+
+    if (providerAccepted || journalUncertain || isSmtpDeliveryUncertain(error)) {
       if (error instanceof SmtpDeliveryUncertainError) providerMessageId = error.smtpMessageId ?? providerMessageId
       try {
         await updateOutboxStatus({

@@ -7,6 +7,7 @@ const labels: Readonly<Record<string, string>> = {
   waiting_new_business: 'Väntar på godkänt aktörstest',
   ediel_actor_test_watch: 'Aktörstest inte godkänt',
   ediel_response_risk: 'Hotad svarstid i Ediel',
+  ediel_outbox_unsent: 'Ediel-meddelande som inte har sänts',
   ediel_brp_loss_obstacle: 'Hinder för återställt balansansvar',
   ediel_brp_loss_restore: 'Återställ balansansvar',
   ediel_brp_loss_overdue: 'Fristen för återställt balansansvar har passerat',
