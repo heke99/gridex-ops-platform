@@ -21,6 +21,7 @@ import {
   resolveBasePriceSourceValues,
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
+import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
 import { ensureSpotPricesForBillingMonth } from "@/lib/pricing/spot/spotImportScheduler";
 import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import {
@@ -631,11 +632,15 @@ export async function calculatePricingPreviewForUnderlay(input: {
       sum, line.unroundedAmountExVat ?? invoiceDecimal(line.amountExVat),
     ), invoiceDecimal(0));
 
+  // Elmarknadslagen 12 kap. 28 §: ingen fakturarad för faktura- eller pappersfakturaavgift. Avtalet ändras inte.
+  const billableComponents = config.priceComponents.filter((priced) => !isInvoiceFeeComponent(priced));
+  if (!energyComponentsOnly && hasInvoiceFeeComponent(config.priceComponents)) warnings.push(INVOICE_FEE_WAIVED_NOTICE);
+
   const component = calculatePriceComponents({
     underlay,
     components: energyComponentsOnly
-      ? config.priceComponents.filter(isConsumptionCorrectionVariableComponent)
-      : config.priceComponents,
+      ? billableComponents.filter(isConsumptionCorrectionVariableComponent)
+      : billableComponents,
     baseAmountExVat: sumNet(base.lines),
     spotAmountExVat: zeroEnergy || spotLines.length ? sumNet(spotLines) : null,
     portfolioAmountExVat: zeroEnergy || portfolioLines.length ? sumNet(portfolioLines) : null,

@@ -694,7 +694,8 @@ export default function CommercialPricingEditor({
         Månadsavgift, generell fakturaavgift, miljöavgift, startavgift,
         administrationsavgift och brytavgift hanteras i de avtalsgemensamma
         fälten ovan. Här skapar du endast ytterligare komponenter, till exempel
-        pappersfakturaavgift eller ett kundvalbart tillägg.
+        ett kundvalbart tillägg. En avgift för fakturan, även på papper, kan
+        inte läggas till.
       </p>
       <div className="mt-4 space-y-4">
         {components.map((component, index) => (

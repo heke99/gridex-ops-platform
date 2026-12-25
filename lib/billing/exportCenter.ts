@@ -1,4 +1,5 @@
 import { createBillingExportBlockerTasks } from "@/lib/billing/exportBlockerTasks";
+import { INVOICE_FEE_WAIVED_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import {
   resolveInvoiceDeliveryFor,
@@ -339,12 +340,11 @@ export async function createBillingExportRun(input: {
         }))
       : [];
 
-    const pricingWarnings = pricing.warnings.map((warning) => ({
-      code: "pricing_warning",
-      severity: "warning",
-      title: "Prismotor behöver granskning",
-      description: warning,
-    }));
+    const pricingWarnings = pricing.warnings.map((warning) =>
+      warning === INVOICE_FEE_WAIVED_NOTICE
+        ? { code: "invoice_fee_waived", severity: "info", title: "Fakturaavgift", description: warning }
+        : { code: "pricing_warning", severity: "warning", title: "Prismotor behöver granskning", description: warning },
+    );
     const pricingBlockers =
       pricing.status === "success" && pricing.locked
         ? []

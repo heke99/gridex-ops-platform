@@ -1,12 +1,12 @@
 import Link from 'next/link'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { INVOICE_REFERENCE_LABELS, readInvoiceReference, type InvoiceReferenceView } from '@/lib/billing/invoiceReferenceModel'
-import { CONSUMER_OFFER_FORECAST_MESSAGE, INVOICE_FEE_NOTICE, zeroInvoiceFeeVersionHref } from '@/lib/customer-contracts/consumerInvoiceFee'
-import { listConsumerOffersWithInvoiceFee, listInvoiceFeeContracts } from '@/lib/customer-contracts/invoiceFeeReview'
+import { OFFER_INVOICE_FEE_MESSAGE, INVOICE_FEE_NOTICE, zeroInvoiceFeeVersionHref } from '@/lib/customer-contracts/invoiceFeeRule'
+import { listOffersWithInvoiceFee, listInvoiceFeeContracts } from '@/lib/customer-contracts/invoiceFeeReview'
 
 const STATUS_LABELS: Record<string, string> = { pending_signature: 'Väntar på signering', signed: 'Tecknat', active: 'Aktivt' }
-const CUSTOMER_LABELS: Record<string, string> = { private: 'konsument', both: 'konsument och företag' }
-const kronor = (value: number) => `${value.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr per faktura`
+const CUSTOMER_LABELS: Record<string, string> = { private: 'konsument', business: 'företag', both: 'konsument och företag' }
+const kronor = (value: number) => `${value.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kr i avtalet`
 
 async function loadReference(db: SupabaseClient, companyId: string): Promise<InvoiceReferenceView> {
   const { data, error } = await db.from('companies').select('id,billing_settings,support_email,phone').eq('id', companyId).maybeSingle()
@@ -28,7 +28,7 @@ export async function invoiceLawPanel(input: {
   const [reference, fees] = await Promise.all([
     loadReference(input.db, input.companyId).catch(() => null),
     input.canReadContracts
-      ? Promise.all([listInvoiceFeeContracts(input.db, input.companyId), listConsumerOffersWithInvoiceFee(input.db, input.companyId)])
+      ? Promise.all([listInvoiceFeeContracts(input.db, input.companyId), listOffersWithInvoiceFee(input.db, input.companyId)])
         .then(([contracts, offers]) => ({ ...contracts, offers })).catch(() => null)
       : null,
   ])
@@ -44,15 +44,15 @@ export async function invoiceLawPanel(input: {
       </section>
       {input.canReadContracts ? (
         <section aria-labelledby="fakturaavgift" className="space-y-3">
-          <h2 id="fakturaavgift" className="text-lg font-semibold">Avtal med fakturaavgift</h2>
+          <h2 id="fakturaavgift" className="text-lg font-semibold">Avtal där fakturaavgiften inte tas ut</h2>
           <p className="text-sm text-slate-600">{INVOICE_FEE_NOTICE}</p>
           {!fees ? unread : (
             <>
               {fees.offers.length ? (
                 <div className="rounded border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
                   <h3 className="font-medium">Avtalsmallar med fakturaavgift</h3>
-                  <p className="mt-1">{CONSUMER_OFFER_FORECAST_MESSAGE}</p>
-                  <ul className="mt-2 list-disc pl-5">{fees.offers.map(offer => <li key={offer.id}>{offer.name}: {kronor(offer.feeSek)}, {CUSTOMER_LABELS[offer.customerType] ?? 'konsument'}{input.canCreateVersion ? <> · <Link href={zeroInvoiceFeeVersionHref(input.companyId, offer.id)} className="font-semibold underline">Skapa version med 0 kr</Link></> : null}</li>)}</ul>
+                  <p className="mt-1">{OFFER_INVOICE_FEE_MESSAGE}</p>
+                  <ul className="mt-2 list-disc pl-5">{fees.offers.map(offer => <li key={offer.id}>{offer.name}: {kronor(offer.feeSek)}, {CUSTOMER_LABELS[offer.customerType] ?? 'alla kunder'}{input.canCreateVersion ? <> · <Link href={zeroInvoiceFeeVersionHref(input.companyId, offer.id)} className="font-semibold underline">Skapa version med 0 kr</Link></> : null}</li>)}</ul>
                 </div>
               ) : null}
               {fees.contracts.length ? (
