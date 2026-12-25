@@ -113,12 +113,41 @@ it.each(principals.slice(0,3))('slutfakturerar tidigare kund vid kundbyte på sa
   // A new owner's request cannot be used to consume an interval twice.
   const sourceData=(await db.query<{contract:object,transaction_id:string}>(`select contract,transaction_id
     from gridex_utilts_binding.contracts where company_id=$1 and source_message_id=$2`,[company.id,source])).rows[0]
-  const attempt = async () => (await db.query(`select (public.gridex_consume_utilts_metering_v1($1,$2,$3,0,$4,$5)).id`,
-    [company.id,source,sourceData.transaction_id,company.actor,JSON.stringify(sourceData.contract)])).rows
+  const attempt = async (ordinal=0) => (await db.query(`select (public.gridex_consume_utilts_metering_v1($1,$2,$3,$6,$4,$5)).id`,
+    [company.id,source,sourceData.transaction_id,company.actor,JSON.stringify(sourceData.contract),ordinal])).rows
   const issues = async () => (await db.query(`select company_id,issue_type,status from ediel_unresolved_items
     where source_message_id=$1 and extracted_identifiers->>'reason'='metering_ownership_changed'`,[source])).rows
   expect(await issues()).toEqual([])
   const before=await history()
+  if(company.n===2) {
+    // The new customer's hour is valid while the former customer's site no longer agrees.
+    const closed=async()=> (await db.query(`select payload->>'meteringPointId' point from ediel_message_events where
+      company_id=$1 and ediel_message_id=$2 and payload->>'reason'='metering_ownership_changed'
+      and payload->>'result'='resolved'`,[company.id,source])).rows
+    const setSiteOwner=async (owner:string|null)=>{
+      await db.exec('reset role;set local session_replication_role=replica')
+      expect((await db.query('update customer_sites set grid_owner_id=$3 where company_id=$1 and id=$2 returning id',
+        [company.id,account.site,owner])).rows).toEqual([{id:account.site}])
+      await db.exec(`set local session_replication_role=origin;set local role service_role;set local request.jwt.claims='{"role":"service_role"}'`)
+    }
+    await db.exec('begin')
+    try {
+      await setSiteOwner(null)
+      expect(await attempt(0)).toEqual([{id:null}])
+      const open=await issues()
+      expect(open).toEqual([{company_id:company.id,issue_type:'billing_period_missing',status:'open'}])
+      expect(await attempt(24)).toEqual([{id:expect.any(String)}])
+      expect(await issues()).toEqual(open)
+      expect(await closed()).toEqual([])
+      expect(await attempt(0)).toEqual([{id:null}])
+      expect(await issues()).toEqual(open)
+      await setSiteOwner(company.grid)
+      expect(await attempt(0)).toEqual([{id:expect.any(String)}])
+      expect(await issues()).toEqual([{company_id:company.id,issue_type:'billing_period_missing',status:'resolved'}])
+      expect(await closed()).toEqual([{point:account.pointId}])
+      expect(await history()).toEqual(before)
+    } finally {await db.exec('rollback')}
+  }
   if(company.n!==2) {
     await db.transaction(async tx=>{
       await tx.exec('set local session_replication_role=replica')
@@ -220,7 +249,41 @@ it.each(principals.slice(0,3))('kan slutföra mottagningen efter rättad period 
       const again=(await reviews()).filter(row=>row.status==='open')
       expect(again).toEqual([{id:expect.any(String),status:'open',resolved:false}])
       await seed('update customer_supply_periods set id=$3 where company_id=$1 and id=$2',[c.id,replacement,id])
+      const evidence=async()=> (await db.query<{
+        receipt:{source_link_id:string;normalized_id:string;value_id:string};source_line_reference:string|null;quantity_kwh:string;value_kwh:string
+      }>(`select to_jsonb(r) receipt,l.source_line_reference,n.quantity_kwh,m.value_kwh
+        from gridex_utilts_binding.metering_application_receipts r
+        join metering_value_sources l on (l.company_id,l.id)=(r.company_id,r.source_link_id)
+        join normalized_metering_values n on (n.company_id,n.id)=(r.company_id,r.normalized_id)
+        join metering_values m on (m.company_id,m.id)=(r.company_id,r.value_id)
+        where r.company_id=$1 and r.source_message_id=$2 order by r.observation_ordinal`,[c.id,source])).rows
+      const original=await evidence()
+      expect(original).toHaveLength(24)
+      if(!ambiguous) {
+        // A single valid hour must not close a review when the last hour no longer replays.
+        const link=c.n===1
+        const change=link
+          ? 'update metering_value_sources set source_line_reference=$1 where id=$2 and company_id=$3'
+          : 'update normalized_metering_values set quantity_kwh=$1 where id=$2 and company_id=$3'
+        const last=original[23]
+        const target=link?last.receipt.source_link_id:last.receipt.normalized_id
+        await seed(change,[link?'changed':Number(last.quantity_kwh)+1,target,c.id])
+        expect(await replay(0,0)).toBe(1)
+        await expect(replay(23,23)).rejects.toMatchObject({message:link?'utilts_consumption_application_receipt_conflict':'utilts_consumption_existing_normalized_conflict'})
+        expect((await reviews()).filter(row=>row.status==='open')).toEqual(again)
+        expect(await history()).toEqual([{review:initial[0].id,point:a.pointId,actor:c.actor}])
+        await seed(change,[link?last.source_line_reference:last.quantity_kwh,target,c.id])
+      } else {
+        const last=original[23]
+        const change='update metering_values set value_kwh=$1 where id=$2 and company_id=$3'
+        await seed(change,[Number(last.value_kwh)+1,last.receipt.value_id,c.id])
+        expect(await replay(0,0)).toBe(1)
+        expect((await reviews()).filter(row=>row.status==='open')).toEqual(again)
+        expect(await history()).toEqual([{review:initial[0].id,point:a.pointId,actor:c.actor}])
+        await seed(change,[last.value_kwh,last.receipt.value_id,c.id])
+      }
       expect(await replay()).toBe(24)
+      expect(await evidence()).toEqual(original)
       expect((await reviews()).filter(row=>row.status==='open')).toEqual([])
       expect(await history()).toHaveLength(2)
       expect(await history()).toContainEqual({review:again[0].id,point:a.pointId,actor:c.actor})
