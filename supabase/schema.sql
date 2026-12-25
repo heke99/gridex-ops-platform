@@ -23024,7 +23024,7 @@ BEGIN
  is_utilts:=s->>'family'='UTILTS';cfg:=p_projection#>ARRAY['constraints',s->>'family'];
  IF NOT is_utilts THEN
   DECLARE
-   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT');
+   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(gridex_received_sources.received_prodat_spacing_v1(p_source_raw),'PRODAT');
    stamp text;
   BEGIN
    IF original_edition IS NULL THEN RETURN false; END IF;
@@ -23134,7 +23134,7 @@ BEGIN
  is_utilts:=s->>'family'='UTILTS';cfg:=p_projection#>ARRAY['constraints',s->>'family'];
  IF NOT is_utilts THEN
   DECLARE
-   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT');
+   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(gridex_received_sources.received_prodat_spacing_v1(p_source_raw),'PRODAT');
    stamp text;
   BEGIN
    IF original_edition IS NULL THEN RETURN false; END IF;
