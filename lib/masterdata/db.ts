@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isCustomerGridOwner } from "@/lib/grid-owners/customerGridOwner";
 import { supabaseService } from "@/lib/supabase/service";
 import { mintPublicResourceReference } from "@/lib/supabase/publicResourceReference";
 import type {
@@ -220,7 +221,7 @@ export async function listGridOwners(
     );
 
     if (!options.customerFlowOnly) return deduped;
-    return deduped.filter((row) => row.is_active && row.lifecycle_status !== "blocked" && row.excluded_from_electricity_scope !== true && row.is_electricity_grid_owner_scope === true && row.can_start_supplier_switch === true && Boolean(row.ediel_id));
+    return deduped.filter(isCustomerGridOwner);
   }
 
   if (!missingSchema(verifiedView.error)) throw verifiedView.error;

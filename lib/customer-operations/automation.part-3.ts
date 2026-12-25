@@ -1,5 +1,7 @@
 // Extracted from automation.ts; keep public imports on the facade module.
 
+import { isQueuedNormalSwitch, prepareQueuedSwitch } from '@/lib/operations/prepareQueuedSwitch'
+import { evaluateSwitchRequestReadiness } from '@/lib/operations/switchRequestReadiness'
 import { expiredNormalStart } from '@/lib/operations/retrySwitchStart'
 import { resolveSwitchReadinessDate } from '@/lib/operations/switchStartIntent'
 import { supabaseService } from '@/lib/supabase/service'
@@ -30,6 +32,26 @@ import type { JobOutcome, JobRow } from './automation.part-1'
 import { blockerResult, clean, missingSchema, nowIso, operationEventStatus, operationOutcomeMessage, operationTitle, projectCustomerApplicationContinuationState, record, retryAt, safeRunAfter, staleSnapshotReason, updateJob } from './automation.part-1'
 import { classifySupplierSwitchDispatch, linkOperationResources, normalizeVerifiedMeteringPointIdentity, persistSupplierSwitchBlockerMetadata, processCustomerDataRequest, processInboundResponse } from './automation.part-2'
 
+function contractOriginalUrl(contractId: string) {
+  return `/admin/ediel/contract-originals?contractId=${encodeURIComponent(contractId)}`
+}
+
+function switchCorrectionUrl(customerId: string, requestId: string | null, codes: string[]) {
+  if (codes.some(code => code === 'switch_contract_missing' || code.startsWith('contract_'))) {
+    return `/admin/customers/${customerId}?tab=contracts#contracts`
+  }
+  if (codes.some(code => code.startsWith('power_of_attorney_') || code === 'authorization_scope_missing')) {
+    return `/admin/customers/${customerId}?tab=authorization-documents`
+  }
+  if (requestId && codes.some(code => ['switch_start_date_invalid', 'supplier_switch_send_window_expired'].includes(code))) {
+    return `/admin/operations/switches/${requestId}`
+  }
+  if (codes.some(code => /^(?:meter|facility|grid_|price_area)/.test(code))) {
+    return `/admin/customers/${customerId}?tab=sites`
+  }
+  return `/admin/customers/${customerId}?tab=supplier-switch`
+}
+
 export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const siteId = job.customer_site_id
   if (!siteId) return { status: 'failed', result: { reason: 'missing_site_id' } }
@@ -40,27 +62,62 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     return { status: 'failed', result: { reason: 'site_not_found_or_wrong_tenant' } }
   }
   const operationId = job.operation_id ?? job.id
+  const jobPayload = record(job.payload)
+  const expectedId = clean(jobPayload.supplier_switch_request_id)
+  const contractId = clean(jobPayload.contract_id)
+  let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
+
+  async function review(code: string, message: string, requestId: string | null, originalContractId?: string): Promise<JobOutcome> {
+    const result = {
+      supplier_switch_request_id: requestId, reason_code: code, blocker_reason: message, blockers: [{ code, message }],
+      ...(originalContractId ? { contract_id: originalContractId } : {}),
+    }
+    await emitCustomerOperationEvent({
+      companyId: job.company_id, customerId: job.customer_id, actorUserId,
+      eventType: 'supplier_switch.blocked', title: 'Leverantörsbytet behöver kontrolleras', message,
+      customerSiteId: siteId, meteringPointId: job.metering_point_id, customerOperationJobId: job.id, operationId,
+      status: 'needs_review', severity: 'warning', actionRequired: true,
+      actionUrl: originalContractId ? contractOriginalUrl(originalContractId)
+        : requestId ? `/admin/operations/switches/${requestId}` : `/admin/customers/${job.customer_id}?tab=supplier-switch`,
+      payload: result, idempotencyKey: `supplier-switch-review:${job.id}:${code}`,
+    })
+    return { status: 'needs_review', result }
+  }
+
+  // A queued job may outlive its request. Never dispatch a later switch for
+  // this site in its place or create a new request to satisfy a stale job.
+  if ((jobPayload.requestedFrom === 'customer_card_normal_switch' &&
+       (!expectedId || !contractId || !existing || !isQueuedNormalSwitch(existing))) ||
+      (expectedId && existing?.id !== expectedId) ||
+      (existing && contractId && contractId !== (existing.contract_id ?? existing.customer_contract_id)) ||
+      (existing && job.metering_point_id && job.metering_point_id !== existing.metering_point_id)) {
+    return review('supplier_switch_reconcile_changed', 'Kontrollera vilket byte, avtal och vilken mätpunkt som gäller för anläggningen.', null)
+  }
+
   const [meteringPoints, powers] = await Promise.all([
-    listMeteringPointsForSite(supabaseService, siteId),
-    listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id),
+    listMeteringPointsForSite(supabaseService, siteId, job.company_id),
+    listPowersOfAttorneyByCustomerId(supabaseService, job.customer_id, { companyId: job.company_id }),
   ])
-  const siteReadiness = evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers })
-  const readiness = await resolveSwitchReadinessDate(supabaseService, {
-    readiness: siteReadiness, companyId: job.company_id, customerId: job.customer_id, siteId, contractId: clean(record(job.payload).contract_id), normalSwitch: !site.move_in_date,
+  const queued = existing && isQueuedNormalSwitch(existing)
+    ? await evaluateSwitchRequestReadiness(supabaseService, { request: existing, site, meteringPoints, powersOfAttorney: powers })
+    : null
+  const readiness = queued?.readiness ?? await resolveSwitchReadinessDate(supabaseService, {
+    readiness: evaluateSiteSwitchReadiness({ site, meteringPoints, powersOfAttorney: powers }),
+    companyId: job.company_id, customerId: job.customer_id, siteId, contractId, normalSwitch: !site.move_in_date,
   })
-  await syncOperationTasksFromReadiness(supabaseService, readiness)
+  await syncOperationTasksFromReadiness(supabaseService, readiness, job.company_id)
   let candidate = meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ?? null
   candidate = await normalizeVerifiedMeteringPointIdentity({ companyId: job.company_id, point: candidate })
   const meteringIdentity = getMeteringPointIdentity(candidate)
   // Signed-contract triggers enqueue directly, bypassing the enqueue helper's
   // facility gate. Resume the same scoped intake for already-claimed jobs too;
   // it verifies the contract, archived POA and recipient before queuing mail.
-  if (!site.facility_id || !meteringIdentity) {
+  if (!queued && (!site.facility_id || !meteringIdentity)) {
     const intakeDecision = await resumeCustomerIntake({
       companyId: job.company_id,
       customerId: job.customer_id,
       siteId,
-      contractId: clean(record(job.payload).contract_id),
+      contractId,
       actorUserId,
     })
     const waiting = intakeDecision.nextAction === 'wait_for_grid_owner'
@@ -90,35 +147,43 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
   const isGridOwnerReady = Boolean(verification?.canStartSupplierSwitch || (verification?.verificationStatus === 'verified' && verification?.verifiedForCustomerFlow))
 
   if (!site.facility_id || !meteringIdentity || !readiness.isReady || !candidate || !isGridOwnerReady) {
+    const codes = [
+      ...readiness.issues.map(issue => issue.code),
+      ...(!site.facility_id ? ['facility_id_missing'] : []),
+      ...(!isGridOwnerReady ? ['grid_owner_not_verified'] : []),
+    ]
     const labels = [
       !site.facility_id ? 'anläggnings-ID' : null,
       !meteringIdentity ? 'mätpunkt' : null,
       !isGridOwnerReady ? 'verifierad nätägare' : null,
-      ...readiness.issues.map((issue) => issue.title),
+      ...readiness.issues.map(issue => issue.code === 'switch_start_date_invalid' ? issue.description : issue.title),
     ].filter((value, index, values): value is string => Boolean(value) && values.indexOf(value) === index)
+    const message = `Saknas eller behöver kompletteras: ${labels.join(', ') || 'uppgifter för leverantörsbyte'}`
     await emitCustomerOperationEvent({
       companyId: job.company_id,
       customerId: job.customer_id,
       actorUserId,
       eventType: 'supplier_switch.blocked',
       title: 'Leverantörsbyte kan inte startas ännu',
-      message: `Saknas eller behöver kompletteras: ${labels.join(', ') || 'uppgifter för leverantörsbyte'}.`,
+      message,
       customerSiteId: siteId,
       meteringPointId: candidate?.id ?? null,
       customerOperationJobId: job.id,
       operationId,
-      actionUrl: `/admin/customers/${job.customer_id}?tab=supplier-switch`,
-      payload: { readiness, grid_owner_verification: verification, operation_id: operationId },
+      status: 'needs_review', severity: 'warning', actionRequired: true,
+      actionUrl: switchCorrectionUrl(job.customer_id, existing?.id ?? null, codes),
+      payload: { readiness, grid_owner_verification: verification, operation_id: operationId, supplier_switch_request_id: existing?.id ?? null },
       idempotencyKey: `supplier-switch-blocked:${job.id}`,
     })
-    return { status: 'needs_review', result: { readiness, grid_owner_verification: verification, blockers: labels } }
+    return { status: 'needs_review', result: {
+      readiness, grid_owner_verification: verification, blockers: labels, blocker_reason: message,
+      supplier_switch_request_id: existing?.id ?? null,
+    } }
   }
 
-  let existing = await findOpenSupplierSwitchRequestForSite(supabaseService, { companyId: job.company_id, customerId: job.customer_id, siteId })
-  const jobPayload = record(job.payload)
   const requestedStartDate = clean(jobPayload.requested_start_date) ?? site.move_in_date ?? null
   const requestType: SupplierSwitchRequestType = site.move_in_date ? 'move_in' : 'switch'
-  if (existing && expiredNormalStart(existing)) {
+  if (existing && !queued && expiredNormalStart(existing)) {
     const {ensureSupplierSwitchRequestForReadySite} = await import('./supplierSwitchOrchestration')
     const checked = await ensureSupplierSwitchRequestForReadySite({
       companyId:job.company_id,customerId:job.customer_id,siteId,meteringPointId:candidate.id,actorUserId,
@@ -138,28 +203,50 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     requestType,
     requestedStartDate,
     companyId: job.company_id,
-    contractId: clean(jobPayload.contract_id),
+    contractId,
     automationOrigin: 'customer_operation_job',
     automationKey: `customer-operation:${job.customer_id}:${siteId}:${candidate.id}`,
   })
 
-  await linkOperationResources({
+  const linkRequest = () => linkOperationResources({
     companyId: job.company_id,
     operationId,
     supplierSwitchRequestId: String(request.id),
   })
+  const queuedNormal = isQueuedNormalSwitch(request)
+  if (!queuedNormal) await linkRequest()
 
-  if (request.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
+  if (!queued && request.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
     return {status:'needs_review',result:{supplier_switch_request_id:request.id,blockers:request.metadata.supplier_switch_blockers}}
   }
-  const started = await startSupplierSwitchForWorker({
-    actorUserId,
-    customerId: job.customer_id,
-    switchRequestId: request.id,
-    siteId,
-    meteringPointId: candidate.id,
-    idempotencyKey: `customer-operation-start:${request.id}`,
-  }, authority)
+  const dispatch = async () => {
+    // Only the writer may link a queued switch to its operation. A concurrent
+    // job or a later receipt check must keep the original link intact.
+    if (queuedNormal) await linkRequest()
+    return startSupplierSwitchForWorker({
+      actorUserId,
+      customerId: job.customer_id,
+      switchRequestId: request.id,
+      siteId,
+      meteringPointId: candidate.id,
+      idempotencyKey: `customer-operation-start:${request.id}`,
+    }, authority)
+  }
+  const preparation = queuedNormal
+    ? await prepareQueuedSwitch(request, actorUserId, dispatch)
+    : { kind: 'prepared' as const, value: await dispatch() }
+  if (preparation.kind === 'review') {
+    return review(preparation.code, preparation.message, request.id, preparation.originalContractId)
+  }
+  if (preparation.kind === 'busy') {
+    if (job.attempts >= job.max_attempts) return review(preparation.code, preparation.message, request.id)
+    return { status: 'queued', runAfter: preparation.retryAfter, result: {
+      supplier_switch_request_id: request.id, reason_code: preparation.code, message: preparation.message,
+    } }
+  }
+  const started = preparation.kind === 'confirmed'
+    ? { ok: true as const, duplicate: true, dispatchReceipt: preparation.receipt }
+    : preparation.value
   if (!started.ok) {
     const classification = classifySupplierSwitchDispatch(started as unknown as Parameters<typeof classifySupplierSwitchDispatch>[0])
 
@@ -272,7 +359,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
       status: 'needs_review',
       severity: 'warning',
       actionRequired: true,
-      actionUrl: `/admin/customers/${job.customer_id}?tab=supplier-switch`,
+      actionUrl: switchCorrectionUrl(job.customer_id, request.id, classification.blockers.map(entry => entry.code)),
       payload: {
         supplier_switch_request_id: request.id,
         blockers: classification.blockers,
@@ -591,18 +678,21 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
       // A restricted customer gets no follow-up event (no further processing).
       if (restrictedByGdpr) return { outcome, error: null, terminal: false, statusNotPersisted: false, followUpEventFailed: false }
       try {
+        const heldContract = job.job_type === 'start_supplier_switch' && outcome.status === 'needs_review'
+          && ['customer_masterdata_source_held', 'prodat_new_agreement_requested_method_held'].includes(String(outcome.result?.reason_code))
+          ? clean(outcome.result?.contract_id) : null
         await emitCustomerOperationEvent({
           companyId: job.company_id,
           customerId: job.customer_id,
           eventType: `operation.${outcome.status}`,
           title: operationTitle(job.job_type),
-          message: operationOutcomeMessage(outcome.status, outcome.result),
+          message: (heldContract && clean(outcome.result?.blocker_reason)) || operationOutcomeMessage(outcome.status, outcome.result),
           customerSiteId: job.customer_site_id,
           meteringPointId: job.metering_point_id,
           customerOperationJobId: job.id,
           operationId: job.operation_id ?? job.id,
           status: operationEventStatus(outcome.status),
-          actionUrl: `/admin/customers/${job.customer_id}`,
+          actionUrl: heldContract ? contractOriginalUrl(heldContract) : `/admin/customers/${job.customer_id}`,
           payload: { job_type: job.job_type, result: outcome.result ?? {} },
           idempotencyKey: `operation-status:${job.id}:${outcome.status}`,
         })
@@ -740,6 +830,8 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
           completed_at: terminal ? nowIso() : null,
         })
         if (terminal) {
+          const actorIssue = job.job_type === 'start_supplier_switch' &&
+            ['supplier_switch_worker_scope_forbidden', 'ediel_tenant_actor_forbidden', 'ediel_tenant_permission_forbidden'].includes(message)
           await projectCustomerApplicationContinuationState({
             job,
             state: reviewTerminal ? 'manual_review' : 'failed',
@@ -751,13 +843,15 @@ export async function processCustomerOperationJobs(input: { workerId: string; li
             customerId: job.customer_id,
             eventType: reviewTerminal ? 'operation.needs_review' : 'operation.failed',
             title: operationTitle(job.job_type),
-            message: reviewTerminal ? 'Automationssteget behöver granskas innan ny körning.' : 'Automationssteget kunde inte slutföras och behöver granskas.',
+            message: actorIssue
+              ? 'Bytet kunde inte förberedas. Kontrollera att jobbet gäller rätt bolag, att bolaget är aktivt och att utföraren har ett godkänt medlemskap och behörighet för drift och kommunikation.'
+              : reviewTerminal ? 'Automationssteget behöver granskas innan ny körning.' : 'Automationssteget kunde inte slutföras och behöver granskas.',
             customerSiteId: job.customer_site_id,
             meteringPointId: job.metering_point_id,
             customerOperationJobId: job.id,
             operationId: job.operation_id ?? job.id,
             status: reviewTerminal ? 'needs_review' : 'failed',
-            actionUrl: `/admin/customers/${job.customer_id}`,
+            actionUrl: actorIssue ? `/admin/companies/${job.company_id}/users` : `/admin/customers/${job.customer_id}`,
             payload: {
               job_type: job.job_type,
               error: message,

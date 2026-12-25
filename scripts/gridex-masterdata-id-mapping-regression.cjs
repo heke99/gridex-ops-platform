@@ -20,8 +20,8 @@ function mustNotMatch(file, regex, why) {
 }
 
 const bridge = 'lib/grid-owners/platformGridOwnerResolver.ts'
-const apps = 'lib/website/customerApplications.ts'
-const adminActions = 'app/admin/customers/actions.ts'
+const apps = 'lib/website/customerApplicationCore.ts'
+const adminActions = 'app/admin/customers/actions.part-2.ts'
 
 // Normalization helper exists and covers all namespaces.
 mustInclude(bridge, 'export async function normalizeGridOwnerIdToOps', 'central OPS namespace normalization helper')

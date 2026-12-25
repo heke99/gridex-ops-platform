@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod";
+import { signedAgreementDocumentTiming, validateSignedAgreementFile } from "@/lib/customer-contracts/signingMethod";
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db";
 import { confirmStaffDynamicPriceConsentForImport } from "@/lib/customer-legal/dynamicPriceConsent";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -44,6 +44,8 @@ export async function importSignedAgreementForContract(input: {
   dynamicPriceConsentConfirmed: boolean;
   actorUserId: string;
 }): Promise<{ documentId: string }> {
+  const fileError = validateSignedAgreementFile(input.file);
+  if (fileError) throw new Error(fileError);
   // G2-DYNPRIS-SAMTYCKE: recorded with the staff actor before the import insert
   // fires the signing trigger; unconfirmed hourly/quarter contracts are refused.
   await confirmStaffDynamicPriceConsentForImport({

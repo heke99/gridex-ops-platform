@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveSwitchRuntimeEnvironment } from "@/lib/ediel/flows/switchEnvironment";
 import { planSwitchStart, recordSwitchDateTask, signedSwitchStart, switchStartSnapshot } from "@/lib/operations/switchStartIntent";
 import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -14,6 +15,7 @@ import {
   resolveOwnElectricitySupplier,
   setOwnElectricitySupplier,
 } from "@/lib/masterdata/selfSupplier";
+import { evaluateSignedSwitchReadiness } from "@/lib/operations/switchRequestReadiness";
 import { evaluateSiteSwitchReadiness } from "@/lib/operations/readiness";
 import {
   createSupplierSwitchEvent,
@@ -122,18 +124,25 @@ async function findBestSupplierSwitchRoute(params: {
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   gridOwnerId: string | null;
   companyId: string;
+  environment?: "test" | "production";
 }): Promise<RouteRow | null> {
   const { supabase, gridOwnerId, companyId } = params;
 
   if (!gridOwnerId) return null;
 
-  const preferred = await supabase
-    .from("communication_routes")
-    .select(
-      "id, route_type, route_name, target_system, target_email, is_active",
-    )
-    .eq("is_active", true)
-    .eq("route_scope", "supplier_switch")
+  function routes() {
+    const query = supabase
+      .from("communication_routes")
+      .select("id, route_type, route_name, target_system, target_email, is_active")
+      .eq("is_active", true)
+      .eq("route_scope", "supplier_switch");
+    if (!params.environment) return query;
+    return params.environment === "production"
+      ? query.eq("environment_type", "production")
+      : query.in("environment_type", ["tgt_test", "agt_test", "bilateral_test"]);
+  }
+
+  const preferred = await routes()
     .eq("grid_owner_id", gridOwnerId)
     .or(`company_id.eq.${companyId},company_id.is.null`)
     .order("created_at", { ascending: false })
@@ -143,13 +152,7 @@ async function findBestSupplierSwitchRoute(params: {
   if (preferred.error) throw preferred.error;
   if (preferred.data) return preferred.data as RouteRow;
 
-  const fallback = await supabase
-    .from("communication_routes")
-    .select(
-      "id, route_type, route_name, target_system, target_email, is_active",
-    )
-    .eq("is_active", true)
-    .eq("route_scope", "supplier_switch")
+  const fallback = await routes()
     .is("grid_owner_id", null)
     .or(`company_id.eq.${companyId},company_id.is.null`)
     .order("created_at", { ascending: false })
@@ -161,6 +164,7 @@ async function findBestSupplierSwitchRoute(params: {
 }
 
 async function ensureOutboundForSwitch(params: {
+  environment?: "test" | "production";
   supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
   userId: string;
   requestRow: Record<string, unknown> & {
@@ -206,7 +210,7 @@ async function ensureOutboundForSwitch(params: {
   }
 
   const route = await findBestSupplierSwitchRoute({
-    supabase,
+    supabase, environment: params.environment,
     gridOwnerId: requestRow.grid_owner_id,
     companyId: requestRow.company_id ?? "",
   });
@@ -215,7 +219,10 @@ async function ensureOutboundForSwitch(params: {
     ? mapRouteTypeToChannelType(route.route_type)
     : "unresolved";
 
+  // Z03 may only reuse a queue entry owned by this exact request in its
+  // original environment. A later change of environment must stop the reuse.
   const outboundPayload = {
+    ...(params.environment ? { environment: params.environment, operation_id: requestRow.id } : {}),
     switch_request_id: requestRow.id,
     request_type: requestRow.request_type,
     current_supplier_name: requestRow.current_supplier_name,
@@ -239,6 +246,7 @@ async function ensureOutboundForSwitch(params: {
       request_type: "supplier_switch",
       source_type: "supplier_switch_request",
       source_id: requestRow.id,
+      ...(params.environment ? { operation_id: requestRow.id } : {}),
       status: "queued",
       channel_type: channelType,
       payload: outboundPayload,
@@ -419,7 +427,7 @@ async function ensureSupplierRecord(params: {
 
 export async function createDynamicSupplierSwitchRequestAction(
   formData: FormData,
-): Promise<void> {
+): Promise<void | { code: string; message: string }> {
   const guard = await requireAdminActionAccess({ allOf: ["switching.write"] });
 
   const { supabase, user } = await getActor();
@@ -548,7 +556,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     throw new Error(
       ownSupplier
         ? "Inkommande leverantör saknas trots att riktningen är till oss."
-        : "Ingen egen leverantör kunde identifieras automatiskt. Välj eller skriv inkommande leverantör manuellt.",
+        : "Ingen egen leverantör kunde identifieras automatiskt. Be en plattformsadministratör bekräfta Egen elleverantör på bolagskortet och ladda sedan om kundkortet.",
     );
   }
 
@@ -649,7 +657,7 @@ export async function createDynamicSupplierSwitchRequestAction(
     listPowersOfAttorneyByCustomerId(supabase, customerId, { companyId }),
   ]);
 
-  const readiness = evaluateSiteSwitchReadiness({
+  let readiness = evaluateSiteSwitchReadiness({
     site: refreshedSite,
     meteringPoints,
     powersOfAttorney,
@@ -662,11 +670,12 @@ export async function createDynamicSupplierSwitchRequestAction(
     await assertNoActiveSwitchLifecycleBlock(supabase, {
       companyId, customerId, siteId, meteringPointId: scope.pointId, contractId: intent.contract.id,
     });
-    readiness.issues = readiness.issues.filter(issue => issue.code !== "move_in_date_missing");
-    readiness.isReady = readiness.issues.length === 0;
+    readiness = evaluateSignedSwitchReadiness({
+      site: refreshedSite, meteringPoints, powersOfAttorney, intent, pointId: scope.pointId,
+    });
   }
   const plan = intent ? planSwitchStart({ requestType, requestedStartDate }, intent) : null;
-  await syncOperationTasksFromReadiness(supabase, readiness);
+  await syncOperationTasksFromReadiness(supabase, readiness, companyId);
 
   if (!readiness.isReady || !readiness.candidateMeteringPointId) {
     await insertAuditLog({
@@ -692,7 +701,12 @@ export async function createDynamicSupplierSwitchRequestAction(
     revalidatePath(`/admin/customers/${customerId}`);
     revalidatePath("/admin/operations");
     revalidatePath("/admin/operations/tasks");
-    return;
+    return {
+      code: "readiness",
+      message: readiness.issues.some(issue => issue.code.startsWith("power_of_attorney"))
+        ? "Bytet har inte startat. Kontrollera fullmaktens omfattning, giltighet, anläggning och avtal under Fullmakt och komplett avtal. Se även Uppgifter."
+        : "Bytet har inte startat. Öppna Uppgifter för att se vilka uppgifter som saknas för anläggningen.",
+    };
   }
 
   const meteringPoint =
@@ -727,6 +741,9 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   if (normalSwitch && !intent) throw new Error("Kontrollera kundens signerade avtal och startval.");
+  const environment = normalSwitch && !plan?.review
+    ? await resolveSwitchRuntimeEnvironment({ companyId })
+    : undefined;
   const validationSnapshot = {
     ...(plan ? { startDateCalculation: plan.calculation } : {}),
     isReady: readiness.isReady,
@@ -738,9 +755,12 @@ export async function createDynamicSupplierSwitchRequestAction(
     validatedAt: new Date().toISOString(),
   };
 
-  const { data: requestRow, error: requestError } = await supabase
-    .from("supplier_switch_requests")
-    .insert({
+  // Use the same authenticated transaction as the operations view. It checks
+  // the writer, protected customer and dispatch evidence before committing
+  // the request and its creation event together.
+  const { data: created, error: requestError } = await supabase.rpc("gridex_create_supplier_switch_v1", {
+    p_company_id: companyId,
+    p_request: {
       customer_id: customerId,
       site_id: refreshedSite.id,
       metering_point_id: meteringPoint.id,
@@ -765,32 +785,41 @@ export async function createDynamicSupplierSwitchRequestAction(
       created_by: user.id,
       updated_by: user.id,
       company_id: companyId,
-    })
-    .select("*")
-    .single();
-
-  if (requestError) throw requestError;
-
-  await createSupplierSwitchEvent(supabase, {
-    switchRequestId: requestRow.id,
-    eventType: "created",
-    eventStatus: "success",
-    message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
-    companyId,
-    payload: {
-      requestType,
-      switchDirection,
-      ownSupplierResolution: ownSupplierLookup.resolution,
-      requestedStartDate: plan?.requested ?? requestedStartDate,
-      effectiveStartDate: plan?.date ?? requestedStartDate,
-      currentSupplierName,
-      currentSupplierOrgNumber,
-      incomingSupplierName,
-      incomingSupplierOrgNumber,
-      markedCurrentAsOwn: markCurrentSupplierAsOwn,
-      markedIncomingAsOwn: markIncomingSupplierAsOwn,
+    },
+    p_event: {
+      event_type: "created",
+      event_status: "success",
+      created_by: user.id,
+      message: plan?.review?.message ?? plan?.change ?? "Switchärende skapat från kundkortets dynamiska switchpanel.",
+      payload: {
+        requestType,
+        switchDirection,
+        ownSupplierResolution: ownSupplierLookup.resolution,
+        requestedStartDate: plan?.requested ?? requestedStartDate,
+        effectiveStartDate: plan?.date ?? requestedStartDate,
+        currentSupplierName,
+        currentSupplierOrgNumber,
+        incomingSupplierName,
+        incomingSupplierOrgNumber,
+        markedCurrentAsOwn: markCurrentSupplierAsOwn,
+        markedIncomingAsOwn: markIncomingSupplierAsOwn,
+      },
     },
   });
+  if (requestError?.code === "23514" && requestError.message === "supplier_switch_not_ready" &&
+      requestError.details?.split(",").includes("signed_pdf_not_archived_or_hash_mismatch")) {
+    return {
+      code: "signed_pdf_not_archived_or_hash_mismatch",
+      message: "Bytet har inte startat. Arkivet kunde inte bekräfta den signerade avtalsfilen. Be plattformsadministratören kontrollera arkiveringen av befintligt avtal. Registrera inte kunden på nytt.",
+    };
+  }
+  if (requestError) throw requestError;
+  const requestRow = created?.request;
+  if (!requestRow?.id || requestRow.company_id !== companyId ||
+      requestRow.customer_id !== customerId || requestRow.site_id !== siteId ||
+      requestRow.metering_point_id !== meteringPoint.id) {
+    throw new Error("Bytets sparade kund, bolag och anläggning kunde inte bekräftas.");
+  }
 
   if (plan?.review && intent) {
     await recordSwitchDateTask(supabase, { ...scope, contractId: intent.contract.id }, requestRow.id, plan, user.id);
@@ -800,13 +829,28 @@ export async function createDynamicSupplierSwitchRequestAction(
   }
 
   const outboundResult = await ensureOutboundForSwitch({
-    supabase,
+    supabase, environment,
     userId: user.id,
     requestRow: {
       ...requestRow,
       request_type: requestType,
     },
   });
+
+  if (normalSwitch && intent && plan) {
+    // The operator's queued request is also the source of the scheduled job.
+    // The job keeps its own operation id and the shared customer/site retry key.
+    const { enqueueSupplierSwitchAutomation } = await import("@/lib/customer-operations/automation");
+    await enqueueSupplierSwitchAutomation({
+      companyId, customerId, siteId, meteringPointId: meteringPoint.id,
+      actorUserId: user.id, source: "customer_card_normal_switch",
+      payloadContext: {
+        supplier_switch_request_id: requestRow.id,
+        contract_id: intent.contract.id,
+        requested_start_date: plan.date,
+      },
+    });
+  }
 
   await insertAuditLog({
     actorUserId: user.id,

@@ -35,6 +35,7 @@ import SelfBillingSettings from './SelfBillingSettings'
 import { readCompensationSettings, readProductionSettings } from '@/lib/production/companySettings'
 import { saveCompanyBrpAction, saveCompanyEdielActorAction } from './ediel-actions'
 import { reviewCompanyLegalProfileAction, saveCompanyProfileAction } from './company-profile-actions'
+import { OwnSupplier } from './OwnSupplier'
 import {
   checkCompanyDomainVerificationAction,
   resetEmailTemplateAction,
@@ -1493,6 +1494,7 @@ export default async function CompanyDetailPage({
         />
 
         <CompanyProfileEditor company={company} profile={tenantLegalProfile} />
+        <OwnSupplier company={row} />
         <ProductionSettingsSection companyId={company.id} settings={productionSettings} />
         <CompensationSettingsForm companyId={company.id} settings={compensationSettings} />
         <SelfBillingSettings companyId={company.id} actorUserId={admin.userId} />

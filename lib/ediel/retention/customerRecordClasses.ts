@@ -8,7 +8,7 @@ const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/),retentionCl
 const result=z.union([
  z.object({status:z.literal('submitted'),decisionId:uuid,sourceHash:hash,targetHash:hash,documentHash:hash,retentionClass,issuerQualified:z.boolean()}),
  z.object({status:z.enum(['held','approved','rejected']),decisionId:uuid.optional(),reviewId:uuid.optional(),missing:z.array(z.string()).optional()}),
- z.object({status:z.enum(['redacted','storage_purge_pending','storage_object_absent']),retentionClass,targetId:uuid,sourceHash:hash,byteLength:z.number().int().positive(),storagePath:z.string().nullable().optional(),replay:z.boolean()}),
+ z.object({status:z.enum(['redacted','storage_purge_pending','storage_object_absent']),retentionClass,targetId:uuid,sourceHash:hash,byteLength:z.number().int().positive(),storagePath:z.string().nullable().optional(),originalStoragePath:z.string().nullable().optional(),replay:z.boolean()}),
 ])
 export type CustomerRecordRetentionResult=z.infer<typeof result>
 async function call(name:string,companyId:string,args:Record<string,unknown>){

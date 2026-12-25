@@ -220,7 +220,7 @@ export async function runSwitchReadinessAction(
     powersOfAttorney,
   });
 
-  await syncOperationTasksFromReadiness(supabase, readiness);
+  await syncOperationTasksFromReadiness(supabase, readiness, companyId);
 
   await insertAuditLog({
     actorUserId: actor.id,
@@ -310,7 +310,7 @@ export async function createSupplierSwitchRequestAction(
     readiness: siteReadiness, companyId, customerId, siteId, normalSwitch: requestType === "switch",
   });
 
-  await syncOperationTasksFromReadiness(supabase, readiness);
+  await syncOperationTasksFromReadiness(supabase, readiness, companyId);
 
   if (!readiness.isReady || !readiness.candidateMeteringPointId) {
     const issues = (readiness.issues ?? [])

@@ -719,6 +719,15 @@ export function validateContractSigningChoice(
     if (choice.errors.signedAgreementFile) errors.signedAgreementFile = choice.errors.signedAgreementFile;
     return errors;
   }
+  // The signed one-off PDF import already requires an explicit invoice fee.
+  // Show the field error before the customer graph has been committed.
+  if (
+    choice?.ok && choice.importSignedAgreement && !params.contractOfferId &&
+    params.invoiceFeeSek == null && !params.optionalFeeLines?.length &&
+    ["fixed", "variable_monthly", "variable_hourly", "variable_quarterly"].includes(params.contractTypeOverride ?? "")
+  ) {
+    errors.invoiceFeeSek = "Ange fakturaavgiften i det undertecknade avtalet. Skriv 0 om det saknar fakturaavgift.";
+  }
   // "Send for signing" on a brand-new customer needs an address to send to.
   // Without it the customer would be created and the link silently skipped.
   // Existing-customer resolutions keep the stored email, so the form may be empty.

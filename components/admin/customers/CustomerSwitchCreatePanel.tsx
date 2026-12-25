@@ -2,7 +2,7 @@
 
 import { WithdrawalPreview } from './SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
-import { useEffect, useMemo, useState } from 'react'
+import { useActionState, useEffect, useMemo, useState } from 'react'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import { createDynamicSupplierSwitchRequestAction } from '@/app/admin/customers/[id]/switch-create-actions'
 import { useFormStatus } from 'react-dom'
@@ -48,6 +48,19 @@ function SubmitButton() {
  >
  {pending ? 'Startar leverantörsbyte...' : 'Starta leverantörsbyte'}
  </button>
+ )
+}
+
+function SwitchForm({ children }: { children: React.ReactNode }) {
+ const [message, submit] = useActionState(async (_: string | null, form: FormData) => {
+ const result = await createDynamicSupplierSwitchRequestAction(form)
+ return result?.message ?? null
+ }, null)
+ return (
+ <form action={submit} className="rounded-2xl border border-slate-200 p-5">
+ {children}
+ {message && <p role="alert" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{message}</p>}
+ </form>
  )
 }
 
@@ -146,7 +159,7 @@ export default function CustomerSwitchCreatePanel({
  <div className="mt-1">
  {ownSupplier
  ? `${ownSupplier.name}${ownSupplier.org_number ? ` • ${ownSupplier.org_number}` : ''}`
- : 'Välj vilken leverantör som är ert bolag innan bytet skickas vidare.'}
+ : 'Be en plattformsadministratör öppna Bolag, välja rätt bolagskort och bekräfta Egen elleverantör. Ladda sedan om kundkortet.'}
  </div>
 
  </div>
@@ -161,11 +174,7 @@ export default function CustomerSwitchCreatePanel({
  </div>
  ) : (
  sites.map((site) => (
- <form
- key={site.id}
- action={createDynamicSupplierSwitchRequestAction}
- className="rounded-2xl border border-slate-200 p-5 "
- >
+ <SwitchForm key={site.id}>
  <input type="hidden" name="customer_id" value={customerId} />
  <input type="hidden" name="site_id" value={site.id} />
 
@@ -213,7 +222,7 @@ export default function CustomerSwitchCreatePanel({
  <div className="mt-5">
  <SubmitButton />
  </div>
- </form>
+ </SwitchForm>
  ))
  )}
  </div>

@@ -8,13 +8,14 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
 import { getNewBusinessWait } from "@/lib/customer-contracts/waitingNewBusiness"
+import { archiveImportedContractPdf } from "@/lib/customer-contracts/importedContractArchive"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
 
 
 
-import { normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver"
+import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver"
 import { matchCustomerIdentity, type CustomerMatchSignal } from "@/lib/customers/matchingService"
 
 import type { IntakeActionState, IntakeField, IntakeFieldErrors, IntakeFormValues } from "./actionState"
@@ -235,7 +236,21 @@ export async function uploadCustomerIntakeDocuments(params: {
     const wait = params.contractId
       ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => "unknown" as const)
       : null;
-    result.uploadedLabels.push(wait === "unknown"
+    let archiveMissing = false;
+    if (params.contractId && wait && wait !== "unknown" && !wait.waiting) {
+      try {
+        await archiveImportedContractPdf({
+          companyId: params.companyId, customerId: params.customerId, contractId: params.contractId,
+          actorUserId: params.actorUserId,
+        });
+      } catch {
+        // The signed original is already saved. Retry from the contract card.
+        archiveMissing = true;
+      }
+    }
+    result.uploadedLabels.push(archiveMissing
+      ? "signerat avtal (originalet är sparat men arkivkopian saknas. Öppna Avtal och välj Skapa arkivkopia.)"
+      : wait === "unknown"
       ? "signerat avtal (det gick inte att kontrollera om avtalet väntar på bolagets aktörstest)"
       : wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
 
@@ -789,6 +804,9 @@ export async function createCustomerGraph(
     companyId: params.companyId,
   });
   const normalizedGridOwnerId = gridOwnerNormalization.opsGridOwnerId;
+  const pointNetwork = normalizedGridOwnerId && normalizedMeterPointId && params.duplicateResolution !== "update_existing"
+    ? await intakeGridOwnerEdielId(params.companyId, normalizedGridOwnerId)
+    : null;
   const billingSnapshot = buildBillingAddressSnapshot(params);
   const offer = params.contractOfferId
     ? await getContractOfferById(params.contractOfferId, params.companyId)
@@ -990,6 +1008,7 @@ export async function createCustomerGraph(
           status: "draft",
           measurement_type: params.siteType === "production" ? "production" : "consumption",
           reading_frequency: "hourly",
+          ...(pointNetwork ? { grid_owner_ediel_id: pointNetwork } : {}),
           grid_owner_id: normalizedGridOwnerId,
           price_area_code: params.priceAreaCode,
           grid_area_code: normalizeOptionalString(params.gridAreaCode),

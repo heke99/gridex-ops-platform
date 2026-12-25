@@ -16,10 +16,11 @@ import { resolveAdminTenantReadScope } from '@/lib/tenant/adminScope'
 import { listMeteringPointsBySiteIds } from '@/lib/masterdata/db'
 import {
  listSupplierSwitchCandidatePage,
- listPowersOfAttorneyByCustomerIds,
  listSupplierSwitchEventsByRequestIds,
 } from '@/lib/operations/db'
-import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
+import { evaluateSwitchList, listSwitchOutboundRequests } from '@/lib/operations/switchRequestList'
+import type { switchPreparation } from '@/lib/operations/switchRequestReadiness'
+import type { SwitchReadinessResult } from '@/lib/operations/types'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import {
  getSwitchLifecycle,
@@ -49,7 +50,9 @@ type SwitchesPageProps = {
 
 type SwitchRow = {
  request: Awaited<ReturnType<typeof listSupplierSwitchCandidatePage>>['items'][number]
- readiness: ReturnType<typeof evaluateSiteSwitchReadiness> | null
+ readiness: SwitchReadinessResult | null
+ preparation: ReturnType<typeof switchPreparation>
+ recalculatedDate: string | null
  outbound: OutboundRequestRow | null
  lifecycle: ReturnType<typeof getSwitchLifecycle>
  activation: SupplierSwitchActivationReadiness | null
@@ -217,19 +220,7 @@ export default async function AdminOperationsSwitchesPage({
  const [sites, events, outboundRequests, meteringPoints, marketStarts] = await Promise.all([
  sitesPromise,
  isPlatform ? listSupplierSwitchEventsByRequestIds(supabase, requestIds) : Promise.resolve([]),
- (async (): Promise<OutboundRequestRow[]> => {
- if (!requestIds.length) return []
- let outboundQuery = supabase.from('outbound_requests').select('*', { count: 'exact' })
- .eq('request_type', 'supplier_switch').eq('source_type', 'supplier_switch_request').in('source_id', requestIds)
- .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1000)
- if (companyId) outboundQuery = outboundQuery.eq('company_id', companyId)
- const result = await outboundQuery
- if (result.error) throw result.error
- if (!Array.isArray(result.data) || result.count !== result.data.length) throw new InvalidReadModelResponseError()
- for (const outbound of result.data) if (!requests.some(request => request.id === outbound.source_id && request.company_id === outbound.company_id)
- || outbound.source_type !== 'supplier_switch_request' || outbound.request_type !== 'supplier_switch') throw new InvalidReadModelResponseError()
- return result.data as OutboundRequestRow[]
- })(),
+ listSwitchOutboundRequests(supabase, companyId, requests),
  listMeteringPointsBySiteIds(supabase, siteIds, { companyId }),
  readResult(
  () => readConfirmedMarketStarts(supabase, requests.filter(request => request.status === 'accepted' && request.metering_point_id !== null)),
@@ -237,44 +228,9 @@ export default async function AdminOperationsSwitchesPage({
  ),
  ])
 
- const readinessMap = new Map<
- string,
- ReturnType<typeof evaluateSiteSwitchReadiness>
- >()
- const customerIds = Array.from(new Set(sites.map((site) => site.customer_id).filter(Boolean)))
- const powersOfAttorney = await listPowersOfAttorneyByCustomerIds(supabase, customerIds, {
- companyId,
- limit: Math.max(customerIds.length * 5, 100),
- })
- const powersOfAttorneyByCustomerId = new Map<string, typeof powersOfAttorney>()
-
- for (const powerOfAttorney of powersOfAttorney) {
- const current = powersOfAttorneyByCustomerId.get(powerOfAttorney.customer_id) ?? []
- current.push(powerOfAttorney)
- powersOfAttorneyByCustomerId.set(powerOfAttorney.customer_id, current)
- }
-
- for (const site of sites) {
- const readiness = evaluateSiteSwitchReadiness({
- site,
- meteringPoints: meteringPoints.filter((point) => point.site_id === site.id),
- powersOfAttorney: powersOfAttorneyByCustomerId.get(site.customer_id) ?? [],
- })
-
- readinessMap.set(site.id, readiness)
- }
-
- const allRows: SwitchRow[] = requests.map((request) => {
- const site = sites.find(site => site.id === request.site_id && site.company_id === request.company_id && site.customer_id === request.customer_id)
- const readiness = site ? readinessMap.get(site.id) ?? null : null
- const outbound =
- outboundRequests.find(
- (row) =>
- row.source_type === 'supplier_switch_request' &&
- row.source_id === request.id && row.company_id === request.company_id &&
- row.customer_id === request.customer_id && row.site_id === request.site_id
- ) ?? null
-
+ const evaluated = await evaluateSwitchList(supabase, { companyId, requests, sites, meteringPoints, outboundRequests, now })
+ const allRows: SwitchRow[] = evaluated.map(row => {
+ const { request, readiness, outbound, preparation } = row
  const activation = request.status === 'accepted' ? getVerifiedSupplierSwitchActivationReadiness(
  request, marketStarts.kind === 'unavailable' ? undefined : marketStarts.data.get(request.id.toLowerCase()) ?? null, now,
  ) : null
@@ -282,16 +238,10 @@ export default async function AdminOperationsSwitchesPage({
  request,
  readiness,
  activation,
- outboundRequest: outbound,
+ outboundRequest: preparation.queuedOnly ? null : outbound,
  })
 
- return {
- request,
- readiness,
- outbound,
- lifecycle,
- activation,
- }
+ return { ...row, lifecycle, activation }
  })
 
  const blockedCount = allRows.filter(
@@ -558,14 +508,15 @@ export default async function AdminOperationsSwitchesPage({
  </div>
  ) : (
  filteredRows.map((row) => {
- const { request, readiness, outbound, lifecycle, activation } = row
+ const { request, readiness, outbound, lifecycle, activation, preparation } = row
  const { closed, cancellation, paused, progress, showMissingReadiness } = getSupplierSwitchBusinessState(request, readiness, lifecycle.stage, activation)
  const companyWritable = writableCompanies.has(request.company_id ?? '')
  const site = siteById.get(request.site_id)
  const ownSite = site && site.company_id === request.company_id && site.customer_id === request.customer_id ? site : undefined
  const canValidate = canManage && companyWritable && !closed && !cancellation
  const canPrepare = canQueue && companyWritable && !closed && !cancellation && !paused && ownSite && readiness?.isReady
-   && lifecycle.stage === 'queued_for_outbound' && ['queued', 'submitted', 'accepted'].includes(request.status) && !outbound
+   && lifecycle.stage === 'queued_for_outbound' && !preparation.hasMessage
+   && (preparation.normal ? preparation.initial : ['queued', 'submitted', 'accepted'].includes(request.status) && !outbound)
  // The market confirmation and date decide activation. Pre-send checks can no longer be relevant.
  const queueLink = !closed && !cancellation && !paused && ownSite && lifecycle.stage === 'ready_to_execute'
  const facility = [ownSite?.site_name, ownSite?.facility_id].filter(Boolean).join(' · ') || 'Saknas'
@@ -594,7 +545,7 @@ export default async function AdminOperationsSwitchesPage({
            <input type="hidden" name="request_id" value={request.id} />
            <button>Kontrollera uppgifter</button>
          </form> : null}
-         {canPrepare ? <PrepareSwitchOutboundForm requestId={request.id} label="Förbered utskick" /> : null}
+         {canPrepare ? <PrepareSwitchOutboundForm requestId={request.id} initial={preparation.initial} label="Förbered utskick" /> : null}
          {queueLink ? <Link href="/admin/operations/ready-to-execute">Öppna aktiveringskön</Link> : null}
        </AdminActionsMenu> : null}
      </div>
@@ -602,6 +553,7 @@ export default async function AdminOperationsSwitchesPage({
    <dl className="mt-4 grid grid-cols-1 gap-3 break-words text-sm sm:grid-cols-2 xl:grid-cols-4 [&_dt]:text-slate-600 [&_dd]:font-medium [&_dd]:text-slate-950">
      <div><dt>Anläggning</dt><dd>{facility}</dd></div>
      <div><dt>Önskad leveransstart</dt><dd>{formatSupplierSwitchDate(request.requested_start_date)}</dd></div>
+     {row.recalculatedDate ? <div><dt>Tidigaste start vid förberedelse i dag</dt><dd>{formatSupplierSwitchDate(row.recalculatedDate)}</dd></div> : null}
      <div><dt>Bekräftad leveransstart</dt><dd>{formatSupplierSwitchDate(request.confirmed_start_date)}</dd></div>
      <div><dt>Ny elleverantör</dt><dd>{request.incoming_supplier_name ?? 'Saknas'}</dd></div>
    </dl>
@@ -609,6 +561,9 @@ export default async function AdminOperationsSwitchesPage({
      <h4 className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusStyle(lifecycle.stage)}`}>{progressTitle}</h4>
      {closed ? null : <p className="mt-2 font-medium">Nästa steg</p>}
      <p className={closed ? 'mt-2' : undefined}>{progressDescription}</p>
+     {preparation.queuedOnly ? <p>Begäran är köad. Meddelandet har ännu inte skapats.</p> : null}
+     {preparation.normal && !closed && readiness && !readiness.isReady && request.status === 'queued'
+       ? <p className="text-amber-900">{summarizeReadinessIssues(readiness)}</p> : null}
    </div>
    {!companyWritable && (canManage || canQueue) ? <p className="mt-2 text-sm text-slate-700">Ändringar är blockerade för bolaget.</p> : null}
    {queueLink && activationCompanies.has(request.company_id ?? '') ? (

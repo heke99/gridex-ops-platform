@@ -9,7 +9,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminActionAccess } from '@/lib/admin/guards'
 import { MASTERDATA_PERMISSIONS } from '@/lib/admin/masterdataPermissions'
 import { supabaseService } from '@/lib/supabase/service'
-import { evaluateSiteSwitchReadiness } from '@/lib/operations/readiness'
+import { evaluateSwitchRequestReadiness, isNormalSwitchRequest } from '@/lib/operations/switchRequestReadiness'
 import {
   archiveSupplierSwitchEvent,
   canWriteOperationTaskCompany,
@@ -20,6 +20,7 @@ import {
   listMeteringPointsForSite,
   listPowersOfAttorneyByCustomerId,
   syncCustomerOperationsForCustomer,
+  syncOperationTasksFromReadiness,
   syncCustomerOperationsForSite,
   updateOperationTaskStatus,
   updateSupplierSwitchRequestStatus,
@@ -292,9 +293,10 @@ export async function updateSupplierSwitchStatusFromAdminAction(
 export async function validateSupplierSwitchBeforeProcessingAction(
   formData: FormData
 ): Promise<void> {
-  await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
-
+  const access = await requireAdminActionAccess([MASTERDATA_PERMISSIONS.WRITE])
+  const scope = await resolveAdminTenantReadScope(access)
   const actor = await getActor()
+  if (actor.id !== access.userId) throw new Error('Unauthorized')
   const supabase = await createSupabaseServerClient()
 
   const requestId = formValue(formData, 'request_id') ?? ''
@@ -305,7 +307,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
 
   const request = await getSupplierSwitchRequestById(supabase, requestId)
 
-  if (!request) {
+  if (!request || (scope.companyId && request.company_id !== scope.companyId)) {
     throw new Error('Switchärendet hittades inte')
   }
 
@@ -315,21 +317,21 @@ export async function validateSupplierSwitchBeforeProcessingAction(
     throw new Error('Anläggningen för switchärendet hittades inte')
   }
 
+  const normal = isNormalSwitchRequest(request)
+  if (normal && (!request.company_id || request.company_id !== site.company_id || site.customer_id !== request.customer_id)) {
+    throw new Error('Bytets anläggning kan inte styrkas för kunden och bolaget.')
+  }
   const [meteringPoints, powersOfAttorney] = await Promise.all([
-    listMeteringPointsForSite(supabase, site.id),
-    listPowersOfAttorneyByCustomerId(supabase, request.customer_id),
+    listMeteringPointsForSite(supabase, site.id, request.company_id ?? undefined),
+    listPowersOfAttorneyByCustomerId(supabase, request.customer_id, { companyId: request.company_id }),
   ])
-
-  const readiness = evaluateSiteSwitchReadiness({
-    site,
-    meteringPoints,
-    powersOfAttorney,
+  const { readiness, plan, contractId } = await evaluateSwitchRequestReadiness(supabase, {
+    request, site, meteringPoints, powersOfAttorney,
   })
-
   const matchedMeteringPoint =
-    meteringPoints.find((point) => point.id === request.metering_point_id) ??
-    meteringPoints.find((point) => point.id === readiness.candidateMeteringPointId) ??
-    null
+    (!normal ? meteringPoints.find(point => point.id === request.metering_point_id) : null)
+    ?? meteringPoints.find(point => point.id === readiness.candidateMeteringPointId)
+    ?? null
 
   const matchedPowerOfAttorney =
     powersOfAttorney.find((poa) => poa.id === readiness.latestPowerOfAttorneyId) ??
@@ -366,6 +368,7 @@ export async function validateSupplierSwitchBeforeProcessingAction(
     latestPowerOfAttorneyStatus: matchedPowerOfAttorney?.status ?? null,
     latestPowerOfAttorneySignedAt: matchedPowerOfAttorney?.signed_at ?? null,
     requestedStartDate: request.requested_start_date ?? null,
+    ...(plan ? { contractId, startDateCalculation: plan.calculation } : {}),
   }
 
   let saved = await updateSupplierSwitchValidationSnapshot(supabase, {
@@ -414,7 +417,12 @@ export async function validateSupplierSwitchBeforeProcessingAction(
     },
   })
 
-  await syncCustomerOperationsForCustomer(supabase, saved.customer_id)
+  if (normal) {
+    // Re-running a generic site check here would create the unrelated move-in task again.
+    await syncOperationTasksFromReadiness(supabase, readiness, request.company_id ?? undefined)
+  } else {
+    await syncCustomerOperationsForCustomer(supabase, saved.customer_id)
+  }
 
   revalidatePath('/admin/operations')
   revalidatePath('/admin/operations/tasks')

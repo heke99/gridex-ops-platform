@@ -97,6 +97,7 @@ export async function createAuditLogEntry(
 export async function findExistingCustomerAuthorizationDocumentByFingerprint(
   supabase: SupabaseClient,
   params: {
+    companyId?: string;
     customerId: string;
     siteId?: string | null;
     documentType: "power_of_attorney" | "complete_agreement" | "grid_invoice_suggested";
@@ -113,6 +114,7 @@ export async function findExistingCustomerAuthorizationDocumentByFingerprint(
     .order("uploaded_at", { ascending: false })
     .limit(1);
 
+  if (params.companyId) query = query.eq("company_id", params.companyId);
   query = params.siteId
     ? query.eq("site_id", params.siteId)
     : query.is("site_id", null);
@@ -243,6 +245,7 @@ export async function savePowerOfAttorney(
     accepted_source?: string | null;
     scopeSummary?: Record<string, unknown> | null;
     signedScopes?: string[] | null;
+    switchContract?: { id: string; pointId: string | null } | null;
   },
 ): Promise<PowerOfAttorneyRow> {
   const actorId = await getActorId(supabase);
@@ -379,6 +382,12 @@ export async function savePowerOfAttorney(
     .from("powers_of_attorney")
     .insert({
       ...payload,
+      ...(input.switchContract ? {
+        contract_id: input.switchContract.id,
+        customer_contract_id: input.switchContract.id,
+        customer_site_id: input.site_id,
+        metering_point_id: input.switchContract.pointId,
+      } : {}),
       power_of_attorney_reference: powerOfAttorneyReference,
       created_by: actorId,
     })

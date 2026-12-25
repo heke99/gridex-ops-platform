@@ -2,6 +2,7 @@ import { supplierReplyForOperator } from '@/lib/customer-operations/supplierRepl
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requireAdminPageKeyAccess } from '@/lib/admin/guards'
+import { contractOriginalEventLinks, isContractOriginalEvent, type ContractOriginalEventLink } from '@/lib/customers/contractOriginalEventLinks'
 import { listCustomerOperationTimeline, type CustomerOperationTimelineRow } from '@/lib/customers/customerOperationTimeline'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { formatAdminDateTime } from '@/lib/ui/format'
@@ -120,8 +121,20 @@ function nextStep(row: CustomerOperationTimelineRow) {
   return 'Se kundkortet för mer information.'
 }
 
-function safeActionHref(value: string | null, customerId: string, isPlatformAdmin: boolean) {
-  return isPlatformAdmin && value?.startsWith('/admin/') ? value : `/admin/customers/${customerId}`
+function eventAction(row: CustomerOperationTimelineRow, isPlatformAdmin: boolean, original?: ContractOriginalEventLink) {
+  const value = row.actionUrl
+  // An original always needs its own read check, including in platform mode.
+  const diagnostic = isPlatformAdmin && value?.startsWith('/admin/')
+    && !value.startsWith('/admin/ediel/contract-originals') && !isContractOriginalEvent(row) ? value : null
+  return (
+    <>
+      <div>{original?.instruction ?? nextStep(row)}</div>
+      <Link href={original?.href ?? diagnostic ?? `/admin/customers/${row.customerId}`}
+        className="mt-2 inline-flex text-xs font-bold text-emerald-800 hover:text-emerald-950">
+        {original ? 'Kontrollera avtalsoriginal →' : diagnostic ? 'Öppna ärende →' : 'Öppna kundkort →'}
+      </Link>
+    </>
+  )
 }
 
 function endOfDateExclusive(value: string | undefined) {
@@ -170,6 +183,7 @@ export default async function CustomerOperationEventsPage({ searchParams }: Page
     cursorId: params.beforeId,
     limit: 50,
   })
+  const originals = await contractOriginalEventLinks(context, rows)
   const actionCount = rows.filter((row) => row.actionRequired).length
   const waitingCount = rows.filter((row) => row.status === 'waiting_response' && businessStatus(row) === 'Väntar på svar').length
   const receivedCount = rows.filter((row) => row.status === 'response_received').length
@@ -228,7 +242,7 @@ export default async function CustomerOperationEventsPage({ searchParams }: Page
                       <td className="max-w-xs px-5 py-4 text-slate-700">{eventLocation(row)}{row.gridOwnerName ? <div className="mt-1 text-xs text-slate-500">Nätägare: {row.gridOwnerName}</div> : null}</td>
                       <td className="max-w-md px-5 py-4"><div className="font-semibold text-slate-950">{isPlatformAdmin ? row.title : businessEvent(row).title}</div><div className="mt-1 leading-5 text-slate-600">{isPlatformAdmin ? row.message : businessEvent(row).message}</div>{isPlatformAdmin ? <details className="mt-2 text-xs text-slate-500"><summary className="cursor-pointer font-semibold">Tekniska uppgifter</summary><div className="mt-2 space-y-1 rounded-xl bg-slate-50 p-3 font-mono text-[11px] text-slate-700"><div>operation: {row.operationId ?? '—'}</div><div>jobb: {row.customerOperationJobId ?? '—'} {row.jobType ? `(${row.jobType}/${row.jobStatus ?? '—'})` : ''}</div><div>källa: {row.source} · {row.eventCode}</div><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap border-t border-slate-700 pt-2 text-[10px]">{JSON.stringify(row.payload, null, 2)}</pre></div></details> : null}</td>
                       <td className="px-5 py-4"><span className={`inline-flex rounded-full px-3 py-1 text-xs font-bold ${statusTone(row.status)}`}>{isPlatformAdmin ? statusLabel(row.status) : businessStatus(row)}</span></td>
-                      <td className="px-5 py-4 text-slate-700"><div>{nextStep(row)}</div><Link href={safeActionHref(row.actionUrl, row.customerId, isPlatformAdmin)} className="mt-2 inline-flex text-xs font-bold text-emerald-800 hover:text-emerald-950">{isPlatformAdmin && row.actionUrl?.startsWith('/admin/') ? 'Öppna ärende →' : 'Öppna kundkort →'}</Link></td>
+                      <td className="px-5 py-4 text-slate-700">{eventAction(row, isPlatformAdmin, originals.get(row))}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -178,6 +178,20 @@ describe("admin intake signing choice", () => {
     ).toMatchObject({ ok: true, createStatus: "draft" });
   });
 
+  it("points out a missing invoice fee before creating the customer for a signed one-off agreement", () => {
+    const manual = intakeParams({
+      contractOfferId: null, contractTypeOverride: "fixed", invoiceFeeSek: null, optionalFeeLines: [],
+      contractSigningMethod: "uploaded_signed", signedAgreementFile: new File(["%PDF-1.4"], "avtal.pdf", { type: "application/pdf" }),
+    });
+    expect(validateContractSigningChoice(manual)).toEqual({ invoiceFeeSek: expect.stringMatching(/fakturaavgift.*0/i) });
+    for (const invoiceFeeSek of [0, 29]) {
+      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek })).toEqual({});
+    }
+    expect(validateContractSigningChoice({ ...manual, contractOfferId: "offer-1" })).toEqual({});
+    expect(validateContractSigningChoice({ ...manual, contractSigningMethod: "draft", signedAgreementFile: null })).toEqual({});
+    expect(validateContractSigningChoice({ ...manual, requireContractSigningChoice: false })).toEqual({});
+  });
+
   it("send_for_signing for a new customer requires a usable customer email", () => {
     expect(SIGNING_EMAIL_REQUIRED_MESSAGE).toMatch(/e-post/);
     for (const email of [null, "", "   "]) {

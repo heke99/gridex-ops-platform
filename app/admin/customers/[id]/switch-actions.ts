@@ -39,11 +39,12 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
   if (!switchRequest) {
     throw new Error("Switch request hittades inte");
   }
-  await assertCompanyAccessForGuard(switchRequest.company_id, guard);
+  const companyId = await assertCompanyAccessForGuard(switchRequest.company_id, guard);
 
   const automation = await ensureInitialSwitchEdielAutomation({
     actorUserId: actor.id,
     switchRequestId: switchRequest.id,
+    queuedCompanyId: companyId,
     communicationRouteId: formValue(formData, "communication_route_id"),
   });
 
@@ -59,6 +60,7 @@ export async function prepareInitialSwitchEdielFromCustomerAction(
   revalidatePath("/admin/outbound");
   revalidatePath("/admin/operations");
   revalidatePath("/admin/operations/switches");
+  revalidatePath(`/admin/operations/switches/${switchRequest.id}`);
 }
 
 export async function continueSwitchEdielAutomationFromCustomerAction(

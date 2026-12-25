@@ -8,6 +8,7 @@ import type {
 
 export type CustomerAuthorizationDocumentsCardProps = {
   customerId: string
+  contracts?: { id: string; name: string; start: string | null; siteId: string | null }[]
   sites: CustomerSiteRow[]
   meteringPoints: MeteringPointRow[]
   documents: CustomerAuthorizationDocumentRow[]

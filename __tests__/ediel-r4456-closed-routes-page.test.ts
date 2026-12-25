@@ -55,6 +55,20 @@ it('shows each closed route with its own company and reason, and a button for th
   expect(io.filters).toContainEqual(['ediel_route_profiles', 'or', 'is_active.is.null,is_active.eq.true'])
   expect(io.filters).toContainEqual(['ediel_route_profiles', 'or', 'production_mode.eq.disabled,is_production_ready.eq.false'])
 })
+it('explains how to proceed only for dynamic wizard routes and preserves every blocker', async () => {
+  const base = route(routeId, 'company-a', 'Kontrollera applikationsreferensen.')
+  const dynamic = {
+    ...base, receiver_ediel_id: null,
+    metadata: { ...base.metadata, source: 'platform_go_live_route_wizard', receiverResolutionOwner: 'system', manualReceiverAllowed: false },
+  }
+  io.routes = [dynamic]
+  const html = await page()
+  expect(html).toContain('Systemet hämtar mottagaren från kundens nätägare')
+  expect(html).toContain('Kontrollera applikationsreferensen.')
+  expect(html).toContain('Godkänn rutten')
+  io.routes = [{ ...dynamic, receiver_ediel_id: '91100' }, { ...base, id: 'b', receiver_ediel_id: null }]
+  expect(await page()).not.toContain('Systemet hämtar mottagaren')
+})
 it('shows nothing without closed routes, and says so when they cannot be read', async () => {
   expect(await page()).toBeNull()
   io.failRead = true

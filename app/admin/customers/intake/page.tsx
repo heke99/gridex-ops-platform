@@ -9,9 +9,8 @@ import { requireAdminPageKeyAccess } from "@/lib/admin/guards";
 import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions";
 import {
   listElectricitySuppliers,
-  listGridOwners,
-  listPriceAreas,
 } from "@/lib/masterdata/db";
+import { listIntakeGridOwners, listIntakePriceAreas } from "@/lib/grid-owners/intakeGridOwners";
 import { listContractOffers } from "@/lib/customer-contracts/db";
 import { resolveAdminTenantReadScope } from "@/lib/tenant/adminScope";
 import { getCompanyGoLiveSetupSummary } from "@/lib/ediel/platformGoLive";
@@ -84,7 +83,7 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
     goLiveSummary,
   ] = await Promise.all([
     safeLoad("Nätägare", () =>
-      listGridOwners(supabase, { customerFlowOnly: true }),
+      canRegister ? listIntakeGridOwners(companyId, access.userId) : Promise.resolve([]),
     ),
     safeLoad("Elhandlare", () =>
       listElectricitySuppliers(supabase, {
@@ -93,7 +92,9 @@ export default async function CustomerIntakePage({ searchParams }: { searchParam
         companyId,
       }),
     ),
-    safeLoad("Prisområden", () => listPriceAreas(supabase)),
+    safeLoad("Prisområden", () =>
+      canRegister ? listIntakePriceAreas(companyId, access.userId) : Promise.resolve([]),
+    ),
     safeLoad("Avtalserbjudanden", () =>
       companyId
         ? listContractOffers({

@@ -1045,6 +1045,13 @@ export async function CustomerAdminDetailPage({
           <CustomerAuthorizationDocumentsCard
             customerId={id}
             sites={sites}
+            contracts={(customerContracts as CustomerContractRow[]).filter(contract =>
+              contract.customer_id === id && contract.status === 'signed' &&
+              (!contract.site_id || !contract.customer_site_id || contract.site_id === contract.customer_site_id)
+            ).map(contract => ({
+              id: contract.id, name: contract.contract_name, start: contract.starts_at,
+              siteId: contract.customer_site_id ?? contract.site_id,
+            }))}
             meteringPoints={meteringPoints}
             documents={documentRows}
             powersOfAttorney={poaRows}

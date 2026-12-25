@@ -5,6 +5,7 @@ import { uploadCustomerAuthorizationDocumentAction } from '@/app/admin/customers
 import { FULLMAKT_REQUEST_SCOPES } from '@/lib/operations/fullmaktAutomation'
 import type { CustomerSiteRow } from '@/lib/masterdata/types'
 import type { CustomerAuthorizationDocumentRow } from '@/lib/operations/types'
+import type { CustomerAuthorizationDocumentsCardProps } from './types'
 import SubmitButton from './SubmitButton'
 import { documentTypeLabel, uploadResultClass } from './helpers'
 
@@ -18,10 +19,12 @@ const initialUploadCustomerAuthorizationDocumentActionState = {
 export default function UploadForm({
  customerId,
  sites,
+ contracts = [],
  documents,
 }: {
  customerId: string
  sites: CustomerSiteRow[]
+ contracts?: CustomerAuthorizationDocumentsCardProps['contracts']
  documents: CustomerAuthorizationDocumentRow[]
 }) {
  const [selectedSiteId, setSelectedSiteId] = useState<string>(sites[0]?.id ?? '')
@@ -234,6 +237,16 @@ export default function UploadForm({
 
  {documentType === 'power_of_attorney' ? (
  <div className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-4 md:grid-cols-3">
+ <label className="space-y-1 text-sm text-slate-700 md:col-span-3">
+ <span className="font-medium">Avtal för leverantörsbyte</span>
+ <select key={selectedSiteId} name="poa_contract_id" defaultValue="" className="w-full rounded-2xl border border-slate-300 bg-white px-3 py-2.5">
+ <option value="">Ingen avtalskoppling</option>
+ {contracts.filter(contract => selectedSiteId && contract.siteId === selectedSiteId).map(contract => (
+ <option key={contract.id} value={contract.id}>{contract.name} · {contract.start?.slice(0, 10) ?? 'Startdatum saknas'} · {contract.id.slice(-8)}</option>
+ ))}
+ </select>
+ <span className="block text-xs">Välj det signerade avtalet för anläggningen bara om fullmakten omfattar leverantörsbyte. Markera då även Leverantörsbyte och att fullmakten är signerad.</span>
+ </label>
  <label className="space-y-1 text-sm text-slate-700 ">
  <span className="font-medium">Undertecknarens namn</span>
  <input
