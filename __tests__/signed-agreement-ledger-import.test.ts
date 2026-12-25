@@ -65,6 +65,20 @@ beforeEach(async () => {
   await db.exec(schema.match(/CREATE FUNCTION public\.gridex_normalize_customer_contract_pricing_snapshot_v1\(\) RETURNS trigger[\s\S]*?\$\$;/)![0])
   await db.exec('create trigger ab_customer_contracts_normalize_fixed_area_snapshot_v1 before insert or update of price_snapshot on customer_contracts for each row execute function gridex_normalize_customer_contract_pricing_snapshot_v1()')
   await db.exec(fs.readFileSync(root+'/supabase/migrations/20261029173552_preserve_imported_agreement_selected_pricing.sql','utf8'))
+  // Apply the actual waiting gate's edit before checking the pinned predecessor.
+  // This component fixture models a company that has already passed its actor tests.
+  const gate = fs.readFileSync(root+'/supabase/migrations/20270101100000_new_business_waits_for_actor_test.sql','utf8')
+  await db.exec(`create schema gridex_ediel_readiness;
+    create function gridex_ediel_readiness.contract_waits_v1(uuid,uuid) returns boolean language sql as $$select false$$;
+    create function gridex_ediel_readiness.import_waits_v1(uuid,uuid,uuid,uuid,text,uuid) returns boolean language sql as $$select false$$;
+    revoke all on function public.gridex_finalize_admin_imported_signed_agreement_v1() from public;`)
+  const start = gate.indexOf("DO $migration$\nDECLARE f oid:=to_regprocedure('public.gridex_finalize_admin_imported_signed_agreement_v1()')")
+  expect(start).toBeGreaterThan(0)
+  await db.exec(gate.slice(start, gate.indexOf('END $migration$;',start)+'END $migration$;'.length))
+  const identity = () => db.query("select oid,proowner,proacl::text,prosecdef,proconfig from pg_proc where oid='public.gridex_finalize_admin_imported_signed_agreement_v1()'::regprocedure")
+  const before = await identity()
+  await db.exec(fs.readFileSync(root+'/supabase/migrations/20270120639001_imported_contract_price_hash.sql','utf8'))
+  expect((await identity()).rows).toEqual(before.rows)
   await db.exec(`create trigger actual_import after insert on customer_authorization_documents for each row execute function gridex_finalize_admin_imported_signed_agreement_v1();
     insert into companies(id) values('${id(1)}');insert into customers(id,company_id) values('${id(2)}','${id(1)}');
     insert into tenant_contract_assignments(id,company_id) values('${id(11)}','${id(1)}');
@@ -271,7 +285,7 @@ describe('24.2g katalogpris på inskannat avtal', () => {
       [snapshot,id(1),id(2),contract,JSON.stringify({ offerId:offer, fixedPriceOrePerKwh:115, invoiceFeeSek:19, ...extra })])
     await db.query('update customer_contracts set contract_price_snapshot_id=$1 where id=$2',[snapshot,contract])
   }
-  const receipt = async (rid: string) => (await db.query(`select *, snapshot_hash=encode(sha256(convert_to(snapshot_json::text,'UTF8')),'hex') as digest_ok
+  const receipt = async (rid: string) => (await db.query<{snapshot_hash:string}>(`select *, snapshot_hash=encode(sha256(convert_to(snapshot_json::text,'UTF8')),'hex') as digest_ok
     from contract_price_snapshots where id=$1`,[rid])).rows[0]
   const compare = async (amount: number, actor = id(20)) => (await db.query<{answer:{status:string,snapshot_id:string}}>(
     "select public.gridex_review_catalog_price_receipt_v1($1,$2,$3,$4,$5,repeat('b',64),true,$6) answer",
@@ -317,8 +331,54 @@ describe('24.2g katalogpris på inskannat avtal', () => {
     await scan()
     await scan()
     expect(await receipt(snapshot)).toEqual(first)
-    expect((await db.query('select status,contract_price_snapshot_id from customer_contracts where id=$1',[contract])).rows)
-      .toEqual([{status:'signed',contract_price_snapshot_id:snapshot}])
+    expect((await db.query('select status,contract_price_snapshot_id,snapshot_hash from customer_contracts where id=$1',[contract])).rows)
+      .toEqual([{status:'signed',contract_price_snapshot_id:snapshot,snapshot_hash:first.snapshot_hash}])
+    const billingCheck = schema.match(/CONSTRAINT customer_contracts_billing_identity_check CHECK .+/)![0].replace(/,$/,'')
+    await db.exec('alter table customer_contracts add ' + billingCheck)
+    await db.query('update customer_contracts set billing_eligible_at=now() where id=$1',[contract])
+  })
+
+  it('24.2h accepterar ett redan korrekt bundet kvitto och ändrar inga priser vid omkörning', async () => {
+    await migrate()
+    await register()
+    const first = await receipt(snapshot)
+    await db.query('update customer_contracts set snapshot_hash=$1 where id=$2',[first.snapshot_hash,contract])
+    await scan()
+    await scan()
+    expect(await receipt(snapshot)).toEqual(first)
+    expect((await db.query('select status,snapshot_hash from customer_contracts where id=$1',[contract])).rows)
+      .toEqual([{status:'signed',snapshot_hash:first.snapshot_hash}])
+  })
+
+  it('24.2h avbryter om importfunktionen inte längre är den granskade föregångaren', async () => {
+    await expect(db.exec(fs.readFileSync(root+'/supabase/migrations/20270120639001_imported_contract_price_hash.sql','utf8')))
+      .rejects.toMatchObject({code:'55000',message:'imported_contract_price_hash_predecessor_required'})
+    await db.exec('rollback')
+  })
+
+  it('24.2h avvisar ett avvikande avtalskvitto utan att skriva om bevis', async () => {
+    await migrate()
+    await register()
+    await db.query("update customer_contracts set snapshot_hash=repeat('f',64) where id=$1",[contract])
+    const first = await receipt(snapshot)
+    await expect(scan()).rejects.toMatchObject({code:'23514',message:'admin_signed_contract_import_price_hash_conflict'})
+    expect(await receipt(snapshot)).toEqual(first)
+    expect((await db.query('select status,snapshot_hash from customer_contracts where id=$1',[contract])).rows)
+      .toEqual([{status:'pending_signature',snapshot_hash:'f'.repeat(64)}])
+  })
+
+  it.each(['price_snapshot','signature_snapshot'])('24.2h fångar ändrad hash vid normalisering av %s', async column => {
+    await migrate()
+    await register()
+    const first = await receipt(snapshot)
+    await db.exec(`create function pg_temp.change_hash() returns trigger language plpgsql as $$
+      begin new.snapshot_hash:=repeat('d',64);return new;end$$;
+      create trigger zz_test before update of ${column} on customer_contracts for each row execute function pg_temp.change_hash()`)
+    await expect(scan()).rejects.toMatchObject({code:'23514',message:'admin_signed_contract_import_receipt_changed_after_normalization'})
+    expect(await receipt(snapshot)).toEqual(first)
+    expect((await db.query('select status,snapshot_hash from customer_contracts where id=$1',[contract])).rows)
+      .toEqual([{status:'pending_signature',snapshot_hash:null}])
+    expect((await db.query('select id from customer_authorization_documents')).rows).toEqual([])
   })
 
   it('avvisar ett annat bolag i underlaget och låter inte en direkt klient upphöja prisraden', async () => {
