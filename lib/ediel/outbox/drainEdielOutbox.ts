@@ -13,7 +13,7 @@ export async function drainEdielOutbox(params: {
   budgetMs?: number
   maxBatches?: number
   now?: () => number
-}): Promise<Omit<EdielOutboxRun, 'stoppedBy'> & { batches: number; stoppedBy: 'queue_empty' | 'budget' | 'max_batches' | 'repeated_rows' | 'dependency_failure' }> {
+}): Promise<Omit<EdielOutboxRun, 'stoppedBy'> & { batches: number; stoppedBy: 'queue_empty' | 'budget' | 'max_batches' | 'repeated_rows' | 'dependency_failure' | 'smtp_unavailable' }> {
   const now = params.now ?? Date.now
   const deadlineMs = now() + Math.max(0, params.budgetMs ?? EDIEL_OUTBOX_DRAIN_BUDGET_MS)
   const limit = Math.max(1, Math.min(params.limit ?? 25, 100))
@@ -22,7 +22,7 @@ export async function drainEdielOutbox(params: {
   const journal=await openEdielOutboxBatch(params)
   const total: EdielOutboxRun = { runId:journal.runId,remainingReady:null,claimed: 0, processed: 0, sent: 0, repaired: 0, failed: 0, blocked: 0, deliveryUncertain: 0, staleDeliveryUncertain: 0, results: [], stoppedBy: null }
   let batches = 0
-  async function finish(reason:'queue_empty'|'budget'|'max_batches'|'repeated_rows'|'dependency_failure') {
+  async function finish(reason:'queue_empty'|'budget'|'max_batches'|'repeated_rows'|'dependency_failure'|'smtp_unavailable') {
     try {
       const receipt=await journal.note({kind:'finish',reason})
       total.remainingReady=typeof receipt.remainingReady==='number'?receipt.remainingReady:null

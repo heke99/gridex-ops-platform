@@ -89,8 +89,10 @@ export async function resolveBoundAckSmtpFrom(
     .ilike('email_address', original.replace(/([\\%_])/g, '\\$1'))
     .limit(2)
     .or(`company_id.eq.${message.company_id},and(company_id.is.null,is_shared_platform_mailbox.eq.true)`)
+  // An unanswered read says nothing about the mailbox. The caller may try again.
+  if (error) throw error
   const row = data?.[0]
-  if (error || data?.length !== 1 || !row || row.email_address?.toLowerCase() !== original
+  if (data?.length !== 1 || !row || row.email_address?.toLowerCase() !== original
     || !eligibleMailbox(row, message.company_id)) {
     throw new Error(scopeError)
   }

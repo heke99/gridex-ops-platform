@@ -51,6 +51,7 @@ const TEXT: Readonly<Record<string, string>> = {
   actor_test_sender_rejected: 'En motpart har avvisat ett meddelande med kod 110, okänd eller ogiltig avsändare. Sänd inte om förrän orsaken är rättad.',
   actor_test_retest_week: 'Högst en vecka återstår för ett nytt godkänt aktörstest.',
   actor_test_retest_passed: 'Tiden för ett nytt godkänt aktörstest har gått ut. Nya affärer ska fortsätta att vänta. Kontakta Svenska kraftnät.',
+  outbox_unsent: 'Utgående Ediel-meddelanden är inte sända. Uppgifterna säger vilka och om de försöks igen av sig själva.',
   delivery_uncertain: 'En Ediel-sändning har osäker leverans. Kontrollera utfallet innan något skickas om.',
   certificate_expiring: 'Ett eget Ediel-certifikat går snart ut och förnyelsen är inte beställd.',
   certificate_expired: 'Ett eget Ediel-certifikat har gått ut och inget nytt är laddat.',

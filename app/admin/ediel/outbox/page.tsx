@@ -233,7 +233,7 @@ export default async function EdielOutboxPage() {
                     <summary>
                       <time dateTime={run.startedAt}>{run.startedAt}</time>{' · '}
                       {run.environment === 'production' ? 'Produktion' : run.environment === 'test' ? 'Test' : 'Alla miljöer'}{' · '}
-                      {run.stoppedBy === 'dependency_failure' ? 'Avbruten vid gemensamt fel' : run.finishedAt ? 'Avslutad' : 'Avslut ej bekräftat'}
+                      {run.stoppedBy === 'dependency_failure' ? 'Avbruten vid gemensamt fel' : run.stoppedBy === 'smtp_unavailable' ? 'Avbruten: e-postservern gick inte att nå' : run.finishedAt ? 'Avslutad' : 'Avslut ej bekräftat'}
                       {run.remainingReady === null ? '' : ` · ${run.remainingReady} kvar i kön`}
                     </summary>
                     <p>Körningsreferens <code>{run.runId}</code></p>
