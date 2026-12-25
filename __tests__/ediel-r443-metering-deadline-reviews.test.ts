@@ -429,6 +429,9 @@ describe('M08 per serie och revisionspar', () => {
     await sweep('2027-03-10T09:00:00Z')
     await document('M08', facts(null), '2027-03-11T09:00:00Z')
     expect(await reviews('M08')).toMatchObject([{ status: 'action_required', due_on: '2027-03-17', outcome: { advisoryDate: '2027-03-13', missing: ['reportReference'], result: 'documentation_missing' } }])
+    // Databasens now() är låst till provtransaktionens start. Den simulerade
+    // dokumentationen gjordes 11 mars, mer än ett dygn före nästa svep.
+    await db.query("UPDATE ediel_rule_reviews SET last_reviewed_at='2027-03-11T09:00:00Z' WHERE rule_id='M08' AND company_id=$1", [companyA])
     // Den individuella dagen passerar utan redovisning. Ingen sanktion, bara en öppen uppgift.
     await sweep('2027-03-18T09:00:00Z')
     expect(await reviews('M08')).toMatchObject([{ status: 'late', outcome: { missing: ['reportReference'] } }])

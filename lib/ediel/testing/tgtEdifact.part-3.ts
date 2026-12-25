@@ -1,3 +1,4 @@
+import { selectRulebookVersion } from '@/lib/ediel/rulebook/versionSelector'
 import {validateProdatGasApplicability} from '@/lib/ediel/rulebook/prodatGasApplicabilityPolicy'
 import {projectDeathStatus} from '@/lib/ediel/prodat/prodatDeathStatus'
 import {validateProdatDeathStatus} from '@/lib/ediel/rulebook/prodatDeathStatusPolicy'
@@ -398,6 +399,15 @@ export function buildPortalProdatSegments(
   return { bodySegments, portalData: primaryPortalData, portalRows };
 }
 
+// V03. Read the guide and the UNH association from one decision so a clock
+// transition cannot change the version between serialization and persistence.
+export function currentTgtProdatVersion() {
+  const { selectedVersion, messageTypeToken } = selectRulebookVersion({ family: 'PRODAT' })
+  const association = messageTypeToken.split(':')[4]
+  if (!association) throw new Error('ediel_runtime_version_association_missing:PRODAT')
+  return { selectedVersion, association }
+}
+
 export function buildProdatDraft(
   params: EdielTgtDraftBuildParams,
   step: EdielTgtExpectedStep,
@@ -413,7 +423,7 @@ export function buildProdatDraft(
     receiverSubAddress: testReceiverSubaddress(params),
     applicationReference: EDIEL_TGT_PRODAT_APPLICATION_REFERENCE,
     family: "PRODAT",
-    version: "26A",
+    version: currentTgtProdatVersion().association,
     bodySegments,
   });
 }
