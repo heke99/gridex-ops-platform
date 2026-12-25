@@ -61,6 +61,19 @@ function database() {
 }
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: database() }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => database() }))
+// Bygget och sändningen av testmeddelanden noteras i stället för att köras. Allt före dem är på riktigt.
+vi.mock('@/lib/ediel/testing/agtEngine', async importOriginal => ({
+  ...(await importOriginal<Row>()),
+  createEdielSupplierAgtRun: async (input: unknown) => { io.calls.push(`agt-körning ${JSON.stringify(input)}`) },
+  createEdielSupplierAgtOutboundCommand: async (input: { companyId: string }) => {
+    io.calls.push(`agt-utskick ${JSON.stringify(input)}`)
+    return { id: id(input.companyId === company('A') ? 'A' : 'B', 'c5') }
+  },
+}))
+vi.mock('@/lib/ediel/orchestrator', async importOriginal => ({
+  ...(await importOriginal<Row>()),
+  sendQueuedEdielMessage: async (input: { edielMessageId: string }) => { io.calls.push(`sändning ${input.edielMessageId}`); return { id: input.edielMessageId } },
+}))
 vi.mock('@/lib/tenant/scope', async importOriginal => ({
   ...(await importOriginal<Row>()),
   listOperationalCompaniesForUser: async () => [{ companyId: company('A'), membershipRole: 'company_admin', companyStatus: 'active', companyName: 'Alfa', companySlug: null, orgNumber: null, status: 'active' }],
@@ -141,6 +154,7 @@ beforeEach(() => {
     company_memberships: [{ company_id: company('A'), user_id: USER, status: 'active', membership_role: 'company_admin', is_active: true, companies: { id: company('A'), status: 'active', name: 'Prov A' } }],
     supplier_switch_requests: both(side => ({ id: id(side, 'c4'), company_id: company(side), customer_id: id(side, 'c2'), site_id: id(side, 'c9'), metering_point_id: id(side, 'c7'), status: 'draft', request_type: 'switch' })),
     ediel_messages: both(side => ({ id: id(side, 'c5'), company_id: company(side), environment: 'test', direction: 'outbound', message_family: 'PRODAT', message_code: 'Z03', status: 'draft' })),
+    ediel_test_runs: both(side => ({ id: id(side, 'cf'), company_id: company(side), status: 'running' })),
     customer_sites: both(side => ({ id: id(side, 'c9'), company_id: company(side), customer_id: id(side, 'c2') })),
     metering_points: both(side => ({ id: id(side, 'c7'), company_id: company(side), customer_id: id(side, 'c2'), site_id: id(side, 'c9') })),
     customer_contracts: both(side => ({ id: id(side, 'c3'), company_id: company(side), customer_id: id(side, 'c2'), status: 'draft' })),
@@ -188,11 +202,60 @@ describe('handläggaren i bolag A skickar bolag B:s bolag och id', () => {
     expect(await attempt(verifyGridOwner, 'A')).toEqual({ outcome: 'Forbidden', calls: [] })
   }, 60_000)
 
-  // Känt fel, inte rättat: bolaget i formuläret skrivs utan att handläggarens bolag prövas.
-  it.fails('importPortalValidationFeedbackAction skriver inget hos bolag B', async () => {
-    const report = (side: Side) => form({ companyId: company(side), rawReport: 'Steg 1 Godkänd' })
-    const { importPortalValidationFeedbackAction: run } = await import('@/app/admin/ediel/portal-feedback/actions')
-    const foreign = await attempt(side => run(report(side)), 'B')
-    expect(foreign.calls.filter(ofB)).toEqual([])
+  const NOT_MEMBER = 'Du saknar aktiv ändringsbehörighet för valt bolag.'
+  const testing = (side: Side, more: Record<string, string> = {}) => form({ companyId: company(side), testCaseCode: 'L1', testSuite: 'PRODAT', roleCode: 'supplier', rawReport: 'Steg 1 Godkänd', ...more })
+  const ediel = () => import('@/app/admin/ediel/actions')
+  const TESTING = {
+    importPortalValidationFeedbackAction: { run: async (data: FormData) => (await import('@/app/admin/ediel/portal-feedback/actions')).importPortalValidationFeedbackAction(data), effect: 'insert ediel_portal_validation_feedback' },
+    createEdielAgtRunAction: { run: async (data: FormData) => (await ediel()).createEdielAgtRunAction(data), effect: 'agt-körning' },
+    createEdielAgtOutboundCommandAction: { run: async (data: FormData) => (await ediel()).createEdielAgtOutboundCommandAction(data), effect: 'agt-utskick' },
+    createEdielAgtOutboundDraftAction: { run: async (data: FormData) => (await ediel()).createEdielAgtOutboundDraftAction(data), effect: 'agt-utskick' },
+    createEdielTestRunAction: { run: async (data: FormData) => (await ediel()).createEdielTestRunAction(data), effect: 'rpc canonical_capture_ediel_configuration_snapshot' },
+  }
+  describe.each(Object.entries(TESTING))('%s', (name, { run, effect }) => {
+    it('nekar bolag B före läsning, skrivning och sändning och går igenom för det egna bolaget', async () => {
+      const foreign = await attempt(side => run(testing(side)), 'B')
+      expect([foreign, io.reads]).toEqual([{ outcome: NOT_MEMBER, calls: [] }, []])
+      for (const data of [testing('A'), form({ testCaseCode: 'L1', testSuite: 'PRODAT', roleCode: 'supplier', rawReport: 'Steg 1 Godkänd' })]) {
+        const own = await attempt(() => run(data), 'A')
+        expect(own.calls.some(call => call.startsWith(effect) && call.includes(company('A')))).toBe(true)
+        expect(own.calls.filter(ofB)).toEqual([])
+      }
+    }, 60_000)
+
+    it('nekar den som saknar rättigheten och släpper in var och en av dagens två rättigheter', async () => {
+      const others = io.permissions.filter(permission => !['communication.write', 'ediel_testing.write'].includes(permission))
+      io.permissions = others
+      expect([await attempt(side => run(testing(side)), 'A'), io.reads]).toEqual([{ outcome: 'Forbidden', calls: [] }, []])
+      for (const permission of ['communication.write', 'ediel_testing.write']) {
+        io.permissions = [...others, permission]
+        expect((await attempt(side => run(testing(side)), 'A')).calls.some(call => call.startsWith(effect))).toBe(true)
+      }
+    }, 60_000)
+
+    it('låter plattformens administratör arbeta i det bolag som anges', async () => {
+      io.platform = true
+      const chosen = await attempt(side => run(testing(side)), 'B')
+      expect(chosen.calls.some(call => call.startsWith(effect) && call.includes(company('B')))).toBe(true)
+    }, 60_000)
+
+    if (name === 'createEdielTestRunAction' || name === 'createEdielAgtRunAction') return
+    const references = name === 'importPortalValidationFeedbackAction' ? [['edielMessageId', 'c5'], ['testRunId', 'cf']] : [['testRunId', 'cf']]
+    it.each(references)('nekar %s från bolag B med samma svar som för ett okänt id', async (field, kind) => {
+      const using = (value: string) => attempt(() => run(testing('A', { [field]: value })), 'A')
+      const foreign = await using(id('B', kind))
+      expect(foreign.calls).toEqual([])
+      expect(foreign.outcome).toContain('hittades inte i valt bolag.')
+      expect(await using(id('A', '00'))).toEqual(foreign)
+      expect((await using(id('A', kind))).calls.some(call => call.startsWith(effect))).toBe(true)
+    }, 60_000)
+  })
+
+  it('plattformens administratör kan låta testkörningen avgöra bolaget, men inte blanda två bolag', async () => {
+    io.platform = true
+    const { run } = TESTING.createEdielAgtOutboundCommandAction
+    const byRun = await attempt(side => run(form({ testCaseCode: 'L1', testRunId: id(side, 'cf') })), 'B')
+    expect(byRun.calls.some(call => call.startsWith('agt-utskick') && call.includes(company('B')))).toBe(true)
+    expect((await attempt(() => run(testing('A', { testRunId: id('B', 'cf') })), 'A')).calls).toEqual([])
   }, 60_000)
 })

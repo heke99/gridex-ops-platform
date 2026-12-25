@@ -111,6 +111,8 @@ beforeEach(() => {
     const actor = currentUtiltsActorQuery(table); if (actor) return actor
     const request=declaredFixtureE73RequestQuery(table); if(request)return request
     const q = { select: () => q, eq: () => q, is: () => q, in: () => q, lte: () => q, limit: () => q, update: () => q,
+      // Ett läsfel om avsändaren lämnar ett granskningsärende i bolaget.
+      upsert: () => q,
       then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: table === 'ediel_ack_transaction_results' ? [{ id: 'ack-row' }] : [], count: 0, error: null }).then(resolve) }
     return q
   })

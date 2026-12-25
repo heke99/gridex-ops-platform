@@ -1854,7 +1854,7 @@ jobs:
             # Only the reason constraint of registration_rejections, which now admits an unknown metering point.
             '20270120601000_e66_unknown_point.sql':'78d24f867456a2b1a4481edd448ef32296ab80dd42f70190dfc1f6eedfffd8d7',
             # Only the same constraint, which now admits a number that the same sender has already used.
-            '20270120638001_utilts_received_sender_history.sql':'ff4b5bc6ab85af02d135a3d09bdb09391c153a02ab6bfcb660deb47c788f6983'}
+            '20270120638001_utilts_received_sender_history.sql':'80f6d0ebe4a07546357f763aea9fb2ab109f2fa5ae18bccffe6291c15a5883d1'}
           mixed_context_tables={
             'gridex_e66_intake':{'mixed_accepted_transactions','mixed_qualification_receipts','mixed_e73_request_basis',
                 'mixed_e73_draft_preconditions','mixed_e73_ide_completions','mixed_positive_create_context'},
@@ -2768,7 +2768,7 @@ jobs:
             'scope': 'exact gridex_contract_archive schema and imported_pdf_proofs table with RLS and closed grants',
             'installed_sql_sha256': '0046d9eea3d5b9d4a9e3f148c06b66ac8670617e6c9bff9fdff32da6e0ceeae5'},
            {'path': 'supabase/migrations/20270120638001_utilts_received_sender_history.sql',
-            'sha256': 'ff4b5bc6ab85af02d135a3d09bdb09391c153a02ab6bfcb660deb47c788f6983',
+            'sha256': '80f6d0ebe4a07546357f763aea9fb2ab109f2fa5ae18bccffe6291c15a5883d1',
             'scope': 'exact sender_checks column, first_number, receipt_authority and mail_assessment with RLS, closed grants and immutability triggers, and the triggers that fill them',
             'installed_sql_sha256': 'a2aef74bf93b49934179ff97dc942ebf5fdc2b5726dad18cf4d04076be66d506'}]
 

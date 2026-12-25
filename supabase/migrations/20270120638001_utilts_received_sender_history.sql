@@ -386,4 +386,7 @@ BEGIN
     IF grants IS DISTINCT FROM (SELECT proacl FROM pg_proc WHERE oid=f) THEN RAISE EXCEPTION 'E66 rights changed'; END IF;
   END LOOP;
 END $duplicate$;
+
+-- Nyckelbestämmande funktioner ändras ovan, därför byggs huvudboken om sist.
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;
