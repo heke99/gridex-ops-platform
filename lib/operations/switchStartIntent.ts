@@ -13,6 +13,23 @@ type Agreement = SwitchWithdrawalContract & {
   expected_start_at: string | null; starts_at: string | null; calculated_earliest_start_date: string | null
 }
 
+// Only validation errors are suitable for display as missing customer data.
+// Storage errors must propagate instead of being mistaken for a missing agreement.
+export class InvalidSwitchStart extends Error {
+  constructor(readonly field: 'contract' | 'date', message: string) {
+    super(message)
+  }
+}
+
+function signedDate(value: unknown, label: string) {
+  try {
+    return strictIsoDate(value, label)
+  } catch (error) {
+    if (!(error instanceof Error)) throw error
+    throw new InvalidSwitchStart('date', error.message)
+  }
+}
+
 // Use the same signed contract as readiness. Never substitute another site or
 // point for a missing exact contract, even when both belong to the same customer.
 export async function signedSwitchStart(db: SupabaseClient, scope: Scope) {
@@ -31,14 +48,14 @@ export async function signedSwitchStart(db: SupabaseClient, scope: Scope) {
     || (contract.customer_site_id ?? contract.site_id) !== siteId
     || (contract.site_id != null && contract.site_id !== siteId)
     || (contract.metering_point_id != null && contract.metering_point_id !== pointId)) {
-    throw new Error('Bytets avtal kan inte styrkas för kunden och anläggningen.')
+    throw new InvalidSwitchStart('contract', 'Bytets avtal kan inte styrkas för kunden och anläggningen.')
   }
   const mode = contract.requested_start_mode
-  if (mode !== 'earliest_possible' && mode !== 'specific_date') throw new Error('Avtalet saknar giltigt startval.')
-  const agreed = strictIsoDate(mode === 'specific_date' ? contract.requested_start_date
+  if (mode !== 'earliest_possible' && mode !== 'specific_date') throw new InvalidSwitchStart('date', 'Avtalet saknar giltigt startval.')
+  const agreed = signedDate(mode === 'specific_date' ? contract.requested_start_date
     : contract.requested_start_date ?? contract.expected_start_at ?? contract.starts_at, 'Avtalets startdatum')
   const calculated = mode === 'earliest_possible' && contract.calculated_earliest_start_date != null
-    ? strictIsoDate(contract.calculated_earliest_start_date, 'Avtalets tidigaste startdatum') : null
+    ? signedDate(contract.calculated_earliest_start_date, 'Avtalets tidigaste startdatum') : null
   const earlyStartRecorded = contract.is_distance_agreement
     ? (await readEarlyStartContracts(companyId, [contract.id])).has(contract.id) : false
   return { contract, mode, earlyStartRecorded, date: calculated && calculated > agreed ? calculated : agreed }
