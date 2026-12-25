@@ -15,6 +15,7 @@ test('TEN-07 limits each beneficiary to granted objects, periods and fields whil
   assert.ifError(run.error)
   assert.equal(run.status, 0, `${run.stdout || ''}\n${run.stderr || ''}`)
   assert.match(run.stdout, /^PASS 17 TEN-07 scoped-object\/window\/field\/raw-owner effects;/m)
+  assert.match(run.stdout, /^PASS 8 TEN-07 locked-site and completed VH-history effects;/m)
   assert.match(run.stdout, /^PASS SC-004 explicit granted reads with zero beneficiary Ediel profiles\/identifiers\/market roles before and after; four installed current bodies qualified$/m)
 })
 

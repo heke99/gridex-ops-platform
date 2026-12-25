@@ -31,9 +31,18 @@ function inspectFile(filePath) {
     ts.forEachChild(node, findControlFlowCall)
   }
 
+  // unstable_rethrow(error) first in the catch lets Next.js own errors pass.
+  function rethrowsFirst(clause) {
+    const first = clause.block.statements[0]
+    return Boolean(first && clause.variableDeclaration && ts.isExpressionStatement(first) && ts.isCallExpression(first.expression) &&
+      first.expression.expression.getText(sourceFile) === 'unstable_rethrow' &&
+      first.expression.arguments[0]?.getText(sourceFile) === clause.variableDeclaration.name.getText(sourceFile))
+  }
+
   function visit(node) {
     if (ts.isTryStatement(node) && node.catchClause) {
-      findControlFlowCall(node.tryBlock)
+      if (rethrowsFirst(node.catchClause)) visit(node.tryBlock)
+      else findControlFlowCall(node.tryBlock)
       if (node.finallyBlock) findControlFlowCall(node.finallyBlock)
       visit(node.catchClause)
       return

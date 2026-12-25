@@ -10,6 +10,8 @@ import { areaMessage, listedArea, s05Area } from './helpers/omradesserieMeddelan
 const io = vi.hoisted(() => ({ rpc: vi.fn(), message: vi.fn(), access: vi.fn(), revalidate: vi.fn(), answers: { data: [] as unknown[] | null, error: null as unknown } }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: io.revalidate }))
+// Static rendering does not wait for forms that load on demand.
+vi.mock('@/components/admin/customers/lazyCustomerForms', async () => ({ ApproveAreaSeriesForm: (await import('@/components/admin/ediel/ApproveAreaSeriesForm')).default }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/supabase/tenantQuery', () => ({ tenantSelect: () => ({ eq: () => ({ eq: async () => io.answers }) }) }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: io.message }))

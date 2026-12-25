@@ -3,7 +3,7 @@
 import SwitchWithdrawalWarning from '@/components/admin/customers/SwitchWithdrawalWarning'
 import type { WithdrawalBySite } from '@/lib/customer-operations/switchWithdrawalPreview'
 import Link from 'next/link'
-import CustomerSwitchCreatePanel from '@/components/admin/customers/CustomerSwitchCreatePanel'
+import { CustomerSwitchCreatePanel } from '@/components/admin/customers/lazyCustomerForms'
 import {
  getRecommendationSummary,
  type EdielRecommendationMessageRow,

@@ -127,8 +127,14 @@ it('genuine LK operation, validated intent and atomic original remain a request 
  sql(`UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(f.reviewer)} AND permission_key='ediel.bilateral_profile.review'`);expect(sql(`SELECT to_jsonb(gridex_bilateral_prodat.recorded_closure_end_current_v1(${literal(f.companyId)},${literal(f.sourceId)}))`)).toBe(false)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(after)
 },120000)
-it('unsent LK original does not authorize period end, own source transition, ERC100 or closure audit',async()=>{
- const f=await receivedLkEnd(false),before=lkEffects(f);await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(before)
+// NY.63, PM.10: a Z05LK without a sent request of ours is an independent end. It ends the period on its own source and is never credited to the unsent request.
+it('unsent LK original is never credited: the Z05LK ends supply independently without a closure receipt or closure audit',async()=>{
+ const f=await receivedLkEnd(false),original=()=>sql(`SELECT jsonb_build_object('status',status,'sentAt',message_sent_at) FROM public.ediel_messages WHERE id=${literal(f.original.id)}`),unsent=original()
+ expect(unsent).toMatchObject({sentAt:null})
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId})
+ const after=lkEffects(f);expect(after).toMatchObject({period:{source_end_message_id:f.sourceId,market_end_at:'2026-10-16T23:00:00+00:00'},ends:0,transitions:1,positive:1,audits:0})
+ expect(original()).toEqual(unsent)
+ await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.sourceId});expect(lkEffects(f)).toEqual(after)
 },120000)
 it('last LK audit failure rolls back matched period end/version, captured original/profile receipt, full source transition and false positive',async()=>{
  const f=await receivedLkEnd(true),before=lkEffects(f),constraint=`lk_last_${randomUUID().replaceAll('-','')}`
@@ -204,7 +210,7 @@ it('national Z05L requires its actually accepted own H original; unsent H never 
 it('national Z05L commits exact H original/end receipt/history before positive ACK and final-metering followup; replay is immutable and deny disables current evidence',async()=>{
  const f=await receivedNationalRescissionEnd(true),observedBefore=sql<string>('SELECT to_jsonb(clock_timestamp())')
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.endSourceId})
- const after=nationalEndEffects(f);expect(after).toMatchObject({period:{id:f.periodId,source_end_message_id:f.endSourceId,market_end_at:f.nationalEndPlan.effectiveAt.replace('.000Z','+00:00'),status:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?'ended':'ending'},transitions:1,ends:1,positive:1,followups:1,audits:1});heldP16b(f.endSourceId)
+ const after=nationalEndEffects(f);expect(after).toMatchObject({period:{id:f.periodId,source_end_message_id:f.endSourceId,market_end_at:f.nationalEndPlan.effectiveAt.replace('.000Z','+00:00'),status:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?'ended':'ending'},transitions:1,ends:1,positive:1,followups:Date.parse(f.nationalEndPlan.effectiveAt)<=Date.parse(observedBefore)?1:0,audits:1});heldP16b(f.endSourceId)
  expect(sql(`SELECT to_jsonb(raw_payload) FROM public.ediel_messages WHERE id=${literal(f.endSourceId)}`)).toBe(f.endWire)
  await processInboundEdielMessage({actorUserId:f.actorUserId,edielMessageId:f.endSourceId});expect(nationalEndEffects(f)).toEqual(after)
  sql(`UPDATE public.user_permissions SET effect='deny' WHERE company_id=${literal(f.companyId)} AND user_id=${literal(f.reviewer)} AND permission_key='ediel.supply_rescission.review'`)
