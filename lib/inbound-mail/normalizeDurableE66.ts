@@ -88,6 +88,9 @@ export async function normalizeNextDurableE66(
       data = confirmed
     }
     const receipt = asRecord(data)
+    if (receipt.state === 'held' && receipt.sourceId === sourceId && receipt.reason === 'metering_ownership_changed') {
+      throw new Error('metering_ownership_changed')
+    }
     if (receipt.state === 'retry_required') {
       if (receipt.sourceId !== sourceId || receipt.phase !== 'normalization' || receipt.checkpoint !== next ||
           receipt.reason !== 'database_lock_contended') throw new Error('e66_normalization_retry_receipt_invalid')
