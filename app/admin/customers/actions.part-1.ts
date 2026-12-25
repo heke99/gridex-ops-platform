@@ -549,7 +549,7 @@ export async function resolveOrCreateGridOwnerForIntake(params: {
       gridOwnerId: null,
       warnings: [
         ...warnings,
-        `Nätägaren ${row.name ?? selectedGridOwnerId} är inte verifierad för kundflödet. Superadmin måste verifiera aktör, Ediel-ID och route innan den får användas.`,
+        `Nätägaren ${row.name ?? selectedGridOwnerId} är inte verifierad för kundflödet. Be en superadministratör kontrollera aktör, Ediel-ID och sändväg innan nätägaren används.`,
       ],
     };
   }

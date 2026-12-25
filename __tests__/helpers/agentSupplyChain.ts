@@ -105,12 +105,21 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     await db.exec('set session_replication_role=replica')
     try { await db.query(sql, params) } finally { await db.exec('set session_replication_role=origin') }
   }
-  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' = 'regular') {
+  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' = 'regular',
+    intake?: { customer: string; site: string; pointId: string; contract: string; point: string; identity: string; reference: string }) {
     const cancelled = mode === 'withdrawal'
     const start = cancelled ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : days.start
-    const identity = cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : '199001011234'
-    const [customer, site, pointId, contract, switchId, z03, request, price, version] = Array.from({ length: 9 }, () => randomUUID())
-    const point = mode === 'unplanned' ? '735999888000000093' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1]
+    const identity = intake?.identity ?? (cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : '199001011234')
+    const [customer, site, pointId, contract] = intake ? [intake.customer, intake.site, intake.pointId, intake.contract] : Array.from({ length: 4 }, () => randomUUID())
+    const [switchId, z03, request, version] = Array.from({ length: 4 }, () => randomUUID())
+    const drafts = intake ? await rows<{ id: string }>(
+      `select id from contract_price_snapshots
+        where company_id=$1 and customer_id=$2 and contract_id=$3 and valid_from=$4 and source='pricing_engine'`,
+      [c.id, customer, contract, start],
+    ) : []
+    if (intake) expect(drafts).toHaveLength(1)
+    const price = intake ? drafts[0].id : randomUUID()
+    const point = intake?.point ?? (mode === 'unplanned' ? '735999888000000093' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1])
     const li = 'LI' + randomUUID().replaceAll('-', '').slice(0, 20)
     const sender = await resolveCanonicalTenantEdielIdentity({ companyId: c.id, environment: 'test' })
     expect(sender).toMatchObject({ legalEdielId: c.ediel, transportEdielId: gridex.ediel, representedByTransportAgent: c.id !== gridex.id })
@@ -123,7 +132,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
         code: 'Z03', bgmReference: 'DOC' + c.n, transactionReference: li, senderEdielId: sender.transportEdielId, receiverEdielId: NETWORK,
         legalSenderId: sender.legalEdielId, legalReceiverId: NETWORK, customerName: 'Syntetisk Kund', customerId: identity, customerIdCodeListQualifier: 'SE2',
         customerIdAgency: '260', meterPointId: point, meterPointIdAgency: '9', gridAreaId: 'TES', startDate: start, customerAddress: 'Street', customerCity: 'Town', customerPostalCode: '12345', customerCountry: 'SE',
-        siteAddress: 'Street', siteCity: 'Town', sitePostalCode: '12345', siteCountry: 'SE', reasonForTransaction: 'Z22', meteringMethod: 'Z03', powerOfAttorneyReference: 'POA', balanceResponsibleId: brp, dependentConditionFacts: { market: 'electricity', endUserAddressObjects: [selectedAddressFact(point, c.id, '9', identity, ['Street'], 'SE2')], invoiceeObjects: [selectedInvoiceeFact(point, c.id, '9', identity, ['Street'], 'SE2', '12345', 'Town')] }
+        siteAddress: 'Street', siteCity: 'Town', sitePostalCode: '12345', siteCountry: 'SE', reasonForTransaction: 'Z22', meteringMethod: 'Z03', powerOfAttorneyReference: intake?.reference ?? 'POA', balanceResponsibleId: brp, dependentConditionFacts: { market: 'electricity', endUserAddressObjects: [selectedAddressFact(point, c.id, '9', identity, ['Street'], 'SE2')], invoiceeObjects: [selectedInvoiceeFact(point, c.id, '9', identity, ['Street'], 'SE2', '12345', 'Town')] }
       }
     })
     const raw = EdifactEnvelopeCodec.encode({
@@ -133,11 +142,21 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     expect(raw).toContain('NAD+FR+' + c.ediel + ':160:SVK+++++++SE')
     expect(raw).toContain('NAD+Z02+' + c.brp)
     expect(rendered.issues.filter(i => i.severity === 'error')).toEqual([])
-    await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, identity])
-    await seed(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
-    await seed(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
-    values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
-    await seed(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,signed_at,contract_version,signed_version,requested_start_date) values ($1,$2,$3,$4,$5,'signed',now()-interval '1 day','v1','v1',$6)`, [contract, c.id, customer, site, pointId, start])
+    if (intake) {
+      // The test replaces external verification, signature and the already sent Z03.
+      // Keep the actual customer graph produced by the admin action.
+      await seed('update customer_sites set grid_owner_id=$3 where company_id=$1 and id=$2 and customer_id=$4', [c.id,site,c.grid,customer])
+      await seed(`update metering_points set grid_owner_id=$3,grid_owner_ediel_id=$4,ediel_metering_point_id=$5,grid_area_code='TES'
+        where company_id=$1 and id=$2 and customer_id=$6 and site_id=$7`, [c.id,pointId,c.grid,NETWORK,point,customer,site])
+      await seed(`update customer_contracts set status='signed',contract_version='v1',signed_version='v1'
+        where company_id=$1 and id=$2 and customer_id=$3 and metering_point_id=$4`, [c.id,contract,customer,pointId])
+    } else {
+      await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, identity])
+      await seed(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
+      await seed(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+      values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
+      await seed(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,signed_at,contract_version,signed_version,requested_start_date) values ($1,$2,$3,$4,$5,'signed',now()-interval '1 day','v1','v1',$6)`, [contract, c.id, customer, site, pointId, start])
+    }
     const rate = 100 + c.n * 20
     const [assignment, pub, product, legal, publication] = Array.from({ length: 5 }, () => randomUUID())
     await quietly(stack.db(), `
@@ -159,11 +178,18 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
       snapshot_schema: 'gridex_contract_pricing_v7_signed_receipt', pricing_model: 'fixed', price_area: 'SE3', energy_direction: 'consumption',
       fixed_price_ore_per_kwh: rate, base_price_components: bases, interval_resolution: 'monthly', vat_rate: 25
     }
-    await seed(`update customers set customer_number=$2,email=$3,invoice_email=$3,billing_street='Street',billing_postal_code='12345',billing_city='Town' where id=$1`, [customer, point, point + '@example.invalid'])
+    if (!intake) await seed(`update customers set customer_number=$2,email=$3,invoice_email=$3,billing_street='Street',billing_postal_code='12345',billing_city='Town' where id=$1`, [customer, point, point + '@example.invalid'])
     await seed(`update customer_contracts set snapshot_hash=$6,signature_snapshot=jsonb_build_object('contractId',id),signature_snapshot_sha256=encode(sha256(convert_to(jsonb_build_object('contractId',id)::text,'UTF8')),'hex'),contract_price_snapshot_id=$2,price_area_used='SE3',contract_type='fixed',fixed_price_ore_per_kwh=$3,invoice_email=$4,
       starts_at=$5::date,signed_at=$5::date-interval '31 days' where id=$1`, [contract, price, rate, point + '@example.invalid', start, sha256(JSON.stringify(snapshot))])
     await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,gen_random_uuid(),1,'active',now(),repeat('a',64))`, [version, c.id])
-    await seed(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,price_plan_version_id,snapshot_json,snapshot_hash,valid_from,source,pricing_model,snapshot_schema_version,base_price_components_snapshot)
+    if (intake) {
+      // A real unsigned draft already owns this price date. Fixture the external
+      // signing receipt on that draft rather than inserting a second price.
+      await seed(`update contract_price_snapshots set price_plan_version_id=$5,snapshot_json=$6,snapshot_hash=$7,
+        source='signature_prepare',pricing_model='fixed',snapshot_schema_version='gridex_contract_pricing_v7_signed_receipt',
+        base_price_components_snapshot=$9 where id=$1 and company_id=$2 and customer_id=$3 and contract_id=$4 and valid_from=$8 and source='pricing_engine'`,
+        [price,c.id,customer,contract,version,JSON.stringify(snapshot),sha256(JSON.stringify(snapshot)),start,JSON.stringify(bases)])
+    } else await seed(`insert into contract_price_snapshots(id,company_id,customer_id,contract_id,price_plan_version_id,snapshot_json,snapshot_hash,valid_from,source,pricing_model,snapshot_schema_version,base_price_components_snapshot)
       values ($1,$2,$3,$4,$5,$6,$7,$8,'signature_prepare','fixed','gridex_contract_pricing_v7_signed_receipt',$9)`, [price, c.id, customer, contract, version, JSON.stringify(snapshot), sha256(JSON.stringify(snapshot)), start, JSON.stringify(bases)])
     await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,customer_contract_id,contract_id,grid_owner_id,request_type,incoming_supplier_name,status,outbound_z03_message_id,rff_li_reference,requested_start_date,prodat_variant,prodat_reason)
     values ($1,$2,$3,$4,$5,$6,$6,$7,$8,'Syntetisk leverantör','submitted',$9,$10,$11,$12,$13)`, [switchId, c.id, customer, site, pointId, contract, c.grid, 'switch', z03, li, start, 'L', 'Z22'])
