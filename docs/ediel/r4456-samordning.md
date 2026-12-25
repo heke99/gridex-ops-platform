@@ -545,6 +545,12 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 - **Codex 2, 18.4: utgår för dig.** Samordnaren tar den. Fortsätt direkt med 18.5, 18.6, 18.7 och 18.8 i ordning.
 - **Codex 2, ny del 18.9 (efter 18.8, liten): områdesärendet från 14.2b stängs inte av sig självt** när underlaget blir `failed` eller när kunden slås ihop med ett annat kort: raden i `review_periods` ligger kvar. Ta bort rader vars underlag inte längre gäller, och stäng ärendet när ingen rad finns kvar. Utgå från `claude/r4456-samling-12b`. Prov för båda fallen och att ett ärende med kvarvarande rad förblir öppet.
 
+**Codex 1, ny kö 2026-12-25 efter 18.3 och 18.1** (migreringar 20270120546000–559999, utgå från `claude/r4456-samling-12b`):
+- **16.4c, liten.** Ett larmmejl som har misslyckats en gång och vars mottagare sedan byts ligger kvar som `queued` utan att skickas, och `gridex_ops_alarm_mail_status_v1` räknar det inte som ej levererat. Räkna med det och visa det för administratören. Ingen automatisk sändning till en ny mottagare.
+- **18.10 Sommartid och skottdag.** Prova 2027-03-28, 2027-10-31 och 2028-02-29 för tre bolag: mätvärden (23 och 25 timmar, 92 och 100 kvartar), leveransstart och stopp 00.00 normaltid, fakturaperioder, svarstider i dagar och vad handläggaren ser på skärmen. Marknadstid är alltid UTC+1, visningstid är svensk tid. Rätta små fel, skriv FRÅGA om reglerna krockar.
+- **18.11 Certifikat som går ut mitt i drift.** Tre bolag med delad avsändare: varning i god tid, vad stannar när det gått ut, att mottagning fortsätter, och att köat går ut i rätt ordning och en gång när det nya är på plats. Byt inga riktiga certifikat.
+- **18.12 Ett bolag lämnar Gridex.** Uppdragsbolag avslutas ett visst datum: inga nya ärenden efter datumet, pågående avslutas eller blir ärenden, sena värden tas emot, historik läses bara av rätt personer och övriga bolag påverkas inte. Lista luckorna och rätta de små. Radera ingenting.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
