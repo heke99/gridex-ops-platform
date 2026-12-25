@@ -398,7 +398,7 @@ const CUSTOMER_INVOICE_PUBLIC_LEGACY_SELECT = [
   'amount_ex_vat', 'vat_amount', 'amount_inc_vat', 'currency', 'due_date', 'issued_at',
   'paid_at', 'status', 'created_at',
 ].join(',')
-const CUSTOMER_INVOICE_PUBLIC_SELECT = `${CUSTOMER_INVOICE_PUBLIC_LEGACY_SELECT},partner_invoice_reference,total_kwh`
+const CUSTOMER_INVOICE_PUBLIC_SELECT = `${CUSTOMER_INVOICE_PUBLIC_LEGACY_SELECT},partner_invoice_reference,total_kwh,amount_to_pay`
 // The detail route additionally needs source_system to hide price-series test PDFs.
 const CUSTOMER_INVOICE_PUBLIC_DETAIL_SELECT = `${CUSTOMER_INVOICE_PUBLIC_SELECT},source_system`
 
@@ -469,7 +469,7 @@ export async function getPortalInvoiceByReference(
   return withCredit
 }
 
-const CUSTOMER_INVOICE_SELECT = 'id,invoice_reference,customer_id,agreement_id,contract_id,customer_contract_id,billing_underlay_id,invoice_export_item_id,canonical_export_item_id,partner_export_id,partner_invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status,pdf_url,source_system,metadata,created_at'
+const CUSTOMER_INVOICE_SELECT = 'id,invoice_reference,customer_id,agreement_id,contract_id,customer_contract_id,billing_underlay_id,invoice_export_item_id,canonical_export_item_id,partner_export_id,partner_invoice_reference,invoice_number,period_start,period_end,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,amount_to_pay,currency,due_date,issued_at,paid_at,status,pdf_url,source_system,metadata,created_at'
 const CUSTOMER_INVOICE_MINIMAL_SELECT = 'id,invoice_reference,customer_id,invoice_number,period_start,period_end,amount_ex_vat,vat_amount,amount_inc_vat,currency,due_date,issued_at,paid_at,status,pdf_url,created_at'
 
 export async function getPortalInvoice(context: PortalCustomerContext, invoiceId: string, route = '/api/v1/customer/invoices/[id]') {

@@ -12,6 +12,9 @@ import { getInvoiceReviewDetail } from '@/lib/billing/invoiceReviewData'
 import { hasInvoiceFileDownloadPermission } from '@/lib/billing/invoiceFileAccess'
 import { isFileProvider } from '@/lib/billing/providers/registry'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
+import ProductionInvoiceSection from '@/components/production/ProductionInvoiceSection'
+import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
+import { readSettledInvoice } from '@/lib/billing/settledInvoiceDelivery'
 import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPanel'
 
 export const dynamic = 'force-dynamic'
@@ -103,6 +106,8 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     ? new URLSearchParams({ ...(billingMonth ? { month: billingMonth } : {}), file: fileExport.id })
     : null
   const invoiceId = text(invoice.id)
+  const offset = invoiceId && hasProductionOffset(invoice) ? (await readProductionOffsets(companyId, [invoiceId])).get(invoiceId) : undefined
+  const settled = invoiceId && offset?.amountToPayOre === '0' ? await readSettledInvoice(companyId, invoiceId) : null
   const underlayId = text(detail.underlay.id)
   const correctionOrigin = fileExport?.id && isFileProvider(detail.item.provider) &&
     invoiceId && UUID_PATTERN.test(invoiceId) && underlayId && UUID_PATTERN.test(underlayId) &&
@@ -251,7 +256,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
               </tbody>
               <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-950">
                 <tr>
-                  <td className="px-5 py-4" colSpan={3}>Totalt</td>
+                  <td className="px-5 py-4" colSpan={3}>{offset ? 'Summa el' : 'Totalt'}</td>
                   <td className="px-4 py-4 text-right tabular-nums">{money(invoice.amount_ex_vat)}</td>
                   <td className="px-4 py-4 text-right tabular-nums">{money(invoice.vat_amount)}</td>
                   <td className="px-5 py-4 text-right tabular-nums">{money(invoice.amount_inc_vat ?? detail.item.amount_inc_vat)}</td>
@@ -260,6 +265,15 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             </table>
           </div>
         </section>
+
+        {offset ? <ProductionInvoiceSection offset={offset} /> : null}
+        {settled ? (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700 shadow-sm">
+            <h2 className="font-semibold text-slate-950">Fakturan till kunden</h2>
+            <p className="mt-2">Inget ska betalas, så bolaget skickar fakturan själv. {settled.delivery_status === 'queued' ? 'Fakturan är lagd för utskick med e-post.' : settled.delivery_status === 'task' ? settled.delivery_reference : settled.delivery_status === 'test' ? 'Testfakturan skickas inte.' : 'Fakturan väntar på utskick.'}</p>
+            <a href={`/admin/billing/invoices/${encodeURIComponent(id)}/faktura`} target="_blank" rel="noreferrer" className="mt-3 inline-flex rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-800">Öppna och skriv ut fakturan</a>
+          </section>
+        ) : null}
 
         <section className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

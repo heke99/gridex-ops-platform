@@ -1,5 +1,5 @@
 import { isUuid } from '@/lib/validation/uuid'
-import { productionOffsetEnabled } from '@/lib/production/invoiceOffset'
+import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { isSharedBillingFailure } from './monthlyReview'
 import { withBillingLease } from "./monthLease"
 import { withAutomationLock } from '@/lib/automation/locks'
@@ -739,6 +739,7 @@ async function planProductionOffsets(input: PreparationInput, lockToken: string)
     p_company_id: input.companyId, p_billing_month: input.billingMonth, p_actor_user_id: input.actorUserId ?? null,
     p_lock_token: lockToken, p_customer_id: text(input.customerId),
   } as never)
+  if (error && productionFunctionMissing(error, 'ediel_plan_production_offsets_v1')) return null
   if (error) throw error
   const rows = data as unknown as Array<{ customerId?: string; status?: string }> | null
   if (!Array.isArray(rows) || rows.some(row => !text(row?.customerId) || !text(row?.status))) throw new Error('production_offset_receipt_invalid')

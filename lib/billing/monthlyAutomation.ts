@@ -11,7 +11,7 @@ import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/auto
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
 import { prepareProductionMonth } from '@/lib/production/compensationMonth'
-import { productionOffsetEnabled } from '@/lib/production/invoiceOffset'
+import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { runMeteringMarketDataAutopilot, type MeteringAutopilotResult } from '@/lib/metering/monthlyAutopilot'
 
 type JsonRecord = Record<string, unknown>
@@ -101,6 +101,7 @@ async function refreshOlderProductionMonths(input: { companyId: string; periodMo
   const { data, error } = await supabaseService.rpc('ediel_stale_production_periods_v1' as never, {
     p_company_id: input.companyId, p_run_month: input.periodMonth, p_actor_user_id: input.actorUserId, p_run_id: input.run.id, p_lock_token: input.run.lockToken,
   } as never)
+  if (error && productionFunctionMissing(error, 'ediel_stale_production_periods_v1')) return null
   if (error) throw error
   const months = data as unknown as string[]
   if (!Array.isArray(months) || months.some(month => !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month >= input.periodMonth)) throw new Error('production_month_scope_invalid')

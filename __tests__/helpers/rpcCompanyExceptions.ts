@@ -129,7 +129,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_list_bilateral_prodat_agreements_v1', 'gridex_match_e66_to_sent_e73_reference_v1', 'gridex_metering_archive_access_v1',
     'gridex_metering_archive_members_v1', 'gridex_missing_metering_points_v1', 'gridex_monthly_billing_state_v1',
     'gridex_producer_candidates_v1', 'gridex_producer_handlers_v1', 'gridex_transport_reviews_v1',
-    'public_contract_feed_fingerprint_v1'),
+    'public_contract_feed_fingerprint_v1', 'ediel_read_production_settlement_settings_v1', 'gridex_preview_invoice_file_selection_v2'),
   ...each('Skriver bara för det angivna bolaget.',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',
