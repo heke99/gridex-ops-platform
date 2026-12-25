@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import Link from "next/link";
 import type { ReactNode } from "react";
 import {
@@ -25,10 +26,10 @@ function statusLabel(status: ProductionReadinessStatus) {
   const labels: Record<ProductionReadinessStatus, string> = {
     not_ready: "Ej konfigurerad",
     warning: "Varningar kvar",
-    ready: "Redo för production",
-    live: "Live i production",
-    paused: "Production pausad",
-    blocked: "Production blockerad",
+    ready: "Redo för produktion",
+    live: "I drift",
+    paused: "Produktion pausad",
+    blocked: "Produktion spärrad",
   };
   return labels[status];
 }
@@ -65,13 +66,66 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
+// Exakt träff på standardbeskedet. En annan svensk orsak med samma felkod
+// får inte skrivas över, exempelvis ett motiverat sändningsstopp.
+const readinessText: Record<string, string> = {
+  'Kontrollera tenant-id och öppna bolaget via bolagskortet.': 'Kontrollera bolags-id och öppna bolaget via bolagskortet.',
+  'Bolaget saknar giltigt tenant-id.': 'Bolaget saknar giltigt bolags-id. Kontrollera bolagskortet.',
+  'Lägg in bolagets production Ediel-ID i ediel_actor_settings. Systemet får inte använda hårdkodad eller global fallback.': 'Ange bolagets eget Ediel-id för drift i aktörsinställningarna. Ett fast eller gemensamt reservvärde får inte användas.',
+  'Skapa eller synka en aktiv actor settings-rad med environment=production.': 'Skapa eller uppdatera en aktiv aktörsinställning för drift.',
+  'Production transport måste kräva TLS.': 'Gör TLS obligatoriskt för överföring i drift.',
+  'S/MIME kan inte kontrolleras innan en PRODAT production route finns.': 'Ange sändningsväg för PRODAT i drift innan du kontrollerar S/MIME.',
+  'PRODAT production route måste ha encryption_mode=smime. Shared mailbox ersätter inte mottagarkryptering.': 'Välj S/MIME för PRODAT i drift. Mottagarkryptering krävs även med delad brevlåda.',
+  'Kör system clock health check innan kritiska production-sändningar.': 'Kontrollera systemklockan före kritiska utskick i drift.',
+  'Runtime/server time drift är kritisk och production-sändning ska stoppas.': 'Serverklockan avviker för mycket. Stoppa utskick i drift.',
+  'Production actor settings får inte använda 91100 eller 91109 som bolagets Ediel-ID.': 'Byt bolagets Ediel-id för drift. Testnumren 91100 och 91109 får inte användas.',
+  'Ingen sender/receiver subaddress är konfigurerad. Verifiera om aktören behöver subaddress.': 'Underadress saknas för avsändare och mottagare. Kontrollera om aktören behöver en underadress.',
+  'BRP/balance responsible party måste vara konfigurerad innan production.': 'Ange balansansvarig före driftsättning.',
+  'BRP måste finnas i ediel_brp_settings för production. Legacy-fält och actor settings används inte som production-BRP.': 'Ange balansansvarig för drift i BRP-inställningarna. Äldre fält och aktörsinställningar används inte.',
+  'eSett-status måste vara ready.': 'Kontrollera att eSett är redo.',
+  'Testmiljö måste finnas och vara separerad från production.': 'Skapa en separat testmiljö, skild från driftmiljön.',
+  'Lägg in bolagets Ediel-ID som aktiv production actor. Test/legacy-fält används inte som fallback.': 'Aktivera bolagets Ediel-id för drift. Testuppgifter och äldre fält används inte.',
+  'Skapa aktiv route profile med environment=test.': 'Skapa en aktiv sändningsväg för test.',
+  'Skapa aktiv PRODAT production route innan go-live.': 'Skapa en aktiv sändningsväg för PRODAT före driftsättning.',
+  'Bolaget kan inte hantera production-mätvärdesflöden förrän UTILTS route är skapad.': 'Skapa en sändningsväg för UTILTS innan bolaget kan hantera mätvärden i drift.',
+  'Production route får inte använda hårdkodad/global sender. Sender ska komma från bolagets ediel_actor_settings.': 'Hämta avsändaren från bolagets aktörsinställningar. En fast eller gemensam avsändare får inte användas i drift.',
+  'Production route får inte använda 91100 eller 91109 som sender.': 'Byt avsändare. Testnumren 91100 och 91109 får inte användas i drift.',
+  'Production route får inte använda 91100 eller 91109 som mottagare.': 'Byt mottagare. Testnumren 91100 och 91109 får inte användas i drift.',
+  'Production route som kräver dynamisk mottagare måste ha receiver_source och dynamic_receiver_strategy.': 'Ange både källa och urvalsmetod för den dynamiska mottagaren i drift.',
+  'Production route måste antingen ha dynamisk receiver_source/dynamic_receiver_strategy eller en giltig fast production-motpart.': 'Ange källa och urvalsmetod för en dynamisk mottagare eller ange en giltig fast motpart i drift.',
+  'Production route saknar transport profile, transport channel eller mailbox.': 'Kontrollera transportprofil, kanal och brevlåda. Minst en uppgift saknas för drift.',
+  'Test route får inte återanvändas för production.': 'Välj en separat sändningsväg för drift. Testvägen får inte återanvändas.',
+  'Production får inte använda test-mailbox.': 'Byt testbrevlådan mot en brevlåda för drift.',
+  'SMTP/IMAP-hemligheter ska refereras via secret_reference och inte plaintext i DB.': 'Ange referenser till hemligheter för SMTP och IMAP. Spara inte lösenord i klartext i databasen.',
+  'Ingen latest poll finns ännu. Kör/validera polling innan go-live.': 'Ingen hämtning har registrerats. Hämta mejl och kontrollera resultatet före driftsättning.',
+  'Mailboxen har ett aktivt/stale lock som bör kontrolleras.': 'Kontrollera brevlådans lås. Det är aktivt eller ligger kvar efter en tidigare körning.',
+  'Canonical testreadiness är inte komplett.': 'Kontrollera vilka obligatoriska aktörstester som återstår.',
+  'Kunde inte läsa certification evidence.': 'Certifieringsbevisen kunde inte läsas. Kontrollera underlaget.',
+  'Production send är låst tills activation/resume låser upp.': 'Produktionsutskick är låsta tills driften aktiveras eller återupptas.',
+  'Första production outbound kräver superadmin-godkännande.': 'En plattformsadministratör måste godkänna det första produktionsutskicket.',
+  'Kör production dry run och aktivera production med bekräftelse.': 'Gör en provkörning och bekräfta sedan driftsättningen.',
+}
+
+function readinessNotice(message: string, fallback: string) {
+  if (Object.hasOwn(readinessText, message)) return readinessText[message]
+  if (message.startsWith('Kunde inte läsa canonical go-live readiness:')) return 'Driftsättningskontrollen kunde inte läsas. Kontrollera aktörstesterna.'
+  const text = message
+    .replace(/^(\d+) unresolved production items måste hanteras\.$/, 'Hantera återstående ärenden i drift ($1).')
+    .replace(/^(\d+) failed outbound production messages blockerar go-live\.$/, '$1 misslyckade utskick hindrar driftsättning. Granska utkorgen.')
+    .replace(/^(\d+) negativa APERAK i production bör granskas\.$/, 'Granska negativa APERAK i drift ($1).')
+    .replace(/^Actor settings (\S+) är source-of-truth\./, 'Aktörsinställningarnas Ediel-id $1 gäller.')
+  return operatorNotice(text, fallback)
+}
+
 function IssueList({
   title,
   issues,
+  technical,
   tone,
 }: {
   title: string;
   issues: ProductionReadinessIssue[];
+  technical: boolean;
   tone: "red" | "amber" | "emerald";
 }) {
   const styles = {
@@ -87,7 +141,9 @@ function IssueList({
           <li>Inga poster.</li>
         ) : (
           issues.map((issue) => (
-            <li key={`${issue.code}-${issue.message}`}>{issue.message}</li>
+            <li key={`${issue.code}-${issue.message}`}>{readinessNotice(issue.message, operatorNotice(issue.code, operatorNotice(issue.label, 'Kontrollera underlaget innan du går vidare.')))}
+              <DiagnosticDetails allowed={technical}>{issue.message}</DiagnosticDetails>
+            </li>
           ))
         )}
       </ul>
@@ -114,7 +170,7 @@ export function ProductionReadinessPanel({
     <section id="ediel-production" className="space-y-6">
       {readiness.status === "paused" ? (
         <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm font-semibold text-amber-900">
-          Production sending är pausad. Inbound production-meddelanden kan
+          Utskick i produktion är pausade. Inkommande meddelanden kan
           fortfarande tas emot, loggas och granskas.
         </div>
       ) : null}
@@ -123,14 +179,14 @@ export function ProductionReadinessPanel({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-700">
-              Ediel & Production
+              Ediel i produktion
             </p>
             <h2 className="mt-2 text-2xl font-black text-slate-950">
-              {s.companyName ?? "Bolag"} · Go-Live
+              {s.companyName ?? "Bolag"} · Driftsättning
             </h2>
             <p className="mt-2 text-sm leading-6 text-slate-700">
-              Backend-kontroll av tenant, production actor, BRP, PRODAT/UTILTS,
-              mailbox, aktörstester, dry run, driftläge och send locks.
+              Kontroll av bolag, marknadsaktör, balansansvarig, PRODAT och UTILTS,
+              brevlåda, aktörstester, provkörning, driftläge och sändningsspärrar.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -144,16 +200,16 @@ export function ProductionReadinessPanel({
                   : "border-emerald-200 bg-emerald-50 text-emerald-800"
               }
             >
-              {s.productionLockLocked ? "Send lock aktiv" : "Send lock upplåst"}
+              {s.productionLockLocked ? "Sändningsspärren är aktiv" : "Sändningsspärren är hävd"}
             </Badge>
           </div>
         </div>
 
         <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Info label="Readiness score" value={`${readiness.score}%`} />
+          <Info label="Beredskap" value={`${readiness.score}%`} />
           <Info
             label="Miljö"
-            value={`${s.environment ?? "test"} → production`}
+            value={`${operatorLabel(s.environment ?? 'test')} → Produktion`}
           />
           <Info
             label="Marknadsprocesser"
@@ -165,14 +221,14 @@ export function ProductionReadinessPanel({
           />
           <Info label="Orgnummer" value={s.orgNumber} />
           <Info label="Ediel-ID" value={s.edielId} />
-          <Info label="Sender subaddress" value={s.senderSubAddress} />
-          <Info label="Receiver subaddress" value={s.receiverSubAddress} />
-          <Info label="Actor role" value={s.actorRole} />
+          <Info label="Avsändarens subadress" value={s.senderSubAddress} />
+          <Info label="Mottagarens subadress" value={s.receiverSubAddress} />
+          <Info label="Aktörsroll" value={operatorLabel(s.actorRole, 'Kontrollera aktörsrollen')} />
           <Info label="BRP" value={s.brpEdielId} />
           <Info label="Kontakt" value={s.contactEmail} />
           <Info label="Driftkontakt" value={s.operationsContactEmail} />
           <Info
-            label="Senaste check"
+            label="Senaste kontroll"
             value={formatDate(readiness.latestCheck.checkedAt)}
           />
         </div>
@@ -183,11 +239,11 @@ export function ProductionReadinessPanel({
           </summary>
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <Info
-              label="Tenant ID"
+              label="Bolags-ID"
               value={<span className="font-mono text-xs">{s.tenantId}</span>}
             />
             <Info
-              label="Primary production route"
+              label="Primär sändningsväg i produktion"
               value={
                 <span className="font-mono text-xs">
                   {s.activeProductionRouteProfileId ?? "–"}
@@ -195,7 +251,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Production mailbox"
+              label="Brevlåda för produktion"
               value={
                 <span className="font-mono text-xs">
                   {s.productionMailboxId ?? "–"}
@@ -203,8 +259,8 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Latest poll"
-              value={`${formatDate(s.latestPollAt)} · ${s.latestPollStatus ?? "status saknas"}`}
+              label="Senaste hämtning"
+              value={`${formatDate(s.latestPollAt)} · ${operatorLabel(s.latestPollStatus)}`}
             />
           </div>
         </details>
@@ -213,11 +269,13 @@ export function ProductionReadinessPanel({
       <div className="grid gap-4 xl:grid-cols-2">
         <IssueList
           title="Detta saknas / blockerar"
+          technical={canManageProduction}
           issues={readiness.blockingIssues}
           tone="red"
         />
         <IssueList
           title="Varningar att granska"
+          technical={canManageProduction}
           issues={readiness.warnings}
           tone="amber"
         />
@@ -226,11 +284,11 @@ export function ProductionReadinessPanel({
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold text-slate-950">
-            Routes och mailbox
+            Sändningsvägar och brevlåda
           </h3>
           <div className="mt-4 grid gap-3">
             <Info
-              label="Test route profile"
+              label="Sändningsväg för test"
               value={
                 <span className="font-mono text-xs">
                   {s.activeTestRouteProfileId ?? "–"}
@@ -238,7 +296,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="PRODAT route profile"
+              label="Sändningsväg för PRODAT"
               value={
                 <span className="font-mono text-xs">
                   {s.activeProductionProdatRouteProfileId ?? "–"}
@@ -246,7 +304,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="UTILTS route profile"
+              label="Sändningsväg för UTILTS"
               value={
                 <span className="font-mono text-xs">
                   {s.activeProductionUtiltsRouteProfileId ?? "–"}
@@ -254,7 +312,7 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Production mailbox"
+              label="Brevlåda för produktion"
               value={
                 <span className="font-mono text-xs">
                   {s.productionMailboxId ?? "–"}
@@ -262,39 +320,39 @@ export function ProductionReadinessPanel({
               }
             />
             <Info
-              label="Latest poll"
-              value={`${formatDate(s.latestPollAt)} · ${s.latestPollStatus ?? "status saknas"}`}
+              label="Senaste hämtning"
+              value={`${formatDate(s.latestPollAt)} · ${operatorLabel(s.latestPollStatus)}`}
             />
           </div>
         </div>
 
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <h3 className="text-lg font-semibold text-slate-950">
-            Live operations
+            Drift
           </h3>
           <div className="mt-4 grid gap-3">
             <Info
-              label="Latest inbound"
+              label="Senaste inkommande"
               value={
                 s.latestInbound
-                  ? `${s.latestInbound.family} ${s.latestInbound.code} · ${s.latestInbound.status} · ${formatDate(s.latestInbound.createdAt)}`
+                  ? `${s.latestInbound.family} ${s.latestInbound.code} · ${operatorLabel(s.latestInbound.status)} · ${formatDate(s.latestInbound.createdAt)}`
                   : "–"
               }
             />
             <Info
-              label="Latest outbound"
+              label="Senaste utgående"
               value={
                 s.latestOutbound
-                  ? `${s.latestOutbound.family} ${s.latestOutbound.code} · ${s.latestOutbound.status} · ${formatDate(s.latestOutbound.createdAt)}`
+                  ? `${s.latestOutbound.family} ${s.latestOutbound.code} · ${operatorLabel(s.latestOutbound.status)} · ${formatDate(s.latestOutbound.createdAt)}`
                   : "–"
               }
             />
             <Info
-              label="Unresolved / Failed / Negative APERAK"
+              label="Olösta ärenden / fel / negativa APERAK"
               value={`${s.unresolvedItems} / ${s.failedMessages} / ${s.negativeAperaks}`}
             />
             <Info
-              label="Första live-send"
+              label="Första produktionsutskicket"
               value={
                 s.firstLiveSendApprovedAt
                   ? `Godkänd ${formatDate(s.firstLiveSendApprovedAt)}`
@@ -310,12 +368,12 @@ export function ProductionReadinessPanel({
           </h3>
           <ul className="mt-4 space-y-2 text-sm leading-6 text-slate-700">
             {readiness.nextActions.map((action) => (
-              <li key={action}>{action}</li>
+              <li key={action}>{readinessNotice(action, 'Granska hindren för driftsättning.')}<DiagnosticDetails allowed={canManageProduction}>{action}</DiagnosticDetails></li>
             ))}
           </ul>
           {readiness.latestDryRun.createdAt ? (
             <p className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-xs font-semibold text-slate-700">
-              Senaste dry run: {readiness.latestDryRun.status ?? "okänd"} ·{" "}
+              Senaste provkörning: {operatorLabel(readiness.latestDryRun.status)} ·{" "}
               {formatDate(readiness.latestDryRun.createdAt)}
             </p>
           ) : null}
@@ -338,10 +396,10 @@ export function ProductionReadinessPanel({
             />
             <input type="hidden" name="redirect_to" value={returnPath} />
             <h4 className="font-semibold text-slate-950">
-              Kör readiness check
+              Kontrollera beredskapen
             </h4>
             <p className="mt-2 text-sm leading-6 text-slate-700">
-              Sparar en backend-kontroll i audit/go-live historiken.
+              Sparar kontrollen i historiken för driftsättning.
             </p>
             <button
               disabled={!canManageProduction}
@@ -362,7 +420,7 @@ export function ProductionReadinessPanel({
             />
             <input type="hidden" name="redirect_to" value={returnPath} />
             <h4 className="font-semibold text-emerald-950">
-              Kör production dry run
+              Provkör med produktionsinställningar
             </h4>
             <p className="mt-2 text-sm leading-6 text-emerald-800">
               Prövar roll, meddelandetyp, kod och rutt mot aktörstestet och
@@ -375,7 +433,7 @@ export function ProductionReadinessPanel({
               disabled={!canManageProduction}
               className="mt-4 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
             >
-              Kör dry run
+              Provkör
             </button>
           </form>
 
@@ -389,10 +447,9 @@ export function ProductionReadinessPanel({
               value={readiness.companyId}
             />
             <input type="hidden" name="redirect_to" value={returnPath} />
-            <h4 className="font-semibold text-amber-950">Första live-send</h4>
+            <h4 className="font-semibold text-amber-950">Första produktionsutskicket</h4>
             <p className="mt-2 text-sm leading-6 text-amber-900">
-              Kräver explicit superadmin-godkännande innan första outbound
-              production-send.
+              En plattformsadministratör måste godkänna det första utskicket i produktion.
             </p>
             <input aria-label="Skriv APPROVE FIRST LIVE SEND för att bekräfta"
               name="confirmation"
@@ -405,7 +462,7 @@ export function ProductionReadinessPanel({
               }
               className="mt-3 rounded-xl bg-amber-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
             >
-              Godkänn första send
+              Godkänn första utskicket
             </button>
           </form>
 
@@ -420,10 +477,10 @@ export function ProductionReadinessPanel({
             />
             <input type="hidden" name="redirect_to" value={returnPath} />
             <h4 className="font-semibold text-red-950">
-              Pausa production sending
+              Pausa utskick i produktion
             </h4>
             <p className="mt-2 text-sm leading-6 text-red-800">
-              Stoppar nya outbound production-send men behåller inbound logging.
+              Stoppar nya utskick i produktion. Inkommande meddelanden loggas fortfarande.
             </p>
             <input aria-label="Anledning"
               name="reason"
@@ -434,7 +491,7 @@ export function ProductionReadinessPanel({
               disabled={!canPause}
               className="mt-3 rounded-xl bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:bg-slate-400"
             >
-              Pausa sending
+              Pausa utskick
             </button>
           </form>
 
@@ -453,19 +510,19 @@ export function ProductionReadinessPanel({
       <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="text-lg font-semibold text-slate-950">
-            Go-live historik
+            Historik för driftsättning
           </h3>
           <Link
             href={`/admin/platform/go-live/${readiness.companyId}/route-wizard`}
             className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
           >
-            Ediel routes
+            Sändningsvägar för Ediel
           </Link>
         </div>
         <div className="mt-4 space-y-3">
           {readiness.auditEvents.length === 0 ? (
             <p className="text-sm text-slate-600">
-              Ingen go-live historik ännu.
+              Ingen historik för driftsättning ännu.
             </p>
           ) : null}
           {readiness.auditEvents.map((event) => (
@@ -474,14 +531,17 @@ export function ProductionReadinessPanel({
               className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm"
             >
               <div className="font-semibold text-slate-950">
-                {event.eventType} · {event.fromStatus ?? "–"} →{" "}
-                {event.toStatus ?? "–"}
+                {operatorLabel(event.eventType, "Drifthändelse")} · {operatorLabel(event.fromStatus)} →{" "}
+                {operatorLabel(event.toStatus)}
               </div>
               <div className="mt-1 text-xs text-slate-500">
                 {formatDate(event.createdAt)}
               </div>
+              <DiagnosticDetails allowed={canManageProduction}>
+                {event.eventType} · {event.fromStatus} → {event.toStatus} · {event.reason}
+              </DiagnosticDetails>
               {event.reason ? (
-                <p className="mt-2 leading-6 text-slate-700">{event.reason}</p>
+                <p className="mt-2 leading-6 text-slate-700">{operatorNotice(event.reason, "Granska uppgifterna för drifthändelsen.")}</p>
               ) : null}
             </article>
           ))}

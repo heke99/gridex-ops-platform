@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 // components/admin/ediel/EdielInboundCasesPanel.tsx
 
 import type { RegisterCodeRow } from '@/lib/ediel/prodat/registerCodes'
@@ -94,7 +95,7 @@ function RegisterInvestigationFields({ rows }: { rows: RegisterCodeRow[] }) {
  </fieldset>
 }
 
-function CaseRow({ item }: { item: EdielInboundCaseRow }) {
+function CaseRow({ item, technical }: { item: EdielInboundCaseRow; technical: boolean }) {
  const customer = item.parsed_customer ?? {}
  const site = item.parsed_site ?? {}
  const meteringPoint = item.parsed_metering_point ?? {}
@@ -123,7 +124,7 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  <div>
  <div className="flex flex-wrap items-center gap-2">
  <span className={`rounded-full border px-2 py-1 text-xs font-semibold ${statusTone(item.status)}`}>
- {item.status}
+ {operatorLabel(item.status)}
  </span>
  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-700">
  {item.case_type}
@@ -175,7 +176,8 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
 
  {item.failure_reason ? (
  <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
- {item.failure_reason}
+ {operatorNotice(item.failure_reason, 'Handläggningen misslyckades. Granska originalmeddelandet och kontrollera uppgifterna.')}
+ <DiagnosticDetails allowed={technical}>{item.failure_reason}</DiagnosticDetails>
  </div>
  ) : null}
  {structural&&counts&&typeof counts.appliedObjectCount==='number'&&typeof counts.totalObjectCount==='number'?<p className="mt-3 text-sm text-slate-700">
@@ -239,7 +241,7 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
  />
  <button className="mt-2 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100">
- Avvisa case
+ Avvisa ärende
  </button>
  </form> : null}
  </div>
@@ -248,7 +250,7 @@ function CaseRow({ item }: { item: EdielInboundCaseRow }) {
  )
 }
 
-export default function EdielInboundCasesPanel({ cases }: { cases: EdielInboundCaseRow[] }) {
+export default function EdielInboundCasesPanel({ cases, technical = false }: { cases: EdielInboundCaseRow[]; technical?: boolean }) {
  const pending = cases.filter((item) => item.status === 'pending_review' || item.status === 'failed' || (item.status === 'approved' && inboundObjectReview(item).locked))
  const handled = cases.filter((item) => !pending.includes(item)).slice(0, 8)
 
@@ -256,7 +258,7 @@ export default function EdielInboundCasesPanel({ cases }: { cases: EdielInboundC
  <section className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5">
  <div className="flex flex-wrap items-start justify-between gap-3">
  <div>
- <h2 className="text-lg font-semibold text-slate-950">Inbound PRODAT – admin-godkännande</h2>
+ <h2 className="text-lg font-semibold text-slate-950">Granska inkommande PRODAT</h2>
  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-700">
  Inkommande PRODAT skapar ett granskningsärende. Z06/Z10 tillämpas atomärt på valda egna objekt från kvalificerad originalkälla och bevarar varje källbunden strukturversion. Övriga meddelandeflöden granskas enligt sina egna processer.
  </p>
@@ -273,22 +275,22 @@ export default function EdielInboundCasesPanel({ cases }: { cases: EdielInboundC
 
  {pending.length === 0 ? (
  <div className="rounded-2xl border border-dashed border-slate-300 p-5 text-sm text-slate-700">
- Inga inbound PRODAT-case väntar på admin-godkännande.
+ Inga inkommande PRODAT-ärenden väntar på godkännande.
  </div>
  ) : (
  <div className="space-y-4">
  {pending.map((item) => (
- <CaseRow key={item.id} item={item} />
+ <CaseRow key={item.id} item={item} technical={technical} />
  ))}
  </div>
  )}
 
  {handled.length > 0 ? (
  <details className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
- <summary className="cursor-pointer text-sm font-semibold text-slate-800">Visa senaste hanterade case</summary>
+ <summary className="cursor-pointer text-sm font-semibold text-slate-800">Visa senast hanterade ärenden</summary>
  <div className="mt-4 space-y-3">
  {handled.map((item) => (
- <CaseRow key={item.id} item={item} />
+ <CaseRow key={item.id} item={item} technical={technical} />
  ))}
  </div>
  </details>

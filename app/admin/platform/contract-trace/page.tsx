@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel, operatorNotice } from '@/components/admin/ediel/OperatorFeedback'
 import Link from "next/link";
 import AdminHeader from "@/components/admin/AdminHeader";
 import {
@@ -21,6 +22,12 @@ function displayValue(row: Record<string, unknown>, fields: string[]) {
     if (typeof value === "string" && value) return value;
   }
   return "—";
+}
+
+function blockerText(row: Record<string, unknown>) {
+  const reason = displayValue(row, ['blocking_reason', 'blocker_code', 'last_error'])
+  if (reason === '—') return reason
+  return operatorNotice(reason, operatorNotice(row.blocker_code, 'Kontrollera underlaget för det här steget.'))
 }
 
 export default async function ContractTracePage({
@@ -107,23 +114,28 @@ export default async function ContractTracePage({
         {steps.map((step) => (
           <section key={step.key} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between gap-4">
-              <h2 className="text-lg font-black text-slate-950">{step.label}</h2>
+              <h2 className="text-lg font-black text-slate-950">{step.label === 'Tenanttilldelning' ? 'Bolagstilldelning' : step.label === 'Website-publicering' ? 'Publicering på webbplatsen' : step.label === 'Canonical produkt' ? 'Produkt' : step.label === 'Canonical exportitem' ? 'Exportpost' : step.label}</h2>
               <span className="text-xs font-semibold text-slate-500">{step.rows.length} träffar</span>
             </div>
             {step.error ? (
-              <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">
-                Steget kunde inte hämtas: {step.error}
-              </p>
+              <div className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-800">
+                Steget kunde inte hämtas. Läs in sidan på nytt innan du bedömer kedjan.
+                <DiagnosticDetails allowed>{step.error}</DiagnosticDetails>
+              </div>
             ) : null}
             <div className="mt-4 grid gap-3">
               {step.rows.map((row) => (
                 <article key={String(row.id)} className="rounded-2xl border border-slate-200 p-4 text-sm">
                   <div className="grid gap-2 md:grid-cols-4">
                     <p><span className="font-semibold">ID:</span> {String(row.id)}</p>
-                    <p><span className="font-semibold">Tenant:</span> {String(row.company_id ?? "—")}</p>
+                    <p><span className="font-semibold">Bolag:</span> {String(row.company_id ?? "—")}</p>
                     <p><span className="font-semibold">Kund:</span> {String(row.customer_id ?? "—")}</p>
-                    <p><span className="font-semibold">Status:</span> {displayValue(row, ["status", "lifecycle_status", "publication_status"])}</p>
-                    <p><span className="font-semibold">Blockerare:</span> {displayValue(row, ["blocking_reason", "blocker_code", "last_error"])}</p>
+                    <p><span className="font-semibold">Status:</span> {operatorLabel(displayValue(row, ["status", "lifecycle_status", "publication_status"]))}</p>
+                    <div><span className="font-semibold">Hinder:</span> {blockerText(row)}
+                      <DiagnosticDetails allowed>
+                        {displayValue(row, ["status", "lifecycle_status", "publication_status"])} · {displayValue(row, ["blocking_reason", "blocker_code", "last_error"])}
+                      </DiagnosticDetails>
+                    </div>
                     <p><span className="font-semibold">Skapad:</span> {String(row.created_at ?? "—")}</p>
                     <p><span className="font-semibold">Uppdaterad:</span> {String(row.updated_at ?? "—")}</p>
                   </div>

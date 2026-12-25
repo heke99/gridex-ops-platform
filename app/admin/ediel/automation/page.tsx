@@ -1,3 +1,4 @@
+import { DiagnosticDetails, operatorLabel } from '@/components/admin/ediel/OperatorFeedback'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -50,20 +51,20 @@ function Pill({ children, status }: { children: ReactNode; status: unknown }) {
   return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${tone(status)}`}>{children}</span>
 }
 
-function TraceCard({ row }: { row: EdielAutomationRow }) {
+function TraceCard({ row, technical }: { row: EdielAutomationRow; technical: boolean }) {
   return (
     <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">{text(row.ack_family)} · {text(row.outcome)}</p>
-          <h3 className="mt-2 text-lg font-black text-slate-950">{text(row.decision)}</h3>
-          <p className="mt-2 text-sm font-medium leading-6 text-slate-700">Regel: {text(row.rule_profile)} · Confidence: {text(row.confidence)}</p>
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">{text(row.ack_family)} · {operatorLabel(row.outcome)}</p>
+          <h3 className="mt-2 text-lg font-black text-slate-950">{operatorLabel(row.decision, 'Granska beslutet')}</h3>
+          <p className="mt-2 text-sm font-medium leading-6 text-slate-700">Bedömningssäkerhet: {text(row.confidence)}</p>
         </div>
-        <Pill status={row.can_auto_send === true ? 'completed' : 'manual_review'}>{row.can_auto_send === true ? 'Auto OK' : 'Review'}</Pill>
+        <Pill status={row.can_auto_send === true ? 'completed' : 'manual_review'}>{row.can_auto_send === true ? 'Automatiskt utskick tillåtet' : 'Granska före utskick'}</Pill>
       </div>
       <div className="mt-4 grid gap-3 text-sm md:grid-cols-3">
         <div className="rounded-2xl bg-slate-50 p-3"><span className="font-bold">Källa:</span> {row.source_message_id ? <Link className="text-emerald-700 underline" href={`/admin/ediel/messages/${row.source_message_id}`}>{text(row.source_message_id).slice(0, 8)}</Link> : '—'}</div>
-        <div className="rounded-2xl bg-slate-50 p-3"><span className="font-bold">Rule keys:</span> {text(row.backend_rule_keys)}</div>
+        <DiagnosticDetails allowed={technical}>Beslut: {text(row.decision)} · Regelprofil: {text(row.rule_profile)} · Regelnycklar: {text(row.backend_rule_keys)}</DiagnosticDetails>
         <div className="rounded-2xl bg-slate-50 p-3"><span className="font-bold">Skapad:</span> {dateText(row.created_at)}</div>
       </div>
     </article>
@@ -73,10 +74,10 @@ function TraceCard({ row }: { row: EdielAutomationRow }) {
 function QueueRow({ row }: { row: EdielAutomationRow }) {
   return (
     <tr className="border-b border-slate-100">
-      <td className="px-4 py-3"><Pill status={row.status}>{text(row.status)}</Pill></td>
+      <td className="px-4 py-3"><Pill status={row.status}>{operatorLabel(row.status)}</Pill></td>
       <td className="px-4 py-3 font-semibold text-slate-950">{text(row.message_family)} {text(row.message_code)}</td>
-      <td className="px-4 py-3">{text(row.ack_outcome)}</td>
-      <td className="px-4 py-3">{text(row.environment)}</td>
+      <td className="px-4 py-3">{operatorLabel(row.ack_outcome)}</td>
+      <td className="px-4 py-3">{operatorLabel(row.environment, 'Okänd miljö')}</td>
       <td className="px-4 py-3">{text(row.attempts)}</td>
       <td className="px-4 py-3">{row.ediel_message_id ? <Link className="text-emerald-700 underline" href={`/admin/ediel/messages/${row.ediel_message_id}`}>Öppna</Link> : '—'}</td>
     </tr>
@@ -135,7 +136,7 @@ export default async function EdielAutomationPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <AdminHeader
-        title="Ediel automation"
+        title="Automatiska Ediel-beslut"
         subtitle="Automatiska beslut, utkorg, SLA och ärenden som väntar på manuell granskning."
         userEmail={context.email}
         workspaceName={isPlatformAdmin ? 'Gridex Platform' : companyScope.companyName}
@@ -152,13 +153,13 @@ export default async function EdielAutomationPage() {
         ) : null}
 
         <section className="grid gap-4 md:grid-cols-4">
-          <Metric label="Decision traces" value={dashboard.metrics.decisionTraces} severity="ok" />
-          <Metric label="Manual review" value={dashboard.metrics.manualReviews} severity={dashboard.metrics.manualReviews > 0 ? 'warn' : 'ok'} />
-          <Metric label="Outbox kö" value={dashboard.metrics.outboxQueued} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxQueued === null ? 'neutral' : dashboard.metrics.outboxQueued > 0 ? 'warn' : 'ok'} />
-          <Metric label="Outbox fel" value={dashboard.metrics.outboxFailed} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxFailed === null ? 'neutral' : dashboard.metrics.outboxFailed > 0 ? 'bad' : 'ok'} />
+          <Metric label="Beslutshistorik" value={dashboard.metrics.decisionTraces} severity="ok" />
+          <Metric label="Manuell granskning" value={dashboard.metrics.manualReviews} severity={dashboard.metrics.manualReviews > 0 ? 'warn' : 'ok'} />
+          <Metric label="Kö i utkorgen" value={dashboard.metrics.outboxQueued} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxQueued === null ? 'neutral' : dashboard.metrics.outboxQueued > 0 ? 'warn' : 'ok'} />
+          <Metric label="Fel i utkorgen" value={dashboard.metrics.outboxFailed} href="/admin/ediel/outbox" severity={dashboard.metrics.outboxFailed === null ? 'neutral' : dashboard.metrics.outboxFailed > 0 ? 'bad' : 'ok'} />
           <Metric label="SLA kritisk" value={criticalSlaCount} severity={criticalSlaCount === null ? 'neutral' : criticalSlaCount > 0 ? 'bad' : 'ok'} />
           <Metric label="Portaldiff" value={dashboard.metrics.portalMismatches} href="/admin/ediel/portal-feedback" severity={dashboard.metrics.portalMismatches > 0 ? 'warn' : 'ok'} />
-          <Metric label="Unresolved" value={unresolvedOpen} href="/admin/ediel/unresolved" severity={unresolvedOpen === null ? 'neutral' : unresolvedOpen > 0 ? 'warn' : 'ok'} />
+          <Metric label="Osäkra matchningar" value={unresolvedOpen} href="/admin/ediel/unresolved" severity={unresolvedOpen === null ? 'neutral' : unresolvedOpen > 0 ? 'warn' : 'ok'} />
           <Metric label="Utan bolag" value={unattributedOpen} href="/admin/ediel/unresolved" severity={unattributedOpen === null ? 'neutral' : unattributedOpen > 0 ? 'warn' : 'ok'} />
         </section>
 
@@ -166,17 +167,17 @@ export default async function EdielAutomationPage() {
 
         <section className="grid gap-6 xl:grid-cols-2">
           <div className="space-y-3">
-            <h2 className="text-lg font-black text-slate-950">Senaste backendbeslut</h2>
-            {dashboard.decisionTraces.length === 0 ? <p className="rounded-3xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Inga decision traces ännu.</p> : null}
-            {dashboard.decisionTraces.slice(0, 8).map((row) => <TraceCard key={text(row.id)} row={row} />)}
+            <h2 className="text-lg font-black text-slate-950">Senaste beslut</h2>
+            {dashboard.decisionTraces.length === 0 ? <p className="rounded-3xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Inga beslut ännu.</p> : null}
+            {dashboard.decisionTraces.slice(0, 8).map((row) => <TraceCard key={text(row.id)} row={row} technical={isPlatformAdmin} />)}
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-lg font-black text-slate-950">Outbox snapshot</h2>
+            <h2 className="text-lg font-black text-slate-950">Översikt över utkorgen</h2>
             <div className="mt-4 overflow-x-auto">
               <table className="min-w-full text-left text-sm">
                 <thead className="border-b border-slate-200 text-xs uppercase tracking-[0.12em] text-slate-500">
-                  <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Outcome</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Försök</th><th className="px-4 py-3">Meddelande</th></tr>
+                  <tr><th className="px-4 py-3">Status</th><th className="px-4 py-3">Typ</th><th className="px-4 py-3">Utfall</th><th className="px-4 py-3">Miljö</th><th className="px-4 py-3">Försök</th><th className="px-4 py-3">Meddelande</th></tr>
                 </thead>
                 <tbody>{dashboard.outboxItems.slice(0, 12).map((row) => <QueueRow key={text(row.id)} row={row} />)}</tbody>
               </table>
