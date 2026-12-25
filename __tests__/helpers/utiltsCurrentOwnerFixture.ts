@@ -67,6 +67,13 @@ export function declareFixtureE66Request(message: EdielMessageRow, requestOverri
 }
 
 export function declaredFixtureE73Rpc(name: string, args: Record<string,unknown>) {
+ if (name==='gridex_metering_supply_period_match_v1') {
+   // One owner for this synthetic sent period. The handover path runs against SQL separately.
+   const request=[...fixtureSentE73.values()].find(x=>x.request.company_id===args.p_company_id &&
+     x.request.metering_point_id===args.p_metering_point_id && x.bounds.requestedFrom===args.p_start && x.bounds.requestedUntil===args.p_end)
+   if (!request) throw Error('fixture_supply_period_scope_mismatch')
+   return Promise.resolve({data:{status:'matched',customerId:request.request.customer_id,supplyPeriodId:'period-a'},error:null})
+ }
  if (name!=='gridex_match_e66_to_sent_e73_reference_v1' && name!=='gridex_read_sent_e73_period_v1') return undefined
  if (Object.keys(args).length!==4 || args.p_actor_user_id!==UTILTS_FIXTURE_ACTOR) throw Error('fixture_sent_e73_scope_mismatch')
  const original=fixtureSentE73.get(fixtureRequestScopeKey(args.p_company_id,args.p_environment))

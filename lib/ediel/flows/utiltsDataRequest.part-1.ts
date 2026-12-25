@@ -10,6 +10,7 @@ import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
+import { historicalRequestOwner } from '../utilts/e66SupplyPeriod'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { createEdielMessageEvent, linkEdielMessage } from '@/lib/ediel/db'
@@ -1150,7 +1151,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const exactPoint = physicalMatches.length && physicalPoints.size===1 ? physicalMatches[0].meteringPointId : null
   const transactionMeteringPointId = params.transactionMatches?.find(match => match.meteringPointId)?.meteringPointId ?? null
   const meteringPointId = isE66 ? exactPoint : await matchMeteringPointForEdielMessage(message) ?? transactionMeteringPointId
-  const siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
+  let siteAndCustomer = await matchSiteAndCustomerForMeteringPoint({meteringPointId,companyId:message.company_id ?? null})
   const requestReferences = isE66 ? readOriginalE66RequestReferences(message) : []
   const reference = requestReferences.length===1 ? requestReferences[0] : null
   const e66 = isE66 && message.company_id ? await findE66GridOwnerDataRequest({
@@ -1165,6 +1166,11 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     : null
   let issue: E66RequestReferenceIssue | null = e66?.issue ?? null
   if (isE66 && requestCandidate) {
+    if (!issue && !periodMatch?.disjoint && periodMatch?.sentPeriod && meteringPointId && message.company_id &&
+        siteAndCustomer?.customerId !== requestCandidate.customer_id) {
+      siteAndCustomer = await historicalRequestOwner(message.company_id, meteringPointId, siteAndCustomer?.gridOwnerId ?? null,
+        requestCandidate, periodMatch.sentPeriod) ?? siteAndCustomer
+    }
     if (siteAndCustomer?.customerId !== requestCandidate.customer_id ||
       (requestCandidate.site_id !== null && siteAndCustomer?.siteId !== requestCandidate.site_id)) issue='point_mismatch'
     else if (periodMatch?.disjoint) issue='disjoint_period'

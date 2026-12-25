@@ -622,7 +622,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
       .select('id,company_id,customer_id,metering_point_id,contract_id,customer_contract_id,status,start_date,end_date,actual_start_date,actual_end_date,market_start_at,market_end_at')
       .eq('company_id', input.companyId)
       .in('metering_point_id', meteringPointIds)
-      .lte('start_date', bounds.end)
+      // A qualified final debit also needs the successor at the exclusive month boundary.
+      .lte('start_date', stockholmMonthBounds(billingMonth).endDateExclusive)
       .or(`end_date.is.null,end_date.gte.${bounds.start}`)
     if (supplyResult.error) throw supplyResult.error
     for (const row of (supplyResult.data ?? []) as Record<string, unknown>[]) {
