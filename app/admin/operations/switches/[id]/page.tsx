@@ -300,7 +300,7 @@ export default async function LeverantörsbyteDetailPage({ params }: PageProps) 
  .select('*')
  .eq('id', request.site_id)
  .maybeSingle(),
- listGridOwners(supabase),
+ listGridOwners(supabase, { companyId: requestCompanyId }),
  requestCompanyId ? supabase
  .from('outbound_requests')
  .select('*')

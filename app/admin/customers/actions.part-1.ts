@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { strictIsoDate } from "@/lib/time/stockholm"
 import { registeredCareOf } from '@/lib/ediel/prodat/addressSlots'
 // Extracted from actions.ts; keep public imports on the facade module.
@@ -514,6 +515,7 @@ export async function resolveOrCreateGridOwnerForIntake(params: {
   const { data, error } = await supabaseService
     .from("grid_owners")
     .select("id,name,is_active,lifecycle_status,verified_for_customer_flow,actor_registry_status,ediel_id")
+    .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
     .eq("id", selectedGridOwnerId)
     .maybeSingle();
 

@@ -420,7 +420,13 @@ describe('AV07 live source selection with synthetic database ports', () => {
         ilike: (field: string, value: string) => query.eq(field, value),
         is: (field: string, value: unknown) => query.eq(field, value),
         lte: (field: string, value: string) => { found = found.filter(r => String(r[field]) <= value); return query },
-        or: () => { found = found.filter(r => r.valid_to === null || String(r.valid_to) > scope.now.toISOString()); return query },
+        or: (filter: string) => {
+          if (filter.startsWith('company_id.')) {
+            expect(filter).toBe(`company_id.is.null,company_id.eq."${companyId}"`)
+            found = found.filter(r => r.company_id === null || r.company_id === companyId)
+          } else found = found.filter(r => r.valid_to === null || String(r.valid_to) > scope.now.toISOString())
+          return query
+        },
         limit: async (n: number) => ({ data: found.slice(0, n), count: found.length, error: null }),
         maybeSingle: async () => ({ data: found.length === 1 ? found[0] : null, error: found.length > 1 ? {} : null }),
       }
@@ -498,6 +504,11 @@ describe('AV07 live source selection with synthetic database ports', () => {
   it('staff document matches the sole DDQ mandate even with unrelated documents',async()=>{
     rows.customer_authorization_documents.unshift({...rows.customer_authorization_documents[0],id:id(87)})
     await expect(resolve()).resolves.toBe(id(9))
+  })
+  it('keeps the existing E73 site and meter link to a shared network', async () => {
+    rows.grid_owners[0].company_id = null
+    await expect(resolve()).resolves.toBe(id(9))
+    await expect(check()).resolves.toBeDefined()
   })
   it('staff document keeps DGI separate',async()=>{
     rows.tenant_bilateral_agreements[0].terms={...agreement.terms,senderRole:'DGI'}

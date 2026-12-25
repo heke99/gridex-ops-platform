@@ -16,7 +16,7 @@ vi.mock('@/lib/tenant/entityGuards', () => ({ assertCompanyAccessForGuard: io.co
 vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: io.environment }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: (table: string) => {
   const filters: Record<string, unknown> = {}
-  const q = { select: () => q, eq: (key: string, value: unknown) => { filters[key] = value; return q }, limit: async () => io.rows(table, filters), maybeSingle: async () => io.rows(table, filters) }
+  const q = { select: () => q, or: (filter: string) => { filters.or = filter; return q }, eq: (key: string, value: unknown) => { filters[key] = value; return q }, limit: async () => io.rows(table, filters), maybeSingle: async () => io.rows(table, filters) }
   return q
 } } }))
 
@@ -45,7 +45,7 @@ describe('avtalet', () => {
   it('registreras för det egna bolaget i nätägarens miljö, oavsett vad formuläret skickar', async () => {
     expect(await registerBilateralAgreementAction(null, agreement({ company_id: id(99), environment: 'test' }))).toHaveProperty('saved')
     expect(io.access).toHaveBeenCalledWith({ allOf: ['communication.write', 'contracts.read', 'metering.write'] })
-    expect(io.rows).toHaveBeenCalledWith('grid_owners', { company_id: id(1), id: id(55) })
+    expect(io.rows).toHaveBeenCalledWith('grid_owners', { or: `company_id.is.null,company_id.eq."${id(1)}"`, id: id(55) })
     expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_register_bilateral_prodat_agreement_v1', { p_company_id: id(1), p_environment: 'production', p_actor_user_id: id(9), p_grid_owner_id: id(55),
       p_first_day: '2027-01-01', p_last_day: null, p_source_reference: 'ÖK 1' })
   })

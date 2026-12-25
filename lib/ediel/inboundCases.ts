@@ -24,7 +24,7 @@ import { parseUna } from '@/lib/ediel/core/una'
 // lib/ediel/inboundCases.ts
 
 import { supabaseService } from '@/lib/supabase/service'
-import { selectTenantGridOwnerIdForGridArea } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { selectTenantGridOwnerIdForGridArea, selectTenantUsableGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { receiveProductionAfterApproval } from '@/lib/ediel/production/productionReceipt'
 import { createEdielMessageEvent, getEdielMessageById, linkEdielMessage } from '@/lib/ediel/db'
@@ -686,23 +686,24 @@ export async function getEdielInboundCaseForMessage(companyId: string, messageId
     review_decision:{...row.review_decision,structuralProjection:{appliedObjectCount:final?.plans.length??0,totalObjectCount:application?.objects.length??0,protectedEffectAvailable:final!==null}}}
 }
 
-/** The single-case registry path resolves an active owner usable by this tenant.
- * The protected object-batch path keeps the exact own-only lookup its SQL owner
- * accepts; this does not activate the held F113 registry namespace proposal. */
-export async function getGridOwnerIdByGridArea(companyId: string, gridAreaCode: string | null, options: { registryArea?: boolean } = {}): Promise<string | null> {
+// The protected batch matches only the physical owner code in the original's
+// environment. A platform area alias is never a substitute for that evidence.
+export async function getGridOwnerIdByGridArea(companyId: string, gridAreaCode: string | null,
+  options: { registryArea?: boolean; environment?: string | null } = {}): Promise<string | null> {
   if (options.registryArea !== false) return selectTenantGridOwnerIdForGridArea({ companyId, gridAreaCode, registryArea: true })
-
   if (!gridAreaCode) return null
-  const { data, error } = await supabaseService
-    .from('grid_owners')
-    .select('id,owner_code')
-    .eq('company_id', companyId)
-    .eq('owner_code', gridAreaCode)
-    .maybeSingle()
-
+  if (options.environment === 'production' || options.environment === 'test') {
+    const owners = await selectTenantUsableGridOwners<{ id: string }>({
+      companyId, select: 'id', match: { owner_code: gridAreaCode, environment: options.environment, is_active: true },
+    })
+    if (owners.length > 1) throw Error('prodat_object_batch_grid_namespace_ambiguous')
+    return owners[0]?.id ?? null
+  }
+  if (options.environment !== undefined) throw Error('prodat_object_batch_environment_required')
+  const { data, error } = await supabaseService.from('grid_owners').select('id,owner_code')
+    .eq('company_id', companyId).eq('owner_code', gridAreaCode).maybeSingle()
   if (error) throw error
-  return (data as { id?: string } | null)?.id ?? null
-
+  return data?.id ?? null
 }
 
 async function insertAuditLog(params: {
@@ -1589,7 +1590,7 @@ async function applyInboundObjects(params:{actorUserId:string;caseId:string;comp
       const scopedCase:EdielInboundCaseRow={...current,customer_id:null,site_id:null,metering_point_id:null,
         case_type:projection.caseType,transaction_type:projection.transactionType,parsed_customer:projection.customer,parsed_site:projection.site,
         parsed_metering_point:projection.meteringPoint,parsed_contract:projection.contract,parsed_production:projection.production,proposed_action:projection.proposedAction}
-      const gridOwnerId=await getGridOwnerIdByGridArea(params.companyId,trimOrNull(projection.site.gridAreaCode),{registryArea:false})
+      const gridOwnerId=await getGridOwnerIdByGridArea(params.companyId,trimOrNull(projection.site.gridAreaCode),{ registryArea: false, environment: message.environment ?? null })
       // Object identity, not register index or array position, owns replay and
       // application identity. Changing a later decision cannot create a new key.
       const sourceId=`${current.id}:object:${digestObject([decision.meteringPointId,decision.identityAgency])}`

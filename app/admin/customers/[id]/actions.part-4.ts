@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
@@ -846,6 +847,7 @@ export async function verifyCustomerSiteGridOwnerManually(formData: FormData) {
   const gridOwner = await supabaseService
     .from('grid_owners')
     .select('id,name,ediel_id,verification_status,route_status,certificate_status')
+    .or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
     .eq('id', gridOwnerId)
     .maybeSingle()
   if (gridOwner.error) throw gridOwner.error

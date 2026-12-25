@@ -2,6 +2,7 @@
 // r4456: AV05
 // Registrerar, godkänner och återkallar bolagets avtal med nätföretag om eget Z03 med H. Ett registrerat avtal är
 // avstängt. Bara en superadmin kan slå på det, och databasen prövar det en gång till.
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { approveBilateralAgreement, BILATERAL_AGREEMENT_TEXT, registerBilateralAgreement, withdrawBilateralAgreement } from '@/lib/ediel/production/bilateralAgreements'
@@ -26,7 +27,7 @@ export async function registerBilateralAgreementAction(_previous: BilateralAgree
     const firstDay = day(value(form, 'first_day')), last = value(form, 'last_day'), lastDay = last ? day(last) : null
     if (!isUuid(gridOwnerId) || !firstDay || (last && !lastDay) || !sourceReference) return { error: BILATERAL_AGREEMENT_TEXT.bilateral_agreement_invalid }
     // Nätägarens rad avgör test eller produktion. Den läses alltid inom det egna bolaget.
-    const { data: owner, error } = await supabaseService.from('grid_owners').select('environment').eq('company_id', guard.companyId).eq('id', gridOwnerId).maybeSingle()
+    const { data: owner, error } = await supabaseService.from('grid_owners').select('environment').or(`company_id.is.null,${postgrestEq('company_id', guard.companyId)}`).eq('id', gridOwnerId).maybeSingle()
     if (error) throw error
     const environment = owner?.environment
     if (environment !== 'test' && environment !== 'production') return { error: BILATERAL_AGREEMENT_TEXT.bilateral_agreement_invalid }

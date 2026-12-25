@@ -1,4 +1,5 @@
 // Extracted from actions.ts; keep public imports on the facade module.
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { revalidatePath } from "next/cache"
 import { createHash } from "node:crypto"
 
@@ -491,25 +492,18 @@ export async function resolveGridOwnerIdForImport(params: {
   row: Record<string, string>;
 }): Promise<string | null> {
   const direct = rowValue(params.row, "grid_owner_id");
-  if (direct) return direct;
-
   const name = rowValue(params.row, "grid_owner_name", "grid_owner");
-  if (!name) return null;
+  if (!direct && !name) return null;
 
   try {
-    const query = supabaseService
-      .from("grid_owners")
-      .select("id")
-      .ilike("name", `%${name}%`)
-      .limit(1);
-
-    const { data, error } = await query.maybeSingle();
-    if (error) {
-      if (databaseObjectMissing(error)) return null;
-      throw error;
-    }
-
-    return data?.id ?? null;
+    const query = supabaseService.from("grid_owners").select("id,company_id")
+      .or(`company_id.is.null,${postgrestEq('company_id', params.companyId)}`)
+      .order("company_id", { ascending: true, nullsFirst: false }).limit(2);
+    const { data, error } = await (direct ? query.eq("id", direct) : query.ilike("name", `%${name}%`));
+    if (error) throw error;
+    if (data && data.length > 1 && data[0].company_id === data[1].company_id) throw Error("grid_owner_import_ambiguous");
+    if (direct && !data?.length) throw Error("grid_owner_import_unavailable");
+    return data?.[0]?.id ?? null;
   } catch (error) {
     if (databaseObjectMissing(error)) return null;
     throw error;

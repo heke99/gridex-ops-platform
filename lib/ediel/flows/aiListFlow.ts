@@ -53,7 +53,7 @@ export async function prepareAndQueueAiList(params: {
   }
 
   const gridOwner = site.grid_owner_id
-    ? await getGridOwnerById(supabase, site.grid_owner_id)
+    ? await getGridOwnerById(supabase, site.grid_owner_id, params.companyId)
     : null
 
   const environment = await resolveOutboundRuntimeEnvironment({

@@ -143,7 +143,7 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     } }
   }
   const gridOwnerId = clean(candidate?.grid_owner_id) ?? clean(site.grid_owner_id)
-  const verification = await getGridOwnerVerification(gridOwnerId).catch(() => null)
+  const verification = await getGridOwnerVerification(gridOwnerId, job.company_id).catch(() => null)
   const isGridOwnerReady = Boolean(verification?.canStartSupplierSwitch || (verification?.verificationStatus === 'verified' && verification?.verifiedForCustomerFlow))
 
   if (!site.facility_id || !meteringIdentity || !readiness.isReady || !candidate || !isGridOwnerReady) {

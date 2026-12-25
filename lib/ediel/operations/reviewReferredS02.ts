@@ -1,3 +1,4 @@
+import { selectTenantUsableGridOwners } from '@/lib/grid-owners/platformGridOwnerResolver'
 import { z } from 'zod'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { utiltsIssuerIdentityFacts } from '@/lib/ediel/utilts/issuerIdentityAuthority'
@@ -148,11 +149,11 @@ export async function reviewRegisteredS02(original: Receipt[0], dispositions: Re
     if (!actor || !legalPartyId) return []
     await assertEdielTenantActor({ companyId, actorUserId, permission: 'metering.write' })
     const db = tenantDb(companyId)
-    const owner = await (db.from('grid_owners').select('platform_market_actor_id') as Select)
-      .eq('environment', environment).eq('is_active', true).eq('ediel_id', actor)
-      .maybeSingle<Pick<Tables['grid_owners']['Row'], 'platform_market_actor_id'>>()
-    const network = owner.data?.platform_market_actor_id
-    if (owner.error || !isEvidenceUuid(network)) return []
+    const owners = await selectTenantUsableGridOwners<Pick<Tables['grid_owners']['Row'], 'platform_market_actor_id'>>({
+      companyId, select: 'platform_market_actor_id', match: { environment, is_active: true, ediel_id: actor },
+    })
+    const network = owners.length === 1 ? owners[0].platform_market_actor_id : null
+    if (!isEvidenceUuid(network)) return []
     const checkedAt = new Date().toISOString()
     const receivedAt = message.message_received_at!
     // Global directory has no company column. Require the exact identifier

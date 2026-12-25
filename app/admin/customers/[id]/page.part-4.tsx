@@ -204,7 +204,7 @@ export async function CustomerAdminDetailPage({
     customerDocuments,
     customerOpsTimeline,
   ] = await Promise.all([
-    needsGridOwners ? listGridOwners(supabase) : Promise.resolve([]),
+    needsGridOwners ? listGridOwners(supabase, { companyId: customerCompanyId }) : Promise.resolve([]),
     needsPriceAreas ? listPriceAreas(supabase) : Promise.resolve([]),
     listCustomerSitesByCustomerId(supabase, id, {
       companyId: customerCompanyId,
