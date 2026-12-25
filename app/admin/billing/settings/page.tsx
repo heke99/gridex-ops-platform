@@ -10,6 +10,8 @@ import { BILLING_SETTINGS_MISSING_LABELS, BILLING_SETTINGS_PERMISSION } from '@/
 import { listDueDayDeviations } from '@/lib/billing/invoiceDueDayDeviations'
 import BillingSettingsForm from './BillingSettingsForm'
 import DueDayDeviationForms from './DueDayDeviationForms'
+import InvoiceReferenceForm from './InvoiceReferenceForm'
+import { INVOICE_REFERENCE_LABELS } from '@/lib/billing/invoiceReferenceModel'
 
 export const dynamic = 'force-dynamic'
 
@@ -89,6 +91,24 @@ export default async function BillingSettingsPage({ searchParams }: {
               </p>
               <div className="mt-4">
                 <BillingSettingsForm companyId={companyId} revision={settings.revision} values={settings.values} canWrite={canWrite} />
+              </div>
+            </section>
+
+            <section aria-labelledby="invoice-reference-heading" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+              <h2 id="invoice-reference-heading" className="text-base font-semibold text-slate-950">Hänvisningar på fakturan</h2>
+              <p className="mt-1 text-slate-600">
+                Fakturan ska visa vart kunden vänder sig och var kunden hittar mer information (elsystemförordningen 12 kap. 12 och 13 §§).
+                Uppgifterna sparas här. De läggs inte på någon faktura ännu.
+              </p>
+              {settings.reference.missing.length ? (
+                <div role="note" className="mt-3 text-amber-900">
+                  <p className="font-semibold">Detta saknas:</p>
+                  <ul className="mt-1 list-disc pl-5">{settings.reference.missing.map(field => <li key={field}>{INVOICE_REFERENCE_LABELS[field]}</li>)}</ul>
+                </div>
+              ) : <p className="mt-3 rounded-xl bg-slate-50 p-3 text-slate-800">{settings.reference.preview}</p>}
+              <p className="mt-3 text-slate-700">Kundtjänst: {settings.reference.supportEmail ?? 'e-post saknas'}, {settings.reference.supportPhone ?? 'telefon saknas'}. Uppgifterna ändras i bolagsinställningarna.</p>
+              <div className="mt-4">
+                <InvoiceReferenceForm companyId={companyId} reference={settings.reference} canWrite={canWrite} />
               </div>
             </section>
 

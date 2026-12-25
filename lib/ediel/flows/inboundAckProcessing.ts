@@ -30,7 +30,7 @@ import {
   createSupplierSwitchEvent,
   updateSupplierSwitchRequestStatus,
 } from "@/lib/operations/db";
-import type { SupplierSwitchRequestRow } from "@/lib/operations/types";
+import { switchAwaitsConfirmation, type SupplierSwitchRequestRow } from "@/lib/operations/types";
 import { syncCustomerCaseCancellationAck } from "@/lib/customer-cases/db";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
@@ -319,6 +319,23 @@ async function syncSwitchFromInboundAck(params: {
   const supabase = supabaseService;
 
   if (params.outcome === "negative") {
+    if (!switchAwaitsConfirmation(current)) {
+      // Bytet är redan bekräftat, återtaget eller avslutat. Kvittensen sparas i historiken och ändrar inte läget.
+      await createSupplierSwitchEvent(supabase, {
+        switchRequestId: current.id,
+        eventType: "ediel_ack_received",
+        eventStatus: current.status,
+        message: `${params.ackMessage.message_family} negativ kvittens mottagen. Bytets läge ändras inte.`,
+        payload: {
+          sourceEdielMessageId: params.sourceMessage.id,
+          ackEdielMessageId: params.ackMessage.id,
+          outboundRequestId: params.outboundRequest?.id ?? null,
+          outcome: params.outcome,
+          failureReason: params.failureReason,
+        },
+      });
+      return current;
+    }
     const updated = await updateSupplierSwitchRequestStatus(supabase, {
       requestId: current.id,
       status: "failed",

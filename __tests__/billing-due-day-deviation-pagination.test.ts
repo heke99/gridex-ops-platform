@@ -43,6 +43,7 @@ vi.mock('@/lib/tenant/governance', () => ({
 vi.mock('@/lib/billing/billingSettings', () => ({
   loadCompanyBillingSettings: async () => ({
     revision: 1, savedAt: null, profileId: 'fixture', values: null, missing: [], consolidationIssuerConfigured: false,
+    reference: { revision: 0, values: { informationUrl: null, termsUrl: null, adviceContact: null }, supportEmail: null, supportPhone: null, missing: [], preview: null },
   }),
 }))
 vi.mock('@/lib/supabase/service', async () => {

@@ -81,6 +81,8 @@ function load(file: string) {
     if (name === './CustomerActionsMenu') return { default: ({ children }: { children: React.ReactNode }) => children }
     if (name === '@/components/admin/customers/CustomerIntakeEnhancer') return { default: () => null }
     if (name === '@/components/admin/customers/DynamicPriceConsentField') return { DynamicPriceConsentField: () => null }
+    if (name === '@/components/admin/contracts/InvoiceFeeNotice') return { InvoiceFeeNotice: () => null }
+    if (name === '@/lib/customer-contracts/consumerInvoiceFee') return load('lib/customer-contracts/consumerInvoiceFee.ts')
     if (name === '@/app/admin/customers/actions') return { createCustomerAction: inertAction }
     if (name === '@/app/admin/customers/[id]/actions') return { createCustomerDataRequestPackageAction: inertAction }
     if (name === '@/app/admin/customers/actionState') return { initialIntakeActionState: { status: 'idle', values: {}, fieldErrors: {} } }

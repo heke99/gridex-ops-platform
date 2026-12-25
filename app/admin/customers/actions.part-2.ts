@@ -24,6 +24,7 @@ import { getContractOfferById } from "@/lib/customer-contracts/db"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
+import { CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE, consumerInvoiceFeeRefused } from "@/lib/customer-contracts/consumerInvoiceFee"
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod"
 
 
@@ -31,7 +32,7 @@ import { processManualCustomerIntake, processPdfCustomerIntake } from "@/lib/cus
 import { canonicalIdempotencyKey, onboardCustomerGraph, signedAuthorizationScopes, type CanonicalOnboardingSuccess } from "@/lib/customers/canonicalOnboarding"
 import { createTenantContext } from "@/lib/tenant/context"
 import type { CreateCustomerGraphParams, IntakeDocumentUploadResult } from './actions.part-1'
-import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
+import { IntakeValidationError, buildBillingAddressSnapshot, buildCustomerDocumentPath, checksumFile, createValidationErrorFromFieldErrors, insertAuditLog, normalizeCountryCode, normalizeCustomerType, normalizeOptionalString, resolveIntakeSigningChoice, validateCreateCustomerParams } from './actions.part-1'
 import { buildAdminIntakeIdempotencyKey } from './actions.part-3'
 import { calculatedEarliestStartDate } from '@/lib/website/customerApplicationShared'
 import { intakeAreaPrices } from '@/lib/customers/intakeAreaPrices'
@@ -823,6 +824,13 @@ export async function createCustomerGraph(
   // fall back to a default contract.
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
+  }
+  const agreedChoice = resolveIntakeSigningChoice(params);
+  if (offer && consumerInvoiceFeeRefused({
+    customerType: normalizeCustomerType(params.customerType), energyDirection: offer.energy_direction,
+    invoiceFeeSek: params.invoiceFeeSek ?? offer.invoice_fee_sek, agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
+  })) {
+    throw createValidationErrorFromFieldErrors({ contractOfferId: CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE });
   }
   // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
   const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;

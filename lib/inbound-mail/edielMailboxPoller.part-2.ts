@@ -432,6 +432,8 @@ export async function pollEdielMailbox(input: {
   actorUserId?:string|null;
   workerId?: string;
   maxMessages?: number;
+  /** När tiden är slut hämtas bara de första 25 i varje del. Resten hämtas nästa gång. */
+  fetchUntil?: number;
   markSeen?: boolean;
   forceLock?: boolean;
   includeSeenRecent?: boolean;
@@ -810,15 +812,22 @@ export async function pollEdielMailbox(input: {
             : [];
           let nextUid=boundary;
           const selectedUids=candidates.slice(0,maxMessages);
+          const outOfTime=(done: number)=>done>=25 && input.fetchUntil!==undefined && Date.now()>=input.fetchUntil;
+          let completed=0;
           for (const uid of selectedUids) {
+            if (outOfTime(completed)) break;
             await processTracked(uid,maxMessages,unseen.has(uid),false);
             nextUid=Math.max(nextUid,uid);
+            completed++;
           }
-          if (selectedUids.length===candidates.length) nextUid=scan.upperUid;
+          if (completed===candidates.length) nextUid=scan.upperUid;
           requireSelectedEpoch();
           if (nextUid!==boundary || selectedUids.length>0 || removedHeldRetry) await scan.advance(nextUid,pending);
           if (dueTransport) await processTracked(Number(dueTransport[0]),maxMessages+1,false,true);
-          for (const [uid] of dueBusiness) await processTracked(Number(uid),2*maxMessages+1,false,true);
+          for (const [index,[uid]] of dueBusiness.entries()) {
+            if (outOfTime(index)) break;
+            await processTracked(Number(uid),2*maxMessages+1,false,true);
+          }
           if (dueTransport || dueBusiness.length>0) {
             requireSelectedEpoch();
             await scan.advance(nextUid,pending);

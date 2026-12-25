@@ -21,11 +21,14 @@ import { identityNumbersEqual } from "@/lib/customer-service/identityChange"
 import { currentStockholmCalendarDate, strictIsoDate } from "@/lib/time/stockholm"
 import { parseContractEndedBy } from "@/lib/customer-contracts/endedBy"
 import { companyEndingRefusal, endCustomerOnRequest } from "@/lib/customer-contracts/waitingNewBusiness"
+import { confirmedSwitchRefusal, endCustomerKeepingSwitch } from "@/lib/customer-contracts/confirmedSwitchEnding"
 
 export class CustomerActionError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  link?: CustomerActionState["link"];
+  constructor(code: string, message: string, link?: CustomerActionState["link"]) {
     super(message);
+    this.link = link;
     this.name = "CustomerActionError";
     this.code = code;
   }
@@ -49,7 +52,7 @@ export async function runCustomerCardAction(
     if (isNextControlFlowError(error)) throw error;
 
     if (error instanceof CustomerActionError) {
-      return { status: "error", code: error.code, message: error.message };
+      return { status: "error", code: error.code, message: error.message, ...(error.link ? { link: error.link } : {}) };
     }
 
     const rawMessage = error instanceof Error ? error.message : "";
@@ -419,6 +422,35 @@ export async function requireCompanyMayEndCustomer(
   if (refusal) throw new CustomerActionError("company_ending_waits", refusal);
 }
 
+/** Ett bekräftat byte som inte har börjat stoppar avslutet. Länken går till återtagandet. */
+export function throwIfConfirmedSwitch(
+  error: { message: string; details?: string | null },
+  customerId: string,
+): void {
+  const refusal = confirmedSwitchRefusal(error);
+  if (refusal) {
+    throw new CustomerActionError("confirmed_switch_ahead", refusal, {
+      href: `/admin/customers/${encodeURIComponent(customerId)}?tab=lifecycle-decisions#lifecycle-decisions`,
+      label: "Återta bytet",
+    });
+  }
+  if (error.message === "customer_confirmed_switch_permission_denied") {
+    throw new CustomerActionError(
+      "confirmed_switch_forbidden",
+      "Du får inte avsluta kunden medan det bekräftade bytet står kvar. Det kräver behörighet att hantera leverantörsbyten.",
+    );
+  }
+}
+
+/** Orsaken till att kunden avslutas fast bytet står kvar. Null när ingen är skriven. */
+export function readConfirmedSwitchReason(formData: FormData): string | null {
+  const reason = getNullableString(formData, "confirmed_switch_reason");
+  if (reason && (reason.length < 5 || reason.length > 1000)) {
+    throw new CustomerActionError("confirmed_switch_ahead", "Skriv varför kunden avslutas fast bytet står kvar, minst 5 och högst 1 000 tecken.");
+  }
+  return reason;
+}
+
 export async function closeCustomerLifecycleImpl(
   formData: FormData,
 ): Promise<CustomerActionState> {
@@ -478,7 +510,10 @@ export async function closeCustomerLifecycleImpl(
   // Customer, sites, metering points, contracts, switch requests, tasks, the
   // internal note and the lifecycle event are written in one transaction.
   const endedBy = mode === "terminate" ? parseContractEndedBy(formData.get("ended_by")) : null;
-  const { data: closeData, error: closeError } = endedBy === "customer" || endedBy === "switch"
+  const switchReason = readConfirmedSwitchReason(formData);
+  const { data: closeData, error: closeError } = switchReason
+    ? await endCustomerKeepingSwitch({ companyId, customerId, actorUserId, switchReason, endedBy, mode: mode === "terminate" ? "terminate" : "move_out", reason, moveOutDate, note, createFollowUpTask })
+    : endedBy === "customer" || endedBy === "switch"
     ? await endCustomerOnRequest({ companyId, customerId, actorUserId, endedBy, mode: "terminate", reason, moveOutDate, note, createFollowUpTask })
     : await supabaseService.rpc("gridex_close_customer_lifecycle_v1", {
       p_company_id: companyId,
@@ -492,6 +527,7 @@ export async function closeCustomerLifecycleImpl(
     });
 
   if (closeError) {
+    throwIfConfirmedSwitch(closeError, customerId);
     if (closeError.message === "customer_lifecycle_already_closed") {
       throw new CustomerActionError(
         "already_closed",

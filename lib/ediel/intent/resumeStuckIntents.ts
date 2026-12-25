@@ -7,6 +7,7 @@
 // dispatcher idempotently so the intent either reaches the outbox or records a
 // controlled blocker.
 
+import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationActor'
 import { supabaseService } from '@/lib/supabase/service'
 import {
   updateIntentLifecycle,
@@ -225,10 +226,21 @@ export async function resumeStuckEdielIntents(input: {
   let skipped = 0
   const errors: string[] = []
 
+  let automationActorUserId: string | null = null
   const seen = new Set<string>()
   for (const row of rows) {
-    const actorUserId =
-      userActorUuid(input.actorUserId) ?? userActorUuid(row.created_by)
+    // Utan en egen användare på raden gäller Ediel-automatikens konto. Ordet system är ingen användare i databasen.
+    let actorUserId = userActorUuid(input.actorUserId) ?? userActorUuid(row.created_by)
+    if (!actorUserId) {
+      try {
+        actorUserId = automationActorUserId ??= await resolveConfiguredEdielAutomationActorId()
+      } catch (actorError) {
+        // Raden ligger kvar orörd och prövas igen när kontot är ordnat.
+        errors.push(`${row.id}: ${actorError instanceof Error ? actorError.message : String(actorError)}`)
+        blocked += 1
+        continue
+      }
+    }
     const process = text(row.business_process) ?? 'unknown'
     const dedupeKey = [process, row.grid_owner_information_request_id, gridOwnerDataRequestIdFromIntent(row), row.supplier_switch_request_id, row.id]
       .filter(Boolean)
@@ -336,7 +348,7 @@ export async function resumeStuckEdielIntents(input: {
         }
         const { prepareAndQueueProdatSwitch } = await import('@/lib/ediel/flows/prodatSwitch')
         const message = await prepareAndQueueProdatSwitch({
-          actorUserId: actorUserId ?? 'system',
+          actorUserId,
           switchRequestId,
           messageCode,
           communicationRouteId: row.communication_route_id,
@@ -363,7 +375,7 @@ export async function resumeStuckEdielIntents(input: {
           '@/lib/ediel/flows/prodatCustomerMasterdata'
         )
         const result = await prepareAndQueueProdatZ01FromDataRequest({
-          actorUserId: actorUserId ?? 'system',
+          actorUserId,
           gridOwnerDataRequestId,
           communicationRouteId: row.communication_route_id,
           environment: intentEnvironment(row.environment),
@@ -402,7 +414,7 @@ export async function resumeStuckEdielIntents(input: {
         const { prepareAndQueueUtiltsE73, prepareAndQueueUtiltsE66 } = await import('@/lib/ediel/flows/utiltsDataRequest')
         const message = messageCode === 'E66'
           ? await prepareAndQueueUtiltsE66({
-              actorUserId: actorUserId ?? 'system',
+              actorUserId,
               gridOwnerDataRequestId,
               communicationRouteId: row.communication_route_id,
               environment: intentEnvironment(row.environment),
@@ -412,7 +424,7 @@ export async function resumeStuckEdielIntents(input: {
               registrationTime: text(payload.registrationTime) ?? text(payload.registration_time),
             })
           : await prepareAndQueueUtiltsE73({
-              actorUserId: actorUserId ?? 'system',
+              actorUserId,
               gridOwnerDataRequestId,
               communicationRouteId: row.communication_route_id,
               environment: intentEnvironment(row.environment),

@@ -22,7 +22,7 @@ export type ProductionAttestationView = {
 }
 /** En sak som återstår, med länk till sidan där den fylls i. */
 export type ApprovalGap = { text: string; href: string }
-export type ApprovalOutcome = { status: 'live'; included: string | null } | { status: 'waiting'; gaps: ApprovalGap[] }
+export type ApprovalOutcome = { status: 'live'; included: string | null; gaps?: ApprovalGap[] } | { status: 'waiting'; gaps: ApprovalGap[] }
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -80,7 +80,7 @@ function issueHref(issue: { code: string; area: string }, companyId: string): st
   if (issue.area === 'mailbox') return `/admin/companies/${companyId}#ediel-actor`
   if (issue.code.includes('certificate')) return '/admin/ediel/certificates'
   if (issue.area === 'route') return `/admin/platform/go-live/${companyId}/route-wizard`
-  if (issue.code.startsWith('external_certification') || issue.area === 'tests') return `/admin/platform/go-live/${companyId}#bevis`
+  if (issue.code.startsWith('external_certification') || issue.area === 'tests') return `/admin/platform/go-live/${companyId}#godkann-for-produktion`
   return `/admin/companies/${companyId}#ediel-actor`
 }
 
@@ -127,7 +127,8 @@ export async function finishProductionApproval(input: {
   if (!live) await openCompanyProductionRoutes({ companyId, actorUserId, limit: 50, timeMs: input.routeTimeMs ?? 20_000 })
     .catch((error: unknown) => console.error('[production-attestation] routes could not be opened', { companyId, error }))
   const options = await readProductionActivationOptions(companyId, actorUserId)
-  if (live && !options.completionRequired) return { status: 'live', included: null }
+  // Bolaget kan vara i drift för en roll medan den nyvalda rollen saknar något. Det ska synas i svaret.
+  if (live && !options.completionRequired) return { status: 'live', included: null, gaps: approvalGaps({ companyId, selection, heldDigest: options.heldDigest, options, readiness: null }) }
   let readiness = await getCompanyProductionReadiness(companyId, { checkedBy: actorUserId })
   const gaps = approvalGaps({ companyId, selection, heldDigest, options, readiness })
   if (gaps.length > 0) return { status: 'waiting', gaps }

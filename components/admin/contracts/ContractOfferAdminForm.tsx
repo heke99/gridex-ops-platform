@@ -15,6 +15,7 @@ import {
   saveContractOfferAction,
   type SaveContractOfferState,
 } from "@/app/admin/contracts/actions";
+import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import WebsitePricingField from "@/components/admin/contracts/WebsitePricingField";
 import PortfolioPricingEditor, {
   type PortfolioOption,
@@ -201,10 +202,13 @@ export default function ContractOfferAdminForm({
   companyId,
   offer,
   portfolios,
+  zeroInvoiceFee = false,
 }: {
   companyId: string;
   offer: ContractOfferRow | null;
   portfolios: PortfolioOption[];
+  /** Fakturaavgiften börjar på 0 kr. Allt annat är som i mallen. */
+  zeroInvoiceFee?: boolean;
 }) {
   const isHydrated = useSyncExternalStore(
     subscribeToHydration,
@@ -284,7 +288,7 @@ export default function ContractOfferAdminForm({
   const monthlyFeeDefault =
     offer?.monthly_fee_sek ??
     snapshotComponentAmount(offer, ["monthly_fee"]);
-  const invoiceFeeDefault =
+  const invoiceFeeDefault = zeroInvoiceFee ? 0 :
     offer?.invoice_fee_sek ??
     snapshotComponentAmount(offer, [
       "invoice_fee",
@@ -670,6 +674,8 @@ export default function ContractOfferAdminForm({
             step={0.01}
             helpText="Ange alltid ett värde. Skriv 0 när avtalet är avgiftsfritt."
           />
+          <InvoiceFeeNotice field="invoice_fee_sek" initialValue={invoiceFeeDefault} />
+          {zeroInvoiceFee ? <p role="status" className="min-w-0 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950">Fakturaavgiften är satt till 0 kr. Allt annat är som i mallen. Spara mallen och publicera den sedan på vanligt sätt.</p> : null}
         </div>
 
         <details className="mt-4 rounded-2xl border border-sky-200 bg-white p-4">
