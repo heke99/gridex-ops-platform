@@ -1,0 +1,89 @@
+name: New principal native
+
+# Runs scripts/r4456-new-principal-native.test.ts on its own empty PostgreSQL 17
+# with a controlled clock: a new company sends Z03, receives Z04, completes the
+# switch, receives the first E66 day and opens the invoice underlay. Mail stays
+# inside the test process. No secrets, no hosted, staging or production project.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'supabase/**'
+      - '__tests__/helpers/**'
+      - '__tests__/r4456-new-principal-lifecycle.test.ts'
+      - 'scripts/helpers/**'
+      - 'scripts/fixtures/**'
+      - 'scripts/r4456-new-principal-native*'
+      - 'scripts/native-stack/test-clock.c'
+      - 'scripts/lib/unit-loopback-network-boundary.cjs'
+      - 'scripts/supabase-types-manifest.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vitest.config.*'
+      - 'tsconfig*.json'
+      - '.github/workflows/r4456-new-principal-native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: r4456-new-principal-native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  new-principal:
+    name: New principal native / issuer ${{ matrix.issuer }}
+    # A draft skip is NOT_RUN, never a pass for merge.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0: no verified history from the grid company. 1: a synthetic external
+        # issuer has documented the history of the received file.
+        issuer: [0, 1]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.PROOF_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install PostgreSQL 17 and the driver
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc > "$RUNNER_TEMP/pgdg.asc"
+          mkdir -m 700 "$RUNNER_TEMP/gnupg"
+          gpg --batch --no-options --homedir "$RUNNER_TEMP/gnupg" --with-colons --show-keys "$RUNNER_TEMP/pgdg.asc" \
+            | awk -F: '$1=="pub"{keys++} $1=="fpr"&&$10=="B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8"{ok=1} END{exit !(keys==1&&ok)}'
+          sudo install -m 644 "$RUNNER_TEMP/pgdg.asc" /usr/share/keyrings/gridex-pgdg.asc
+          echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/gridex-pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main' \
+            | sudo tee /etc/apt/sources.list.d/gridex-pgdg.list >/dev/null
+          sudo apt-get update -qq
+          # The proof starts its own cluster. The package must not start one.
+          sudo mkdir -p /etc/postgresql-common
+          echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.conf >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confold postgresql-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/pg" pg@8.23.1
+      - name: Run the new principal from Z03 to invoice underlay
+        timeout-minutes: 25
+        env:
+          R4456_SIMULATED_ISSUER: ${{ matrix.issuer }}
+          PG_MODULES: ${{ runner.temp }}/pg/node_modules
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PROOF_SHA"
+          bash scripts/r4456-new-principal-native.sh

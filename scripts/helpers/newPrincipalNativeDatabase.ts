@@ -73,12 +73,7 @@ export async function nativeClock(instant: Date) {
 export async function nativeDatabase() {
   const admin = await connection('postgres')
   try {
-    if (
-      (await admin.query("select rolbypassrls from pg_roles where rolname='service_role'")).rows[0]?.rolbypassrls !==
-      true
-    )
-      throw Error('Missing local platform role')
-    await admin.query('create database ' + name + ' template c1_stable13')
+    await admin.query('create database ' + name + ' template template0')
   } finally {
     await admin.end()
   }
@@ -96,6 +91,11 @@ export async function nativeDatabase() {
       exec: (sql: string) => query(sql.replace(/^alter role service_role with bypassrls;/, '')),
     }
   }
+  const { loadFullCanonicalSchema } = await vi.importActual<
+    typeof import('@/__tests__/helpers/fullCanonicalSchemaDatabase')
+  >('@/__tests__/helpers/fullCanonicalSchemaDatabase')
+  await loadFullCanonicalSchema(facade(db) as unknown as Parameters<typeof loadFullCanonicalSchema>[0])
+  await db.query('alter role service_role with bypassrls')
   return {
     ...facade(db),
     async transaction<T>(callback: (tx: ReturnType<typeof facade>) => Promise<T>) {
