@@ -37,10 +37,13 @@ vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () 
 import ProductionPage from '@/app/admin/billing/production/page'
 import { proposePayoutsAction, saveCompanySelfBillingAction, saveCompanyTermsAction, saveSettlementSettingsAction } from '@/app/admin/billing/production/actions'
 import { GET as exportPayouts } from '@/app/admin/billing/production/utbetalningar/route'
+import { GET as exportReport } from '@/app/admin/billing/production/manadsrapport/route'
 import { approveProductionPayoutAction, approveProductionWithoutInvoiceAction, bookProductionBalanceAction, completeProductionPayoutAction, proposeProductionPayoutAction } from '@/app/admin/customers/[id]/production-balance-actions'
 import PortalLayout from '@/app/portal/layout'
 import PortalProductionPage from '@/app/portal/produktion/page'
 import ProductionBalanceSection from '@/components/admin/customers/ProductionBalanceSection'
+import { customerDrafts } from '@/lib/production/customerTexts'
+import { reportCsv, reportProblems, type MonthReport } from '@/lib/production/monthReport'
 import { kronorFromOre, oreFromKronor } from '@/lib/production/oreText'
 import { priceModelFromForm } from '@/lib/production/priceModel'
 import { workedExample } from '@/lib/production/workedExample'
@@ -154,6 +157,50 @@ describe('fliken Produktion', () => {
   })
 })
 
+describe('månadsrapporten', () => {
+  const report: MonthReport = { companyId: A, month: '2026-11', finished: true, openingOre: '1000', compensationOre: '900719925474100', compensationVatOre: '1500', feeOre: '2500', feeVatOre: '500', otherOre: '-1', usedOre: '4000', paidOutOre: '1000', closingOre: '900719925467599', problems: [] }
+  const get = (query = '?manad=2026-11') => exportReport(new Request(`https://prov.invalid/x${query}`))
+  beforeEach(() => { io.answers.ediel_production_month_report_v1 = report; io.answers.ediel_production_retention_v1 = { companyId: A, deletionActivated: false, fiscalYearEnd: null, rows: [{ source: 'self_billing_documents', fiscalYearEnd: null, keptThrough: null, records: 2 }] } })
+  const page = async () => show(await ProductionPage({ searchParams: Promise.resolve({ rapport: '2026-11' }) }))
+  it('visar månadens summor, kontrollen och hur länge underlaget sparas', async () => {
+    const html = await page()
+    for (const text of ['rapporten går ihop', '9007199254741,00 kr', '−40,00 kr', '9007199254675,99 kr', 'manadsrapport?manad=2026-11', 'Allt sparas tills vidare', 'Självfakturor: 2 st']) expect(html).toContain(text)
+    expect(args('ediel_production_month_report_v1')).toEqual([{ p_company_id: A, p_actor_user_id: 'actor', p_month: '2026-11' }])
+  })
+  it('varnar när summan är fel, även om databasen säger att den stämmer', async () => {
+    const wrong = { ...report, closingOre: '900719925467600' }
+    expect(reportProblems(wrong)).toHaveLength(1); expect(reportProblems({ ...report, problems: ['used', 'okänt'] })).toHaveLength(2)
+    io.answers.ediel_production_month_report_v1 = wrong
+    expect(await page()).toContain('Rapporten går inte ihop'); expect(await (await get()).text()).toContain('STÄMMER INTE')
+  })
+  it('lämnar ut exakta belopp som fil, bara för det valda bolaget', async () => {
+    const csv = reportCsv(report)
+    expect(csv.split('\r\n')).toHaveLength(11); expect(csv).toContain('2026-11;Avdraget på elfakturor;-40,00'); expect(csv).toContain('2026-11;Kontroll;Stämmer')
+    expect((await get()).headers.get('content-disposition')).toContain('produktion-2026-11.csv')
+    expect((await get('?manad=x')).status).toBe(400)
+    io.answers.ediel_production_month_report_v1 = { ...report, companyId: B }
+    await expect(get()).rejects.toThrow('production_report_scope_invalid'); expect(await page()).not.toContain('9007199254741')
+    io.company = null; expect((await get()).status).toBe(400)
+    io.denied = true; await expect(get()).rejects.toThrow('nekad')
+  })
+})
+
+describe('utkasten till kunden', () => {
+  const drafts = (patch: object = {}, contractsOffered = false) => Object.fromEntries(customerDrafts({ companyName: 'Elbolaget', settlement: { ...settlement, ...patch } as never, selfBilling: null, contractsOffered }).map(d => [d.key, `${d.when}\n${d.body}`]))
+  it('har uppgifterna som reglerna kräver', () => {
+    const all = drafts()
+    for (const text of ['[startdatum]', '[pris och eventuell avgift]', 'Villkoren finns här', '"Produktion" med minus']) expect(all.started).toContain(text)
+    for (const text of ['undantagen', 'momspliktig', 'utanför momsen', 'annan verksamhet', 'Skatteverket beslutat', 'Från vilken dag']) expect(all.vat).toContain(text)
+    for (const text of ['Orsak: [skäl]', 'rätt att säga upp']) expect(all.price).toContain(text)
+    expect(all.ended).toContain('fortsätter ni att ta emot elen'); expect(all.self_billing).toContain('självfakturering')
+    for (const body of Object.values(all)) { expect(body).toContain('Elbolaget\n[bolagets kontaktuppgifter]'); expect(body.toLowerCase()).not.toContain('skattereduktion') }
+  })
+  it('nämner produktionsavtal bara när bolaget erbjuder det, och bolagets egen kontroll av kontot', () => {
+    expect(drafts().started).not.toContain('eget produktionsavtal'); expect(drafts({}, true).started).toContain('eget produktionsavtal')
+    expect(drafts({ accountVerification: 'Med e-legitimation' }).ended).toContain('Med e-legitimation')
+  })
+})
+
 describe('kundkortet', () => {
   const request = '34000000-0000-4000-8000-000000000001'
   it('bokar exakt belopp med formulärets begärans-id, så att en andra klickning är samma bokning', async () => {
@@ -201,13 +248,25 @@ describe('kundkortet', () => {
 })
 
 describe('Mina sidor', () => {
-  const own = { companyId: A, customerId: CUSTOMER, hasProduction: true, balanceOre: '3999', months: [{ statementId: 's', periodMonth: '2026-11', firstDay: '2026-11-01', lastDay: '2026-11-30', facilityId: 'P1', lines: [{ kwh: '100' }], fees: [], compensationOre: '10000', feeOre: '2500', hold: null, settled: true }],
+  const STATEMENT = '35000000-0000-4000-8000-000000000001'
+  const own = { companyId: A, customerId: CUSTOMER, hasProduction: true, balanceOre: '3999', vat: { status: 'taxable', validFrom: '2026-01-01', vatNumber: 'SE000000000001' }, months: [{ statementId: STATEMENT, periodMonth: '2026-11', firstDay: '2026-11-01', lastDay: '2026-11-30', facilityId: 'P1', lines: [{ kwh: '100', averageOrePerKwh: '80.5', firstDay: '2026-11-01' }], fees: [], compensationOre: '10000', feeOre: '2500', hold: null, contract: true, settled: true }],
     bookings: [{ kind: 'applied', amountOre: '-3501', periodMonth: null, invoiceId: 'i', invoiceNumber: '77', bookedAt: '2026-12-01T00:00:00Z' }], payouts: [], documents: [] }
   it('visar produktion, ersättning, avgift, avdrag och sparat för den inloggade kunden', async () => {
     io.answers.gridex_read_portal_production_v1 = own
     const html = await show(await PortalProductionPage())
-    for (const text of ['november 2026', '100,00 kr', '-25,00 kr', '39,99 kr', '-35,01 kr', 'faktura 77']) expect(html).toContain(text)
+    for (const text of ['november 2026', '100,00 kr', '-25,00 kr', '39,99 kr', '-35,01 kr', 'faktura 77', '80,5 öre/kWh', 'Produktionsavtal', 'Momspliktig sedan', 'SE000000000001']) expect(html).toContain(text)
     expect(args('gridex_read_portal_production_v1')).toEqual([{ p_company_id: A, p_customer_id: CUSTOMER }])
+  })
+  it('visar en dag kvart för kvart, bara ur kundens egna månader', async () => {
+    io.answers.gridex_read_portal_production_v1 = own
+    const answer = { companyId: A, customerId: CUSTOMER, statementId: STATEMENT, day: '2026-11-02', quarters: [{ start: '2026-11-01T23:00:00Z', end: '2026-11-01T23:15:00Z', kwh: '1.25' }] }
+    io.answers.gridex_read_portal_production_day_v1 = answer
+    const page = async (underlag: string, dag: string) => show(await PortalProductionPage({ searchParams: Promise.resolve({ underlag, dag }) }))
+    const html = await page(STATEMENT, '2026-11-02'); expect(html).toContain('00:00–00:15'); expect(html).toContain('1,25 kWh')
+    expect(args('gridex_read_portal_production_day_v1')).toEqual([{ p_company_id: A, p_customer_id: CUSTOMER, p_statement_id: STATEMENT, p_day: '2026-11-02' }])
+    for (const [statementId, day] of [['35000000-0000-4000-8000-000000000002', '2026-11-02'], [STATEMENT, '2026-12-01'], [STATEMENT, 'x']]) await page(statementId, day)
+    expect(args('gridex_read_portal_production_day_v1')).toHaveLength(1)
+    io.answers.gridex_read_portal_production_day_v1 = { ...answer, customerId: 'annan' }; expect(await page(STATEMENT, '2026-11-02')).not.toContain('1,25 kWh')
   })
   it('visar aldrig ett svar som gäller en annan kund eller ett annat bolag', async () => {
     for (const patch of [{ customerId: 'annan' }, { companyId: B }]) {

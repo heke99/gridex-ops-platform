@@ -282,6 +282,8 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_save_settled_invoice_delivery_v1: { args: () => ({ p_method: 'paper', p_status: 'task' }), prepare: () => both('gridex_production_settings.settled_invoices', "delivery_status='waiting',delivery_method=null,delivery_reference=null") },
   ediel_plan_production_offsets_v1: { args: () => ({ p_billing_month: '2026-12' }), prepare: () => `${run()}; ${unbooked}` },
   ediel_production_without_invoice_v1: { args: () => ({ p_billing_month: '2026-12', p_approve_sha256: null }), prepare: () => unbooked },
+  ediel_production_month_report_v1: { args: () => ({ p_month: '2026-12' }) },
+  gridex_read_portal_production_day_v1: statement,
   ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
   gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
   gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },

@@ -81,6 +81,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
   gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
+  gridex_customer_retention_until_v1: 'Tar bara ett kund-id och svarar med ett datum. Anropas av gallringen efter att bolaget är prövat. Bara service_role har körrätt.',
   gridex_admin_internal_job_status_v1: 'Superadministratörens driftöversikt namnger alla bolag. En vanlig handläggare i bolag A nekas, vilket provas för sig.',
   gridex_read_held_packaging_originals_v1: 'Översikten över hållna utbyten är till för plattformens administratör, och sidan prövar den rollen.',
 }
@@ -120,7 +121,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   ...each('Läser eller räknar bara för det angivna bolaget.',
-    'ediel_production_payout_overview_v1', 'ediel_production_settlement_history_v1',
+    'ediel_production_payout_overview_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
     'ediel_production_compensation_periods_v1', 'ediel_production_offer_open_v1', 'ediel_production_supply_start_gaps_v1',
     'ediel_read_compensation_settings_v1', 'ediel_read_production_settings_v1', 'ediel_test_system_reply_routes_v1',

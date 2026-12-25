@@ -1,5 +1,6 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import CompensationFields, { CompensationNotes } from '@/components/admin/production/company/CompensationFields'
+import MonthReportSection from '@/components/admin/production/company/MonthReportSection'
 import PayoutSection, { WithoutInvoiceSection } from '@/components/admin/production/company/PayoutSection'
 import SelfBillingFields, { selfBillingFormClass } from '@/components/admin/production/company/SelfBillingFields'
 import SettingsForm from '@/components/admin/production/company/SettingsForm'
@@ -9,6 +10,7 @@ import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { requireAnyPermissionServer } from '@/lib/auth/requirePermissionServer'
 import { readCompensationSettings, readProductionSettings, readSettlementHistory, readSettlementSettings, type CompensationSettings, type ProductionSettings, type TermKind } from '@/lib/production/companySettings'
 import { customerDrafts } from '@/lib/production/customerTexts'
+import { readMonthReport, readProductionRetention } from '@/lib/production/monthReport'
 import { kronorFromOre } from '@/lib/production/oreText'
 import { readPayoutOverview, readProductionWithoutInvoice } from '@/lib/production/payouts'
 import { selfBillingRpc, type Configuration } from '@/lib/production/selfBilling'
@@ -34,22 +36,24 @@ function examplePrice(settings: ProductionSettings | null, compensation: Compens
     feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice: model?.negativePrice === 'pay_negative' ? 'pay_negative' : 'floor_zero' }
 }
 
-export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[] }> } = {}) {
+export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[]; rapport?: string | string[] }> } = {}) {
   const admin = await requireAnyPermissionServer(['billing_underlay.read', 'billing.settings.manage'])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const header = <AdminHeader title="Produktion" subtitle="Så får era kunder betalt för elen de producerar. Ni bestämmer själva." userEmail={admin.email} />
   if (!companyId) return <div className="min-h-screen bg-slate-50/60">{header}<main className="p-4 lg:p-6"><p className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Välj ett bolag först.</p></main></div>
 
-  const asked = (await searchParams)?.manad
-  let month = previousStockholmBillingMonth()
-  try { if (typeof asked === 'string') month = parseBillingMonth(asked).value } catch { /* En felskriven månad visar förra månaden. */ }
+  const asked = await searchParams
+  // En felskriven månad visar förra månaden.
+  const monthFrom = (value: unknown) => { try { return parseBillingMonth(String(value)).value } catch { return previousStockholmBillingMonth() } }
+  const month = monthFrom(asked?.manad), reportMonth = monthFrom(asked?.rapport)
   const actor = admin.userId, today = stockholmDateForInstant(new Date())
   // Varje del läses för sig. Den som saknar behörighet till en del ser ändå resten.
-  const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, canWrite, canPay] = await Promise.all([
+  const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, report, retention, canWrite, canPay] = await Promise.all([
     getCompanyById(companyId), readSettlementSettings(companyId, actor).catch(() => null), readSettlementHistory(companyId, actor).catch(() => null),
     readProductionSettings(companyId, actor).catch(() => null), readCompensationSettings(companyId, actor).catch(() => null),
     selfBillingRpc<Configuration>('ediel_read_self_billing_v1', { p_company_id: companyId, p_actor_user_id: actor }).catch(() => null),
     readPayoutOverview(companyId, actor).catch(() => null), readProductionWithoutInvoice(companyId, actor, month).catch(() => null),
+    readMonthReport(companyId, actor, reportMonth).catch(() => null), readProductionRetention(companyId, actor).catch(() => null),
     canPresentOperationalAction(['billing.settings.manage'], companyId), canPresentOperationalAction(['billing_underlay.export'], companyId),
   ])
   const price = examplePrice(settings, compensation), names = new Map((overview?.customers ?? []).flatMap(c => c.name ? [[c.customerId, c.name] as const] : []))
@@ -60,7 +64,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
       {header}
       <main className="space-y-6 p-4 lg:p-6">
         <nav aria-label="På sidan" className="flex flex-wrap gap-2 text-sm">
-          {[['avdrag', '1. Avdrag på fakturan'], ['pris', '2. Pris och villkor'], ['moms', '3. Moms'], ['sjalvfaktura', '4. Självfakturering'], ['utan-elfaktura', '5. Utan elfaktura'], ['saldo', '6. Sparat och utbetalningar'], ['texter', '7. Texter till kunden']].map(([id, name]) =>
+          {[['avdrag', '1. Avdrag på fakturan'], ['pris', '2. Pris och villkor'], ['moms', '3. Moms'], ['sjalvfaktura', '4. Självfakturering'], ['utan-elfaktura', '5. Utan elfaktura'], ['saldo', '6. Sparat och utbetalningar'], ['manadsrapport', '7. Månadsrapport'], ['texter', '8. Texter till kunden']].map(([id, name]) =>
             <a key={id} href={`#${id}`} className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700">{name}</a>)}
         </nav>
         {canWrite ? null : <p className="rounded-2xl bg-slate-100 p-4 text-sm text-slate-700">Du kan läsa valen men inte ändra dem.</p>}
@@ -100,11 +104,12 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
 
         <WithoutInvoiceSection rows={waiting} month={month} names={names} companyId={companyId} canWrite={canPay} />
         <PayoutSection overview={overview} companyId={companyId} canWrite={canPay} />
+        <MonthReportSection report={report} month={reportMonth} retention={retention} />
 
         <section id="texter" className={`${card} text-sm`}>
           <h2 className={title}>Texter till kunden</h2>
           <p>Det här är utkast. Inget skickas av sig självt. Kopiera texten, byt ut det som står inom hakparentes och skicka från er egen adress.</p>
-          {settlement ? customerDrafts({ companyName: company?.name ?? '[bolagets namn]', settlement, selfBilling: selfBilling?.settings ?? null }).map(draft => (
+          {settlement ? customerDrafts({ companyName: company?.name ?? '[bolagets namn]', settlement, selfBilling: selfBilling?.settings ?? null, contractsOffered: settings?.open === true }).map(draft => (
             <details key={draft.key} className="rounded-2xl border border-slate-200 p-4"><summary className="cursor-pointer font-bold">{draft.title}</summary>
               <p className="mt-2 text-slate-700">{draft.when}</p><p className="mt-2"><strong>Ämne:</strong> {draft.subject}</p><p className="mt-2 whitespace-pre-line rounded-2xl bg-slate-50 p-4">{draft.body}</p></details>
           )) : unread('Texterna')}

@@ -258,7 +258,8 @@ describe('around the customer', () => {
     const open = await db.query(`select p.oid::regprocedure::text f,r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join pg_roles r
       where r.rolname in ('anon','authenticated') and has_function_privilege(r.oid,p.oid,'execute') and (n.nspname='gridex_production_settings'
        or p.proname in ('ediel_save_self_billing_terms_v1','ediel_save_self_billing_settings_v1','ediel_save_production_settlement_settings_v1','ediel_production_settlement_history_v1','ediel_book_production_balance_v1','ediel_propose_production_payout_v1',
-        'ediel_propose_production_payouts_v1','ediel_approve_production_payout_v1','ediel_complete_production_payout_v1','ediel_production_payout_overview_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1'))`)
+        'ediel_propose_production_payouts_v1','ediel_approve_production_payout_v1','ediel_complete_production_payout_v1','ediel_production_payout_overview_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1',
+        'gridex_read_portal_production_day_v1','ediel_production_month_report_v1','ediel_production_retention_v1','ediel_run_production_final_payouts_v1'))`)
     expect(open.rows).toEqual([])
     expect(await value(`select has_function_privilege('service_role','public.ediel_approve_production_payout_v1(uuid,uuid,uuid,text)','execute')`)).toBe(true)
   })

@@ -2,6 +2,9 @@
 // whose row it is. __tests__/ediel-r443-protected-read-guard.test.ts compares the list with
 // supabase/schema.sql, so a new table must be added here before it can be read unmasked.
 export const CUSTOMER_OWNED_TABLES: ReadonlySet<string> = new Set([
+  // Kundens elproduktion. Tabellerna ligger i ett eget schema som bara databasens funktioner läser.
+  'compensation_statements', 'credit_ledger', 'customer_vat_statuses', 'invoice_offsets', 'production_payouts', 'self_billing_agreements',
+  'self_billing_documents', 'self_billing_responses', 'self_billing_series', 'settled_invoices',
   // After the schema export.
   'metering_values_list_readable_v1', 'metering_values_readable_v1', 'normalized_metering_values_readable_v1', 'meter_reading_values_readable_v1',
   'customer_disconnection_reviews', 'customer_payment_demands', 'ediel_energy_sharing_s_requests', 'manual_inbound_attachment_decisions',

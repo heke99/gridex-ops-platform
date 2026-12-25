@@ -79,14 +79,15 @@ export async function readProductionWithoutInvoice(companyId: string, actorUserI
 export const withoutInvoiceOre = (row: Pick<WithoutInvoice, 'parts'>) => String(row.parts.reduce((sum, part) => sum + BigInt(part.productionOre) - BigInt(part.feeOre), BigInt(0)))
 
 const cell = (value: string | null) => {
-  // Text som börjar med ett formeltecken får inte köras i ett kalkylprogram.
-  const safe = value === null ? '' : /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  // Text som börjar med ett formeltecken får inte köras i ett kalkylprogram. Ett minusbelopp är ett tal.
+  const safe = value === null ? '' : /^[=+\-@\t\r]/.test(value) && !/^-\d+,\d{2}$/.test(value) ? `'${value}` : value
   return /[;"\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe
 }
+export const csvLine = (row: ReadonlyArray<string | null>) => row.map(cell).join(';')
 /** Godkända utbetalningar som bolaget ska betala i sin bank. Hela kontonumret finns aldrig här. */
 export function payoutsCsv(overview: Pick<PayoutOverview, 'payouts'>): string {
   const rows = overview.payouts.filter(payout => payout.status === 'approved')
   return [['Referens', 'Kund', 'Belopp kr', 'Betalas senast', 'Kontots sista siffror', 'Orsak', 'Godkänd av'],
     ...rows.map(p => [p.id, p.name ?? '', kronorFromOre(p.amountOre), p.dueOn ?? '', p.accountLastDigits ?? '', PAYOUT_REASON_TEXT[p.reason], p.approvedBy ?? ''])]
-    .map(row => row.map(cell).join(';')).join('\r\n')
+    .map(csvLine).join('\r\n')
 }

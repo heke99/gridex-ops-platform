@@ -916,6 +916,6 @@
     "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a",
     "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
     "20270120658001_production_offset_settlement.sql": "d3342e322b8226c76c694b072e2bee96c6054c59eb76fa6291bb540eab42b0bf",
-    "20270120660001_production_settings_balance_payouts.sql": "187c53a7382c4c3f2ca10c7a10356594a287054656f4a3231bf4b112ce987330"
+    "20270120660001_production_settings_balance_payouts.sql": "fa3c6608f4209d2551b5e12861f4efed1c0bb647f8f5b33f3e0870ebdbdf748e"
   }
 }

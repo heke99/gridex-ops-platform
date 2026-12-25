@@ -235,11 +235,15 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
   WHERE p.company_id = p_company_id AND p.customer_id = p_customer_id AND p.status = 'proposed'), 0)::bigint
 $$;
 -- The last day of supply when the customer has left the company completely, otherwise null.
+-- PM.07: a company that pays out, and never deducts, settles when the production ends, also when the customer keeps the electricity. Otherwise a rest under the lowest amount would stay for ever.
 CREATE FUNCTION gridex_production_settings.customer_left_on_v1(p_company_id uuid, p_customer_id uuid) RETURNS date
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  SELECT CASE WHEN max(coalesce(p.actual_end_date, p.end_date, 'infinity'::date)) < gridex_production_settings.stockholm_day_v1(now())
    THEN max(coalesce(p.actual_end_date, p.end_date)) END
  FROM public.customer_supply_periods p WHERE p.company_id = p_company_id AND p.customer_id = p_customer_id AND p.status <> 'cancelled'
+  AND (gridex_production_settings.settlement_settings_v1(p_company_id, gridex_production_settings.stockholm_day_v1(now()))->>'mode' IS DISTINCT FROM 'pay_out'
+   OR EXISTS (SELECT FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.metering_point_id = p.metering_point_id)
+   OR NOT EXISTS (SELECT FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id))
 $$;
 -- Why a person should look before a payout. Only an open invoice plan is a stop, because it already uses the money.
 CREATE FUNCTION gridex_production_settings.payout_warnings_v1(p_company_id uuid, p_customer_id uuid) RETURNS jsonb
@@ -480,11 +484,14 @@ BEGIN
    OR EXISTS (SELECT FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id AND l.customer_id = p_customer_id)
    OR EXISTS (SELECT FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.basis->>'cancelled' IS DISTINCT FROM 'true'),
   'balanceOre', gridex_production_settings.credit_balance_v1(p_company_id, p_customer_id)::text,
+  -- The same answer as the calculation: the latest start day, and of two rows with the same day the one saved last.
+  'vat', (SELECT jsonb_build_object('status', v.status, 'validFrom', v.valid_from, 'vatNumber', v.vat_number) FROM gridex_production_settings.customer_vat_statuses v
+    WHERE v.company_id = p_company_id AND v.customer_id = p_customer_id AND v.valid_from <= gridex_production_settings.stockholm_day_v1(now()) ORDER BY v.valid_from DESC, v.sequence_number DESC LIMIT 1),
   'months', (SELECT coalesce(jsonb_agg(jsonb_build_object('statementId', s.id, 'periodMonth', s.period_month, 'firstDay', s.basis->>'firstDay', 'lastDay', s.basis->>'lastDay',
       'facilityId', (SELECT coalesce(m.ediel_metering_point_id, m.metering_point_id) FROM public.metering_points m WHERE m.company_id = p_company_id AND m.id = s.metering_point_id),
       'lines', coalesce(s.result->'lines', '[]'), 'fees', coalesce(s.result->'fees', '[]'),
       'compensationOre', ((s.result->>'amountSekIncVat')::numeric*100)::bigint::text, 'feeOre', ((s.result->>'feesSekIncVat')::numeric*100)::bigint::text,
-      'hold', s.holds->0->>'code', 'settled', EXISTS (SELECT FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id AND l.statement_id = s.id AND l.kind = 'credited'))
+      'hold', s.holds->0->>'code', 'contract', jsonb_typeof(s.basis->'contractId') = 'string', 'settled', EXISTS (SELECT FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id AND l.statement_id = s.id AND l.kind = 'credited'))
      ORDER BY s.period_month DESC, s.basis->>'firstDay' DESC, s.id), '[]')
     FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id AND s.customer_id = p_customer_id AND s.basis->>'cancelled' IS DISTINCT FROM 'true'
      AND NOT EXISTS (SELECT FROM gridex_production_settings.compensation_statements child WHERE child.company_id = s.company_id AND child.supersedes_id = s.id)),
@@ -501,6 +508,111 @@ BEGIN
     WHERE d.company_id = p_company_id AND d.customer_id = p_customer_id));
 END $$;
 
+-- PB.13. The measured quarters of one day, as they were when the compensation was calculated.
+CREATE FUNCTION public.gridex_read_portal_production_day_v1(p_company_id uuid, p_customer_id uuid, p_statement_id uuid, p_day date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE s gridex_production_settings.compensation_statements;
+BEGIN
+ SELECT * INTO s FROM gridex_production_settings.compensation_statements x WHERE x.company_id = p_company_id AND x.customer_id = p_customer_id AND x.id = p_statement_id;
+ IF NOT FOUND OR p_day IS NULL THEN RAISE EXCEPTION 'production_portal_not_found' USING ERRCODE = 'P0002'; END IF;
+ RETURN jsonb_build_object('companyId', s.company_id, 'customerId', s.customer_id, 'statementId', s.id, 'day', p_day,
+  'quarters', (SELECT coalesce(jsonb_agg(jsonb_build_object('start', i->>'start', 'end', i->>'end', 'kwh', i->>'kwh') ORDER BY (i->>'start')::timestamptz), '[]')
+    FROM jsonb_array_elements(s.basis->'intervals') i WHERE gridex_production_settings.stockholm_day_v1((i->>'start')::timestamptz) = p_day));
+END $$;
+
+-- The month report. A booking belongs to the Swedish month when it was made, so an earlier report never changes.
+-- The closing balance is counted on its own from all bookings, and every kind is also compared with its own source.
+CREATE FUNCTION public.ediel_production_month_report_v1(p_company_id uuid, p_actor_user_id uuid, p_month text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE starts timestamptz; ends timestamptz; report jsonb;
+BEGIN
+ PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, NULL, false);
+ IF (p_month ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$') IS NOT TRUE THEN RAISE EXCEPTION 'production_report_month_invalid' USING ERRCODE = '22023'; END IF;
+ starts := (p_month||'-01')::date::timestamp AT TIME ZONE 'Europe/Stockholm';
+ ends := ((p_month||'-01')::date + interval '1 month') AT TIME ZONE 'Europe/Stockholm';
+ WITH l AS MATERIALIZED (
+  SELECT x.* FROM gridex_production_settings.credit_ledger x WHERE x.company_id = p_company_id AND x.created_at < ends
+ ), m AS MATERIALIZED (SELECT * FROM l WHERE l.created_at >= starts
+ ), money AS MATERIALIZED (
+  -- What the statement says. A stopped delivery is worth nothing.
+  SELECT s.id, CASE WHEN s.basis->>'cancelled' = 'true' THEN 0 ELSE ((s.result->>'amountSekIncVat')::numeric*100)::bigint END energy,
+   CASE WHEN s.basis->>'cancelled' = 'true' THEN 0 ELSE ((s.result->>'amountSekIncVat')::numeric*100 - (s.result->>'amountSekExVat')::numeric*100)::bigint END vat,
+   CASE WHEN s.basis->>'cancelled' = 'true' THEN 0 ELSE ((s.result->>'feesSekIncVat')::numeric*100)::bigint END fee,
+   CASE WHEN s.basis->>'cancelled' = 'true' THEN 0 ELSE (SELECT coalesce(sum((f->>'vatSek')::numeric*100), 0)::bigint FROM jsonb_array_elements(s.result->'fees') f) END fee_vat,
+   s.supply_period_id, s.period_month
+   FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id AND s.id IN (SELECT l.statement_id FROM l WHERE l.kind = 'credited')
+ ), credited AS (
+  -- A corrected month is booked as the difference from what was booked before.
+  SELECT m.amount_ore booked, now_is.energy - coalesce(was.energy, 0) energy, now_is.vat - coalesce(was.vat, 0) vat, now_is.fee - coalesce(was.fee, 0) fee,
+   now_is.fee_vat - coalesce(was.fee_vat, 0) fee_vat,
+   (SELECT -coalesce(sum(f.amount_ore), 0) FROM l f WHERE f.statement_id = m.statement_id AND f.kind = 'fee') booked_fee
+  FROM m JOIN money now_is ON now_is.id = m.statement_id
+  LEFT JOIN LATERAL (SELECT e.* FROM l b JOIN money e ON e.id = b.statement_id WHERE b.kind = 'credited' AND b.customer_id = m.customer_id AND b.sequence_number < m.sequence_number
+    AND e.supply_period_id = now_is.supply_period_id AND e.period_month = now_is.period_month ORDER BY b.sequence_number DESC LIMIT 1) was ON true
+  WHERE m.kind = 'credited'
+ ), sums AS (
+  SELECT (SELECT coalesce(sum(l.amount_ore), 0) FROM l WHERE l.created_at < starts) opening, (SELECT coalesce(sum(l.amount_ore), 0) FROM l) closing,
+   coalesce(sum(m.amount_ore) FILTER (WHERE m.kind = 'credited'), 0) compensation, -coalesce(sum(m.amount_ore) FILTER (WHERE m.kind = 'fee'), 0) fee,
+   coalesce(sum(m.amount_ore) FILTER (WHERE m.kind IN ('opening','correction')), 0) other,
+   -coalesce(sum(m.amount_ore) FILTER (WHERE m.kind IN ('applied','reversed')), 0) used,
+   -coalesce(sum(m.amount_ore) FILTER (WHERE m.kind IN ('payout_approved','payout_failed','payout_confirmed')), 0) paid_out FROM m
+ ), vat AS (SELECT coalesce(sum(c.vat), 0) vat, coalesce(sum(c.fee_vat), 0) fee_vat FROM credited c
+ ), problems AS (
+  SELECT 'sum' code FROM sums s WHERE s.opening + s.compensation - s.fee + s.other - s.used - s.paid_out <> s.closing
+  UNION ALL SELECT 'compensation' WHERE EXISTS (SELECT FROM credited c WHERE c.booked IS DISTINCT FROM c.energy)
+  UNION ALL SELECT 'fee' WHERE EXISTS (SELECT FROM credited c WHERE c.booked_fee IS DISTINCT FROM c.fee) OR EXISTS (SELECT FROM m WHERE m.kind = 'fee'
+    AND NOT EXISTS (SELECT FROM l c WHERE c.statement_id = m.statement_id AND c.kind = 'credited'))
+  UNION ALL SELECT 'used' WHERE EXISTS (SELECT FROM m JOIN gridex_production_settings.invoice_offsets o ON o.company_id = m.company_id AND o.invoice_id = m.invoice_id
+    WHERE m.kind = 'applied' AND (o.frozen_at IS NULL OR o.applied_ore <> -m.amount_ore))
+  UNION ALL SELECT 'paid_out' WHERE EXISTS (SELECT FROM m JOIN gridex_production_settings.production_payouts p ON p.company_id = m.company_id AND p.id = m.payout_id
+    WHERE m.kind = 'payout_approved' AND p.amount_ore <> -m.amount_ore OR m.kind = 'payout_failed' AND (p.status <> 'failed' OR p.amount_ore <> m.amount_ore))
+   OR EXISTS (SELECT FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.approved_at >= starts AND p.approved_at < ends
+    AND NOT EXISTS (SELECT FROM gridex_production_settings.credit_ledger x WHERE x.company_id = p.company_id AND x.payout_id = p.id AND x.kind = 'payout_approved'))
+ )
+ SELECT jsonb_build_object('companyId', p_company_id, 'month', p_month, 'finished', ends <= now(), 'openingOre', s.opening::text, 'compensationOre', s.compensation::text,
+   'compensationVatOre', v.vat::text, 'feeOre', s.fee::text, 'feeVatOre', v.fee_vat::text, 'otherOre', s.other::text, 'usedOre', s.used::text, 'paidOutOre', s.paid_out::text,
+   'closingOre', s.closing::text, 'problems', (SELECT coalesce(jsonb_agg(p.code), '[]') FROM problems p)) INTO STRICT report FROM sums s, vat v;
+ RETURN report;
+END $$;
+
+-- NY.65. How long the documents about production are kept. This only counts. Nothing here can remove a row, and every table refuses it.
+-- Kept through the seventh calendar year after the one in which the accounting year ended. An unknown accounting year gives no day.
+CREATE FUNCTION public.ediel_production_retention_v1(p_company_id uuid, p_actor_user_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE fiscal date;
+BEGIN
+ PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, NULL, false);
+ SELECT f.fiscal_year_end INTO fiscal FROM public.company_fiscal_year_ends f WHERE f.company_id = p_company_id;
+ RETURN jsonb_build_object('companyId', p_company_id, 'deletionActivated', false, 'fiscalYearEnd', fiscal, 'rows', (
+  WITH booked AS (
+   SELECT 'self_billing_documents' source, d.issued_on "day" FROM gridex_production_settings.self_billing_documents d WHERE d.company_id = p_company_id
+   UNION ALL SELECT 'compensation_statements', (SELECT max(gridex_production_settings.stockholm_day_v1(l.created_at)) FROM gridex_production_settings.credit_ledger l
+     WHERE l.company_id = s.company_id AND l.statement_id = s.id) FROM gridex_production_settings.compensation_statements s WHERE s.company_id = p_company_id
+   UNION ALL SELECT 'credit_ledger', gridex_production_settings.stockholm_day_v1(l.created_at) FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id
+   UNION ALL SELECT 'invoice_offsets', gridex_production_settings.stockholm_day_v1(greatest(o.frozen_at, o.reversed_at)) FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id
+   UNION ALL SELECT 'settled_invoices', i.issued_on FROM gridex_production_settings.settled_invoices i WHERE i.company_id = p_company_id
+   UNION ALL SELECT 'production_payouts', gridex_production_settings.stockholm_day_v1(p.completed_at) FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id
+  ), ended AS (
+   -- The setting says nothing about bookings before the accounting year that it names.
+   SELECT b.source, CASE WHEN b.day > (fiscal - interval '1 year')::date THEN (make_date(extract(year FROM b.day)::integer
+     + CASE WHEN extract(month FROM b.day) > extract(month FROM fiscal) THEN 1 ELSE 0 END, extract(month FROM fiscal)::integer, 1) + interval '1 month - 1 day')::date END year_end, b.day FROM booked b
+  )
+  SELECT coalesce(jsonb_agg(jsonb_build_object('source', x.source, 'fiscalYearEnd', x.year_end, 'keptThrough', x.kept, 'records', x.n) ORDER BY x.source, x.year_end NULLS LAST), '[]')
+  FROM (SELECT e.source, e.year_end, CASE WHEN e.year_end IS NOT NULL THEN public.gridex_bookkeeping_retention_end_v1(max(e.day), e.year_end) END kept, count(*) n FROM ended e GROUP BY 1, 2) x));
+END $$;
+
+-- The customer's name is kept as long as the last self-billing document or booking has to be kept, also without an electricity invoice.
+DO $migration$
+DECLARE
+ body text := pg_get_functiondef('public.gridex_customer_retention_until_v1(uuid)'::regprocedure);
+ marker CONSTANT text := 'c.archived_at,';
+BEGIN
+ IF cardinality(string_to_array(body, marker)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'customer_retention_source_changed'; END IF;
+ EXECUTE replace(body, marker, $x$(select max(d.issued_on)::timestamptz from gridex_production_settings.self_billing_documents d where d.company_id = c.company_id and d.customer_id = c.id),
+      (select max(l.created_at) from gridex_production_settings.credit_ledger l where l.company_id = c.company_id and l.customer_id = c.id),
+      c.archived_at,$x$);
+END $migration$;
+
 -- A customer with money left can not be made anonymous. Then nobody would know who should have it.
 CREATE FUNCTION gridex_production_settings.keep_customer_with_balance_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
@@ -514,18 +626,93 @@ END $$;
 CREATE TRIGGER production_balance_before_anonymize BEFORE UPDATE OF anonymized_at ON public.customers FOR EACH ROW
  WHEN (OLD.anonymized_at IS NULL AND NEW.anonymized_at IS NOT NULL) EXECUTE FUNCTION gridex_production_settings.keep_customer_with_balance_v1();
 
+-- PB.07: money that is left is paid out at the latest with the final settlement. The proposal comes by itself when the final invoice is done.
+-- A person still approves it. The system never moves money. proposed_by is null when the system made the proposal.
+ALTER TABLE gridex_production_settings.production_payouts ALTER COLUMN proposed_by DROP NOT NULL;
+ALTER TABLE gridex_production_settings.production_payouts ADD CONSTRAINT production_payouts_system_final CHECK (proposed_by IS NOT NULL OR reason = 'final');
+CREATE FUNCTION gridex_production_settings.final_payout_text_v1(p_reasons jsonb) RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path TO pg_catalog AS $$
+ SELECT 'Kundens leverans eller produktion har slutat och pengar är kvar. '||string_agg(CASE r.v
+  WHEN 'invoice_open' THEN 'En faktura är inte godkänd.' WHEN 'statement_pending' THEN 'Det finns ersättning som inte är avräknad.' WHEN 'final_invoice_pending' THEN 'Uppgiften om slutfaktura är inte klar.'
+  WHEN 'estate' THEN 'Dödsbo eller konkursbo: kontrollera vem som har rätt till pengarna.' WHEN 'protected' THEN 'Skyddade personuppgifter: gör förslaget för hand.'
+  WHEN 'anonymized' THEN 'Kundens uppgifter är borttagna: kontrollera vem som har rätt till pengarna.' WHEN 'mandate' THEN 'Ombudets uppdrag omfattar inte utbetalning.'
+  WHEN 'withdrawn' THEN 'Det senaste förslaget drogs tillbaka: gör ett nytt.' WHEN 'more_than_proposed' THEN 'Saldot är större än förslaget.'
+  WHEN 'payout_proposed' THEN 'Förslaget väntar på godkännande.' WHEN 'payout_approved' THEN 'Utbetalningen är godkänd men inte markerad som betald.' ELSE r.v END, ' ' ORDER BY r.pos)
+ FROM jsonb_array_elements_text(p_reasons) WITH ORDINALITY r(v, pos)
+$$;
+CREATE FUNCTION public.ediel_run_production_final_payouts_v1(p_company_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE customer uuid; left_on date; reasons jsonb; stuck jsonb; payout gridex_production_settings.production_payouts; new_id uuid; today date := gridex_production_settings.stockholm_day_v1(now());
+ mandate_missing boolean := false; created integer := 0; waiting integer := 0;
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_settings_forbidden' USING ERRCODE = '42501'; END IF;
+ IF NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id) THEN RAISE EXCEPTION 'production_payout_not_found' USING ERRCODE = 'P0002'; END IF;
+ BEGIN PERFORM gridex_production_settings.require_payout_mandate_v1(p_company_id);
+ EXCEPTION WHEN insufficient_privilege THEN mandate_missing := true; END;
+ FOR customer IN SELECT l.customer_id FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id GROUP BY l.customer_id
+   HAVING sum(l.amount_ore) > 0 OR EXISTS (SELECT FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.customer_id = l.customer_id AND p.status IN ('proposed','approved'))
+    OR EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.customer_id = l.customer_id AND t.task_type = 'production_final_payout'
+     AND t.status IN ('open','in_progress','blocked','action_required')) ORDER BY 1 LOOP
+  left_on := gridex_production_settings.customer_left_on_v1(p_company_id, customer);
+  PERFORM gridex_production_settings.lock_production_customer_v1(p_company_id, customer);
+  reasons := '[]'; stuck := '[]';
+  IF left_on IS NOT NULL THEN
+   SELECT * INTO payout FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.customer_id = customer ORDER BY p.proposed_at DESC, p.id DESC LIMIT 1;
+   IF gridex_production_settings.available_balance_v1(p_company_id, customer) > 0 THEN
+    reasons := gridex_production_settings.payout_warnings_v1(p_company_id, customer);
+    IF mandate_missing THEN reasons := reasons || '["mandate"]'; END IF;
+    -- A person took the proposal back. The system does not put it forward again on its own until there is something new on the balance.
+    IF payout.status = 'cancelled' AND NOT EXISTS (SELECT FROM gridex_production_settings.credit_ledger l WHERE l.company_id = p_company_id AND l.customer_id = customer AND l.created_at > payout.completed_at) THEN
+     reasons := reasons || '["withdrawn"]';
+    END IF;
+    IF payout.status = 'proposed' THEN reasons := reasons || '["more_than_proposed"]'; END IF;
+    IF reasons = '[]' THEN
+     new_id := gen_random_uuid();
+     INSERT INTO gridex_production_settings.production_payouts(id, company_id, customer_id, amount_ore, reason, due_on)
+      VALUES (new_id, p_company_id, customer, gridex_production_settings.available_balance_v1(p_company_id, customer), 'final', gridex_production_settings.next_payout_day_v1(p_company_id)) RETURNING * INTO payout;
+     INSERT INTO public.audit_logs(company_id, entity_type, entity_id, action, metadata) VALUES (p_company_id, 'production_payout', new_id::text, 'production_payout.proposed',
+      jsonb_build_object('customerId', customer, 'amountOre', payout.amount_ore, 'reason', 'final', 'source', 'final_invoice_done', 'rule', 'PB.07'));
+     created := created + 1;
+    END IF;
+   END IF;
+   IF payout.status IN ('proposed','approved') THEN reasons := reasons || jsonb_build_array('payout_'||payout.status); END IF;
+   -- What only waits for the final invoice or for the payment has time until the final invoice must be done, six weeks after the supply ended (NY.11).
+   -- What never solves itself is shown at once.
+   SELECT coalesce(jsonb_agg(r), '[]') INTO stuck FROM jsonb_array_elements_text(reasons) r
+    WHERE r IN ('estate','protected','anonymized','mandate','withdrawn') OR today > left_on + 42 AND NOT (r LIKE 'payout\_%' AND coalesce(payout.due_on >= today, false));
+  END IF;
+  IF stuck = '[]' THEN
+   UPDATE public.customer_operation_tasks t SET status = 'completed', resolved_at = clock_timestamp(), updated_at = clock_timestamp()
+    WHERE t.company_id = p_company_id AND t.customer_id = customer AND t.task_type = 'production_final_payout' AND t.status IN ('open','in_progress','blocked','action_required');
+  ELSE
+   waiting := waiting + 1;
+   UPDATE public.customer_operation_tasks t SET metadata = t.metadata || jsonb_build_object('reasons', stuck), description = gridex_production_settings.final_payout_text_v1(stuck), updated_at = clock_timestamp()
+    WHERE t.company_id = p_company_id AND t.customer_id = customer AND t.task_type = 'production_final_payout' AND t.status IN ('open','in_progress','blocked','action_required')
+     AND t.metadata->'reasons' IS DISTINCT FROM stuck;
+   IF NOT EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.customer_id = customer AND t.task_type = 'production_final_payout'
+     AND t.status IN ('open','in_progress','blocked','action_required')) THEN
+    INSERT INTO public.customer_operation_tasks(company_id, customer_id, task_type, priority, title, description, metadata)
+     VALUES (p_company_id, customer, 'production_final_payout', 'high', 'Betala ut det som är kvar för elproduktion',
+      gridex_production_settings.final_payout_text_v1(stuck), jsonb_build_object('reasons', stuck, 'leftOn', left_on, 'rule', 'PB.07'));
+   END IF;
+  END IF;
+ END LOOP;
+ RETURN jsonb_build_object('companyId', p_company_id, 'created', created, 'waiting', waiting);
+END $$;
+
 DO $grants$
 DECLARE routine regprocedure;
 BEGIN
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'gridex_production_settings'
   AND p.proname IN ('settings_writer_v1','settings_reader_v1','terms_by_writer_v1','insert_self_billing_settings_v1','person_name_v1','authorize_money_v1','available_balance_v1',
-   'customer_left_on_v1','payout_warnings_v1','require_payout_mandate_v1','payout_suggestion_v1','next_payout_day_v1','payout_json_v1','customer_money_json_v1','keep_customer_with_balance_v1') LOOP
+   'customer_left_on_v1','payout_warnings_v1','require_payout_mandate_v1','payout_suggestion_v1','next_payout_day_v1','payout_json_v1','customer_money_json_v1','keep_customer_with_balance_v1','final_payout_text_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', routine);
  END LOOP;
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
   AND p.proname IN ('ediel_save_self_billing_terms_v1','ediel_save_production_settlement_settings_v1','ediel_production_settlement_history_v1','ediel_book_production_balance_v1',
    'ediel_propose_production_payout_v1','ediel_propose_production_payouts_v1','ediel_approve_production_payout_v1','ediel_complete_production_payout_v1',
-   'ediel_production_payout_overview_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1') LOOP
+   'ediel_production_payout_overview_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1','gridex_read_portal_production_day_v1','ediel_production_month_report_v1',
+   'ediel_production_retention_v1','ediel_run_production_final_payouts_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', routine);
   EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', routine);
  END LOOP;

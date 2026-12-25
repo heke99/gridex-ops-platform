@@ -36,7 +36,7 @@ export default function PayoutSection({ overview, companyId, canWrite }: { overv
       <h2 className="text-lg font-black text-slate-950">Sparat och utbetalningar</h2>
       <p>Systemet flyttar aldrig pengar. 1. Skapa förslag. 2. Kontrollera kontot och godkänn. 3. Betala i er bank. 4. Markera som betald.</p>
       {overview.hiddenCustomers ? <p className="rounded-2xl bg-amber-50 p-4 text-amber-950">{overview.hiddenCustomers} skyddade kunder visas inte för dig.</p> : null}
-      {canWrite ? <SettingsForm action={proposePayoutsAction} companyId={companyId} button="Skapa förslag på utbetalningar"><p>Tar med kunder som har slutat och överskott enligt era val. Kunder som behöver granskas tas inte med.</p></SettingsForm> : null}
+      {canWrite ? <SettingsForm action={proposePayoutsAction} companyId={companyId} button="Skapa förslag på utbetalningar"><p>Kunder som har slutat får ett förslag av sig själva när slutfakturan är klar. Knappen tar också med överskott enligt era val. Kunder som behöver granskas tas inte med.</p></SettingsForm> : null}
       {open.map(payout => (
         <article key={payout.id} className="space-y-2 border-t pt-3">
           <p>{customerLink(payout.customerId, payout.name)} · <strong>{kr(payout.amountOre)}</strong> · {PAYOUT_REASON_TEXT[payout.reason]} · {PAYOUT_STATUS_TEXT[payout.status]}{payout.dueOn ? ` · betalas ${payout.dueOn}` : ''}{payout.approvedBy ? ` · godkänd av ${payout.approvedBy}` : ''}{payout.accountLastDigits ? ` · konto som slutar på ${payout.accountLastDigits}` : ''}</p>
