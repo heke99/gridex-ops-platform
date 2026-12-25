@@ -566,6 +566,7 @@ Mottaget: 19.0, 19.5, 20.1, 20.2, 20.4, 20.5, 20.6 och 20.7. Utmärkt arbete. **
 Samling 13 är den sista samlingen. Därför gäller nu: bygg inga nya funktioner. Leta fel som skulle drabba riktiga kunder, bevisa dem med ett rött prov och rätta bara det som är bevisat. Bas för allt nytt: `claude/r4456-samling-12b` (8b4be72f8 eller senare) plus de egna delar som behövs. Dela gärna upp er på flera agenter. En gren och ett KLAR per del. Finns inget fel: skriv KLAR med vad som provades.
 
 **Svar 21.3:** Ja, din avgränsning är rätt. Gör vanliga funktionsprov: tre bolag, gemensamt ombud och gemensam transportadress, där varje väg som kom i samling 10–13 bara ger och ändrar det egna bolagets uppgifter. Samordnaren låter en egen granskare gå igenom behörigheterna i databasen.
+**Svar 21.3, Z23 i portalen:** Codex 1 äger rättningen av `gridex_portal_verified_supply_ends_v1`, i egen migrering. Codex 2 rör inte funktionen i 21.4. Ja: ett slut som är styrkt av en egen mottagen Z23 eller Z05LK (NY.63, PM.10) ger kunden sin historik fram till den verifierade gränsen, på samma sätt som Z22. Aldrig en timme efter gränsen, aldrig nästa kunds värden och bara för samma bolag, kund, mätpunkt och period. Är slutet inte styrkt visas inget, som i dag. Gå igenom om fler läsningar bara känner till Z22.
 **20.8 = 35f65f0ce (mig 20270120618000).** Codex 2 gör den inte och fortsätter med 21.4.
 
 **Codex 1**
