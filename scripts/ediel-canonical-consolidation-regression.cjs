@@ -127,6 +127,7 @@ assert(/const energySharing = selectedGuide\.guideRevision === '27-A' \? resolve
   && sharingResolver.includes('if (!edielEnergySharingEvidenceOpens(input.activation, day))')
   && sharingResolver.includes('if (!isProdatEnergySharingToken(code, input.subtypeOrReasonCode)) return null'),
   'energy sharing subtype resolution requires the selected guide, token and activation evidence')
+assert(/if \(family === 'PRODAT'\) \{\s*const asOf = new Date\(guideReferenceDate \+ 'T12:00:00Z'\)/.test(canonicalPolicySource), 'PRODAT rules must be read as of the guide reference date')
 assert(validator.includes('subtypeOrReasonCode: parsed.subtype')
   && /const subtype = energySharing \?\? resolveProdatSubtype\(\{\s*asOf,\s*messageCode: code,\s*subtypeOrReasonCode: input\.subtypeOrReasonCode,\s*bilateralCapabilityVerified,\s*\}\)/.test(canonicalPolicySource)
   && canonicalPolicySource.includes('if (!subtype.ok || !subtype.subtype || !subtype.transactionReasonCode)'),

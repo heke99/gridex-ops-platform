@@ -45,7 +45,7 @@ Plattformsadministratören hittar **Stoppade svar och meddelanden i valt bolag**
 
 ## Mätvärden och fakturor
 
-**Saknade mätvärden**. Kontrollera mätpunkt, riktning, period och eventuella rättelser. För saknade validerade värden får en begäran (E73) göras först efter att rapporteringstiden gått ut och tidigast fem vardagar efter periodens sista dag. För en redan sänd E73 eller E74 gäller avtalad svarstid. Saknas en sådan är fem vardagar från sändningen en intern påminnelse.
+**Saknade mätvärden**. Kontrollera mätpunkt, riktning, period och eventuella rättelser. För saknade validerade värden får en begäran (E73) göras först efter att rapporteringstiden gått ut och tidigast fem vardagar efter periodens sista dag. Det krävs också att bolagets avtal med nätföretaget ger rätt att begära E73. För en redan sänd E73 eller E74 gäller avtalad svarstid. Saknas en sådan är fem vardagar från sändningen en intern påminnelse.
 
 **Rättad mätuppgift för fakturaunderlag**. Välj **Öppna fakturering och mätvärden**. Jämför kWh, belopp och moms för samma kund och månad. Den som får ändra fakturaunderlag väljer åtgärd utifrån hur långt faktureringen har kommit.
 
