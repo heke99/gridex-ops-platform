@@ -22335,7 +22335,8 @@ CREATE FUNCTION gridex_ediel_ack_guide.object_names_v1(objects jsonb) RETURNS te
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)
+ -- Anything but a list is refused by the check itself, with its own error.
+ SELECT CASE WHEN jsonb_typeof(objects)='array' THEN (SELECT string_agg(jsonb_build_array(x->'lineIndex',x->'id',x->'li')::text,',' ORDER BY n) FROM jsonb_array_elements(objects)WITH ORDINALITY v(x,n)) ELSE objects::text END
 $$;
 
 --
@@ -36627,11 +36628,12 @@ CREATE FUNCTION gridex_ediel_technical_ack.envelope_segments_v1(p_body text, rel
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$
- SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE (
+ -- An empty text has no segments and stays empty.
+ SELECT CASE WHEN p_body<>translate(p_body,chr(1)||chr(4),'') THEN p_body ELSE coalesce((
   SELECT replace(replace(string_agg(s,terminator ORDER BY i),chr(4),release_char||terminator),chr(1),release_char||release_char)
   FROM (SELECT s,i,count(*) OVER() last,min(i) FILTER(WHERE btrim(s,E' \t')<>'') OVER() first
    FROM unnest(string_to_array(replace(replace(p_body,release_char||release_char,chr(1)),release_char||terminator,chr(4)),terminator))WITH ORDINALITY x(s,i))own
-  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')) END
+  WHERE i=last OR i=first OR left(ltrim(s,E' \t'),3) IN('UNB','UNH')),p_body) END
 $$;
 
 --
