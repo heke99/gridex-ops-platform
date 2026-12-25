@@ -1,4 +1,4 @@
-import { leaveBillingReview } from './monthlyReview'
+import { isSharedBillingFailure, leaveBillingReview } from './monthlyReview'
 import { supabaseService } from '@/lib/supabase/service'
 import type { UnderlayGenerationRow } from './underlayGenerationResult'
 
@@ -7,6 +7,7 @@ import type { UnderlayGenerationRow } from './underlayGenerationResult'
 export async function reviewBrpDays(companyId: string, runId: string, token: string, rows: UnderlayGenerationRow[]) {
   const ids = new Set(rows.flatMap(r => r.status === 'ready_for_pricing' && r.underlayId ? [r.underlayId] : []))
   const receipts: Record<string, unknown>[] = []
+  const missingReviewTasks: string[] = []
   let blocked = 0
   for (const underlayId of ids) {
     try {
@@ -25,12 +26,18 @@ export async function reviewBrpDays(companyId: string, runId: string, token: str
       }
       receipts.push({ underlayId, heldDays, settledDays, days })
       blocked += heldDays
-    } catch {
+    } catch (error) {
+      if (isSharedBillingFailure(error) || (error instanceof Error && error.message === 'brp_reconciliation_receipt')) throw error
       receipts.push({ underlayId, reviewRequired: true })
       blocked++
-      await leaveBillingReview(companyId, { table: 'billing_underlays', id: underlayId },
-        `Kontrollera balansansvaret för fakturaunderlag ${underlayId}. Dygnsavstämningen kunde inte slutföras.`)
+      try {
+        await leaveBillingReview(companyId, { table: 'billing_underlays', id: underlayId },
+          `Kontrollera balansansvaret för fakturaunderlag ${underlayId}. Dygnsavstämningen kunde inte slutföras.`)
+      } catch {
+        // This review already has a per-underlay receipt in the monthly journal.
+        missingReviewTasks.push(underlayId)
+      }
     }
   }
-  return { receipts, blocked }
+  return { receipts, blocked, missingReviewTasks }
 }

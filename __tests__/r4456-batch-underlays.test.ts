@@ -6,6 +6,12 @@ import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepar
 type Row = Record<string,unknown>
 const io = vi.hoisted(() => ({ task:vi.fn(), rpc:vi.fn(), lock:vi.fn(), capture:vi.fn() }))
 vi.mock('server-only', () => ({}))
+vi.mock('@/lib/ediel/retention/financeCopyRetention',()=>({requireInvoiceSourceCopiesAvailable:async()=>{}}))
+vi.mock('@/lib/events/domainEvents',()=>({emitDomainEvent:async()=>{}}))
+vi.mock('@/lib/pricing/underlayPricingAdapter',()=>({
+  loadLockedUnderlayPricingWithCore:async()=>({locked:true,pricingRunId:id(171),engine:'synthetic',lines:[],
+    intervalEvidence:{},subtotalSekExVat:100,vatSek:25,totalSekIncVat:125}),
+}))
 vi.mock('@/lib/customers/dataTasks',()=>({createCustomerDataTask:io.task}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:(table:string)=>query(table),rpc:io.rpc}}))
 vi.mock('@/lib/tenant/governance',()=>({requireCompanyOperationalForWrites:async()=>{}}))
@@ -34,7 +40,7 @@ const fail=()=>{throw new Error(detail)}
 
 function query(table:string) {
   const tests:Array<(r:Row)=>boolean>=[]
-  let single=false
+  let single=false, exact=false
   const chain={
     eq:(k:string,v:unknown)=>{tests.push(r=>r[k]===v);return chain},
     gt:(k:string,v:string)=>{tests.push(r=>String(r[k])>v);return chain},
@@ -42,9 +48,11 @@ function query(table:string) {
     in:(k:string,vs:unknown[])=>{tests.push(r=>vs.includes(r[k]));return chain},
     order:()=>chain, limit:()=>chain, select:()=>chain, not:()=>chain, range:()=>chain,
     is:()=>chain, or:()=>chain, lte:()=>chain, gte:()=>chain, neq:()=>chain,
+    single:()=>{single=true;exact=true;return chain},
     maybeSingle:()=>{single=true;return chain},
     then(resolve:(result:unknown)=>unknown) {
       const rows=(tables[table]??[]).filter(r=>tests.every(check=>check(r)))
+      if(exact&&rows.length!==1)return Promise.resolve({data:null,error:{code:'PGRST116',message:detail}}).then(resolve)
       return Promise.resolve({data:single?rows[0]??null:rows,error:null}).then(resolve)
     },
   }
@@ -161,4 +169,84 @@ it.each(['behörighet','databaskrav','förlorat lås','okänt kvitto','manuell']
   await expect(generateBillingUnderlaysForMonth(kind==='manuell'?{...input,automationRun:undefined}:input)).rejects.toBeDefined()
   expect(io.task).not.toHaveBeenCalled()
   expect(io.rpc.mock.calls.filter(([name])=>name==='gridex_store_billing_underlay_batch')).toHaveLength(kind==='manuell'?1:2)
+})
+
+it.each(['fetch', 'timeout', 'ärendet saknas'])('avbryter månadens lagring när %s inträffar hos andra kunden',async kind=>{
+  const attempted:string[]=[]
+  if(kind==='ärendet saknas') io.task.mockRejectedValue(new Error(detail))
+  io.rpc.mockImplementation(async(name,args)=>{
+    if(name==='gridex_read_metering_value_versions_v1') return {data:{}}
+    if(name==='gridex_read_effective_contract_price_timeline_v1') return {data:{kind:'legacy'}}
+    if(name!=='gridex_store_billing_underlay_batch') throw new Error(name)
+    const customer=args.p_commands[0].underlay.customer_id
+    attempted.push(customer)
+    if(customer===customers[0]) return {data:[id(100)]}
+    if(kind==='ärendet saknas') fail()
+    if(kind==='timeout') throw Object.assign(new Error(detail),{cause:{code:'ETIMEDOUT'}})
+    throw new TypeError('fetch failed')
+  })
+  await expect(generateBillingUnderlaysForMonth(input)).rejects.toBeDefined()
+  expect(attempted).toEqual(customers.slice(0,2))
+  expect(io.task).toHaveBeenCalledTimes(kind==='ärendet saknas'?1:0)
+})
+
+it.each(['behörighet', 'kvitto', 'förbindelse', 'betalvillkor', 'ärendet saknas'])('avbryter prisserien vid gemensamt fel eller osäkert utfall, %s',async kind=>{
+  tables.billing_underlays=scope.flatMap((s,i)=>[0,1].map(n=>({...s,id:id(100+2*i+n),underlay_year:2026,underlay_month:9,
+    status:'validated',readiness_status:'ready',settlement_type:'invoice',energy_direction:'consumption',
+    billing_block_reason:'price_timeline_invoice_review_required',price_timeline_basis_sha256:'a'.repeat(64),
+  })))
+  if(kind==='ärendet saknas') io.task.mockRejectedValue(new Error(detail))
+  if(kind==='betalvillkor') io.capture.mockResolvedValueOnce(true).mockRejectedValue({code:'42501',message:detail})
+  io.rpc.mockImplementation(async(name,args)=>{
+    if(name==='gridex_billing_month_ready_v1') return {data:true}
+    if(name!=='gridex_prepare_test_price_series_by_underlays_v1') throw new Error(name)
+    if(args.p_underlay_ids[0]===id(102)) {
+      if(kind==='behörighet') return {error:{code:'42501',message:detail}}
+      if(kind==='kvitto') return {data:{existing:false}}
+      if(kind==='förbindelse') throw new TypeError('fetch failed')
+      if(kind==='ärendet saknas') fail()
+    }
+    return {data:{invoiceId:args.p_underlay_ids[0],existing:false}}
+  })
+  await expect(prepareInvoiceDraftsForReview({companyId,billingMonth,actorUserId,provider:'file_export',environment:'test',
+    freshPriceableUnderlayIds:tables.billing_underlays.map(r=>String(r.id)),priceTimelineReviewContractIds:scope.map(s=>s.contract_id),
+  },automationRun)).rejects.toBeDefined()
+  expect(io.rpc.mock.calls.filter(([name])=>name==='gridex_prepare_test_price_series_by_underlays_v1')
+    .map(([,args])=>args.p_underlay_ids)).toEqual([[id(100),id(101)],[id(102),id(103)]])
+  expect(io.task).toHaveBeenCalledTimes(kind==='ärendet saknas'?1:0)
+})
+
+it.each(['kundprofil','anläggning','samlingskvitto','enskilt kvitto','enskild behörighet'])('avgränsar fel i fakturaberedningen, %s',async phase=>{
+  const grouped=!phase.startsWith('enskil')
+  const local=phase==='kundprofil'||phase==='anläggning'
+  tables.customers=scope.flatMap((s,i)=>i===1&&phase==='kundprofil'?[]:[
+    {company_id:companyId,id:s.customer_id,billing_profile_revision:1,full_name:'Test',invoice_email:'test@example.invalid'}])
+  tables.customer_sites=scope.flatMap((s,i)=>i===1&&phase==='anläggning'?[]:[{...s,id:s.site_id},{...s,id:id(180+i)}])
+  tables.customer_contracts=tables.customer_contracts.map((row,i)=>({...row,consolidated_invoice:grouped,
+    invoice_recipient:'Test',invoice_email:'test@example.invalid',contract_price_snapshot_id:id(70+i)}))
+  tables.contract_price_snapshots=tables.contract_price_snapshots.map(row=>({...row,invoice_delivery_method:'email'}))
+  tables.billing_underlays=scope.flatMap((s,i)=>(grouped?[0,1]:[0]).map(n=>({...s,site_id:n===0?s.site_id:id(180+i),
+    id:id(100+2*i+n),underlay_year:2026,underlay_month:9,status:'validated',readiness_status:'ready',settlement_type:'invoice',
+    energy_direction:'consumption',price_area:'SE3',total_kwh:20,billing_configuration_snapshot_sha256:'a'.repeat(64),
+    billing_configuration_snapshot:{schema:'billing_configuration_v1',company_id:companyId,payment_terms:{dueDays:30,defaulted:false},
+      invoice_profile:{profileId:'synthetic',status:'active',distributionMethod:'email'}}})))
+  const writes:string[]=[]
+  io.rpc.mockImplementation(async(name,args)=>{
+    if(name==='gridex_billing_month_ready_v1')return {data:true}
+    if(name!==(grouped?'gridex_prepare_consolidated_invoice_v1':'gridex_create_invoice_review_draft_v1'))throw Error(name)
+    const customer=grouped?args.p_customer_id:args.p_invoices[0].customer_id
+    writes.push(customer)
+    if(customer===customers[1])return phase==='enskild behörighet'?{error:{code:'42501',message:detail}}:{data:null}
+    return {data:{invoice_id:id(160+customers.indexOf(customer)),existing:false}}
+  })
+  const run=prepareInvoiceDraftsForReview({companyId,billingMonth,actorUserId,provider:'file_export',environment:'test'},automationRun)
+  if(local){
+    await expect(run).resolves.toMatchObject({created:2,failed:1})
+    expect(writes).toEqual([customers[0],customers[2]])
+    review()
+  } else {
+    await expect(run).rejects.toBeDefined()
+    expect(writes).toEqual(customers.slice(0,2))
+    expect(io.task).not.toHaveBeenCalled()
+  }
 })
