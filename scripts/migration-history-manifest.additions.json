@@ -880,6 +880,7 @@
     "20270120600001_e66_supply_observation.sql": "bd722dfc80c184d9490bcae37fbf6209fe04f11fcfc09e0b4fe38fa30afb6b5f",
     "20270120600002_e66_ownership_review.sql": "f9becaa5513c56f15e2c3b9071a54c5e01c9d46765e9ba00fd3e4f3b536f9e70",
     "20270120600200_ediel_z03h_unsent_replacement.sql": "c69066f82e86413633f79c1cadef1aaef801491a1e1b8b35eb72e0da1a04681c",
+    "20270120609000_ediel_contact_authority.sql": "707874f6bdefff2a37b978c867c0fa39eac5bddbcf1e3a9732813ea9abb3a0e2",
     "20270120618000_pre_stop_aperak_receipt.sql": "7f7a48a9bca8cc376738e61a8870ac310445b3633745b26d02d1bd225a4ad308",
     "20270120627000_portal_planned_move_out.sql": "d569fbe14bc6e70869fa5bdf9f25cf875f814c386eaf9e1546ef933b65f1af73"
   }
