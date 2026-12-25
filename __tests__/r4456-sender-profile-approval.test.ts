@@ -53,6 +53,19 @@ const opened = async () => (await db.query(`select id from ediel_actor_settings 
 const live = async (c: Client) => { const result = await press(c); expect(result.status, result.message ?? '').toBe('live') }
 const decisions = async (c: Client) => (await db.query<{ id: string }>(`select id from canonical_domain_events where company_id=$1 and event_type='EDIEL_FIRST_LIVE_SEND_APPROVED'`, [c.company])).rows
 let beforeMigration: unknown[]
+const retired = 'public.gridex_approve_first_production_send(uuid,uuid,uuid,text)'
+async function retiredAccess() {
+  const { rows } = await db.query(`select
+      has_function_privilege(p.proowner,p.oid,'execute') as owner,
+      has_function_privilege('anon',p.oid,'execute') as anon,
+      has_function_privilege('authenticated',p.oid,'execute') as authenticated,
+      has_function_privilege('service_role',p.oid,'execute') as service,
+      exists (select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+        where acl.grantee<>p.proowner and acl.privilege_type='EXECUTE') as other
+    from pg_proc p where p.oid=$1::regprocedure`, [retired])
+  return rows
+}
+let priorAccess: Awaited<ReturnType<typeof retiredAccess>>
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(BUILD)) vi.stubEnv(key, value)
@@ -69,11 +82,23 @@ beforeAll(async () => {
   await live(A)
   await db.exec('commit')
   beforeMigration = await profiles()
+  priorAccess = await retiredAccess()
   await db.exec(readFileSync('supabase/migrations/' + migration, 'utf8'))
 })
 beforeEach(async () => { io.user = APPROVER; await db.exec('begin') })
 afterEach(async () => { await last; await db.exec('rollback') })
 afterAll(async () => { vi.unstubAllEnvs(); await db?.close() })
+
+it('lämnar bara ägaren med exekveringsrätt till den äldre godkännandefunktionen', async () => {
+  expect(priorAccess).toEqual([{ owner: true, anon: false, authenticated: false, service: true, other: true }])
+  expect(await retiredAccess()).toEqual([{ owner: true, anon: false, authenticated: false, service: false, other: false }])
+})
+
+it.each(['anon', 'authenticated', 'service_role'])('nekar %s att anropa den äldre funktionen', async role => {
+  await db.exec(`set local role ${role}`)
+  await expect(db.query('select public.gridex_approve_first_production_send(null::uuid)'))
+    .rejects.toMatchObject({ code: '42501', message: expect.stringContaining('permission denied for function gridex_approve_first_production_send') })
+})
 
 it('öppnar inget vid migrering och binder bara den aktiva produktionsprofilen till superadminbeslutet', async () => {
   expect(await profiles()).toEqual(beforeMigration)
