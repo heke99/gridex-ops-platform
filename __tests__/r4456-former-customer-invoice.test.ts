@@ -1,4 +1,4 @@
-// r4456: 19.0, 15.4, NY.29, NY.54
+// r4456: 19.0, 19.0b, 15.4, NY.29, NY.54
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { randomUUID } from 'node:crypto'
 import { historicalRequestOwner } from '@/lib/ediel/utilts/e66SupplyPeriod'
@@ -23,6 +23,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120600000_former_customer_billing_period')
   await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
   await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
+  await applyForwardMigration(stack.db(), '20270120600003_e66_resolve_period_review')
   for (const c of productionForm.checks.filter(row => ['public.customer_operation_tasks','public.ediel_unresolved_items'].includes(row.table))) {
     await stack.db().exec(`alter table ${c.table} add constraint "r154_${c.name}" ${c.production} not valid`)
   }
@@ -162,32 +163,67 @@ it.each(principals.slice(0,3))('kan slutföra mottagningen efter rättad period 
         from gridex_utilts_binding.contracts where company_id=$1 and contract#>>'{metering,meteringPointId}'=$2 and source_message_id=$3`,[c.id,a.pointId,source])
     expect(contracts.rows).toHaveLength(1)
     const k=contracts.rows[0]
-    const replay=async()=>db.transaction(async tx=>{
+    const replay=async(first=0,last=23)=>db.transaction(async tx=>{
       await tx.exec(`set local role service_role;set local request.jwt.claims='{"role":"service_role"}'`)
-      return (await tx.query<{n:number}>(`select count((public.gridex_consume_utilts_metering_v1($1,$2,$3,i,$4,$5)).id)::int n from generate_series(0,23)i`,
-        [c.id,k.source,k.transaction_id,c.actor,JSON.stringify(k.contract)])).rows[0].n
+      return (await tx.query<{n:number}>(`select count((public.gridex_consume_utilts_metering_v1($1,$2,$3,i,$4,$5)).id)::int n from generate_series($6::int,$7::int)i`,
+        [c.id,k.source,k.transaction_id,c.actor,JSON.stringify(k.contract),first,last])).rows[0].n
     })
     const counts=()=>db.query(`select customer_id,supply_period_id,count(*)::int hours from normalized_metering_values
       where company_id=$1 and source_message_id=$2 group by 1,2`,[c.id,k.source]).then(r=>r.rows)
-    expect((await db.query("select status from ediel_unresolved_items where company_id=$1 and source_message_id=$2 and extracted_identifiers->>'reason'='metering_ownership_changed'",[c.id,source])).rows)
-      .toEqual([{status:'open'}])
+    const reviews=async()=> (await db.query<{id:string;status:string;resolved:boolean}>(`select id,status,resolved_at is not null resolved
+      from ediel_unresolved_items where company_id=$1 and source_message_id=$2 and issue_type='billing_period_missing'
+      and extracted_identifiers->>'reason'='metering_ownership_changed' order by created_at,id`,[c.id,source])).rows
+    const history=async()=> (await db.query(`select payload->>'reviewId' review, payload->>'meteringPointId' point,
+      created_by actor from ediel_message_events where company_id=$1 and ediel_message_id=$2 and event_status='success'
+      and payload->>'reason'='metering_ownership_changed' and payload->>'result'='resolved'`,[c.id,source])).rows
+    const initial=await reviews()
+    expect(initial).toEqual([{id:expect.any(String),status:'open',resolved:false}])
+    const unrelated=async()=> (await db.query(`select id,company_id,status,resolved_at,updated_at from ediel_unresolved_items
+      where id<>$1 and issue_type='billing_period_missing' order by id`,[initial[0].id])).rows
+    const before=await unrelated()
     if(!log) {
       expect(await replay()).toBe(24)
       expect(await counts()).toEqual([{customer_id:null,supply_period_id:null,hours:24}])
       expect((await db.query("select count(*)::int n from normalized_metering_values where company_id=$1 and source_message_id=$2 and status='quarantined' and billing_gate_status='blocked'",[c.id,k.source])).rows).toEqual([{n:24}])
-      if(!ambiguous) await seed("update customer_supply_periods set status='active' where company_id=$1 and id=$2",[c.id,id])
-      else await seed("update customer_supply_periods set status='cancelled' where company_id=$1 and id=$2",[c.id,other])
+      if(!ambiguous) {
+        // Bara 23 av de 24 timmarna har täckning. Den sista saknar alltjämt en ägare.
+        await seed("update customer_supply_periods set status='active',market_end_at='2026-11-30 23:00+01' where company_id=$1 and id=$2",[c.id,id])
+        await db.query("select gridex_release_metering_quarantine_v1($1,$2)",[c.id,a.pointId])
+        expect(await replay(0,22)).toBe(23)
+        expect((await db.query(`select count(*)::int n from normalized_metering_values where company_id=$1
+          and metering_point_id=$2 and source_message_id=$3 and status='quarantined'`,[c.id,a.pointId,source])).rows).toEqual([{n:1}])
+        expect(await reviews()).toEqual(initial)
+        expect(await history()).toEqual([])
+        await seed('update customer_supply_periods set market_end_at=null where company_id=$1 and id=$2',[c.id,id])
+      } else await seed("update customer_supply_periods set status='cancelled' where company_id=$1 and id=$2",[c.id,other])
       await db.query("select gridex_release_metering_quarantine_v1($1,$2)",[c.id,a.pointId])
+      // Frisläppning och en lyckad omläsning av en tidigare timme räcker inte.
+      expect(await replay(0,0)).toBe(1)
+      expect(await reviews()).toEqual(initial)
+      expect(await history()).toEqual([])
     }
     expect(await replay()).toBe(24)
     expect(await replay()).toBe(24)
     expect(await counts()).toEqual([{customer_id:a.customer,supply_period_id:log?null:id,hours:24}])
+    expect(await unrelated()).toEqual(before)
+    if(log) {
+      expect(await reviews()).toEqual(initial)
+      expect(await history()).toEqual([])
+    }
     if(!log) {
+      expect(await reviews()).toEqual([{id:initial[0].id,status:'resolved',resolved:true}])
+      expect(await history()).toEqual([{review:initial[0].id,point:a.pointId,actor:c.actor}])
       expect((await db.query(`select count(*)::int n from gridex_utilts_binding.e66_period_owners where series_id=$1 and company_id=$2 and assignment->>'periodId'=$3`,[k.series_id,c.id,id])).rows).toEqual([{n:24}])
       const replacement=randomUUID()
       await seed('update customer_supply_periods set id=$3 where company_id=$1 and id=$2',[c.id,id,replacement])
       expect(await replay()).toBe(0)
+      const again=(await reviews()).filter(row=>row.status==='open')
+      expect(again).toEqual([{id:expect.any(String),status:'open',resolved:false}])
       await seed('update customer_supply_periods set id=$3 where company_id=$1 and id=$2',[c.id,replacement,id])
+      expect(await replay()).toBe(24)
+      expect((await reviews()).filter(row=>row.status==='open')).toEqual([])
+      expect(await history()).toHaveLength(2)
+      expect(await history()).toContainEqual({review:again[0].id,point:a.pointId,actor:c.actor})
     }
   }
 },240000)

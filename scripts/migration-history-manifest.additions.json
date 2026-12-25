@@ -880,6 +880,7 @@
     "20270120600000_former_customer_billing_period.sql": "a21188d3913764716e3036e3acdbbd64195011069d55e20294ac2cfd1dce6795",
     "20270120600001_e66_supply_observation.sql": "bd722dfc80c184d9490bcae37fbf6209fe04f11fcfc09e0b4fe38fa30afb6b5f",
     "20270120600002_e66_ownership_review.sql": "f9becaa5513c56f15e2c3b9071a54c5e01c9d46765e9ba00fd3e4f3b536f9e70",
+    "20270120600003_e66_resolve_period_review.sql": "72d8afb72f5a1c89a34aef68ecb4f6696a333fb770ef7f57bcdf75dd55758404",
     "20270120600200_ediel_z03h_unsent_replacement.sql": "c69066f82e86413633f79c1cadef1aaef801491a1e1b8b35eb72e0da1a04681c",
     "20270120601000_e66_unknown_point.sql": "5a9c077437fdba552bf3b2ac39108676d078bb4721386a88e9379df0f1b3bf9c",
     "20270120603000_portal_z05lk_verified_supply_end.sql": "85230a84cb7f96c9260a70b4e94783c791277e9e7b3a3c01b72c31bba4d3cfa9",
