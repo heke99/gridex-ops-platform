@@ -104,9 +104,15 @@ utan ska prövas av den som anropar:
 ### Sidhandlingar
 
 `verifyCustomerSiteGridOwnerManually` prövar nu handläggarens bolag före
-första läsning. Några äldre sidhandlingar tar bolaget ur formuläret utan
-den prövningen. De är rapporterade för beslut och inte rättade. För
-`importPortalValidationFeedbackAction` finns ett prov som väntas falla.
+första läsning. Detsamma gäller nu dessa äldre sidhandlingar, som tidigare
+tog bolaget ur formuläret utan den prövningen:
+
+- `importPortalValidationFeedbackAction`, som även prövar att meddelandet
+  och testkörningen hör till bolaget
+- `createEdielAgtOutboundCommandAction` och
+  `createEdielAgtOutboundDraftAction`, som även prövar testkörningen
+- `createEdielAgtRunAction`
+- `createEdielTestRunAction`
 
 ```bash
 node_modules/.bin/vitest run --maxWorkers=1 __tests__/r4456-rpc-company-isolation.test.ts __tests__/r4456-app-company-isolation.test.ts

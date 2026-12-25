@@ -14,7 +14,7 @@ import { requireCompanyScopedActionAccess } from '@/lib/admin/guards'
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { isPlatformAdminContext, requirePlatformAdminActionAccess } from "@/lib/admin/guards"
-import { requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
+import { requireEdielCompanyWriteActionAccess, requireEdielSendActionAccess, requireEdielWriteActionAccess } from "@/lib/ediel/actionAccess"
 import { getOperationalCompanyScope } from "@/lib/tenant/scope"
 import { pollAndIngestEdielMailbox, sendQueuedEdielMessage } from "@/lib/ediel/orchestrator"
 
@@ -408,7 +408,7 @@ export async function registerEdielFileAction(formData: FormData) {
 }
 
 export async function createEdielAgtRunAction(formData: FormData) {
-  const context = await requireEdielWriteActionAccess();
+  const { context, companyId } = await requireEdielCompanyWriteActionAccess(formString(formData.get("companyId")));
 
   const testCaseCode = formString(formData.get("testCaseCode"));
   const suite = parseEdielTestSuite(formData.get("testSuite"));
@@ -417,8 +417,6 @@ export async function createEdielAgtRunAction(formData: FormData) {
 
   if (!testCaseCode) throw new Error("testCaseCode saknas");
 
-  const companyId = formString(formData.get("companyId")) ??
-    (await getOperationalCompanyScope(context.userId)).companyId;
   if (!companyId) throw new Error("Välj bolag innan AGT-körningen skapas");
 
   await createEdielSupplierAgtRun({
@@ -434,7 +432,8 @@ export async function createEdielAgtRunAction(formData: FormData) {
 }
 
 export async function createEdielAgtOutboundCommandAction(formData: FormData) {
-  const context = await requireEdielWriteActionAccess();
+  const access = await requireEdielCompanyWriteActionAccess(formString(formData.get("companyId")));
+  const { context } = access;
 
   const testRunId = formString(formData.get("testRunId"));
   const testCaseCode = formString(formData.get("testCaseCode"));
@@ -443,9 +442,17 @@ export async function createEdielAgtOutboundCommandAction(formData: FormData) {
 
   if (!testCaseCode) throw new Error("testCaseCode saknas");
 
-  const companyId = testRunId
-    ? (await requireScopedEdielTestRunForAction(testRunId, context)).company_id
-    : (formString(formData.get("companyId")) ?? (await getOperationalCompanyScope(context.userId)).companyId);
+  let companyId = access.companyId;
+  if (testRunId && !formString(formData.get("companyId")) && isPlatformAdminContext(context)) {
+    // Plattformens administratör får låta körningen avgöra bolaget.
+    companyId = (await requireScopedEdielTestRunForAction(testRunId, context)).company_id;
+  } else if (testRunId && companyId) {
+    // Samma svar för en körning i ett annat bolag som för en som inte finns.
+    const { data, error } = await supabaseService.from("ediel_test_runs").select("id")
+      .eq("id", testRunId).eq("company_id", companyId).maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("Testkörningen hittades inte i valt bolag.");
+  }
   if (!companyId) throw new Error("Välj bolag innan AGT-meddelandet skapas");
 
   const message = await createEdielSupplierAgtOutboundCommand({
