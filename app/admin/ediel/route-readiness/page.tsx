@@ -274,7 +274,6 @@ const STATUS_BANNERS: Record<string, string> = {
   missing_required_identifiers: 'Bolag, nätägare och aktörsroute krävs.',
   missing_company: 'Bolag saknas.',
   production_approval_failed: 'Produktionsgodkännandet kunde inte sparas.',
-  company_first_send_already_approved: 'Bolaget har redan godkänts för första utskicket. Avsändarprofilens lås har inte ändrats.',
   communication_route_insert_failed: 'Communication route kunde inte skapas. Kontrollera route-typ, scope och bolagsdata.',
   communication_route_update_failed: 'Communication route kunde inte uppdateras. Kontrollera befintlig route och constraints.',
   ediel_route_profile_insert_failed: 'Ediel route profile kunde inte skapas. Kontrollera avsändarinställningar och profil-schema.',
@@ -298,7 +297,6 @@ const STATUS_BANNERS: Record<string, string> = {
 // Admin-safe next action per reason code. Raw SQL/constraint detail stays in
 // the audit log; the UI only shows a controlled, actionable hint.
 const NEXT_ACTIONS: Record<string, string> = {
-  company_first_send_already_approved: 'Kontrollera rutten nedan. Om profilen fortfarande är låst, kontakta plattformsansvarig med bolag, meddelandetyp och mottagare.',
   communication_route_insert_failed: 'Kontrollera att route-typ är ediel_partner och att scope/bolag är giltiga, försök sedan igen.',
   communication_route_update_failed: 'Granska den befintliga communication route och försök igen.',
   ediel_route_profile_insert_failed: 'Säkerställ aktiva avsändarinställningar för bolag/miljö/meddelandefamilj och försök igen.',
