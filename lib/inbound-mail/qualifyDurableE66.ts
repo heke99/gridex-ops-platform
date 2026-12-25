@@ -1,3 +1,4 @@
+import { readyE66PointDelivery } from './readyE66PointDelivery'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { processInboundUtiltsMessage, type DurableE66RequestBasis } from '@/lib/ediel/flows/utiltsDataRequest.part-2'
@@ -53,6 +54,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     (name: 'gridex_commit_mixed_e66_qualification_v1', args: NativeCommit & {p_assessment:string}): Outcome
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
     (name: 'gridex_commit_e66_matched_qualification_v1', args: NativeCommit & {p_reply: DurableE66RequestBasis}): Outcome
+    (name: 'gridex_commit_e66_point_delivery_v1', args: NativeCommit & { p_assessment: string }): Outcome
+    (name: 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
@@ -178,9 +181,29 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         await commitMixed({operation:'hold_prelinked_mixed',assessmentId},'mixed_prelinked_review')
       },
     } : {}),
-    async reviewDurableE66Points(missing, readErrors) {
+    ...(!mixedEnabled ? {
+      async commitDurableE66PointDelivery(command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string) {
+        if (command.p_actor_user_id !== scope.actorUserId || command.p_company_id !== scope.companyId ||
+            command.p_environment !== scope.environment || command.p_source_message_id !== sourceId ||
+            command.p_message_code !== 'E66' || !uuid.test(assessmentId) || command.p_transactions.length < 2) {
+          throw new Error('e66_point_delivery_scope_invalid')
+        }
+        const saved = await rpc('gridex_commit_e66_point_delivery_v1', {
+          ...claimedSource, p_transactions: command.p_transactions, p_assessment: assessmentId,
+        })
+        if (saved.error) throw new Error(`e66_point_delivery_failed:${saved.error.message}`)
+        if (saved.data !== sourceId) throw new Error('e66_point_delivery_receipt_invalid')
+        await readyE66PointDelivery(scope.companyId, sourceId)
+        return async () => {
+          const finished = await rpc('gridex_finish_e66_point_delivery_v1', claimedSource)
+          if (finished.error) throw new Error(`e66_point_finish_failed:${finished.error.message}`)
+          if (finished.data !== sourceId) throw new Error('e66_point_finish_receipt_invalid')
+        }
+      },
+    } : {}),
+    async reviewDurableE66Points(missing, readErrors, ordinaryPoints) {
       const result = await rpc('gridex_review_e66_points_v1', {
-        ...claimedSource, p_missing: missing, p_read_errors: readErrors, p_hold_mixed: !mixedEnabled,
+        ...claimedSource, p_missing: missing, p_read_errors: readErrors, p_hold_mixed: !mixedEnabled && !ordinaryPoints,
       })
       if (result.error) throw new Error(`e66_point_review_failed:${result.error.message}`)
       if (typeof result.data !== 'boolean') throw new Error('e66_point_review_receipt_invalid')
