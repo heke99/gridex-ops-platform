@@ -177,7 +177,7 @@ async function seed(delegated=false, structural=false) {
     ${delegated?`INSERT INTO public.platform_market_actors(id,name) VALUES(${p('transport')},'Synthetic native transport ${caseNo}');
       INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
       VALUES(${p('transport')},'EdielId',${literal(transportEdiel)},true,'${S('2026-01-01')}','${S('2099-01-01')}');
-      ${enabledTransportAgentSql({companyId:ids.company,actorUserId:ids.actor,environment:'test',transportActorId:ids.transport,startedAgo:'1 second'})}`:''}`)
+      ${enabledTransportAgentSql({companyId:ids.company,actorUserId:ids.actor,environment:'test',transportActorId:ids.transport})}`:''}`)
   // Use the actual retained mail and parser before the public source creator.
   // Its immutable birth and first reception are never backfilled by this suite.
   const receivedAt=new Date().toISOString()
@@ -1449,15 +1449,15 @@ async function approvedClosureWithDiagnostics(f:Awaited<ReturnType<typeof seed>>
  expect(result,JSON.stringify(diagnostics)).toMatchObject({status:'recorded',sourceDisposition:'accepted'})
  return result
 }
-// Z23 is a requested bilateral LK closure: since 20261001085523 it can only
-// end our own period as the answer to an actually sent Z08. Without one it is
-// refused before any period mutation.
-it('native Z23 closure without our sent Z08 is refused and the period keeps its end',async()=>{
+// NY.63, PM.10: without an actually sent Z08 a Z23 is the network company's own
+// end. It ends the period on its own source and is never credited to a request.
+it('native Z23 closure without our sent Z08 ends the period on its own source without a closure receipt',async()=>{
  const f=await seed(false,true);expect(await complete(f)).toMatchObject({sourceDisposition:'accepted'});await reviewed(f)
- const before=sql(`SELECT coalesce(jsonb_agg(end_date ORDER BY id),'[]') FROM public.customer_supply_periods WHERE company_id=${literal(f.ids.company)}`)
  const message=await insertClosure(f,'Z23')
- await expect(applyInboundBusinessStateMachine({message,actorUserId:f.ids.actor})).rejects.toMatchObject({message:expect.stringContaining('bilateral_closure_exact_sent_original_required')})
- expect(sql(`SELECT coalesce(jsonb_agg(end_date ORDER BY id),'[]') FROM public.customer_supply_periods WHERE company_id=${literal(f.ids.company)}`)).toEqual(before)
+ expect(await applyInboundBusinessStateMachine({message,actorUserId:f.ids.actor})).toMatchObject({outcome:'supply_terminated'})
+ expect(sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('source',source_end_message_id,'end',market_end_at)),'[]') FROM public.customer_supply_periods
+  WHERE company_id=${literal(f.ids.company)} AND source_end_message_id IS NOT NULL`)).toEqual([{source:message.id,end:S('2026-10-14T23:00:00.000Z').replace('.000Z','+00:00')}])
+ expect(sql(`SELECT to_jsonb(count(*)) FROM gridex_bilateral_prodat.closure_end_receipts WHERE source_message_id=${literal(message.id)}`)).toBe(0)
 })
 it.each(['Z22'])('native %s scheduled closure retains immutable Z04 coverage after the real legacy end mutation',async reason=>{
  const f=await seed(false,true);expect(await complete(f)).toMatchObject({sourceDisposition:'accepted'});await reviewed(f)
