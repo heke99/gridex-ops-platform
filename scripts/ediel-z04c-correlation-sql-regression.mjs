@@ -57,7 +57,8 @@ const lateLinkEdit=(()=>{
 // Every effect reads its own installation: one reader replaces another (20270120602000).
 const ownInstallationEdit=(()=>{
  const from=between(ownInstallationSql,"SELECT pg_temp.swap_v1('gridex_received_sources.other_supply_scope_effect_v1(uuid,uuid,uuid,jsonb,uuid[],uuid)'::regprocedure,\n '","','",'z04c_own_installation_old')
- return[from,between(ownInstallationSql,`'${from}','`,"');",'z04c_own_installation_new')]
+ // The scoped branch for a Z04D already used the new reader and stands one step further in.
+ return['\n '+from,'\n '+between(ownInstallationSql,`'${from}','`,"');",'z04c_own_installation_new')]
 })()
 // The production receipt migration's own edits of this owner (target position 3).
 const receiptEdits=[4,5,6,7].map(n=>[between(receiptSql,`(${n},3,$old${n}$`,`$old${n}$`,`z04c_receipt_old_${n}`),between(receiptSql,`$old${n}$,$new${n}$`,`$new${n}$`,`z04c_receipt_new_${n}`)])
@@ -168,6 +169,7 @@ try{
  for(const name of ['public.gridex_normalize_platform_role','public.gridex_get_user_permissions_in_company','public.gridex_actor_has_company_permission','gridex_requested_changes.scoped_permission_v1','gridex_requested_changes.actor_v1','gridex_requested_changes.receipt_hmac_sha256_v1','gridex_ai_processing.native_profile_v1','gridex_ai_purpose_sources.legal_scope_v1','gridex_received_sources.permission_transition_immutable_v1'])await db.exec(actual(name))
  // Canonical facets are a finite source port, not a canonical-runtime approval.
  await db.exec(`create function gridex_received_sources.require_prodat_application_objects_v1(c uuid,source_id uuid) returns jsonb language plpgsql as $$declare f jsonb;begin select application_facts_text::jsonb||jsonb_build_object('assessmentId',assessment_id) into f from gridex_received_sources.prodat_application_facets where company_id=c and source_message_id=source_id;if f is null then raise exception 'declared_application_fixture_required';end if;return f;end$$;`)
+ await db.exec('CREATE SCHEMA IF NOT EXISTS gridex_utilts_binding');await db.exec(actual('gridex_utilts_binding.wire_tokens_by_split_v1'))
  for(const name of ['gridex_received_sources.wire_tokens_bounded_v1','gridex_received_sources.closure_wire_tokens_v2','gridex_received_sources.supply_wire_v1','gridex_received_sources.normal_switch_wire_v1','gridex_received_sources.received_prodat_spacing_v1','gridex_received_sources.permission_date_v1','gridex_received_sources.permission_time_v1','gridex_received_sources.prodat_application_object_accepted_v1','gridex_received_sources.require_supply_scope_admission_v1','gridex_received_sources.supply_wire_for_scope_v1','gridex_received_sources.supply_wire_for_period_receipt_v1','gridex_received_sources.sent_source_is_current_v1','gridex_received_sources.other_supply_scope_effect_v1'])await db.exec(actual(name))
  // The capture ends after four later migrations. Go back to the compensation
  // body, then run them forward: the receipt and late ground edits here and the
