@@ -1,0 +1,461 @@
+[
+  {
+    "creditorReference": "000000-0000",
+    "referenceNumber": "K-1",
+    "deliverySystemCode": "Gridex",
+    "paymentReference": null,
+    "service": "exempel",
+    "claimantName": "Exempel Elhandel AB",
+    "purchasable": 0,
+    "invoiceDate": "2026-12-01T00:00:00.000Z",
+    "paymentCode": null,
+    "printCode": null,
+    "formCode": null,
+    "receiverReference": "kund@example.com",
+    "preferredChannel": "Email",
+    "externalReferenceCode": "exempel-1",
+    "paymentProductCode": "INVOICE",
+    "customer": {
+      "customerReference": "K-1",
+      "idNumber": null,
+      "juridicalType": 0,
+      "customerRole": 1,
+      "firstname": "Anna",
+      "lastname": "Testsson",
+      "street": null,
+      "city": null,
+      "zipCode": null,
+      "fullAddress": null,
+      "countryCode": "SE",
+      "vatNumber": null,
+      "cellularPhone": null,
+      "email": "kund@example.com",
+      "languageCode": "sv-SE",
+      "currencyCode": "SEK",
+      "preferredchannel": "Email",
+      "invoiceChannel": "Email",
+      "extraFields": [
+        {
+          "name": "gridex_customer_id",
+          "value": [
+            "kund-1"
+          ]
+        },
+        {
+          "name": "gridex_customer_number",
+          "value": [
+            "K-1"
+          ]
+        }
+      ]
+    },
+    "debts": [
+      {
+        "debtPrincipalType": 1,
+        "description": "Elhandel 2026-11 · Elområde: SE3",
+        "originalReferenceNumber": "exempel-1",
+        "ledgerReference": "exempel-1",
+        "originalPrincipal": 740,
+        "remainingPrincipal": 740,
+        "originalVat": 205,
+        "remainingVat": 205,
+        "rounding": 0,
+        "currencyCode": "SEK",
+        "invoiceDate": "2026-12-01T00:00:00.000Z",
+        "dueDate": "2026-12-28T00:00:00.000Z",
+        "paymentCondition": 27,
+        "message": "Elhandel. Elområde: SE3.",
+        "receiverFullName": "Anna Testsson",
+        "receiverStreet": null,
+        "receiverCity": null,
+        "receiverZipCode": null,
+        "receiverCountryCode": "SE",
+        "debtRows": [
+          {
+            "rowReference": "el-1",
+            "itemReference": "energy",
+            "description": "Elförbrukning",
+            "itemCount": 1000,
+            "itemNetAmount": 760,
+            "rowPrincipalAmount": 760,
+            "includingVAT": false,
+            "vatAmount": 190,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "energy"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "kWh"
+                ]
+              }
+            ]
+          },
+          {
+            "rowReference": "el-2",
+            "itemReference": "fixed_monthly_fee",
+            "description": "Månadsavgift",
+            "itemCount": 1,
+            "itemNetAmount": 40,
+            "rowPrincipalAmount": 40,
+            "includingVAT": false,
+            "vatAmount": 10,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "fixed_monthly_fee"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "st"
+                ]
+              }
+            ]
+          },
+          {
+            "rowReference": "ROW-3",
+            "itemReference": "production",
+            "description": "Produktion 2026-11-01 – 2026-11-30, självfaktura P-001-1",
+            "itemCount": -100,
+            "itemNetAmount": -80,
+            "rowPrincipalAmount": -80,
+            "includingVAT": false,
+            "vatAmount": 0,
+            "vatCode": "SE0",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "production"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "kWh"
+                ]
+              }
+            ]
+          },
+          {
+            "rowReference": "ROW-4",
+            "itemReference": "production_fee",
+            "description": "Avgift för produktion 2026-11-01 – 2026-11-30",
+            "itemCount": 1,
+            "itemNetAmount": 20,
+            "rowPrincipalAmount": 20,
+            "includingVAT": false,
+            "vatAmount": 5,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "production_fee"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  ""
+                ]
+              }
+            ]
+          }
+        ],
+        "extraFields": [
+          {
+            "name": "gridex_billing_underlay_id",
+            "value": [
+              ""
+            ]
+          },
+          {
+            "name": "gridex_price_area",
+            "value": [
+              "SE3"
+            ]
+          },
+          {
+            "name": "Elområde",
+            "value": [
+              "SE3"
+            ]
+          },
+          {
+            "name": "gridex_production",
+            "value": [
+              "Självfakturering P-001-1. Faktura genom självfakturering. Datum 2026-12-01. Säljare: Anna Testsson, Testvägen 1, 111 11 Teststad, SE. Köpare: Exempel Elhandel AB, Testvägen 1, 111 11 Teststad, SE. Produktionsanläggning 735999100000000011, nätområde TST, elområde SE3. 2026-11-01 – 2026-11-30: 100 kWh à 80 öre/kWh före moms, Fast pris, 80,00 kr före moms. 80,00 kr före moms. Säljaren är undantagen från moms: 0,00 kr. Summa 100 kWh: 80,00 kr före moms, moms 0,00 kr, 80,00 kr inklusive moms. Månadsavgift 2026-11-01 – 2026-11-30: 20,00 kr före moms. Moms 25 %: 5,00 kr. Fakturan är godkänd om du inte hör av dig.. Invänd senast 2026-12-11. Hör av dig till kundservice."
+            ]
+          }
+        ]
+      }
+    ],
+    "extraFields": [
+      {
+        "name": "gridex_pricing_run_id",
+        "unique": true,
+        "value": [
+          "exempel-1"
+        ]
+      },
+      {
+        "name": "gridex_company_id",
+        "value": [
+          "exempelbolag"
+        ]
+      },
+      {
+        "name": "gridex_customer_number",
+        "value": [
+          "K-1"
+        ]
+      },
+      {
+        "name": "gridex_financing_mode",
+        "value": [
+          "invoice_service"
+        ]
+      },
+      {
+        "name": "Elområde",
+        "value": [
+          "SE3"
+        ]
+      }
+    ],
+    "note": [
+      {
+        "noteText": "Gridex export exempel-1. Elområde: SE3. Finansieringsläge: invoice_service.",
+        "systemCode": "Gridex",
+        "important": false
+      }
+    ]
+  },
+  {
+    "creditorReference": "000000-0000",
+    "referenceNumber": "K-1",
+    "deliverySystemCode": "Gridex",
+    "paymentReference": null,
+    "service": "exempel",
+    "claimantName": "Exempel Elhandel AB",
+    "purchasable": 0,
+    "invoiceDate": "2026-12-01T00:00:00.000Z",
+    "paymentCode": null,
+    "printCode": null,
+    "formCode": null,
+    "receiverReference": "kund@example.com",
+    "preferredChannel": "Email",
+    "externalReferenceCode": "exempel-1",
+    "paymentProductCode": "INVOICE",
+    "customer": {
+      "customerReference": "K-1",
+      "idNumber": null,
+      "juridicalType": 0,
+      "customerRole": 1,
+      "firstname": "Anna",
+      "lastname": "Testsson",
+      "street": null,
+      "city": null,
+      "zipCode": null,
+      "fullAddress": null,
+      "countryCode": "SE",
+      "vatNumber": null,
+      "cellularPhone": null,
+      "email": "kund@example.com",
+      "languageCode": "sv-SE",
+      "currencyCode": "SEK",
+      "preferredchannel": "Email",
+      "invoiceChannel": "Email",
+      "extraFields": [
+        {
+          "name": "gridex_customer_id",
+          "value": [
+            "kund-1"
+          ]
+        },
+        {
+          "name": "gridex_customer_number",
+          "value": [
+            "K-1"
+          ]
+        }
+      ]
+    },
+    "debts": [
+      {
+        "debtPrincipalType": 1,
+        "description": "Elhandel 2026-11 · Elområde: SE3",
+        "originalReferenceNumber": "exempel-1",
+        "ledgerReference": "exempel-1",
+        "originalPrincipal": 720,
+        "remainingPrincipal": 720,
+        "originalVat": 180,
+        "remainingVat": 180,
+        "rounding": 0,
+        "currencyCode": "SEK",
+        "invoiceDate": "2026-12-01T00:00:00.000Z",
+        "dueDate": "2026-12-28T00:00:00.000Z",
+        "paymentCondition": 27,
+        "message": "Elhandel. Elområde: SE3.",
+        "receiverFullName": "Anna Testsson",
+        "receiverStreet": null,
+        "receiverCity": null,
+        "receiverZipCode": null,
+        "receiverCountryCode": "SE",
+        "debtRows": [
+          {
+            "rowReference": "el-1",
+            "itemReference": "energy",
+            "description": "Elförbrukning",
+            "itemCount": 1000,
+            "itemNetAmount": 760,
+            "rowPrincipalAmount": 760,
+            "includingVAT": false,
+            "vatAmount": 190,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "energy"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "kWh"
+                ]
+              }
+            ]
+          },
+          {
+            "rowReference": "el-2",
+            "itemReference": "fixed_monthly_fee",
+            "description": "Månadsavgift",
+            "itemCount": 1,
+            "itemNetAmount": 40,
+            "rowPrincipalAmount": 40,
+            "includingVAT": false,
+            "vatAmount": 10,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "fixed_monthly_fee"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "st"
+                ]
+              }
+            ]
+          },
+          {
+            "rowReference": "ROW-3",
+            "itemReference": "production",
+            "description": "Produktion 2026-11-01 – 2026-11-30, självfaktura P-001-1",
+            "itemCount": -100,
+            "itemNetAmount": -80,
+            "rowPrincipalAmount": -80,
+            "includingVAT": false,
+            "vatAmount": -20,
+            "vatCode": "SE25",
+            "extraFields": [
+              {
+                "name": "gridex_line_type",
+                "value": [
+                  "production"
+                ]
+              },
+              {
+                "name": "gridex_unit",
+                "value": [
+                  "kWh"
+                ]
+              }
+            ]
+          }
+        ],
+        "extraFields": [
+          {
+            "name": "gridex_billing_underlay_id",
+            "value": [
+              ""
+            ]
+          },
+          {
+            "name": "gridex_price_area",
+            "value": [
+              "SE3"
+            ]
+          },
+          {
+            "name": "Elområde",
+            "value": [
+              "SE3"
+            ]
+          },
+          {
+            "name": "gridex_production",
+            "value": [
+              "Självfakturering P-001-1. Faktura genom självfakturering. Datum 2026-12-01. Säljare: Anna Testsson, Testvägen 1, 111 11 Teststad, SE, momsnummer SE000000000001. Köpare: Exempel Elhandel AB, Testvägen 1, 111 11 Teststad, SE. Produktionsanläggning 735999100000000011, nätområde TST, elområde SE3. 2026-11-01 – 2026-11-30: 100 kWh à 80 öre/kWh före moms, Fast pris, 80,00 kr före moms. 80,00 kr före moms. Moms 25 %: 20,00 kr. Summa 100 kWh: 80,00 kr före moms, moms 20,00 kr, 100,00 kr inklusive moms. Fakturan är godkänd om du inte hör av dig.. Invänd senast 2026-12-11. Hör av dig till kundservice."
+            ]
+          }
+        ]
+      }
+    ],
+    "extraFields": [
+      {
+        "name": "gridex_pricing_run_id",
+        "unique": true,
+        "value": [
+          "exempel-1"
+        ]
+      },
+      {
+        "name": "gridex_company_id",
+        "value": [
+          "exempelbolag"
+        ]
+      },
+      {
+        "name": "gridex_customer_number",
+        "value": [
+          "K-1"
+        ]
+      },
+      {
+        "name": "gridex_financing_mode",
+        "value": [
+          "invoice_service"
+        ]
+      },
+      {
+        "name": "Elområde",
+        "value": [
+          "SE3"
+        ]
+      }
+    ],
+    "note": [
+      {
+        "noteText": "Gridex export exempel-1. Elområde: SE3. Finansieringsläge: invoice_service.",
+        "systemCode": "Gridex",
+        "important": false
+      }
+    ]
+  }
+]

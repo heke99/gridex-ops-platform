@@ -15,7 +15,9 @@ export type ProductionPart = {
   statementId: string; supplyPeriodId: string; periodMonth: string; form: SettlementForm
   /** Ny ersättning och avgift, eller bara skillnaden vid rättelse. Inklusive moms, i öre. */
   productionOre: string; feeOre: string; correction: boolean
-  firstDay: string; lastDay: string; facilityId: string
+  /** Utan bolagets avgift: exklusive moms, moms och kWh för samma belopp. */
+  amountOre: string; vatOre: string; kwh: string
+  firstDay: string; lastDay: string; facilityId: string | null
   lines: CompensationResult['lines']; fees: CompensationResult['fees']; groups: CompensationResult['groups']
   /** Självfakturan, i fakturans egen del. Tom tills fakturan är godkänd och för `deduction_only`. */
   documents: Document[]

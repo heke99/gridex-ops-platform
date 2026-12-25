@@ -1,0 +1,187 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Invoices xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <Inv>
+    <Customer>
+      <Customername>Anna Testsson</Customername>
+      <CustomerNumber>K-1</CustomerNumber>
+      <Customeradress>Testvägen 1</Customeradress>
+      <ZipCode>111 11</ZipCode>
+      <City>Teststad</City>
+      <OrganizationNumber />
+      <CustomerEmail>kund@example.com</CustomerEmail>
+      <CustomerType>PRV</CustomerType>
+      <CoName />
+      <ClientId>48</ClientId>
+    </Customer>
+    <Invoice>
+      <InvoiceAmount>945.00</InvoiceAmount>
+      <RemainingAmount>945.00</RemainingAmount>
+      <AmountExclVat>740.00</AmountExclVat>
+      <InvoiceVATAmount>205.00</InvoiceVATAmount>
+      <BillDate>2026-12-01</BillDate>
+      <DueDate>2026-12-28</DueDate>
+      <Delivery>EMAIL</Delivery>
+      <InvoiceNumber>100001</InvoiceNumber>
+      <PaymentReference />
+    </Invoice>
+    <Electricity>
+      <InvoiceType>DEBIT</InvoiceType>
+      <ConsumptionBasis />
+      <PriceArea>SE3</PriceArea>
+      <Period>2026-11-01-2026-11-30</Period>
+      <ConsumptionKwh>1000.000</ConsumptionKwh>
+      <AveragePriceOrePerKwh />
+      <FacilityCount>0</FacilityCount>
+      <Facilities>
+      </Facilities>
+    </Electricity>
+    <Production>
+      <ProductionPart>
+        <Title>Självfakturering P-001-1</Title>
+        <Text>Faktura genom självfakturering</Text>
+        <Text>Datum 2026-12-01</Text>
+        <Text>Säljare: Anna Testsson, Testvägen 1, 111 11 Teststad, SE</Text>
+        <Text>Köpare: Exempel Elhandel AB, Testvägen 1, 111 11 Teststad, SE</Text>
+        <Text>Produktionsanläggning 735999100000000011, nätområde TST, elområde SE3</Text>
+        <Text>2026-11-01 – 2026-11-30: 100 kWh à 80 öre/kWh före moms, Fast pris, 80,00 kr före moms</Text>
+        <Text>80,00 kr före moms. Säljaren är undantagen från moms: 0,00 kr</Text>
+        <Text>Summa 100 kWh: 80,00 kr före moms, moms 0,00 kr, 80,00 kr inklusive moms</Text>
+        <Text>Månadsavgift 2026-11-01 – 2026-11-30: 20,00 kr före moms. Moms 25 %: 5,00 kr</Text>
+        <Text>Fakturan är godkänd om du inte hör av dig.</Text>
+        <Text>Invänd senast 2026-12-11. Hör av dig till kundservice.</Text>
+      </ProductionPart>
+    </Production>
+    <InvoiceSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Elförbrukning</Description>
+        <LineType>energy</LineType>
+        <Quantity>1000</Quantity>
+        <Unit>kWh</Unit>
+        <UnitPrice>0.76</UnitPrice>
+        <Amount>760.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>950.00</Total>
+      </InvoiceRowsSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Månadsavgift</Description>
+        <LineType>fixed_monthly_fee</LineType>
+        <Quantity>1</Quantity>
+        <Unit>st</Unit>
+        <UnitPrice>40</UnitPrice>
+        <Amount>40.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>50.00</Total>
+      </InvoiceRowsSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Produktion 2026-11-01 – 2026-11-30, självfaktura P-001-1</Description>
+        <LineType>production</LineType>
+        <Quantity>-100</Quantity>
+        <Unit>kWh</Unit>
+        <UnitPrice>0.8</UnitPrice>
+        <Amount>-80.00</Amount>
+        <Vat>0.000000</Vat>
+        <Total>-80.00</Total>
+      </InvoiceRowsSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Avgift för produktion 2026-11-01 – 2026-11-30</Description>
+        <LineType>production_fee</LineType>
+        <Quantity />
+        <Unit />
+        <UnitPrice />
+        <Amount>20.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>25.00</Total>
+      </InvoiceRowsSpecification>
+    </InvoiceSpecification>
+  </Inv>
+  <Inv>
+    <Customer>
+      <Customername>Anna Testsson</Customername>
+      <CustomerNumber>K-1</CustomerNumber>
+      <Customeradress>Testvägen 1</Customeradress>
+      <ZipCode>111 11</ZipCode>
+      <City>Teststad</City>
+      <OrganizationNumber />
+      <CustomerEmail>kund@example.com</CustomerEmail>
+      <CustomerType>PRV</CustomerType>
+      <CoName />
+      <ClientId>48</ClientId>
+    </Customer>
+    <Invoice>
+      <InvoiceAmount>900.00</InvoiceAmount>
+      <RemainingAmount>900.00</RemainingAmount>
+      <AmountExclVat>720.00</AmountExclVat>
+      <InvoiceVATAmount>180.00</InvoiceVATAmount>
+      <BillDate>2026-12-01</BillDate>
+      <DueDate>2026-12-28</DueDate>
+      <Delivery>EMAIL</Delivery>
+      <InvoiceNumber>100002</InvoiceNumber>
+      <PaymentReference />
+    </Invoice>
+    <Electricity>
+      <InvoiceType>DEBIT</InvoiceType>
+      <ConsumptionBasis />
+      <PriceArea>SE3</PriceArea>
+      <Period>2026-11-01-2026-11-30</Period>
+      <ConsumptionKwh>1000.000</ConsumptionKwh>
+      <AveragePriceOrePerKwh />
+      <FacilityCount>0</FacilityCount>
+      <Facilities>
+      </Facilities>
+    </Electricity>
+    <Production>
+      <ProductionPart>
+        <Title>Självfakturering P-001-1</Title>
+        <Text>Faktura genom självfakturering</Text>
+        <Text>Datum 2026-12-01</Text>
+        <Text>Säljare: Anna Testsson, Testvägen 1, 111 11 Teststad, SE, momsnummer SE000000000001</Text>
+        <Text>Köpare: Exempel Elhandel AB, Testvägen 1, 111 11 Teststad, SE</Text>
+        <Text>Produktionsanläggning 735999100000000011, nätområde TST, elområde SE3</Text>
+        <Text>2026-11-01 – 2026-11-30: 100 kWh à 80 öre/kWh före moms, Fast pris, 80,00 kr före moms</Text>
+        <Text>80,00 kr före moms. Moms 25 %: 20,00 kr</Text>
+        <Text>Summa 100 kWh: 80,00 kr före moms, moms 20,00 kr, 100,00 kr inklusive moms</Text>
+        <Text>Fakturan är godkänd om du inte hör av dig.</Text>
+        <Text>Invänd senast 2026-12-11. Hör av dig till kundservice.</Text>
+      </ProductionPart>
+    </Production>
+    <InvoiceSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Elförbrukning</Description>
+        <LineType>energy</LineType>
+        <Quantity>1000</Quantity>
+        <Unit>kWh</Unit>
+        <UnitPrice>0.76</UnitPrice>
+        <Amount>760.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>950.00</Total>
+      </InvoiceRowsSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Månadsavgift</Description>
+        <LineType>fixed_monthly_fee</LineType>
+        <Quantity>1</Quantity>
+        <Unit>st</Unit>
+        <UnitPrice>40</UnitPrice>
+        <Amount>40.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>50.00</Total>
+      </InvoiceRowsSpecification>
+      <InvoiceRowsSpecification>
+        <Period>2026-11-01-2026-11-30</Period>
+        <Description>Produktion 2026-11-01 – 2026-11-30, självfaktura P-001-1</Description>
+        <LineType>production</LineType>
+        <Quantity>-100</Quantity>
+        <Unit>kWh</Unit>
+        <UnitPrice>0.8</UnitPrice>
+        <Amount>-80.00</Amount>
+        <Vat>25.000000</Vat>
+        <Total>-100.00</Total>
+      </InvoiceRowsSpecification>
+    </InvoiceSpecification>
+  </Inv>
+</Invoices>

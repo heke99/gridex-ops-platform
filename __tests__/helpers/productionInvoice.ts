@@ -67,7 +67,7 @@ export async function approveInvoice(n = 1, k = 0, sha?: string | null, actor = 
       'invoice_snapshot',jsonb_build_object('schema','gridex_invoice_approval_snapshot_v1','site',null,'contract',null,'distribution',null,
         'customer',(select jsonb_object_agg(key,value) from jsonb_each(customer) where key=any($5::text[])),
         'metering_point',(select jsonb_object_agg(key,value) from jsonb_each(point) where key=any($6::text[])),
-        'payment_terms',jsonb_build_object('basis','provider_config','payment_days',null)),
+        'payment_terms',case when item->>'provider'='capway_aptic' then jsonb_build_object('basis','provider_config','payment_days',null) else jsonb_build_object('basis','file_default','payment_days',20) end),
       'invoice_snapshot_sha256',repeat('d',64))||case when $4::text is null then '{}'::jsonb else jsonb_build_object('production_offset_sha256',$4::text) end,repeat('a',64)) from ctx`,
   [id(n), itemId(n, k), actor, own,
     ['id', 'customer_number', 'external_customer_id', 'customer_type', 'name', 'full_name', 'company_name', 'first_name', 'last_name', 'org_number', 'personal_number', 'vat_number', 'email', 'phone', 'invoice_channel', 'street', 'address_line_1', 'full_address', 'postal_code', 'city', 'country'],
@@ -79,4 +79,38 @@ export async function refused(run: () => Promise<unknown>): Promise<string> {
   const message = await run().then(() => 'no error', (e: Error) => e.message)
   await db.exec('rollback to savepoint expected_failure')
   return message
+}
+
+/** Bolagets egen fakturaserie, som samlingsfakturor och Nordfin redan använder. */
+export async function ownInvoiceSeries(n = 1, environment = 'production') {
+  await db.exec('set session_replication_role=replica')
+  await db.query(`update public.companies set status='active',is_active=true,billing_provider_environment=$2,billing_settings=coalesce(billing_settings,'{}')||jsonb_build_object('invoice_profile',jsonb_build_object('consolidation',
+    jsonb_build_object('issuer_series_key','invoice','issuer_company_id',$1::uuid::text,'environment',$2::text,'issue_authority','internal_issuer'))) where id=$1`, [id(n), environment])
+  await db.query(`insert into public.company_number_sequences(company_id,sequence_key,prefix,next_number,padding,metadata) values ($1,'invoice','F'||$3::text,1,4,
+    jsonb_build_object('invoice_issuer',jsonb_build_object('company_id',$1::uuid::text,'environment',$2::text))) on conflict (company_id,sequence_key) do update set metadata=excluded.metadata`, [id(n), environment, String(n)])
+  await db.exec('set session_replication_role=origin')
+}
+
+/** En samlingsfaktura med två anläggningar. Förberedelsen har egna prov; här räknas den som oförändrad. */
+export async function groupDraft(n = 1, amount = 1000, month = '2026-01') {
+  const company = id(n), customer = id(n + 20), invoice = id(n * 1000 + 900)
+  await db.exec(`create or replace function public.gridex_prepare_consolidated_invoice_v1(p_company_id uuid,p_customer_id uuid,p_billing_month text,p_provider text,p_environment text,p_actor_user_id uuid,p_sources jsonb)
+      returns jsonb language sql as $f$ select '{}'::jsonb $f$;
+    create or replace function gridex_case_confirmation.require_group_invoice_open_v1(p_company uuid,p_invoice uuid) returns void language sql as $f$ select $f$;
+    create or replace function gridex_invoice_groups.require_payment_period_v1(p_company uuid,p_customer uuid,p_snapshot jsonb) returns void language sql as $f$ select $f$;
+    set session_replication_role=replica`)
+  const half = amount / 2, sources = []
+  for (const k of [901, 902]) {
+    const underlay = id(n * 1000 + k), site = id(n * 1000 + k + 10)
+    await db.query(`insert into public.customer_sites(id,company_id,customer_id,facility_reference) values ($1,$2,$3,'Anläggning '||$4::text)`, [site, company, customer, String(k)])
+    await db.query(`insert into public.billing_underlays(id,company_id,customer_id,underlay_year,underlay_month,status,readiness_status) values ($1,$2,$3,$4,$5,'validated','ready')`, [underlay, company, customer, Number(month.slice(0, 4)), Number(month.slice(5))])
+    sources.push({ underlay, snapshot: { siteId: site, periodStart: `${month}-01`, periodEnd: `${month}-28`, pricingRunId: underlay, calculation: { price_area: 'SE3', total_kwh: 50, subtotal_sek_ex_vat: half * 0.8, vat_sek: half * 0.2, total_sek_inc_vat: half,
+      pricing_lines: [{ componentLabel: 'El', quantity: 50, calculationUnit: 'kWh', valueAmount: 1, amountSekExVat: half * 0.8, vatAmount: half * 0.2, amountIncVat: half }] } } })
+  }
+  await db.query(`insert into public.customer_invoices(id,company_id,customer_id,status,total_kwh,amount_ex_vat,vat_amount,amount_inc_vat,currency,source_system,invoice_reference,calculation_snapshot,calculation_snapshot_sha256)
+    values ($1,$2,$3,'draft',100,$4,$5,$6,'SEK','invoice_group_v1',$1::uuid::text,'{"paymentTermsDueDays":30}',$7)`, [invoice, company, customer, amount * 0.8, amount * 0.2, amount, 'c'.repeat(64)])
+  await db.query(`insert into gridex_invoice_groups.drafts(company_id,customer_id,billing_month,provider,environment,invoice_id,intent) values ($1,$2,$3,'file_export','production',$4,'[]')`, [company, customer, month, invoice])
+  for (const s of sources) await db.query(`insert into gridex_invoice_groups.sources(company_id,billing_underlay_id,invoice_id,snapshot) values ($1,$2,$3,$4)`, [company, s.underlay, invoice, JSON.stringify(s.snapshot)])
+  await db.exec('set session_replication_role=origin')
+  return invoice
 }

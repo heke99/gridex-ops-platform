@@ -384,6 +384,15 @@ BEGIN
  IF FOUND THEN PERFORM gridex_production_settings.lock_production_customer_v1(p_company_id, customer); END IF;
 END $$;
 
+-- What the customer document shows. Null without production.
+CREATE FUNCTION gridex_production_settings.invoice_document_section_v1(p_company_id uuid, p_invoice_id uuid) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
+ SELECT jsonb_build_object('amountToPay', round(o.amount_to_pay_ore/100.0, 2)::text, 'production', jsonb_build_object('mode', o.mode,
+  'electricityOre', o.electricity_ore::text, 'productionOre', o.production_ore::text, 'feeOre', o.fee_ore::text, 'carryInOre', o.carry_in_ore::text,
+  'appliedOre', o.applied_ore::text, 'carryOutOre', o.carry_out_ore::text, 'amountToPayOre', o.amount_to_pay_ore::text, 'section', o.section))
+ FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.frozen_at IS NOT NULL
+$$;
+
 DO $migration$
 DECLARE body text; old_text text; new_text text; target regprocedure;
 BEGIN
@@ -436,6 +445,70 @@ $new$ || old_text;
       AND (to_jsonb(NEW)-'amount_to_pay')=(to_jsonb(OLD)-'amount_to_pay') THEN RETURN NEW; END IF;
 $new$ || old_text;
  IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_group_draft_guard_source_changed'; END IF;
+ EXECUTE replace(body, old_text, new_text);
+
+ -- The document of a grouped invoice carries the section and the amount to pay. Other documents get the same bytes as before.
+ target := 'gridex_invoice_groups.freeze_customer_document()'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$'amountIncVat',NEW.amount_inc_vat::text,'sites',sites)::text,'UTF8');$old$;
+ new_text := $new$'amountIncVat',NEW.amount_inc_vat::text,'sites',sites) || coalesce(
+     gridex_production_settings.invoice_document_section_v1(NEW.company_id,NEW.id),'{}'::jsonb))::text,'UTF8');$new$;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 OR cardinality(string_to_array(body, 'convert_to(jsonb_build_object(')) IS DISTINCT FROM 2 THEN
+  RAISE EXCEPTION 'invoice_group_document_source_changed';
+ END IF;
+ EXECUTE replace(replace(body, old_text, new_text), 'convert_to(jsonb_build_object(', 'convert_to((jsonb_build_object(');
+
+ -- The reviewer sees the amount to pay before approving. Null without production.
+ FOREACH target IN ARRAY ARRAY['public.gridex_list_consolidated_invoice_reviews_v1(uuid,text,uuid,uuid)','public.gridex_read_consolidated_invoice_review_v1(uuid,uuid)']::regprocedure[] LOOP
+  body := pg_get_functiondef(target);
+  old_text := $old$'totalAmount',i.amount_inc_vat,$old$;
+  IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_group_review_source_changed'; END IF;
+  body := replace(body, old_text, old_text || $new$'amountToPay',i.amount_to_pay,$new$);
+  EXECUTE body;
+ END LOOP;
+
+ -- The neutral month file: a separate amount to pay, only for an invoice with production.
+ target := 'public.gridex_prepare_mixed_invoice_month_file_v1(uuid,text,text,uuid,uuid,jsonb)'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$'quantityKwh',item.total_kwh::text,'currency',item.currency)));$old$;
+ new_text := $new$'quantityKwh',item.total_kwh::text,'currency',item.currency)
+        || coalesce(gridex_production_settings.invoice_document_section_v1(p_company_id,item.invoice_id),'{}'::jsonb)));$new$;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_mixed_file_source_changed'; END IF;
+ EXECUTE replace(body, old_text, new_text);
+
+ -- A file without the deduction can never be saved for an invoice that has one.
+ target := (SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace = 'gridex_invoice_file_archive'::regnamespace AND p.proname = 'create_file');
+ body := pg_get_functiondef(target);
+ old_text := $old$  FOR r IN SELECT * FROM jsonb_array_elements(p_rows) LOOP$old$;
+ new_text := $new$  IF EXISTS (SELECT FROM jsonb_array_elements(p_rows) x JOIN public.customer_invoices m ON m.company_id=p_company_id
+      AND m.invoice_export_item_id=(x->>'invoice_export_item_id')::uuid
+      WHERE (x#>>'{production,amount_to_pay}')::numeric IS DISTINCT FROM m.amount_to_pay
+       OR (m.amount_to_pay=0 AND c.invoice_export_target_system='nordfin')) THEN
+    RAISE EXCEPTION 'invoice_file_selection_changed' USING ERRCODE='23514',DETAIL='invoice_file_production_offset_changed';
+  END IF;
+
+$new$ || old_text;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_file_source_changed'; END IF;
+ body := replace(body, old_text, new_text);
+ old_text := $old$SET due_date = (r->>'due_date')::date$old$;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_file_source_changed'; END IF;
+ EXECUTE replace(body, old_text, $new$SET due_date = CASE WHEN amount_to_pay = 0 THEN NULL ELSE (r->>'due_date')::date END$new$);
+
+ -- Nothing to pay is never sent to a partner that collects or buys invoices.
+ target := 'public.gridex_reserve_capway_dispatch_entry_v1(uuid,uuid,uuid,uuid,uuid,uuid,text,text,timestamptz,text,text,text,text,text)'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$  IF item.customer_id IS NULL OR item.customer_contract_id IS NULL$old$;
+ new_text := $new$  IF invoice.amount_to_pay = 0 THEN RAISE EXCEPTION 'production_zero_invoice_not_for_partner' USING ERRCODE='23514'; END IF;
+$new$ || old_text;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'capway_dispatch_source_changed'; END IF;
+ EXECUTE replace(body, old_text, new_text);
+ target := 'public.gridex_preview_invoice_file_selection_v2(uuid,text,text,text)'::regprocedure;
+ body := pg_get_functiondef(target);
+ old_text := $old$   AND run.billing_month=p_billing_month AND run.provider=p_provider AND run.environment=p_environment$old$;
+ new_text := old_text || $new$
+   AND (p_provider<>'nordfin' OR NOT EXISTS (SELECT FROM public.customer_invoices v WHERE v.company_id=i.company_id
+     AND v.invoice_export_item_id=i.id AND v.amount_to_pay=0))$new$;
+ IF cardinality(string_to_array(body, old_text)) IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'invoice_file_selection_source_changed'; END IF;
  EXECUTE replace(body, old_text, new_text);
 
  -- Left to pay after a credit note is counted from what the customer was asked to pay.
@@ -514,6 +587,105 @@ BEGIN
 END $$;
 CREATE TRIGGER production_credited_invoice AFTER INSERT ON gridex_invoice_groups.single_credit_notes FOR EACH ROW
  EXECUTE FUNCTION gridex_production_settings.credited_invoice_offset_v1();
+
+-- An invoice with nothing to pay. It is a full invoice with its own number, already settled, and the company delivers it itself.
+CREATE TABLE gridex_production_settings.settled_invoices (
+ company_id uuid NOT NULL REFERENCES public.companies(id),
+ invoice_id uuid NOT NULL,
+ customer_id uuid NOT NULL,
+ invoice_number text NOT NULL CHECK (btrim(invoice_number) <> ''),
+ environment text NOT NULL CHECK (environment IN ('test','production')),
+ issued_on date NOT NULL,
+ delivery_method text CHECK (delivery_method IN ('email','paper')),
+ delivery_status text NOT NULL DEFAULT 'waiting' CHECK (delivery_status IN ('waiting','queued','task','test')),
+ delivery_reference text CHECK (btrim(delivery_reference) <> ''),
+ settled_by uuid NOT NULL,
+ settled_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY (company_id, invoice_id),
+ FOREIGN KEY (company_id, invoice_id) REFERENCES gridex_production_settings.invoice_offsets(company_id, invoice_id),
+ FOREIGN KEY (customer_id, company_id) REFERENCES public.customers(id, company_id)
+);
+CREATE INDEX settled_invoices_waiting_idx ON gridex_production_settings.settled_invoices (company_id) WHERE delivery_status = 'waiting';
+ALTER TABLE gridex_production_settings.settled_invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE gridex_production_settings.settled_invoices FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_production_settings.settled_invoices FROM PUBLIC, anon, authenticated, service_role;
+INSERT INTO public.platform_table_classification (table_name, kind, rationale, null_company_meaning, classified_by) VALUES
+ ('gridex_production_settings.settled_invoices', 'tenant', 'Invoices with nothing to pay after production, and how the company delivers them.', NULL, 'migration:20270120658001')
+ON CONFLICT (table_name) DO NOTHING;
+
+CREATE FUNCTION public.ediel_settle_zero_invoice_v1(p_company_id uuid, p_export_item_id uuid, p_actor_user_id uuid) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE
+ item public.invoice_export_items; invoice public.customer_invoices; done gridex_production_settings.settled_invoices;
+ series text; number_value text; clock timestamptz := clock_timestamp(); today date := (clock_timestamp() AT TIME ZONE 'Europe/Stockholm')::date;
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_underlay.export') IS NOT TRUE THEN
+  RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501';
+ END IF;
+ PERFORM FROM public.companies c WHERE c.id = p_company_id FOR SHARE;
+ SELECT * INTO item FROM public.invoice_export_items i WHERE i.company_id = p_company_id AND i.id = p_export_item_id FOR UPDATE;
+ SELECT * INTO invoice FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.invoice_export_item_id = p_export_item_id FOR UPDATE;
+ SELECT * INTO done FROM gridex_production_settings.settled_invoices s WHERE s.company_id = p_company_id AND s.invoice_id = invoice.id;
+ IF FOUND THEN RETURN to_jsonb(done) || '{"existing":true}'; END IF;
+ IF item.id IS NULL OR invoice.id IS NULL OR invoice.amount_to_pay IS DISTINCT FROM 0 OR invoice.status <> 'draft' OR item.export_file_id IS NOT NULL
+  OR item.status NOT IN ('pending','failed','failed_retryable') OR item.provider_invoice_guid IS NOT NULL OR item.provider_invoice_id IS NOT NULL
+  OR item.metadata#>>'{approval,status}' IS DISTINCT FROM 'approved' OR invoice.metadata#>>'{approval,status}' IS DISTINCT FROM 'approved'
+  OR NOT EXISTS (SELECT FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = invoice.id
+   AND o.frozen_at IS NOT NULL AND o.reversed_at IS NULL AND o.amount_to_pay_ore = 0) THEN
+  RAISE EXCEPTION 'production_zero_invoice_not_ready' USING ERRCODE = '23514';
+ END IF;
+ number_value := invoice.invoice_number;
+ IF number_value IS NULL THEN
+  -- The partner never sees this invoice, so the number comes from the company's own series.
+  series := gridex_invoice_groups.qualified_internal_series(p_company_id, item.environment);
+  PERFORM FROM public.company_number_sequences s WHERE s.company_id = p_company_id AND s.sequence_key = series
+   AND s.metadata#>>'{invoice_issuer,company_id}' = p_company_id::text AND s.metadata#>>'{invoice_issuer,environment}' = item.environment FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'production_zero_invoice_series_missing' USING ERRCODE = '23514'; END IF;
+  number_value := public.gridex_next_document_number(p_company_id, series, NULL);
+  IF EXISTS (SELECT FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.invoice_number = number_value) THEN
+   RAISE EXCEPTION 'invoice_group_number_collision' USING ERRCODE = '23505';
+  END IF;
+ END IF;
+ -- No due date: there is nothing to pay.
+ UPDATE public.customer_invoices i SET invoice_number = number_value, status = 'paid', issued_at = clock, paid_at = clock, due_date = NULL,
+  updated_by = p_actor_user_id, updated_at = clock WHERE i.company_id = p_company_id AND i.id = invoice.id;
+ UPDATE public.invoice_export_items i SET status = 'sent', provider_status = 'settled_by_production', sent_at = clock, next_retry_at = NULL,
+  error_code = NULL, updated_at = clock WHERE i.company_id = p_company_id AND i.id = item.id;
+ INSERT INTO gridex_production_settings.settled_invoices(company_id, invoice_id, customer_id, invoice_number, environment, issued_on, delivery_status, settled_by)
+  VALUES (p_company_id, invoice.id, invoice.customer_id, number_value, item.environment, today, CASE item.environment WHEN 'test' THEN 'test' ELSE 'waiting' END, p_actor_user_id)
+  RETURNING * INTO done;
+ INSERT INTO public.audit_logs(company_id, actor_user_id, entity_type, entity_id, action, metadata)
+  VALUES (p_company_id, p_actor_user_id, 'customer_invoice', invoice.id::text, 'production_offset.zero_invoice_settled',
+   jsonb_build_object('invoiceExportItemId', item.id, 'invoiceNumber', number_value));
+ RETURN to_jsonb(done) || '{"existing":false}';
+END $$;
+
+CREATE FUNCTION public.ediel_settled_invoice_deliveries_v1(p_company_id uuid, p_invoice_id uuid DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO pg_catalog AS $$
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501'; END IF;
+ RETURN (SELECT coalesce(jsonb_agg(to_jsonb(s) ORDER BY s.settled_at, s.invoice_id), '[]') FROM gridex_production_settings.settled_invoices s
+  WHERE s.company_id = p_company_id AND CASE WHEN p_invoice_id IS NULL THEN s.delivery_status = 'waiting' ELSE s.invoice_id = p_invoice_id END);
+END $$;
+
+-- Saved after the message is in the company's own queue, or together with a case when a person must deliver the invoice.
+CREATE FUNCTION public.ediel_save_settled_invoice_delivery_v1(p_company_id uuid, p_invoice_id uuid, p_method text, p_status text, p_reference text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE done gridex_production_settings.settled_invoices;
+BEGIN
+ IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_offset_forbidden' USING ERRCODE = '42501'; END IF;
+ IF p_status IS NULL OR p_status NOT IN ('queued','task') OR (p_status = 'queued' AND (p_method IS DISTINCT FROM 'email' OR nullif(btrim(p_reference), '') IS NULL)) THEN
+  RAISE EXCEPTION 'production_offset_input_invalid' USING ERRCODE = '22023';
+ END IF;
+ UPDATE gridex_production_settings.settled_invoices s SET delivery_method = p_method, delivery_status = p_status, delivery_reference = nullif(btrim(p_reference), '')
+  WHERE s.company_id = p_company_id AND s.invoice_id = p_invoice_id AND s.delivery_status = 'waiting' RETURNING * INTO done;
+ IF NOT FOUND THEN RETURN; END IF;
+ IF p_status = 'task' THEN
+  INSERT INTO public.customer_operation_tasks(company_id, customer_id, task_type, priority, title, metadata, created_by)
+   VALUES (p_company_id, done.customer_id, 'production_zero_invoice_delivery', 'high', 'Leverera faktura '||done.invoice_number||' till kunden. Det finns inget att betala.',
+    jsonb_build_object('invoiceId', p_invoice_id, 'invoiceNumber', done.invoice_number, 'reason', nullif(btrim(p_reference), ''), 'method', p_method), done.settled_by);
+ END IF;
+END $$;
 
 -- Months without an electricity invoice: the company sees the list and approves; the amount is kept for the next invoice.
 CREATE FUNCTION public.ediel_production_without_invoice_v1(p_company_id uuid, p_actor_user_id uuid, p_billing_month text, p_customer_id uuid DEFAULT NULL, p_approve_sha256 text DEFAULT NULL) RETURNS jsonb
@@ -612,13 +784,15 @@ DECLARE routine regprocedure;
 BEGIN
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'gridex_production_settings'
   AND p.proname IN ('issue_authorized_v1','issue_with_original_v1','lock_production_customer_v1','production_task_v1','preview_self_billing_v1','electronic_choice_v1','production_parts_v1',
-   'build_invoice_offset_v1','save_invoice_offset_v1','offset_invoice_v1','plan_customer_v1','book_production_parts_v1','settle_invoice_offset_v1','lock_offset_customer_v1',
+   'build_invoice_offset_v1','save_invoice_offset_v1','offset_invoice_v1','plan_customer_v1','book_production_parts_v1','settle_invoice_offset_v1','lock_offset_customer_v1','invoice_document_section_v1',
    'release_invoice_offset_v1','stopped_invoice_offset_v1','stopped_group_offset_v1','credited_invoice_offset_v1','compensation_lease_month_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', routine);
  END LOOP;
 END $grants$;
 REVOKE ALL ON FUNCTION public.ediel_plan_production_offsets_v1(uuid, text, uuid, uuid, uuid), public.ediel_production_without_invoice_v1(uuid, uuid, text, uuid, text),
- public.ediel_stale_production_periods_v1(uuid, text, uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+ public.ediel_stale_production_periods_v1(uuid, text, uuid, uuid, uuid),
+ public.ediel_settle_zero_invoice_v1(uuid, uuid, uuid), public.ediel_settled_invoice_deliveries_v1(uuid, uuid), public.ediel_save_settled_invoice_delivery_v1(uuid, uuid, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ediel_plan_production_offsets_v1(uuid, text, uuid, uuid, uuid), public.ediel_production_without_invoice_v1(uuid, uuid, text, uuid, text),
- public.ediel_stale_production_periods_v1(uuid, text, uuid, uuid, uuid) TO service_role;
+ public.ediel_stale_production_periods_v1(uuid, text, uuid, uuid, uuid),
+ public.ediel_settle_zero_invoice_v1(uuid, uuid, uuid), public.ediel_settled_invoice_deliveries_v1(uuid, uuid), public.ediel_save_settled_invoice_delivery_v1(uuid, uuid, text, text, text) TO service_role;
 COMMIT;

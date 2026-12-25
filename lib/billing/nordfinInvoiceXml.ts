@@ -80,6 +80,12 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
   ]
   for (const row of rows) {
     const e = row.electricity
+    const production = row.production
+    // En faktura utan något att betala går aldrig till partnern.
+    if (production && production.amount_to_pay <= 0) throw new Error('nordfin_nothing_to_pay')
+    const lines = production ? [...row.lines, ...production.lines] : row.lines
+    const added = (key: 'amount_ex_vat' | 'vat_amount') => (production?.lines ?? []).reduce((sum, line) => sum + Math.round((line[key] ?? 0) * 100), 0)
+    const withProduction = (value: number, key: 'amount_ex_vat' | 'vat_amount') => production ? (Math.round(value * 100) + added(key)) / 100 : value
     const deliveryMethod = row.delivery_method ?? (row.email ? 'email' : 'paper')
     out.push('  <Inv>')
     out.push('    <Customer>')
@@ -95,10 +101,10 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
     out.push(el('ClientId', row.nordfin_client_id, '      '))
     out.push('    </Customer>')
     out.push('    <Invoice>')
-    out.push(el('InvoiceAmount', amount(row.amount_inc_vat), '      '))
-    out.push(el('RemainingAmount', amount(row.amount_inc_vat), '      '))
-    out.push(el('AmountExclVat', amount(row.amount_ex_vat), '      '))
-    out.push(el('InvoiceVATAmount', amount(row.vat_amount), '      '))
+    out.push(el('InvoiceAmount', amount(production?.amount_to_pay ?? row.amount_inc_vat), '      '))
+    out.push(el('RemainingAmount', amount(production?.amount_to_pay ?? row.amount_inc_vat), '      '))
+    out.push(el('AmountExclVat', amount(withProduction(row.amount_ex_vat, 'amount_ex_vat')), '      '))
+    out.push(el('InvoiceVATAmount', amount(withProduction(row.vat_amount, 'vat_amount')), '      '))
     out.push(el('BillDate', row.invoice_date, '      '))
     out.push(el('DueDate', row.due_date, '      '))
     out.push(el('Delivery', deliveryMethod === 'email' ? 'EMAIL' : 'PRINT', '      '))
@@ -160,8 +166,18 @@ export function renderNordfinInvoiceXml(rows: InvoiceFileRow[], options: Nordfin
       out.push('      </Contract>')
     }
     out.push('    </Electricity>')
+    if (production) {
+      out.push('    <Production>')
+      for (const part of production.parts) {
+        out.push('      <ProductionPart>')
+        out.push(el('Title', part.title, '        '))
+        for (const text of part.rows) out.push(el('Text', text, '        '))
+        out.push('      </ProductionPart>')
+      }
+      out.push('    </Production>')
+    }
     out.push('    <InvoiceSpecification>')
-    for (const line of row.lines) {
+    for (const line of lines) {
       const vatRate = line.vat_rate ?? NORDFIN_VAT_PERCENT / 100
       const vatPercent = vatRate <= 1 ? vatRate * 100 : vatRate
       // The export reproduces the issued invoice's stored gross amount. Only a

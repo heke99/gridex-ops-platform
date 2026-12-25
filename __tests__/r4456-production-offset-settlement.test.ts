@@ -1,7 +1,8 @@
 // r4456: PB.07, PF.01, PF.09, PF.15, PF.17, NY.65
 import { beforeEach, describe, expect, it } from 'vitest'
+import { calculateStatement } from '@/lib/production/compensationMonth'
 import { agreement, db, id, issue, read, save, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
-import { approveInvoice, balance, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, plan, refused } from './helpers/productionInvoice'
+import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, ownInvoiceSeries, plan, refused } from './helpers/productionInvoice'
 
 setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export'])
 const type = (t: string, n = 1) => db.query('update public.customers set customer_type=$2 where id=$1', [id(n + 20), t])
@@ -229,6 +230,119 @@ describe('which invoice', () => {
     await approveInvoice()
     expect(await offset()).toMatchObject({ amount_to_pay_ore: 94000, frozen_at: expect.anything() })
     expect(await documents()).toEqual([]); expect(await ledger()).toEqual([])
+  })
+})
+
+describe('an invoice with nothing to pay', () => {
+  const settle = (n = 1, actor = id(n + 10), item = itemId(n)) => value<{ existing: boolean; invoice_number: string; delivery_status: string }>('select public.ediel_settle_zero_invoice_v1($1,$2,$3)', [id(n), item, actor])
+  const zero = async (d = {}) => { await vat(1); await agreement(1); await statement(); await invoiceDraft({ amount: 40, ...d }); await plan() }
+  it('gets the company number, is settled once, has no due date and waits for delivery', async () => {
+    await zero()
+    expect(await refused(() => settle())).toBe('production_zero_invoice_not_ready')
+    await approveInvoice()
+    expect(await refused(() => settle())).toBe('production_zero_invoice_series_missing')
+    await ownInvoiceSeries()
+    expect(await refused(() => settle(1, id(12)))).toBe('production_offset_forbidden')
+    expect(await settle()).toMatchObject({ existing: false, invoice_number: 'F1-0001', delivery_status: 'waiting' })
+    expect(await settle()).toMatchObject({ existing: true, invoice_number: 'F1-0001' })
+    expect((await db.query('select status,due_date,invoice_number,amount_inc_vat::float inc,amount_to_pay::float pay from public.customer_invoices where id=$1', [invoiceId(1)])).rows)
+      .toEqual([{ status: 'paid', due_date: null, invoice_number: 'F1-0001', inc: 40, pay: 0 }])
+    expect((await db.query('select status,provider_status from public.invoice_export_items where id=$1', [itemId(1)])).rows).toEqual([{ status: 'sent', provider_status: 'settled_by_production' }])
+    expect(await value('select public.ediel_settled_invoice_deliveries_v1($1)', [id(2)])).toEqual([])
+    const save = (status: string, method: string | null, reference: string | null) => db.query('select public.ediel_save_settled_invoice_delivery_v1($1,$2,$3,$4,$5)', [id(1), invoiceId(1), method, status, reference])
+    expect(await refused(() => save('queued', 'paper', 'x'))).toBe('production_offset_input_invalid')
+    await save('task', 'paper', 'Brev'); await save('task', 'paper', 'Brev')
+    expect((await tasks()).filter(t => t === 'production_zero_invoice_delivery')).toHaveLength(1)
+    expect(await value('select public.ediel_settled_invoice_deliveries_v1($1)', [id(1)])).toEqual([])
+  })
+  it('is never offered in a file to Nordfin, but is in the company file', async () => {
+    const preview = (provider: string) => value<unknown[]>('select public.gridex_preview_invoice_file_selection_v2($1,$2,$3,$4)', [id(1), '2026-01', provider, 'production'])
+    await db.exec('savepoint s')
+    for (const [provider, count] of [['nordfin', 0], ['file_export', 1]] as const) {
+      await zero({ provider }); await approveInvoice()
+      expect(await preview(provider)).toHaveLength(count)
+      await db.exec('rollback to savepoint s')
+    }
+    await zero({ provider: 'nordfin', amount: 100 }); await approveInvoice()
+    expect(await preview('nordfin')).toHaveLength(1)
+  })
+  it('is not settled when there is an amount to pay', async () => {
+    await zero({ amount: 100 }); await approveInvoice(); await ownInvoiceSeries()
+    expect(await refused(() => settle())).toBe('production_zero_invoice_not_ready')
+  })
+})
+
+describe('a grouped invoice', () => {
+  const hash = () => value<{ reviewHash: string; totalAmount: number; amountToPay: number | null }>('select public.gridex_read_consolidated_invoice_review_v1($1,$2)', [id(1), id(1900)])
+  const approve = (h: string) => value<{ existing: boolean }>('select public.gridex_approve_consolidated_invoice_draft_v1($1,$2,$3,$4)', [id(1), id(1900), id(11), h])
+  const finish = (h: string, outcome: string, reason: string | null = null) => value<{ invoiceNumber: string }>('select public.gridex_finish_consolidated_invoice_v1($1,$2,$3,$4,$5,$6)', [id(1), id(1900), id(11), h, outcome, reason])
+  const pay = async () => (await db.query<{ pay: number | null }>('select amount_to_pay::float pay from public.customer_invoices where id=$1', [id(1900)])).rows[0].pay
+  it('gets one deduction, a new review hash and the section in the frozen document', async () => {
+    await vat(1); await agreement(1); await statement(); await groupDraft(); await ownInvoiceSeries()
+    const before = await hash()
+    expect(await plan()).toMatchObject([{ invoiceId: id(1900), status: 'planned' }])
+    const review = await hash()
+    expect(review).toMatchObject({ totalAmount: 1000, amountToPay: 940 }); expect(review.reviewHash).not.toBe(before.reviewHash)
+    expect(await refused(() => approve(before.reviewHash))).toBe('invoice_group_review_changed')
+    expect((await approve(review.reviewHash)).existing).toBe(false); expect((await approve(review.reviewHash)).existing).toBe(true)
+    expect(await ledger()).toEqual([['credited', 6000], ['applied', -6000]])
+    expect((await finish(review.reviewHash, 'issued')).invoiceNumber).toBe('F1-0001')
+    const document = JSON.parse(await value<string>(`select convert_from(body,'UTF8') from gridex_invoice_groups.customer_documents where invoice_id=$1`, [id(1900)]))
+    expect(document).toMatchObject({ amountIncVat: '1000', amountToPay: '940.00', production: { appliedOre: '6000', section: { parts: [{ documents: [{ number: 'P-001-1' }] }] } } })
+    expect(document.sites).toHaveLength(2)
+  })
+  it('gives the money back when it is stopped, before and after the approval', async () => {
+    await vat(1); await agreement(1); await statement(); await groupDraft(); await plan()
+    await db.exec('savepoint s')
+    await finish((await hash()).reviewHash, 'cancelled', 'Fel kund')
+    expect(await pay()).toBeNull(); expect(await ledger()).toEqual([])
+    await db.exec('rollback to savepoint s')
+    const h = (await hash()).reviewHash
+    await approve(h); await finish(h, 'cancelled', 'Fel kund')
+    expect(await balance()).toBe(6000)
+    expect(await plan()).toMatchObject([{ status: 'none', invoiceId: null }])
+  })
+  it('is identical without production', async () => {
+    await groupDraft(); await ownInvoiceSeries()
+    const before = await hash()
+    expect(await plan()).toEqual([]); expect(await hash()).toEqual(before)
+    await approve(before.reviewHash); await finish(before.reviewHash, 'issued')
+    const document = JSON.parse(await value<string>(`select convert_from(body,'UTF8') from gridex_invoice_groups.customer_documents where invoice_id=$1`, [id(1900)]))
+    expect(Object.keys(document).sort()).toEqual(['amountExVat', 'amountIncVat', 'currency', 'dueDate', 'format', 'invoiceNumber', 'invoiceReference', 'issuedDate', 'quantityKwh', 'sites', 'vatAmount'])
+  })
+})
+
+describe('F5: older months', () => {
+  const run = id(999002)
+  const service = async <T>(sql: string, params: unknown[]) => {
+    await db.exec('set local role service_role')
+    const result = await value<T>(sql, params)
+    await db.exec('reset role')
+    return result
+  }
+  const stale = (month = '2026-03', token = lockToken) => service<string[]>('select public.ediel_stale_production_periods_v1($1,$2,$3,$4,$5)', [id(1), month, id(11), run, token])
+  beforeEach(async () => {
+    await db.exec('set session_replication_role=replica')
+    await db.query(`insert into public.billing_automation_runs(id,company_id,period_month,status,lock_token,created_by,lock_key) values ($1,$2::uuid,'2026-03','running',$3,$4,'billing-monthly-prepare:'||$2::uuid::text||':2026-03')`, [run, id(1), lockToken, id(11)])
+    await db.exec('set session_replication_role=origin')
+  })
+  it('finds a month without a statement, a stopped one and one with later values, also when the period is locked', async () => {
+    expect(await stale()).toEqual(['2026-01'])
+    await statement(); expect(await stale()).toEqual(['2026-01'])
+    await vat(1); await statement(); expect(await stale()).toEqual([])
+    await kwh(1); expect(await stale()).toEqual(['2026-01'])
+  })
+  it('lets the run of a later month save the earlier one, but nobody else', async () => {
+    await vat(1)
+    const inputs = (month: string, token = lockToken) => service<unknown[]>('select public.ediel_production_compensation_inputs_v1($1,$2,$3,$4,$5,$6)', [id(1), month, id(11), run, token, id(51)])
+    expect(await inputs('2026-01')).toHaveLength(1)
+    expect(await refused(() => inputs('2026-01', id(5)))).not.toBe('no error')
+    expect(await refused(() => stale('2026-03', id(5)))).not.toBe('no error')
+    expect(await refused(() => stale('2026-04'))).not.toBe('no error')
+    const [basis] = await inputs('2026-01') as Parameters<typeof save>[0][]
+    const saved = await service<{ id: string }>('select public.ediel_save_production_compensation_v1($1,$2,$3,$4,$5,$6,$7,$8)', [id(1), '2026-01', id(11), id(51), JSON.stringify(basis), JSON.stringify(calculateStatement(basis)), run, lockToken])
+    expect(saved.id).toBeTruthy()
+    expect(await stale()).toEqual([])
   })
 })
 
