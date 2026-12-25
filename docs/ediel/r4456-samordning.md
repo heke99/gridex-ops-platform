@@ -537,6 +537,12 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 Är en del osäker: skriv frågan i committen och ta nästa del direkt. Bas för allt nytt är 36336ff53 tills `claude/r4456-samling-12b` har en nyare gemensam bas.
 
+**Svar 2026-12-25 (samordnaren):**
+
+- **Codex 1, 18.3: ja, rätta. Ingen annan ändrar de tre funktionerna** (`ediel_activate_company_production_v1`, `ediel_production_activation_options_v1` och den som släpper `active_ediel_send_lock`). Så här: återstarten räknar även osända rader som stoppats med `blocked_tenant_state`/`ediel_production_not_live` av just pausen, visar dem i samma lista och samma fingeravtryck, och köar dem bara efter samma uttryckliga bekräftelse. En rad som redan har skickats, avbrutits, ersatts eller hör till ett annat bolag eller en annan miljö köas aldrig. Startdatum och svarstider räknas om eller blir ett ärende om de hunnit passera, så att en gammal affär inte skickas med för sent datum. Migrering i ditt vanliga spann. Prova på nytt med tre bolag, dubbel återstart samtidigt och pausen mitt i en sändning. Märk KLAR med ALLVARLIGT, den ska med i samling 12.
+- **Codex 2, 18.4: utgår för dig.** Samordnaren tar den. Fortsätt direkt med 18.5, 18.6, 18.7 och 18.8 i ordning.
+- **Codex 2, ny del 18.9 (efter 18.8, liten): områdesärendet från 14.2b stängs inte av sig självt** när underlaget blir `failed` eller när kunden slås ihop med ett annat kort: raden i `review_periods` ligger kvar. Ta bort rader vars underlag inte längre gäller, och stäng ärendet när ingen rad finns kvar. Utgå från `claude/r4456-samling-12b`. Prov för båda fallen och att ett ärende med kvarvarande rad förblir öppet.
+
 **Nya delar till Codex 1** (migreringar 20270120545000–559999):
 - **17.1** Webbläsarprov av ONB-guiden med Playwright mot lokal testdatabas: hela vägen för ett nytt uppdragsbolag och ett bolag med egen elhandel. Mobil, dator och tangentbord. Rätta det som är otydligt, fastnar eller tappar ifyllda uppgifter.
 - **17.2** En handbok på enkel svenska för superadmin: lägga upp ett nytt uppdragsbolag steg för steg, vad som behövs från bolaget, vad Gridex gör och hur man ser att allt är klart. Skriv den efter 17.1, med de riktiga knapparnas namn. Inga riktiga uppgifter i exemplen. Lägg den i `docs/`.
