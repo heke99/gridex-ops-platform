@@ -375,9 +375,13 @@ function reviewedPoaConfig(bytes: Buffer) {
 // Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
 const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
   'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
-    current: '5f12fc97bc24625bdc097d95bd775329c17d2b900ff70127857566483a38d8b9',
+    current: '3244b30ad3a14af0f90812e5de24a137f95034db8d4cb00d7b8f12e7321b9d35',
     previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
     steps: [
+      // Provkundens nummer är kort och slutar på en bokstav, så att längdspärren för avtalsnummer aldrig slår till av slump.
+      [" // Nästa kundnummer räknas från siffrorna i slutet. En slumpad UUID kan sluta på så många att avtalsnumret blir för långt.\n const customerNumber=`SYN-${customerId.slice(0,8)}-X`\n", ''],
+      ['},${literal(customerNumber)},${literal(input.customerType', '},${literal(customerId)},${literal(input.customerType'],
+      ['customerNumber,contractNumber', 'customerNumber:customerId,contractNumber'],
       // De påhittade numren lottas med node:crypto i stället för Math.random. Samma längd och form.
       ['createHash,randomInt,randomUUID', 'createHash,randomUUID'],
       ['String(randomInt(1e7))', 'String(Math.floor(Math.random()*1e7))'],
