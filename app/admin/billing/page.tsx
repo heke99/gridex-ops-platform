@@ -1,4 +1,5 @@
 import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
+import { readMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { monthIncompleteMessage } from '@/lib/billing/monthIncomplete'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
@@ -239,6 +240,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     ? await listInvoiceExportRestrictionHolds({ companyId, actorUserId: user.id }).catch(() => null)
     : undefined
   const customerFilter = params.customer?.trim() || null
+  const actorCase = companyId ? await readMonthlyBillingActorCase(companyId).catch(() => undefined) : null
   // Customer view: only that customer's rows are read. The month counters, batch approval and
   // file creation that need the whole company month are shown only without a customer filter.
   const interrupted = companyId && canExport && !customerFilter && activePath &&
@@ -382,6 +384,14 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
+        {actorCase === undefined ? (
+          <p role="status">Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.</p>
+        ) : actorCase ? (
+          <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
+            <h2 className="font-semibold">{actorCase.title}</h2>
+            <p className="mt-1">{actorCase.message}</p>
+          </section>
+        ) : null}
         {interrupted === undefined ? (
           <p role="alert">Det gick inte att kontrollera månadskörningen. Läs in sidan igen.</p>
         ) : interrupted && companyId ? (

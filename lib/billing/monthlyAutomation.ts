@@ -1,3 +1,4 @@
+import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
@@ -199,12 +200,16 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
       })
       results.push(result)
+      // Bara automationskontots egen start visar att behörigheten är ordnad.
+      if (!text(input.actorUserId)) await closeMonthlyBillingActorCase(companyId)
     } catch (error) {
       // A refused claim must never finish or replace the current owner's run.
       // Keep database details and lock tokens out of the scheduler response.
       if (error instanceof AutomationAlreadyRunningError) {
         results.push({ companyId, billingMonth: periodMonth, status: 'busy', automationRunId: null,
           error: 'En månadskörning pågår redan för bolaget.' })
+      } else if (!text(input.actorUserId) && isMonthlyBillingActorForbidden(error) && await openMonthlyBillingActorCase(companyId, periodMonth)) {
+        results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null, error: ACTOR_FORBIDDEN_MESSAGE })
       } else {
         console.error('[monthly-billing] company_failed', { companyId, periodMonth })
         results.push({ companyId, billingMonth: periodMonth, status: 'failed', automationRunId: null,
