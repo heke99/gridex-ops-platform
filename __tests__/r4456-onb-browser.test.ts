@@ -1,4 +1,4 @@
-// r4456: 17.1, NY.53, NY.58, NY.68
+// r4456: 17.1, 20.2, NY.53, NY.58, NY.68, PB.03
 // RUN_ONB_BROWSER=1 npx vitest run __tests__/r4456-onb-browser.test.ts
 import { expect, it, vi } from 'vitest'
 import type { Locator, Page } from '@playwright/test'
@@ -33,7 +33,9 @@ async function layout(page:Page) {
   await page.setViewportSize(size)
 }
 
-it.runIf(process.env.RUN_ONB_BROWSER==='1').each([false,true])('ansluter i Chromium, egen elhandel %s', async self => {
+it.runIf(process.env.RUN_ONB_BROWSER==='1').each([
+  { self: false, shared: false }, { self: true, shared: false }, { self: false, shared: true },
+])('ansluter i Chromium, egen elhandel $self, gemensamt underlag $shared', async ({self,shared}) => {
   const t = self ? {...A,...own} : A
   const company=t.company
   io.companyId=company
@@ -49,12 +51,16 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([false,true])('ansluter i Chrom
   const field=(name:string)=>page.locator('[name="'+name+'"]:visible')
   const button=(name:string)=>page.getByRole('button',{name,exact:true})
   const step=(title:string)=>page.getByRole('navigation',{name:'Steg'}).getByRole('link',{name:new RegExp(title)})
+  const screens = new Set<string>()
+  let steps = 0
   const follow=async(control:Locator)=>{
     await page.waitForLoadState('load')
     const done=page.waitForEvent('framenavigated',frame=>frame===page.mainFrame())
     await keyboard(page,control)
     await done
     await page.waitForLoadState('load')
+    steps++
+    screens.add(new URL(page.url()).pathname)
     expect(page.url()).not.toMatch(/status=(error|blocked|failed)|error=/)
   }
   const submit=(name:string)=>follow(button(name))
@@ -112,12 +118,21 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([false,true])('ansluter i Chrom
     expect(await page.getByRole('status').innerText()).toContain('Nätområdena är sparade')
     if (!self) expect(await step('Uppdrag och bevis').innerText()).not.toContain('✓')
     io.user=t.registrar
-    await follow(page.getByRole('link',{name:'Öppna registret för balansansvariga'}))
-    for (const [direction,brpEdielId] of [['consumption',BRP.ediel],['production',OTHER_BRP.ediel]]) {
+    const entry = shared ? 'Registrera balansansvarig för ' + GRID.area : 'Öppna registret för balansansvariga'
+    await follow(page.getByRole('link',{name:entry}))
+    const registrations = shared ? [['both', BRP.ediel]] : [['consumption',BRP.ediel],['production',OTHER_BRP.ediel]]
+    for (const [direction,brpEdielId] of registrations) {
       await layout(page)
-      await field('environment').selectOption(environment)
+      const area = page.locator('textarea[name="gridAreaCode"]')
+      if (shared) {
+        expect(await field('environment').inputValue()).toBe(environment)
+        expect(await area.inputValue()).toBe(GRID.area)
+        expect(await field('direction').inputValue()).toBe('')
+      } else {
+        await field('environment').selectOption(environment)
+        await area.fill(GRID.area)
+      }
       await field('direction').selectOption(direction)
-      await page.locator('textarea[name="gridAreaCode"]').fill(GRID.area)
       await field('dsoEdielId').fill(GRID.ediel)
       await field('brpEdielId').fill(brpEdielId)
       await field('validFrom').fill('2026-01-19')
@@ -166,6 +181,10 @@ it.runIf(process.env.RUN_ONB_BROWSER==='1').each([false,true])('ansluter i Chrom
     await field('route_profile_id').selectOption(route.id)
     await submit('Kontrollera och aktivera')
     expect(page.url()).toContain('status=live')
+    if (!self) {
+      expect([...screens]).toEqual([guidePath, '/admin/ediel/ombud', '/admin/ediel/signed-brp-declarations', '/admin/platform/go-live/' + company])
+      expect(steps).toBe(shared ? 24 : 25)
+    }
     await page.goto(home)
     expect(await step('Godkännande för drift').textContent()).toContain('✓')
     expect((await db.query("select company_id from ediel_production_state where state='live'")).rows).toEqual([{company_id:company}])

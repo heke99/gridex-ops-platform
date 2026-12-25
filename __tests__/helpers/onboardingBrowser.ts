@@ -15,7 +15,7 @@ export async function serveGuide(companyId: string) {
   const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
   const { readProductionBlock, readProductionActivationOptions } = await import('@/lib/ediel/productionActivation')
   const { getCompanyProductionReadiness } = await import('@/lib/ediel/productionReadiness')
-  const { default:CompanyBrpRegister,companyBrpFeedback } = await import('@/app/admin/ediel/signed-brp-declarations/company-register')
+  const { default:CompanyBrpRegister,companyBrpFeedback,companyBrpDefaults } = await import('@/app/admin/ediel/signed-brp-declarations/company-register')
   const { listCompanyBrp } = await import('@/lib/ediel/production/brpRegister')
   const actions = [
     ...Object.values(await import('@/app/admin/ediel/signed-brp-declarations/actions')),
@@ -45,6 +45,7 @@ export async function serveGuide(companyId: string) {
       const node = url.pathname===guidePath ? await guide({searchParams})
         : url.pathname==='/admin/ediel/signed-brp-declarations' ? CompanyBrpRegister({
           companyId,userId:io.user,canWrite:true,canReview:true,feedback:companyBrpFeedback(params),
+          defaults:companyBrpDefaults(companyId,params),
           rows:await listCompanyBrp({companyId,actorUserId:io.user}),
         })
         : url.pathname==='/admin/ediel/ombud' ? await mandate({searchParams})
