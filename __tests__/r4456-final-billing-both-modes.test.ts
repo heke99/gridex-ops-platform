@@ -108,6 +108,18 @@ describe.each(['automatic', 'manual'])('%s November close', (mode) => {
       const ending = await pending.activate(other)
       await pending.readings(other, '2026-11-30')
       await pending.stageMoveOut(other)
+      // An ending supply is billable with intact evidence (24.7). Simulate a
+      // mismatch in this second supply only, after both market messages.
+      await db.transaction(async (tx) => {
+        await tx.exec('set local session_replication_role=replica')
+        const changed = await tx.query(
+          `update gridex_received_sources.normal_switch_confirmations
+              set protected_contract_hash=repeat('0',64)
+            where company_id=$1 and period_id=$2 and contract_id=$3 returning period_id`,
+          [company.id, ending, other.contract],
+        )
+        expect(changed.rows).toEqual([{ period_id: ending }])
+      })
       await db.exec('analyze customer_supply_periods,normalized_metering_values,metering_values')
       const states = async () =>
         (
