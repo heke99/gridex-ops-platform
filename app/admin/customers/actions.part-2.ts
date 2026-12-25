@@ -15,7 +15,7 @@ import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "
 
 
 
-import { normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver"
+import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps } from "@/lib/grid-owners/platformGridOwnerResolver"
 import { matchCustomerIdentity, type CustomerMatchSignal } from "@/lib/customers/matchingService"
 
 import type { IntakeActionState, IntakeField, IntakeFieldErrors, IntakeFormValues } from "./actionState"
@@ -804,6 +804,9 @@ export async function createCustomerGraph(
     companyId: params.companyId,
   });
   const normalizedGridOwnerId = gridOwnerNormalization.opsGridOwnerId;
+  const pointNetwork = normalizedGridOwnerId && normalizedMeterPointId && params.duplicateResolution !== "update_existing"
+    ? await intakeGridOwnerEdielId(params.companyId, normalizedGridOwnerId)
+    : null;
   const billingSnapshot = buildBillingAddressSnapshot(params);
   const offer = params.contractOfferId
     ? await getContractOfferById(params.contractOfferId, params.companyId)
@@ -1005,6 +1008,7 @@ export async function createCustomerGraph(
           status: "draft",
           measurement_type: params.siteType === "production" ? "production" : "consumption",
           reading_frequency: "hourly",
+          ...(pointNetwork ? { grid_owner_ediel_id: pointNetwork } : {}),
           grid_owner_id: normalizedGridOwnerId,
           price_area_code: params.priceAreaCode,
           grid_area_code: normalizeOptionalString(params.gridAreaCode),

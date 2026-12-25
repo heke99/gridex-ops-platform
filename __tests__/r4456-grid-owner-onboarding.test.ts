@@ -1,7 +1,7 @@
 // r4456 24.2
 import { beforeEach, expect, it, vi } from 'vitest'
 import { createFakeDb, type FakeDb } from './helpers/poaMailFakeDb'
-import { normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
+import { intakeGridOwnerEdielId, normalizeGridOwnerIdToOps } from '@/lib/grid-owners/platformGridOwnerResolver'
 
 let db: FakeDb
 vi.mock('@/lib/supabase/service', () => ({ get supabaseService() { return db.client } }))
@@ -25,6 +25,8 @@ beforeEach(() => {
       ...companies.map(company_id => ({ ...verified, grid_owner_id: 'ops-' + company_id, company_id })),
       { ...verified, grid_owner_id: 'shared', can_start_supplier_switch: false },
       { ...verified, grid_owner_id: 'shared' },
+      { ...verified, grid_owner_id: 'uncertain', ediel_id: '91101' },
+      { ...verified, grid_owner_id: 'uncertain', ediel_id: '91102' },
       ...invalid.map((row, i) => ({ ...verified, ...row, grid_owner_id: 'invalid-' + i })),
     ],
   })
@@ -40,4 +42,13 @@ it.each(companies)('behåller gemensam verifierad nätägare och bara rätt bola
       expect((await normalize(company, prefix + 'invalid-' + index)).opsGridOwnerId).toBeNull()
     }
   }
+})
+
+it.each(companies)('hämtar bara ett entydigt Ediel-id från rätt nätägare vid intag i %s', async company => {
+  expect(await intakeGridOwnerEdielId(company, 'shared')).toBe('91100')
+  expect(await intakeGridOwnerEdielId(company, 'uncertain')).toBeNull()
+  for (const id of companies) {
+    expect(await intakeGridOwnerEdielId(company, 'ops-' + id)).toBe(id === company ? '91100' : null)
+  }
+  for (const index of invalid.keys()) expect(await intakeGridOwnerEdielId(company, 'invalid-' + index)).toBeNull()
 })

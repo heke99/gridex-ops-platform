@@ -6,6 +6,7 @@ import { queueSupplierSwitchOutboundAction } from '@/app/admin/cis/actions'
 import { prepareSwitchZ03Action } from '@/app/admin/ediel/actions'
 import { ProdatRenderValidationError } from '@/lib/ediel/prodat/engine'
 import { RouteDecisionBlockedError } from '@/lib/ediel/flows/routeDecisionContext'
+import { EdielExecutionFailure } from '@/lib/ediel/core/failureDisposition'
 import { heldBasisText } from '@/lib/ediel/production/registeredBasisText'
 import { traceApiError } from '@/lib/http/apiError'
 import { userFacingMessage } from '@/lib/http/userMessage'
@@ -26,6 +27,12 @@ async function withReason(work: () => Promise<void>): Promise<PrepareSwitchOutbo
     return null
   } catch (error) {
     unstable_rethrow(error)
+    if ((error instanceof Error && error.message === 'Forbidden') ||
+        (error instanceof EdielExecutionFailure && error.disposition.kind === 'security_quarantine' &&
+        ['EDIEL_TENANT_ACTOR_FORBIDDEN', 'EDIEL_TENANT_PERMISSION_FORBIDDEN'].includes(error.disposition.code))) {
+      traceApiError('supplier_switch_prepare_outbound', error)
+      return { error: 'Utskicket kräver ett aktivt medlemskap och rätt behörighet i det valda bolaget. Be bolagets administratör kontrollera din åtkomst.' }
+    }
     if (error instanceof RouteDecisionBlockedError) {
       traceApiError('supplier_switch_prepare_outbound', error)
       const codes = new Set(error.decision.blockingReasons.map(issue => issue.code))
