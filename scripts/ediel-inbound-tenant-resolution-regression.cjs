@@ -58,7 +58,7 @@ assert(actions.includes('recalculateInboundAckAction'), 'admin recalculate ACK a
 assert(actions.includes('await hasDurableE66Owner(') && actions.includes('durable_owner_retained') &&
   actions.includes('previousAckMessageIds') && actions.includes('currentAckMessageIds'),
   'recalculation must respect the durable owner and audit both ACK sets')
-assert(detailsPage.includes('Tenant resolution') && detailsPage.includes('Räkna om ACK / runtime'), 'message detail UI must expose tenant diagnostics and recalculation')
+assert(detailsPage.includes('Koppling till bolag') && detailsPage.includes('Räkna om kvittens'), 'message detail UI must expose tenant diagnostics and recalculation')
 
 if (process.exitCode) process.exit(process.exitCode)
 // Exercise the real decision paths with local fixtures and no external network.

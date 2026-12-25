@@ -68,12 +68,16 @@ afterAll(async()=>{
   expect(stack.unsupported).toEqual([])
 })
 
+const MAILBOX_FAILURE='Ett fel uppstod. Kontrollera brevlådans anslutning och körningshistorik.'
+
 it('larmar för den delade postlådan och behandlar filens tre bolag en gång efter återstart',async()=>{
   s.deliver(file([prodat('1',ADDRESS),prodat('2',ID_A),prodat('3',ID_B)]))
   await poll()
   expect(inbox.opened).toBe(1)
   stack.signIn(OPERATOR,AGENT)
-  expect(renderToStaticMarkup(await InboundMailPage())).toContain('IMAP local outage')
+  const stopped=renderToStaticMarkup(await InboundMailPage())
+  expect(stopped).toContain(MAILBOX_FAILURE)
+  expect(stopped).not.toContain('IMAP local outage')
   expect(inbox.seen.size).toBe(0)
   expect(await s.mails()).toEqual([])
   expect(await drift()).toMatchObject({created:1,unavailable:{},failedWrites:0,alarms:[{companyId:null,kind:'poll_failed'}]})
@@ -87,7 +91,7 @@ it('larmar för den delade postlådan och behandlar filens tre bolag en gång ef
   inbox.offline=false
   for(let n=0;n<3;n++) await poll()
   expect(await drift()).toMatchObject({created:0,resolved:1,unavailable:{},failedWrites:0})
-  expect(renderToStaticMarkup(await InboundMailPage())).not.toContain('IMAP local outage')
+  expect(renderToStaticMarkup(await InboundMailPage())).not.toContain(MAILBOX_FAILURE)
   const parts=(await s.inbound()).filter(row=>row.company_id)
   const replies=await s.outbound()
   expect(parts.map(row=>row.company_id).sort()).toEqual([A,B,AGENT])
