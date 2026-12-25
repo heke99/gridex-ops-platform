@@ -1,0 +1,917 @@
+{
+ "changed": [
+  [
+   "-",
+   "ACL",
+   "SCHEMA gridex_contract_archive"
+  ],
+  [
+   "-",
+   "SCHEMA",
+   "gridex_contract_archive"
+  ],
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "scope_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "ordinary_ended_pricing_v1(public.billing_underlays)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "ordinary_ended_supply_v1(public.customer_supply_periods, public.customer_contracts, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION file_visibility_v1(bucket text, target text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION guard_source_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION guard_storage_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION imported_pdf_record_v1(r jsonb)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION original_path_v1(k text, target uuid, path text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION require_imported_pdf_proof_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION require_purge_v1(target uuid, path text, digest text, bytes bigint)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ACL",
+   "FUNCTION storage_access_v1(path text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_archive_object_id_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_archive_path_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_contract_id_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_pkey"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_source_id_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_source_object_id_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "CONSTRAINT",
+   "imported_pdf_proofs imported_pdf_proofs_source_path_key"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "file_visibility_v1(text, text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "guard_source_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "guard_storage_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "imported_pdf_record_v1(jsonb)"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "original_path_v1(text, uuid, text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "require_imported_pdf_proof_v1()"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "require_purge_v1(uuid, text, text, bigint)"
+  ],
+  [
+   "gridex_contract_archive",
+   "FUNCTION",
+   "storage_access_v1(text)"
+  ],
+  [
+   "gridex_contract_archive",
+   "ROW SECURITY",
+   "imported_pdf_proofs"
+  ],
+  [
+   "gridex_contract_archive",
+   "TABLE",
+   "imported_pdf_proofs"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "scope_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "separate_peak_review_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_inbound_receptions",
+   "TRIGGER",
+   "receptions remember_utilts_receipt"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION changed_sender_identity_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION decide_first_send_v2(p_company_id uuid, p_readiness_check_id uuid, p_actor_user_id uuid, p_idempotency_key text, p_renew boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION detach_sender_approval_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION relock_sender_profile_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION sender_profiles_v1(p_company_id uuid, p_capabilities jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION withdraw_sender_approvals_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "ACL",
+   "FUNCTION withdraw_sender_test_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "changed_sender_identity_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "decide_first_send_v2(uuid, uuid, uuid, text, boolean)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "detach_sender_approval_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "relock_sender_profile_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "sender_profiles_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "withdraw_sender_approvals_v1()"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "withdraw_sender_test_v1()"
+  ],
+  [
+   "gridex_ediel_retention",
+   "FUNCTION",
+   "record_basis_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "require_wire_projection_v1(text, jsonb, jsonb, text, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "document_reference_facts_v1(uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "owner_rows_match(text, jsonb, uuid, text, uuid)"
+  ],
+  [
+   "gridex_regulated_supply",
+   "FUNCTION",
+   "receive_production_v1(uuid, uuid, uuid, jsonb, uuid)"
+  ],
+  [
+   "gridex_regulated_supply",
+   "FUNCTION",
+   "scope_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_unsigned_contract_revision",
+   "ACL",
+   "FUNCTION catalog_v8_components(c public.customer_contracts, s public.contract_price_snapshots)"
+  ],
+  [
+   "gridex_unsigned_contract_revision",
+   "ACL",
+   "FUNCTION finish_catalog_v8()"
+  ],
+  [
+   "gridex_unsigned_contract_revision",
+   "FUNCTION",
+   "catalog_v8_components(public.customer_contracts, public.contract_price_snapshots)"
+  ],
+  [
+   "gridex_unsigned_contract_revision",
+   "FUNCTION",
+   "finish_catalog_v8()"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "area_owner_ids_v1(uuid, text, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_binding_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "lock_attribution_v1(uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ACL",
+   "FUNCTION observe_receipt_v1(r gridex_ediel_inbound_receptions.receptions)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ACL",
+   "FUNCTION on_receipt_v1()"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ACL",
+   "FUNCTION read_before_registry_v1(p_company uuid, p_source uuid)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ACL",
+   "FUNCTION remember_numbers_v1(a gridex_utilts_issuer.source_admissions, issuer_id text)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ACL",
+   "FUNCTION remember_registered_v1()"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "CONSTRAINT",
+   "first_number first_number_pkey"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "CONSTRAINT",
+   "mail_assessment mail_assessment_pkey"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "CONSTRAINT",
+   "receipt_authority receipt_authority_pkey"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "CONSTRAINT",
+   "receipt_authority receipt_authority_receipt_id_key"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "observe_receipt_v1(gridex_ediel_inbound_receptions.receptions)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "on_receipt_v1()"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "read_before_registry_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "read_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "remember_numbers_v1(gridex_utilts_issuer.source_admissions, text)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "remember_registered_v1()"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ROW SECURITY",
+   "first_number"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ROW SECURITY",
+   "mail_assessment"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "ROW SECURITY",
+   "receipt_authority"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TABLE",
+   "first_number"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TABLE",
+   "mail_assessment"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TABLE",
+   "receipt_authority"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "first_number immutable_truncate"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "first_number immutable_update_delete"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "mail_assessment immutable_truncate"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "mail_assessment immutable_update_delete"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "receipt_authority immutable_truncate"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "receipt_authority immutable_update_delete"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "TRIGGER",
+   "source_admissions remember_registered"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_approve_first_production_send(p_company_id uuid, p_actor_setting_id uuid, p_actor_user_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_customer_number_candidate_v1(p_company_id uuid, p_prefix text, p_floor bigint)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_imported_contract_pdf_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_verified jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_review_catalog_price_receipt_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_snapshot_id uuid, p_document_sha256 text, p_matches boolean, p_fixed_ore numeric)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_approve_first_live_send(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identities_company_check_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_activate_company_production_v1(text, uuid, uuid, bigint, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_begin_customer_record_retention_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_production_activation_options_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_approve_bilateral_prodat_agreement_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_assert_verified_site_owner_for_manual_outbox()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bind_protected_identity_v1(uuid, uuid, uuid, uuid, text, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_check_contract_number_prefix_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_commit_e66_registration_rejection_v1(uuid, text, uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_platform_readiness_internal_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_customer_number_candidate_v1(uuid, text, bigint)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_own_points_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_admin_imported_signed_agreement_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_registration_rejection_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_imported_contract_pdf_v1(uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_last_resort_source_json_v1(public.last_resort_area_sources)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_bilateral_prodat_agreements_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_customer_operation_events(uuid, text, text, text, boolean, timestamp with time zone, timestamp with time zone, timestamp with time zone, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_period_scope_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_next_customer_number(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_producer_mandate_basis_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_billing_underlay_source_basis_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_protected_identities_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_company_analytics_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_bilateral_prodat_agreement_v1(uuid, text, uuid, uuid, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_e66_av10_terms_v1(uuid, text, uuid, uuid, text, text, timestamp with time zone, timestamp with time zone, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_review_catalog_price_receipt_v1(uuid, uuid, uuid, uuid, uuid, text, boolean, numeric)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_basis_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_verified_imap_intake_v1(jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "inbound_email_messages"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "contract_price_snapshots aabb_catalog_price_receipt"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_authorization_documents imported_contract_pdf_original"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "customer_contract_documents require_imported_pdf_proof"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_actor_settings changed_sender_identity"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_actor_settings detach_sender_approval"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_agt_readiness withdraw_sender_test"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_production_send_approvals relock_sender_profile"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_production_state withdraw_sender_approvals"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "inbound_email_messages keep_imap_sender_checks"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_bilateral_prodat",
+   "FUNCTION",
+   "scope_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "ordinary_ended_pricing_v1(public.billing_underlays)"
+  ],
+  [
+   "gridex_billing_source",
+   "FUNCTION",
+   "ordinary_ended_supply_v1(public.customer_supply_periods, public.customer_contracts, timestamp with time zone, timestamp with time zone)"
+  ],
+  [
+   "gridex_contract_source_intake",
+   "FUNCTION",
+   "scope_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_e66_intake",
+   "FUNCTION",
+   "separate_peak_review_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_e66_intake",
+   "TABLE",
+   "registration_rejections"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_retention",
+   "FUNCTION",
+   "record_basis_v1(uuid, text, uuid)"
+  ],
+  [
+   "gridex_prodat_object_batch",
+   "FUNCTION",
+   "require_wire_projection_v1(text, jsonb, jsonb, text, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "document_reference_facts_v1(uuid, text, uuid, uuid)"
+  ],
+  [
+   "gridex_received_sources",
+   "FUNCTION",
+   "owner_rows_match(text, jsonb, uuid, text, uuid)"
+  ],
+  [
+   "gridex_regulated_supply",
+   "FUNCTION",
+   "receive_production_v1(uuid, uuid, uuid, jsonb, uuid)"
+  ],
+  [
+   "gridex_regulated_supply",
+   "FUNCTION",
+   "scope_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "area_owner_ids_v1(uuid, text, jsonb)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_binding_v1(public.ediel_messages)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "lock_attribution_v1(uuid, jsonb, boolean)"
+  ],
+  [
+   "gridex_utilts_issuer",
+   "FUNCTION",
+   "read_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_approve_first_production_send(p_company_id uuid, p_actor_setting_id uuid, p_actor_user_id uuid, p_reason text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "canonical_approve_first_live_send(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "customer_protected_identities_company_check_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_activate_company_production_v1(text, uuid, uuid, bigint, uuid, uuid, uuid, text, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_begin_customer_record_retention_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_production_activation_options_v1(uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_approve_bilateral_prodat_agreement_v1(uuid, uuid, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_assert_verified_site_owner_for_manual_outbox()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_bind_protected_identity_v1(uuid, uuid, uuid, uuid, text, text, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_check_contract_number_prefix_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_commit_e66_registration_rejection_v1(uuid, text, uuid, uuid, uuid, uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_contract_platform_readiness_internal_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_energy_sharing_own_points_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finalize_admin_imported_signed_agreement_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_finish_e66_registration_rejection_v1(uuid, text, uuid, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_last_resort_source_json_v1(public.last_resort_area_sources)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_bilateral_prodat_agreements_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_list_customer_operation_events(uuid, text, text, text, boolean, timestamp with time zone, timestamp with time zone, timestamp with time zone, uuid, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_metering_period_scope_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_next_customer_number(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_producer_mandate_basis_v1(uuid, uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_billing_underlay_source_basis_v1(uuid, uuid[])"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_read_protected_identities_v1(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_rebuild_company_analytics_month(uuid, date)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_bilateral_prodat_agreement_v1(uuid, text, uuid, uuid, date, date, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_register_e66_av10_terms_v1(uuid, text, uuid, uuid, text, text, timestamp with time zone, timestamp with time zone, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_sharing_start_basis_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_store_verified_imap_intake_v1(jsonb, jsonb)"
+  ],
+  [
+   "public",
+   "TABLE",
+   "inbound_email_messages"
+  ]
+ ],
+ "removed": []
+}

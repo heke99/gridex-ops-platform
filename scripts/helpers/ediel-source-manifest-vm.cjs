@@ -78,7 +78,7 @@ function sourceRuntimeBoundary(request, modules, parent) {
     '@/lib/supabase/tenantQuery': { tenantSelect: deny },
     // inboundCases statically links this tenant lookup; source-only parsers
     // must not execute it or hide an attempted registry/database operation.
-    '@/lib/grid-owners/platformGridOwnerResolver': { selectTenantGridOwnerIdForGridArea: deny },
+    '@/lib/grid-owners/platformGridOwnerResolver': { selectTenantGridOwnerIdForGridArea: deny, selectTenantUsableGridOwners: deny },
     '@/lib/masterdata/db': { getGridOwnerById: deny, getCustomerSiteById: deny, getMeteringPointById: deny },
     '@/lib/cis/db': { cancelSupplierSwitchOutboundAttemptsForReplacement: deny, createOutboundRequest: deny, findOpenOutboundBySource: deny, repairOutboundRequestCommunicationRoute: deny, updateOutboundRequestStatus: deny },
     '@/lib/cis/db-routes': { findBestCommunicationRoute: deny },
