@@ -208,24 +208,31 @@ export async function processSupplierSwitch(job: JobRow): Promise<JobOutcome> {
     automationKey: `customer-operation:${job.customer_id}:${siteId}:${candidate.id}`,
   })
 
-  await linkOperationResources({
+  const linkRequest = () => linkOperationResources({
     companyId: job.company_id,
     operationId,
     supplierSwitchRequestId: String(request.id),
   })
+  const queuedNormal = isQueuedNormalSwitch(request)
+  if (!queuedNormal) await linkRequest()
 
   if (!queued && request.metadata?.pending_review_reason === 'supplier_switch_send_window_expired') {
     return {status:'needs_review',result:{supplier_switch_request_id:request.id,blockers:request.metadata.supplier_switch_blockers}}
   }
-  const dispatch = () => startSupplierSwitchForWorker({
-    actorUserId,
-    customerId: job.customer_id,
-    switchRequestId: request.id,
-    siteId,
-    meteringPointId: candidate.id,
-    idempotencyKey: `customer-operation-start:${request.id}`,
-  }, authority)
-  const preparation = isQueuedNormalSwitch(request)
+  const dispatch = async () => {
+    // Only the writer may link a queued switch to its operation. A concurrent
+    // job or a later receipt check must keep the original link intact.
+    if (queuedNormal) await linkRequest()
+    return startSupplierSwitchForWorker({
+      actorUserId,
+      customerId: job.customer_id,
+      switchRequestId: request.id,
+      siteId,
+      meteringPointId: candidate.id,
+      idempotencyKey: `customer-operation-start:${request.id}`,
+    }, authority)
+  }
+  const preparation = queuedNormal
     ? await prepareQueuedSwitch(request, actorUserId, dispatch)
     : { kind: 'prepared' as const, value: await dispatch() }
   if (preparation.kind === 'review') {
