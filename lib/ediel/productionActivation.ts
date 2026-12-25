@@ -6,7 +6,7 @@ import { currentEdielCapabilityFingerprint } from '@/lib/ediel/capabilityFingerp
 export type ProductionCapability = {
   actorRole: 'supplier' | 'esco'; messageFamily: 'PRODAT' | 'UTILTS'
   actorTestApproved: boolean; actorTestMessage: string; evidenceReference: string | null; approvedAt: string | null
-  codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null }>; missing: string[]; ready: boolean
+  basis?: 'attested'; codes: string[]; routes: Array<{ id: string; name: string; receiverEdielId: string | null }>; missing: string[]; ready: boolean
 }
 /** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps, om just de raderna (heldDigest)
  * är bekräftade. ownChanges: egna uppgifter som har ändrats utan nytt godkännande. mayActivate: personen är superadmin. */
@@ -18,7 +18,8 @@ export const ROLE_LABEL = { supplier: 'Elhandlare', esco: 'Energitjänsteföreta
 export const capabilityLabel = (item: Pick<ProductionCapability, 'actorRole' | 'messageFamily'>) => `${ROLE_LABEL[item.actorRole]}, ${item.messageFamily}`
 
 const MISSING: Readonly<Record<string, string>> = {
-  actor_test_not_approved: 'godkänt aktörstest från Edielportalen, godkänt av en superadmin',
+  actor_test_not_approved: 'godkänt aktörstest från Edielportalen, eller en superadmins intyg',
+  attested_legalEdielId: 'bolagets Ediel-id', attested_transportAgentEdielId: 'ombudets Ediel-id och fullmakt för rollen', attested_unbId: 'id i UNB', attested_edielAddresses: 'Ediel-adress i produktion', attested_systemName: 'system och version',
   release_not_verified: 'verifierad driftsättning av den version som körs',
   platform_not_ready: 'godkänd driftkontroll av plattformen',
   production_profile_missing: 'aktiv Ediel-profil för produktion',

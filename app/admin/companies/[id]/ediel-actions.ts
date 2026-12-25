@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import { firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { recalculateCompanyOnboardingReadiness } from '@/lib/onboarding/companyReadiness'
 
@@ -87,6 +88,7 @@ async function audit(input: {
 export async function saveCompanyEdielActorAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData.get('company_id'))
+  if (companyId) retryProductionApprovalAfterSave(companyId)
   let redirectMessage = 'Aktörsprofilen sparades.'
 
   try {
@@ -172,6 +174,7 @@ export async function saveCompanyEdielActorAction(formData: FormData) {
 export async function saveCompanyBrpAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData.get('company_id'))
+  if (companyId) retryProductionApprovalAfterSave(companyId)
   let redirectMessage = 'BRP-inställningen sparades.'
 
   try {

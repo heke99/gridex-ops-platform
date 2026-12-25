@@ -103,6 +103,7 @@ export async function platform(db: PGlite) {
     '20270120637001_ack_shared_grid_owner',
     '20270120639001_imported_contract_price_hash',
     '20270120640001_shared_grid_owner_scope',
+    '20270120655001_production_attestation',
   ]) await applyForwardMigration(db, name)
 
   await insertMigrationReferenceRows(db, [
