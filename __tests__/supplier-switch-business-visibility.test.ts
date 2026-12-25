@@ -295,3 +295,19 @@ it('warns about uncertain delivery before the technical switch details without r
   expect(html).not.toContain('Site ID:')
   expect(html).toContain('delivery_uncertain_after_provider_send')
 })
+
+it('visar handläggarens pausorsak och förklarar ett saknat avtal i huvudvyn', async () => {
+  io.platform = true
+  io.status = 'failed'
+  io.pauseReason = 'Kunden vill avvakta till nästa vecka.'
+  io.failureReason = 'Aktivt nätägaravtal saknas. | grid_owner_id saknas. Systemet kan inte välja mottagande nätägare.'
+  const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: 'synthetic-request' }) }))
+  const visible = html.replace(/<details[\s\S]*?<\/details>/g, '')
+  expect(visible).toContain(io.pauseReason)
+  expect(visible).toContain('Aktivt nätägaravtal saknas.')
+  expect(visible).toContain('Välj mottagande nätägare.')
+  // Bevara originalet ordagrant i den redigerbara felorsaken. Annars ändras underlaget vid sparande.
+  expect(visible.match(/<textarea[^>]*name="failure_reason"[^>]*>([^<]*)<\/textarea>/)?.[1]).toBe(io.failureReason)
+  expect(visible.replace(/<textarea[^>]*name="failure_reason"[^>]*>[^<]*<\/textarea>/, '')).not.toContain('grid_owner_id')
+  expect(html).not.toContain('Försök skicka igen')
+})

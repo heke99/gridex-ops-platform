@@ -23,8 +23,35 @@ function connectionStatus(value: unknown) {
   return formatStatusLabel(typeof value === 'string' ? value : null, 'Status saknas', 'Okänd status. Kontrollera uppgifterna.')
 }
 
-function connectionAdvice(code: unknown) {
-  if (code === 'connection_test_failed') return 'Kontrollera anslutningsuppgifterna för bolaget och testa anslutningen igen.'
+const settingNames = new Map([
+  ['base_url', 'tjänsteadress'], ['token_url', 'adress för inloggning'],
+  ['client_id', 'klient-id'], ['client_secret', 'klienthemlighet'],
+  ['api_key', 'API-nyckel'], ['api_key_header', 'namn på rubriken för API-nyckeln'],
+])
+
+function failedTestAdvice(error: unknown) {
+  // Bara fältens svenska namn får lämna diagnostiken, aldrig leverantörens svar.
+  if (typeof error === 'string') {
+    const fields = /^Capway\/Aptic är inte färdigkonfigurerad \(([a-z_, ]+) saknas\)\.$/.exec(error)
+    if (fields) {
+      const names = fields[1].split(', ').map(key => settingNames.get(key))
+      if (names.every((name): name is string => Boolean(name))) {
+        return 'Komplettera ' + new Intl.ListFormat('sv-SE').format(names) + ' och testa anslutningen igen.'
+      }
+    }
+    if (error === 'Capway/Aptic API-key-konfiguration saknar key eller headernamn.') return 'Kontrollera API-nyckeln och namnet på rubriken för nyckeln.'
+    if (error === 'Capway OAuth-token begärdes för en API-key-konfiguration.') return 'Kontrollera om anslutningen ska använda OAuth eller API-nyckel.'
+    if (error === 'Capway/Aptic är inte färdigkonfigurerad (OAuth token_url/client_id/client_secret saknas).') return 'Kontrollera adress för inloggning, klient-id och klienthemlighet.'
+    if (/^Capway(?: token kunde inte hämtas \((401|403)\)|\/Aptic API (401|403)):/.test(error)) return 'Kontrollera inloggningsuppgifterna och bolagets behörighet hos Aptic.'
+    if (error.startsWith('Capway/Aptic API kunde inte nås:') || error === 'Capway token timeout') return 'Kontrollera nätverksanslutningen och tjänsteadressen. Testa igen om en stund.'
+    if (/^Capway(?: token kunde inte hämtas \(5\d\d\)|\/Aptic API 5\d\d):/.test(error)) return 'Aptic svarade med ett serverfel. Testa igen om en stund.'
+    if (error.startsWith('Capway token kunde inte hämtas (')) return 'Inloggningen hos Aptic misslyckades. Kontrollera adressen för inloggning och bolagets uppgifter.'
+  }
+  return 'Kontrollera anslutningsuppgifterna för bolaget och testa anslutningen igen.'
+}
+
+function connectionAdvice(code: unknown, error: unknown) {
+  if (code === 'connection_test_failed') return failedTestAdvice(error)
   if (code === 'connection_test_required') return 'Anslutningen behöver testas. Välj Testa Aptic-anslutning.'
   return 'Anslutningen behöver ses över. Be den som ansvarar för anslutningen att granska inställningarna.'
 }
@@ -338,7 +365,7 @@ export default async function BillingIntegrationsPage({
                 <div className="mt-3 text-xs text-slate-600">
                   Senaste test: {capwayLastTest.ok === true ? 'godkänt' : 'ej godkänt'}
                   {capwayLastTest.ok === false && !capwayIssues.some(issue => isObject(issue) && issue.code === 'connection_test_failed')
-                    ? ` · ${connectionAdvice('connection_test_failed')}`
+                    ? ` · ${connectionAdvice('connection_test_failed', capwayLastTest.error)}`
                     : ''}
                 </div>
               ) : null}
@@ -348,7 +375,7 @@ export default async function BillingIntegrationsPage({
                     const row = isObject(issue) ? issue : {}
                     return (
                       <div key={`${String(row.code ?? 'issue')}-${index}`}>
-                        • {connectionAdvice(row.code)}
+                        • {connectionAdvice(row.code, capwayLastTest.error)}
                       </div>
                     )
                   })}
