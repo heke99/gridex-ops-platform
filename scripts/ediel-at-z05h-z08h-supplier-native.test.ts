@@ -654,12 +654,9 @@ const answered={
  syntax:{answers:['CONTRL negative'],task:null},
  // The file is received but its line is neither accepted nor rejected: a person decides.
  open:{answers:['CONTRL positive'],task:{openLines:[1],contrlMissing:false}},
- // 22.1: without its application reference (311) the reply route of the CONTRL cannot be selected. The line is
- // answered by the negative APERAK, and the task tells a person that the CONTRL is not sent.
- contrlMissing:{answers:['APERAK negative'],task:{openLines:[],contrlMissing:true}},
 } as const
 // Expected outcome for each required field omitted from H05. 312 is never born as a message.
-const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','207country':'open','208country':'open',
+const omittedOutcome:Record<string,keyof typeof answered>={'311':'rejected','203':'open','207country':'open','208country':'open',
  '207':'syntax','208':'syntax','227':'syntax','233':'syntax','262':'syntax','250':'syntax',
  ...Object.fromEntries(['202','205','206','314','209','211','223','260','226','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
 function expectOnlyAnswerReview(before:ReturnType<typeof graph>,companyId:string,sourceId:string,outcome:keyof typeof answered='open'){

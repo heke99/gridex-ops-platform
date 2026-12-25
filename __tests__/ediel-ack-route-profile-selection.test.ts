@@ -438,6 +438,22 @@ describe('technical reply profile lookup after persistence',()=>{
     }
     expect(io.reads).toEqual([])
   })
+  // r4456: F-037
+  it('sends a source-bound CONTRL without reference only on its saved profile and unchanged transport',async()=>{
+    const bound={...technical(),application_reference:null,raw_payload:"UNA:+.? 'UNB+UNOC:3+OWN:ZZ+COUNTERPART:ZZ+261222:0800+SVAR1'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+FIL1+COUNTERPART:ZZ+OWN:ZZ+1'UNT+3+1'UNZ+1+SVAR1'"}
+    const saved=profile('selected',null,app,null)
+    configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null)},{...profile('utilts',null,'23-DDQ-E66-S',null),encryption_mode:'smime'}])
+    await expect(resolveSmtpRouteProfile(bound)).resolves.toMatchObject({id:'selected'})
+    configure([saved,{...profile('other',null,'23-DDQ-PRODAT',null),encryption_mode:'smime'}])
+    await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_scope_mismatch')
+    for(const row of [{...saved,receiver_ediel_id:'OTHER'},{...saved,is_enabled:false},{...saved,id:'replacement'},{...saved,company_id:'other'}]){
+      configure([row])
+      await expect(resolveSmtpRouteProfile(bound)).rejects.toThrow('ediel_ack_route_profile_required')
+    }
+    configure([saved])
+    for(const raw_payload of [bound.raw_payload.replace("+SVAR1'",`+SVAR1++${app}'`),bound.raw_payload.replace('+OWN:ZZ+COUNTERPART','+OTHER:ZZ+COUNTERPART'),bound.raw_payload.replace('+CONTRL:','+APERAK:')])
+      await expect(resolveSmtpRouteProfile({...bound,raw_payload})).rejects.toThrow('ediel_ack_route_profile_basis_required')
+  })
   const ref='23-DGI-E66-T'
   const draft={companyId:company,ackProfile:{family:'UTILTS_ERR' as const,code:'UTILTS_ERR',environment:'test' as const,applicationReference:ref}}
   it.each(['ERR','UTILTS_ERR'])('uses the same %s profile from draft to persisted wire BGM',async(code)=>{
