@@ -1,15 +1,12 @@
 {
- "sha": "43e52e18220f723c41d2e3b4f84f3d63d77edb77",
+ "sha": "c6a3ba12a30c2119d85030fe4d91e4719c467317",
  "shards": 1,
- "typecheck": false,
+ "typecheck": true,
  "files": [
-  "__tests__/daily-reconciliation-status.test.ts",
-  "__tests__/energy-lookup-cache-purge-cron.test.ts",
-  "__tests__/r4456-cron-restart.test.ts",
-  "__tests__/svk-backoff-metadata-write.test.ts",
-  "__tests__/svk-reconciliation-retry-bound.test.ts",
-  "__tests__/test-customer-wipe-storage-job.test.ts",
-  "__tests__/two-tenant-s2-scheduler-webhook-auth.test.ts"
+  "__tests__/customer-sites-business-view.test.ts",
+  "__tests__/ediel-r4456-serier-visning.test.ts",
+  "__tests__/invoice-file-distribution-feedback.test.ts",
+  "__tests__/r4456-self-billing-ui.test.ts"
  ],
  "native": []
 }
