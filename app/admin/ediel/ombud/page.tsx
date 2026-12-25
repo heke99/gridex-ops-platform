@@ -6,6 +6,8 @@ import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { AGENT_ACTIVATION_STOP, EDIEL_TRANSPORT_AGENT_RELATION } from '@/lib/ediel/tenant/transportAgentAgreement'
 import { supabaseService } from '@/lib/supabase/service'
 import { addCalendarDays, currentStockholmCalendarDate, stockholmDateForInstant } from '@/lib/time/stockholm'
+import { getCompanyStatusCopy } from '@/lib/tenant/governance'
+import { COMPANY_LIFECYCLE_TRANSITIONS } from '@/lib/tenant/lifecycle'
 import { isUuid } from '@/lib/validation/uuid'
 import { closeAgentMandateAction, createTransportAgentAction, saveAgentMandateAction, saveTransportAgentAgreementAction, setTransportAgentStatusAction } from './actions'
 
@@ -32,13 +34,38 @@ type Relation = {
 
 const input = 'mt-1 block w-full rounded border border-slate-400 p-2'
 
+function CompanyDecision({ status }: { status?: string | null }) {
+  if (!status || !Object.hasOwn(COMPANY_LIFECYCLE_TRANSITIONS, status)) {
+    return <p role="alert">Bolagets status kunde inte läsas. Ladda om sidan.</p>
+  }
+  const closed = status === 'closed'
+  return (
+    <section className="space-y-1 rounded border border-slate-300 p-4 text-sm">
+      <h2 className="font-semibold">
+        {closed ? 'Bolaget är stängt' : status === 'active' ? 'Bolaget är aktivt' : `Bolagets status · ${getCompanyStatusCopy(status).label}`}
+      </h2>
+      {closed
+        ? <p>En separat stängning är registrerad. Nya kundärenden kan inte öppnas. Historiken finns kvar.</p>
+        : <p>En superadministratör beslutar separat om stängning av bolaget. Ett avslutat ombudsuppdrag stänger inte bolaget.</p>}
+      {closed && <p>Kontrollera vem som kan slutföra sena mätvärden. Ett tidigare läsbeslut för mätvärdesarkivet räcker inte när bolaget är stängt.</p>}
+      {status === 'active' && <p>Bolaget kan skapa egna ärenden också efter att uppdraget har upphört.</p>}
+    </section>
+  )
+}
+
 export default async function OmbudPage({ searchParams }: { searchParams: Promise<{ company?: string; status?: string; message?: string }> }) {
   const context = await requirePlatformAdminAccess()
   const params = await searchParams
   const requested = typeof params.company === 'string' && isUuid(params.company) ? params.company : null
   const companyId = requested ?? context.companyId ?? null
 
-  const companies = await supabaseService.from('companies').select('id,name').order('name', { ascending: true }).limit(500)
+  const companies = await supabaseService.from('companies').select('id,name,status').order('name', { ascending: true }).limit(500)
+  const options = [...(companies.data ?? [])]
+  if (companyId && !companies.error && !options.some(company => company.id === companyId)) {
+    const selected = await supabaseService.from('companies').select('id,name,status').eq('id', companyId).maybeSingle()
+    if (selected.data) options.push(selected.data)
+  }
+  const companyStatus = options.find(company => company.id === companyId)?.status
   const [relations, roles, actors] = companyId
     ? await Promise.all([
         supabaseService.from('tenant_counterparty_relations')
@@ -69,12 +96,13 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
         <label className="min-w-0 grow text-sm">Bolag
           <select name="company" defaultValue={companyId ?? ''} className={input}>
             <option value="">Välj bolag</option>
-            {((companies.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => <option key={c.id} value={c.id}>{c.name ?? c.id}</option>)}
+            {options.map((c) => <option key={c.id} value={c.id}>{c.name ?? c.id}</option>)}
           </select>
         </label>
         <button type="submit" className="rounded bg-slate-900 px-4 py-2 text-white">Visa</button>
       </form>
       {!companyId && <p>Välj ett bolag.</p>}
+      {companyId && <CompanyDecision status={companyStatus} />}
       {companyId && <Publication company={companyId}/>}
       {readError && <p role="alert">Ombudsuppgifterna kunde inte läsas.</p>}
 
@@ -84,7 +112,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
         const envRoles = rolesByEnv.get(relation.environment) ?? []
         return (
           <article key={relation.id} className="space-y-3 rounded border border-slate-300 p-4">
-            <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : relation.is_enabled ? 'aktivt' : 'inaktivt'}</h2>
+            <h2 className="font-semibold">Ombud {ediel.get(relation.counterparty_actor_id) ?? relation.counterparty_actor_id} · {relation.environment === 'production' ? 'produktion' : 'test'} · {ended ? 'avslutat' : !relation.is_enabled ? 'inaktivt' : companyStatus === 'active' ? 'aktivt' : 'registrerat'}</h2>
             <p className="text-sm">Start {stockholmDateForInstant(relation.valid_from)} · {validTo ? `Första dagen utan uppdrag ${validTo}` : 'Inget slut angivet'}</p>
             <Evidence company={companyId} relation={relation.id} start={stockholmDateForInstant(relation.valid_from)} enabled={relation.is_enabled}/>
             <form action={saveTransportAgentAgreementAction} className="grid gap-3 sm:grid-cols-2">
@@ -114,7 +142,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
             </form>
             {relation.agent_notice_on ? (
               <section className="rounded bg-slate-50 p-3 text-sm">
-                <h3 className="font-semibold">Registrerat avslut</h3>
+                <h3 className="font-semibold">{ended ? 'Uppdraget har upphört' : `Uppdraget avslutas efter ${addCalendarDays(validTo, -1)}`}</h3>
                 <p>Varsel lämnat {relation.agent_notice_on} · Sista uppdragsdag {addCalendarDays(validTo, -1)}</p>
                 <p>Överlämning av öppna ärenden – {relation.agent_handover}</p>
                 <HandoverFollowup company={companyId} relation={relation.id} actor={context.userId} />
@@ -131,7 +159,7 @@ export default async function OmbudPage({ searchParams }: { searchParams: Promis
                     <span className="block">Ange referens till överlämningen eller att öppna ärenden saknas. Undvik kunduppgifter.</span>
                     <textarea required name="agent_handover" className={input} />
                   </label>
-                  <p className="sm:col-span-2">Kontrollera uppgifterna innan du sparar. Avslutet kan inte ändras här. Inget varsel skickas.</p>
+                  <p className="sm:col-span-2">Detta avslutar bara ombudsuppdraget. Kontrollera uppgifterna innan du sparar. Avslutet kan inte ändras här. Inget varsel skickas.</p>
                   <div><button type="submit" className="rounded bg-red-800 px-4 py-2 text-white">Registrera avslut</button></div>
                 </form>
               </details>
