@@ -5,6 +5,7 @@
 // sidan för hävningsunderlag. Formulären skickar till POST /api/admin/customer-legal/disconnection,
 // som kontrollerar behörighet och bolag och skriver granskningsloggen. Ett ja/nej-val som
 // lämnas obesvarat skickas inte, så ingenting antas till kundens nackdel eller fördel.
+import { SourceNotice, sourceFailure, sourceFeedback } from '@/lib/admin/sourceFeedback'
 import { useState, type FormEvent } from 'react'
 import { rescissionActionDay, reviewDayText } from '@/lib/customer-legal/complaintReviewDay'
 import { currentStockholmCalendarDate } from '@/lib/time/stockholm'
@@ -25,7 +26,7 @@ const defined = (input: Record<string, unknown>) => Object.fromEntries(Object.en
 /** Bygger begäran från formulärets fält. Exporteras för att provas mot den verkliga åtgärden. */
 export function disconnectionBody(kind: DisconnectionKind, form: FormData, choices: DisconnectionChoice[]): Record<string, unknown> {
   const choice = choices.find(c => c.key === value(form, 'scope'))
-  if (!choice) throw new Error('Välj kundens anläggning och avtal.')
+  if (!choice) throw new SourceNotice('Välj kundens anläggning och avtal.')
   const scope = { customerId: choice.customerId, contractId: choice.contractId, meteringPointId: choice.meteringPointId }
   if (kind === 'payment_demand') return defined({ kind, ...scope, demandReference: value(form, 'demandReference'),
     dispatchedOn: value(form, 'dispatchedOn'), dispatchReference: value(form, 'dispatchReference'),
@@ -136,11 +137,11 @@ export default function DisconnectionAssessmentForms({ choices }: { choices: Dis
       const response = await fetch('/api/admin/customer-legal/disconnection', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(disconnectionBody(kind, form, choices)) })
       const result = await response.json() as { error?: string; result?: unknown }
-      if (!response.ok) throw new Error(result.error ?? 'Uppgiften kunde inte registreras.')
+      if (!response.ok) throw sourceFailure(response.status, result)
       setFeedback(kind === 'review' ? 'Avbrottsprövningen är registrerad och ersätter tidigare prövning för samma avtal och anläggning.'
         : kind === 'payment_demand' ? 'Betalningsuppmaningen och dess utskick är registrerade.'
         : result.result === true ? 'Delgivningen är registrerad.' : 'Delgivningen var redan registrerad och har inte ändrats.')
-    } catch (error) { setFeedback(error instanceof Error ? error.message : 'Uppgiften kunde inte registreras.') } finally { setBusy(false) }
+    } catch (error) { setFeedback(sourceFeedback(error)) } finally { setBusy(false) }
   }
   const scope = <label className="block">Kund, avtal och anläggning<select aria-label="Kund, avtal och anläggning" name="scope" required defaultValue={choices[0]?.key ?? ''} className={control}>
     <option value="">Välj anläggning</option>{choices.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></label>

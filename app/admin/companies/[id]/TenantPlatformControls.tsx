@@ -1,3 +1,4 @@
+import { companyBlockerAdvice, mailSetupAdvice } from "@/lib/admin/operatorReadAdvice";
 import Link from "next/link";
 import { supabaseService } from "@/lib/supabase/service";
 import ContractDeleteControl from "@/components/admin/contracts/ContractDeleteControl";
@@ -156,8 +157,10 @@ function statusLabel(status: string) {
       return "Arkiverat";
     case "expired":
       return "Utgånget";
-    default:
+    case "draft":
       return "Utkast";
+    default:
+      return "Kontrollera publiceringsstatus";
   }
 }
 
@@ -178,7 +181,7 @@ function contractTypeLabel(value: string) {
     case "mixed":
       return "Mix";
     default:
-      return value;
+      return "Kontrollera avtalstyp";
   }
 }
 
@@ -244,23 +247,10 @@ type SafeRowsResult<T> = {
 };
 
 function databaseErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  const value = error as {
-    message?: unknown;
-    code?: unknown;
-    details?: unknown;
-    hint?: unknown;
-  } | null;
-  const parts = [
-    value?.code,
-    value?.message,
-    value?.details,
-    value?.hint,
-  ].filter(
-    (part): part is string =>
-      typeof part === "string" && part.trim().length > 0,
-  );
-  return parts.join(" · ") || "Okänt databasfel";
+  if (error && typeof error === "object" && "code" in error && error.code === "42501") {
+    return "Åtkomst nekades. Kontrollera din behörighet för bolaget.";
+  }
+  return "Uppgifterna kunde inte läsas. Läs in sidan på nytt innan du fortsätter.";
 }
 
 async function safeRows<T>(
@@ -509,7 +499,7 @@ export default async function TenantPlatformControls({
         sourceOfferId: diagnoseContractId,
         readiness: null,
         deletion_preview: null,
-        error: "Det valda canonical avtalet hittades inte för bolaget.",
+        error: "Det valda avtalet hittades inte för bolaget.",
       };
     } else {
       try {
@@ -708,7 +698,7 @@ export default async function TenantPlatformControls({
         <div className="rounded-3xl border border-red-200 bg-red-50 p-5 text-red-900 shadow-sm">
           <p className="font-black">Vissa avtalsuppgifter kunde inte laddas</p>
           <p className="mt-1 text-sm">
-            Systemet visar inte dessa fel som tomma listor. Rätta databasschemat
+            Systemet visar inte dessa fel som tomma listor. Kontrollera anslutningen
             eller behörigheten innan avtal publiceras.
           </p>
           <ul className="mt-3 space-y-1 text-sm">
@@ -804,7 +794,7 @@ export default async function TenantPlatformControls({
                     contract.status === "active" &&
                       contract.is_active !== false
                       ? "Internt aktivt"
-                      : (contract.status ?? "Utkast"),
+                      : (contract.status === "draft" ? "Utkast" : "Kontrollera avtalsstatus"),
                   )}
                 </div>
                 <p className="mt-3 text-xs font-semibold leading-5 text-slate-600">
@@ -856,9 +846,7 @@ export default async function TenantPlatformControls({
                     {selectedDiagnostic.readiness.blockers.map(
                       (blocker, index) => (
                         <li key={`${blocker.code ?? "readiness"}-${index}`}>
-                          <strong>{blocker.code ?? "blockerad"}</strong>
-                          {blocker.field ? ` · ${blocker.field}` : ""}
-                          {blocker.message ? `: ${blocker.message}` : ""}
+                          <strong>{companyBlockerAdvice(blocker.code)}</strong>
                         </li>
                       ),
                     )}
@@ -868,11 +856,10 @@ export default async function TenantPlatformControls({
                   <ul className="mt-3 list-disc rounded-xl border border-red-200 bg-red-50 p-3 pl-7 text-xs text-red-900">
                     {deletionPreview.blockers.map((blocker, index) => (
                       <li key={`${blocker.reason ?? "delete"}-${index}`}>
-                        <strong>{blocker.reason ?? "blockerad"}</strong>
+                        <strong>Kontrollera kopplingar till avtalet innan du försöker radera det.</strong>
                         {typeof blocker.count === "number"
                           ? ` · ${blocker.count} st`
                           : ""}
-                        {blocker.message ? `: ${blocker.message}` : ""}
                       </li>
                     ))}
                   </ul>
@@ -914,11 +901,11 @@ export default async function TenantPlatformControls({
       >
         <div className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
           <h3 className="text-lg font-black text-slate-950">
-            Publicera canonical avtal på hemsidan
+            Publicera avtal på hemsidan
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Skapa och redigera avtalet på den gemensamma Avtalssidan. Här
-            aktiveras endast webbkanalen för en redan readiness-godkänd och
+            aktiveras endast webbkanalen för en redan granskad och
             publicerad version. Ingen separat pris-, juridik- eller produktkopia
             skapas.
           </p>
@@ -944,7 +931,7 @@ export default async function TenantPlatformControls({
                 className="min-w-0 w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm font-semibold"
               >
                 <option value="" disabled>
-                  Välj canonical avtal
+                  Välj avtal
                 </option>
                 {publishableContracts.map((contract) => (
                   <option key={contract.id} value={contract.id}>
@@ -955,8 +942,8 @@ export default async function TenantPlatformControls({
             </label>
             {publishableContracts.length === 0 ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900">
-                Det finns ingen publicerad canonical avtalsversion att aktivera
-                på hemsidan. Slutför readiness och publicera först under
+                Det finns ingen publicerad avtalsversion att aktivera
+                på hemsidan. Slutför granskningen och publicera först under
                 Avtal.
               </div>
             ) : null}
@@ -971,7 +958,7 @@ export default async function TenantPlatformControls({
             href={`/admin/contracts?company_id=${companyId}`}
             className="mt-3 inline-flex rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-black text-slate-700 hover:bg-slate-50"
           >
-            Öppna canonical avtalsadministration
+            Öppna avtalshanteringen
           </Link>
         </div>
 
@@ -1065,20 +1052,20 @@ export default async function TenantPlatformControls({
                   </div>
                   {offer.readiness_status ? (
                     <div className="mt-3 text-xs font-bold text-slate-600">
-                      Readiness: {offer.readiness_status}
+                      Publiceringskontroll: {offer.readiness_status === "ready" ? "klar" : "kontrollera avtalet"}
                     </div>
                   ) : null}
                   {issues.length > 0 ? (
                     <ul className="mt-3 list-disc rounded-2xl border border-amber-200 bg-amber-50 p-4 pl-8 text-xs font-semibold text-amber-900">
                       {issues.map((issue) => (
-                        <li key={issue}>{issue}</li>
+                        <li key={issue}>{companyBlockerAdvice(issue)}</li>
                       ))}
                     </ul>
                   ) : null}
                   {blockers.length > 0 ? (
                     <ul className="mt-3 list-disc rounded-2xl border border-red-200 bg-red-50 p-4 pl-8 text-xs font-semibold text-red-900">
                       {blockers.map((blocker) => (
-                        <li key={blocker}>{blocker}</li>
+                        <li key={blocker}>{companyBlockerAdvice(blocker)}</li>
                       ))}
                     </ul>
                   ) : null}
@@ -1087,11 +1074,11 @@ export default async function TenantPlatformControls({
                   >
                     <strong>
                       {apiDiagnostic?.api_visible
-                        ? "API-status: skickas ut till tenantens hemsida."
+                        ? "API-status: skickas ut till bolagets hemsida."
                         : "API-status: skickas inte ut ännu."}
                     </strong>
                     <div className="mt-1 break-all">
-                      Endpoint:{" "}
+                      API-adress:{" "}
                       {apiDiagnostic?.endpoint_path ??
                         "/api/v1/website/public-contracts"}{" "}
                       · API-klienter med läsbehörighet:{" "}
@@ -1102,15 +1089,15 @@ export default async function TenantPlatformControls({
                     {apiBlockers.length > 0 ? (
                       <ul className="mt-2 list-disc pl-5">
                         {apiBlockers.map((blocker) => (
-                          <li key={blocker}>{blocker}</li>
+                          <li key={blocker}>{companyBlockerAdvice(blocker)}</li>
                         ))}
                       </ul>
                     ) : null}
                   </div>
                   <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
-                    <strong className="text-slate-800">Readiness och raderingspreview:</strong>{" "}
+                    <strong className="text-slate-800">Publiceringskontroll och förhandsgranskning av radering:</strong>{" "}
                     {!sourceContractId ? (
-                      "Canonical källa saknas."
+                      "Avtalsunderlag saknas."
                     ) : selectedDiagnostic?.error ? (
                       <span className="font-bold text-red-800">
                         {selectedDiagnostic.error}
@@ -1122,7 +1109,7 @@ export default async function TenantPlatformControls({
                         deletionPreview?.removable_system_dependencies ?? {},
                       ).reduce<number>((sum, value) => sum + Number(value || 0), 0)} tekniska rader kan tas bort atomiskt.`
                     ) : (
-                      `Permanent radering är blockerad: ${deleteReasons.join(" · ") || "affärshistorik eller osäker canonical relation"}. Arkivering bevarar kundhistoriken.`
+                      `Permanent radering är blockerad: ${deleteReasons.length ? "kontrollera kopplingarna till avtalet" : "affärshistorik eller oklar avtalskoppling"}. Arkivering bevarar kundhistoriken.`
                     )}
                     {sourceContractId ? (
                       <Link
@@ -1130,17 +1117,15 @@ export default async function TenantPlatformControls({
                         className="mt-2 block font-black text-indigo-700 underline"
                       >
                         {selectedDiagnostic
-                          ? "Kör om readiness och delete preview"
-                          : "Kör readiness och delete preview"}
+                          ? "Kör om kontroll och förhandsgranskning"
+                          : "Kör kontroll och förhandsgranskning"}
                       </Link>
                     ) : null}
                     {readinessDetails.length > 0 ? (
                       <ul className="mt-3 list-disc pl-5 text-amber-900">
                         {readinessDetails.map((blocker, index) => (
                           <li key={`${blocker.code ?? "readiness"}-${index}`}>
-                            <strong>{blocker.code ?? "blockerad"}</strong>
-                            {blocker.field ? ` · ${blocker.field}` : ""}
-                            {blocker.message ? `: ${blocker.message}` : ""}
+                            <strong>{companyBlockerAdvice(blocker.code)}</strong>
                           </li>
                         ))}
                       </ul>
@@ -1149,11 +1134,10 @@ export default async function TenantPlatformControls({
                       <ul className="mt-3 list-disc pl-5 text-red-900">
                         {deleteBlockers.map((blocker, index) => (
                           <li key={`${blocker.reason ?? "delete"}-${index}`}>
-                            <strong>{blocker.reason ?? "blockerad"}</strong>
+                            <strong>Kontrollera kopplingar till avtalet innan du försöker radera det.</strong>
                             {typeof blocker.count === "number"
                               ? ` · ${blocker.count} st`
                               : ""}
-                            {blocker.message ? `: ${blocker.message}` : ""}
                           </li>
                         ))}
                       </ul>
@@ -1165,11 +1149,11 @@ export default async function TenantPlatformControls({
                         href={`/admin/contracts?company_id=${companyId}&edit_offer=${offer.source_contract_offer_id}`}
                         className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-black text-slate-700 hover:bg-slate-50"
                       >
-                        Visa canonical version
+                        Visa avtalsversion
                       </Link>
                     ) : (
                       <span className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-black text-red-800">
-                        Canonical källa saknas – publicering blockerad
+                        Avtalsunderlag saknas – publicering blockerad
                       </span>
                     )}
                     {offer.source_contract_offer_id &&
@@ -1257,7 +1241,7 @@ export default async function TenantPlatformControls({
                       : client.status === "paused"
                         ? "amber"
                         : "red",
-                    client.status,
+                    client.status === "active" ? "Aktiv" : client.status === "paused" ? "Pausad" : "Kontrollera status",
                   )}
                 </div>
                 <div
@@ -1399,7 +1383,7 @@ export default async function TenantPlatformControls({
                     <td className="px-4 py-3 text-slate-700">
                       {row.template_name ?? row.template_key ?? "Mall saknas"}
                       <div className="text-xs text-slate-500">
-                        {row.template_key ?? "template saknas"}
+                        {row.template_key ?? "mall saknas"}
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -1441,7 +1425,7 @@ export default async function TenantPlatformControls({
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
-                      {issues.join(", ") || "Klar"}
+                      {issues.map(mailSetupAdvice).join(" ") || "Klar"}
                     </td>
                   </tr>
                 );

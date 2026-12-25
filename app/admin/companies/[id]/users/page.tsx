@@ -1,3 +1,4 @@
+import { companyActionAdvice } from '@/lib/admin/operatorReadAdvice'
 import Link from 'next/link'
 import { randomUUID } from 'node:crypto'
 import { redirect } from 'next/navigation'
@@ -77,7 +78,7 @@ function ActionBanner({ success, error }: { success?: string; error?: string }) 
           : 'rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800'
       }
     >
-      {success ?? error}
+      {success ?? companyActionAdvice(error)}
     </div>
   )
 }
@@ -99,9 +100,9 @@ function membershipStatusTone(status: string) {
 
 
 function authStatusCopy(status: 'auth_ok' | 'missing_auth_user' | 'auth_lookup_failed') {
-  if (status === 'auth_ok') return { label: 'Auth OK', tone: 'border-emerald-200 bg-emerald-50 text-emerald-800' }
-  if (status === 'missing_auth_user') return { label: 'Auth saknas', tone: 'border-red-200 bg-red-50 text-red-800' }
-  return { label: 'Auth oklar', tone: 'border-amber-200 bg-amber-50 text-amber-800' }
+  if (status === 'auth_ok') return { label: 'Konto verifierat', tone: 'border-emerald-200 bg-emerald-50 text-emerald-800' }
+  if (status === 'missing_auth_user') return { label: 'Inloggningskonto saknas', tone: 'border-red-200 bg-red-50 text-red-800' }
+  return { label: 'Kontot kunde inte verifieras', tone: 'border-amber-200 bg-amber-50 text-amber-800' }
 }
 
 function StatusBadge({ status }: { status: CompanyOperationalStatus }) {
@@ -162,9 +163,9 @@ export default async function CompanyUsersPage({
     .catch(() => ({ clients: [], failed: true }))
   const usersResult = await listCompanyUsersForGovernance(company.id)
     .then((rows) => ({ rows, error: null as string | null }))
-    .catch((error: unknown) => ({
+    .catch(() => ({
       rows: [],
-      error: error instanceof Error ? error.message : 'Kunde inte läsa bolagets användare.',
+      error: 'Läs in sidan på nytt. Kontrollera din behörighet om listan fortfarande saknas.',
     }))
   const users = usersResult.rows
   const usersLoadError = usersResult.error
@@ -209,9 +210,9 @@ export default async function CompanyUsersPage({
             <p className="mt-1 text-2xl font-semibold text-slate-950">{disabledUsers}</p>
           </div>
           <div className="rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm">
-            <p className="text-sm font-medium text-red-700">Saknar Auth</p>
+            <p className="text-sm font-medium text-red-700">Saknar inloggningskonto</p>
             <p className="mt-1 text-2xl font-semibold text-red-950">{missingAuthUsers}</p>
-            <p className="mt-1 text-xs leading-5 text-red-800">Dessa kan inte logga in förrän Auth-konto finns.</p>
+            <p className="mt-1 text-xs leading-5 text-red-800">Dessa kan inte logga in förrän ett inloggningskonto finns.</p>
           </div>
           <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
             <p className="text-sm font-medium text-amber-700">Historik bevaras</p>
@@ -256,7 +257,7 @@ export default async function CompanyUsersPage({
                 <select name="membership_role" aria-label="Bolagsroll för inbjudan" defaultValue="admin" className="rounded-2xl border border-slate-300 px-4 py-3 text-sm">
                   <option value="owner">Ägare</option>
                   <option value="admin">Administratör</option>
-                  <option value="operations">Operations</option>
+                  <option value="operations">Drift</option>
                   <option value="support">Kundnära drift</option>
                   <option value="viewer">Läsroll</option>
                 </select>
@@ -300,7 +301,7 @@ export default async function CompanyUsersPage({
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Användare</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Bolagsroll</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Status</th>
-                  <th className="px-6 py-4 text-left font-semibold text-slate-700">Auth</th>
+                  <th className="px-6 py-4 text-left font-semibold text-slate-700">Inloggning</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Senast</th>
                   <th className="px-6 py-4 text-left font-semibold text-slate-700">Åtgärder</th>
                 </tr>
@@ -313,17 +314,17 @@ export default async function CompanyUsersPage({
                       <p className="mt-0.5 text-xs text-slate-700">{user.email ?? user.invitedEmail ?? 'E-post saknas'}</p>
                       <details className="mt-1 text-[11px] text-slate-500">
                         <summary className="cursor-pointer select-none font-medium text-slate-500 hover:text-slate-700">Tekniska ID</summary>
-                        <p className="mt-1 break-all">Auth-ID: {user.userId}</p>
+                        <p className="mt-1 break-all">Konto-id: {user.userId}</p>
                         <p className="break-all">Koppling-ID: {user.membershipId}</p>
                       </details>
                     </td>
-                    <td className="px-5 py-3 text-slate-700">{user.membershipRole}</td>
+                    <td className="px-5 py-3 text-slate-700">{({ owner: 'Ägare', admin: 'Administratör', operations: 'Drift', support: 'Kundnära drift', viewer: 'Läsroll' } as Record<string, string>)[user.membershipRole] ?? 'Kontrollera rollen'}</td>
                     <td className="px-5 py-3">
                       <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${membershipStatusTone(user.status)}`}>
                         {formatStatusLabel(user.status)}
                       </span>
                       {user.userStatus && user.userStatus !== 'active' ? (
-                        <p className="mt-1 text-xs text-red-700">Global: {user.userStatus}</p>
+                        <p className="mt-1 text-xs text-red-700">Kontostatus: {user.userStatus === 'removed_from_company' ? 'Borttagen från bolaget' : user.userStatus === 'disabled' ? 'Avstängd' : 'Behöver granskas'}</p>
                       ) : null}
                     </td>
                     <td className="px-5 py-3">
@@ -332,7 +333,7 @@ export default async function CompanyUsersPage({
                         return <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${auth.tone}`}>{auth.label}</span>
                       })()}
                       {user.authStatus !== 'auth_ok' ? (
-                        <p className="mt-1 max-w-[190px] text-xs leading-5 text-red-700">Användaren finns i appdata men saknas/kan inte verifieras i Supabase Authentication.</p>
+                        <p className="mt-1 max-w-[190px] text-xs leading-5 text-red-700">Kontrollera inloggningskontot innan du ändrar åtkomsten.</p>
                       ) : null}
                     </td>
                     <td className="px-5 py-3 text-xs leading-5 text-slate-700">
@@ -347,7 +348,7 @@ export default async function CompanyUsersPage({
                           <select name="membership_role" aria-label={`Bolagsroll för ${user.email || user.invitedEmail || user.fullName || user.userId}`} defaultValue={user.membershipRole} className="rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs">
                             <option value="owner">Ägare</option>
                             <option value="admin">Administratör</option>
-                            <option value="operations">Operations</option>
+                            <option value="operations">Drift</option>
                             <option value="support">Kundnära drift</option>
                             <option value="viewer">Läsroll</option>
                           </select>

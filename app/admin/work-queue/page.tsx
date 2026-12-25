@@ -83,6 +83,7 @@ type QueueItem = {
   customerLabel: string
   title: string
   description: string
+  technicalDetail?: string | null
   status: string
   priority: 'low' | 'normal' | 'high' | 'critical'
   createdAt: string | null
@@ -251,6 +252,14 @@ function taskTypeLabel(value: unknown): string {
   return operationTypeLabel(value)
 }
 
+// Summeringsvyn ersätter understreck med blanksteg när en rubrik saknas.
+// Översätt kända uppgiftstyper men lämna handläggarens egen text intakt.
+function queueLabel(text: string): string {
+  const key = text.trim().replaceAll(' ', '_')
+  return operationTypeLabel(key, /^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(text)
+    ? 'Öppna ärendet och kontrollera uppgifterna.' : text)
+}
+
 function requestQueueDescription(status: string, fallback: string): string {
   switch (status) {
     case 'missing_authorization':
@@ -365,11 +374,12 @@ export default async function AdminWorkQueuePage() {
     source: row.source,
     customerId: row.customerId,
     customerLabel: row.customerLabel,
-    title: row.title,
-    description: isPlatformAdmin ? row.description
-      : row.source === 'Uppgiftsbegäran' ? requestQueueDescription(row.status, 'Uppgiftsbegäran behöver granskas.')
+    title: queueLabel(row.title),
+    technicalDetail: isPlatformAdmin && ['Uppgiftsbegäran', 'Nätägare'].includes(row.source) ? row.description : null,
+    description: row.source === 'Uppgiftsbegäran' ? requestQueueDescription(row.status, 'Uppgiftsbegäran behöver granskas.')
       : row.source === 'Nätägare' ? 'Kontrollera nätägarbegäran innan du går vidare.'
-      : row.description,
+      : row.source === 'Leverantörsbyte' ? 'Öppna begäran och kontrollera leverantörsbytets status.'
+      : queueLabel(row.description),
     status: row.status,
     priority: row.priority,
     createdAt: row.createdAt,
@@ -410,7 +420,8 @@ export default async function AdminWorkQueuePage() {
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: taskTypeLabel(job.job_type),
-      description: isPlatformAdmin ? job.last_error ?? 'Automationssteget behöver granskas innan kedjan kan fortsätta.' : job.status === 'failed'
+      technicalDetail: isPlatformAdmin ? job.last_error : null,
+      description: job.status === 'failed'
         ? 'Åtgärden kunde inte slutföras. Kontrollera nästa steg innan du går vidare.'
         : 'Ärendet behöver granskas innan nästa steg kan fortsätta.',
       status: job.status,
@@ -533,7 +544,8 @@ export default async function AdminWorkQueuePage() {
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: processState?.title ?? (isOperationActionRequired({ status }) ? 'Uppgiftsbegäran behöver åtgärd' : `Väntar på ${target}`),
-      description: processState?.description ?? diagnostic ?? requestQueueDescription(status, 'Uppgiftsbegäran behöver granskas.'),
+      technicalDetail: processState?.description ? null : diagnostic,
+      description: processState?.description ?? requestQueueDescription(status, 'Uppgiftsbegäran behöver granskas.'),
       status,
       priority: processState?.priority ?? (['missing_authorization', 'blocked', 'negative_aperak', 'route_missing'].includes(String(row.status)) ? 'high' : 'normal'),
       createdAt: dateValue(row.created_at),
@@ -553,7 +565,8 @@ export default async function AdminWorkQueuePage() {
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: 'Begäran till nätägare',
-      description: diagnostic ?? 'Kontrollera nätägarbegäran innan du går vidare.',
+      technicalDetail: diagnostic,
+      description: 'Kontrollera nätägarbegäran innan du går vidare.',
       status: String(row.status ?? 'pending'),
       priority: row.status === 'failed' ? 'high' : 'normal',
       createdAt: dateValue(row.created_at),
@@ -589,7 +602,8 @@ export default async function AdminWorkQueuePage() {
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: failed || reviewRequired ? 'Nätägarbegäran behöver granskning' : waiting ? 'Väntar på anläggningssvar' : 'Nätägarbegäran redo att skickas',
-      description: diagnostic ?? description,
+      technicalDetail: diagnostic,
+      description,
       status: failed ? 'failed' : reviewRequired ? status : waiting ? 'waiting_response' : status,
       priority: failed || reviewRequired ? 'high' : status === 'ready_to_send' ? 'normal' : 'low',
       createdAt: dateValue(row.updated_at) ?? dateValue(row.created_at),
@@ -856,6 +870,12 @@ export default async function AdminWorkQueuePage() {
                         <div className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-800">{item.source}</div>
                         <div className="mt-1 font-semibold text-slate-900">{item.title}</div>
                         <div className="mt-1 max-w-xl text-xs leading-5 text-slate-600">{item.description}</div>
+                        {isPlatformAdmin && item.technicalDetail ? (
+                          <details className="mt-1 text-xs text-slate-600">
+                            <summary className="cursor-pointer">Teknisk information</summary>
+                            <p className="mt-1 break-words">{item.technicalDetail}</p>
+                          </details>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         <p>{operationActionStatusLabel(item.status)}</p>
