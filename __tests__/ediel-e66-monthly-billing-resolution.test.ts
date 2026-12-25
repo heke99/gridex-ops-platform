@@ -1,5 +1,5 @@
 // masterplan: U-03, AT-U-03, U-10, AT-U-10
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { ingestUtiltsE66MeteringValues } from '@/lib/ediel/metering/meteringValueEngine'
@@ -625,6 +625,14 @@ describe('E66 tenant and point attribution during consumption preparation', () =
 })
 
 it.each(['valid', 'point', 'customer', 'site', 'company', 'fallback', 'no sent period', 'grid owner'] as const)('checks the %s E66 billing link against the matched IDE', async mode => {
+  const { supabaseService } = await import('@/lib/supabase/service')
+  const rpc = vi.spyOn(supabaseService, 'rpc').mockImplementation((async (name: string, args: Record<string, unknown>) => {
+    expect(name).toBe('gridex_metering_supply_period_match_v1')
+    expect(args).toEqual({ p_company_id: message.company_id, p_metering_point_id: 'point',
+      p_start: '2026-06-30T22:00:00.000Z', p_end: '2026-07-31T22:00:00.000Z' })
+    return { data: { status: 'matched', customerId: 'customer', supplyPeriodId: 'period' }, error: null }
+  }) as unknown as typeof supabaseService.rpc)
+  onTestFinished(() => rpc.mockRestore())
   const message = observationHandoffMessage('2026-10-21')
   const runtime = runUtiltsRuntimeForMessage(message)
   const owner = { customerId: 'customer', siteId: 'site', meteringPointId: 'point', gridOwnerId: 'grid' }

@@ -12,7 +12,11 @@ type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({ rpc: vi.fn(), event: vi.fn(), metering: [] as Row[], normalized: [] as Row[] }))
 vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => {} }))
 vi.mock('@/lib/events/domainEvents', () => ({ emitDomainEvent: db.event }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: db.rpc, from(table: string) {
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { async rpc(name: string, args: Row) {
+  if (name !== 'gridex_metering_supply_period_match_v1') return db.rpc(name, args)
+  expect(args).toEqual({ p_company_id: 'tenant-a', p_metering_point_id: 'point-a', p_start: o.periodStart, p_end: o.periodEnd })
+  return { data: { status: 'matched', customerId: 'customer-a', supplyPeriodId: 'period-a' }, error: null }
+}, from(table: string) {
   const filters: Array<[string, unknown]> = []
   let max = Infinity
   const query = {
@@ -47,7 +51,7 @@ const input = (source: 'rev1' | 'rev2'): NormalizedMeteringValueInput => {
 /** What the atomic SQL commits: a new metering revision, its current projection, and the replaced predecessor. */
 function commit(source: 'rev1' | 'rev2', tamper?: (successor: Row) => void) {
   const first = source === 'rev1'
-  const meter: Row = { id: `meter-${source}`, company_id: 'tenant-a', metering_point_id: 'point-a', canonical_dedupe_key: key,
+  const meter: Row = { id: `meter-${source}`, company_id: 'tenant-a', metering_point_id: 'point-a', customer_id: 'customer-a', canonical_dedupe_key: key,
     previous_value_id: first ? null : 'meter-rev1', source_ediel_message_id: source,
     source_transaction_reference: first ? revision1.transactionId : revision2.transactionId, revision_number: first ? 1 : 2, value_kwh: first ? 12 : 18 }
   if (!first) Object.assign(db.normalized[0], { revision_status: 'replaced', status: 'replaced', replaced_by_value_id: meter.id })

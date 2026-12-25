@@ -15,7 +15,7 @@ const { Client } = createRequire(import.meta.url)('pg') as {
 }
 
 function command(bin: string, ...args: string[]) {
-  return execFileSync(bin, args, { encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C' } })
+  return execFileSync(bin, args, { encoding: 'utf8', env: { NODE_ENV: 'test', PATH: process.env.PATH, LC_ALL: 'C' } })
 }
 
 export class LocalCluster {

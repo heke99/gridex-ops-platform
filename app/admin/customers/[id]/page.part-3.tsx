@@ -197,6 +197,10 @@ export function CustomerCommunicationSection({
                   {log.error_message ? (
                     <div className="text-xs text-red-700">
                       {mailFailure(log.error_message)}
+                      <details>
+                        <summary>Teknisk information</summary>
+                        {log.error_message}
+                      </details>
                     </div>
                   ) : null}
                 </td>
