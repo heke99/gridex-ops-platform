@@ -1,3 +1,4 @@
+import { testFeedback } from './feedback'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -101,23 +102,6 @@ function testEnvironment(value: string | null | undefined) {
 
 function testRole(value: string) {
   return value === 'supplier' ? 'Elleverantör' : value === 'esco' ? 'Energitjänsteföretag' : 'Okänd roll'
-}
-
-function testFeedback(status: string, message: string) {
-  if (status === 'success') return 'Kontrollera resultatet i testhistoriken. Öppna AGT eller Systemtester för att fortsätta.'
-  if ([
-    'Bolag, testkund, Ediel-meddelande och fakturamånad krävs.',
-    'Bolag, testkund och fakturamånad krävs.',
-    'EDIFACT-filen får vara högst 2 MB.',
-    'Ladda upp en EDIFACT-fil eller klistra in EDIFACT-innehåll.',
-  ].includes(message)) return message
-  if (message === 'Den uppladdade EDIFACT-filen är tom.') return 'EDIFACT-filen är tom. Välj en fil med innehåll.'
-  if (message === 'Testlås saknas.') return 'Testlåset saknas. Läs in testlåsen på nytt.'
-  if (message === 'Ogiltigt Testcenter-scenario.') return 'Välj ett giltigt testscenario.'
-  if (message === 'Välj bolag/tenant.') return 'Välj ett bolag innan du fortsätter.'
-  if (message === 'Välj testfall.' || message === 'Starta detta prov under Systemtester för att kontrollera utgångsläget.') return message
-  if (message === 'Välj en giltig aktörsroll explicit.') return 'Välj aktörsroll i listan.'
-  return 'Testet kunde inte bekräftas. Kontrollera testunderlaget, körningshistoriken och aktiva testlås.'
 }
 
 export default async function EdielTestCenterPage({ searchParams }: TestCenterPageProps) {

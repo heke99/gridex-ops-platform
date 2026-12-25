@@ -216,3 +216,11 @@ it('visar nästa steg vid ett okänt ansökningsfel utan intern databastext', as
   expect(text).toContain('Öppna ansökan och kontrollera uppgifterna')
   expect(text).not.toMatch(/PRIVATE_DETAIL|internal_error|insert_contract/)
 })
+
+it('behåller nätägarens avslag även när den tekniska texten är okänd', async () => {
+  io.rows = [application({ status: 'failed', work_state: 'failed', error_stage: 'insert_contract',
+    error_message: 'permission denied PRIVATE_DETAIL', error_code: 'grid_owner_rejected_request' })]
+  const text = visibleText(renderToStaticMarkup(await ApplicationsPage({ searchParams: Promise.resolve({}) })))
+  expect(text).toContain('Nätägaren avvisade begäran')
+  expect(text).not.toMatch(/PRIVATE_DETAIL|grid_owner_rejected_request/)
+})

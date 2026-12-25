@@ -1,6 +1,9 @@
 import { gridexBlockerLabel } from '@/lib/ediel/businessLabels'
 
 const advice: Record<string, string> = {
+  ediel_transport_prodat_cancelled: 'PRODAT-meddelandet har annullerats. Kontrollera ärendet och skicka inte om originalet.',
+  ediel_transport_aperak_cancelled: 'APERAK-kvittensen har annullerats. Kontrollera originalmeddelandet och kvittenshistoriken.',
+  ediel_resume_deadline: 'Kontrollera sista sändningsdag efter stoppet. Granska underlaget innan du fortsätter.',
   outbox_item_missing_message: 'Originalet saknas. Kontrollera vilken fil som hör till raden.',
   ediel_historical_transport_receipt_unavailable: 'Transportkvittot saknas. Stäm av tidigare sändning före ett nytt försök.',
   'Superseded: Ediel-meddelandet har redan tekniskt skickats.': 'Meddelandet har redan sänts. Skicka det inte igen.',
@@ -87,6 +90,12 @@ export function outboxErrorText(lastError: unknown, blocked = false): string | n
   if (lastError.includes('ediel_permission_termination_date_not_today')) return 'Uppsägningen skickades inte: den bär ett tidigare datum. Begär uppsägningen igen, så skapas en ny med dagens datum.'
   if (lastError.includes('ediel_permission_correction_date_not_today')) return 'Rättelsen skickades inte: den bär ett tidigare datum. Gör om rättelsen med dagens datum.'
   if (lastError === 'Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.') return lastError
+  const edition = 'outbound_dispatch_prodat_edition_expired: '
+  if (lastError.startsWith(edition)) {
+    const hint = lastError.slice(edition.length).trim()
+    if (/^(Meddelandet är skrivet med en PRODAT-utgåva|PRODAT-utgåvan byttes|Gör ett nytt underlag)/.test(hint)) return hint
+    return 'PRODAT-utgåvan gäller inte längre. Gör ett nytt underlag.'
+  }
   // GX168 har en svensk motivering mellan felkoden och den fasta följden.
   if ((lastError.startsWith('ediel_new_business_stopped: ') && lastError.endsWith(' Nya affärer får inte sändas.')) ||
       (lastError.startsWith('ediel_new_business_handler_required: ') && lastError.endsWith(' En handläggare måste ta ärendet, eftersom det har en frist.'))) {

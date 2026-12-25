@@ -95,3 +95,16 @@ it('visar vilka uppgifter som saknas för testet', async () => {
   const html = renderToStaticMarkup(await TestCenter({ searchParams: Promise.resolve({ runStatus: 'error', runMessage }) }))
   expect(html).toContain(runMessage)
 })
+
+it.each([
+  ['Ett AGT-test är redan aktivt. Avsluta eller markera det som misslyckat innan du startar ett nytt.', 'Ett AGT-test är redan aktivt.'],
+  ['Fakturatest blockerad: billing-underlaget innehåller mätvärdesluckor.', 'Mätvärden saknas'],
+  ['Test Center fakturamånad måste anges som YYYY-MM.', 'Ange fakturamånaden som ÅÅÅÅ-MM.'],
+  ['ambiguous_active_ediel_mailbox_binding', 'Flera aktiva brevlådor'],
+  ['Okänt Ediel-testfall: PRIVATE_DETAIL', 'Välj ett känt testfall'],
+])('förklarar teststoppet %s', async (runMessage, expected) => {
+  const { default: TestCenter } = await import('@/app/admin/ediel/test-center/page')
+  const html = renderToStaticMarkup(await TestCenter({ searchParams: Promise.resolve({ runStatus: 'error', runMessage }) }))
+  expect(html).toContain(expected)
+  expect(html).not.toContain('PRIVATE_DETAIL')
+})

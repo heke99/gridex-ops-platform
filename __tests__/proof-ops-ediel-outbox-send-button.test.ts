@@ -67,6 +67,10 @@ it.each([
   ['Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.', 'Den här sänds aldrig.'],
   ['Sändning pausad i väntan på nytt certifikat.', 'Sändning pausad i väntan på nytt certifikat.'],
   ['receiver_certificate_directory_unavailable', 'provas igen automatiskt'],
+  ['outbound_dispatch_prodat_edition_expired: Meddelandet är skrivet med en PRODAT-utgåva som inte gäller i dag. Gör ett nytt underlag.', 'Meddelandet är skrivet med en PRODAT-utgåva som inte gäller i dag. Gör ett nytt underlag.'],
+  ['outbound_dispatch_prodat_edition_expired: PRODAT-utgåvan byttes innan meddelandet lämnades ut. Gör ett nytt underlag med den utgåva som gäller.', 'PRODAT-utgåvan byttes innan meddelandet lämnades ut.'],
+  ['ediel_transport_prodat_cancelled', 'PRODAT-meddelandet har annullerats'],
+  ['ediel_transport_aperak_cancelled', 'APERAK-kvittensen har annullerats'],
   ['canonical_production_not_live:paused', 'pausad'],
   ['first_live_send_approval_required', 'första produktionsutskicket'],
   ['receiver_ediel_id_missing', 'Mottagarens Ediel-ID saknas'],
@@ -78,7 +82,7 @@ it.each([
   try {
     const html = renderToStaticMarkup(await EdielOutboxPage())
     expect(html).toContain(expected)
-    expect(html).not.toMatch(/PRIVATE_DETAIL|ediel_new_business_|receiver_not_ready|canonical_production_/)
+    expect(html).not.toMatch(/PRIVATE_DETAIL|outbound_dispatch_|ediel_transport_|ediel_new_business_|receiver_not_ready|canonical_production_/)
   } finally {
     rows[1].last_error = previous
   }

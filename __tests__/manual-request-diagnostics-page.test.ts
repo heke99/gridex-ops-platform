@@ -131,3 +131,14 @@ it('ger ett nästa steg vid saknad fullmakt utan att visa databasfel', async () 
   expect(html).toContain('Sökning efter anläggning')
   expect(html).not.toMatch(/PRIVATE_DETAIL|unknown_failure|blocked_missing_poa|facility_lookup|dispatch:|>unknown</)
 })
+
+it.each([
+  ['poa_attachment_mismatch', 'Kontrollera att rätt fullmakt är bifogad'],
+  ['grid_owner_verification_required', 'Verifiera nätägaren'],
+  ['post_send_projection_failed', 'Kontrollera leveransen'],
+  ['manual_follow_up_no_longer_waiting', 'Läs det senaste svaret'],
+])('ger en åtgärd för manuell e-postkod %s', async (code, expected) => {
+  const { mailFailure } = await import('@/lib/ui/mailLabels')
+  expect(mailFailure(code)).toContain(expected)
+  expect(mailFailure('PRIVATE_DETAIL')).not.toContain('PRIVATE_DETAIL')
+})
