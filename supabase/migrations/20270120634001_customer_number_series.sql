@@ -11,7 +11,10 @@ DECLARE
 BEGIN
  -- Compare the whole prefix and separator literally. Never cast an unrestricted
  -- imported suffix, even if it is entirely numeric.
- SELECT greatest(candidate, max(n) + 1) INTO candidate
+ -- If imports reach the last reservable number, search from the saved
+ -- counter instead. A reservation must also store its successor as bigint.
+ SELECT CASE WHEN max(n) = 9223372036854775806 THEN candidate
+             ELSE greatest(candidate, max(n) + 1) END INTO candidate
  FROM (
   SELECT CASE WHEN right(c.customer_number, digits) ~ '^[1-9][0-9]*$'
               THEN right(c.customer_number, digits)::numeric END AS n
@@ -20,13 +23,16 @@ BEGIN
     AND length(c.customer_number)=length(p_prefix)+1+digits
     AND left(c.customer_number, length(p_prefix)+1)=p_prefix||'-'
  ) AS series
- WHERE n < 9223372036854775807; -- A reservation also stores its successor as bigint.
+ WHERE n < 9223372036854775807;
 
  -- At rollover there may already be imported numbers of the new width.
- WHILE EXISTS (SELECT FROM public.customers c WHERE c.company_id=p_company_id
+ WHILE candidate < 9223372036854775807 AND EXISTS (SELECT FROM public.customers c WHERE c.company_id=p_company_id
                AND c.customer_number=p_prefix||'-'||candidate::text) LOOP
   candidate:=candidate+1;
  END LOOP;
+ IF candidate = 9223372036854775807 THEN
+  RAISE EXCEPTION 'customer number sequence exhausted' USING ERRCODE='22003';
+ END IF;
  RETURN candidate;
 END $$;
 REVOKE ALL ON FUNCTION public.gridex_customer_number_candidate_v1(uuid,text,bigint)

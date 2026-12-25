@@ -150,6 +150,9 @@ describe('customer series after 24.5', () => {
     await db.query(`insert into public.company_customer_number_sequences(company_id,prefix,next_number)
       values($1,'AB2',1000000000000000000)`, [id])
     await customer(id, 'AB2-9999999999999999999')
+    await customer(id, 'AB2-9223372036854775807')
+    // A counter reservation must also fit its successor, even at this width.
+    await customer(id, 'AB2-9223372036854775806')
     expect(await customer(id)).toBe('AB2-1000000000000000000')
   }))
 
