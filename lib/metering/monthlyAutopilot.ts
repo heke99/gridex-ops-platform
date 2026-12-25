@@ -29,6 +29,7 @@ export type MeteringAutopilotResult = {
   requested: number
   review: number
   stopped: number
+  failedCustomerIds?: readonly string[]
   decisions: Array<{
     meteringPointId: string
     customerId: string | null
@@ -82,7 +83,7 @@ export async function runMeteringMarketDataAutopilot(input: {
   })
   const decisions: MeteringAutopilotResult['decisions'] = []
 
-  for (const point of points) {
+  const checkPoint = async (point: MeteringPointRow) => {
     const customerId = text(point.customer_id)
     const siteId = text(point.customer_site_id) ?? text(point.site_id)
     const gridOwnerId = text(point.grid_owner_id)
@@ -101,7 +102,7 @@ export async function runMeteringMarketDataAutopilot(input: {
         })
       }
       decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes: ['unsafe_metering_scope'] })
-      continue
+      return
     }
 
     const requirement = requirements.get(point.id)
@@ -120,7 +121,7 @@ export async function runMeteringMarketDataAutopilot(input: {
     const issueCodes = [...new Set(completeness.issues.map((issue) => issue.code))]
     if (issueCodes.includes('unsafe_metering_scope')) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'STOP', issueCodes })
-      continue
+      return
     }
     // Values too coarse for the contract are requested again at the contract's resolution.
     const missing = issueCodes.some((code) =>
@@ -129,7 +130,7 @@ export async function runMeteringMarketDataAutopilot(input: {
 
     if (!missing && !unsafeForBilling) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'AUTO', issueCodes })
-      continue
+      return
     }
 
     if (requirement?.meterCannotDeliver) {
@@ -145,12 +146,12 @@ export async function runMeteringMarketDataAutopilot(input: {
         actorUserId: input.actorUserId,
       })
       decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
-      continue
+      return
     }
 
     if (missing && !e73RequestAllowed(bounds.end, input.now ?? new Date())) {
       decisions.push({ meteringPointId: point.id, customerId, decision: 'WAIT', issueCodes })
-      continue
+      return
     }
 
     if (missing) {
@@ -219,7 +220,7 @@ export async function runMeteringMarketDataAutopilot(input: {
         })
         decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes, error: message })
       }
-      continue
+      return
     }
 
     await createCustomerDataTask({
@@ -238,9 +239,38 @@ export async function runMeteringMarketDataAutopilot(input: {
     decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes })
   }
 
+  let taskFailure: Error | undefined
+  const failedCustomers = new Set<string>()
+  for (const point of points) {
+    try {
+      await checkPoint(point)
+    } catch (error) {
+      // A broken page cursor, schema or permission is a shared failure. Never
+      // decide on partial pages, nor substitute a market request for a review.
+      const code = String((error as {code?: unknown} | null)?.code ?? '')
+      const customerId = text(point.customer_id)
+      if (!customerId || /^(42|XX)/.test(code) ||
+          (error instanceof Error && error.message === 'metering_completeness_cursor_not_advanced')) throw error
+      failedCustomers.add(customerId)
+      const description = `Kontrollera mätvärden för ${input.billingMonth}. Månadskontrollen kunde inte slutföras för mätpunkten.`
+      try {
+        await createCustomerDataTask({
+          companyId: input.companyId, customerId, customerSiteId: text(point.customer_site_id) ?? text(point.site_id),
+          meteringPointId: point.id, actorUserId: input.actorUserId, taskType: 'invoice_review_required',
+          description, matchDescription: true, requirePersisted: true, priority: 'high',
+        })
+      } catch {
+        taskFailure = new Error('Handläggningsuppgiften kunde inte sparas.')
+      }
+      decisions.push({ meteringPointId: point.id, customerId, decision: 'REVIEW', issueCodes: [], error: description })
+    }
+  }
+  if (taskFailure) throw taskFailure
+
   return {
     companyId: input.companyId,
     billingMonth: input.billingMonth,
+    ...(failedCustomers.size ? { failedCustomerIds: [...failedCustomers] } : {}),
     checked: decisions.length,
     complete: decisions.filter((row) => row.decision === 'AUTO').length,
     requested: decisions.filter((row) => row.decision === 'RETRY').length,

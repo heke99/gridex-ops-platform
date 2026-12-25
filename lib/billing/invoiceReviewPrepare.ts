@@ -710,6 +710,7 @@ type PreparationInput = {
   billingUnderlayId?: string | null
   priceTimelineReviewContractIds?: readonly string[]
   freshPriceableUnderlayIds?: readonly string[]
+  failedCustomerIds?: readonly string[]
 }
 
 export async function prepareInvoiceDraftsForReview(input: PreparationInput, run?: { id: string; lockToken: string }) {
@@ -722,7 +723,7 @@ export async function prepareInvoiceDraftsForReview(input: PreparationInput, run
     } as never)
     if (error) throw error
     if (data !== true) throw new MonthIncompleteError()
-    return prepareLockedMonth({ ...input, billingMonth })
+    return prepareLockedMonth({ ...input, billingMonth }, Boolean(run))
   }
   // The monthly owner already holds this lease. Every other caller takes
   // the same lease before reading the last run and keeps it through writes.
@@ -739,7 +740,16 @@ export async function prepareInvoiceDraftsForReview(input: PreparationInput, run
   }
 }
 
-async function prepareLockedMonth(input: PreparationInput) {
+async function prepareLockedMonth(input: PreparationInput, automated: boolean) {
+  async function review(row: Row, step: string) {
+    if (!automated) return
+    const { leaveBillingReview } = await import('./monthlyReview')
+    const customerId = text(row.customer_id)
+    await leaveBillingReview(input.companyId, customerId
+      ? { customerId, meteringPointId: text(row.metering_point_id) }
+      : { table: 'billing_underlays', id: String(row.id) },
+    `Kontrollera fakturautkast för ${input.billingMonth}. ${step}`, input.actorUserId)
+  }
 
   const customerScope = input.customerId === undefined || input.customerId === null ? null : text(input.customerId)
   const underlayScope = input.billingUnderlayId === undefined || input.billingUnderlayId === null
@@ -755,7 +765,10 @@ async function prepareLockedMonth(input: PreparationInput) {
   const includeSeriesBasis = Boolean(input.freshPriceableUnderlayIds?.length && input.priceTimelineReviewContractIds?.length)
   const allUnderlays = await loadUnderlays(input.companyId, input.billingMonth, includeSeriesBasis,
     { customerId: customerScope, underlayId: underlayScope })
+  // A failed refresh must not prepare last run's rows, even in a grouped invoice.
+  const failedCustomers = new Set(automated ? input.failedCustomerIds : [])
   const underlays = allUnderlays.filter((row) =>
+    !failedCustomers.has(String(row.customer_id)) &&
     (!customerScope || text(row.customer_id) === customerScope) &&
     (!underlayScope || text(row.id) === underlayScope),
   )
@@ -827,6 +840,7 @@ async function prepareLockedMonth(input: PreparationInput) {
       else created += 1
     } catch (error) {
       failed += 1
+      await review(group[0], 'Samlingsfakturan kunde inte beredas.')
       groupErrorCodes.add(error instanceof GroupedDraftError ? error.code : 'invoice_group_prepare_failed')
       errors.push({ billingUnderlayId: String(group[0].id), error: preparationMessage(error, 'Samlingsfakturan kunde inte beredas.') })
     }
@@ -867,12 +881,13 @@ async function prepareLockedMonth(input: PreparationInput) {
               (text(row.customer_site_id) ?? text(row.site_id)) === siteId)) continue
       }
       const members = candidates.map(row => String(row.id))
-      const result = await supabaseService.rpc('gridex_prepare_test_price_series_by_underlays_v1', {
+      const result = await Promise.resolve().then(() => supabaseService.rpc('gridex_prepare_test_price_series_by_underlays_v1', {
         p_company_id: input.companyId, p_actor_user_id: input.actorUserId,
         p_billing_month: input.billingMonth, p_underlay_ids: members,
-      })
-      const receipt = result.data as { invoiceId?: unknown; existing?: unknown } | null
-      if (result.error || typeof receipt?.invoiceId !== 'string' || typeof receipt.existing !== 'boolean') {
+      })).catch(() => null)
+      const receipt = result?.data as { invoiceId?: unknown; existing?: unknown } | null
+      if (!result || result.error || typeof receipt?.invoiceId !== 'string' || typeof receipt.existing !== 'boolean') {
+        await review(candidates[0], 'Prisperioderna kunde inte beredas.')
         errors.push({ billingUnderlayId: members[0], error: 'Testfakturans prisperioder behöver granskas före beredning.' })
         continue
       }
@@ -883,6 +898,7 @@ async function prepareLockedMonth(input: PreparationInput) {
       if (configurationCaptured) {
         for (const id of members) invoiceReviewHolds.delete(id)
       } else {
+        await review(candidates[0], 'Kontrollera prisperiodernas betalvillkor.')
         errors.push({ billingUnderlayId: members[0], error: configurationCaptured === null
           ? 'Testfakturans betalvillkor kunde inte sparas just nu.'
           : 'Testfakturans bekräftade betalvillkor behöver granskas.' })
@@ -915,6 +931,7 @@ async function prepareLockedMonth(input: PreparationInput) {
       else created += 1
     } catch (error) {
       failed += 1
+      await review(underlay, 'Fakturautkastet kunde inte skapas.')
       errors.push({ billingUnderlayId: underlayId, error: preparationMessage(error, 'Fakturautkastet kunde inte skapas.') })
     }
   })

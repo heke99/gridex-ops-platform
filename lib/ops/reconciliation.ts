@@ -242,7 +242,7 @@ async function checkInvoiceRunTotals(context: CheckContext): Promise<Reconciliat
     if (runError) throw runError
     if (!runs) throw new Error('invoice_export_run_scope_unavailable')
 
-    const state: { failure?: { cause: unknown } } = {}
+    const state: { failure?: { cause: unknown }; incomplete?: boolean } = {}
     // Four runs with two counts each keep the read bounded at eight requests in flight.
     const byRun = await mapWithConcurrency(runs, 4, async (run) => {
       if (state.failure) return null
@@ -257,7 +257,18 @@ async function checkInvoiceRunTotals(context: CheckContext): Promise<Reconciliat
           .select('id', { count: 'exact', head: true })
           .eq('company_id', companyId)
           .eq('export_run_id', runId)
-        const [total, sent] = await Promise.all([countItems(), countItems().in('status', ['sent', 'credited'])])
+        // Both reads belong to this run. Wait for both before using the slot
+        // again, even if one rejects. An unanswered run is never counted.
+        const [allItems, sentItems] = await Promise.allSettled([
+          Promise.resolve().then(countItems),
+          Promise.resolve().then(() => countItems().in('status', ['sent', 'credited'])),
+        ])
+        if (allItems.status === 'rejected' || sentItems.status === 'rejected') {
+          state.incomplete = true
+          return null
+        }
+        const total = allItems.value
+        const sent = sentItems.value
         if (total.error) throw total.error
         if (sent.error) throw sent.error
         if (total.count === null || sent.count === null ||
@@ -277,6 +288,7 @@ async function checkInvoiceRunTotals(context: CheckContext): Promise<Reconciliat
     return [{
       ...base,
       count: mismatched.length,
+      ...(state.incomplete ? { error: 'invoice_export_run_counts_unavailable' } : {}),
       sampleIds: mismatched.slice(0, SAMPLE_LIMIT),
     }]
   } catch (error) {

@@ -864,7 +864,7 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
   const actorPattern = '^[[:space:]]*[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}[[:space:]]*$'
   function dueQuery(diagnostic = false) {
     const query = supabaseService.from('invoice_export_items')
-      .select('id,company_id,metadata,next_retry_at,updated_at', diagnostic ? { count: 'exact', head: true } : undefined)
+      .select('id,company_id,customer_id,metadata,next_retry_at,updated_at', diagnostic ? { count: 'exact', head: true } : undefined)
       .eq('status', 'failed_retryable')
       .lte('next_retry_at', cutoff)
     return input.companyId ? query.eq('company_id', input.companyId) : query
@@ -896,8 +896,23 @@ export async function processDueApprovedInvoiceRetries(input: { companyId?: stri
       }
     } catch (error) {
       failed += 1
-      if (error instanceof InvoiceProviderConfigError) await parkConfigurationError(companyId, itemId, error)
-      else frozen = error instanceof OutboundFrozenError && error.channel === 'invoice_export'
+      frozen = error instanceof OutboundFrozenError && error.channel === 'invoice_export'
+      if (error instanceof InvoiceProviderConfigError) {
+        try { await parkConfigurationError(companyId, itemId, error) }
+        catch { console.warn('[invoice-approved-retries] configuration update unavailable') }
+      }
+      const customerId = text(item.customer_id)
+      if (!frozen && customerId && objectValue(error).code !== 'automation_already_running') {
+        try {
+          // A stopped company must not receive new writes, even on an error path.
+          await requireCompanyOperationalForWrites(companyId)
+          const { leaveBillingReview } = await import('./monthlyReview')
+          await leaveBillingReview(companyId, { customerId, meteringPointId: null },
+            `Kontrollera exportpost ${itemId}. Stäm av leverantörens kvittens innan ett nytt försök görs.`, actor)
+        } catch {
+          console.warn('[invoice-approved-retries] review unavailable')
+        }
+      }
     }
     if (frozen) {
       const retryAt = text(item.next_retry_at)
