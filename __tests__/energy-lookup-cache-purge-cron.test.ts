@@ -20,7 +20,8 @@ vi.mock('@/lib/supabase/service', () => {
     return q
   }
   return { supabaseService: {
-    rpc: (...args: unknown[]) => io.rpc(...args),
+    rpc: (name: string, ...args: unknown[]) => name === 'gridex_acquire_automation_lock' || name === 'gridex_release_automation_lock'
+      ? Promise.resolve({ data: true, error: null }) : io.rpc(name, ...args),
     from: (table: string) => query(table === 'energy_geodata_versions'
       ? { version_key: 'v1', verified_at: new Date().toISOString(), source_url: 'https://svk.example.test', metadata: { layer_id: 1 } }
       : null),

@@ -14,6 +14,7 @@ vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string) => {
     db.rpcCalls.push(name)
+    if (name === 'gridex_acquire_automation_lock' || name === 'gridex_release_automation_lock') return { data: true, error: null }
     if (name === 'gridex_reconcile_grid_owner_mappings_v1') return { data: null, error: db.reconcileError }
     return { data: 0, error: null }
   },
