@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import {requireAdminPageAccess} from '@/lib/admin/guards'
 import {createSupabaseServerClient} from '@/lib/supabase/server'
 import {supabaseService} from '@/lib/supabase/service'
@@ -15,7 +16,7 @@ export default async function BilateralProdatPage({searchParams}:{searchParams:P
   // Shared public catalog metadata after the actual server company/read guard.
   // Selection grants no source or bilateral authority; native scope rechecks it.
   supabaseService.from('ediel_rule_packs').select('id,guide_version,guide_revision').eq('family','PRODAT').eq('market','electricity').in('status',['active','transition']).eq('guide_version','26.A').eq('guide_revision','3').limit(20),
-  supabaseService.from('grid_owners').select('id,name,environment').eq('company_id',companyId).eq('is_active',true).in('environment',['test','production']).order('name').limit(500),
+  supabaseService.from('grid_owners').select('id,name,environment').or(`company_id.is.null,${postgrestEq('company_id', companyId)}`).eq('is_active',true).in('environment',['test','production']).order('name').limit(500),
   // AV05: Z03H har ett eget godkännande av en superadmin och går inte genom arkivet nedanför.
   listBilateralAgreements({companyId,actorUserId:access.userId}).catch(()=>null),
  ])

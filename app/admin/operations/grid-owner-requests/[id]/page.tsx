@@ -299,7 +299,7 @@ export default async function GridOwnerRequestDetailPage({ params }: PageProps) 
  .eq('id', request.authorization_document_id)
  .maybeSingle()
  : Promise.resolve({ data: null, error: null }),
- listGridOwners(supabase),
+ listGridOwners(supabase, { companyId: requestCompanyId }),
  listOutboundRequestsByCustomerId(request.customer_id),
  readRequestMessages(),
  readRequestMeteringHistory(),

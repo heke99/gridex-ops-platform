@@ -1,3 +1,4 @@
+import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
 import { DEFAULT_UNA, escapeEdifactData } from '@/lib/ediel/core/una'
@@ -346,7 +347,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
       .eq('grid_owner_id',ownerId).eq('id',siteId).maybeSingle(),
     db.from('metering_points').select('*').eq('company_id',companyId).eq('customer_id',customerId)
       .eq('grid_owner_id',ownerId).eq('site_id',siteId).eq('id',pointId).maybeSingle(),
-    db.from('grid_owners').select('*').eq('company_id',companyId).eq('environment',environment)
+    db.from('grid_owners').select('*').or(`company_id.is.null,${postgrestEq('company_id', companyId)}`).eq('environment',environment)
       .eq('is_active',true).eq('id',ownerId).maybeSingle(),
     db.from('communication_routes').select('*').eq('company_id',companyId)
       .eq('grid_owner_id',ownerId).eq('is_active',true).eq('id',routeId).maybeSingle(),
@@ -648,7 +649,7 @@ async function checkDgi(input: {
     db.from('tenant_actor_identifiers').select('identifier_value,valid_from,valid_to').eq('company_id',companyId)
       .eq('environment',environment).eq('actor_id',actorId).eq('identifier_type','EdielId')
       .lte('valid_from',now).or('valid_to.is.null,valid_to.gt.' + now).maybeSingle(),
-    db.from('grid_owners').select('ediel_id').eq('company_id',companyId).eq('environment',environment)
+    db.from('grid_owners').select('ediel_id').or(`company_id.is.null,${postgrestEq('company_id', companyId)}`).eq('environment',environment)
       .eq('id',ownerId).eq('platform_market_actor_id',networkActorId).eq('is_active',true).maybeSingle(),
   ])
   if (original.error || !original.data || provider.error || !provider.data || network.error || !network.data ||
@@ -695,7 +696,7 @@ export async function staffE73Document(input: {
       .eq('grid_owner_id',ownerId).eq('id',siteId).maybeSingle(),
     db.from('metering_points').select('meter_point_id').eq('company_id',companyId).eq('customer_id',customerId)
       .eq('grid_owner_id',ownerId).eq('site_id',siteId).eq('id',pointId).maybeSingle(),
-    db.from('grid_owners').select('platform_market_actor_id,ediel_id').eq('company_id',companyId)
+    db.from('grid_owners').select('platform_market_actor_id,ediel_id').or(`company_id.is.null,${postgrestEq('company_id', companyId)}`)
       .eq('environment',environment).eq('is_active',true).eq('id',ownerId).maybeSingle(),
   ])
   if (site.error || point.error || owner.error || !site.data || !point.data || !owner.data ||

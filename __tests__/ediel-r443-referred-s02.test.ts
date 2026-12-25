@@ -113,7 +113,7 @@ it('compares registered terms only for a qualified own IDE without recording cus
       customerId: uuid(3), siteId: uuid(4), meteringPointId: uuid(5) }] }
   const owner = { platform_market_actor_id: uuid(6) }
   const row = { id: uuid(7), source_reference: 'signed', valid_from: '2025-01-01T00:00:00Z', valid_to: null, terms }
-  const query = { lte: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() }
+  const query = { limit: vi.fn().mockResolvedValue({ data: [owner] }), lte: vi.fn().mockReturnThis(), or: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn() }
   const from = vi.fn().mockReturnValue(query)
   const directory = { data: [{ actor_id: uuid(6), valid_from: null, valid_to: null }], count: 1 }
   const lookup = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), in: vi.fn().mockResolvedValue(directory) }
@@ -134,7 +134,7 @@ it('compares registered terms only for a qualified own IDE without recording cus
   }
   expect(from).not.toHaveBeenCalled()
   const respond = (data: unknown, error: unknown = null) => {
-    query.maybeSingle.mockResolvedValueOnce({ data: owner }).mockResolvedValueOnce({ data, error })
+    query.maybeSingle.mockResolvedValueOnce({ data, error })
   }
   expect(mocks.conflicts).not.toHaveBeenCalled()
   respond(row)
@@ -156,7 +156,6 @@ it('compares registered terms only for a qualified own IDE without recording cus
     ['capability_code','utilts_s02'], ['is_enabled',true]]) expect(query.eq).toHaveBeenCalledWith(...pair)
   for (const bad of [{ actor_id: uuid(9) }, { valid_from: '2026-10-02' }, { valid_to: '2026-10-09' }, { valid_to: '2026-10-10' }]) {
     from.mockClear()
-    query.maybeSingle.mockResolvedValueOnce({ data: owner })
     lookup.in.mockResolvedValueOnce({ data: [{ ...directory.data[0], ...bad }], count: 1 })
     expect(await review()).toEqual([])
     expect(from.mock.calls.map(args => args[0])).toEqual(["grid_owners"])

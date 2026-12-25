@@ -976,7 +976,7 @@ export async function resolveCustomerSiteGridOwner(input: {
   const knownGridAreaCode = input.gridAreaCode ?? clean(site.grid_area_code)
   const knownPriceArea = priceArea(site.price_area_code)
   const knownVerification = knownGridOwnerId
-    ? await getGridOwnerVerification(knownGridOwnerId).catch(() => null)
+    ? await getGridOwnerVerification(knownGridOwnerId, input.companyId).catch(() => null)
     : null
 
   const resolved: EnergyResolverResult = knownGridOwnerId && knownVerification?.verificationStatus === 'verified' && knownVerification.verifiedForCustomerFlow

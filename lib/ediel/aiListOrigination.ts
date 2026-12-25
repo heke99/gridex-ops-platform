@@ -31,7 +31,7 @@ export async function loadAiListOriginBasis(input:AiListOriginRequest,route:Awai
   const {data:point,error}=await supabaseService.from('metering_points').select('id,company_id,customer_id,customer_site_id,site_id').eq('id',input.meteringPointId).eq('company_id',input.companyId).eq('customer_id',input.customerId).abortSignal(AbortSignal.timeout(2000)).maybeSingle()
   if(error||!point||(point.customer_site_id??point.site_id)!==site.id)throw new Error('ai_list_metering_point_scope_mismatch')
  }
- const gridOwner=site.grid_owner_id?await getGridOwnerById(supabaseService,site.grid_owner_id):null
+ const gridOwner=site.grid_owner_id?await getGridOwnerById(supabaseService,site.grid_owner_id, input.companyId):null
  const cutoffAt=new Date().toISOString()
 
  let query=supabaseService.from('customer_supply_periods').select('id,company_id,customer_id,metering_point_id,start_date,end_date,actual_start_date,actual_end_date',{count:'exact'}).eq('company_id',input.companyId).eq('customer_id',input.customerId)
