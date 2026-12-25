@@ -46,7 +46,7 @@ export type NormalizedMeteringValueInput = {
 }
 
 export type NormalizeResult =
-  | { status: 'stored'; meteringValueId: string; normalizedMeteringValueId: string; meteringValue: MeteringValueRow; warnings: string[] }
+  | { status: 'stored'; quarantined?: boolean; meteringValueId: string; normalizedMeteringValueId: string; meteringValue: MeteringValueRow; warnings: string[] }
   | { status: 'needs_review' | 'blocked_duplicate'; warnings: string[]; reason: string }
 
 function nonEmpty(value: string | null | undefined): string | null {
@@ -290,9 +290,16 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
     return { status: 'needs_review', reason: 'utilts_consumption_binding_conflict:metering_ownership_changed', warnings }
   }
   if (!meterValue?.id) throw new Error('atomic_metering_ingest_missing_result')
+  // E13 removes the customer until a single period covers the whole interval.
+  const quarantined = input.immutableAttribution && input.boundContract?.messageCode === 'E66'
+    && input.direction === 'consumption' && meterValue.customer_id === null
+    && 'status' in meterValue && meterValue.status === 'quarantined'
+    && 'billing_gate_status' in meterValue && meterValue.billing_gate_status === 'blocked'
+    && 'billing_status' in meterValue && meterValue.billing_status === 'blocked'
+    && 'supply_period_id' in meterValue && meterValue.supply_period_id === null
   if (input.immutableAttribution && (!meterValue.source_ediel_message_id ||
       meterValue.company_id !== input.companyId || meterValue.metering_point_id !== resolved.meteringPointId ||
-      meterValue.customer_id !== resolved.customerId)) {
+      (!quarantined && meterValue.customer_id !== resolved.customerId))) {
     throw new Error('atomic_bound_metering_source_scope')
   }
 
@@ -313,6 +320,9 @@ export async function normalizeAndStoreMeteringValue(input: NormalizedMeteringVa
   }
   if (!normalizedMeteringValueId) throw new Error('atomic_metering_projection_missing_or_ambiguous')
 
+  if (quarantined) {
+    return { status: 'stored', quarantined, meteringValueId: meterValue.id, normalizedMeteringValueId, meteringValue: meterValue, warnings }
+  }
   await emitDomainEvent({
     companyId: input.companyId,
     eventType: 'metering_values.updated',

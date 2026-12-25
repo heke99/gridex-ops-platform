@@ -59,8 +59,8 @@ async function prepare(db: PGlite) {
   await insertMigrationReferenceRows(db, ['gridex_ediel_retention.invoice_file_catalog', 'gridex_ediel_readiness.source_editions',
     'gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_transport.technical_expectation_editions',
     'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
-  // De två profilernas värden är de som regelverkets migreringar ger; de skrivs där i flera steg.
-  for (const [code, subtype, reason, process, event] of [['Z04', 'L', 'Z22', 'supplier_switch_confirmation', 'confirm_supplier_change'], ['Z05', 'LK', 'Z23', 'existing_supply_end_customer_change', 'end_existing_supply']]) {
+  // Profilernas värden är de som regelverkets migreringar ger; de skrivs där i flera steg.
+  for (const [code, subtype, reason, process, event] of [['Z04', 'A', 'Z26', 'assigned_supply', 'assigned_supply_notified'], ['Z04', 'L', 'Z22', 'supplier_switch_confirmation', 'confirm_supplier_change'], ['Z05', 'LK', 'Z23', 'existing_supply_end_customer_change', 'end_existing_supply']]) {
     await db.query(`insert into ediel_message_profiles(rule_pack_id,message_code,transaction_subtype,direction,business_process,profile_key,profile,is_enabled)
       select id,'${code}',$1,'inbound',$2,'PRODAT:${code}:'||$1||':26.A:r3',$3::jsonb,true from ediel_rule_packs where family='PRODAT' and guide_version='26.A'`,
       [subtype, process, JSON.stringify({
@@ -82,7 +82,7 @@ async function prepare(db: PGlite) {
   for (const c of principals.slice(1)) await quietly(db, `insert into tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
     values ('${c.id}','test','${gridex.actor}','ediel_transport_agent',true,'2025-01-01','EDI-${c.ediel}','2025-01-01','{electricity_supplier}','2025-01-01');`)
 }
-async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' | 'Z05', receivedAt = new Date().toISOString()): Promise<string> {
+export async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' | 'Z05', receivedAt = new Date().toISOString()): Promise<string> {
   const messageId = randomUUID(), mail = randomUUID(), parsed = randomUUID()
   const reference = /UNB\+UNOC:3\+[^+]*\+[^+]*\+[^+]*\+([^+]+)/.exec(wire)![1]
   await quietly(db, `insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)
@@ -93,7 +93,7 @@ async function receive(db: PGlite, c: Company, wire: string, code: 'Z04' | 'Z05'
       sender_ediel_id,receiver_ediel_id,interchange_reference,inbound_email_message_id,mailbox_message_id,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
     select $1,$2,'test','inbound','edifact','PRODAT','${code}','received',$3,'{}'::jsonb,$4::timestamptz,'23-DDQ-PRODAT',$5,$6,$7,$8::uuid,$8::uuid::text,pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
     from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:${code}:'||$9||':26.A:r3'`,
-    [messageId, c.id, wire, receivedAt, NETWORK, gridex.ediel, reference, mail, code === 'Z04' ? 'L' : 'LK'])
+    [messageId, c.id, wire, receivedAt, NETWORK, gridex.ediel, reference, mail, code === 'Z04' ? wire.includes("CAV+Z26'") ? 'A' : 'L' : 'LK'])
   await db.query('select ediel_record_inbound_reception_v1($1,$2,$3,$4,$5)', [c.id, messageId, c.actor, mail, parsed])
   return messageId
 }
