@@ -9,7 +9,7 @@ const rows = (table: string, column?: string): Value => pick => [pick(table, col
 const fixed = (value: unknown): Value => () => value
 
 export const ARGUMENTS: Record<string, Value> = {
-  p_company_id: fixed(COMPANY.A), p_company: fixed(COMPANY.A), c: fixed(COMPANY.A), p_provider_company_id: fixed(COMPANY.A), p_outbox_company_id: fixed(COMPANY.A),
+  p_company_id: fixed(COMPANY.A), p_company: fixed(COMPANY.A), c: fixed(COMPANY.A), p_provider_company_id: fixed(COMPANY.A), p_outbox_company_id: fixed(COMPANY.A), p_company_ids: fixed([COMPANY.A]),
   p_customer_id: row('customers'), p_customer: row('customers'), customer: row('customers'), p_primary_customer_id: row('customers'), p_new_customer_id: row('customers'),
   p_customer_ids: rows('customers'), p_root_ids: rows('customers'), p_source_customer_ids: rows('customers'),
   p_source_message_id: row('ediel_messages'), p_message_id: row('ediel_messages'), p_message: row('ediel_messages'), p_answer: row('ediel_messages'), p_original: row('ediel_messages'),
@@ -113,6 +113,7 @@ const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
 
 export const CASES: Record<string, Case | Case[]> = {
   canonical_approve_first_live_send: platform({ args: pick => ({ p_readiness_check_id: pick('ediel_production_readiness_checks') }) }),
+  ediel_pending_production_attestations_v1: { prepare: () => both('gridex_ediel_readiness.production_attestations', "identity='{\"legalEdielId\":\"99001\"}'") },
   claim_ediel_outbox_item: { prepare: () => both('public.ediel_outbox', "status='queued',locked_at=null,locked_by=null,attempts=0,send_attempt_count=0,current_send_attempt_id=null,blocked_reason=null,blocked_at=null") },
   ediel_activate_company_production_v1: platform({ args: pick => ({ p_configuration_snapshot_id: pick('ediel_configuration_snapshots'), p_readiness_check_id: pick('ediel_production_readiness_checks'), p_dry_run_id: pick('ediel_go_live_events') }) }),
   ediel_correct_production_self_billing_v1: statement,

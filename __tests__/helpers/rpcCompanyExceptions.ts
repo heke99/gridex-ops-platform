@@ -146,6 +146,11 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_actor_test_watch_sweep_v1', 'gridex_admin_save_network_contact_v1', 'gridex_admin_set_platform_agent_v1',
     'gridex_check_agent_notice_v1', 'gridex_network_contact_v1', 'gridex_ops_alarm_mail_status_v1',
     'gridex_platform_agent_v1', 'gridex_queue_ops_alarm_mail_v1', 'resolve_canonical_ediel_rule_pack'),
+  ...each('!Bara plattformens administratör får använda funktionen. En handläggare i bolaget nekas, även för det egna bolaget.',
+    'ediel_attest_production_v1', 'ediel_withdraw_attestation_v1', 'ediel_production_attestation_view_v1', 'ediel_register_portal_status_v1',
+    'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1'),
+  ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
+    'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),
   gridex_admin_prepare_supplier_v2: '!Databasen prövar inte handläggaren. Bara tjänsten får köra den, och sidhandlingen kräver plattformens administratör.',
   gridex_admin_save_ediel_contact_v1: '!Avvecklad. Nekar alltid och hänvisar till v2.',
 }
