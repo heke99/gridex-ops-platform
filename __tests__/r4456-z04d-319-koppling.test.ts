@@ -83,6 +83,7 @@ beforeAll(async () => {
     await db.exec('set check_function_bodies = on')
     for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link',
       '20270120330000_ediel_match_production_reference', '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference']) await applyForwardMigration(db, name)
+    await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   })
   await io.db.exec(addProductionConstraints(false))
 }, 300_000)

@@ -87,6 +87,7 @@ beforeAll(async () => {
   io.db = await startSupplyReceptionStack(async db => {
     for (const name of ['20261227000000_ediel_supply_reception', '20261229000000_ediel_production_direction_and_consumption_link', '20261229100000_ediel_production_company_settings',
       '20261229500000_ediel_production_receipt_obligation', '20270120330000_ediel_match_production_reference', '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference', '20270120520000_last_resort_area_hold']) await applyForwardMigration(db, name)
+    await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   })
   await seedNetworkCompany(io.db)
   for (const [n, c] of [gridex, clientA, clientB].entries()) await qualifyNetwork(io.db, c, n + 1)

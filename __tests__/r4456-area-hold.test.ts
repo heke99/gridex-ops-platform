@@ -70,6 +70,7 @@ beforeAll(async () => {
     for (const name of ['20261223310000_ediel_response_risk_notice', '20261227000000_ediel_supply_reception', '20270110120000_last_resort_role', '20270120330000_ediel_match_production_reference',
       '20270120335000_ediel_saved_production_reference', '20270120433001_ediel_first_production_reference', '20270120520000_last_resort_area_hold', '20270120521000_ediel_outbox_contrl_order','20270120571001_last_resort_area_retry'])
       await applyForwardMigration(db, name)
+    await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
   })
   for (const c of [gridex, clientA, clientB]) await seed(io.db, `update companies set test_ediel_id='${c.ediel}', organization_number='55600${c.ediel}' where id='${c.id}'`)
   await decide(clientA, 'TES', 'enabled')
