@@ -3,7 +3,8 @@ import { addProductionConstraints } from './helpers/r443ProductionForm'
 import { at, crons, minutes, due } from './helpers/newYearSchedule'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { smtpEnvironment } from './helpers/supplyReceptionStack'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { agentChain, principals } from './helpers/agentSupplyChain'
@@ -88,6 +89,15 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
     new NextRequest('https://local.invalid' + path, { headers: { authorization: 'Bearer local-night' } })
   try {
     await setupYear()
+    // 14.5 arrived after the original 19.2 base. Exercise real period receipts
+    // when the scheduler is installed, keeping the same monthly totals on both.
+    const periods = '20270120544000_internal_job_periods'
+    const tracked = existsSync(`supabase/migrations/${periods}.sql`)
+    if (tracked) {
+      await applyForwardMigration(stack.db(), periods)
+      await stack.db().exec(`update gridex_internal_jobs.tracking set since='2026-12-31 21:00Z';
+        update companies set created_at='2026-01-01' where id in (select c from cohort);`)
+    }
     // The schema capture omits private functions. Restore the original pricing calculation.
     const source = readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8')
     await stack
@@ -101,6 +111,14 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
     const local = globalThis.fetch
     globalThis.fetch = async (input, init) => {
       const day = String(input).match(/prices\/(\d{4})\/(\d{2})-(\d{2})_SE3\.json$/)
+      // JavaScript fake time does not affect PostgreSQL's statement_timestamp().
+      if (tracked && String(input).includes('/rpc/gridex_internal_job_claim_v1')) {
+        const claim = new Request(input, init)
+        const args = await claim.json()
+        return local(new Request(claim.url, {
+          method: claim.method, headers: claim.headers, body: JSON.stringify({ ...args, p_at: new Date().toISOString() }),
+        }))
+      }
       if (!day) return local(input, init)
       const date = day.slice(1).join('-')
       const data = syntheticSpotDay(date)
@@ -160,6 +178,11 @@ it('runs the scheduled December preparation, spot updates and twelve-month analy
       if (annual.includes(minute)) {
         const result = await (await metrics(request(analytics))).json()
         expect(result).toMatchObject({ ok: true, month: '2026-12-01' })
+        if (tracked) {
+          expect(await rows(`select i,period::text as day,succeeded_at is not null as done
+            from gridex_internal_jobs.periods join cohort on company_id=c
+            where job='analytics/monthly' order by i`)).toEqual([1, 2, 3].map(i => ({ i, day: '2027-01-01', done: true })))
+        }
         expect(
           await rows(`select i,count(*)::int months,sum(kwh)::float total from metering_point_monthly_consumption
           join cohort on company_id=c and metering_point_id=pt where month between '2026-01-01' and '2026-12-01'

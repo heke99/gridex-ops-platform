@@ -1,5 +1,5 @@
 // r4456: 19.1
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { vi } from 'vitest'
 import { createNativeRestStack } from './nativeRestStack'
@@ -26,6 +26,10 @@ vi.mock('imapflow', () => ({
   },
 }))
 const s = createNativeRestStack()
+// Shared with 19.2. The alarm and period receipts were added after the initial base.
+const periods = '20270120544000_internal_job_periods'
+const recipient = '20270120545100_alarm_delivery_recipient'
+const tracked = existsSync(`supabase/migrations/${periods}.sql`)
 const scheduler = 'local-scheduler-19-1'
 const routes: Record<string, () => Promise<{ GET: (req: NextRequest) => Promise<Response> }>> = {
   '/api/internal/inbound-mail/cron': () => import('../../app/api/internal/inbound-mail/cron/route'),
@@ -95,6 +99,11 @@ async function start(time: Date) {
       readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8'),
     )
     await insertMigrationReferenceRows(db, ['public.ediel_retention_bounds', 'public.ediel_new_business_gate_settings'])
+    if (tracked) {
+      await applyForwardMigration(db, periods)
+      await db.query('update gridex_internal_jobs.tracking set since=$1', [time.toISOString()])
+    }
+    if (existsSync(`supabase/migrations/${recipient}.sql`)) await applyForwardMigration(db, recipient)
     await applyForwardMigration(db, '20270120571001_last_resort_area_retry')
     await db.exec(
       readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8').split(
@@ -113,7 +122,7 @@ async function start(time: Date) {
      .map(
        (c, i) => `
      insert into companies(id,name,status,lifecycle_status,is_active) values('${c}','Prov ${i}','active','active',true);
-     update companies set billing_automation_enabled=true,invoice_export_enabled=true,
+     update companies set created_at='2026-01-01',billing_automation_enabled=true,invoice_export_enabled=true,
        billing_provider_environment='test',invoice_export_target_system='file_export' where id='${c}';
      insert into billing_provider_connections(company_id,provider,environment,status) values('${c}','file_export','test','active');
      insert into user_permissions(company_id,user_id,permission_id,permission_key,effect,status,is_active)
@@ -139,7 +148,7 @@ async function start(time: Date) {
   const local = globalThis.fetch
   globalThis.fetch = async (input, init) => {
     vi.setSystemTime(Date.now() + 10)
-    const req = new Request(input, init)
+    let req = new Request(input, init)
     const { pathname } = new URL(req.url)
     if (off) return Response.json({ code: '57014', message: 'local interruption' }, { status: 400 })
     calls++
@@ -182,6 +191,15 @@ async function start(time: Date) {
       })
     }
     if (!pathname.startsWith('/rest/v1/')) return Response.json({ error: 'local_only' }, { status: 503 })
+    // PostgreSQL has its own wall clock. Supply just the scheduler time for the two real RPCs.
+    if (tracked && /\/rpc\/gridex_internal_job_(claim|watch)_v1$/.test(pathname)) {
+      const args = await req.json()
+      req = new Request(req.url, {
+        method: req.method,
+        headers: req.headers,
+        body: JSON.stringify({ ...args, p_at: new Date().toISOString() }),
+      })
+    }
     const result = await local(req)
     if (cutAt && calls >= cutAt) {
       off = true
@@ -225,5 +243,5 @@ async function interrupt(path: string, at: number) {
     reset()
   }
 }
-export const cron = { start, stop, run, reset, interrupt, errors, provider, db: s.db, unsupported: s.unsupported }
+export const cron = { tracked, start, stop, run, reset, interrupt, errors, provider, db: s.db, unsupported: s.unsupported }
 export { jobs }
