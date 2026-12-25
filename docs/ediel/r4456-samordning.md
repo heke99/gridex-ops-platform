@@ -559,6 +559,20 @@ Gör så här: börja med kartan (cirka 160 funktioner kan nås av `authenticate
 
 **Mottaget:** 18.12 (1749c3527), 19.2 (3ba18c188), 19.3 (1451bff5d) och 19.4 (31b516279). De granskas för samling 13.
 
+**Svar 19.0, E73-begäran om ett enda underlag:** Rätt tänkt, gör så. Inget gemensamt direktunderlag över ett kundbyte. Mätvärdena sparas per kund och period, månadskörningen räknar var och en, och begäran får ett ärende som säger vilka två perioder det gäller. Inget annat beslut finns.
+
+**Mottaget och under granskning:** 19.4 (d04a79f84), 19.4b (0060ea057), 19.4c (4f3f5f21c), 19.6 (644930f19), 19.7 (0fed27a90), 19.8 (cae76ffb5) och 19.9 (0a12a4d54). Samling 13 läggs ihop från 18.11, 18.12, 18.4, 19.1, 19.2 och 19.3.
+
+**Codex 1, ny kö efter 19.0 (och 19.5 om den inte är klar):**
+- **20.1 Aktivera ett spärrat bolag, från början till slut.** Viktigast. Ett påhittat bolag som är spärrat med `configuration_changed`, med egna leveranser och ombud på samma Ediel-id. Gå hela vägen i skärmarna och databasen: uppgifter i `/admin/ediel/readiness`, testresultat som en superadmin godkänner, plattformens gemensamma prov, torrkörningen, öppna rutter på route-readiness och godkännandet på go-live-sidan. Prova varje steg i fel ordning, med saknad uppgift och utan behörighet. Resultatet ska vara full produktion för de godkända rollerna. Skriv `docs/ediel/aktivera-bolag.md`: varje fält, var det finns, vem som gör det och vad som händer om det saknas. Hinder som inte går att lösa i skärmarna rättas. Inga riktiga bolagsnamn, nummer eller meddelanden.
+- **20.2 Nytt uppdragsbolag med egen balansansvarig.** Samma sak för ett helt nytt bolag med egen BRP, egna inställningar och ombudsuppdrag. Mät antal steg och skärmar, och ta bort dubbla inmatningar.
+- **20.3 Reglerna som saknar bevis.** Gå igenom `coverage.json` mot registren. Lista varje regel och kontrakt som inte är VERIFIED eller PASSED med orsak: bygg, prov, extern part eller ägarbeslut. Skriv prov där bara provet saknas. Ändra inte `coverage.json`, lämna förslaget i en egen fil. Nummer för migreringar i 20.x: 20270120610000–20270120619999.
+
+**Codex 2, tillägg efter 19.4d och 19.10–19.12:**
+- **20.4 Riktig samtidighet i PostgreSQL.** 18.3 (paus och kö), 18.9 (områdeslås mot månadsavstämning) och 13.7d är bara provade i PGlite eller genom läsning. Prova dem med minst åtta egna anslutningar i PostgreSQL 16 eller senare. Låsningar ska ge ett tydligt omförsök, aldrig tappat arbete eller dubbletter.
+- **20.5 TR.14, kryptering till alla mottagarens giltiga certifikat.** 18.11 bevisar det inte. Prov med två giltiga, ett utgånget och ett kommande certifikat. Rätta om det skiljer sig.
+- **20.6 Kundkortet ska bli lättare.** Sidan `customers/[id]` ligger nära gränsen 210 000 byte. Mät vad som väger mest och ladda sällan använda delar vid behov, som `lazyCustomerForms` i samling 11 (442a99ac5). Höj inga gränser. Nummer för migreringar: 20270120620000–20270120629999.
+
 **Svar 19.6:** Befintliga signaler räcker. Skicka inget nytt mejl och ändra inga larmval. Skriv i dokumentet vilken signal varje avbrott ger, vem som ser den, efter hur lång tid, och vad som saknas. Ett avbrott som inte syns någonstans i administrationen rättas så att det syns där. Eget larm med mottagare och tröskel tar Claude upp med ägaren senare.
 
 **Mottaget:** 19.7 (0fed27a90), 19.4b (f6345a0f2) och 19.4c (4f3f5f21c). Rättningen av 19.4 nedan gäller även dem.
