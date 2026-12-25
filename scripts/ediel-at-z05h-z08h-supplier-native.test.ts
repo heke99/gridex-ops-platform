@@ -661,7 +661,9 @@ const answered={
 } as const
 // Expected outcome for each required field omitted from H05. 312 is never born as a message.
 // H05 rests on the parties' own agreement, found through the end date (211), the own reference (226) and the grid
-// area (260). Without one of them no agreement applies, so the message is held for a person and gets no 41.
+// area (260). Without one of them no agreement is found, and the message is held for a person.
+// 211, 226 and 260 show today's behaviour, not the rule: a missing required field should be answered with 41 on the
+// field. That branch is not active for Z05H; PRODAT-MOTT-Z05H-FALTFEL only measures it. Left for samling 15.
 const omittedOutcome:Record<string,keyof typeof answered>={'311':'contrlMissing','203':'open','211':'open','226':'open','260':'open','207country':'open','208country':'open',
  '207':'syntax','208':'syntax','227':'syntax','233':'syntax','262':'syntax','250':'syntax',
  ...Object.fromEntries(['202','205','206','314','209','223','228','231','232','234','UD','IT'].map(field=>[field,'rejected' as const]))}
