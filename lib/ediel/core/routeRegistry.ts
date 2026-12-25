@@ -1,3 +1,4 @@
+import { AmbiguousAckOwner } from './ackOwnerReview'
 // lib/ediel/core/routeRegistry.ts
 
 import { isUtiltsReference, processActorRole } from '@/lib/ediel/core/marketRole'
@@ -132,7 +133,7 @@ async function replyGridOwnerId(companyId: string, environment: EdielEnvironment
   if (error) throw error
   if (!data?.length) return null
   if (data.length > 1 && data[0].company_id === data[1].company_id) {
-    throw new Error('Flera likvärdiga nätägare för kvittensen. Kontrollera nätägarens koppling innan svar skickas.')
+    throw new AmbiguousAckOwner()
   }
   return data[0].id
 }
