@@ -108,7 +108,8 @@ export function noticeWire(c: Company, n: Notice): string {
 }
 
 /** Lägger originalet i bolagets inkorg. Bolagets egna spärrar vid insättning körs. */
-export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'C' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A'): Promise<string> {
+export async function receive(db: PGlite, c: Company, wire: string, receivedAt = new Date().toISOString(), subtype: 'A' | 'C' | 'D' | 'L' | 'LK' = wire.includes("CAV+Z70'") ? 'D' : 'A',
+  edition: '26.A:r3' | '27.A:r1' = '26.A:r3'): Promise<string> {
   const messageId = randomUUID(), mail = randomUUID(), parsed = randomUUID()
   const reference = /UNB\+UNOC:3\+[^+]*\+[^+]*\+[^+]*\+([^+]+)/.exec(wire)![1]
   await quietly(db, `insert into inbound_email_messages(id,company_id,mailbox_id,environment,internet_message_id,received_at,from_address,to_address,raw_email,raw_edifact_payload,processing_status,match_status)
@@ -118,8 +119,8 @@ export async function receive(db: PGlite, c: Company, wire: string, receivedAt =
   await db.query(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,parsed_payload,message_received_at,application_reference,
       sender_ediel_id,receiver_ediel_id,interchange_reference,inbound_email_message_id,mailbox_message_id,canonical_rule_pack_id,rule_profile_key,rule_profile_version_id,rule_profile_version,rule_pack_checksum,rule_pack_snapshot)
     select $1,$2,'test','inbound','edifact','PRODAT','Z04','received',$3,'{}'::jsonb,$4::timestamptz,'23-DDQ-PRODAT',$5,$6,$7,$8::uuid,$8::uuid::text,pack.id,profile.profile_key,profile.id,pack.guide_version||':r'||pack.guide_revision,pack.source_hash,profile.profile
-    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:Z04:'||$9||':26.A:r3'`,
-  [messageId, c.id, wire, receivedAt, NETWORK, c.ediel, reference, mail, subtype])
+    from ediel_message_profiles profile join ediel_rule_packs pack on pack.id=profile.rule_pack_id where profile.profile_key='PRODAT:Z04:'||$9||':'||$10`,
+  [messageId, c.id, wire, receivedAt, NETWORK, c.ediel, reference, mail, subtype, edition])
   await db.query('select ediel_record_inbound_reception_v1($1,$2,$3,$4,$5)', [c.id, messageId, c.actor, mail, parsed])
   return messageId
 }
