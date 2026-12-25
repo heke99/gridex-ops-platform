@@ -29,7 +29,7 @@ export type CustomerContractDocumentRow = {
   created_at: string;
 };
 
-function signedContractPath(input: {
+export function signedContractPath(input: {
   companyId: string;
   customerContractId: string;
   documentSha256: string;
@@ -220,7 +220,7 @@ export async function archiveSignedCustomerContractPdf(input: {
 type CustomerContractDocumentListRow = Pick<
   CustomerContractDocumentRow,
   "id" | "customer_contract_id" | "document_type" | "document_sha256" |
-  "storage_path" | "archived_at" | "verified_at" | "generated_at"
+  "storage_bucket" | "storage_path" | "archived_at" | "verified_at" | "generated_at"
 >;
 
 export async function listCustomerContractDocuments(
@@ -236,7 +236,7 @@ export async function listCustomerContractDocuments(
   while (true) {
     let query = supabaseService
       .from("customer_contract_documents")
-      .select("id,customer_contract_id,document_type,document_sha256,storage_path,archived_at,verified_at,generated_at")
+      .select("id,customer_contract_id,document_type,document_sha256,storage_bucket,storage_path,archived_at,verified_at,generated_at")
       .in("customer_contract_id", customerContractIds)
       .order("generated_at", { ascending: false })
       .order("id", { ascending: false })
@@ -266,7 +266,23 @@ export async function getCustomerContractDocumentById(
     .eq("id", documentId)
     .maybeSingle();
   if (error) throw error;
-  return (data as CustomerContractDocumentRow | null) ?? null;
+  const document = data as CustomerContractDocumentRow | null;
+  if (document?.storage_bucket === IMPORTED_AGREEMENT_BUCKET && document.storage_path
+    && document.document_type === "signed_contract_pdf" && document.archived_at && document.verified_at
+    && document.generation_snapshot?.schema === "gridex_imported_signed_contract_document_v1") {
+    // The retention check during download independently requires the matching
+    // proof. The original, immutable customer document keeps its own address.
+    return {
+      ...document,
+      storage_bucket: CUSTOMER_CONTRACT_DOCUMENT_BUCKET,
+      storage_path: signedContractPath({
+        companyId: document.company_id,
+        customerContractId: document.customer_contract_id,
+        documentSha256: document.document_sha256,
+      }),
+    };
+  }
+  return document ?? null;
 }
 
 /**

@@ -1,5 +1,6 @@
 //components/admin/customers/contracts/CustomerContractsCard.tsx
 import Link from 'next/link'
+import ArchiveImportedAgreement from './ArchiveImportedAgreement'
 
 const CONTRACT_EVENT_LABELS: Record<string, string> = {
  created: 'Avtal skapat',
@@ -481,6 +482,10 @@ export default async function CustomerContractsCard({
  <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-800">
  Arkiverad PDF saknas
  </span>
+ ) : null}
+ {canEdit && contract.signed_at && !verifiedArchive && archivedDocument?.storage_path &&
+ archivedDocument.storage_bucket === 'customer-documents' && archivedDocument.document_type === 'signed_contract_pdf' ? (
+ <ArchiveImportedAgreement customerId={customerId} contractId={contract.id} />
  ) : null}
  </div>
  <div className="mt-2 grid gap-2 md:grid-cols-2">
