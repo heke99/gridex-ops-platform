@@ -9,8 +9,8 @@ const detail=id=>`/admin/ediel/requested-changes?artifactId=${id}`
 test('actual browser upload, independent review and keyboard queue persist once without a real send',async({browser},info)=>{
  const writer=await browser.newPage();await login(writer,f.submitterEmail);await writer.goto('/admin/ediel/requested-changes');await expect(writer.getByRole('heading',{name:'Ändringsunderlag',exact:true})).toBeVisible()
  await writer.getByLabel('Kund, anläggning och leveransperiod').selectOption(f.periodId)
- // 00.00 the first of October in Swedish normal time. The browser of this suite runs in UTC.
- await writer.getByLabel('Gäller från',{exact:true}).fill('2026-09-30T23:00')
+ // The field itself is read as Swedish normal time, whatever zone the browser runs in.
+ await writer.getByLabel('Gäller från, kl. 00.00 i svensk normaltid (UTC+1)',{exact:true}).fill('2026-10-01T00:00')
  await writer.getByLabel('Originalunderlag',{exact:true}).setInputFiles({name:'synthetic-source.txt',mimeType:'text/plain',buffer:Buffer.from(f.sourceText)})
  await writer.getByLabel('Underlagets beteckning').fill(f.browser.source.reference);await writer.getByLabel('Version',{exact:true}).fill('1')
  await writer.getByLabel('Intyg från utfärdaren, om tillgängligt').setInputFiles({name:'synthetic-receipt.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(f.browser.issuerReceipt))})
