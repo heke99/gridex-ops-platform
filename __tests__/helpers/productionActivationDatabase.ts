@@ -20,8 +20,8 @@ const routes = (company: string, setting: string, sender: string, rows: Array<[s
   values ('${route}','${company}','${env === 'production' ? setting : uid(202)}','${route.replace(/^0{8}/, '00000001')}','${family} ${env} ${n}','${env}','edifact','${family}','${family}','${sender}',true,true,${env === 'production'},${env !== 'production'},'${env === 'production' ? 'shadow' : 'disabled'}',
     '${family === 'PRODAT' ? 'smime' : 'none'}',true,${env === 'production' ? `'${MAILBOX}'` : 'null'},'selected_metering_point_grid_owner','resolve_from_selected_metering_point_grid_owner','smtp','{}')`).join(';')
 
-export async function createProductionActivationDatabase(): Promise<PGlite> {
-  const db = await createNewBusinessDatabase()
+export async function createProductionActivationDatabase(captureRef?: string): Promise<PGlite> {
+  const db = await createNewBusinessDatabase(captureRef)
   await loadRetentionCatalogs(db)
   // Schemat private saknas i fångsten. Sändlåsets riktiga funktioner behövs, för de köar om stoppade meddelanden.
   for (const [file, name] of [['20260903160000_ediel_send_lock_state_convergence', 'ediel_send_lock_state_convergence_trigger'], ['20260903161000_ediel_send_lock_release_requeues_outbox', 'ediel_requeue_outbox_after_send_lock_release_trigger']]) {

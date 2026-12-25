@@ -37,7 +37,7 @@ export async function createResponseDatabase(before?: (db: PGlite) => Promise<un
 export const setStatus = (db: PGlite, company: string, status: string) =>
   seed(db, `update companies set status='${status}',is_active=${status === 'active'} where id='${company}'`)
 
-type Input = { company?: string; environment?: 'production' | 'test'; owner?: string | null; custody?: string | false; status?: 'ready' | 'held'; sha?: string }
+type Input = { company?: string; agent?: string; environment?: 'production' | 'test'; owner?: string | null; custody?: string | false; status?: 'ready' | 'held'; sha?: string }
 const wire = (sender: string, receiver: string, ref: string, app: string, type: string, body: string[], test: boolean) =>
   `UNB+UNOC:3+${sender}:14+${receiver}:14+261222:1200+${ref}++${app}${test ? '++++1' : ''}'UNH+1+${type}'${body.map(segment => `${segment}'`).join('')}UNT+${body.length + 2}+1'UNZ+1+${ref}'`
 const PRODAT = '23-DDQ-PRODAT', UTILTS = '23-DDQ-UTILTS'
@@ -54,9 +54,9 @@ async function insert(db: PGlite, id: number, row: { company: string | null; env
 export async function original(db: PGlite, id: number, kind: 'Z04' | 'E66', input: Input = {}) {
   const company = input.company ?? CLIENT_A, environment = input.environment ?? 'production', own = EDIEL_ID[company], test = environment === 'test'
   const raw = kind === 'Z04'
-    ? wire(PARTNER, own, ref(id), PRODAT, 'PRODAT:D:97A:UN:E2SE6A', [`BGM+Z04+DOK${id}+9`, `NAD+FR+${PARTNER}`, `NAD+DO+${own}`], test)
-    : wire(PARTNER, own, ref(id), UTILTS, 'UTILTS:D:02B:UN:E5SE5A', [`BGM+E66+DOK${id}+9`, `NAD+MS+${PARTNER}`, `NAD+MR+${own}`, `IDE+24+TX${id}`], test)
-  await insert(db, id, { company: input.owner === undefined ? company : input.owner, environment, direction: 'inbound', family: kind === 'Z04' ? 'PRODAT' : 'UTILTS', code: kind, receiver: own, app: kind === 'Z04' ? PRODAT : UTILTS, raw })
+    ? wire(PARTNER, input.agent ?? own, ref(id), PRODAT, 'PRODAT:D:97A:UN:E2SE6A', [`BGM+Z04+DOK${id}+9`, `NAD+FR+${PARTNER}`, `NAD+DO+${own}`], test)
+    : wire(PARTNER, input.agent ?? own, ref(id), UTILTS, 'UTILTS:D:02B:UN:E5SE5A', [`BGM+E66+DOK${id}+9`, `NAD+MS+${PARTNER}`, `NAD+MR+${own}`, `IDE+24+TX${id}`], test)
+  await insert(db, id, { company: input.owner === undefined ? company : input.owner, environment, direction: 'inbound', family: kind === 'Z04' ? 'PRODAT' : 'UTILTS', code: kind, receiver: input.agent ?? own, app: kind === 'Z04' ? PRODAT : UTILTS, raw })
   const custody = input.custody === undefined ? company : input.custody
   if (custody) await seed(db, `
     insert into gridex_ediel_technical_ack.sources(source_message_id,source_company_id,company_id,environment,payload_sha256,observed_at,status,evidence)
@@ -76,9 +76,9 @@ export async function response(db: PGlite, id: number, kind: Response, source: n
   const company = input.company ?? CLIENT_A, environment = input.environment ?? 'production', own = EDIEL_ID[company], test = environment === 'test'
   const { rows } = await db.query<{ app: string }>('select application_reference as app from ediel_messages where id=$1', [uid(source)])
   const app = kind.startsWith('UTILTS') ? UTILTS : kind === 'CONTRL' ? rows[0]?.app ?? PRODAT : PRODAT
-  const raw = kind === 'CONTRL' ? wire(own, PARTNER, ref(id), app, 'CONTRL:2:2:UN', [`UCI+${ref(source)}+${PARTNER}:14+${own}:14+1`], test)
-    : kind === 'APERAK' ? wire(own, PARTNER, ref(id), app, 'APERAK:D:96A:UN:E2SE6A', [`BGM++SVAR${id}+34`, `RFF+ACW:DOK${source}`, `NAD+FR+${own}`, `NAD+DO+${PARTNER}`, 'ERC+100'], test)
-      : wire(own, PARTNER, ref(id), app, 'UTILTS:D:02B:UN:E5SE5A', [`BGM+ERR+SVAR${id}+9`, `NAD+MS+${own}`, `NAD+MR+${PARTNER}`, `IDE+24+SVARTX${id}`, `RFF+TN:TX${source}`, `RFF+E66:DOK${source}`], test)
+  const raw = kind === 'CONTRL' ? wire(input.agent ?? own, PARTNER, ref(id), app, 'CONTRL:2:2:UN', [`UCI+${ref(source)}+${PARTNER}:14+${input.agent ?? own}:14+1`], test)
+    : kind === 'APERAK' ? wire(input.agent ?? own, PARTNER, ref(id), app, 'APERAK:D:96A:UN:E2SE6A', [`BGM++SVAR${id}+34`, `RFF+ACW:DOK${source}`, `NAD+FR+${own}`, `NAD+DO+${PARTNER}`, 'ERC+100'], test)
+      : wire(input.agent ?? own, PARTNER, ref(id), app, 'UTILTS:D:02B:UN:E5SE5A', [`BGM+ERR+SVAR${id}+9`, `NAD+MS+${own}`, `NAD+MR+${PARTNER}`, `IDE+24+SVARTX${id}`, `RFF+TN:TX${source}`, `RFF+E66:DOK${source}`], test)
   const [family, code] = kind === 'UTILTS/ERR' ? ['UTILTS', 'ERR'] : [kind, kind === 'UTILTS_ERR' ? 'ERR' : kind]
   const message = await insert(db, id, { company, environment, direction: 'outbound', family, code, receiver: PARTNER, app, raw, related: input.related === undefined ? uid(source) : input.related })
   if (kind === 'CONTRL') await seed(db, `insert into gridex_ediel_wire_namespace.coverage(source_message_id,payload_sha256,company_id,environment) select id,immutable_payload_hash,company_id,environment from ediel_messages where id='${message}'`)
