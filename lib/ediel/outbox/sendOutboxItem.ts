@@ -1,3 +1,4 @@
+import { reviewDenial } from './reviewDenial'
 import { cancelledOutboundProdat, isCancelledProdatTransport, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import type { Database } from '@/supabase/database.types'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -190,15 +191,15 @@ export async function sendOutboxItem(params: {
     })
     return { status: 'blocked', messageId: null, error: 'missing_company_scope' }
   }
-  const holdForReview = async (reason: string) => {
+  const holdForReview = async (reason: string, denial?: ReturnType<typeof reviewDenial>['metadata']) => {
     await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
       payload: { status: 'blocked', last_error: reason, locked_at: null, locked_by: null,
         updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
     await createInboundMailTask({
       companyId, taskType: 'ediel_outbox_reconciliation', priority: 'urgent',
       title: 'Kontrollera det stoppade Ediel-meddelandet',
-      description: 'Kontrollera sändningslåset, behörigheten och transportjournalen innan ett nytt försök görs.',
-      metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+      description: denial ? reason : 'Kontrollera sändningslåset, behörigheten och transportjournalen innan ett nytt försök görs.',
+      metadata: { ...denial, sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
       actorUserId: params.actorUserId,
     })
     return { status: 'blocked' as const, messageId: null, error: reason }
@@ -533,7 +534,8 @@ export async function sendOutboxItem(params: {
     // Prepare may refuse either the actor or the production state with the same
     // 42501. A later pause cannot establish which one caused the refusal.
     if (productionTransport && error && errorCode(error) === '42501') {
-      return holdForReview('Behörigheten för Ediel-sändningen behöver granskas (42501).')
+      const denial = reviewDenial(Object.getOwnPropertyDescriptor(error, 'message')?.value)
+      return holdForReview(denial.reason, denial.metadata)
     }
     try {
       await updateOutboxStatus({
