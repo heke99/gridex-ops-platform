@@ -13,6 +13,7 @@ import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
+import { expiredQueuedProdat } from '@/lib/ediel/rulebook/expiredQueuedProdat'
 import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
 import { isSmtpDeliveryUncertain, SmtpDeliveryUncertainError } from '@/lib/ediel/transport/smtpOutcome'
@@ -559,12 +560,16 @@ export async function sendOutboxItem(params: {
       if (missingCanonicalMessage && rowConstraint) throw new EdielOutboxPreTransportProjectionError()
       throw projectionError
     }
-    if (editionExpired) {
+    const editionReview = editionExpired ?? expiredQueuedProdat(attemptedMessage, error)
+    if (editionReview) {
       await createInboundMailTask({
         companyId, customerId: reconciliationCustomerId, taskType: 'ediel_prodat_edition_expired', priority: 'urgent',
         title: 'Meddelandet sändes inte: PRODAT-utgåvan gäller inte längre',
-        description: editionExpired,
-        metadata: { sourceId: `ediel-outbox:${params.outboxItemId}`, edielMessageId, outboxId: params.outboxItemId, sendAttemptId },
+        description: editionReview,
+        metadata: {
+          sourceId: attemptedMessage?.id ? `ediel-prodat:${edielMessageId}` : `ediel-outbox:${params.outboxItemId}`,
+          edielMessageId, outboxId: params.outboxItemId, sendAttemptId,
+        },
         actorUserId: params.actorUserId,
       }).catch((taskError) => console.error('[ediel] Ärendet om utgången PRODAT-utgåva kunde inte skapas.', { outboxItemId: params.outboxItemId, message: describeOutboxError(taskError) }))
     }

@@ -5,7 +5,8 @@ const argv=process.argv.slice(2),option=name=>argv[argv.indexOf(name)+1]
 const root=path.resolve(argv.includes('--repo-root')?option('--repo-root'):path.join(__dirname,'..')),target=path.resolve(option('--migration'))
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),inputs={},cache=new Map()
 function load(file){
- if(!path.extname(file))file+='.ts'
+ // './index.generated' is a TypeScript module, not a file extension.
+ if(!/\.(ts|json)$/.test(file))file+='.ts'
  if(cache.has(file))return cache.get(file).exports
  if(!file.startsWith(root+path.sep))throw Error('ACK guide projection input outside repository')
  const sourceFile=argv.includes('--shared-guide-source')&&file===path.join(root,'lib/ediel/rulebook/ackGuidePolicy.ts')?path.resolve(option('--shared-guide-source')):argv.includes('--shared-identity-source')&&file===path.join(root,'lib/ediel/utilts/headerIdentityGuide.ts')?path.resolve(option('--shared-identity-source')):file
@@ -73,6 +74,56 @@ const utiltsErrReasonGuideScopes=owner.CANONICAL_UTILTS_ERR_REASON_GUIDE_SCOPES
 if(!Array.isArray(utiltsErrReasonGuideScopes)||utiltsErrReasonGuideScopes.length!==registeredGuideScopes.filter(scope=>scope.family==='UTILTS').length)throw Error('Shared original-guide ERR reason scopes unavailable')
 const inputManifest=Object.fromEntries(Object.entries(inputs).sort(([a],[b])=>a.localeCompare(b))),projection={constraints,utiltsErr,utiltsErrSourceCopyFields,registeredGuideScopes,utiltsErrReasonGuideScopes,originalSources:sources,...(currentSwedishUtilts?{qualifiedCurrentSources:currentSwedishUtilts.sources,qualifiedMarketHandbook:currentSwedishUtilts.marketHandbook}:{})},edition={sourceVersion:hash(JSON.stringify({inputManifest,projection})),inputManifest,projection}
 const content=fs.readFileSync(target,'utf8')
+// A registered PRODAT scope adds one immutable response edition. Existing
+// bindings and their ACK extensions must not be changed. Verify the complete
+// delta against the last registered Swedish UTILTS response projection.
+if(argv.includes('--registered-prodat-27a')){
+ const prior=fs.readFileSync(path.join(root,'supabase/migrations/20261021052940_ediel_swedish_utilts25a5_registry_and_source_editions.sql'),'utf8')
+ const found=prior.match(/-- BEGIN CANONICAL RESPONSE GUIDE PROJECTION[\s\S]*?FROM \(SELECT '((?:[^']|'')*)'::jsonb value\) edition;/)?.[1]
+ if(!found)throw Error('Missing registered prior guide projection')
+ const old=JSON.parse(found.replaceAll("''","'"))
+ const added=registeredGuideScopes.at(-1)
+ if(old.sourceVersion!==hash(JSON.stringify({inputManifest:old.inputManifest,projection:old.projection}))
+    ||added.family!=='PRODAT'||added.version!=='27.A:r1'
+    ||JSON.stringify(old.projection)!==JSON.stringify({...projection,registeredGuideScopes:registeredGuideScopes.slice(0,-1)}))
+   throw Error('Expected only the new PRODAT scope on the current Swedish UTILTS edition')
+ // The database rule edition provides the association codes. Verify the
+ // reconstructed bytes before assigning the non-null publication key.
+ const bytes=JSON.stringify(edition)
+ let template=bytes
+ const bindings=[
+  ['PRODAT-VERSION-SAND','2027-03-31',constraints.PRODAT.technicalProfile[4]],
+  ['PRODAT-VERSION-SAND','2027-04-01',added.associationAssignedCode],
+  ['UTILTS-VERSION','2027-04-01',constraints.UTILTS.technicalProfile[4]],
+ ]
+ for(const [rule,date,code] of bindings)template=template.replaceAll(JSON.stringify(code),'@'+rule+':'+date+'@')
+ // Emit one verifiable file/digest pair per line while retaining the exact
+ // canonical JSON byte sequence, including the manifest's original order.
+ const quote=text=>"'"+text.replaceAll("'","''")+"'"
+ const manifest=JSON.stringify(inputManifest)
+ const parts=template.split(manifest)
+ if(parts.length!==2)throw Error('Missing or ambiguous response guide manifest')
+ const pairs=Object.entries(inputManifest).map(([file,digest])=>
+  quote(JSON.stringify(file)+':')+' || '+quote(JSON.stringify(digest)))
+ let sql=quote(parts[0]+'{')+" || array_to_string(ARRAY[\n  "+pairs.join(',\n  ')+"\n], ',') || "+quote('}'+parts[1])
+ for(const [rule,date] of bindings)sql=`replace(${sql},\n '@${rule}:${date}@', (gridex_ediel_rules.param('${rule}','versioner',TIMESTAMP '${date}' AT TIME ZONE 'Europe/Stockholm')->0)::text)`
+ const block=`-- BEGIN CANONICAL RESPONSE GUIDE PROJECTION
+INSERT INTO gridex_ediel_ack_guide.editions(source_version,input_manifest,projection)
+SELECT CASE WHEN encode(sha256(convert_to(payload,'UTF8')),'hex')='${hash(bytes)}'
+            THEN payload::jsonb->>'sourceVersion' END,
+       payload::jsonb->'inputManifest', payload::jsonb->'projection'
+FROM (SELECT ${sql} AS payload) publication;
+-- END CANONICAL RESPONSE GUIDE PROJECTION`
+ if(argv.includes('--check')){
+  if(!content.includes(block))throw Error('Published PRODAT scope differs from the generated edition')
+ }else{
+  const marker='-- CANONICAL RESPONSE GUIDE PROJECTION PLACEHOLDER'
+  if(!content.includes(marker))throw Error('New migration marker missing; existing publication must never be rewritten')
+  fs.writeFileSync(target,content.replace(marker,()=>block))
+ }
+ console.log('Registered PRODAT guide projection',edition.sourceVersion)
+ return
+}
 let currentExtension=''
 if(currentSwedishUtilts){
  const found=content.match(/-- BEGIN CANONICAL ACK GUIDE PROJECTION[\s\S]*?FROM \(SELECT '((?:[^']|'')*)'::jsonb value\) edition;/)?.[1]

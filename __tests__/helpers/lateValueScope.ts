@@ -15,6 +15,7 @@ const CUSTOMER: Record<string, string> = { [A]: CUSTOMER_A, [B]: CUSTOMER_B, [C]
 const DSO = '54321', PRODUCT = '8716867000030'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
+type Envelope = { date: string; association: string }
 type Own = { frequency?: string, point: string, start?: string, end?: string | null, status?: string, reason?: string, permissionEnd?: string, endReason?: string, permissionId?: string }
 type Permission = { customer?: string, id: string, li: string, company: string, mode: string, points: string[], end: string | null }
 type Result = { applied: boolean, idempotent?: boolean, permissionId: string | null, status: string | null, reason: string | null, manifest?: { status: string, reason?: string | null, permissionId?: string }[] }
@@ -39,9 +40,9 @@ async function asService<T>(sql: string, args: unknown[]) {
   try { return (await db.query<T>(sql, args)).rows } finally { await db.exec('reset role') }
 }
 
-function wire(code: string, li: string, company: string, objects: Own[], customer = CUSTOMER[company]) {
+function wire(code: string, li: string, company: string, objects: Own[], customer = CUSTOMER[company], envelope = { date: '270110', association: 'E2SE6A' }) {
   const outbound = code === 'Z13' || code === 'Z18', sender = outbound ? ESCO[company] : DSO, receiver = outbound ? DSO : ESCO[company]
-  const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+270110:1200+I++23-DGI-PRODAT`, 'UNH+M+PRODAT:D:97A:UN:E2SE6A', `BGM+${code}+DOC${++serial}+9`,
+  const segments = [`UNB+UNOC:3+${sender}:14+${receiver}:14+${envelope.date}:1200+I++23-DGI-PRODAT`, `UNH+M+PRODAT:D:97A:UN:${envelope.association}`, `BGM+${code}+DOC${++serial}+9`,
     `NAD+FR+${sender}:160:SVK`, `NAD+DO+${receiver}:160:SVK`, ...objects.flatMap((own, i) => [
       `LIN+${i + 1}++${own.point}:::9`, `RFF+LI:${li}`, 'RFF+Z05:TES', `RFF+Z09:${own.permissionId ?? `PERM-${own.point.slice(-5)}`}`, customer === CUSTOMER[company] ? 'NAD+UD+PERSON-A:SE1:260' : 'NAD+UD+PERSON-NEW:SE1:260', 'CCI++Z13', `CAV+${own.reason ?? 'S17'}`,
       ...(own.status ? ['CCI++Z23', `CAV+${own.status}`] : []), `DTM+90:${own.start ?? '202601010000'}:203`, ...(own.end === null ? [] : [`DTM+91:${own.end ?? '202801010000'}:203`]),
@@ -50,14 +51,14 @@ function wire(code: string, li: string, company: string, objects: Own[], custome
   return `${segments.join("'")}'`
 }
 
-async function outbound(code: string, permission: Pick<Permission, 'li' | 'company' | 'customer'>, objects: Own[], status = 'sent') {
-  const message = randomUUID(), raw = wire(code, permission.li, permission.company, objects, permission.customer)
+async function outbound(code: string, permission: Pick<Permission, 'li' | 'company' | 'customer'>, objects: Own[], status = 'sent', envelope?: Envelope) {
+  const message = randomUUID(), raw = wire(code, permission.li, permission.company, objects, permission.customer, envelope)
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,message_sent_at,immutable_rendered_at,immutable_payload_hash,customer_id)
     values($1,$2,'test','outbound','PRODAT',$3,$4,$5,now(),now(),$6,$7)`, [message, permission.company, code, raw, status, hash(raw), permission.customer ?? CUSTOMER[permission.company]])
   return message
 }
-async function inbound(code: string, permission: Pick<Permission, 'li' | 'company' | 'customer'>, objects: Own[]) {
-  const message = randomUUID(), assessment = randomUUID(), raw = wire(code, permission.li, permission.company, objects, permission.customer), company = permission.company
+async function inbound(code: string, permission: Pick<Permission, 'li' | 'company' | 'customer'>, objects: Own[], envelope?: Envelope) {
+  const message = randomUUID(), assessment = randomUUID(), raw = wire(code, permission.li, permission.company, objects, permission.customer, envelope), company = permission.company
   const [{ w }] = await query<{ w: { objects: { firstLineIndex: number, point: string, identityAgency: string }[] } }>('select gridex_received_sources.permission_partition_wire_v1($1) w', [raw])
   const scopes = w.objects.map((o, i) => ({ messageIndex: 0, messageReference: 'M', objectId: o.point, identityAgency: o.identityAgency,
     registers: [{ lineIndex: i, lineNumber: String(i + 1), registerIndex: null, registerPosition: 0, segmentIndex: o.firstLineIndex }] }))
@@ -84,12 +85,12 @@ async function receive(code: string, permission: Permission, objects: Own[]) {
 }
 
 /** Z13 som vi sände och nätföretagets Z14 som öppnade tillståndet. */
-async function openPermission(input: { customer?: string, start?: string, permissionId?: string, mode?: string, points?: number, end?: string | null, company?: string, answered?: false, facilities?: string[] } = {}): Promise<Permission> {
+async function openPermission(input: { customer?: string, start?: string, permissionId?: string, mode?: string, points?: number, end?: string | null, company?: string, answered?: false, facilities?: string[], envelope?: Envelope } = {}): Promise<Permission> {
   const mode = input.mode ?? 'S17', company = input.company ?? A, end = input.end === undefined ? '202801010000' : input.end
   const customer = input.customer ?? CUSTOMER[company]
   const permission: Permission = { customer, id: randomUUID(), li: `LI-${++serial}`, company, mode, end, points: input.facilities ?? Array.from({ length: input.points ?? 1 }, () => `7359990000${String(++serial).padStart(8, '0')}`) }
   const requested = permission.points.map(point => ({ point, reason: mode, end, start: input.start, permissionId: input.permissionId }))
-  const z13 = await outbound('Z13', permission, requested)
+  const z13 = await outbound('Z13', permission, requested, 'sent', input.envelope)
   await seed(`insert into metering_permissions(id,company_id,customer_id,status,source_z13_message_id,outbound_z13_message_id,rff_li_reference,grid_owner_ediel_id) values($1,$2,$3,'z13_sent',$4,$4,$5,$6)`,
     [permission.id, company, customer, z13, permission.li, DSO])
   for (const point of permission.points) await seed(`insert into metering_points(id,company_id,customer_id,site_id,metering_point_id) select gen_random_uuid(),$1,$2,$3,$4 where not exists(select from metering_points where company_id=$1 and metering_point_id=$4)`, [company, customer, id(9), point])
