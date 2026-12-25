@@ -378,6 +378,21 @@
   [
    "gridex_ediel_ack_replay",
    "ACL",
+   "COLUMN metering_permission_series_scopes.company_id"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "ACL",
+   "COLUMN metering_permission_series_scopes.permission_site_id"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "ACL",
+   "COLUMN metering_permission_series_scopes.series_id"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "ACL",
    "FUNCTION archive_eligible_v1(c uuid, actor uuid)"
   ],
   [
@@ -4658,6 +4673,11 @@
   [
    "public",
    "POLICY",
+   "ediel_producer_handlers producer_handlers_company_guard"
+  ],
+  [
+   "public",
+   "POLICY",
    "ediel_producer_handlers producer_handlers_read"
   ],
   [
@@ -4669,11 +4689,6 @@
    "public",
    "POLICY",
    "energy_sharing_point_tests sharing_point_tests_fence"
-  ],
-  [
-   "public",
-   "POLICY",
-   "meter_reading_values permission_lock_read"
   ],
   [
    "public",
