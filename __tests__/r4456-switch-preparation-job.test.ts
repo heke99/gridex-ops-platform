@@ -432,11 +432,13 @@ it.each(['contract-signed', 'customer_card'])('%s först av två samtidiga jobb 
     expect(await processSupplierSwitch(retry)).toMatchObject({
       status: 'queued', result: { reason_code: 'automation_already_running' },
     })
+    expect(request().operation_id).toBe(winner.operation_id)
     committedOriginal()
     return io.db.tables.ediel_messages[0]
   })
   expect((await processSupplierSwitch(winner)).status).toBe('completed')
   expect(await processSupplierSwitch(retry)).toMatchObject({ status: 'completed', result: { duplicate: true } })
+  expect(request().operation_id).toBe(winner.operation_id)
   expect(io.produce).toHaveBeenCalledOnce()
   expect(io.db.tables.ediel_messages).toHaveLength(1)
   expect(io.db.tables.ediel_dedupe_keys).toHaveLength(1)
