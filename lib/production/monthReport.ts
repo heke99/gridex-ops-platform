@@ -52,7 +52,7 @@ export async function readMonthReport(companyId: string, actorUserId: string, mo
 }
 
 export const RETENTION_SOURCES: Record<string, string> = {
-  self_billing_documents: 'Självfakturor', compensation_statements: 'Uträkningar av ersättning', credit_ledger: 'Bokningar på kundens saldo',
+  self_billing_documents: 'Självfakturor', self_billing_deliveries: 'När självfakturor skickades', compensation_statements: 'Uträkningar av ersättning', credit_ledger: 'Bokningar på kundens saldo',
   invoice_offsets: 'Avdrag på fakturor', settled_invoices: 'Fakturor på 0 kr', production_payouts: 'Utbetalningar',
 }
 /** Hur länge underlaget sparas. Inget tas bort härifrån. Utan känt räkenskapsår finns ingen dag. */

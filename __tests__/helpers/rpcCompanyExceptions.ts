@@ -121,7 +121,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   ...each('Läser eller räknar bara för det angivna bolaget.',
-    'ediel_production_payout_overview_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1',
+    'ediel_production_payout_overview_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
     'ediel_production_compensation_periods_v1', 'ediel_production_offer_open_v1', 'ediel_production_supply_start_gaps_v1',
     'ediel_read_compensation_settings_v1', 'ediel_read_production_settings_v1', 'ediel_test_system_reply_routes_v1',

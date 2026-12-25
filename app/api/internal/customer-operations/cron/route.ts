@@ -21,7 +21,7 @@ import { isUndeployedSchemaError } from '@/lib/customer-operations/optionalCronS
 import { runContractEndNotices } from '@/lib/customer-legal/contractEndNotices'
 import { releaseWaitingNewBusiness } from '@/lib/customer-contracts/releaseWaitingNewBusiness'
 import { runRuleReviewSweep } from '@/lib/ediel/reviews/ruleReviewSweep'
-import { runProductionFinalPayouts } from '@/lib/production/finalPayouts'
+import { runProductionFinalPayouts, runProductionSpecifications } from '@/lib/production/finalPayouts'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -177,6 +177,7 @@ async function run(request: NextRequest) {
   const ruleReviews = await step('ruleReviews', () => runRuleReviewSweep({ actorUserId, limit: Math.min(requestedLimit * 5, 200) }))
   // PB.07: det som är kvar för en kund som har slutat blir ett förslag när slutfakturan är klar.
   const productionFinalPayouts = await step('productionFinalPayouts', () => runProductionFinalPayouts())
+  const productionSpecifications = await step('productionSpecifications', () => runProductionSpecifications())
 
   // Manual grid-owner requests waiting for an answer: reminder after 5 and
   // escalation after 10 Swedish business days (bounded batch, POA re-checked).
@@ -239,6 +240,7 @@ async function run(request: NextRequest) {
     contractEndNotices,
     ruleReviews,
     productionFinalPayouts,
+    productionSpecifications,
     manualGridOwnerFollowUps,
     supplierSwitchActivations,
     automationUserConfig: {

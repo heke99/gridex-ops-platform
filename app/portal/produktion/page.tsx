@@ -24,6 +24,7 @@ function Customer({ entry, day }: { entry: PortalProduction; day: PortalProducti
         <h2 className="text-lg font-semibold">{balance < BigInt(0) ? 'Att reglera på nästa faktura' : 'Sparat hos oss'}</h2>
         <p className="mt-2 text-3xl font-semibold tracking-tight">{kr(balance < BigInt(0) ? String(-balance) : entry.balanceOre)}</p>
         {entry.payouts.filter(p => p.status === 'approved').map((p, index) => <p key={index} className="mt-2 text-sm text-slate-600">{kr(p.amountOre)} är på väg till ditt konto{p.accountLastDigits ? ` som slutar på ${p.accountLastDigits}` : ''}{p.dueOn ? `. Betalas senast ${formatDate(p.dueOn)}` : ''}.</p>)}
+        {entry.payouts.filter(p => p.status === 'confirmed' && p.completedAt).slice(0, 3).map((p, index) => <p key={index} className="mt-2 text-sm text-slate-600">{kr(p.amountOre)} betalades {formatDate(p.completedAt!)}{p.accountLastDigits ? ` till konto som slutar på ${p.accountLastDigits}` : ''}.</p>)}
         <p className="mt-4 text-sm text-slate-600">Moms: {entry.vat ? `${VAT[entry.vat.status] ?? 'Granskas'} sedan ${formatDate(entry.vat.validFrom)}${entry.vat.vatNumber ? `, momsnummer ${entry.vat.vatNumber}` : ''}` : 'Vi saknar din momsuppgift'}</p>
       </section>
       <section className="grid gap-5 md:grid-cols-2">

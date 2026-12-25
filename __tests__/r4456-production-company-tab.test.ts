@@ -1,4 +1,4 @@
-// r4456: PB.02, PB.05, PB.07, PB.11, PB.12, PB.13, NY.65, PF.15, PF.16
+// r4456: PB.02, PB.05, PB.07, PB.11, PB.12, PB.13, NY.64, NY.65, PF.15, PF.16, PF.18
 // Fliken Produktion, kundkortet och Mina sidor. De riktiga sidorna och handlingarna körs mot en låtsad databas.
 // Databasens egna spärrar provas i r4456-production-company-money.test.ts.
 import React from 'react'
@@ -35,8 +35,9 @@ vi.mock('@/lib/auth/logoutAction', () => ({ portalLogoutAction: async () => unde
 vi.mock('@/lib/customer-portal/db', () => ({ getCustomerPortalContext: async () => ({ userEmail: null, companyId: io.company, customerIds: [CUSTOMER], customers: [], branding: { portalName: 'Mina sidor', companyId: io.company, supportEmail: null } }) }))
 
 import ProductionPage from '@/app/admin/billing/production/page'
-import { proposePayoutsAction, saveCompanySelfBillingAction, saveCompanyTermsAction, saveSettlementSettingsAction } from '@/app/admin/billing/production/actions'
+import { proposePayoutsAction, saveCompanySelfBillingAction, saveCompanyTermsAction, saveSettlementSettingsAction, sendSpecificationAction } from '@/app/admin/billing/production/actions'
 import { GET as exportPayouts } from '@/app/admin/billing/production/utbetalningar/route'
+import { GET as printSpecification } from '@/app/admin/billing/production/specifikation/[itemId]/route'
 import { GET as exportReport } from '@/app/admin/billing/production/manadsrapport/route'
 import { approveProductionPayoutAction, approveProductionWithoutInvoiceAction, bookProductionBalanceAction, completeProductionPayoutAction, proposeProductionPayoutAction } from '@/app/admin/customers/[id]/production-balance-actions'
 import PortalLayout from '@/app/portal/layout'
@@ -279,5 +280,38 @@ describe('Mina sidor', () => {
     io.answers.gridex_read_portal_production_v1 = own; expect(await menu()).toBe(true)
     io.answers.gridex_read_portal_production_v1 = { ...own, hasProduction: false, balanceOre: '0', months: [] }; expect(await menu()).toBe(false)
     io.answers.gridex_read_portal_production_v1 = new Error('x'); expect(await menu()).toBe(false)
+  })
+})
+
+describe('specifikationer att skicka', () => {
+  const invoice = '34000000-0000-4000-8000-000000000001'
+  const row = { companyId: A, itemId: invoice, invoiceId: invoice, exportItemId: null, paperOnly: false, settled: false, documents: [], payouts: [], customerId: CUSTOMER, customerNumber: '1', name: 'Kund Ett', invoiceNumber: 'F1', billingMonth: '2026-11', done: false, closedBy: null, emailLogId: null, emailState: null, tries: 0,
+    method: null, email: 'kund@example.test', recipient: 'Kund <Ett>', street: 'Provgatan 1', postalCode: '111 11', city: 'Provstad' }
+  const list = (patch: object = {}, company = A) => ({ companyId: company, hiddenCustomers: 1, rows: [{ ...row, companyId: company, ...patch }] })
+  const page = async (patch: object = {}) => { io.answers.ediel_production_specifications_v1 = list(patch); const html = await show(await ProductionPage()); return html.slice(html.indexOf('id="specifikationer"'), html.indexOf('id="texter"')) }
+  it('visar mejlknappen bara när kunden har en giltig adress', async () => {
+    const ready = await page(); expect(ready).toContain('Skicka med e-post'); expect(ready).toContain('Skickas till kund@example.test.'); expect(ready).toContain('Jag har skickat den med post'); expect(ready).toContain(`/admin/billing/production/specifikation/${invoice}`); expect(ready).toContain('1 skyddade kunder visas inte för dig.')
+    for (const patch of [{ email: null }, { email: 'fel' }, { method: 'paper' }, { paperOnly: true }]) { const html = await page(patch); expect(html).not.toContain('Skicka med e-post'); expect(html).toContain('skicka den med post') }
+    const queued = await page({ emailLogId: 'x', emailState: 'queued' }); expect(queued).toContain('Mejlet är på väg.'); expect(queued).not.toContain('<button')
+    io.write = false; expect(await page()).not.toContain('<button')
+    // Ett svar från ett annat bolag visas aldrig.
+    io.answers.ediel_production_specifications_v1 = list({}, B); expect(await show(await ProductionPage())).toContain('Listan kunde inte läsas')
+  })
+  it('skickar bara för det valda bolaget och med behörighet', async () => {
+    io.answers.ediel_mark_production_specification_v1 = { companyId: A, itemId: invoice, existing: false }
+    const paper = { item_id: invoice, method: 'paper' }
+    expect(await sendSpecificationAction(idle, form(paper))).toMatchObject({ status: 'saved' }); expect(args('ediel_mark_production_specification_v1')).toEqual([{ p_company_id: A, p_actor_user_id: 'actor', p_item_id: invoice, p_method: 'paper', p_email_log_id: null }])
+    expect(await sendSpecificationAction(idle, form(paper, B))).toMatchObject({ status: 'error' }); expect(await sendSpecificationAction(idle, form({ ...paper, method: 'sms' }))).toMatchObject({ status: 'error' })
+    io.denied = true; expect(await sendSpecificationAction(idle, form(paper))).toMatchObject({ status: 'error' }); expect(args('ediel_mark_production_specification_v1')).toHaveLength(1)
+  })
+  it('skriver ut specifikationen utan att lägga in kundens text som kod', async () => {
+    io.answers.ediel_production_specifications_v1 = list()
+    io.answers.gridex_read_invoice_production_offsets_v1 = [{ companyId: A, invoiceId: invoice, customerId: CUSTOMER, billingMonth: '2026-11', mode: 'deduct', electricityOre: '10000', productionOre: '0', feeOre: '0', carryInOre: '0', appliedOre: '0', carryOutOre: '0', amountToPayOre: '10000', statementIds: [],
+      section: { heading: 'Produktion', parts: [] }, notices: [{ code: 'hold_agreement', periodMonth: '2026-11', kwh: '12.5' }], sha256: 'a'.repeat(64), frozenAt: '2026-12-01T00:00:00Z', reversedAt: null }]
+    const open = (itemId = invoice) => printSpecification(new Request('https://x.test'), { params: Promise.resolve({ itemId }) })
+    const response = await open(), html = await response.text(); expect(response.status).toBe(200); expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(html).toContain('Kund &lt;Ett&gt;'); expect(html).toContain('Inmatad el att ersätta 12,5 kWh')
+    expect((await open('fel')).status).toBe(404); io.protectedCustomer = true; expect((await open()).status).toBe(404)
+    io.denied = true; await expect(open()).rejects.toThrow('nekad')
   })
 })

@@ -122,6 +122,8 @@ const exportCompany = (provider: string) => both('public.companies', `invoice_ex
 const invoiceItem = `update public.invoice_export_items i set status='pending',environment='test',provider='capway_aptic',export_file_id=null,metadata='{}',export_run_id=(select r.id from public.invoice_export_runs r where r.company_id=i.company_id limit 1),
     billing_underlay_id=(select u.id from public.billing_underlays u where u.company_id=i.company_id limit 1);
   update public.invoice_export_runs set environment='test',provider='capway_aptic'; update public.customer_invoices v set status='draft',metadata='{}',partner_invoice_reference=v.id::text,invoice_export_item_id=(select i.id from public.invoice_export_items i where i.company_id=v.company_id limit 1)`
+const specification = `delete from public.customer_operation_tasks where task_type='production_specification';
+  insert into public.customer_operation_tasks(company_id,customer_id,task_type,title,metadata) select distinct on (i.company_id) i.company_id,i.customer_id,'production_specification','Prov',jsonb_build_object('itemId',i.id,'invoiceId',i.id,'documentIds','[]'::jsonb,'billingMonth','2026-12') from public.customer_invoices i where i.customer_id is not null order by i.company_id,i.id`
 /** Ett underlag för ersättning som inte är bokat och ingen faktura som väntar. */
 const unbooked = `delete from gridex_production_settings.settled_invoices; delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.invoice_offsets;
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
@@ -292,6 +294,9 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_plan_production_offsets_v1: { args: () => ({ p_billing_month: '2026-12' }), prepare: () => `${run()}; ${unbooked}` },
   ediel_production_without_invoice_v1: { args: () => ({ p_billing_month: '2026-12', p_approve_sha256: null }), prepare: () => unbooked },
   ediel_production_month_report_v1: { args: () => ({ p_month: '2026-12' }) },
+  // Uppgiften om specifikationen finns för fakturan i båda bolagen.
+  ediel_production_specifications_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_write: false }), prepare: () => specification },
+  ediel_mark_production_specification_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_method: 'paper', p_email_log_id: null }), prepare: () => specification },
   gridex_read_portal_production_day_v1: statement,
   ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
   gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },

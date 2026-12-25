@@ -5,6 +5,7 @@ import PayoutSection, { WithoutInvoiceSection } from '@/components/admin/product
 import SelfBillingFields, { selfBillingFormClass } from '@/components/admin/production/company/SelfBillingFields'
 import SettingsForm from '@/components/admin/production/company/SettingsForm'
 import SettlementForm, { type ExamplePrice } from '@/components/admin/production/company/SettlementForm'
+import SpecificationSection from '@/components/admin/production/company/SpecificationSection'
 import TermsFields from '@/components/admin/production/company/TermsFields'
 import { canPresentOperationalAction } from '@/lib/admin/actionPresentation'
 import { requireAnyPermissionServer } from '@/lib/auth/requirePermissionServer'
@@ -14,6 +15,7 @@ import { readMonthReport, readProductionRetention } from '@/lib/production/month
 import { kronorFromOre } from '@/lib/production/oreText'
 import { readPayoutOverview, readProductionWithoutInvoice } from '@/lib/production/payouts'
 import { selfBillingRpc, type Configuration } from '@/lib/production/selfBilling'
+import { readSpecifications } from '@/lib/production/specification'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { getCompanyById } from '@/lib/tenant/governance'
 import { parseBillingMonth, previousStockholmBillingMonth, stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -48,12 +50,13 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
   const month = monthFrom(asked?.manad), reportMonth = monthFrom(asked?.rapport)
   const actor = admin.userId, today = stockholmDateForInstant(new Date())
   // Varje del läses för sig. Den som saknar behörighet till en del ser ändå resten.
-  const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, report, retention, canWrite, canPay] = await Promise.all([
+  const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, report, retention, specifications, canWrite, canPay] = await Promise.all([
     getCompanyById(companyId), readSettlementSettings(companyId, actor).catch(() => null), readSettlementHistory(companyId, actor).catch(() => null),
     readProductionSettings(companyId, actor).catch(() => null), readCompensationSettings(companyId, actor).catch(() => null),
     selfBillingRpc<Configuration>('ediel_read_self_billing_v1', { p_company_id: companyId, p_actor_user_id: actor }).catch(() => null),
     readPayoutOverview(companyId, actor).catch(() => null), readProductionWithoutInvoice(companyId, actor, month).catch(() => null),
     readMonthReport(companyId, actor, reportMonth).catch(() => null), readProductionRetention(companyId, actor).catch(() => null),
+    readSpecifications({ companyId, actorUserId: actor }).catch(() => null),
     canPresentOperationalAction(['billing.settings.manage'], companyId), canPresentOperationalAction(['billing_underlay.export'], companyId),
   ])
   const price = examplePrice(settings, compensation), names = new Map((overview?.customers ?? []).flatMap(c => c.name ? [[c.customerId, c.name] as const] : []))
@@ -64,7 +67,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
       {header}
       <main className="space-y-6 p-4 lg:p-6">
         <nav aria-label="På sidan" className="flex flex-wrap gap-2 text-sm">
-          {[['avdrag', '1. Avdrag på fakturan'], ['pris', '2. Pris och villkor'], ['moms', '3. Moms'], ['sjalvfaktura', '4. Självfakturering'], ['utan-elfaktura', '5. Utan elfaktura'], ['saldo', '6. Sparat och utbetalningar'], ['manadsrapport', '7. Månadsrapport'], ['texter', '8. Texter till kunden']].map(([id, name]) =>
+          {[['avdrag', '1. Avdrag på fakturan'], ['pris', '2. Pris och villkor'], ['moms', '3. Moms'], ['sjalvfaktura', '4. Självfakturering'], ['utan-elfaktura', '5. Utan elfaktura'], ['saldo', '6. Sparat och utbetalningar'], ['manadsrapport', '7. Månadsrapport'], ['specifikationer', '8. Specifikationer att skicka'], ['texter', '9. Texter till kunden']].map(([id, name]) =>
             <a key={id} href={`#${id}`} className="rounded-xl border border-slate-200 bg-white px-3 py-2 font-medium text-slate-700">{name}</a>)}
         </nav>
         {canWrite ? null : <p className="rounded-2xl bg-slate-100 p-4 text-sm text-slate-700">Du kan läsa valen men inte ändra dem.</p>}
@@ -105,6 +108,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
         <WithoutInvoiceSection rows={waiting} month={month} names={names} companyId={companyId} canWrite={canPay} />
         <PayoutSection overview={overview} companyId={companyId} canWrite={canPay} />
         <MonthReportSection report={report} month={reportMonth} retention={retention} />
+        <SpecificationSection list={specifications} companyId={companyId} canWrite={canPay} />
 
         <section id="texter" className={`${card} text-sm`}>
           <h2 className={title}>Texter till kunden</h2>

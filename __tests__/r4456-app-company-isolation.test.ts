@@ -127,6 +127,7 @@ const MEMBER: Record<string, Attempt> = {
   saveCompanyCompensationAction: load(production, (actions, side) => actions.saveCompanyCompensationAction(idle, form({ expected_company_id: company(side) }))),
   saveCompanySelfBillingAction: load(production, (actions, side) => actions.saveCompanySelfBillingAction(idle, form({ expected_company_id: company(side), termsText: 'Prov', approvalMethod: 'explicit', approvalInstructions: 'Prov' }))),
   proposePayoutsAction: load(production, (actions, side) => actions.proposePayoutsAction(idle, form({ expected_company_id: company(side) }))),
+  sendSpecificationAction: load(production, (actions, side) => actions.sendSpecificationAction(idle, form({ expected_company_id: company(side), item_id: id(side, 'd4'), method: 'email' }))),
   bookProductionBalanceAction: load(balance, (actions, side) => actions.bookProductionBalanceAction(null as never, form({ ...customer(side), request_id: id(side, 'd1'), kind: 'correction', direction: 'add', amount: '1', reason: 'Prov' }))),
   proposeProductionPayoutAction: load(balance, (actions, side) => actions.proposeProductionPayoutAction(null as never, form({ ...customer(side), request_id: id(side, 'd1'), reason: 'final' }))),
   approveProductionPayoutAction: load(balance, (actions, side) => actions.approveProductionPayoutAction(null as never, form({ ...customer(side), payout_id: id(side, 'd2'), account_last_digits: '1234', account_checked: 'yes' }))),

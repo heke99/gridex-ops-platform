@@ -924,6 +924,6 @@
     "20270120655701_attestation_lock_order.sql": "58a5247ee806f49e19dddee8c16fed210302158720f9b5de6cd41fabe1f80adf",
     "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
     "20270120658001_production_offset_settlement.sql": "f3b89427d4314b003e8037472d7edd3d69856135466fe216f1e2906dde9485ba",
-    "20270120660001_production_settings_balance_payouts.sql": "fa3c6608f4209d2551b5e12861f4efed1c0bb647f8f5b33f3e0870ebdbdf748e"
+    "20270120660001_production_settings_balance_payouts.sql": "284b33a3f6598c2c72708b354f160708db201b0cbb2f1a15ef41e977eb1414c3"
   }
 }

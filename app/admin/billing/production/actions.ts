@@ -3,10 +3,12 @@
 import { revalidatePath } from 'next/cache'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import type { SettingsFormState } from '@/components/admin/production/company/SettingsForm'
+import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import { productionSettingsErrorText } from '@/lib/production/companySettings'
 import { kronorFromOre } from '@/lib/production/oreText'
 import { moneyErrorText } from '@/lib/production/payouts'
 import { selfBillingError, selfBillingRpc } from '@/lib/production/selfBilling'
+import { markSpecificationPosted, sendSpecification, specificationErrorText } from '@/lib/production/specification'
 import { saveCompensationSettings, saveProductionTerms, saveSelfBillingTerms, saveSettlementSettings, type SettingsActor } from '@/lib/production/settingsCommands'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
@@ -53,5 +55,17 @@ export async function proposePayoutsAction(_previous: SettingsFormState, form: F
       revalidatePath(PAGE)
       return { status: 'saved', message: created ? `${created} förslag, sammanlagt ${kronorFromOre(amountOre)} kr. Godkänn dem i listan.` : 'Det finns inget nytt att betala ut.' }
     } catch (error) { return refused(moneyErrorText(error)) }
+  })
+}
+/** Ett tryck av en person. Specifikationen läggs i bolagets vanliga utskick, eller markeras som skickad med post. */
+export async function sendSpecificationAction(_previous: SettingsFormState, form: FormData): Promise<SettingsFormState> {
+  return forCompany(form, 'billing_underlay.export', async actor => {
+    const itemId = String(form.get('item_id') ?? ''), method = form.get('method')
+    if (!UUID_PATTERN.test(itemId) || (method !== 'email' && method !== 'paper')) return refused('Uppgiften hittades inte. Läs in sidan igen.')
+    try {
+      const result = method === 'email' ? await sendSpecification(actor, itemId) : { sent: true, message: await markSpecificationPosted(actor, itemId) }
+      revalidatePath(PAGE)
+      return { status: result.sent ? 'saved' : 'error', message: result.message }
+    } catch (error) { return refused(specificationErrorText(error)) }
   })
 }
