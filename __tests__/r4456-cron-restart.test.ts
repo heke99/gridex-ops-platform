@@ -33,7 +33,6 @@ it.each(jobs)(
       'actor-readiness',
       'webhooks/dispatch',
       'grid-areas/import/cron',
-      'billing/monthly',
       'analytics/daily',
       'analytics/monthly',
       'forecast/run',
@@ -41,7 +40,8 @@ it.each(jobs)(
       'scan',
       'ai-retention',
     ]
-    const at = second.some((suffix) => path.split('?')[0].endsWith('/' + suffix)) ? 2 : 1
+    // Månadskörningen läser först bolagen, varje bolags senaste start och öppna ärenden. Den sjätte begäran startar körningen.
+    const at = path.endsWith('/billing/monthly') ? 6 : second.some((suffix) => path.split('?')[0].endsWith('/' + suffix)) ? 2 : 1
     expect(await cron.interrupt(path, at)).toBe(true)
     // Advance beyond the original claim. Leave the database and lease rows intact.
     const hour = ['spot-prices', 'end-to-end', 'customer-data-purge', 'portal-retention']
