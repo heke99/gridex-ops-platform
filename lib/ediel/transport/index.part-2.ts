@@ -37,6 +37,7 @@ import {meterChangeSendIssue} from '@/lib/ediel/prodat/prodatMeterChangeAuthorit
 import {hasReportingPermissionMessage} from '@/lib/ediel/prodat/prodatReportingPermissionAuthority'
 import {loadTgtReportingValidationContext} from '@/lib/ediel/testing/tgtReportingPermissionContext'
 import {loadServiceReportingValidationContext} from '@/lib/ediel/services/reporting'
+import { loadSModeReportingContext } from '@/lib/ediel/energySharing/sModeReporting'
 import {hasProdatDateEventMessage} from '@/lib/ediel/prodat/prodatDateEventAuthority'
 import {loadProdatDateEventValidationContext} from '@/lib/ediel/production/dateEventContext'
 import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/ediel/rulebook/sendGuards'
@@ -463,6 +464,7 @@ export async function sendEdielMessageViaSmtp(
     ? recoveryReporting?.status === 'qualified' ? recoveryReporting.context
       : message.parsed_payload?.sourcePermissionBasis
         ? await loadServiceReportingValidationContext(message, actorUserId)
+        : message.parsed_payload?.sModeRequestId ? await loadSModeReportingContext(message)
         : await loadTgtReportingValidationContext(message)
     : undefined
   const dateEventContext = hasProdatDateEventMessage(message) ? await loadProdatDateEventValidationContext(message, actorUserId) : undefined
