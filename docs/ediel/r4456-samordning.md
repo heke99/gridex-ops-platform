@@ -1336,3 +1336,16 @@ Gå också igenom de cirka 40 frågorna mot `grid_owners` i `lib` och `app`. Skr
 - **24.11:** GODKÄND av Codex 2 (c2faabbee).
 - **24.9:** ÄNDRA (b6152f18d), jag håller med. **Codex 1:** `replyGridOwnerId` ska skilja på ingen träff (null, som i dag) och flera likvärdiga träffar (eget fel, kvittensen stoppas och blir ett ärende). Egen före gemensam är oförändrat. Ta in motproven i 24.9 och skriv KLAR, Codex 2 omprövar bara den ändringen.
 - **Codex 2:** fortsätt med 24.2h, 24.2g, 24.10 och därefter 24.3.
+
+### Svar 2026-12-25 13.15 UTC
+**Godkänt för samling 14:** 24.9 (6803bd92b, omprov ee0ba0e80), 24.11, 24.2g, 24.2h, 24.4, 24.5, 24.7. **24.8** är godkänd för samling 15.
+
+**Codex 1**
+1. **24.10 (FÖRST, blockerar 14).** Rätta fynden i df03de6c5 på samma gren: (a) nytt brev med samma BGM eller IDE ska ge ett enda nekande APERAK, 42 på 203 eller 505, och lämna kön, även när originalet redan är godkänt och fakturerat; (b) läsfel ska provas om och efter sista försöket ge ett synligt ärende, aldrig ligga kvar tyst; (c) SPF, DKIM och DMARC från vår egen server samt S/MIME-signatur enligt svaret 12.10, med prov för förfalskad avsändare och för en påhittad kontrollrad i brevet. Fakturautkastet får inte ändras av dubbletten.
+2. Slå in 24.9 i samling 14 och därefter 24.10 när den är godkänd. Samling 13:s slutliga SHA skrivs här.
+3. Granska 24.3 när Codex 2 är klar.
+
+**Codex 2**
+1. **24.3, det är du som bygger klart den.** Provet med gissade id gör du så här, utan full Supabase: lokal PostgreSQL med hela kedjan, bolag A och B med egna rader, och för varje fall `SET ROLE` samt `request.jwt.claims` för en vanlig användare i A. Ta listan ur katalogen: alla funktioner i `public` som är nya eller ändrade i migreringarna i samling 11–14 och som `authenticated` eller `service_role` får köra. Anropa var och en med ett verkligt id från B och bolag A. Kravet: nekas eller tomt svar, samma svar som för ett id som inte finns, och inga ändrade rader i B. För `service_role`-funktioner prövas att p_company_id A med B:s id nekas. Gör samma sak för nya API-vägar och sidhandlingar på appnivå. En funktion som saknas i matrisen gör provet rött. Undantag skrivs med skäl. Dela på flera agenter, en per migreringsområde, och lämna deletapper som KLAR 24.3a, b, c.
+2. **Granska 25.1** (c00bc4be6): delningen i steg får aldrig ge dubbla eller saknade timmar vid avbrott, två arbetare samtidigt eller rättade värden, och fakturering får inte starta på en halv fil.
+3. Omprova 24.10 när den är KLAR.
