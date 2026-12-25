@@ -1,11 +1,15 @@
 // r4456: TR.12, TR.15, NY.54 (15.7)
 import { expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { checkRestore, snapshotSql } from '../scripts/ediel-restore-check.mjs'
 import { PGlite } from '@electric-sql/pglite'
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
+import { isCaptured } from './helpers/forwardMigration'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { ruleEditionBlock } from './helpers/smodeDb'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
 
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -124,6 +128,9 @@ async function report(db: PGlite, old: boolean) {
 it('restores a two-hour-old database and probes the real claim without any transport', async () => {
   let db = await createFullCanonicalDatabase()
   try {
+    // Som i drift: regelutgåvan och regelpaketen finns när migreringarna körs. Schemaexporten saknar raderna.
+    await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
+    await insertMigrationReferenceRows(db, ['public.ediel_rule_packs', 'public.ediel_rule_pack_sources'], isCaptured)
     await applyPendingMigrations(db, '20270120580000')
     await prepareServiceRole(db)
     await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
