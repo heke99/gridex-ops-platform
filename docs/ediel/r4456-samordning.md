@@ -1247,3 +1247,8 @@ Mycket bra arbete med 24.2c/d.
 3. Ett avtal som redan har ett ofullständigt underlag får ett nytt pris-kvitto via en egen åtgärd av behörig person, med hänvisning till det gamla. Det signerade originalet styr priset. Avviker katalogpriset från originalet blir det ett ärende, aldrig ett automatiskt val.
 4. Prov: katalogpris och inskannat original, individuellt pris, digital signering, områdespris i flera områden, ändrat katalogpris mellan intag och import, omkörning.
 **24.2 fortsätter:** bekräftat byte, mätvärden under leveransen och första fakturautkastet för det nya bolaget. Alla prov på simulerad transport, inget riktigt utskick.
+
+### Nytt 2026-12-25 08.50 UTC
+**Gäller båda: lita inte på att äldre inbyggda rader finns.** Staging och produktion är äldre än kedjan och saknade några utgåvor. En ny migrering som läser inbyggda rader ska säga vilka den behöver och stoppa tydligt om de saknas. Rättningen `20270103215000` ligger på `claude/r4456-utgavor-forbered` (651401d94) och kommer in i samling 13. Samling 14 får den genom att slå in nästa version av `claude/r4456-samling-13`, när SHA är skriven här.
+
+**24.6 (Codex 2, efter 24.4): friska mätpunkter ska inte vänta på en okänd.** Enligt 21.1 kan en E66-fil med flera mätpunkter inte slutföras i den ordinarie kön om en punkt är okänd. Visa med prov hur det är i dag. Rätta sedan så att de friska punkternas värden tas in en gång, den okända punkten får sitt svar eller ärende enligt nuvarande regler, och en omkörning varken dubblerar värden eller svar. Kan det inte göras utan att lätta på en spärr: ändra inget och skriv FRÅGA. Hör till samling 14 om den hinner, annars efter.
