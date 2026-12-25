@@ -354,7 +354,9 @@ describe('avtalets uppgifter', () => {
       p.prosrc ~ '(lock_\\w+_v1|actor_v1|FOR (UPDATE|SHARE))' locks, coalesce(p.proconfig::text ~ 'search_path=pg_catalog',false) path,
       array[has_function_privilege('anon',p.oid,'execute'),has_function_privilege('authenticated',p.oid,'execute'),has_function_privilege('service_role',p.oid,'execute')] open
       from pg_proc p where p.oid::regprocedure::text = any($1)`, [Object.keys(after).filter(name => /start_h_|guide_applies|bilateral_prodat_agreements?_v1|choose_bilateral_switch_h/.test(name))])).rows
-    expect(rows).toHaveLength(12)
+    // De tolv från avtalsmigreringen, och ersättningen av ett bekräftat byte som inte har gått ut (20270120600200).
+    expect(rows).toHaveLength(14)
+    expect(rows.map(row => row.name.replace(/\(.*/, ''))).toEqual(expect.arrayContaining(['start_h_replacement_v1', 'unsent_start_h_v1'].map(name => `gridex_bilateral_prodat.${name}`)))
     for (const row of rows) {
       expect(row, row.name).toMatchObject({ path: true, open: [false, false, !row.name.startsWith('gridex_bilateral_prodat.')] })
       if (row.locks) expect(row.volatile, row.name).toBe('v')

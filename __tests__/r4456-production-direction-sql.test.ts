@@ -36,7 +36,7 @@ const signature = async () => (await db.query<Json>(`SELECT to_jsonb(p)-'prosrc'
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;CREATE ROLE batch_owner;CREATE SCHEMA auth;CREATE SCHEMA extensions;
- CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_prodat_object_batch;
+ CREATE SCHEMA gridex_received_sources;CREATE SCHEMA gridex_prodat_object_batch;CREATE SCHEMA gridex_utilts_binding;
  CREATE FUNCTION extensions.gen_random_bytes(n int) RETURNS bytea LANGUAGE sql AS $$SELECT substring(decode(md5(random()::text)||md5(random()::text),'hex') from 1 for n)$$;
  CREATE TABLE public.ediel_messages(id uuid PRIMARY KEY,company_id uuid,environment text,direction text,message_standard text,message_family text,message_code text,raw_payload text);
  CREATE TABLE gridex_received_sources.sources(source_message_id uuid PRIMARY KEY,company_id uuid,environment text,raw_payload text,payload_hash text,message_code text);
@@ -44,7 +44,7 @@ beforeAll(async () => {
  CREATE TABLE public.application_fixture(source_id uuid,facet jsonb);CREATE TABLE public.grid_owners(id uuid PRIMARY KEY,company_id uuid,owner_code text);
  CREATE FUNCTION gridex_received_sources.require_prodat_application_objects_v1(uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT facet FROM public.application_fixture WHERE source_id=$2$$;`)
   for (const name of ['public.gridex_new_public_resource_reference', 'public.gridex_normalize_facility_id', 'public.gridex_normalize_metering_point_id',
-    'gridex_received_sources.wire_tokens_bounded_v1', 'gridex_received_sources.closure_wire_tokens_v2', 'gridex_prodat_object_batch.raw_segments_v1']) await db.exec(fn(name))
+    'gridex_utilts_binding.wire_tokens_by_split_v1', 'gridex_received_sources.wire_tokens_bounded_v1', 'gridex_received_sources.closure_wire_tokens_v2', 'gridex_prodat_object_batch.raw_segments_v1']) await db.exec(fn(name))
   await db.exec(`${table('customer_sites')}\n${table('metering_points')}
  ALTER TABLE public.metering_points ADD PRIMARY KEY(id);
  CREATE UNIQUE INDEX metering_points_company_id_id_uidx ON public.metering_points(company_id,id);

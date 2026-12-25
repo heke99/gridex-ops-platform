@@ -59,6 +59,7 @@ beforeAll(async () => {
   await db.exec('ALTER TABLE gridex_e66_intake.work ADD PRIMARY KEY(source_id)')
   await db.exec(part('CREATE TABLE gridex_ediel_technical_ack.syntax_facets (', '\n);'))
   await db.exec(part('CREATE TABLE gridex_received_sources.validation_assessments (', '\n);'))
+  await db.exec(part('CREATE FUNCTION gridex_utilts_binding.wire_tokens_by_split_v1(', "END $$;"))
   await db.exec(part('CREATE FUNCTION gridex_utilts_binding.wire_tokens_v1(', "END $_$;"))
   await db.exec(`CREATE FUNCTION gridex_e66_intake.require_registration_rejection_claim_v1(p_company uuid,p_environment text,p_mailbox uuid,p_source uuid,p_actor uuid,p_lease uuid)
     RETURNS gridex_e66_intake.work LANGUAGE sql AS 'SELECT w FROM gridex_e66_intake.work w WHERE w.source_id=p_source'`)

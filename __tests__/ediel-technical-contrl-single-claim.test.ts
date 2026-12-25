@@ -36,7 +36,9 @@ function definition(kind: 'TABLE' | 'FUNCTION', name: string) {
 const claimName = 'public.claim_ediel_outbox_item('
 const heldRowsOut = "select * from claimed where status = 'sending';"
 const capturedClaim = definition('FUNCTION', claimName)
+// 20270120596200 added pg_temp last in the search path; the correction checks the path it was written for.
 const claimBeforeHold = capturedClaim.replace(heldRowsOut, () => 'select * from claimed;')
+  .replace("SET search_path TO 'public', 'pg_temp'", "SET search_path TO 'public'")
 const installClaim = (sql: string) => db.exec(sql.replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION'))
 
 async function snapshot() {

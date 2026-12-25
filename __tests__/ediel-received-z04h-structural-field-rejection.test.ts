@@ -268,6 +268,7 @@ it.each(fields)('captured SQL response validator accepts actual H%s negative fac
  const db=new PGlite()
  try{
   await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_received_sources;')
+  await db.exec(captured('gridex_utilts_binding.wire_tokens_by_split_v1'))
   await db.exec(captured('gridex_utilts_binding.wire_tokens_v1'))
   await db.exec(z02ReadingSql(schema))
   await db.exec(captured('gridex_received_sources.validate_prodat_responses_v1'))
