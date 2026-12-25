@@ -8,11 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const id = (n: number) => `16200000-0000-4000-8000-${String(n).padStart(12, '0')}`
 type Row = Record<string, unknown>
 const io = vi.hoisted(() => ({ rpc: vi.fn(), row: vi.fn(), contract: vi.fn(), order: [] as string[], render: vi.fn(), intent: vi.fn(),
-  message: vi.fn(), finalize: vi.fn(), switch: {} as Record<string, unknown>, environment: 'production' as 'test' | 'production', version: '26.A:r3' }))
+  message: vi.fn(), created: vi.fn(), finalize: vi.fn(), switch: {} as Record<string, unknown>, environment: 'production' as 'test' | 'production', version: '26.A:r3' }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from: (table: string) => {
   const filters: Row = {}
-  const q = { select: () => q, eq: (key: string, value: unknown) => { filters[key] = value; return q },
+  const q = { update: () => q, select: () => q, eq: (key: string, value: unknown) => { filters[key] = value; return q },
     maybeSingle: () => (table === 'customer_contracts' ? io.contract : io.row)(filters) }
   return q
 } } }))
@@ -39,7 +39,7 @@ vi.mock('@/lib/ediel/prodat', () => ({ buildProdatZ03FromSwitch: io.render,
 vi.mock('@/lib/ediel/flows/prodatSwitchCancellation', () => ({ prepareAndQueueSwitchCancellation: vi.fn() }))
 vi.mock('@/lib/ediel/flows/switchEnvironment', () => ({ resolveSwitchRuntimeEnvironment: async () => io.environment }))
 vi.mock('@/lib/ediel/intent/intentEngine', () => ({ getEdielMessageIntentById: io.intent, evaluateIntentValidation: () => ({ ok: true }), updateIntentLifecycle: vi.fn(),
-  createEdielMessageIntent: async (input: Row) => { io.order.push('avsikt'); return Object.assign(await io.intent(), { payload: input.payload, validationStatus: 'validated' }) } }))
+  createEdielMessageIntent: async (input: Row) => { io.order.push('avsikt'); io.created(input); return Object.assign(await io.intent(), { payload: input.payload, validationStatus: 'validated' }) } }))
 vi.mock('@/lib/ediel/core/productionGuards', () => ({ isEdielPortalParty: () => false }))
 // Transportadressen i UNB är ett ombud, inte det nätföretag som överenskommelsen gäller.
 vi.mock('@/lib/ediel/flows/routeDecisionContext', () => ({ resolveDecisionBackedOutboundContext: async () => ({ companyId: id(1), environment: io.environment, senderEdielId: '40001', receiverEdielId: '21660',
@@ -117,6 +117,35 @@ describe('förberedelse och köläggning', () => {
     expect(io.render).not.toHaveBeenCalled()
   })
 
+  it('ersättningsavsikten anger det egna originalet och binds bara genom köbytet', async () => {
+    const standard = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name: string, args: Row) => name === 'ediel_replace_unsent_switch_z03_v1'
+      ? { data: args.p_message_id ? { status: 'queued', messageId: id(91), outboxId: id(12), authorizesProviderEntry: false, deliveryProven: false }
+        : { status: 'released', replacesMessageId: id(89) }, error: null } : standard(name))
+    io.finalize.mockResolvedValueOnce({ ...saved(), outbound_request_id: null })
+    await expect(prepare({ forceRegenerate: true })).resolves.toMatchObject({ id: id(91), status: 'queued' })
+    expect(io.created).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({
+      transactionSubtype: 'H', reasonForTransaction: 'Z25', forceRegenerate: true, replacesMessageId: id(89),
+    }) }))
+    expect(io.rpc).toHaveBeenCalledWith('ediel_replace_unsent_switch_z03_v1', expect.objectContaining({
+      p_message_id: id(91), p_replaces_message_id: id(89), p_company_id: id(1), p_switch_id: id(4), p_outbound_request: { id: id(50) },
+    }))
+    expect(queued()).toBe(0)
+  })
+  it('ett stopp för ersättningen förklaras utan att originalet tas bort', async () => {
+    const standard = io.rpc.getMockImplementation()!
+    io.rpc.mockImplementation((name: string) => name === 'ediel_replace_unsent_switch_z03_v1'
+      ? { data: { status: 'released', replacesMessageId: id(89) }, error: null } : standard(name))
+    io.finalize.mockRejectedValueOnce(new Error('bilateral_prodat_outbound_current_profile_required'))
+    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Z03H.*osänt.*bolag.*mätpunkt.*avtal/)
+    expect(queued()).toBe(0)
+    expect(io.rpc.mock.calls.filter(([name]) => name === 'ediel_replace_unsent_switch_z03_v1')).toHaveLength(1)
+  })
+  it('ett ändrat avtal förklaras också före utkastet', async () => {
+    current = [agreement({ contractHash: 'f'.repeat(64) })]
+    await expect(prepare({ forceRegenerate: true })).rejects.toThrow(/Z03H.*osänt.*bolag.*mätpunkt.*avtal/)
+    expect(io.order).toEqual([])
+  })
   it('upphör överenskommelsen mellan förberedelse och köläggning köas inget', async () => {
     current = [agreement(), null]
     await expect(prepare()).rejects.toThrow('AV05')
