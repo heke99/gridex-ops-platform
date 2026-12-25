@@ -6,6 +6,7 @@ import {
   requireAdminApiAccess,
 } from '@/lib/admin/apiGuards'
 import { supabaseService } from '@/lib/supabase/service'
+import { requireContractRecordsAvailable } from '@/lib/ediel/retention/customerRecordClasses'
 import { assertCompanyAccessForGuard } from '@/lib/tenant/entityGuards'
 import { internalApiError } from '@/lib/http/apiError'
 import {
@@ -55,7 +56,7 @@ export async function GET(
 
   const { data: document, error } = await supabaseService
     .from('customer_authorization_documents')
-    .select('id, customer_id, company_id, storage_bucket, file_path, file_name')
+    .select('id, customer_id, company_id, customer_contract_id, document_type, storage_bucket, file_path, file_name')
     .eq('id', documentId)
     .maybeSingle()
 
@@ -88,6 +89,16 @@ export async function GET(
     return jsonError('Dokumentet hittades inte', 404)
   }
 
+  const available = async () => {
+    if (document.document_type !== 'complete_agreement' || !document.customer_contract_id) return true
+    try {
+      await requireContractRecordsAvailable({ companyId: document.company_id, contractId: document.customer_contract_id })
+      return true
+    } catch {
+      return false
+    }
+  }
+  if (!await available()) return jsonError('Dokumentet är inte tillgängligt.', 404)
   const signedUrlResponse = await supabaseService.storage
     .from(CUSTOMER_DOCUMENT_BUCKET)
     .createSignedUrl(objectName, 60, {
@@ -98,5 +109,6 @@ export async function GET(
     return internalApiError({ context: 'customer-document-signed-url', error: signedUrlResponse.error ?? new Error('signed_url_missing'), code: 'customer_document_url_failed', message: 'Dokumentlänken kunde inte skapas.', status: 404 })
   }
 
+  if (!await available()) return jsonError('Dokumentet är inte tillgängligt.', 404)
   return NextResponse.redirect(signedUrlResponse.data.signedUrl)
 }

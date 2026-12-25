@@ -8,6 +8,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server"
 
 import { supabaseService } from "@/lib/supabase/service"
 import { getNewBusinessWait } from "@/lib/customer-contracts/waitingNewBusiness"
+import { archiveImportedContractPdf } from "@/lib/customer-contracts/importedContractArchive"
 import { ensurePoaPdfArchive } from "@/lib/customers/poaDocuments"
 import { autoSendSigningLinkAfterCreate, type AutoSendSigningLinkResult } from "@/lib/customer-contracts/autoSendSigningLink"
 
@@ -235,7 +236,14 @@ export async function uploadCustomerIntakeDocuments(params: {
     const wait = params.contractId
       ? await getNewBusinessWait({ companyId: params.companyId, customerId: params.customerId, contractId: params.contractId, action: "contract_sign" }).catch(() => "unknown" as const)
       : null;
-    result.uploadedLabels.push(wait === "unknown"
+    const archiveMissing = params.contractId && wait && wait !== "unknown" && !wait.waiting
+      && !await archiveImportedContractPdf({
+        companyId: params.companyId, customerId: params.customerId, contractId: params.contractId,
+        actorUserId: params.actorUserId,
+      }).then(() => true, () => false);
+    result.uploadedLabels.push(archiveMissing
+      ? "signerat avtal (originalet är sparat men arkivkopian saknas. Öppna Avtal och välj Skapa arkivkopia.)"
+      : wait === "unknown"
       ? "signerat avtal (det gick inte att kontrollera om avtalet väntar på bolagets aktörstest)"
       : wait?.waiting ? "signerat avtal (avtalet är inte tecknat ännu, det väntar på bolagets aktörstest)" : "signerat avtal");
 
