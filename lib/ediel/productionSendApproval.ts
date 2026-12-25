@@ -73,3 +73,14 @@ export async function approveFirstProductionSend(params: {
       if (result.error && !schemaCompatibilityError(result.error)) throw result.error
     })
 }
+
+/** Ett tidigare godkännande kräver en egen åtgärd med färsk kontroll och provkörning. */
+export function firstSendCompletionPath(companyId: string, error: unknown): string | null {
+  const refusal = error as { code?: string; message?: string } | null
+  if (refusal?.code !== 'P0001' || refusal.message !== 'first_live_send_already_approved') return null
+  const notice = new URLSearchParams({
+    status: 'blocked',
+    message: 'Bolaget har redan godkänts för första utskicket. Om en avsändarprofil är låst, kontrollera rollerna och välj Slutför godkännandet.',
+  })
+  return `/admin/platform/go-live/${encodeURIComponent(companyId)}?${notice.toString()}#godkann-bolaget`
+}

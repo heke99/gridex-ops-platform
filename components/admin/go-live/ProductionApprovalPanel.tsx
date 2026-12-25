@@ -1,7 +1,7 @@
 // r4456: NY.68 (17.4)
 import Link from 'next/link'
 import ProductionApprovalButton from './ProductionApprovalButton'
-import { approveCompanyProductionAction, resumeCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
+import { approveCompanyProductionAction, completeCompanyProductionApprovalAction, resumeCompanyProductionAction } from '@/app/admin/platform/go-live/approval-actions'
 import { capabilityLabel, changedText, missingText, type ProductionActivationOptions, type ProductionBlock } from '@/lib/ediel/productionActivation'
 import type { ProductionReadinessResult } from '@/lib/ediel/productionReadiness'
 
@@ -40,13 +40,15 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
 }) {
   const wizard = `/admin/platform/go-live/${companyId}/route-wizard`
   const held = options?.heldMessages ?? 0
-  const canApprove = Boolean(readiness && readiness.blockingIssues.length === 0 && options?.capabilities.some((item) => item.ready) && block && block.state !== 'live' && options.mayActivate)
+  const complete = block?.state === 'live' && options?.completionRequired === true
+  const canApprove = Boolean(readiness && readiness.blockingIssues.length === 0 && options?.capabilities.some((item) => item.ready) && block && (block.state !== 'live' || complete) && options.mayActivate)
   const paused = block?.state === 'paused'
   return (
     <section aria-labelledby="godkann-bolaget" className="space-y-6 rounded-3xl border border-emerald-300 bg-white p-6 shadow-sm">
       <div className="max-w-3xl">
         <h2 id="godkann-bolaget" className="text-2xl font-black text-slate-950">Godkänn bolaget för produktion</h2>
         <p className="mt-2 text-sm font-semibold leading-6 text-slate-900">{block?.text ?? 'Bolagets läge kunde inte läsas.'}</p>
+        {complete ? <p className="mt-2 text-sm font-semibold text-amber-900">En avsändarprofil är fortfarande låst. Slutför godkännandet med en ny kontroll och provkörning för rollerna nedan.</p> : null}
         {options && options.ownChanges.length > 0 ? <p className="mt-2 text-sm font-semibold leading-6 text-amber-900">Ändrat sedan det senaste godkännandet: {changedText(options.ownChanges)}. Kontrollera ändringen innan du fortsätter.</p> : null}
         <p className="mt-2 text-sm leading-6 text-slate-700">
           Knappen kontrollerar bolaget, gör en provkörning och aktiverar det om allt är grönt. {held > 0
@@ -87,7 +89,7 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
         </div>
       ) : null}
 
-      <form action={paused ? resumeCompanyProductionAction : approveCompanyProductionAction} className="max-w-xl space-y-3">
+      <form action={complete ? completeCompanyProductionApprovalAction : paused ? resumeCompanyProductionAction : approveCompanyProductionAction} className="max-w-xl space-y-3">
         <input type="hidden" name="company_id" value={companyId} />
         <input type="hidden" name="redirect_to" value={`/admin/platform/go-live/${companyId}`} />
         <ProductionChoiceFields options={options} />
@@ -104,7 +106,7 @@ export function ProductionApprovalPanel({ companyId, readiness, options, block }
         ) : null}
         {options && !options.mayActivate ? <p className="text-sm font-semibold text-amber-900">Bara en superadmin får sätta bolaget i drift.</p> : null}
         <ProductionApprovalButton disabled={!canApprove}
-          label={paused ? 'Återuppta' : block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
+          label={complete ? 'Slutför godkännandet' : paused ? 'Återuppta' : block?.state === 'blocked' ? 'Häv spärren och aktivera' : 'Kontrollera och aktivera'}
         />
       </form>
     </section>

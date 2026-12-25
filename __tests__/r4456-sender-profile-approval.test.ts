@@ -1,0 +1,205 @@
+// r4456: NY.68, NY.41. 24.2a. A godkändes innan migreringen, B prövas från spärrat läge.
+// De har samma ombud. Bara inloggningen, regelutgåvan och Nexts omdirigering ersätts.
+import { readFileSync } from 'node:fs'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { AGENT_CLIENTS, BUILD, createProductionActivationDatabase, prepareAgentClients } from './helpers/productionActivationDatabase'
+import { APPROVER, GRIDEX, PLATFORM_ADMIN, refusal, register } from './helpers/newBusinessGateDatabase'
+import { pgliteServiceClient } from './helpers/pgliteServiceClient'
+
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, user: '' }))
+vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(Error('redirect'), { url }) } }))
+vi.mock('@/lib/supabase/server', async () => ({ createSupabaseServerClient: async () => (await import('@/lib/supabase/service')).supabaseService }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => ({ transaction: inOrder, query: (sql: string, params: unknown[]) => io.db.query(sql, params) }) as unknown as PGlite) }))
+vi.mock('@/lib/admin/guards', async original => ({ ...await original<object>(), requirePlatformAdminActionAccess: async () => ({ userId: io.user }), isPlatformAdminContext: () => true }))
+vi.mock('@/lib/ediel/ruleEditionReadiness', async original => ({ ...await original<object>(), readEdielRuleEditionReadiness: async () => ({ status: 'match', message: 'ok' }) }))
+
+// PGlite har en anslutning. Två samtidiga formulär delar den, en PostgREST-transaktion i taget.
+let last: Promise<unknown> = Promise.resolve()
+function inOrder(work: (tx: PGlite) => Promise<unknown>) {
+  const run = last.then(async () => {
+    await io.db.exec('savepoint step')
+    try { const result = await work(io.db); await io.db.exec('reset role; release savepoint step'); return result }
+    catch (error) { await io.db.exec('rollback to savepoint step; release savepoint step'); throw error }
+  })
+  last = run.catch(() => undefined)
+  return run
+}
+
+type Client = (typeof AGENT_CLIENTS)[number]
+const [A, B] = AGENT_CLIENTS
+let db: PGlite
+async function press(c: Client, complete = false) {
+  const actions = await import('@/app/admin/platform/go-live/approval-actions')
+  const data = new FormData()
+  data.set('company_id', c.company)
+  data.set('capability', 'supplier|PRODAT|Z03')
+  data.set('route_profile_id', c.route)
+  try {
+    await (complete ? actions.completeCompanyProductionApprovalAction : actions.approveCompanyProductionAction)(data)
+  } catch (error) {
+    if (!(error as { url?: string }).url) throw error
+    const params = new URL((error as { url: string }).url, 'https://x.test').searchParams
+    return { status: params.get('status'), message: params.get('message') }
+  }
+  throw Error('ingen omdirigering')
+}
+
+const profiles = async () => (await db.query('select * from ediel_actor_settings order by id')).rows
+const opened = async () => (await db.query(`select id from ediel_actor_settings where first_production_send_approved or not production_send_lock_enabled order by id`)).rows
+const live = async (c: Client) => { const result = await press(c); expect(result.status, result.message ?? '').toBe('live') }
+const decisions = async (c: Client) => (await db.query(`select id from canonical_domain_events where company_id=$1 and event_type='EDIEL_FIRST_LIVE_SEND_APPROVED'`, [c.company])).rows
+let beforeMigration: unknown[]
+
+beforeAll(async () => {
+  Object.assign(process.env, BUILD)
+  io.user = APPROVER
+  db = io.db = await createProductionActivationDatabase('563d4c824a649369d3e312bbdc03c7cb1f8bd9aa')
+  await prepareAgentClients(db)
+  for (const company of [GRIDEX, A.company, B.company]) {
+    const terms = { termsText: 'Syntetiska mottagningsvillkor', priceModel: { model: 'synthetic' }, validFrom: '2026-01-01', noticeScope: 'none' }
+    await db.query("select public.ediel_save_production_terms_v1($1,$2,'receipt_terms',$3)", [company, APPROVER, JSON.stringify(terms)])
+  }
+  await db.exec('begin')
+  await live(A)
+  await db.exec('commit')
+  beforeMigration = await profiles()
+  await db.exec(readFileSync('supabase/migrations/20270120632001_sender_profile_approval.sql', 'utf8'))
+})
+beforeEach(async () => { io.user = APPROVER; await db.exec('begin') })
+afterEach(async () => { await last; await db.exec('rollback') })
+afterAll(async () => { await db?.close(); for (const key of Object.keys(BUILD)) delete process.env[key] })
+
+it('öppnar inget vid migrering och binder bara den aktiva produktionsprofilen till superadminbeslutet', async () => {
+  expect(await profiles()).toEqual(beforeMigration)
+  expect(await opened()).toEqual([])
+  expect(await decisions(B)).toHaveLength(0)
+  await db.query('update companies set ediel_primary_actor_setting_id=$2 where id=$1', [B.company, B.setting])
+  await db.query(`insert into ediel_actor_settings(company_id,environment,actor_name,actor_role,actor_ediel_id,is_active)
+    values ($1,'production','Inaktiv','supplier',$2,false),($1,'production','Annan roll','esco','11988',true)`, [B.company, B.ediel])
+  await live(B)
+  expect(await opened()).toEqual([{ id: B.setting }])
+  expect(await decisions(B)).toHaveLength(1)
+  expect((await db.query(`select a.id from ediel_actor_settings a
+    join ediel_production_send_approvals p on p.actor_setting_id=a.id and p.company_id=a.company_id and p.status='approved'
+    join canonical_domain_events e on e.id::text=p.metadata->>'decisionId' and e.company_id=a.company_id
+    join ediel_production_state s on s.company_id=a.company_id
+    join ediel_configuration_snapshots cs on cs.id=s.configuration_snapshot_id and cs.company_id=a.company_id
+    where a.first_production_send_approved and a.production_send_lock_enabled
+      and e.event_type='EDIEL_FIRST_LIVE_SEND_APPROVED' and e.created_by=$1 and p.approved_by=$1
+      and p.metadata->>'configurationHash'=cs.configuration_hash and p.metadata->>'edielId'=$2
+      and p.metadata->>'actorRole'='supplier' and p.environment='production'`, [APPROVER, B.ediel])).rows).toEqual([{ id: B.setting }])
+  for (const table of ['ediel_messages', 'ediel_message_intents', 'ediel_outbox', 'outbound_requests']) {
+    expect((await db.query('select 1 from ' + table)).rows).toEqual([])
+  }
+})
+
+it('kräver en ny prövning med samma villkor och ett eget klick för det tidigare godkända bolaget', async () => {
+  expect(await decisions(A)).toHaveLength(1)
+  expect(await press(A)).toMatchObject({ status: 'blocked' })
+  expect(await opened()).toEqual([])
+  expect(await press(A, true)).toMatchObject({ status: 'live' })
+  expect(await opened()).toEqual([{ id: A.setting }])
+  expect(await decisions(A)).toHaveLength(2)
+  expect(await press(A, true)).toMatchObject({ status: 'blocked' })
+  expect(await decisions(A)).toHaveLength(2)
+})
+
+it('ett fel när profilens bevis sparas rullar tillbaka även bolagsbeslutet', async () => {
+  await db.exec(`create function pg_temp.stop() returns trigger language plpgsql as $$begin raise exception 'test_proof_write'; end$$;
+    create trigger stop before insert on ediel_production_send_approvals for each row execute function pg_temp.stop()`)
+  expect(await press(B)).toMatchObject({ status: 'blocked', message: expect.stringContaining('test_proof_write') })
+  expect(await decisions(B)).toEqual([])
+  expect(await opened()).toEqual([])
+  expect((await db.query('select state from ediel_production_state where company_id=$1', [B.company])).rows).toEqual([{ state: 'blocked' }])
+})
+
+it('två samtidiga beslut öppnar en gång och ger ett enda bevis', async () => {
+  const results = await Promise.all([press(B), press(B)])
+  expect(results.map(r => r.status).sort()).toEqual(['blocked', 'live'])
+  expect(await decisions(B)).toHaveLength(1)
+  expect(await opened()).toEqual([{ id: B.setting }])
+  expect((await db.query('select actor_setting_id from ediel_production_send_approvals')).rows).toEqual([{ actor_setting_id: B.setting }])
+})
+
+it.each([B.handler, PLATFORM_ADMIN])('nekar bolagsadmin och vanlig plattformsadmin %s', async user => {
+  io.user = user
+  expect(await press(B)).toMatchObject({ status: 'blocked' })
+  expect(await press(A, true)).toMatchObject({ status: 'blocked' })
+  const error = await refusal(db, () => db.query(`select canonical_approve_first_live_send(company_id,readiness_check_id,$1,'direkt')
+    from ediel_production_state where company_id=$2`, [user, B.company]))
+  expect(error?.message).toBe('actor_not_authorized_for_first_live_send')
+  expect(await opened()).toEqual([])
+})
+
+it('kontrollerar aktörstestet på nytt vid slutförande', async () => {
+  await register(db, A.company, { change: { portalStatus: 'under_test', evidenceReference: 'nytt' } })
+  expect(await press(A, true)).toMatchObject({ status: 'blocked' })
+  expect(await decisions(A)).toHaveLength(1)
+  expect(await opened()).toEqual([])
+})
+
+it.each([
+  ['profilens ena id ändras', "update ediel_actor_settings set ediel_id='99988' where company_id=$1 and environment='production'"],
+  ['profilens ena roll ändras', "update ediel_actor_settings set role='esco' where company_id=$1 and environment='production'"],
+  ['profilens subadress ändras', "update ediel_actor_settings set sender_subaddress='NY' where company_id=$1 and environment='production'"],
+  ['egna uppgifter ändras', "update companies set production_sender_sub_address='NY' where id=$1"],
+  ['godkännandet dras tillbaka', 'update ediel_production_state set first_live_send_approved_at=null where company_id=$1'],
+  ['profilbeslutet tas tillbaka', "update ediel_production_send_approvals set status='revoked' where company_id=$1"],
+  ['bolaget spärras', "update ediel_production_state set state='blocked' where company_id=$1"],
+])('låser samma profil igen när %s och ett gammalt kvitto inte får öppna på nytt', async (_, sql) => {
+  await live(B)
+  expect(await opened()).toEqual([{ id: B.setting }])
+  await db.query(sql, [B.company])
+  // Bolagskortet sparar sin konfigurationsbild efter att fälten har skrivits.
+  if (sql.startsWith('update companies')) {
+    await db.query("select public.canonical_capture_ediel_configuration_snapshot($1,null,'bolagskort')", [B.company])
+  }
+  expect(await opened()).toEqual([])
+  await db.query(`select canonical_approve_first_live_send(company_id,(request_payload->>'readiness_check_id')::uuid,actor_user_id,idempotency_key)
+    from canonical_command_results where company_id=$1 and command_type='ediel.production.first_live_send.approve'`, [B.company])
+  expect(await opened()).toEqual([])
+  expect(await decisions(B)).toHaveLength(1)
+})
+
+it.each([
+  ['ett avvikande Ediel-id', "actor_ediel_id='99988'"],
+  ['en roll utan eget godkänt test', "actor_role='esco'"],
+  ['en utgången profil', "valid_to=current_date-1"],
+])('inte ens rätt bolag får öppna med %s', async (_, change) => {
+  await db.query('update ediel_actor_settings set ' + change + ' where id=$1', [B.setting])
+  expect(await press(B)).toMatchObject({ status: 'blocked' })
+  expect(await decisions(B)).toEqual([])
+  expect(await opened()).toEqual([])
+})
+
+it('visar Slutför för en superadmin och kontrollerar att knappen försvinner efter beslutet', async () => {
+  const { readProductionActivationOptions, readProductionBlock } = await import('@/lib/ediel/productionActivation')
+  const { ProductionApprovalPanel } = await import('@/components/admin/go-live/ProductionApprovalPanel')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const panel = async () => renderToStaticMarkup(ProductionApprovalPanel({ companyId: A.company, readiness: { blockingIssues: [] } as never,
+    options: await readProductionActivationOptions(A.company, APPROVER), block: await readProductionBlock(A.company) }))
+  const { approveFirstProductionSend, firstSendCompletionPath } = await import('@/lib/ediel/productionSendApproval')
+  const refusal = await approveFirstProductionSend({ actorUserId: APPROVER, companyId: A.company }).catch(error => error)
+  expect(firstSendCompletionPath(A.company, refusal)).toMatch(new RegExp('^/admin/platform/go-live/' + A.company + '\\?.*#godkann-bolaget$'))
+  expect(await panel()).toMatch(/<button class="[^"]*">Slutför godkännandet/)
+  expect(await press(A, true)).toMatchObject({ status: 'live' })
+  expect(await panel()).not.toContain('Slutför godkännandet')
+})
+
+it('ett aktörstest som återkallas drar in profilens sista godkända rollbevis', async () => {
+  await live(B)
+  expect(await opened()).toEqual([{ id: B.setting }])
+  await register(db, B.company, { change: { portalStatus: 'under_test', evidenceReference: 'omprov' } })
+  expect(await opened()).toEqual([])
+})
+
+it('en systemändring och testprofilen lämnar beslutet i fred', async () => {
+  await live(B)
+  await db.query("update ediel_actor_settings set sender_subaddress='NY' where company_id=$1 and environment='test'", [B.company])
+  await db.exec("insert into ediel_rule_versions(message_family,message_code,version_code,status) values ('PRODAT','Z03','prov','active')")
+  expect(await opened()).toEqual([{ id: B.setting }])
+  expect(await decisions(B)).toHaveLength(1)
+})

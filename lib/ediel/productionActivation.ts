@@ -10,7 +10,7 @@ export type ProductionCapability = {
 }
 /** heldMessages: meddelanden som sändlåset har stoppat. Databasen köar dem igen när låset släpps, om just de raderna (heldDigest)
  * är bekräftade. ownChanges: egna uppgifter som har ändrats utan nytt godkännande. mayActivate: personen är superadmin. */
-export type ProductionActivationOptions = { companyId: string; capabilities: ProductionCapability[]; heldMessages: number; heldDigest: string | null; ownChanges: string[]; mayActivate: boolean }
+export type ProductionActivationOptions = { companyId: string; capabilities: ProductionCapability[]; heldMessages: number; heldDigest: string | null; ownChanges: string[]; mayActivate: boolean; completionRequired?: boolean }
 /** Det som administratören väljer att provköra. Allt prövas på nytt mot databasen. */
 export type ProductionSelection = { actorRole: string; messageFamily: string; messageCode: string; routeProfileId: string }
 
@@ -45,7 +45,7 @@ export async function readProductionActivationOptions(companyId: string, actorUs
 
 /** Sätter bolaget i drift i en enda databastransaktion (20261231883000). */
 export async function activateCompanyProduction(input: {
-  mode: 'approve' | 'resume'; actorUserId: string; companyId: string; expectedStateVersion: number | null
+  mode: 'approve' | 'resume' | 'complete'; actorUserId: string; companyId: string; expectedStateVersion: number | null
   configurationSnapshotId: string; readinessCheckId: string; dryRunId: string; heldDigest: string | null
 }): Promise<{ included: string; requeuedMessages: number }> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>

@@ -6,7 +6,7 @@ import { redirect, unstable_rethrow } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { supabaseService } from '@/lib/supabase/service'
 import { materializePlatformActorRoute, materializeCompanyGridOwnerRoute } from '@/lib/ediel/routeMaterializer'
-import { approveFirstProductionSend } from '@/lib/ediel/productionSendApproval'
+import { approveFirstProductionSend, firstSendCompletionPath } from '@/lib/ediel/productionSendApproval'
 import { normalizeUuidOrNull } from '@/lib/validation/uuid'
 
 const ROUTE_READINESS_PATH = '/admin/ediel/route-readiness'
@@ -231,8 +231,9 @@ export async function approveFirstProductionSendAction(formData: FormData) {
   const context = await requirePlatformAdminActionAccess()
 
   let outcome: { kind: 'ok' | 'error'; code: string } = { kind: 'error', code: 'unknown_error' }
+  let companyId: string | null = null
   try {
-    const companyId = normalizeUuidOrNull(value(formData, 'companyId'), 'company_id')
+    companyId = normalizeUuidOrNull(value(formData, 'companyId'), 'company_id')
     const actorSettingId = normalizeUuidOrNull(value(formData, 'actorSettingId'), 'actor_setting_id')
     if (!companyId) {
       outcome = { kind: 'error', code: 'missing_company' }
@@ -268,19 +269,18 @@ export async function approveFirstProductionSendAction(formData: FormData) {
     }
   } catch (error) {
     unstable_rethrow(error)
-    const alreadyApproved = typeof error === 'object' && error !== null &&
-      'code' in error && error.code === 'P0001' &&
-      'message' in error && error.message === 'first_live_send_already_approved'
+    const completion = companyId && firstSendCompletionPath(companyId, error)
     await auditLaunchAction({
       actorUserId: context.userId,
       action: 'route_readiness.production_approval_failed',
       metadata: {
-        reasonCode: alreadyApproved ? 'company_first_send_already_approved' : 'unexpected_error',
+        reasonCode: completion ? 'company_first_send_already_approved' : 'unexpected_error',
         technicalMessage: safeMessage(error),
         actorUserId: context.userId,
       },
     }).catch(() => undefined)
-    outcome = { kind: 'error', code: alreadyApproved ? 'company_first_send_already_approved' : 'production_approval_failed' }
+    if (completion) redirect(completion)
+    outcome = { kind: 'error', code: 'production_approval_failed' }
   }
 
   revalidateRouteReadiness()
