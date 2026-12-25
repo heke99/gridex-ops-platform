@@ -1,25 +1,10 @@
 {
- "sha": "f62272df0149ba03bd631461699227c89b749491",
- "shards": 4,
+ "sha": "84d4f181edff6b56dc74fdf2ac92f6315ad20ba6",
+ "shards": 1,
  "typecheck": false,
  "files": [
-  "__tests__/r4456-admin-browser-approval.test.ts",
-  "__tests__/r4456-admin-browser-proposal.test.ts",
-  "__tests__/r4456-agent-supply-clock.test.ts",
-  "__tests__/r4456-bi-result.test.ts",
-  "__tests__/r4456-brp-underlay-days.test.ts",
-  "__tests__/r4456-contract-number-prefix.test.ts",
-  "__tests__/r4456-ediel-mobile.test.ts",
-  "__tests__/r4456-fel-mottagare-svar.test.ts",
-  "__tests__/r4456-internal-job-periods.test.ts",
-  "__tests__/r4456-internal-job-recovery.test.ts",
-  "__tests__/r4456-onb-browser.test.ts",
-  "__tests__/r4456-onb-production-journey.test.ts",
-  "__tests__/r4456-prodat-27c-reply.test.ts",
-  "__tests__/r4456-r5-23.test.ts",
-  "__tests__/r4456-review-resolution-sql.test.ts",
-  "__tests__/r4456-stable-rpc-locks.test.ts",
-  "__tests__/r4456-z05lk-mixed.test.ts"
+  "__tests__/r4456-consumption-review-ui.test.ts",
+  "__tests__/r4456-invoice-meter-boundaries.test.ts"
  ],
  "native": []
 }
