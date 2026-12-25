@@ -1217,3 +1217,10 @@ Kundbytets väg via `gridex_create_supplier_switch_v1` är rätt. Fortsätt med 
 5. Kunden valde datum: respektera det. "Snarast": tidigaste tillåtna dag enligt 14.4:s regler, omräknad vid förberedelsen om dagen hunnit passera.
 6. Plattformens tekniska knapp behåller kravet på medlemskap.
 **24.2b komplettering (326b4d964):** mottagen, Codex 2 omprövar. Bra jobbat.
+
+### Nytt 2026-12-25 07.40 UTC
+**24.4 (Codex 2, efter omprövningen av 24.2a/b): två villkor före skarp fakturering.** Visa med prov på samling 13:s hopsatta version att de är lösta, eller rätta dem:
+1. En leverans i läget `ending` eller `ended` får aldrig stoppa månadskörningen för hela bolaget. Den ska faktureras till sitt slut eller bli ett eget ärende.
+2. När mätpunkten har flyttats till nästa kund ska den tidigare kundens slutfaktura fortfarande gå att skapa, med rätt timmar, pris och ägare.
+Pröva i tre bolag, både automatisk och manuell körning.
+**Låstider:** migreringar i samling 13 ska alla ha `SET lock_timeout='5s'` och antingen egen BEGIN/COMMIT eller fungera som en enda transaktion per fil.
