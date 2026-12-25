@@ -111,6 +111,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const mixedReplyMigration = '20261124152330_verify_mixed_e66_e73_reply_basis.sql'
   const pointDeliveryMigration = '20270120646001_e66_point_delivery.sql'
   const pointRequestMigration = '20270120652001_e66_request_point_delivery.sql'
+  const stuckDeliveryMigration = '20270120653001_e66_stuck_delivery_decisions.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
@@ -133,20 +134,29 @@ export function createUtiltsPersistenceCatalogFixture() {
   // The stepwise point delivery reaches the producers only through the reviewed callers above.
   // Text, owner, search_path and EXECUTE are still bound for every function of the chain.
   const pointDeliveryOwners = [
-    ['public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
+    ['public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
     ['public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
-    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointRequestMigration],
-    ['public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)', pointDeliveryMigration],
-    ['gridex_e66_intake.record_point_replaced_hour_v1(uuid,text,uuid,text,integer,jsonb,uuid)', pointDeliveryMigration],
-    ['gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)', pointDeliveryMigration],
+    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
+    ['public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)', stuckDeliveryMigration],
+    ['gridex_e66_intake.record_point_replaced_hour_v1(uuid,text,uuid,text,integer,jsonb,uuid)', stuckDeliveryMigration],
+    ['gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)', stuckDeliveryMigration],
     ['gridex_e66_intake.release_point_delivery_hold_v1(gridex_e66_intake.work,text,uuid)', pointDeliveryMigration],
-    ['gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)', pointDeliveryMigration],
+    ['gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)', stuckDeliveryMigration],
     ['gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)', pointRequestMigration],
-    ['gridex_e66_intake.close_delivery_failure_v1()', pointDeliveryMigration],
+    ['gridex_e66_intake.close_delivery_failure_v1()', stuckDeliveryMigration],
     ['gridex_e66_intake.point_request_v1(uuid)', pointRequestMigration],
     ['gridex_e66_intake.bind_point_request_v1(gridex_e66_intake.work,ediel_messages,uuid,jsonb)', pointRequestMigration],
     ['gridex_e66_intake.point_request_stored_v1(uuid,uuid)', pointRequestMigration],
     ['gridex_e66_intake.sync_point_request_v1(gridex_e66_intake.work,uuid)', pointRequestMigration],
+    ['public.gridex_drain_sealed_e66_request_v1(uuid,text,uuid,uuid)', stuckDeliveryMigration],
+    ['public.gridex_finish_replaced_e66_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
+    ['public.gridex_decide_stuck_e66_v1(uuid,uuid,text,uuid,text,text)', stuckDeliveryMigration],
+    ['public.gridex_list_stuck_e66_v1(uuid,uuid)', stuckDeliveryMigration],
+    ['gridex_e66_intake.newer_value_v1(uuid,text,uuid,meter_reading_series,text)', stuckDeliveryMigration],
+    ['gridex_e66_intake.count_delivery_failure_v1(gridex_e66_intake.work,uuid,text)', stuckDeliveryMigration],
+    ['gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)', stuckDeliveryMigration],
+    ['gridex_e66_intake.resolve_delivery_failure_v1(gridex_e66_intake.work)', stuckDeliveryMigration],
+    ['gridex_e66_intake.close_reply_failure_v1()', stuckDeliveryMigration],
   ] as const
   // Existing owners that the same migration patches in place, with exact replacements.
   const pointRequestPatches = [

@@ -4,7 +4,7 @@ import { normalizeNextDurableE66 } from '@/lib/inbound-mail/normalizeDurableE66'
 import { qualifyNextDurableE66 } from '@/lib/inbound-mail/qualifyDurableE66'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
 import { readyNextDurableE66 } from '@/lib/inbound-mail/readyDurableE66'
-import { withE66FailureRecord } from '@/lib/inbound-mail/recordE66Failure'
+import { failureReason, withE66FailureRecord } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 
 type SchedulerInput = {
@@ -107,6 +107,8 @@ async function finishSealedE66Request(scope: DurableE66Scope) {
   if (typeof receipt.sourceId !== 'string' || !uuid.test(receipt.sourceId)) {
     throw new Error('e66_request_handoff_receipt_invalid')
   }
+  // The database has already counted the failure on this source.
+  if (receipt.status === 'failed') throw new Error(`e66_request_handoff_failed:${String(receipt.reason)}`)
   if (receipt.status === 'deferred') return { state: 'retry_required' as const }
   if (receipt.status === 'received') return { state: 'received' as const }
   if (receipt.status === 'partial') return { state: 'partial' as const }
@@ -124,7 +126,7 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
     readiness: () => withE66FailureRecord(scope, onClaim =>
       readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
     request: () => finishSealedE66Request(scope),
-    ack: () => draftNextDurableE66Aperak(scope),
+    ack: () => withE66FailureRecord(scope, onClaim => draftNextDurableE66Aperak(scope, onClaim)),
     normalization: () => withE66FailureRecord(scope, onClaim =>
       normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }, onClaim)),
     qualification: async () => {
@@ -143,7 +145,7 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
       const outcome = await run()
       if (outcome.state === 'retry_required') errors.push(`${phase}: database_lock_contended`)
     } catch (error) {
-      errors.push(`${phase}: ${error instanceof Error ? error.message : 'okänt fel'}`)
+      errors.push(`${phase}: ${error instanceof Error ? error.message : failureReason(error)}`)
     }
   }
   return errors

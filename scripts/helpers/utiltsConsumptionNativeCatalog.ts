@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -190,7 +190,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json')
     expect(fn.source, signature).toBe(body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
-    expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || fn.name === 'close_delivery_failure_v1')
+    expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')
     expect(fn.config!.every(setting => setting.startsWith('search_path=') || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
@@ -200,7 +200,9 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const signature of pointRequestPatches) {
     const fn = catalog.functions.find(row => row.signature === signature)!
     const patch = committedPointRequestPatch(revision, signature)
-    expect(patch.apply(patch.predecessor(fn.source)), signature).toBe(fn.source)
+    const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
+      ? committedReplacedHourPatch(revision, signature).predecessor(fn.source) : fn.source
+    expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(signature.startsWith('public.'))
     expect(fn.config, signature).toContain('search_path=pg_catalog')

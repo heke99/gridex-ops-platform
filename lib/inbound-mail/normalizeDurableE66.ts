@@ -1,5 +1,6 @@
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
 import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
+import { finishReplacedE66 } from '@/lib/inbound-mail/finishReplacedE66'
 import { supabaseService } from '@/lib/supabase/service'
 import { isTransientSupabaseError } from '@/lib/supabase/transientErrors'
 
@@ -10,6 +11,7 @@ type Yield = Claim & { p_next: number }
 type Response = PromiseLike<{ data: unknown; error: { message: string; code?: string } | null; status: number }>
 type NormalizeResult =
   | { state: 'idle' }
+  | { state: 'replaced' | 'waiting'; sourceId: string }
   | { state: 'retry_required'; sourceId: string; nextOrdinal: number; observationCount: number; reason: 'database_lock_contended' }
   | { state: 'progress' | 'ready'; sourceId: string; nextOrdinal: number; observationCount: number }
 
@@ -52,6 +54,7 @@ export async function normalizeNextDurableE66(
   const sourceId = claim.sourceId
   onClaim?.(sourceId, claim.leaseToken)
   const lease = { ...nativeScope, p_source: sourceId, p_lease: claim.leaseToken }
+  if (claim.replaced === true) return { state: await finishReplacedE66(lease), sourceId }
   const loaded = await rpc('gridex_read_e66_work_progress_v1', lease)
   if (loaded.error) throw new Error(`e66_normalization_progress_failed:${loaded.error.message}`)
   const progress = asRecord(loaded.data)

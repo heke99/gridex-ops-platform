@@ -185,6 +185,26 @@ export function committedPointRequestPatch(revision: string, signature: string) 
   }
   return { apply: (body: string) => swap(bound(body), 0), predecessor: (body: string) => bound(swap(body, 1)) }
 }
+// The request owner after the stepwise patch above accounts for the hours that a newer file owns.
+export function committedReplacedHourPatch(revision: string, signature: string) {
+  const migration = '20270120653001_e66_stuck_delivery_decisions.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, before, after] = blocks[1].match(/^'([0-9a-f]{32})',\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+  if (!guardHash || !before || !after) throw Error('native_e66_replaced_hour_source_chain_conflict')
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  return { predecessor: (body: string) => {
+    const restored = swap(body, after.replaceAll("''", "'"), before.replaceAll("''", "'"))
+    expect(createHash('md5').update(restored).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return restored
+  } }
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.
