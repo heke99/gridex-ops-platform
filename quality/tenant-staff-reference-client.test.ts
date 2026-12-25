@@ -117,6 +117,9 @@ function mounted() {
       const ids = db.customer_protected_identities.filter(row => row.company_id === args.p_company_id && row.revoked_at === null).map(row => row.customer_id)
       return { data: [...new Set(ids)], error: null }
     }
+    // A refused read of a protected customer is logged. Anything but true means it was not.
+    if (name === 'gridex_staff_protected_customer_denied_v1') return { data: args.p_company_id === TENANT_A
+      && db.customer_protected_identities.some(row => row.company_id === args.p_company_id && row.customer_id === args.p_customer_id && row.revoked_at === null), error: null }
     if (name === 'gridex_staff_customer_search_v1') return { data: { customer_ids: [], total: 0 }, error: null }
     if (name === 'gridex_staff_customer_id_for_reference_v1') return { data: args.p_company_id === TENANT_A && args.p_reference === publicReference('customer', TENANT_A, CUSTOMER_A1) ? CUSTOMER_A1 : null, error: null }
     if (name === 'gridex_create_staff_support_case_v1') {
@@ -234,6 +237,8 @@ describe('independent Staff server reference mounted contract', () => {
     db.customer_protected_identities = [{ company_id: TENANT_A, customer_id: CUSTOMER_A1, revoked_at: null }]
     await expect(client.createCase(payload, 'protected-operation')).rejects.toMatchObject({ status: 403 })
     expect(h.effects).toHaveLength(0)
+    expect(h.commands.filter(command => command.name === 'gridex_staff_protected_customer_denied_v1').map(command => command.args))
+      .toEqual([{ p_company_id: TENANT_A, p_actor_user_id: ACTOR, p_customer_id: CUSTOMER_A1, p_subject: 'card' }])
     db.customer_protected_identities = [{ company_id: TENANT_A, customer_id: CUSTOMER_A1, revoked_at: '2026-12-01T00:00:00Z' }]
     await client.createCase(payload, 'unprotected-operation')
     expect(h.effects).toHaveLength(1)

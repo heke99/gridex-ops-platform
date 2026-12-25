@@ -128,10 +128,10 @@ assert(/const energySharing = selectedGuide\.guideRevision === '27-A' \? resolve
   && sharingResolver.includes('if (!isProdatEnergySharingToken(code, input.subtypeOrReasonCode)) return null'),
   'energy sharing subtype resolution requires the selected guide, token and activation evidence')
 assert(validator.includes('subtypeOrReasonCode: parsed.subtype')
-  && /const subtype = energySharing \?\? resolveProdatSubtype\(\{\s*messageCode: code,\s*subtypeOrReasonCode: input\.subtypeOrReasonCode,\s*bilateralCapabilityVerified,\s*\}\)/.test(canonicalPolicySource)
+  && /const subtype = energySharing \?\? resolveProdatSubtype\(\{\s*asOf,\s*messageCode: code,\s*subtypeOrReasonCode: input\.subtypeOrReasonCode,\s*bilateralCapabilityVerified,\s*\}\)/.test(canonicalPolicySource)
   && canonicalPolicySource.includes('if (!subtype.ok || !subtype.subtype || !subtype.transactionReasonCode)'),
   'validator must normalize subtype canonically')
-assert(validator.includes('resolveCanonicalEdielPolicy({') && /const profile = getCanonicalProdatProfile\(code\)\s*if \(!profile\) throw/.test(canonicalPolicySource), 'validator must resolve the canonical PRODAT profile')
+assert(validator.includes('resolveCanonicalEdielPolicy({') && /const profile = getCanonicalProdatProfile\(code, asOf\)\s*if \(!profile\) throw/.test(canonicalPolicySource), 'validator must resolve the canonical PRODAT profile')
 
 const canonicalPack = read('lib/ediel/rulebook/canonicalRulePackRegistry.ts')
 const packResolver = canonicalPack.match(/^export async function resolveCanonicalRulePack\([\s\S]*?^}$/m)?.[0] ?? ''
