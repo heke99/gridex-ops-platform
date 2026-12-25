@@ -108,7 +108,7 @@ export function buildInboundProdatMessageInput(params: {
     messageStandard: 'edifact',
     messageFamily: 'PRODAT',
     messageCode,
-    messageVersion: parsed.messageVersion ?? envelope.messageVersion ?? 'E2SE6A',
+    messageVersion: parsed.messageVersion ?? envelope.messageVersion ?? null, // Saknas utgåvan i filen gissas den inte.
     status: 'received',
     transportType: 'imap',
     mailbox: params.mailbox ?? null,

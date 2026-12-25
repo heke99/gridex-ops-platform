@@ -8,6 +8,7 @@ import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApproval
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
+import { prodatRouteEdition } from "@/lib/ediel/rulebook/prodatRulePackEdition";
 import { selectProductionMailboxes, productionMailboxOwner } from "@/lib/ediel/productionMailboxScope";
 import { z } from "zod";
 
@@ -19,7 +20,8 @@ const FAMILY_CONFIG: Record<
     routeName: string;
     routeScope: string;
     applicationReference: string;
-    defaultMessageVersion: string;
+    /** null: PRODAT-utgåvan som gäller den dag rutten sparas. */
+    defaultMessageVersion: string | null;
     ackMode: string;
     encryptionMode: "smime" | "none";
     signingMode: "smime" | "none";
@@ -32,7 +34,7 @@ const FAMILY_CONFIG: Record<
     routeName: "PRODAT produktion",
     routeScope: "supplier_switch",
     applicationReference: "PRODAT",
-    defaultMessageVersion: "26A",
+    defaultMessageVersion: null,
     ackMode: "contrl_and_aperak",
     encryptionMode: "smime",
     signingMode: "smime",
@@ -493,7 +495,7 @@ export async function createProductionRouteFromWizardAction(
               signingMode: config.signingMode,
               smtpHost: null,
               smtpPort: null,
-              defaultMessageVersion: config.defaultMessageVersion,
+              defaultMessageVersion: config.defaultMessageVersion ?? prodatRouteEdition(),
               ackMode: config.ackMode,
             };
 
@@ -532,7 +534,7 @@ export async function createProductionRouteFromWizardAction(
                 // This shadow route has no resolved grid owner yet. target_email is the recipient.
                 target_email: null,
                 auth_config: {},
-                supported_payload_version: config.defaultMessageVersion,
+                supported_payload_version: config.defaultMessageVersion ?? prodatRouteEdition(),
                 notes: config.notes,
                 created_by: admin.userId,
                 updated_by: admin.userId,
@@ -561,7 +563,7 @@ export async function createProductionRouteFromWizardAction(
                 receiver_sub_address: null,
                 receiver_subaddress: null,
                 application_reference: config.applicationReference,
-                default_message_version: config.defaultMessageVersion,
+                default_message_version: config.defaultMessageVersion ?? prodatRouteEdition(),
                 default_test_flag: 0,
                 default_timezone: 1,
                 environment: "production",

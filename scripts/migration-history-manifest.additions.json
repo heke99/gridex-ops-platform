@@ -914,6 +914,7 @@
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1",
     "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
     "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a",
-    "20270120659001_energy_sharing_end_held.sql": "412c38999e98ffcefce8aa63eb0f66ff51682f2bc004d9d5ef0ec670f9554573"
+    "20270120659001_energy_sharing_end_held.sql": "412c38999e98ffcefce8aa63eb0f66ff51682f2bc004d9d5ef0ec670f9554573",
+    "20270120659101_sharing_watch_tasks.sql": "b86e5a6d020b2f72e0f075080a271dfaf0f64ff1baee0fa42261e013b0b36e15"
   }
 }
