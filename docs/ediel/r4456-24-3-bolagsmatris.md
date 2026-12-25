@@ -43,3 +43,20 @@ Kör Vitest med följande filer i `__tests__` på Node 22.
 ```bash
 node_modules/.bin/vitest run --maxWorkers=1 --hookTimeout=180000 --testTimeout=180000 __tests__/r4456-{onb-2-status,bi-list,contact-authority,metering-archive-access-ui,metering-archive-read,prodat-value-tasks,transport-form,ai-retention-cron,internal-job-periods,agent-departure-view,onb-mandate}.test.ts __tests__/ediel-regulated-supply-ground-api.test.ts
 ```
+
+## Rollprov för sidhandlingar
+
+Sex fall i `operational-action-access.test.ts` kör sidhandlingarna och den
+ordinarie behörighetskontrollen med simulerad inloggning i valt bolag.
+Tomma formulär avbryter före läsning av fil eller lagring av resultat.
+
+| Roll | BI-lista | Transportkontroll med standardprofil | Med uttrycklig communication.write |
+| --- | --- | --- | --- |
+| operations_agent | Fil efterfrågas | Nekad | Referens efterfrågas |
+| company_admin | Fil efterfrågas | Nekad | Referens efterfrågas |
+| Tidigare company_admin utan aktivt medlemskap | Nekad | Nekad | Nekad |
+
+Medlemskap som upphört representeras av att det saknas i den aktiva listan.
+Rollproven gäller det egna bolaget. Resultaten omfattar inte andra
+sidhandlingar eller individuella RPC-anrop. Kör med
+`node_modules/.bin/vitest run __tests__/operational-action-access.test.ts __tests__/r4456-onb-2-status.test.ts`.
