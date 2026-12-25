@@ -133,7 +133,8 @@ BEGIN
     THEN stop := 'self_billing_vat_limit_exceeded'; END IF;
   END IF;
   IF stop IS NOT NULL THEN
-   notices := notices || jsonb_build_array(jsonb_build_object('code', stop, 'periodMonth', s.period_month, 'statementId', s.id));
+   notices := notices || jsonb_build_array(jsonb_build_object('code', stop, 'periodMonth', s.period_month, 'statementId', s.id,
+    'kwh', (SELECT trim_scale(sum((l->>'kwh')::numeric))::text FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s.result->'lines') = 'array' THEN s.result->'lines' ELSE '[]' END) l)));
    CONTINUE;
   END IF;
   data := gridex_production_settings.self_billing_delta_v1(booked.result, CASE WHEN NOT cancelled THEN s.result END);
@@ -184,7 +185,7 @@ BEGIN
  applied := least(net, CASE WHEN settings->>'mode' = 'pay_out' THEN 0 ELSE electricity END);
  plan := jsonb_build_object('mode', settings->>'mode', 'electricityOre', electricity, 'productionOre', production, 'feeOre', fee, 'carryInOre', carry,
   'appliedOre', applied, 'carryOutOre', net - applied, 'amountToPayOre', electricity - applied,
-  'section', jsonb_build_object('heading', coalesce(settings->>'invoiceHeading', 'Produktion'), 'parts', content->'parts'), 'notices', content->'notices');
+  'section', jsonb_build_object('heading', coalesce(settings->>'invoiceHeading', 'Produktion'), 'surplus', settings->>'surplus', 'parts', content->'parts'), 'notices', content->'notices');
  RETURN plan || jsonb_build_object('sha256', encode(sha256(convert_to((plan || jsonb_build_object('companyId', p_company_id, 'invoiceId', p_invoice_id,
   'customerId', invoice.customer_id, 'billingMonth', p_billing_month))::text, 'UTF8')), 'hex'));
 END $$;
@@ -393,7 +394,7 @@ CREATE FUNCTION gridex_production_settings.invoice_document_section_v1(p_company
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  SELECT jsonb_build_object('amountToPay', round(o.amount_to_pay_ore/100.0, 2)::text, 'production', jsonb_build_object('mode', o.mode,
   'electricityOre', o.electricity_ore::text, 'productionOre', o.production_ore::text, 'feeOre', o.fee_ore::text, 'carryInOre', o.carry_in_ore::text,
-  'appliedOre', o.applied_ore::text, 'carryOutOre', o.carry_out_ore::text, 'amountToPayOre', o.amount_to_pay_ore::text, 'section', o.section))
+  'appliedOre', o.applied_ore::text, 'carryOutOre', o.carry_out_ore::text, 'amountToPayOre', o.amount_to_pay_ore::text, 'section', o.section, 'notices', o.notices))
  FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.frozen_at IS NOT NULL
 $$;
 

@@ -1,6 +1,8 @@
 // r4456: PB.07, PF.01, PF.09, PF.15, PF.17, NY.65
 import { beforeEach, describe, expect, it } from 'vitest'
 import { calculateStatement } from '@/lib/production/compensationMonth'
+import type { ProductionOffset } from '@/lib/production/invoiceOffset'
+import { productionInvoiceSummary } from '@/lib/production/invoiceSection'
 import { agreement, db, id, issue, read, save, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, ownInvoiceSeries, plan, refused } from './helpers/productionInvoice'
 
@@ -255,6 +257,13 @@ describe('an invoice with nothing to pay', () => {
     expect((await tasks()).filter(t => t === 'production_zero_invoice_delivery')).toHaveLength(1)
     expect(await value('select public.ediel_settled_invoice_deliveries_v1($1)', [id(1)])).toEqual([])
   })
+  it('closes the month only when it is settled, and only for its own company and month', async () => {
+    const closed = (n = 1, month = '2026-01') => value<boolean>('select gridex_invoice_dispatch_period.has_verified_attempt($1,$2,$3)', [id(n), id(1201), month])
+    await ownInvoiceSeries(); await zero(); await approveInvoice()
+    expect(await closed()).toBe(false)
+    await settle()
+    expect([await closed(), await closed(2), await closed(1, '2026-02')]).toEqual([true, false, false])
+  })
   it('is never offered in a file to Nordfin, but is in the company file', async () => {
     const preview = (provider: string) => value<unknown[]>('select public.gridex_preview_invoice_file_selection_v2($1,$2,$3,$4)', [id(1), '2026-01', provider, 'production'])
     await db.exec('savepoint s')
@@ -385,4 +394,40 @@ it('keeps every öre in random cases', async () => {
     expect(o.electricity_ore + o.fee_ore - o.production_ore - o.carry_in_ore + o.carry_out_ore).toBe(o.amount_to_pay_ore)
     expect(o.amount_to_pay_ore).toBeGreaterThanOrEqual(0)
   }
+}, 60_000)
+
+describe('what the customer reads', () => {
+  const summary = async () => productionInvoiceSummary((await value<ProductionOffset[]>('select public.gridex_read_invoice_production_offsets_v1($1,$2)', [id(1), [invoiceId(1)]]))[0])
+  it.each([['next_invoice', 'Sparas till nästa faktura'], ['pay_out', 'Ersättning som betalas ut separat']])('names the surplus as the company has chosen: %s', async (surplus, text) => {
+    if (surplus === 'pay_out') await db.query(`insert into gridex_production_settings.settlement_settings(company_id,valid_from,surplus,minimum_payout_ore,payout_day,account_verification,created_by) values ($1,'2026-01-01','pay_out',10000,25,'Kontroll',$2)`, [id(1), id(11)])
+    await vat(1); await agreement(1); await statement(); await invoiceDraft({ amount: 40 }); await plan()
+    expect((await summary()).lines.at(-1)).toMatchObject({ description: text, amount_inc_vat: 20 })
+    const before = (await offset()).sha256
+    // Valet fryses med fakturan: ett ändrat val kräver ny granskning men ändrar aldrig en godkänd faktura.
+    await approveInvoice()
+    expect(await offset()).toMatchObject({ sha256: before, section: { surplus } })
+  })
+  it('shows the infeed and why nothing is deducted yet, without an amount or a day', async () => {
+    await statement(); await invoiceDraft(); await plan()
+    const shown = await summary()
+    expect(shown.lines).toEqual([]); expect(shown.amountToPay).toBe(1000)
+    expect(shown.parts).toEqual([{ title: 'Elproduktion 2026-01', rows: ['Inmatad el att ersätta 120 kWh', 'Ersättningen är inte avräknad på den här fakturan. Den avräknas när din momsuppgift är klar.'] }])
+  })
+})
+
+describe('the test center', () => {
+  const approve = (sha: string | null) => value<{ approved_now: boolean }>('select public.gridex_approve_invoice_test_item_v1($1,$2,$3)', [id(1), itemId(1), JSON.stringify({
+    status: 'approved', approval_source: 'invoice_test_center', review_hash: 'a'.repeat(64), calculation_snapshot_sha256: 'c'.repeat(64), approved_by: id(14), production_offset_sha256: sha })])
+  it('freezes the reviewed deduction, but books nothing and gives no document number', async () => {
+    await vat(1); await agreement(1); await statement(); await invoiceDraft({ environment: 'test' }); await plan()
+    await db.exec('set session_replication_role=replica')
+    await db.query(`update public.companies set status='active',is_active=true,invoice_export_enabled=true where id=$1`, [id(1)])
+    await db.query(`update public.customers set is_test_data=true,source='invoice_test_center',metadata='{"test_center":{"kind":"invoice_test_customer"}}' where id=$1`, [id(21)])
+    await db.query(`insert into public.billing_provider_connections(company_id,provider,environment,status) values ($1,'capway_aptic','test','ready')`, [id(1)])
+    await db.exec('set session_replication_role=origin')
+    expect(await refused(() => approve(null))).toBe('production_offset_changed')
+    expect((await approve((await offset()).sha256)).approved_now).toBe(true)
+    expect(await offset()).toMatchObject({ amount_to_pay_ore: 94000, frozen_at: expect.anything() })
+    expect([await ledger(), await documents()]).toEqual([[], []])
+  })
 })

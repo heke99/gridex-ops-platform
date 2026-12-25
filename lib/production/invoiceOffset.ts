@@ -26,14 +26,14 @@ export type ProductionPart = {
   /** Självfakturan, i fakturans egen del. Tom tills fakturan är godkänd och för `deduction_only`. */
   documents: Document[]
 }
-export type ProductionNotice = { code: string; periodMonth: string; statementId: string }
+export type ProductionNotice = { code: string; periodMonth?: string; statementId?: string; kwh?: string | null }
 export type ProductionOffset = {
   companyId: string; invoiceId: string; customerId: string; billingMonth: string; mode: 'deduct' | 'pay_out'
   electricityOre: string; productionOre: string; feeOre: string; carryInOre: string
   /** Det som dras av på fakturan. Negativt när avgift eller rättelse i stället ökar beloppet. */
   appliedOre: string
   carryOutOre: string; amountToPayOre: string
-  statementIds: string[]; section: { heading: string; parts: ProductionPart[] }; notices: ProductionNotice[]
+  statementIds: string[]; section: { heading: string; surplus?: 'next_invoice' | 'pay_out'; parts: ProductionPart[] }; notices: ProductionNotice[]
   sha256: string; frozenAt: string | null; reversedAt: string | null
 }
 
