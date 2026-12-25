@@ -229,6 +229,18 @@ describe('shared Ediel mailbox bootstrap', () => {
     await expect(listConfiguredEdielMailboxes({ ...options, environment: 'test' })).resolves.toEqual([row])
   })
 
+  // r4456: 24.10b
+  it('ändrar inget i hämtningen när bara värden och servernamnen för mejläkthet är satta', () => {
+    const bare = { id: mailboxId, company_id: null, environment, email_address: email, is_shared_platform_mailbox: true,
+      imap_host: null, username: null, secret_reference: null } as EdielMailboxRow
+    const rows = [bare, { ...bare, imap_host: 'imap.example.invalid', username: 'egen', secret_reference: 'env:EGEN_FIXTURE' }, { ...bare, company_id: 'a' }]
+    vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_IMAP_HOST', undefined)
+    const before = rows.map(resolveEffectiveMailboxForPolling)
+    for (const [name, value] of [['IMAP_HOST', 'imap.example.invalid'], ['AUTHSERV_ID', 'mail.example.invalid'], ['RECEIVED_BY', 'smtpin.example.invalid']]) vi.stubEnv('GRIDEX_SHARED_EDIEL_PRODUCTION_' + name, value)
+    expect(rows.map(resolveEffectiveMailboxForPolling)).toEqual(before)
+    expect(before[0]).toMatchObject({ imap_host: null, secret_reference: null })
+  })
+
   it('holds a mailbox when its explicit reference cannot be resolved', () => {
     vi.stubEnv('MISSING_FIXTURE', undefined)
     vi.stubEnv('EDIEL_IMAP_PASSWORD', 'unrelated-fixture')

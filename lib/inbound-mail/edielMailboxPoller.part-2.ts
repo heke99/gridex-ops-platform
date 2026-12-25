@@ -6,7 +6,7 @@ import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, r
 import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
-import { receiverChecks, receivingHost } from '@/lib/ediel/transport/receiverChecks'
+import { receiverChecks, receivingServer } from '@/lib/ediel/transport/receiverChecks'
 import { verifyEmbeddedInboundSignature } from '@/lib/ediel/transport/inboundSignature'
 import { rawSourceToText } from "./mimeCharset"
 import { createHash } from "crypto"
@@ -321,7 +321,7 @@ export async function storeMailboxFetchMessage(input: {
   const parsedMime = splitMimeParts(source)
   if (verifiedTransport && signature) {
     verifiedTransport.senderChecks = {
-      ...receiverChecks(rawEmail ?? '', receivingHost(input.mailbox.imap_host, input.mailbox.environment)),
+      ...receiverChecks(rawEmail ?? '', receivingServer(input.mailbox.imap_host, input.mailbox.environment)),
       smime: signature.status,
       signer: signature.fingerprintSha256,
       signedPayload: signature.status === 'verified' && parsedMime.rawEdifactPayload
