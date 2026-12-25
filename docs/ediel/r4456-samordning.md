@@ -1101,3 +1101,21 @@ Oförändrat: ingen merge till main, inga utskick, inga ändringar i staging ell
 - Rättigheter prövas i databasen per bolag. Ett sparat förslag är låst till det underlag det byggde på. Ändras underlaget blir förslaget inaktuellt och ska göras om.
 - Rätta först i 3.8: avslutas åtagandet med `Z05C` och kunden saknar nytt avtal blir svaret "behåll" utan uppgift om kontakt, fast leveransen ändå upphör. Handläggaren ska då få en uppgift om att kontakta kunden.
 - 3.3, liten rättning: två samtidiga första prövningar kan spara varsitt beslut om registret ändras emellan. Det första sparade beslutet ska gälla, så att svar och uppgift alltid säger samma sak. Prov med två samtidiga körningar.
+
+## Omgång 2026-12-25 03.00 UTC: Codex tar över mer (GÄLLER FÖRE ÄLDRE KÖER)
+
+Ägaren vill att Codex gör mer. Dela upp dig på högst tre agenter, en gren per del. Stanna aldrig vid en FRÅGA, ta nästa del direkt. Alla vanliga regler gäller: ingen merge till main, ingen PR, inga utskick, ingen kontakt med staging eller produktion, inget krav och ingen spärr försvagas.
+
+**Codex 1, i ordning**
+1. **21.1** enligt svaret ovan, sedan **21.0**.
+2. **22.1 Hopsättning av samling 13.** Du tar över hopsättningen efter 21.0. Gren `codex/r4456-samling-13`, från senaste `claude/r4456-samling-13`. Lägg in 21.0, 21.1, 21.2, 21.3 och Codex 2:s delar när de är KLAR och förgranskade (22.2, 22.3). Lös krockar utan att ta bort något villkor. När samlingen är komplett: kör hela `__tests__` i delar lokalt, typkontroll, ESLint, migrationskontrollen, regressionsskripten, normvakten, bolagsspärrarna (`tenant-isolation-invariants.sql`, ratchet 2336) och gitleaks. Rätta rött som samlingen orsakar. Rör inte `schema.sql`, databastyperna eller DB-01, det gör Claude. Skriv KLAR med SHA och en lista över vad som ingår.
+3. **22.2 Förgranska Codex 2:s delar** 21.4, 21.5, 21.6 och 21.8. Kör proven själv, pröva med två uppdragsbolag plus Gridex egen elhandel och försök bevisa fel med egna prov. Skriv `GODKÄND` eller `ÄNDRA` med skäl i en KLAR-commit på egen gren. Du granskar aldrig din egen kod.
+4. **22.4 Webbläsarproven.** Gå igenom `scripts/*browser-native*` och `e2e/browser` mot samling 13:s sidor. Starta de som går lokalt. Rätta provens uppgifter där sidan har ändrats med avsikt, och rapportera riktiga sidfel. Samling 11 föll på två sådana: fält 216 måste vara 00.00 normaltid, och Z03H har egen registrering.
+
+**Codex 2, i ordning**
+1. **21.4, 21.5, 21.6, 21.8** och sist **21.7**, som redan står i kön.
+2. **22.3 Förgranska Codex 1:s delar** 21.0, 21.1, 21.2 och 21.3 på samma sätt som i 22.2. Titta i 21.2 särskilt på att fel aldrig döljs, att gemensamma fel fortfarande stoppar och att en delvis klar körning aldrig ger dubbel faktura. I 21.3: ingen timme efter gränsen och aldrig nästa kunds värden. Ta 21.2 och 21.3 direkt efter 21.4.
+3. **22.5 Förkontroller före produktion.** Skriv läsfrågor, en fil med bara SELECT, som visar om befintliga rader stoppar migreringarna i samling 12 och 13: kundnummerprefix per bolag (12.10), sammanslagna kundkort över bolagsgräns, köade rader med aktivt sändlås och avbruten PRODAT (12.6), saknad balansansvarig (14.2) och allt annat som 21.7 hittar. Frågorna får bara ge antal, aldrig kunduppgifter. Prova dem mot en lokal databas med både rätta och felaktiga rader. Claude kör dem.
+4. **22.6 Alla företagsroller från början till slut i samling 13.** Efter 22.1: kör en ny kund, ett byte, en flytt, en månads faktura och ett avslut för tre bolag på `codex/r4456-samling-13`. Bevisa fel med rött prov, rätta och lämna som egen del.
+
+Claude behåller: samling 11 och 12, databasbilder och DB-01, slutgranskning, merge, staging, produktion och Gridex El AB.
