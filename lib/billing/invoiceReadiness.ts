@@ -286,7 +286,12 @@ export async function lockBillingPeriodForInvoiceExport(input: {
   })
 }
 
-type InvoiceReadinessScope = { companyId: string; billingMonth: string }
+type InvoiceReadinessScope = {
+  companyId: string
+  billingMonth: string
+  /** Selected single drafts in a locked preparation. No effect on invoice eligibility. */
+  freezeBeforePricingFor?: ReadonlySet<string>
+}
 
 type MonthInvoiceReadiness = {
   billingMonth: string
@@ -394,9 +399,8 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   const underlays: Record<string, unknown>[] = []
   const pageSize = 1_000
   for (let from = 0; ; from += pageSize) {
-    const query = supabaseService.from('billing_underlays')
-      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload')
-      .eq('company_id', input.companyId)
+    const query = (tenantDb(input.companyId).from('billing_underlays')
+      .select('id,status,readiness_status,total_kwh,energy_direction,customer_id,contract_id,supply_period_id,pricing_snapshot_id,contract_price_snapshot_id,price_area,calculated_total_sek_inc_vat,metering_point_id,missing_values_count,billing_period_start,billing_period_end,billing_configuration_snapshot,billing_configuration_snapshot_sha256,billing_configuration_snapshotted_at,invoice_readiness_status,invoice_export_locked_at,billing_block_reason,payload') as ReturnType<ReturnType<typeof supabaseService.from>['select']>)
       .eq('underlay_year', year)
       .eq('underlay_month', month)
     if (captureIds) query.in('id', captureIds)
@@ -475,7 +479,13 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
   }
 
   const missingPricing = underlays.filter((row) => row.calculated_total_sek_inc_vat === null || row.calculated_total_sek_inc_vat === undefined)
-  for (const row of missingPricing) blockedUnderlayIds.add(String(row.id))
+  // The draft owner needs the immutable terms before its first price calculation.
+  // Defer this one reason until after the freeze. Every other blocker, including
+  // incomplete coverage, still prevents the freeze. A price is always required
+  // for invoice readiness and for the separate series owner.
+  for (const row of missingPricing) {
+    if (captureIds || !input.freezeBeforePricingFor?.has(String(row.id))) blockedUnderlayIds.add(String(row.id))
+  }
   if (missingPricing.length > 0) {
     recordIssue(missingPricing.map(row => String(row.id)), { code: 'missing_pricing', message: `${missingPricing.length} underlag saknar prisberäkning.`, severity: 'blocked' })
   }
@@ -810,12 +820,12 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     const unfrozen = underlays.filter(row => !row.billing_configuration_snapshot_sha256).map(row => String(row.id))
     if (!unfrozen.length) return true
     const now = new Date().toISOString()
-    const update = await supabaseService.from('billing_underlays').update({
+    const update = await (tenantDb(input.companyId).from('billing_underlays').update({
       billing_configuration_snapshot: first.snapshot,
       billing_configuration_snapshot_sha256: first.hash,
       billing_configuration_snapshotted_at: now,
       updated_at: now,
-    }).eq('company_id', input.companyId).in('id', unfrozen)
+    }) as ReturnType<ReturnType<typeof supabaseService.from>['update']>).in('id', unfrozen)
       .eq('status', 'validated').eq('readiness_status', 'ready')
       .eq('billing_block_reason', 'price_timeline_invoice_review_required')
       .is('invoice_export_locked_at', null).is('billing_configuration_snapshot_sha256', null).select('id')
@@ -895,6 +905,7 @@ async function evaluateInvoiceReadiness(input: InvoiceReadinessScope, captureIds
     }
   }
 
+  for (const row of missingPricing) blockedUnderlayIds.add(String(row.id))
   const totalKwh = sumUtiltsDecimals(underlays.flatMap(row => isCanonicalUtiltsDecimal(row.total_kwh) ? [row.total_kwh] : []))
 
   const readyUnderlayIds = underlays

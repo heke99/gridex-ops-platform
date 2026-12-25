@@ -123,6 +123,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['gridex_e66_intake.read_mixed_e73_ide_readiness_v1(uuid,text,uuid,uuid,text)', mixedReplyMigration, actorCheck],
     [mixedSeal, '20261125100109_seal_mixed_e66_multisource_billing_coverage.sql', actorCheck],
     ['public.gridex_commit_e66_e50_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20261125100106_complete_durable_e66_e50_utilts_err.sql', writer],
+    ['public.gridex_commit_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120601000_e66_unknown_point.sql', writer, 'migration-history-manifest.additions.json'],
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
   ] as const

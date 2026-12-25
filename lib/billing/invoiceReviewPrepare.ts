@@ -591,9 +591,9 @@ class GroupedDraftError extends Error {
  * canonical readiness owner, then reads back the frozen hashes for exactly these tenant underlays. The owner only
  * writes rows without a snapshot (immutable afterwards), so a retry keeps the first frozen values.
  */
-async function freezeMonthBillingConfiguration(companyId: string, billingMonth: string) {
+async function freezeMonthBillingConfiguration(companyId: string, billingMonth: string, freezeBeforePricingFor?: ReadonlySet<string>) {
   const { evaluateBillingMonthInvoiceReadiness } = await import('@/lib/billing/invoiceReadiness')
-  await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth })
+  await evaluateBillingMonthInvoiceReadiness({ companyId, billingMonth, freezeBeforePricingFor })
 }
 
 async function freezeBillingConfigurations(companyId: string, underlayIds: string[], freezeMonth: () => Promise<unknown>) {
@@ -810,7 +810,8 @@ async function prepareLockedMonth(input: PreparationInput) {
   const groupErrorCodes = new Set<InvoiceGroupPreparationCode>()
   // One freeze per run, shared by every selected group and single invoice of this tenant and month.
   let monthFreeze: Promise<void> | null = null
-  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth))
+  const singles = new Set(ready.map(row => String(row.id)).filter(id => !groupUnderlayIds.has(id)))
+  const freezeMonth = () => (monthFreeze ??= freezeMonthBillingConfiguration(input.companyId, input.billingMonth, singles))
   let frozenConfigurations: Promise<Map<string, string>> | null = null
   const freezeConfigurations = () => (frozenConfigurations ??=
     freezeBillingConfigurations(input.companyId, [...groupUnderlayIds], freezeMonth))

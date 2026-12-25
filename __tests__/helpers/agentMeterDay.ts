@@ -44,7 +44,7 @@ const hourQuantity = (hour: number) => String((200 + hour * 10) / 1000)
 const edifactOffset = (minutes: number) => `${minutes < 0 ? '-' : '+'}${pad2(Math.floor(Math.abs(minutes) / 60))}${pad2(Math.abs(minutes) % 60)}`
 
 /** One synthetic UTILTS E66 with one hourly value (DTM+354:1:805) per hour of the local civil day (23/24/25), issued by the fixture's grid owner. */
-function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number) {
+export function hourlyDayWire(f: Ground, year: number, month: number, day: number, custom?: (hour: number) => string, lateDelivery = false, quarter = false, followingDayKwh?: number) {
   const quantity = custom ?? hourQuantity
   const offset = offsetAtLocalNoon(year, month, day)
   const base = energyHandoffMessage('2026-10-01', f.companyId)

@@ -975,6 +975,7 @@ export async function createUtiltsRuntimeAcks(params: {
 }
 
 export async function matchUtiltsTransactionsForTenant(params: {
+  onPointReadError?: (point: string) => void
   message: EdielMessageRow
   facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts']
 }): Promise<UtiltsTransactionMatch[]> {
@@ -997,9 +998,21 @@ export async function matchUtiltsTransactionsForTenant(params: {
     )
     const externalMeteringPointId = stringOrNull(transaction.meterPointId)
     const externalGridAreaId = stringOrNull(transaction.gridAreaId)
-    const meteringPointId = externalMeteringPointId
-      ? await matchMeteringPointIdByIdentifier({ companyId, identifiers: [externalMeteringPointId], requireUnique: params.facts.messageCode==='E66' })
-      : (transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null)
+    let meteringPointId: string | null
+    if (!externalMeteringPointId) {
+      meteringPointId = transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null
+    } else {
+      try {
+        meteringPointId = await matchMeteringPointIdByIdentifier({
+          companyId, identifiers: [externalMeteringPointId], requireUnique: params.facts.messageCode === 'E66',
+        })
+      } catch (error) {
+        if (!params.onPointReadError || params.facts.messageCode !== 'E66' ||
+          (error && typeof error === 'object' && 'code' in error && error.code === '42501')) throw error
+        params.onPointReadError(externalMeteringPointId)
+        meteringPointId = null
+      }
+    }
     const siteAndCustomer = meteringPointId
       ? await matchSiteAndCustomerForMeteringPoint({ meteringPointId, companyId })
       : null

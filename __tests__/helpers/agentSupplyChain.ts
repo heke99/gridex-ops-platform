@@ -105,11 +105,12 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     await db.exec('set session_replication_role=replica')
     try { await db.query(sql, params) } finally { await db.exec('set session_replication_role=origin') }
   }
-  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' = 'regular') {
+  async function switchIn(c: Principal, mode: 'regular' | 'withdrawal' | 'unplanned' = 'regular', transferred?: {pointId:string; customer:string; site:string; identity:string}) {
     const cancelled = mode === 'withdrawal'
     const start = cancelled ? new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10) : days.start
-    const identity = cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : '199001011234'
-    const [customer, site, pointId, contract, switchId, z03, request, price, version] = Array.from({ length: 9 }, () => randomUUID())
+    const identity = transferred ? transferred.identity : cancelled ? '199001011235' : mode === 'unplanned' ? '199001011236' : '199001011234'
+    const { customer, site, pointId } = transferred ?? { customer: randomUUID(), site: randomUUID(), pointId: randomUUID() }
+    const [contract, switchId, z03, request, price, version] = Array.from({ length: 6 }, () => randomUUID())
     const point = mode === 'unplanned' ? '735999888000000093' : cancelled ? ['735999888000000055', '735999888000000062', '735999888000000079', '735999888000000086'][c.n - 1] : ['735999888000000017', '735999888000000024', '735999888000000031', '735999888000000048'][c.n - 1]
     const li = 'LI' + randomUUID().replaceAll('-', '').slice(0, 20)
     const sender = await resolveCanonicalTenantEdielIdentity({ companyId: c.id, environment: 'test' })
@@ -128,15 +129,17 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
     })
     const raw = EdifactEnvelopeCodec.encode({
       sender: sender.transportEdielId, receiver: NETWORK, senderQualifier: '14', receiverQualifier: '14', applicationReference: '23-DDQ-PRODAT',
-      acknowledgementRequest: true, environment: 'test', interchangeReference: (cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: rendered.segments }]
+      acknowledgementRequest: true, environment: 'test', interchangeReference: (transferred ? 'NEW' : cancelled ? 'BACK' : mode === 'unplanned' ? 'FREE' : 'IN') + c.n, messages: [{ messageReference: 'M' + c.n, messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: rendered.segments }]
     })
     expect(raw).toContain('NAD+FR+' + c.ediel + ':160:SVK+++++++SE')
     expect(raw).toContain('NAD+Z02+' + c.brp)
     expect(rendered.issues.filter(i => i.severity === 'error')).toEqual([])
-    await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, identity])
-    await seed(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
-    await seed(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
-    values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
+    if (!transferred) {
+      await seed(`insert into customers(id,company_id,customer_type,full_name,personal_number) values ($1,$2,'private','Syntetisk Kund',$3)`, [customer, c.id, identity])
+      await seed(`insert into customer_sites(id,company_id,customer_id,facility_id,grid_owner_id) values ($1,$2,$3,$4,$5)`, [site, c.id, customer, point, c.grid])
+      await seed(`insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+      values ($1,$2,$3,$4,$4,$5,$5,$5,$6,$7,'TES')`, [pointId, c.id, customer, site, point, c.grid, NETWORK])
+    }
     await seed(`insert into customer_contracts(id,company_id,customer_id,site_id,metering_point_id,status,signed_at,contract_version,signed_version,requested_start_date) values ($1,$2,$3,$4,$5,'signed',now()-interval '1 day','v1','v1',$6)`, [contract, c.id, customer, site, pointId, start])
     const rate = 100 + c.n * 20
     const [assignment, pub, product, legal, publication] = Array.from({ length: 5 }, () => randomUUID())
@@ -159,7 +162,7 @@ export function agentChain(stack: NativeRestStack, days: { start: string; end: s
       snapshot_schema: 'gridex_contract_pricing_v7_signed_receipt', pricing_model: 'fixed', price_area: 'SE3', energy_direction: 'consumption',
       fixed_price_ore_per_kwh: rate, base_price_components: bases, interval_resolution: 'monthly', vat_rate: 25
     }
-    await seed(`update customers set customer_number=$2,email=$3,invoice_email=$3,billing_street='Street',billing_postal_code='12345',billing_city='Town' where id=$1`, [customer, point, point + '@example.invalid'])
+    await seed(`update customers set customer_number=$2,email=$3,invoice_email=$3,billing_street='Street',billing_postal_code='12345',billing_city='Town' where id=$1`, [customer, transferred ? identity : point, (transferred ? identity : point) + '@example.invalid'])
     await seed(`update customer_contracts set snapshot_hash=$6,signature_snapshot=jsonb_build_object('contractId',id),signature_snapshot_sha256=encode(sha256(convert_to(jsonb_build_object('contractId',id)::text,'UTF8')),'hex'),contract_price_snapshot_id=$2,price_area_used='SE3',contract_type='fixed',fixed_price_ore_per_kwh=$3,invoice_email=$4,
       starts_at=$5::date,signed_at=$5::date-interval '31 days' where id=$1`, [contract, price, rate, point + '@example.invalid', start, sha256(JSON.stringify(snapshot))])
     await seed(`insert into price_plan_versions(id,company_id,price_plan_id,version_number,status,locked_at,content_sha256) values($1,$2,gen_random_uuid(),1,'active',now(),repeat('a',64))`, [version, c.id])

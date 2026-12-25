@@ -53,9 +53,12 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
     (name: 'gridex_commit_mixed_e66_qualification_v1', args: NativeCommit & {p_assessment:string}): Outcome
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
     (name: 'gridex_commit_e66_matched_qualification_v1', args: NativeCommit & {p_reply: DurableE66RequestBasis}): Outcome
+    (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
+      p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
+    }): Outcome
     (name: 'gridex_hold_e66_request_correlation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_review:E66RequestCorrelationReview}): Outcome
-    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1', args: NativeCommit): Outcome
-    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
+    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1', args: NativeCommit): Outcome
+    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
     (name: 'gridex_finish_e66_technical_rejection_v1', args: Omit<NativeCommit,'p_transactions'> & {p_ack: string}): Outcome
   }
   const nativeScope = {
@@ -79,6 +82,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   let technicalAckId: string | null = null
   let rejectedRegistration = false
   let rejectedDeliveryEnd = false
+  let rejectedUnknownPoint = false
   let peakReview: PeakReview | null = null
   let separateReview: QualificationResult | null = null
   let heldForRequestReview = false
@@ -174,6 +178,15 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         await commitMixed({operation:'hold_prelinked_mixed',assessmentId},'mixed_prelinked_review')
       },
     } : {}),
+    async reviewDurableE66Points(missing, readErrors) {
+      const result = await rpc('gridex_review_e66_points_v1', {
+        ...claimedSource, p_missing: missing, p_read_errors: readErrors, p_hold_mixed: !mixedEnabled,
+      })
+      if (result.error) throw new Error(`e66_point_review_failed:${result.error.message}`)
+      if (typeof result.data !== 'boolean') throw new Error('e66_point_review_receipt_invalid')
+      heldForRequestReview = result.data
+      return heldForRequestReview
+    },
     async holdDurableE66RequestReview(review) {
       const reply = await rpc('gridex_hold_e66_request_correlation_v1',{...claimedSource,p_review:review})
       if (reply.error) throw new Error(`e66_request_correlation_hold_failed:${reply.error.message}`)
@@ -187,7 +200,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
         throw new Error('e66_registration_rejection_command_scope_invalid')
       }
       rejectedDeliveryEnd = command.p_transactions[0].responseType === 'utilts_err'
-      const reply = await rpc(rejectedDeliveryEnd ? 'gridex_commit_e66_e50_rejection_v1' : 'gridex_commit_e66_registration_rejection_v1',{
+      rejectedUnknownPoint = rejectedDeliveryEnd && command.p_transactions[0].issueCodes[0] === 'UTILTS_E66_UNKNOWN_METERING_POINT'
+      const reply = await rpc(rejectedUnknownPoint ? 'gridex_commit_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_commit_e66_e50_rejection_v1' : 'gridex_commit_e66_registration_rejection_v1',{
         ...claimedSource,p_transactions:command.p_transactions,
       })
       if (reply.error) throw new Error(`e66_registration_rejection_persist_failed:${reply.error.message}`)
@@ -232,7 +246,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope): Promise<Qua
   }
   if (heldForRequestReview) return { state: 'request_review', sourceId }
   if (rejectedRegistration) {
-    const finished = await rpc(rejectedDeliveryEnd ? 'gridex_finish_e66_e50_rejection_v1' : 'gridex_finish_e66_registration_rejection_v1',claimedSource)
+    const finished = await rpc(rejectedUnknownPoint ? 'gridex_finish_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_finish_e66_e50_rejection_v1' : 'gridex_finish_e66_registration_rejection_v1',claimedSource)
     if (finished.error) throw new Error(`e66_registration_rejection_ack_failed:${finished.error.message}`)
     if (typeof finished.data !== 'string' || !applicationResult.ackIds.includes(finished.data)) {
       throw new Error('e66_registration_rejection_ack_receipt_invalid')
