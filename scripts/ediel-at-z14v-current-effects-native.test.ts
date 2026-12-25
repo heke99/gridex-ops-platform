@@ -545,7 +545,10 @@ async function proveConsumer(p:PendingZ14,source:EdielMessageRow,outsider:Pendin
  expect(await projectEdielSeriesToBeneficiary(request)).toEqual(page)
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:(await currentAssignment(f)).version,grantId:grant.grantId,expectedGrantVersion:request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  await expect(projectEdielSeriesToBeneficiary({...request,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(grant.grantId)}`)})).rejects.toBeDefined()
- await expect(incoming.persist()).rejects.toBeDefined();await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toBeDefined()
+ // NY.46, NY.42: values for days before the stop are still stored, and only stored. The replay
+ // changes nothing, the beneficiary stays refused above, and a new send is not authorised.
+ expect(await incoming.persist()).toMatchObject([{disposition:'accepted',persistenceStatus:'persisted'}])
+ await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).rejects.toBeDefined()
  expect(stable()).toEqual(upstream);expect(z14Market(outsider)).toEqual(foreignBefore)
  await committedReplies(p,source)
 }

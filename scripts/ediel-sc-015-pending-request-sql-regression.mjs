@@ -48,7 +48,9 @@ const cases = String.raw`
   const cut=(source,marker,end)=>{assert.equal(source.split(marker).length,2,marker);const at=source.indexOf(marker),body=end==='$$;'?source.indexOf('$$',at)+2:at;return source.slice(at,source.indexOf(end,body)+end.length)}
   await db.exec(cut(current,'CREATE TABLE public.energy_sharing_service_links (','\n);'))
   await db.exec('SET check_function_bodies=off')
-  for(const name of ['gridex_energy_sharing_requested_v1','gridex_energy_sharing_request_state_v1','gridex_energy_sharing_request_gate_v1'])await db.exec(cut(sharing,'CREATE FUNCTION public.'+name+'(','$$;'))
+  for(const name of ['gridex_energy_sharing_requested_v1','gridex_energy_sharing_request_state_v1','gridex_energy_sharing_request_gate_v1'])await db.exec(cut(current,'CREATE FUNCTION public.'+name+'(','$$;'))
+  // 20270120430000: the current gate also reads earlier requests, through these real functions.
+  for(const name of ['gridex_normalize_metering_point_id','gridex_ediel_smode_now_v1','gridex_ediel_smode_case_points_v1','gridex_ediel_sharing_prior_v1'])if(!(await db.query('SELECT 1 FROM pg_proc WHERE proname=$1',[name])).rows.length)await db.exec(cut(current,'CREATE FUNCTION public.'+name+'(','$$;'))
   await db.exec('RESET check_function_bodies')
   for(const name of ['ediel_coordinate_service_permission_v1','ediel_resolve_service_permission_command_v1'])await db.exec(cut(sharing,'CREATE OR REPLACE FUNCTION public.'+name+'(','$$;'))
  }

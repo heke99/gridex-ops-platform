@@ -27,15 +27,14 @@ import { renderAperakEdiel } from '@/lib/ediel/aperakEngine'
 import { PRODAT_APERAK_APPLICATION_TEXTS } from '@/lib/ediel/prodat/prodatAperakText'
 import { EdifactEnvelopeCodec } from '@/lib/ediel/core/edifactEnvelopeCodec'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-import { stockholmLocalToUtc } from '@/lib/time/stockholm'
 // G2-Z09B-MANADSSTART (R-ALLM-X-043; EMH 26B s. 97): a standalone BRP change
-// takes effect only at a Stockholm month start. The first month start on or
+// takes effect only at a month start, 00.00 UTC+1 all year. The first month start on or
 // after supply start + days keeps the one-calendar-month notice.
 function brpMonthStartAfter(requestedStartDate: string, days: number): string {
   const d = new Date(Date.parse(`${requestedStartDate}T00:00:00Z`) + days * 86_400_000)
   let year = d.getUTCFullYear(), month = d.getUTCMonth() + 1
   if (d.getUTCDate() !== 1) { month += 1; if (month > 12) { month = 1; year += 1 } }
-  return stockholmLocalToUtc({ year, month, day: 1 }).toISOString()
+  return new Date(Date.UTC(year, month - 1, 1) - 3_600_000).toISOString()
 }
 
 const smtp = vi.hoisted(() => ({ provider: vi.fn() }))

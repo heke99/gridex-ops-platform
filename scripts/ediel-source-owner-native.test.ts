@@ -1,3 +1,4 @@
+import { enabledTransportAgentSql } from './helpers/ediel-supplier-areas-native-fixture'
 import {execFileSync} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
 import {recordUtiltsTechnicalReception,registerUtiltsIssuer,seedUtiltsIssuerHistoryGround} from './helpers/utiltsConsumptionParties'
@@ -176,8 +177,7 @@ async function seed(delegated=false, structural=false) {
     ${delegated?`INSERT INTO public.platform_market_actors(id,name) VALUES(${p('transport')},'Synthetic native transport ${caseNo}');
       INSERT INTO public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified,valid_from,valid_to)
       VALUES(${p('transport')},'EdielId',${literal(transportEdiel)},true,'${S('2026-01-01')}','${S('2099-01-01')}');
-      INSERT INTO public.tenant_counterparty_relations(company_id,environment,counterparty_actor_id,relation_type,is_enabled,valid_from,edi_agreement_reference,edi_agreement_signed_on,mandate_roles,svk_approved_on)
-      VALUES(${p('company')},'test',${p('transport')},'ediel_transport_agent',true,clock_timestamp()-interval '1 second','SYNTHETIC EDI agreement',DATE '2020-01-01',(SELECT array_agg(DISTINCT role_code) FROM public.tenant_actor_roles WHERE company_id=${p('company')} AND environment='test'),DATE '2020-01-01');`:''}`)
+      ${enabledTransportAgentSql({companyId:ids.company,actorUserId:ids.actor,environment:'test',transportActorId:ids.transport,startedAgo:'1 second'})}`:''}`)
   // Use the actual retained mail and parser before the public source creator.
   // Its immutable birth and first reception are never backfilled by this suite.
   const receivedAt=new Date().toISOString()

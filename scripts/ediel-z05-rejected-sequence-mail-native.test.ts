@@ -29,6 +29,8 @@ afterEach(()=>{
 })
 async function ground():Promise<Ground>{
  const f=await seedNormalSwitchNativeFixture({requestedStartDate:'2026-10-15',deferOriginal:true});companies.push(f.companyId)
+ // The fixture's own switch is unsent and past its start date, so the worker in the poll would move it. It is not under test.
+ sql(`WITH parked AS (UPDATE public.customer_operation_jobs SET status='cancelled' WHERE company_id=${lit(f.companyId)} AND status='queued' RETURNING 1) SELECT to_jsonb(count(*)) FROM parked`)
  for(const [key,value] of Object.entries({EDIEL_APP_DKIM_ENABLED:'false',EMAIL_PROVIDER:'resend',EDIEL_SMTP_PASS:'synthetic-only',EDIEL_EMAIL_PROVIDER:'strato'}))vi.stubEnv(key,value)
  const inbox=seedPollMailbox(f.companyId);sendAs(inbox.address)
  const route=randomUUID(),{host,port}=edielSmtpConfig()
