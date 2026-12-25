@@ -49,3 +49,31 @@ export async function saveUnderlayIntent(
     db.close()
   }
 }
+
+/** Only an explicit, shrinking count can advance this same saved intent.
+ * No retry on network, permission or write errors, or on stalled progress. */
+export async function requestUnderlayReceipt(
+  { companyId, actorUserId, billingMonth }: UnderlayClientScope,
+  key: string,
+): Promise<Response> {
+  const request = {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({
+      billing_month: billingMonth,
+      expected_company_id: companyId,
+      expected_actor_user_id: actorUserId,
+      continue_in_parts: true,
+    }),
+  }
+  let remaining = Infinity
+  for (;;) {
+    const response = await fetch('/api/internal/billing/generate-underlay', request)
+    if (response.status !== 202) return response
+    const { pending } = await response.json()
+    if (!Number.isSafeInteger(pending) || pending < 1 || pending >= remaining) {
+      throw new Error('underlay_client_receipt_unconfirmed')
+    }
+    remaining = pending
+  }
+}
