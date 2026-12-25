@@ -116,15 +116,20 @@ async function resolveCommunicationRoute(params: {
 }
 
 /** An ACK replies to the source's sender. When that sender is exactly one
- * active grid owner of this tenant, its own ACK route is tried before the
+ * active grid owner of this tenant or a shared one, its own ACK route is tried before the
  * tenant's generic ACK route (findBestCommunicationRoute falls back). */
-async function replyGridOwnerId(companyId: string, receiverEdielId?: string | null): Promise<string | null> {
+async function replyGridOwnerId(companyId: string, environment: EdielEnvironment, receiverEdielId?: string | null): Promise<string | null> {
   const ediel = trimOrNull(receiverEdielId)
   if (!ediel) return null
   const { supabaseService } = await import('@/lib/supabase/service')
   const { data, error } = await supabaseService.from('grid_owners').select('id').eq('company_id', companyId).eq('ediel_id', ediel).eq('is_active', true).limit(2)
   if (error) throw error
-  return data?.length === 1 ? (data[0] as { id: string }).id : null
+  if (data?.length) return data.length === 1 ? data[0].id : null
+  // Only the owner can be shared. The route and its profile still belong to companyId.
+  const shared = await supabaseService.from('grid_owners').select('id').is('company_id', null)
+    .eq('environment', environment).eq('ediel_id', ediel).eq('is_active', true).limit(2)
+  if (shared.error) throw shared.error
+  return shared.data?.length === 1 ? shared.data[0].id : null
 }
 
 export async function resolveCanonicalRouteContext(params: {
@@ -160,7 +165,7 @@ export async function resolveCanonicalRouteContext(params: {
       ...(params.receiverSubAddress !== undefined ? { receiverSubAddress: params.receiverSubAddress } : {}) }) : null
   const resolvedRoute = await resolveCommunicationRoute({
     requestType: params.requestType,
-    gridOwnerId: params.gridOwner?.id ?? (params.requestType === 'ediel_ack' ? await replyGridOwnerId(companyId, params.receiverEdielId) : null),
+    gridOwnerId: params.gridOwner?.id ?? (params.requestType === 'ediel_ack' ? await replyGridOwnerId(companyId, environment, params.receiverEdielId) : null),
     preferredRouteId: params.preferredRouteId ?? replyRouteId,
     companyId,
     environment,
