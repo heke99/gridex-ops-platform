@@ -1,0 +1,648 @@
+{
+ "changed": [
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION affected_company_names_v1(p_certificate_id uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION certificate_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION certificate_fingerprint_v1(x public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION certificate_serial_v1(p_pem text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION crl_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION crl_head_v1(p_pem text, OUT issuer bytea, OUT next_update timestamp with time zone)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION current_send_attempt_v1(p_company_id uuid, p_message_id uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION directory_has_no_certificate_v1(p_address text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION directory_search_answer_v1(p_search_id uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION directory_search_claim_v1(p_address text, p_reason text, p_company_id uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION directory_search_complete_v1(p_search_id uuid, p_result text, p_certificates jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION directory_search_guard_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION ended_route_certificate_may_pass_v1(p_company_id uuid, p_certificate_id uuid, p_family text, p_receiver_ediel_id text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION plaintext_reason_v1(p_company_id uuid, p_receiver_ediel_id text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_certificates_v1(p_company_id uuid, p_receiver_ediel_id text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_revocation_known_v1(p_company_id uuid, x public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_revocation_listed_v1(p_company_id uuid, x public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_revocation_remembered_v1(p_company_id uuid, p_receiver_ediel_id text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION recipient_revocations_record_v1(p_company_id uuid, p_fingerprints jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ACL",
+   "FUNCTION valid_recipient_certificates_v1(p_company_id uuid, p_environment text, p_receiver_ediel_id text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "directory_searches directory_searches_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "plaintext_no_certificate_alarms plaintext_no_certificate_alarms_company_id_message_id_key"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "plaintext_no_certificate_alarms plaintext_no_certificate_alarms_once_per_attempt"
+  ],
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "recipient_revocations recipient_revocations_pkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "directory_searches directory_searches_answered_by_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "directory_searches directory_searches_company_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FK CONSTRAINT",
+   "recipient_revocations recipient_revocations_company_id_fkey"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "admin_overview_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "affected_company_names_v1(uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "certificate_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "certificate_fingerprint_v1(public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "certificate_serial_v1(text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_alarms_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "crl_head_v1(text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "current_send_attempt_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "directory_has_no_certificate_v1(text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "directory_search_answer_v1(uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "directory_search_claim_v1(text, text, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "directory_search_complete_v1(uuid, text, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "directory_search_guard_v1()"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "ended_route_certificate_may_pass_v1(uuid, uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "plaintext_alarm_record_v1(uuid, text, uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "plaintext_reason_v1(uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_certificates_v1(uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocation_known_v1(uuid, public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocation_listed_v1(uuid, public.ediel_certificates)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocation_remembered_v1(uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "recipient_revocations_record_v1(uuid, jsonb)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "valid_recipient_certificates_v1(uuid, text, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "INDEX",
+   "directory_searches_address_time"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "directory_searches"
+  ],
+  [
+   "gridex_certificate_trust",
+   "ROW SECURITY",
+   "recipient_revocations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "directory_searches"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "plaintext_no_certificate_alarms"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "recipient_revocations"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TRIGGER",
+   "directory_searches directory_searches_guard"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_duplicate_responses",
+   "FUNCTION",
+   "create_v1(uuid, uuid, uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_outbox_claim",
+   "FUNCTION",
+   "claim_v1(text, uuid, integer, text, interval)"
+  ],
+  [
+   "gridex_ediel_outbox_claim",
+   "FUNCTION",
+   "waiting_v1(uuid)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "capture_before_route_dependencies_v1(uuid, uuid, uuid, text, text, text, text, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION notify_missing_reply_route_v1()"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION reply_family_v1(p_message_family text, p_application text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION reply_reference_matches_v1(p public.ediel_route_profiles, p_address text, p_application text, p_source_family text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION reply_route_current_v1(p public.ediel_route_profiles, p_address text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION reply_route_targets_v1(p_company_id uuid)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "ACL",
+   "FUNCTION reply_sender_v1(p_company_id uuid, p_family text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "notify_missing_reply_route_v1()"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "reply_family_v1(text, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "reply_reference_matches_v1(public.ediel_route_profiles, text, text, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "reply_route_current_v1(public.ediel_route_profiles, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "reply_route_targets_v1(uuid)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "reply_sender_v1(uuid, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)"
+  ],
+  [
+   "gridex_registry_import",
+   "ACL",
+   "FUNCTION utilts_request_application_v1(p_application text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "dispatch_source_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "utilts_request_application_v1(text)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_authorized_v1(public.ediel_messages, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_prepare_reply_routes_v1(p_actor_user_id uuid, p_company_id uuid, p_smtp_from text, p_smtp_host text, p_smtp_port integer, p_limit integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_release_reply_route_v1(p_actor_user_id uuid, p_company_id uuid, p_route_profile_id uuid, p_route_version integer, p_smtp_from text, p_smtp_host text, p_smtp_port integer)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_release_utilts_route_v1(p_actor_user_id uuid, p_company_id uuid, p_route_profile_id uuid, p_route_version integer, p_certificate_id uuid, p_certificate_problem text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION ediel_reply_route_overview_v1(p_actor_user_id uuid, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_certificate_affected_companies_v1(p_certificate_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_directory_search_answer_v1(p_search_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_directory_search_claim_v1(p_address text, p_reason text, p_company_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_directory_search_complete_v1(p_search_id uuid, p_result text, p_certificates jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_recipient_revocation_remembered_v1(p_company_id uuid, p_receiver_ediel_id text)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_recipient_revocations_record_v1(p_company_id uuid, p_fingerprints jsonb)"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ediel_shared_recipient_certificates_v1()"
+  ],
+  [
+   "public",
+   "ACL",
+   "FUNCTION gridex_ops_alarm_mail_queue_base_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_prepare_reply_routes_v1(uuid, uuid, text, text, integer, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_reply_route_v1(uuid, uuid, uuid, integer, text, text, integer)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_release_utilts_route_v1(uuid, uuid, uuid, integer, uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "ediel_reply_route_overview_v1(uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_certificate_affected_companies_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_directory_search_answer_v1(uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_directory_search_claim_v1(text, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_directory_search_complete_v1(uuid, text, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_recipient_revocation_remembered_v1(uuid, text)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_recipient_revocations_record_v1(uuid, jsonb)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ediel_shared_recipient_certificates_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_base_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_v1()"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ops_alarm_mail_settings"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "ediel_messages ediel_missing_reply_route_case"
+  ]
+ ],
+ "modified": [
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "admin_overview_v1(uuid, uuid)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "FUNCTION",
+   "plaintext_alarm_record_v1(uuid, text, uuid, text)"
+  ],
+  [
+   "gridex_certificate_trust",
+   "TABLE",
+   "plaintext_no_certificate_alarms"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_scope_v2(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_ack_replay",
+   "FUNCTION",
+   "create_v1(uuid, text, uuid, text, uuid, text, text, text, text, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_duplicate_responses",
+   "FUNCTION",
+   "create_v1(uuid, uuid, uuid, uuid, jsonb, jsonb)"
+  ],
+  [
+   "gridex_ediel_outbox_claim",
+   "FUNCTION",
+   "claim_v1(text, uuid, integer, text, interval)"
+  ],
+  [
+   "gridex_ediel_readiness",
+   "FUNCTION",
+   "capture_before_route_dependencies_v1(uuid, uuid, uuid, text, text, text, text, uuid, text, text)"
+  ],
+  [
+   "gridex_ediel_technical_ack",
+   "FUNCTION",
+   "select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)"
+  ],
+  [
+   "gridex_registry_import",
+   "FUNCTION",
+   "dispatch_source_v1(uuid, uuid, uuid, text, text, text)"
+  ],
+  [
+   "gridex_transport_exception",
+   "FUNCTION",
+   "prodat_plaintext_without_certificate_v1(uuid, public.ediel_messages)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_authorized_v1(public.ediel_messages, uuid)"
+  ],
+  [
+   "gridex_utilts_binding",
+   "FUNCTION",
+   "dgi_e73_guard_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_materialize_company_operational_routes(uuid, text, text, uuid, uuid, text, boolean)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_ops_alarm_mail_queue_v1()"
+  ],
+  [
+   "public",
+   "TABLE",
+   "customer_operation_tasks"
+  ],
+  [
+   "public",
+   "TABLE",
+   "ops_alarm_mail_settings"
+  ]
+ ],
+ "removed": [
+  [
+   "gridex_certificate_trust",
+   "CONSTRAINT",
+   "plaintext_no_certificate_alarms plaintext_no_certificate_alarms_company_id_message_id_key"
+  ]
+ ]
+}

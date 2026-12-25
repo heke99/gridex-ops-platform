@@ -66,6 +66,9 @@ export async function getEdielOutboundReadinessBlocker(message: EdielMessageRow)
   const ready = message.message_family === 'PRODAT' ? row.can_use_for_prodat === true : row.can_use_for_utilts === true
   if (ready) return null
 
+  // TR.12: a missing certificate is already decided above. Every other reason still holds the message.
+  if (message.message_family === 'PRODAT' && routeContract.certificatePlaintext && row.blocking_reasons?.length === 1 && row.blocking_reasons[0] === 'missing_or_invalid_certificate') return null
+
   const reasons = Array.isArray(row.blocking_reasons) && row.blocking_reasons.length > 0
     ? row.blocking_reasons.join(',')
     : 'actor_readiness_not_ok'

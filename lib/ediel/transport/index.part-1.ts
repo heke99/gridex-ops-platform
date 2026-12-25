@@ -23,8 +23,7 @@ import { extractEdifactPayloadFromText } from '@/lib/ediel/classify'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
 import { supabaseService } from '@/lib/supabase/service'
 import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
-import { evaluateCertificateStatus } from '@/lib/ediel/security/certificateStatus'
-import { routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
+import { recipientCertificateHasEnded, recipientCertificateRowStatus, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
 import { edielAckPlaintextOverTlsAllowed, isAgtPortalProdatAddress, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 
 
@@ -698,14 +697,15 @@ export async function assertRouteTransportSecurity(params: {
     }
     const { data, error } = await supabaseService
       .from('ediel_certificates')
-      .select('id,valid_from,valid_to,certificate_valid_from,certificate_valid_to,renewal_window_days,warning_days_before_expiry,critical_days_before_expiry,status')
+      .select('id,valid_from,valid_to,certificate_valid_from,certificate_valid_to,renewal_window_days,warning_days_before_expiry,critical_days_before_expiry,status,encryption_status,metadata,public_certificate_pem,last_validation_at,created_at')
       .eq('id', effectiveCertificateId)
       .or(`company_id.eq.${companyId},and(company_id.is.null,scope.eq.platform_shared)`)
       .maybeSingle()
 
     if (error) throw error
-    const certStatus = evaluateCertificateStatus(data ?? {})
-    if (!data || !certStatus.isUsableForSmime) {
+    const certStatus = recipientCertificateRowStatus(data ?? {})
+    // TR.14: the recipient set, read right before encryption, skips or holds an ended certificate.
+    if (!data || (!certStatus.isUsableForSmime && !recipientCertificateHasEnded(data))) {
       throw new Error(`S/MIME-certifikat saknas eller är inte användbart: ${certStatus.message}`)
     }
   }

@@ -380,7 +380,7 @@ describe('AV07 live source selection with synthetic database ports', () => {
       identityAgency: '9', periodStart: binding.periodStart, periodEnd: binding.periodEnd, snapshotId:id(79), readsetHash:'b'.repeat(64),
       selection:structuredClone(selection), resolution,
       fields: { productCode: '8716867000030', measurementMethod:method, reportingFrequency:'D' } })
-    ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}] })
+    ports.certificate.mockReset().mockResolvedValue({ id: id(17), fingerprintSha256:'a'.repeat(64), recipientCertificates:[{id:id(17),fingerprintSha256:'a'.repeat(64)}], skippedCertificates:[] })
     raw = (await buildUtiltsOutboundDraft({
       code: 'E73', environment, senderEdielId: '12345', receiverEdielId: '54321',
       externalReference: 'E73' + requestId.replaceAll('-', ''), transactionReference: transactionId, applicationReference: app,
@@ -591,6 +591,15 @@ describe('AV07 live source selection with synthetic database ports', () => {
         expect(ports.certificate).toHaveBeenCalledOnce()
       })
   }
+  it('uses the other valid certificates when the one on the route is skipped, and holds when it is not accounted for', async () => {
+    const other = { id: id(18), fingerprintSha256: 'b'.repeat(64) }
+    ports.certificate.mockResolvedValue({ ...other, recipientCertificates: [other], skippedCertificates: [{ id: id(17), fingerprintSha256: 'a'.repeat(64), reason: 'expired' }] })
+    await expect(check()).resolves.toMatchObject({ certificateId: id(17), fingerprints: [id(18) + ':' + 'b'.repeat(64)] })
+    for (const skippedCertificates of [[], [{ id: id(19), fingerprintSha256: 'c'.repeat(64), reason: 'expired' }]]) {
+      ports.certificate.mockResolvedValue({ ...other, recipientCertificates: [other], skippedCertificates })
+      await expect(check()).rejects.toThrow('utilts_e73_agreement_required')
+    }
+  })
   it('uses the independent request and fresh agreement for the actual draft and queue', async () => {
     await assertE73RequestAgreement({ ...input, stage: 'prepare' })
     await check()

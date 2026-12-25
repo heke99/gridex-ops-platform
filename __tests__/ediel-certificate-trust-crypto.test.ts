@@ -78,8 +78,11 @@ describe('certificate trust cryptography with explicitly synthetic unit keys', (
   it('holds an otherwise trusted certificate not registered for the exact legal receiver', async () => {
     expect(await verifyEdielCertificateTrust({ scope, leafPem: leaf, authority: { ...authority, recipientFingerprints: ['b'.repeat(64)] } })).toMatchObject({ verified: false, code: 'certificate_trust_recipient_not_registered' })
   })
-  it('holds a stale signed CRL at the actual verification time', async () => {
-    expect(await verifyEdielCertificateTrust({ scope, leafPem: leaf, authority, now: new Date(Date.now() + 2 * 86400_000) })).toMatchObject({ verified: false, code: 'certificate_trust_pkix_or_fresh_authenticated_crl_failed' })
+  // SV.03, R26: a stale list alone no longer holds the recipient. A revoked leaf in it still does.
+  it('keeps using the previous signed CRL after its time limit but still holds a revoked leaf', async () => {
+    const now = new Date(Date.now() + 2 * 86400_000)
+    expect(await verifyEdielCertificateTrust({ scope, leafPem: leaf, authority, now })).toMatchObject({ verified: true, previousCrl: true })
+    expect(await verifyEdielCertificateTrust({ scope, leafPem: leaf, authority: { ...authority, crls: [revokedCrl] }, now })).toEqual({ verified: false, code: 'certificate_trust_pkix_or_fresh_authenticated_crl_failed', revoked: true })
   })
   it('holds absent CRL originals rather than trusting a checked flag', async () => {
     expect(await verifyEdielCertificateTrust({ scope, leafPem: leaf, authority: { ...authority, crls: [] } })).toMatchObject({ verified: false, code: 'certificate_trust_originals_missing_or_unbounded' })
@@ -116,8 +119,11 @@ describe('protected source-owner required recipient set', () => {
   it('holds a required leaf from a different legal receiver scope',async()=>{
     await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority,rows:[{...row('first',leaf),owner_ediel_id:'different'}]})).rejects.toThrow(/owner_mismatch/)
   })
-  it('holds all recipients when any required leaf is actually revoked',async()=>{
-    await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...setAuthority(),crls:[revokedCrl]},rows:[row('first',leaf),row('second',secondLeaf)]})).rejects.toThrow(/pkix_or_fresh_authenticated_crl_failed/)
+  // TR.14: a revoked certificate no longer stops the valid one. Alone it still holds.
+  it('skips an actually revoked leaf, and holds when no other is valid',async()=>{
+    const result=await verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...setAuthority(),crls:[revokedCrl]},rows:[row('first',leaf),row('second',secondLeaf)]})
+    expect(result.map(certificate=>certificate.id)).toEqual(['second'])
+    await expect(verifyRequiredRecipientCertificateSet({scope:recipientScope,authority:{...authority,crls:[revokedCrl]},rows:[row('first',leaf)]})).rejects.toThrow(/pkix_or_fresh_authenticated_crl_failed/)
   })
 })
 
@@ -212,8 +218,10 @@ describe.each(['explicit ID', 'candidate search'] as const)('TR-06 actual recipi
     await expect(resolve()).rejects.toThrow()
   })
 
-  it('holds a stale issuer-signed CRL at the live verification time', async () => {
+  it('resolves with the previous issuer-signed CRL at the live verification time (SV.03, R26)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(Date.now() + 2 * 86_400_000)
+    expect((await resolve()).trustEvidence).toMatchObject({ verified: true, previousCrl: true })
+    database.authority = { ...authority, crls: [revokedCrl] }
     await expect(resolve()).rejects.toThrow('certificate_trust_pkix_or_fresh_authenticated_crl_failed')
   })
 

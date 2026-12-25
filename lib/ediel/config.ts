@@ -4,6 +4,7 @@ import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
 // lib/ediel/config.ts
 
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb } from '@/lib/supabase/tenantDb'
 import type {
   EdielActorSettingsRow,
   EdielMessageRow,
@@ -26,6 +27,7 @@ import {
   isEdielAckPlaintextTlsFamily,
   resolveRouteTransportSecurityMode,
 } from '@/lib/ediel/partyRegistry'
+import { replyFamilyOfReference, REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
 
 type ResolveMessageVersionInput = {
   family: string
@@ -446,6 +448,7 @@ async function resolveAckRoute(
   selection: AckRouteSelection,
   allowEmptyTechnicalReference = false,
   technicalPair?: { sender: string; receiver: string },
+  bound = false,
 ): Promise<{ profile: EdielRouteProfileRow; runtime: EdielRouteRuntimeRow }> {
   if (!sanitize(scopedCompanyId) || (!['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(selection.family)
     && !(selection.family === 'UTILTS' && selection.code === 'ERR'))
@@ -461,14 +464,15 @@ async function resolveAckRoute(
   // Legacy NULL-active profiles remain eligible alongside explicit true;
   // explicit false is disabled and every compatible row competes.
   const at = new Date().toISOString()
-  const candidates = supabaseService
+  const current = () => supabaseService
     .from('ediel_route_profiles').select('*')
     .or('direction.is.null,direction.eq.outbound')
     .or(`valid_from.is.null,valid_from.lte.${at}`)
     .or(`valid_to.is.null,valid_to.gt.${at}`)
     .eq('company_id', scopedCompanyId).eq('communication_route_id', communicationRouteId)
-    .eq('environment', selection.environment).eq('application_reference', selection.applicationReference)
+    .eq('environment', selection.environment)
     .eq('is_enabled', true).or('is_active.is.null,is_active.eq.true')
+  const candidates = current().eq('application_reference', selection.applicationReference)
     .or(`message_family.is.null,message_family.eq.${selection.family}`)
     .or(['business_code.is.null', ...ackBusinessCodes(selection.family, selection.code).map(code => `business_code.eq.${code}`)].join(','))
   // The native CONTRL selector requires both exact transport IDs. A NULL
@@ -478,6 +482,11 @@ async function resolveAckRoute(
     : candidates
   const { data: profile, error: profileError } = await scoped.maybeSingle()
   if (profileError) throw profileError
+  if (!profile && selection.environment === 'production') {
+    const reply = await resolveRegistryReplyRoute(await current().is('application_reference', null).eq('message_family', REPLY_ROUTE_FAMILY).maybeSingle(),
+      communicationRouteId, scopedCompanyId, selection, bound, technicalPair)
+    if (reply) return reply
+  }
   if (!profile) throw new Error('ediel_ack_route_profile_required')
   if (!currentAckProfile(profile) || typeof profile.id !== 'string' || !profile.id || profile.company_id !== scopedCompanyId
     || profile.communication_route_id !== communicationRouteId || profile.environment !== selection.environment
@@ -502,6 +511,26 @@ async function resolveAckRoute(
     throw new Error('ediel_ack_route_profile_scope_mismatch')
   }
   return { profile: profile as EdielRouteProfileRow, runtime: data as EdielRouteRuntimeRow }
+}
+
+/** A receipt route made from the registry has no reference of its own: the receipt repeats the original's. `bound` is a
+ * receipt already saved on this route. The database then compared the family with the original itself. */
+async function resolveRegistryReplyRoute(
+  found: { data: EdielRouteProfileRow | null; error: unknown }, communicationRouteId: string, companyId: string | null, selection: AckRouteSelection, bound: boolean, pair?: { sender: string; receiver: string },
+): Promise<{ profile: EdielRouteProfileRow; runtime: EdielRouteRuntimeRow } | null> {
+  if (!companyId) return null
+  const profile = found.data as (EdielRouteProfileRow & { metadata?: unknown; business_code?: string | null }) | null
+  if (found.error) throw found.error
+  if (!profile) return null
+  const family = (profile.metadata as Record<string, unknown> | null)?.replyFamily
+  const { data: runtime, error: runtimeError } = await tenantDb(companyId).unscoped().from('ediel_route_runtime_v').select('*').eq('communication_route_id', communicationRouteId)
+    .eq('company_id', companyId).eq('route_profile_id', profile.id).eq('environment', 'production').maybeSingle()
+  if (runtimeError) throw runtimeError
+  if (!runtime || !currentAckProfile(profile) || profile.is_active === false || runtime.is_enabled !== true || runtime.message_family !== REPLY_ROUTE_FAMILY || runtime.application_reference !== null
+    || profile.business_code !== null || runtime.business_code !== null || (family !== 'PRODAT' && family !== 'UTILTS')
+    || (!bound && replyFamilyOfReference(selection.applicationReference) !== family)
+    || (pair && (profile.sender_ediel_id !== pair.sender || profile.receiver_ediel_id !== pair.receiver))) throw new Error('ediel_ack_route_profile_scope_mismatch')
+  return { profile, runtime: { ...runtime, message_family: null } as EdielRouteRuntimeRow }
 }
 
 function sameTechnicalSubaddress(expected: string | null | undefined, ...aliases: (string | null | undefined)[]) {
@@ -556,7 +585,7 @@ export async function resolveQueuedEdielAckRoute(message: EdielMessageRow) {
   const technicalPair = sourceBound && family === 'CONTRL' && code === 'CONTRL'
     && message.source_operation_id === sourcePrefix + 'message' && message.sender_ediel_id && message.receiver_ediel_id
     ? {sender: message.sender_ediel_id, receiver: message.receiver_ediel_id} : undefined
-  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound, technicalPair)
+  const { profile, runtime } = await resolveAckRoute(message.communication_route_id, message.company_id, selection, sourceBound, technicalPair, true)
   const originalFrom = await originalEdielAckSmtpFrom(message)
   if (sanitize(profile.smtp_from) && sanitize(profile.smtp_from)?.toLowerCase() !== originalFrom) {
     throw new Error('ediel_original_mailbox_smtp_custody_required')

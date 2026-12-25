@@ -497,7 +497,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:p.receiver_certificate_id,
     receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
     smtpTo:p.receiver_email, ownEdielId:sender })
-  if (certificate?.id !== p.receiver_certificate_id) throw denied
+  // TR.14: another valid certificate may lead only when the one on the route was skipped.
+  if (certificate?.id !== p.receiver_certificate_id &&
+    !certificate?.skippedCertificates?.some(skipped => skipped.id === p.receiver_certificate_id)) throw denied
   const fingerprints = certificate.recipientCertificates.map(leaf => {
     const value = leaf.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase()
     if (!value || !/^[a-f0-9]{64}$/.test(value) || !leaf.id) throw denied
@@ -509,7 +511,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     receiverSubaddress, agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
   }
-  const evidence = {profileId,certificateId:certificate.id,fingerprints,dgi,authority}
+  const evidence = {profileId,certificateId:p.receiver_certificate_id,fingerprints,dgi,authority}
   // The initial mandate check protects certificate access. A certificate or
   // bilateral lookup can finish after revocation or expiry. Re-read the same
   // DDQ mandate before releasing evidence for any stage, including retries.

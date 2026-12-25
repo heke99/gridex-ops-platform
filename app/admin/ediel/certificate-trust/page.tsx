@@ -1,5 +1,6 @@
 import { requireAdminPageAccess } from '@/lib/admin/guards'
 import { readTrustAdminOverview, type TrustAdminOverview } from '@/lib/ediel/security/trustAdmin'
+import { crlAlarmPreviousListText } from '@/lib/ediel/security/crl/crlAlarmText'
 import { decideTrustEditionAction, proposeTrustEditionAction } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -44,19 +45,19 @@ export default async function CertificateTrustPage() {
 
       <section className="space-y-2" aria-labelledby="crl-alarms">
         <h2 id="crl-alarms" className="text-xl font-semibold">Larm: CRL kunde inte hämtas</h2>
-        <p className="text-sm">Föregående CRL används tills den går ut. Därefter stoppas krypterad sändning, men kvittenser går över TLS.</p>
+        <p className="text-sm">När en ny lista inte går att hämta fortsätter krypterad sändning med den föregående listan, också efter att dess tid har gått ut. Bara certifikat som är giltiga och inte finns i listan används. Saknas listan, eller finns det en lista som inte går att läsa eller inte har börjat gälla, stoppas krypterade affärsmeddelanden.</p>
         {data.crlAlarms.length === 0 ? <p>Inga CRL-larm.</p> : (
           <ul className="divide-y rounded border" aria-label="CRL-larm">
-            {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · <span className="break-all">{a.url}</span> · föregående CRL gäller till {a.previousNextUpdate ?? 'saknas'}</li>)}
+            {data.crlAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.failedAt} · {a.code} · <span className="break-all">{a.url}</span> · {crlAlarmPreviousListText(a)}</li>)}
           </ul>
         )}
       </section>
 
       <section className="space-y-2" aria-labelledby="plaintext-alarms">
-        <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: PRODAT i klartext över TLS (mottagarcertifikat saknas)</h2>
+        <h2 id="plaintext-alarms" className="text-xl font-semibold">Larm: PRODAT i klartext över TLS (mottagaren saknar giltigt certifikat)</h2>
         {data.plaintextAlarms.length === 0 ? <p>Inga klartextlarm.</p> : (
           <ul className="divide-y rounded border" aria-label="Klartextlarm">
-            {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}</li>)}
+            {data.plaintextAlarms.map(a => <li key={a.id} className="p-3 text-sm">{a.createdAt} · {a.environment} · mottagare {a.receiverEdielId} · meddelande {a.messageId}{a.reason ? ` · orsak: ${a.reason === 'expired' ? 'certifikatet är utgånget' : 'certifikat saknas'}` : ''}</li>)}
           </ul>
         )}
       </section>

@@ -6,6 +6,7 @@ import {
   storedProfileRole,
 } from "@/lib/ediel/core/marketRole";
 import { canonicalProdatProfileForMessage } from "@/lib/ediel/rulebook/canonicalEdielFacade";
+import { listedUtiltsReference } from "@/lib/ediel/rulebook/operationalGuideProjection";
 import { supabaseService } from "@/lib/supabase/service";
 
 export type SenderSettingsEnvironment = "test" | "production" | string;
@@ -201,7 +202,8 @@ function applicationReferenceAllowed(
     meta(row).default_application_reference,
   ]
     .map(text)
-    .filter(Boolean);
+    // The PRODAT default of the setting says nothing about UTILTS. The role is checked by itself.
+    .filter((ref) => ref && !(/^23-(DDQ|DGI)-PRODAT$/i.test(ref) && listedUtiltsReference(requested)));
   return rowRefs.length === 0 || rowRefs.includes(requested);
 }
 

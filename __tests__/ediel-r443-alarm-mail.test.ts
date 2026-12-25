@@ -211,7 +211,8 @@ describe('larm via e-post', () => {
     await seed(`update ediel_certificates set valid_to=now()+interval '10 days' where id='${id(150)}'`)
     await tick(); await tick()
     expect(mails()).toHaveLength(2)
-    await seed(`delete from ops_alarm_mails; update ediel_certificate_renewal_cases set status='ordered', ordered_at=now(), order_reference='o'`)
+    // Före den kritiska gränsen. Ett beställt certifikat som inte är laddat därefter har ett eget larm (r4456 NY.55).
+    await seed(`delete from ops_alarm_mails; update ediel_certificates set valid_to=now()+interval '40 days' where id='${id(150)}'; update ediel_certificate_renewal_cases set status='ordered', ordered_at=now(), order_reference='o'`)
     await age(); await tick()
     expect(mails()).toHaveLength(2)
   }, 60_000)

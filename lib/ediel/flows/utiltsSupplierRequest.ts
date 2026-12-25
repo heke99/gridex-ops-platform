@@ -1,6 +1,7 @@
 import { hasConflictingMonthlyOrigin } from '@/lib/billing/meterRequestBillingPeriod'
 import { assertE73RequestAgreement } from '@/lib/ediel/utilts/e73LocationReview'
 import {requireDataRequestStructure} from '@/lib/ediel/sources/dataRequestStructure'
+import { selectE73ApplicationReference } from '@/lib/ediel/flows/e73ApplicationReference'
 import {dataRequestLegalParties} from '@/lib/ediel/sources/dataRequestLegalParties'
 import { supabaseService } from '@/lib/supabase/service'
 import { getCustomerSiteById, getGridOwnerById, getMeteringPointById } from '@/lib/masterdata/db'
@@ -300,6 +301,12 @@ export async function prepareAndQueueUtiltsE73(params: {
   // canonical 25-A-3 registry below validates it against the requested message.
   // This intentionally removes the old `quarter_hour => T, otherwise S`
   // heuristic. For multi-valued E66 an exact configured candidate is required.
+  // A route without a reference of its own serves several: the agreement and the metering point then decide.
+  const requestedPeriod = requestedDeliveryPeriod(dataRequest, requestedMessageCode)
+  const selectedReference = await selectE73ApplicationReference({
+    companyId, environment, actorUserId, requestedMessageCode, gridOwner, customerId: dataRequest.customer_id, siteId: dataRequest.site_id,
+    meteringPointId: dataRequest.metering_point_id, periodStart: requestedPeriod.start, periodEnd: requestedPeriod.end,
+  })
   const routeContext = await resolveDecisionBackedOutboundContext({
     requestType: 'meter_values',
     gridOwner,
@@ -321,6 +328,7 @@ export async function prepareAndQueueUtiltsE73(params: {
       bilateralCapabilityId,
       requestedPeriodStart: dataRequest.requested_period_start,
       requestedPeriodEnd: dataRequest.requested_period_end,
+      ...(selectedReference ? { applicationReference: selectedReference } : {}),
     },
   })
 
@@ -331,7 +339,7 @@ export async function prepareAndQueueUtiltsE73(params: {
   })
 
   const legalParties = dataRequestLegalParties({ companyId, environment, route: routeContext, networkEdielId: gridOwner?.ediel_id })
-  const period = requestedDeliveryPeriod(dataRequest, requestedMessageCode)
+  const period = requestedPeriod
   // Validate at the minute precision the builder uses for DTM+324/719.
   // Distinct input instants can still render as the same market minute.
   const startMinute = prodatDate203(period.start)
@@ -374,8 +382,8 @@ export async function prepareAndQueueUtiltsE73(params: {
     supplierE73InsertOnly: true,
     actorUserId, companyId, environment, market: 'electricity', messageFamily: 'UTILTS', messageCode: 'E73',
     businessProcess: 'metering_values', direction: 'outbound',
-    senderEdielId: routeContext.senderEdielId, senderSubaddress: routeContext.senderSubAddress,
-    receiverEdielId: routeContext.receiverEdielId, receiverSubaddress: routeContext.receiverSubAddress,
+    senderEdielId: routeContext.senderEdielId, senderSubaddress: null, // TR.09: UTILTS has no subaddress in UNB, and the intent must say what the message says.
+    receiverEdielId: routeContext.receiverEdielId, receiverSubaddress: null,
     applicationReference, routeProfileId, communicationRouteId: routeContext.route.id,
     customerId: dataRequest.customer_id, customerSiteId: dataRequest.site_id, operationId,
     facilityId, meteringPointId: meterIdentifier, interchangeReference: buildEdielInterchangeReference(),

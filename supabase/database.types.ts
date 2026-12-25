@@ -74999,6 +74999,7 @@ export type Database = {
       }
       ops_alarm_mail_settings: {
         Row: {
+          crl_reminder_hours: number
           id: boolean
           recipient_email: string
           sending_company_id: string | null
@@ -75006,6 +75007,7 @@ export type Database = {
           updated_by: string
         }
         Insert: {
+          crl_reminder_hours?: number
           id?: boolean
           recipient_email: string
           sending_company_id?: string | null
@@ -75013,6 +75015,7 @@ export type Database = {
           updated_by: string
         }
         Update: {
+          crl_reminder_hours?: number
           id?: boolean
           recipient_email?: string
           sending_company_id?: string | null
@@ -110387,6 +110390,17 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_prepare_reply_routes_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_limit?: number
+          p_smtp_from: string
+          p_smtp_host: string
+          p_smtp_port: number
+        }
+        Returns: Json
+      }
       ediel_prepare_switch_cancellation_customer_masterdata_v1: {
         Args: {
           p_actor_user_id: string
@@ -111364,6 +111378,29 @@ export type Database = {
         }
         Returns: Json
       }
+      ediel_release_reply_route_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_route_profile_id: string
+          p_route_version: number
+          p_smtp_from: string
+          p_smtp_host: string
+          p_smtp_port: number
+        }
+        Returns: Json
+      }
+      ediel_release_utilts_route_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_certificate_id: string
+          p_certificate_problem: string
+          p_company_id: string
+          p_route_profile_id: string
+          p_route_version: number
+        }
+        Returns: Json
+      }
       ediel_replace_unsent_switch_z03_v1: {
         Args: {
           p_actor_user_id: string
@@ -111375,6 +111412,10 @@ export type Database = {
           p_replaces_message_id?: string
           p_switch_id: string
         }
+        Returns: Json
+      }
+      ediel_reply_route_overview_v1: {
+        Args: { p_actor_user_id: string; p_company_id: string }
         Returns: Json
       }
       ediel_report_fresh_business_incident_v1: {
@@ -113362,6 +113403,16 @@ export type Database = {
       gridex_case_possible_bookkeeping_link_v1: {
         Args: { p_case_id: string; p_company_id: string }
         Returns: boolean
+      }
+      gridex_certificate_affected_companies_v1: {
+        Args: { p_certificate_id: string }
+        Returns: {
+          company_id: string
+          company_name: string
+          environment: string
+          responsible_name: string
+          responsible_user_id: string
+        }[]
       }
       gridex_certificate_renewal_handler_v1: {
         Args: { p_company_id: string; p_email: string }
@@ -115465,6 +115516,18 @@ export type Database = {
         Returns: string
       }
       gridex_ediel_crl_sources_v1: { Args: never; Returns: Json }
+      gridex_ediel_directory_search_answer_v1: {
+        Args: { p_search_id: string }
+        Returns: Json
+      }
+      gridex_ediel_directory_search_claim_v1: {
+        Args: { p_address: string; p_company_id: string; p_reason: string }
+        Returns: Json
+      }
+      gridex_ediel_directory_search_complete_v1: {
+        Args: { p_certificates: Json; p_result: string; p_search_id: string }
+        Returns: undefined
+      }
       gridex_ediel_dsn_attempt_candidates_v1: {
         Args: {
           p_company_id: string
@@ -115602,6 +115665,14 @@ export type Database = {
         Args: { p_actor_user_id: string; p_source_message_id: string }
         Returns: Json
       }
+      gridex_ediel_recipient_revocation_remembered_v1: {
+        Args: { p_company_id: string; p_receiver_ediel_id: string }
+        Returns: boolean
+      }
+      gridex_ediel_recipient_revocations_record_v1: {
+        Args: { p_company_id: string; p_fingerprints: Json }
+        Returns: undefined
+      }
       gridex_ediel_repair_accepted_transport_projection_v1: {
         Args: {
           p_actor_user_id: string
@@ -115687,6 +115758,10 @@ export type Database = {
       }
       gridex_ediel_rule_review_record_v1: {
         Args: { p_actor_user_id: string; p_company_id: string; p_review: Json }
+        Returns: Json
+      }
+      gridex_ediel_shared_recipient_certificates_v1: {
+        Args: never
         Returns: Json
       }
       gridex_ediel_smime_payload_reattribution_v1: {
@@ -118086,6 +118161,22 @@ export type Database = {
         Returns: boolean
       }
       gridex_ops_alarm_gather_window_v1: { Args: never; Returns: string }
+      gridex_ops_alarm_mail_queue_base_v1: {
+        Args: never
+        Returns: {
+          company_id: string
+          company_name: string
+          due_at: string
+          environment: string
+          event_key: string
+          kind: string
+          link_path: string
+          occurred_at: string
+          outbox_company_id: string
+          recipient_email: string
+          urgent: boolean
+        }[]
+      }
       gridex_ops_alarm_mail_queue_before_actor_test_v1: {
         Args: never
         Returns: {

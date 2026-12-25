@@ -1,6 +1,7 @@
+// r4456: TR.14 (utgånget certifikat på rutten)
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 // Synthetic PRODAT Z01 L fixture based on scripts/ediel-scoped-readiness-sql-regression.mjs.
 // The wire, role, dependency hash, evidence, status change and send checks run as installed SQL.
@@ -36,6 +37,8 @@ async function certify(kind: string, id: number, fresh = false) {
   [uid(id), uid(1), uid(3), fresh, JSON.stringify({ edielScopedReadiness: { scope, dependencyHash, tests } }), kind])
 }
 
+const ended = readFileSync('supabase/migrations/20270102205000_ediel_ended_route_certificate_uses_other_valid.sql', 'utf8')
+
 beforeAll(async () => {
   const schema = readFileSync('supabase/schema.sql', 'utf8')
   function ddl(name: string, kind = 'FUNCTION') {
@@ -62,8 +65,7 @@ beforeAll(async () => {
    create table public.platform_actor_routes(id uuid, actor_id uuid, environment text, message_family text,
       application_reference text, subaddress text, communication_type text, communication_address text, party_id text,
       interchange_party_id text, is_verified boolean, status text, source text, metadata jsonb);
-   create table public.ediel_certificates(id uuid, company_id uuid, certificate_fingerprint text,
-      certificate_valid_from timestamptz, certificate_valid_to timestamptz, status text, encryption_status text);
+   ${ddl('public.ediel_certificates', 'TABLE')}
    create table public.tenant_ediel_profiles(id uuid, company_id uuid, environment text, market text, is_enabled boolean,
       valid_from timestamptz, valid_to timestamptz);
    create table public.tenant_actor_identifiers(id uuid, company_id uuid, environment text, actor_id uuid, identifier_type text,
@@ -102,7 +104,7 @@ beforeAll(async () => {
   await db.exec(`create schema gridex_ediel_readiness;create schema auth;create schema gridex_registry_import;create schema gridex_service_administration;create schema gridex_received_sources;create schema gridex_ediel_ack_replay;
     ALTER TABLE public.platform_release_receipts ADD COLUMN capability_fingerprint text default repeat('f',64),ADD COLUMN capability_components jsonb default '{}';
     ALTER TABLE public.communication_routes ADD COLUMN auth_config jsonb default '{}';
-    ALTER TABLE public.ediel_messages ADD COLUMN application_reference text default '23-DDQ-PRODAT';
+    ALTER TABLE public.ediel_messages ADD COLUMN application_reference text default '23-DDQ-PRODAT', ADD COLUMN receiver_ediel_id text default '91101';
     ALTER TABLE public.tenant_counterparty_relations ADD COLUMN mandate_roles text[], ADD COLUMN edi_agreement_reference text, ADD COLUMN edi_agreement_signed_on date, ADD COLUMN svk_approved_on date, ADD COLUMN agreement_updated_by uuid, ADD COLUMN agreement_updated_at timestamptz;
     ALTER TABLE public.platform_actor_identifiers ADD COLUMN is_verified boolean;
     ${ddl('public.ediel_agt_readiness', 'TABLE')}
@@ -147,7 +149,10 @@ beforeAll(async () => {
     'public.gridex_require_ediel_agt_for_ombud_change_v1',
     'public.gridex_admin_set_ediel_transport_agent_status_v1',
   ]) {
-    const sql = ddl(name)
+    let sql = ddl(name)
+    // The captured schema may already hold this function as 20270102205000 leaves it. Undo that single edit;
+    // the migration below checks the fingerprint of the earlier function before it makes the edit again.
+    if (name === 'gridex_ediel_readiness.capture_before_route_dependencies_v1') sql = sql.replace(/\$new\$([\s\S]*?)\$new\$/.exec(ended)![1], () => /\$old\$([\s\S]*?)\$old\$/.exec(ended)![1])
     // Provide empty tables for unrelated graph locks, never substitute the locking functions.
     for (const lock of sql.matchAll(/LOCK TABLE ([\w.,\s]+?) IN SHARE MODE/g)) {
       for (const table of lock[1].split(',')) await db.exec('create table if not exists ' + table.trim() + '(id uuid)')
@@ -161,6 +166,14 @@ beforeAll(async () => {
   } else {
     await db.exec(readFileSync('supabase/migrations/20261219000600_ediel_agt_change_boundary.sql', 'utf8'))
   }
+  const certificates = readFileSync('supabase/migrations/20270102201000_ediel_recipient_certificate_expired_and_directory_searches.sql', 'utf8')
+  const start = certificates.indexOf('CREATE TABLE gridex_certificate_trust.recipient_revocations'), selection = certificates.indexOf('CREATE FUNCTION gridex_certificate_trust.recipient_certificates_v1(')
+  // The stored lists that the revocation check reads, empty here.
+  const captureSql = readFileSync('supabase/schema.sql', 'utf8'), trustPart = (pattern: string) => new RegExp(pattern).exec(captureSql)![0]
+  await db.exec('create schema gridex_certificate_trust;' + ['der_header_v1', 'crl_issuer_v1'].map(name => trustPart(`CREATE FUNCTION gridex_certificate_trust\\.${name}\\([\\s\\S]*?\\nEND \\$\\$;`)).join('')
+    + ['authority_versions', 'crl_sources', 'crl_snapshots'].map(name => trustPart(`CREATE TABLE gridex_certificate_trust\\.${name} \\([\\s\\S]*?\\n\\);`).replace(/,\n {4}CONSTRAINT [\s\S]*$/, ');')).join('') + 'revoke all on all functions in schema gridex_certificate_trust from public;')
+  await db.exec(certificates.slice(start, certificates.indexOf('$$;', selection) + 3))
+  await db.exec(ended)
   for (const [index, kind] of kinds.entries()) await certify(kind, 20 + index)
   await record()
   await gate()
@@ -276,4 +289,72 @@ it('isolates the same supplier role and agent in another company', async () => {
   expect(events.rows).toEqual(Array(2).fill({ company_id: uid(201) }))
   expect(await readiness()).toMatchObject({ ready: true, evidenceId: original.evidenceId })
   await gate()
+})
+
+// TR.14: certifikatet på rutten gällde när produktionen godkändes och har sedan gått ut.
+describe('an ended certificate on the route', () => {
+  const past = '2001-01-01T00:00:00Z', future = '2099-01-01T00:00:00Z'
+  async function certificate(id: number, change: Record<string, unknown> = {}) {
+    const row: Record<string, unknown> = { id: uid(id), company_id: uid(1), scope: 'tenant_owned', environment: 'production', usage: 'outbound_recipient', purpose: 'encryption', owner_ediel_id: '91101',
+      status: 'active', certificate_fingerprint: 'f' + id, secret_reference: 'public://synthetic', valid_from: '2000-01-01T00:00:00Z', certificate_valid_from: '2000-01-01T00:00:00Z', valid_to: future, certificate_valid_to: future, ...change }
+    const keys = Object.keys(row)
+    await db.query(`insert into ediel_certificates(${keys.join(',')}) values(${keys.map((_, i) => '$' + (i + 1)).join(',')})`, Object.values(row).map(value => value && typeof value === 'object' ? JSON.stringify(value) : value))
+  }
+  const endedOne = (change: Record<string, unknown> = {}) => certificate(301, { valid_to: past, certificate_valid_to: past, ...change })
+  async function routeCertificateEnded() {
+    await certificate(301)
+    await db.query('update ediel_route_profiles set receiver_certificate_id=$1', [uid(301)])
+    await db.query('update ediel_certificates set valid_to=$1,certificate_valid_to=$1', [past])
+  }
+  const passes = async (family = 'PRODAT') => (await db.query<{ r: boolean }>("select gridex_certificate_trust.ended_route_certificate_may_pass_v1($1,$2,$3,'91101') r", [uid(1), uid(301), family])).rows[0].r
+
+  it('another valid certificate for the same receiver keeps the gate open through the whole approval', async () => {
+    await routeCertificateEnded()
+    await certificate(302)
+    for (const [index, kind] of kinds.entries()) await certify(kind, 120 + index, true)
+    const { dependencyHash } = await readiness()
+    await db.query(`select public.ediel_record_scoped_capability_evidence_v1(${placeholders},$11,$12::uuid[],clock_timestamp()+interval '1 day')`, [...args, dependencyHash, kinds.map((_, index) => uid(120 + index))])
+    await gate()
+    await db.query('update ediel_certificates set status=$1 where id=$2', ['revoked', uid(302)])
+    await expect(gate()).rejects.toThrow(held)
+  })
+  it.each<[string, Record<string, unknown>]>([
+    ['revoked', { status: 'revoked' }], ['revoked in the note', { metadata: { crlStatus: 'Revoked' } }], ['switched off', { status: 'inactive' }], ['suspended for encryption', { encryption_status: 'suspended' }],
+    ['of another company', { company_id: uid(201) }], ['without an owner company', { company_id: null }], ['of another receiver', { owner_ediel_id: '99999' }], ['for the test environment', { environment: 'test' }],
+    ['for signing', { purpose: 'signing' }], ['not started', { valid_from: '2098-01-01T00:00:00Z' }], ['ended by one of its dates', { certificate_valid_to: past }],
+  ])('another certificate that is %s does not help UTILTS', async (_name, change) => {
+    await endedOne(); await certificate(302, change)
+    expect(await passes('UTILTS')).toBe(false)
+  })
+  it('another certificate that has been seen revoked in the CRL helps only the other company', async () => {
+    await endedOne(); await certificate(302, { certificate_fingerprint: 'AB:'.repeat(31) + 'AB' })
+    await db.query('insert into gridex_certificate_trust.recipient_revocations values($1,$2)', [uid(1), 'ab'.repeat(32)])
+    expect([await passes('PRODAT'), await passes('UTILTS')]).toEqual([false, false])
+    await db.exec('delete from gridex_certificate_trust.recipient_revocations'); await db.query("insert into companies values($1) on conflict do nothing", [uid(201)])
+    await db.query('insert into gridex_certificate_trust.recipient_revocations values($1,$2)', [uid(201), 'ab'.repeat(32)])
+    expect(await passes('UTILTS')).toBe(true)
+  })
+  it('a certificate shared by the platform helps, also for UTILTS', async () => {
+    await endedOne(); await certificate(302, { company_id: null, scope: 'platform_shared' })
+    expect([await passes('PRODAT'), await passes('UTILTS')]).toEqual([true, true])
+  })
+  it('only ended certificates: PRODAT continues to the plaintext rule, UTILTS is held', async () => {
+    await endedOne()
+    expect([await passes('PRODAT'), await passes('UTILTS')]).toEqual([true, false])
+    await certificate(302, { status: 'revoked' })
+    expect(await passes('PRODAT')).toBe(false)
+  })
+  it.each<[string, Record<string, unknown>]>([['switched off by hand', { status: 'inactive' }], ['for another receiver', { owner_ediel_id: '99999' }], ['our own private one', { usage: 'inbound_private' }]])(
+    'an ended route certificate that is %s still holds although another is valid', async (_name, change) => {
+      await endedOne(change); await certificate(302)
+      expect(await passes()).toBe(false)
+    })
+  it('refuses another predecessor and gives nobody the right to run the functions', async () => {
+    await db.exec('SAVEPOINT again')
+    await expect(db.exec(ended.slice(ended.indexOf('DO $migration$'), ended.lastIndexOf('COMMIT;')))).rejects.toThrow('ediel_capture_route_dependencies_prerequisite_changed')
+    await db.exec('ROLLBACK TO SAVEPOINT again')
+    const { rows } = await db.query(`select r,p.proname from pg_proc p cross join unnest(array['anon','authenticated','service_role']) r
+      where p.pronamespace='gridex_certificate_trust'::regnamespace and has_function_privilege(r,p.oid,'EXECUTE') and p.proname<>'recipient_certificates_v1'`)
+    expect(rows).toEqual([])
+  })
 })
