@@ -240,6 +240,35 @@ it('ESCO02 native last timing receipt failure rolls back permission/link/request
  }finally{sql(`DROP TRIGGER ${fn} ON gridex_service_permission.request_timing_receipts;DROP FUNCTION public.${fn}()`)}
  expect(external.send).not.toHaveBeenCalled()
 })
+// NY.42, NY.46. Only the synthetic SMTP adapter runs. Re-reading the accepted
+// journal after dispatch must never ask it to deliver a second copy.
+async function sendPreStopResponseOnce(actorUserId:string,source:EdielMessageRow,ack:EdielMessageRow){
+ const before=external.send.mock.calls.length
+ const options={actorUserId,smtpMimeMode:'nodemailer-attachment'} as const
+ await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).resolves.toBeUndefined()
+ const first=await sendEdielMessageViaSmtp(ack,options)
+ expect(first).toMatchObject({delivery:'new_acceptance',accepted:['dso-native@example.invalid']})
+ const elapsed=Date.parse(first.dispatchObservedAt)-Date.parse(source.message_received_at!)
+ expect(elapsed).toBeGreaterThanOrEqual(0)
+ expect(elapsed).toBeLessThanOrEqual(30*60_000)
+ const sent=(await getEdielMessageById(ack.id))!
+ expect(sent).toMatchObject({id:ack.id,status:'sent',raw_payload:ack.raw_payload})
+ expect(await sendEdielMessageViaSmtp(sent,options)).toEqual({...first,delivery:'repaired_projection'})
+ expect(external.send).toHaveBeenCalledTimes(before+1)
+}
+
+it('keeps the original APERAK on replay after the route has changed',async()=>{
+ const f=await seed();await qualify(f)
+ const positive=await f.utilts('accepted','NATIVE-ESCO-ORIGINAL-ROUTE')
+ await positive.persist()
+ const own=await positive.ack()
+ await positive.finalize(own)
+ const stable=f.effects()
+ sql(`UPDATE public.communication_routes SET is_active=false,target_email='changed@example.invalid' WHERE id=${lit(f.ids.ackRoute)};UPDATE public.ediel_route_profiles SET is_enabled=false WHERE id=${lit(f.ids.ackProfile)}`)
+ expect((await positive.ack()).id).toBe(own.id);expect(f.effects()).toEqual(stable)
+ expect(external.send).toHaveBeenCalledTimes(1)
+})
+
 it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, native Z14, published grant, accepted storage and atomic ACK; missing approval has zero effects',async mode=>{
  // motsägelse: M-06 (ägarbeslut 2026-12-11, 20261213420000) ersätter G2-DGI-HOLD:s E50 här: en periodisk
  // DGI-E66 för ett objekt vars uppdrag täcker period och giltighet men väntar på godkännande (held) hålls
@@ -261,16 +290,17 @@ it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, nati
  const retained=await positive.persist();expect(retained).toMatchObject([{disposition:'accepted',persistenceStatus:'persisted',contractVersion:2}]);expect(f.effects().series).toBe(before.series+1);expect(f.effects().contracts).toBe(before.contracts+1)
  const raced=await Promise.all([positive.ack(),positive.ack()]);expect(new Set(raced.map(x=>x.id)).size).toBe(1);expect(raced[0]).toMatchObject({message_family:'APERAK',ack_outcome:'positive'});expect(f.effects().scopeReceipts).toBe(before.scopeReceipts+1)
  const own=raced[0];await positive.finalize(own);await expect(assertUtiltsPositiveAckAuthorityForSend(own)).resolves.toBeUndefined();const stable=f.effects()
- sql(`UPDATE public.communication_routes SET is_active=false,target_email='changed@example.invalid' WHERE id=${lit(f.ids.ackRoute)};UPDATE public.ediel_route_profiles SET is_enabled=false WHERE id=${lit(f.ids.ackProfile)}`)
- expect((await positive.ack()).id).toBe(own.id);expect(f.effects()).toEqual(stable)
+ const receipt=sealedScopes(f.ids.company,own)
  // Actual revocation is irreversible; no active/verified flag is restored.
  expect(await f.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:f.assignment,expectedVersion:f.current().version,grantId:authority.grantId,expectedGrantVersion:sql<number>(`SELECT to_jsonb(version) FROM public.ediel_data_access_grants WHERE id=${lit(authority.grantId)}`)})).toMatchObject({status:'revoked'})
- await expect(positive.ack()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:current_grant_required|captured_grant_not_current|receipt_changed)/)});expect(f.effects()).toEqual(stable)
- // NY.46, NY.42: the values precede the stop, so the replayed storage is accepted and changes nothing.
+ expect((await positive.ack()).id).toBe(own.id)
+ expect(sealedScopes(f.ids.company,own)).toEqual(receipt)
  expect(await positive.persist()).toMatchObject([{persistenceStatus:'persisted'}]);expect(f.effects()).toEqual(stable)
- await expect(assertUtiltsPositiveAckAuthorityForSend(own)).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
- await expect(sendEdielMessageViaSmtp(own,{actorUserId:f.ids.actor})).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
- expect(external.send).toHaveBeenCalledTimes(1)
+ await sendPreStopResponseOnce(f.ids.actor,positive.source,own)
+ expect(external.send).toHaveBeenCalledTimes(2)
+ expect(sealedScopes(f.ids.company,own)).toEqual(receipt)
+ expect(f.effects().scopeReceipts).toBe(stable.scopeReceipts)
+ expect(f.effects().acks).toBe(stable.acks)
 })
 it('values from before a real pending grant revocation are stored and answered exactly once after it commits',async()=>{
  const f=await seed(),authority=await qualify(f),positive=await f.utilts('accepted','NATIVE-ESCO-PREWRITE-RACE')
@@ -285,6 +315,9 @@ it('values from before a real pending grant revocation are stored and answered e
  expect(sql(`SELECT to_jsonb(status) FROM public.ediel_data_access_grants WHERE id=${lit(authority.grantId)}`)).toBe('revoked')
  const stored=f.effects();expect(await positive.persist()).toMatchObject([{persistenceStatus:'persisted'}]);expect(f.effects()).toEqual(stored)
  const answers=await Promise.all([positive.ack(),positive.ack()]);expect(new Set(answers.map(x=>x.id)).size).toBe(1);expect(answers[0]).toMatchObject({message_family:'APERAK',ack_outcome:'positive'});expect(external.send).toHaveBeenCalledTimes(1)
+ await positive.finalize(answers[0])
+ await sendPreStopResponseOnce(f.ids.actor,positive.source,answers[0])
+ expect(external.send).toHaveBeenCalledTimes(2)
  }finally{await lock.dispose()}
 })
 
@@ -387,11 +420,14 @@ it('SC005/006 one actual upstream storage/ACK serves two independently archived 
  await expect(projectEdielSeriesToBeneficiary({...two.request,fields:['quality']})).rejects.toMatchObject({message:expect.stringContaining('ediel_projection_outside_grant')})
  expect(f.effects()).toEqual(stable);expect((await incoming.ack()).id).toBe(ack.id);expect(f.effects()).toEqual(stable)
  // Revoking second mission must not make the first mission's original receipt
- // depend on a fresh beneficiary choice. The two-scope original does deny.
+ // depend on a fresh beneficiary choice. Both receipts remain valid for earlier values.
  expect(await second.command({action:'revoke_grant',commandId:randomUUID(),assignmentId:second.assignment,expectedVersion:second.current().version,grantId:secondAuthority.grantId,expectedGrantVersion:two.request.expectedGrantVersion})).toMatchObject({status:'revoked'})
  expect((await first.ack()).id).toBe(original.id);expect(sealedScopes(f.ids.company,original)).toEqual(originalSeal)
  expect((await one.read()).rows.length).toBeGreaterThan(0);await expect(two.read()).rejects.toMatchObject({message:expect.stringContaining('ediel_grant_not_current')})
- await expect(incoming.ack()).rejects.toMatchObject({message:expect.stringMatching(/ediel_ack_service_scope_(?:captured_grant_not_current|receipt_changed)/)});expect(f.effects()).toEqual(stable);expect(external.send).toHaveBeenCalledTimes(2)
+ expect((await incoming.ack()).id).toBe(ack.id)
+ expect(sealedScopes(f.ids.company,ack)).toEqual(nativeSeal)
+ await expect(assertUtiltsPositiveAckAuthorityForSend(ack)).resolves.toBeUndefined()
+ expect(f.effects()).toEqual(stable);expect(external.send).toHaveBeenCalledTimes(2)
 })
 it.each(['company','global'] as const)('SC071 pending %s beneficiary DENY wins before real projection and leaks zero rows/effects',async scope=>{
  const f=await seed(),authority=await qualify(f),positive=await f.utilts('accepted','NATIVE-ESCO-PROJECTION-DENY-'+scope)
