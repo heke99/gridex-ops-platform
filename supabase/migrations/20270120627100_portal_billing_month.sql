@@ -74,4 +74,28 @@ BEGIN
     FROM gridex_private.portal_monthly_consumption_v2(p_company_id,p_customer_ids,p_from_month,p_to_month) m
     ORDER BY m.month_key DESC;
 END $$;
+
+-- The civil-month proof reads the original request FOR SHARE. PostgREST
+-- must allow that lock, including when a legacy caller requests a summary.
+-- Keep the existing owners, execution grants, bodies and all other attributes.
+DO $locks$
+DECLARE
+  target regprocedure;
+  attributes jsonb;
+BEGIN
+  FOREACH target IN ARRAY ARRAY[
+    'gridex_private.portal_monthly_consumption_v2(uuid,uuid[],date,date)',
+    'gridex_private.portal_site_monthly_consumption_v1(uuid,uuid[],date,date)',
+    'public.gridex_portal_monthly_consumption_v1(uuid,uuid[],date,date)',
+    'public.gridex_portal_monthly_consumption_v2(uuid,uuid[],date,date)',
+    'public.gridex_portal_consumption_page_v1(uuid,uuid[],date,date)'
+  ]::regprocedure[] LOOP
+    SELECT to_jsonb(p)-'provolatile' INTO STRICT attributes
+      FROM pg_catalog.pg_proc p WHERE oid=target AND provolatile='s';
+    EXECUTE format('ALTER FUNCTION %s VOLATILE', target);
+    IF NOT EXISTS (SELECT FROM pg_catalog.pg_proc p WHERE oid=target AND provolatile='v'
+      AND to_jsonb(p)-'provolatile'=attributes)
+    THEN RAISE EXCEPTION 'portal_month_lock_attributes_changed %', target; END IF;
+  END LOOP;
+END $locks$;
 COMMIT;

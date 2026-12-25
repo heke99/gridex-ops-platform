@@ -186,6 +186,24 @@ it('lämnar ägarskap, roller och lagrat slutdatum orörda', async () => {
   for (const row of privileges) expect(row).toMatchObject({ anon: false, authenticated: false, service: row.proname !== 'portal_consumption_supply_windows_v1' })
 })
 
+it('kör månadens låsande underlag i läs- och skrivtransaktion med samma begränsade behörighet', async () => {
+  const routines = await rows(`select n.nspname, p.provolatile,
+    has_function_privilege('anon', p.oid, 'execute') anon,
+    has_function_privilege('authenticated', p.oid, 'execute') authenticated,
+    has_function_privilege('service_role', p.oid, 'execute') service
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where p.oid in (
+      'gridex_private.portal_monthly_consumption_v2(uuid,uuid[],date,date)'::regprocedure,
+      'gridex_private.portal_site_monthly_consumption_v1(uuid,uuid[],date,date)'::regprocedure,
+      'public.gridex_portal_monthly_consumption_v1(uuid,uuid[],date,date)'::regprocedure,
+      'public.gridex_portal_monthly_consumption_v2(uuid,uuid[],date,date)'::regprocedure,
+      'public.gridex_portal_consumption_page_v1(uuid,uuid[],date,date)'::regprocedure)`)
+  expect(routines).toHaveLength(5)
+  for (const row of routines) expect(row).toMatchObject({
+    provolatile: 'v', anon: false, authenticated: false, service: row.nspname === 'public',
+  })
+})
+
 it('bekräftelse utan faktisk start öppnar inte ett nytt fönster', async () => {
   const c = companies[2]
   await fixture(`update customer_supply_periods set status='confirmed_by_grid_owner',actual_start_date=null where id='${c.period}'`)
