@@ -75,10 +75,11 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
-  claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. authenticated har körrätt men nekas på tabellen, vilket provas.',
+  claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',
   ediel_admit_held_file_v1: 'Inläsningen avgör bolaget ur filens tekniska mottagare. Anropas bara av mejlhämtningen.',
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
+  gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
   gridex_admin_internal_job_status_v1: 'Superadministratörens driftöversikt namnger alla bolag. En vanlig handläggare i bolag A nekas, vilket provas för sig.',
   gridex_read_held_packaging_originals_v1: 'Översikten över hållna utbyten är till för plattformens administratör, och sidan prövar den rollen.',
@@ -114,7 +115,7 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_persist_utilts_consumption_v1', 'gridex_prodat_received_value_reviews_v1', 'gridex_record_prodat_source_validation_v6',
     'gridex_require_outbound_reply_basis_v1', 'gridex_step_mixed_e66_worker_v1', 'gridex_sync_current_e66_request_v1',
     'gridex_read_sent_e73_period_v1', 'gridex_switch_follow_up_v1', 'gridex_find_scheduled_e66_request_retry_v1',
-    'gridex_finish_area_reply_v1', 'gridex_resolve_ediel_review_v1'),
+    'gridex_finish_area_reply_v1', 'gridex_resolve_ediel_review_v1', 'gridex_commit_e66_point_delivery_v1'),
   ...each('Kräver ett arkiverat och granskat källdokument. Provraden stannar på dokumentkontrollen.',
     'ediel_archive_bi_network_registry_source_v1', 'ediel_review_bi_network_registry_source_v1', 'ediel_archive_contract_original_source_v1',
     'gridex_link_received_supply_ground_v1'),

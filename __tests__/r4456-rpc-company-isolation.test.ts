@@ -79,6 +79,15 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
   })
 
+  it('låter bara service_role hämta ur kön för inkommande post', async () => {
+    const claim = 'public.claim_inbound_processing_jobs(text,integer,text,interval)'
+    const { rows } = await db.query(`select r.rolname as role, has_function_privilege(r.oid,'${claim}','execute') as allowed
+      from pg_roles r where r.rolname in ('anon','authenticated','service_role') order by 1`)
+    expect(rows).toEqual([{ role: 'anon', allowed: false }, { role: 'authenticated', allowed: false }, { role: 'service_role', allowed: true }])
+    const everyone = await db.query(`select 1 from pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid='${claim}'::regprocedure and a.grantee=0`)
+    expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
+  })
+
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
   it.each(NAMES)('%s', async name => {
     const signatures = surface.filter(item => item.name === name)

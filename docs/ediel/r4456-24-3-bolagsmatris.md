@@ -101,6 +101,11 @@ utan ska prövas av den som anropar:
 - `gridex_begin_monthly_billing_run_v1`
 - `gridex_ediel_rule_review_record_v1`
 
+### Kön för inkommande post
+
+`claim_inbound_processing_jobs` får sedan 20270120649001 bara köras av
+`service_role`. Den enda anroparen är brevlådans jobb.
+
 ### Sidhandlingar
 
 `verifyCustomerSiteGridOwnerManually` prövar nu handläggarens bolag före
