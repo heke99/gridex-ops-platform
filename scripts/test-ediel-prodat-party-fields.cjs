@@ -283,12 +283,13 @@ for(const [code,reason] of [['Z06','E64'],['Z06','E32'],['Z09','Z27'],['Z09','Z7
  }
 })
 test('real profile builder carries explicit multicomponent customer/site/invoicee and legal header actors',async()=>{
- const a=await api,c={...context(),contractStartDate:'202610011230',observationLength:'15',observationLengthFormat:'806',legalSenderId:'000LegalFr',legalReceiverId:'000LegalDo',legalSenderCountry:'DK',customerNameLines:['User  (1)',"Second?'"],customerAddressLines:['U:1','','U+3'],siteAddressLines:['S:1','S+2','S?3'],invoicee:{id:'Invoice:1',idAgency:'89',name:'Invoice',nameLines:['Invoice','Other'],addressLines:['I+1','','I:3'],city:'ITown',postalCode:'001 23',country:'NO'}}
+ const a=await api,c={...context(),contractStartDate:'202610010000',observationLength:'15',observationLengthFormat:'806',legalSenderId:'000LegalFr',legalReceiverId:'000LegalDo',legalSenderCountry:'SE',customerNameLines:['User  (1)',"Second?'"],customerAddressLines:['U:1','','U+3'],siteAddressLines:['S:1','S+2','S?3'],invoicee:{id:'Invoice:1',idAgency:'89',name:'Invoice',nameLines:['Invoice','Other'],addressLines:['I+1','','I:3'],city:'ITown',postalCode:'001 23',country:'NO'}}
  const x=a.buildProfiledProdatSegments({context:c,generatedAt:new Date('2026-09-17T12:00:00Z')}),p=a.parseProdatMessage(x.segments.join("'")+"'").lineItems[0]
- assert(x.segments.includes('NAD+FR+000LegalFr:160:SVK+++++++DK'))
+ assert(x.segments.includes('NAD+FR+000LegalFr:160:SVK+++++++SE'))
  assert.equal(p.endUserName,"User  (1)\nSecond?'");assert.equal(p.endUserAddress,'U:1\n\nU+3');assert.equal(p.installationAddress,'S:1\nS+2\nS?3')
  assert.equal(p.invoiceeId,'Invoice:1');assert.equal(p.invoiceeName,'Invoice\nOther');assert.equal(p.invoiceeAddress,'I+1\n\nI:3');assert.equal(p.invoiceeCountry,'NO')
  assert(!x.issues.some(i=>i.code.startsWith('FIELD_MATRIX_FIELD_')),JSON.stringify(x.issues))
+ assert.throws(()=>a.buildProfiledProdatSegments({context:{...c,legalSenderCountry:'DK'},generatedAt:new Date('2026-09-17T12:00:00Z')}),/prodat_legal_party_invalid/)
 })
 test('explicit empty portal party values do not borrow otherwise-valid context values',async()=>{
  const a=await api,x=a.buildProfiledProdatSegments({context:context(),portalSnapshot:{customerId:'',customerName:'',customerAddress:'',customerCity:'',customerPostalCode:'',customerCountry:'',siteAddress:'',invoicee:null},generatedAt:new Date('2026-09-17T12:00:00Z')})
