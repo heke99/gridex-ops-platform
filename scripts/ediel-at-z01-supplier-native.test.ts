@@ -1134,6 +1134,8 @@ describe.each(['L', 'LK'] as const)('actual SUPPLIER Z01%s information chain', v
     const results = () => sql<Array<{status: string; reason: string | null}>>(`SELECT jsonb_agg(jsonb_build_object('status',status,'reason',result->>'reason') ORDER BY status) FROM public.customer_operation_jobs
       WHERE company_id=${literal(f.companyId)} AND operation_id IN (${operations.map(literal).join(',')})`)
     const requests = () => sql<string[]>(`SELECT jsonb_agg(status) FROM public.customer_info_requests WHERE company_id=${literal(f.companyId)}`)
+    // The queue is shared and oldest first. Due retries of earlier cases would otherwise occupy both workers.
+    sql(`WITH parked AS (UPDATE public.customer_operation_jobs SET run_after=now()+interval '1 day' WHERE company_id<>${literal(f.companyId)} AND status='queued' RETURNING 1) SELECT to_jsonb(count(*)) FROM parked`)
     await Promise.all([processCustomerOperationJobs({workerId: 'z01-native-a', limit: 1}), processCustomerOperationJobs({workerId: 'z01-native-b', limit: 1})])
     // The signed contract names the metering point, so the job without one has no authorization of its own.
     // Reaching the request first it stops there, and the other job takes over the same request when it runs again.
