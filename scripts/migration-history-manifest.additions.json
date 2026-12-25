@@ -857,7 +857,7 @@
     "20270120570001_contract_number_prefix_length.sql": "63acec347565ec0b3edae43c29e151f1798086ce69e2bcc4e442071546d2e735",
     "20270120571001_last_resort_area_retry.sql": "1314283f199a99dd021091876e33325e3dfcbfd0c9730e1a87ddf42a55cb27ff",
     "20270120625001_prodat_27a_registered_guide.sql": "3a4f210c50b25c8d55cb357fae6560fdaf0b329e6cb390b54f98412db119ba85",
-    "20270120625002_prodat_reply_profile.sql": "26994335fb9a74572a2ba5b28a61cc5eab86e3bb48e8de1ea01998656c88d31a",
+    "20270120625002_prodat_reply_profile.sql": "94b5e21a2fde0f05aa4cb8fa51e326922f0a2fe6cac22923375d16589d3eb638",
     "20270120573001_prodat_technical_parties.sql": "6e7bdf4922dda0c642f0934c5ecac6c5aa5bafa40d139f4fc44ccc4bf59c8ec9",
     "20270120574201_prodat_profile_coverage.sql": "d8dfd8d7661963832992532896780c313acd4c6b9569389b1bd1ca76b9d6a3bd",
     "20270120575001_metering_list_common_rule.sql": "72bfac2fce3fc0f83a2e4416a162e22a9ede6aa7dff22a4780a9ca7161f21fa2",

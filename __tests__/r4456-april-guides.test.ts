@@ -2,6 +2,7 @@
 // ediel-rule: PRODAT-VERSION-SAND, PRODAT-VERSION-MOTTAG, UTILTS-VERSION
 import { existsSync } from 'node:fs'
 import { beforeAll, expect, it } from 'vitest'
+import { resolveCanonicalRuntimeDecision } from '@/lib/ediel/core/runtimeDecision'
 import { buildAperakDraft, buildUtiltsErrDraft } from '@/lib/ediel/ack'
 import { canonicalRegisteredEdielGuideScopes } from '@/lib/ediel/rulebook/canonicalEdielFacade'
 import { prodatInboundVersionDecision } from '@/lib/ediel/rulebook/versionSelector'
@@ -101,8 +102,21 @@ it('ändrar bara jämförelseprofilen efter att källan har styrkts i båda krop
   const after = await validators()
   expect(after).toHaveLength(2)
   const anchor = "IF cfg IS NULL OR a->'type' IS DISTINCT FROM cfg->'technicalProfile' THEN RETURN false;END IF;"
-  const addition = `IF NOT is_utilts AND gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT')='27.A:r1' THEN
-  cfg:=jsonb_set(cfg,'{technicalProfile,4}','"E2SE7A"'::jsonb,false);
+  const addition = `IF NOT is_utilts THEN
+  DECLARE
+   original_edition constant text:=gridex_ack_authority.prodat_original_edition_v1(p_source_raw,'PRODAT');
+   stamp text;
+  BEGIN
+   IF original_edition IS NULL THEN RETURN false; END IF;
+   SELECT seg#>>'{elements,4,0}' INTO STRICT stamp FROM jsonb_array_elements(tokens)seg WHERE seg->>'tag'='UNB';
+   IF (stamp ~ '^(20)?[0-9]{6}$') IS NOT TRUE THEN RETURN false; END IF;
+   CASE gridex_ediel_source_rules.prodat_send_edition_v1(
+    make_date(2000+left(right(stamp,6),2)::int,left(right(stamp,4),2)::int,right(stamp,2)::int))
+   WHEN '27.A:r1' THEN cfg:=jsonb_set(cfg,'{technicalProfile,4}','"E2SE7A"'::jsonb,false);
+   WHEN '26.A:r3' THEN IF original_edition<>'26.A:r3' THEN RETURN false; END IF;
+   ELSE RETURN false;
+   END CASE;
+  END;
  END IF;
  `
   for (const [i, { body }] of after.entries()) {
@@ -137,13 +151,13 @@ it.each([
   expect(reply.relatedMessageId).toBe(sourceMessage.id)
   expect(sourceMessage).toEqual(original)
   expect(header(reply.rawPayload!)).toEqual(['APERAK', 'D', '96A', 'UN', association])
-  // Sänddagens profil kan skilja sig från det sparade originalets jämförelseprofil.
+  // UNB innehåller svarets egen svenska dag. En felaktig UNH får aldrig välja profil.
   for (const guide of [prior, current]) {
-    expect(await validate(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(association === 'E2SE6A')
-    expect(await planned(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(association === 'E2SE6A')
-    const previous = reply.rawPayload!.replace(association, 'E2SE6A')
-    expect(await validate(previous, sourceMessage.raw_payload!, guide)).toBe(true)
-    expect(await planned(previous, sourceMessage.raw_payload!, guide)).toBe(true)
+    expect(await validate(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(true)
+    expect(await planned(reply.rawPayload!, sourceMessage.raw_payload!, guide)).toBe(true)
+    const wrong = reply.rawPayload!.replace(association, association === 'E2SE6A' ? 'E2SE7A' : 'E2SE6A')
+    expect(await validate(wrong, sourceMessage.raw_payload!, guide)).toBe(false)
+    expect(await planned(wrong, sourceMessage.raw_payload!, guide)).toBe(false)
   }
   expect(await validate(reply.rawPayload!.replace(association, 'UNKNOWN'), sourceMessage.raw_payload!, current)).toBe(
     false,
@@ -241,4 +255,87 @@ it('prövar båda APERAK-vägarna för ett 27.A-original och håller kvar källa
   expect(premature).not.toBe(source.raw_payload)
   expect(await validate(ack, premature, current)).toBe(false)
   expect(await planned(ack, premature, current)).toBe(false)
+})
+
+it.each([
+  ['20270331', 'E2SE6A'],
+  ['20270401', 'E2SE7A'],
+])('negativt svar på Z14 från %s behåller felet i utgåvan för sändningsdagen', async (day, association) => {
+  at('2027-04-02T10:00:00Z')
+  const source = z14(day, association)
+  source.raw_payload = source.raw_payload!.replace('CAV+A74', 'CAV+BAD')
+  const plan = resolveCanonicalRuntimeDecision(source).responsePlan.find((p) => p.family === 'APERAK')
+  expect(plan?.outcome).toBe('negative')
+  const ack = buildAperakDraft({
+    sourceMessage: source,
+    outcome: 'negative',
+    applicationErrors: plan?.applicationErrors,
+  }).rawPayload!
+  expect(header(ack)).toEqual(['APERAK', 'D', '96A', 'UN', 'E2SE7A'])
+  expect(ack).toMatch(/ERC\+(40|41|42)/)
+  expect(await validate(ack, source.raw_payload, current)).toBe(true)
+  expect(await planned(ack, source.raw_payload, current)).toBe(true)
+  const wrong = ack.replace('E2SE7A', 'E2SE6A')
+  expect(await validate(wrong, source.raw_payload, current)).toBe(false)
+  expect(await planned(wrong, source.raw_payload, current)).toBe(false)
+})
+
+it.each(['positive', 'negative'] as const)(
+  '4.2d – behåller tidigare %s Z14-svar men nekar köat marskuvert i april',
+  async (outcome) => {
+    at(march)
+    const source = z14('20270331', 'E2SE6A')
+    if (outcome === 'negative') source.raw_payload = source.raw_payload!.replace('CAV+A74', 'CAV+BAD')
+    const original = source.raw_payload!
+    const plan = resolveCanonicalRuntimeDecision(source).responsePlan.find((p) => p.family === 'APERAK')
+    expect(plan?.outcome).toBe(outcome)
+    const envelope = () =>
+      buildAperakDraft({ sourceMessage: source, outcome, applicationErrors: plan?.applicationErrors }).rawPayload!
+    const reserve = (raw: string) =>
+      value('gridex_ediel_ack_guide.require_prodat_scope_v1(jsonb_populate_record(null::public.ediel_messages,$1))', [
+        JSON.stringify({ company_id: A, direction: 'outbound', message_family: 'APERAK', raw_payload: raw }),
+      ])
+    const pending = envelope()
+    const codes = (raw: string) =>
+      tokenizeEdifact(raw)
+        .segments.filter((s) => s.tag === 'ERC')
+        .map((s) => s.elements)
+    expect(codes(pending)).toHaveLength(1)
+    expect(await validate(pending, original, prior)).toBe(true)
+    at(april)
+    const renewed = envelope()
+    expect(header(pending)[4]).toBe('E2SE6A')
+    expect(header(renewed)[4]).toBe('E2SE7A')
+    expect(codes(renewed)).toEqual(codes(pending))
+    expect(source.raw_payload).toBe(original)
+    await expect(reserve(pending)).rejects.toMatchObject({
+      code: '23514',
+      message: 'outbound_dispatch_prodat_edition_expired',
+    })
+    expect(await validate(pending, original, prior)).toBe(true)
+    expect(await validate(renewed, original, current)).toBe(true)
+    expect(await planned(renewed, original, current)).toBe(true)
+    at(march)
+    await expect(reserve(renewed)).rejects.toMatchObject({
+      code: '23514',
+      message: 'outbound_dispatch_prodat_edition_expired',
+    })
+  },
+)
+
+it('nekar okänd originalutgåva och saknad, dubblerad eller ogiltig svarsdag', async () => {
+  at(april)
+  const sourceMessage = z14('20270331', 'E2SE6A')
+  const source = sourceMessage.raw_payload!
+  const reply = buildAperakDraft({ sourceMessage, outcome: 'positive' }).rawPayload!
+  const unb = reply.match(/UNB[^']*'/)![0]
+  for (const [ack, original] of [
+    [reply, source.replace('E2SE6A', 'OTHER')],
+    [reply.replace('270401:', ':'), source],
+    [reply.replace('270401:', '270230:'), source],
+    [reply.replace(unb, unb + unb), source],
+  ]) {
+    expect(await validate(ack, original, current)).toBe(false)
+    expect(await planned(ack, original, current)).toBe(false)
+  }
 })
