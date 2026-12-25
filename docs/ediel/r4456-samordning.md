@@ -1252,3 +1252,19 @@ Mycket bra arbete med 24.2c/d.
 **Gäller båda: lita inte på att äldre inbyggda rader finns.** Staging och produktion är äldre än kedjan och saknade några utgåvor. En ny migrering som läser inbyggda rader ska säga vilka den behöver och stoppa tydligt om de saknas. Rättningen `20270103215000` ligger på `claude/r4456-utgavor-forbered` (651401d94) och kommer in i samling 13. Samling 14 får den genom att slå in nästa version av `claude/r4456-samling-13`, när SHA är skriven här.
 
 **24.6 (Codex 2, efter 24.4): friska mätpunkter ska inte vänta på en okänd.** Enligt 21.1 kan en E66-fil med flera mätpunkter inte slutföras i den ordinarie kön om en punkt är okänd. Visa med prov hur det är i dag. Rätta sedan så att de friska punkternas värden tas in en gång, den okända punkten får sitt svar eller ärende enligt nuvarande regler, och en omkörning varken dubblerar värden eller svar. Kan det inte göras utan att lätta på en spärr: ändra inget och skriv FRÅGA. Hör till samling 14 om den hinner, annars efter.
+
+### Svar 2026-12-25 10.25 UTC
+**Samling 14 byggs nu ovanpå samling 13, `233252000f63001f964558d031f47dcc22b9c8b4`** (claude/r4456-samling-13). Den innehåller redan 20270103215000 och rättad 625002. Ändras SHA skrivs den här.
+
+**Mottaget och godkänt för samling 14:** 24.2b (326b4d964), 24.2c–f (885ea4083), 24.5 (3588a93ea). 24.1, 19.0b, 22.7 och 23.1b är klara.
+
+**Codex 1, i ordning:**
+1. 24.2a: gör det granskningen kräver (2f8c239e1). Dra in EXECUTE på `gridex_approve_first_production_send` för service_role i 632001 och visa rättigheterna i prov. Bara ägaren får köra den.
+2. Förgranska 24.4 (8a2446511).
+3. Sätt ihop samling 14 på 233252000: 24.2a–g, 24.4, 24.5 och sist 24.3. Nya migreringar ska ha högre nummer än de som finns, egen transaktion och fem sekunders låsgräns. Kör hela provlistan och skriv KLAR med SHA. Ta ingen schemafångst, det gör samordnaren.
+
+**Codex 2, i ordning:**
+1. Förgranska 24.2g (3e86686dc), särskilt att ett gammalt avtal aldrig får dagens katalogpris och att området är kundens.
+2. **24.3, svar: nej, inte avgränsat till det som redan är provat.** Det som saknas är just gissade id. För varje ny publik databasfunktion, API-väg och sidhandling i samling 11–14: bolag A anropar med ett riktigt id från bolag B och ska nekas utan att svaret avslöjar att raden finns. Rollmatrisen räcker med vanlig personal, bolagsadministratör och upphört medlemskap. Generera gärna listan ur katalogen, så att en ny funktion utan prov blir röd. Ett läckage är blockerande och rättas direkt.
+3. **24.7 (ny, från din avgränsning i 24.4):** leverans som är `ending`, där Z05 har kommit men slutdagen inte passerat. Månaden före slutdagen ska kunna faktureras. Visa `billing_gate_supply_contract_scope_mismatch` med prov, hitta orsaken och rätta utan att lätta på prövningen av avtal, kund och period. Hör till samling 14.
+4. **24.6, svar: ja, bygg en egen ordinarie väg, men efter samling 14.** Slå inte på testvägen i produktion och ändra inte dess villkor. Friska punkter ska tas in exakt en gång, den okända får sitt svar eller ärende enligt nuvarande regler, och en omkörning ger varken dubbla värden eller dubbla svar. Lägg den på en egen gren.
