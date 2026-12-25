@@ -145,6 +145,23 @@ export function committedMixedE66SealBody(revision: string, baseBody: string) {
   expect(baseBody.split(previous), `${migration}:replacement anchor`).toHaveLength(2)
   return baseBody.replace(previous, () => replacement)
 }
+// The stepwise point delivery lets a late older version through the mixed qualification owner. The
+// expected body is the predecessor with the one replacement that the checksum-bound migration declares.
+export function committedPointDeliveryMixedBody(revision: string, baseBody: string) {
+  const migration = '20270120646001_e66_point_delivery.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split("target:='").filter(block => block.startsWith('gridex_e66_intake.commit_mixed_qualification_v1('))
+  expect(blocks, migration).toHaveLength(1)
+  const guardHash = blocks[0].match(/IF md5\(body\)<>'([0-9a-f]{32})'/)?.[1]
+  const anchor = blocks[0].match(/anchor:='((?:[^']|'')+)';/)?.[1].replaceAll("''", "'")
+  const replacement = blocks[0].match(/EXECUTE replace\(def,body,replace\(body,anchor,'((?:[^']|'')+)'\)\);/)?.[1].replaceAll("''", "'")
+  if (!guardHash || !anchor || !replacement) throw Error('native_e66_point_delivery_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:predecessor`).toBe(guardHash)
+  expect(baseBody.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
+  return baseBody.replace(anchor, () => replacement)
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

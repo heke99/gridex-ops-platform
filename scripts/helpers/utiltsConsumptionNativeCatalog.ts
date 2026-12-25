@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -19,8 +19,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const tree = execFileSync('git', ['rev-parse', `${revision}^{tree}`], { encoding: 'utf8' }).trim()
   const {
-    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
+    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
+    laterCallers, pointDeliveryOwners, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
   } = createUtiltsPersistenceCatalogFixture()
   const catalog = sql<PersistenceCatalogReceipt>(`WITH RECURSIVE
    app_roots AS (SELECT oid,rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','authenticator')),
@@ -174,9 +174,22 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
       manifest ?? 'migration-history-manifest.additions.json')
     expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body)
+      : signature === mixedQualification ? committedPointDeliveryMixedBody(revision, body)
       : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
+    const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
+    if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
+    expect(fn.acl, signature).toEqual(acl)
+  }
+  for (const [signature, migration] of pointDeliveryOwners) {
+    const fn = actual.get(signature)!
+    const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json')
+    expect(fn.source, signature).toBe(body)
+    expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
+    expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || fn.name === 'close_delivery_failure_v1')
+    expect(fn.config, signature).toContain('search_path=pg_catalog')
+    expect(fn.config!.every(setting => setting.startsWith('search_path=') || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)
