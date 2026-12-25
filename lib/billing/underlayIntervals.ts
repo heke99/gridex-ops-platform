@@ -96,6 +96,12 @@ export function instantMicros(value: string): bigint | null {
   return BigInt(milliseconds) * BigInt(1000) + BigInt(fraction.slice(3, 6).padEnd(3, "0"));
 }
 
+/** Historikbehovets tidpunkt som kvittot kräver: UTC med Z och hela millisekunder. */
+export function historyNeedInstant(value: string): string {
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) || instantMicros(value) === null) throw new Error("billing_history_need_instant_invalid");
+  return new Date(value).toISOString();
+}
+
 export function edielNormalTimeMonth(billingMonth: string): { start: string; end: string } {
   const { year, month } = parseBillingMonth(billingMonth);
   const normalTimeOffset = 60 * 60 * 1000;
