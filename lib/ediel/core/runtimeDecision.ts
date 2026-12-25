@@ -1255,7 +1255,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
   try {
     if(deferUtilts){
       const policy=selectedPolicy
-      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
+      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy,reviewOnFailure:true})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
       deferredAuthoritiesRead=true
       // The deferred final evaluation reads these logg-rule prefetches synchronously.
@@ -1267,7 +1267,7 @@ export async function resolveCanonicalRuntimeDecisionWithRegistry(message:EdielM
       attachProdatRegelMatning(base,matning)
     } else if(selectedPolicy.family==='UTILTS'&&message.direction==='inbound'){
       const policy=selectedPolicy
-      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy})
+      issuerIdentityAuthority=await readUtiltsIssuerIdentityAuthority({message,policy,reviewOnFailure:true})
       periodicReasonAuthority=await readPeriodicReasonAuthority({message,policy})
       const responsePlan=[...base.responsePlan],issues=[...base.issues],sourceRules=[...base.sourceRules],decisionTrace=[...base.decisionTrace]
       // The effect path reuses this runtime (steg 8), so the asynchronous logg-rule

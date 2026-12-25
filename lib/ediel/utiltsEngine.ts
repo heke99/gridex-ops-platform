@@ -540,6 +540,19 @@ function applyUtiltsHeaderGuide(message: EdielMessageRow, result: UtiltsRuntimeR
   return rejected
 }
 
+// Only a live, issuer-qualified plan can supplement physical header errors.
+// Keep the original tuple separately so mutating or copying the plan grants nothing.
+const issuerHeaderErrors = new WeakMap<object, { source: string; tuple: string }>()
+export function issuerHeaderTuple(
+  errors: object | null | undefined,
+  source: { id: string; companyId?: string | null; environment?: string; rawPayload?: string | null },
+) {
+  const proof = errors && issuerHeaderErrors.get(errors)
+  return proof && proof.source === evidenceHash(JSON.stringify([source.id, source.companyId, source.environment, source.rawPayload]))
+    ? proof.tuple
+    : null
+}
+
 /** National duplicate findings come solely from an authenticated prior
  * observation in the same legal issuer namespace. Absence/history/retention
  * failures hold eligible IDEs locally and supply no national error code. */
@@ -566,6 +579,13 @@ function applyUtiltsIssuerIdentityGuide(message:EdielMessageRow,result:UtiltsRun
  if(facts.messageReferenceCollision){
   const own=decideUtiltsRuntimeAckPlan({message,facts:result.facts,validation:rebuildValidation(issues.filter(item=>item.aperakFieldCode==='203'))})
   qualified={...qualified,ackPlan:{...qualified.ackPlan,utiltsHeaderRejection:{applicationErrors:[...(result.ackPlan.utiltsHeaderRejection?.applicationErrors??[]),...own.aperakApplicationErrors]}}}
+  const error = own.aperakApplicationErrors[0]
+  if (error && error.fieldCode === issues[0]?.aperakFieldCode && error.ercCode === issues[0]?.aperakErcCode && qualified.ackPlan.utiltsHeaderRejection) {
+    issuerHeaderErrors.set(qualified.ackPlan.utiltsHeaderRejection.applicationErrors, {
+      source: evidenceHash(JSON.stringify([message.id, message.company_id, message.environment, message.raw_payload])),
+      tuple: JSON.stringify([error.ercCode, error.fieldCode, error.text]),
+    })
+  }
  }
  if(facts.status!=='held')return qualified
  const held=new Set(qualified.transactionDispositions.filter(item=>item.disposition==='accepted').map(item=>item.transactionId))
