@@ -4,7 +4,8 @@ import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import Link from 'next/link'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
-import { supplierTestStatus } from '@/lib/ediel/tenant/supplierOnboarding'
+import { readAttestedActorTests } from '@/lib/ediel/productionAttestation'
+import { supplierTestStatus, withAttestedTests } from '@/lib/ediel/tenant/supplierOnboarding'
 import {Areas,areasReady} from './areas'
 import {Transfer} from './transfer'
 import {isPlatformSuperAdminRole} from '@/lib/rbac/roleKeys'
@@ -71,6 +72,8 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
     local('ediel_production_state','state,first_live_send_approved_at').maybeSingle(),
   ])
   if (!companyRow.data || [profile,roles,relation,agt,sender,prices,versions,billing,drafts,production].some(r=>r.error)) return <p role="alert">Alla uppgifter kunde inte läsas. Försök igen.</p>
+  const attested = await readAttestedActorTests([company]).catch(() => null)
+  if (!attested) return <p role="alert">Aktörstesterna kunde inte läsas. Försök igen.</p>
   const c = companyRow.data
   const id = env==='production' ? c.production_ediel_id : c.test_ediel_id
   const draft = drafts.data?.draft ?? {}
@@ -118,7 +121,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
   // Balansansvar hanteras i ett eget steg. Databasens samtliga villkor gäller fortfarande vid aktivering.
   const agreementGaps = proof?.data?.gaps?.filter((gap:string) => !/^(Godkänd balansansvarig i |Nätområde och godkänd balansansvarig )/.test(gap))
   const url = page+'?company='+company+'&environment='+env
-  const tests = supplierTestStatus(agt.data ?? [])
+  const tests = supplierTestStatus(withAttestedTests(agt.data ?? [], attested))
   const steps = [
     {title:'Identitet och roller',owner:'Gridex handläggare',done:!!profile.data && !!roles.data?.length,body:<>
       <p>Bolagets Ediel-id · {id || missing}</p>
@@ -180,7 +183,7 @@ async function Guide({company,env,userId,superAdmin,params}:{superAdmin:boolean;
         </form>}
     </>}] : [],
     {title:'Aktörstest',owner:'Bolaget och superadministratören',done:tests.done,body:<>
-      <p>Ange bolagets eget Ediel-id {id || ''} som aktör i portalbeviset. {own ? '' : 'Ombudets id hör till transporten.'}</p>
+      <p>Ange bolagets eget Ediel-id {id || ''} som aktör i portalbeviset. En superadministratör kan i stället intyga testerna i driftprövningen. {own ? '' : 'Ombudets id hör till transporten.'}</p>
       {tests.missing.map(family => <p key={family}>Elleverantör · {family} · Teststatus saknas</p>)}
       <Link className="underline" href="/admin/ediel/anslutningsstatus">Kontrollera bolagets teststatus</Link>
     </>},

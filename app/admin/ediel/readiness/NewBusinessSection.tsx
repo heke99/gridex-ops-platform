@@ -70,7 +70,7 @@ function SenderComparison({ company, family }: { company: NewBusinessCompany; fa
 
 function Family({ company, family, name, mayApprove }: { company: NewBusinessCompany; family: NewBusinessFamily; name: MessageFamily; mayApprove: boolean }) {
   const { decision } = family
-  const waiting = family.portalStatus === 'approved' && !family.approvedBy && decision.reasonCode === 'super_admin_approval_missing'
+  const waiting = family.portalStatus === 'approved' && !family.approvedBy && (decision.reasonCode === 'super_admin_approval_missing' || decision.basis === 'attested')
   return (
     <div className={`rounded-2xl border p-4 text-sm ${TONE[decision.status ?? 'not_approved']}`}>
       <p className="font-bold">{FAMILY[name]}: {STATUS[decision.status ?? 'not_approved']}</p>
@@ -161,7 +161,7 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
       <div>
         <h2 id="nya-affarer-rubrik" className="text-xl font-black text-slate-950">Får bolaget göra nya affärer?</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-700">
-          Ett bolag är godkänt först när Edielportalen visar Godkänd, beviset är registrerat och en superadmin har godkänt det. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
+          Ett bolag är godkänt när Edielportalen visar Godkänd, beviset är registrerat och en superadmin har godkänt det, eller när en superadmin har intygat testerna på bolagets sida för produktionssättning. Ändras ombud, Ediel-adress, id i UNB, system eller version sätts Under test automatiskt.
         </p>
       </div>
       {message ? <p role="status" className="text-sm font-semibold text-slate-900">{message}</p> : null}
@@ -202,6 +202,11 @@ export default function NewBusinessSection({ overview, testCompanies, feedback }
                   <input type="hidden" name="messageFamily" value={name} />
                   <label className={LABEL}>System, {name}<input name="systemName" required maxLength={200} defaultValue={overview.settings.systems[name].name ?? ''} className={FIELD} /></label>
                   <label className={LABEL}>Version, {name}<input name="systemVersion" required maxLength={100} defaultValue={overview.settings.systems[name].version ?? ''} className={FIELD} /></label>
+                  {(overview.settings.attested?.[name] ?? 0) > 0 ? (
+                    <p className="text-sm font-semibold text-amber-900 sm:col-span-2">
+                      {overview.settings.attested![name] === 1 ? 'Ett intyg från superadmin gäller' : `${overview.settings.attested![name]} intyg från superadmin gäller`} det här systemet och den här versionen. Ändrar du något av dem avslutas {overview.settings.attested![name] === 1 ? 'det' : 'alla'}, och varje bolag måste godkännas igen.
+                    </p>
+                  ) : null}
                   <div><button className={BUTTON}>Spara {name}</button></div>
                 </form>
               ))}

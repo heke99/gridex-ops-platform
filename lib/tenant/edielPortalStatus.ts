@@ -23,6 +23,8 @@ export type NewBusinessOverview = {
   mayApprove: boolean
   settings: {
     enforcementEnabled: boolean; changedAt: string | null; reason: string | null
+    /** Intyg som är bundna till systemet. En ändring avslutar dem. */
+    attested?: Record<MessageFamily, number>
     systems: Record<MessageFamily, { name: string | null; version: string | null }>
   }
   companies: NewBusinessCompany[]

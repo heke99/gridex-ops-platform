@@ -4,6 +4,7 @@ import { unstable_rethrow } from 'next/navigation'
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdminActionAccess } from "@/lib/admin/guards";
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import type { Tables } from "@/supabase/database.types"
 import { tenantSelect } from "@/lib/supabase/tenantQuery"
 import { supabaseService } from "@/lib/supabase/service";
@@ -399,6 +400,7 @@ export async function createProductionRouteFromWizardAction(
   const admin = await requirePlatformAdminActionAccess();
   const companyId = text(formData, "company_id")?.toLowerCase();
   if (!companyId) throw new Error("Bolag saknas.");
+  retryProductionApprovalAfterSave(companyId);
 
   const onboarding = text(formData, "from_onboarding") === "true";
   async function prepareOnboardingRoutes(routes: string[] | null) {

@@ -30,6 +30,8 @@ import { CertificationEvidencePanel } from "@/components/admin/go-live/Certifica
 import { EdielGateAdminForms } from "@/components/admin/go-live/EdielGateAdminForms";
 import { AreasReminder } from "@/app/admin/ediel/ny-elhandlare/areas";
 import { ProductionApprovalPanel } from "@/components/admin/go-live/ProductionApprovalPanel";
+import { ProductionAttestationPanel } from "@/components/admin/go-live/ProductionAttestationPanel";
+import { approvalGaps, readProductionAttestation, type ProductionAttestationView } from "@/lib/ediel/productionAttestation";
 import { readProductionActivationOptions, readProductionBlock, type ProductionActivationOptions, type ProductionBlock } from "@/lib/ediel/productionActivation";
 
 export const dynamic = "force-dynamic";
@@ -98,7 +100,7 @@ export default async function PlatformGoLiveCompanyPage({
     return <div className="p-8">Bolaget hittades inte.</div>;
   }
 
-  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad] = await Promise.all([
+  const [readinessLoad, setupLoad, websiteLoad, evidenceLoad, optionsLoad, attestationLoad] = await Promise.all([
     safeLoad<ProductionReadinessResult>("production readiness", () =>
       getCompanyProductionReadiness(companyId, { checkedBy: admin.userId }),
     ),
@@ -112,6 +114,7 @@ export default async function PlatformGoLiveCompanyPage({
       getEdielCertificationEvidenceReadiness(companyId),
     ),
     safeLoad<ProductionActivationOptions>("production roles", () => readProductionActivationOptions(companyId, admin.userId)),
+    safeLoad<ProductionAttestationView>("production attestation", () => readProductionAttestation(companyId, admin.userId)),
   ]);
   // Läses efter kontrollen, som sparar ändrade uppgifter och kan spärra bolaget.
   const blockLoad = await safeLoad<ProductionBlock>("production state", () => readProductionBlock(companyId));
@@ -121,6 +124,10 @@ export default async function PlatformGoLiveCompanyPage({
   const websiteSummary = websiteLoad.ok ? websiteLoad.data : null;
   const certificationEvidence = evidenceLoad.ok ? evidenceLoad.data : null;
   const options = optionsLoad.ok ? optionsLoad.data : null;
+  const attestation = attestationLoad.ok ? attestationLoad.data : null;
+  const pending = attestation?.attestations.filter((item) => !item.endedAt && !item.settledAt) ?? [];
+  const gaps = options && readiness ? approvalGaps({ companyId, options, readiness, heldDigest: pending[0]?.heldDigest ?? null,
+    selection: pending.map((item) => `${item.actorRole}|${item.messageFamily}`) }) : null;
 
   return (
     <div className="min-h-screen">
@@ -200,6 +207,7 @@ export default async function PlatformGoLiveCompanyPage({
           </div>
         ) : null}
 
+        <ProductionAttestationPanel companyId={companyId} view={attestation} options={options} gaps={gaps} live={blockLoad.ok && blockLoad.data.state === "live"} />
         <ProductionApprovalPanel companyId={companyId} readiness={readiness} options={options} block={blockLoad.ok ? blockLoad.data : null} />
         <AreasReminder company={companyId} />
         {!readinessLoad.ok ? <LoadFailure title="Kontrollen kunde inte laddas" companyId={companyId} /> : null}

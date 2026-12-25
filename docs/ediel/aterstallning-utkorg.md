@@ -19,7 +19,7 @@
 
 **Om bevis saknas eller återställd kö skiljer sig från journalen, behåll isoleringen.** Återläs i första hand en kontrollerad, sammanhängande återställningspunkt med fullständiga försök, kvitton och reservationer. Om en sådan saknas krävs separat beslutad återställning av saknade uppgifter och ny avstämning. Ändra inga statusfält för hand, radera inga lås och använd inte omköning eller nya referenser för att komma förbi en oklar leverans.
 
-Dokumentera avstämningsbeslut per bolag och delad avsändare. Kontrollera att endast styrkt osända, fortfarande giltiga uppdrag är valbara och att inga gamla arbetare körs. Använd ordinarie behörig återstart med aktuell beredskapskontroll och torrkörning via **Godkänn bolaget för produktion**. Öppna först avstämda flöden och följ upp första körningens unika försök, kvittenser och larm. Stoppa vid avvikelse.
+Dokumentera avstämningsbeslut per bolag och delad avsändare. Kontrollera att endast styrkt osända, fortfarande giltiga uppdrag är valbara och att inga gamla arbetare körs. Använd ordinarie behörig återstart med aktuell beredskapskontroll och torrkörning via **Godkänn för produktion** eller **Godkänn med bevis från Edielportalen**. Öppna först avstämda flöden och följ upp första körningens unika försök, kvittenser och larm. Stoppa vid avvikelse.
 
 ## Upprepa lokalt
 

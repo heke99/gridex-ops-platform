@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import {
   normalizeCountryCode,
   normalizeEmail,
@@ -97,6 +98,7 @@ async function assertCustomerPrefixCanChange(companyId: string, nextPrefix: stri
 export async function saveCompanyProfileAction(formData: FormData) {
   const admin = await requirePlatformAdminActionAccess()
   const companyId = text(formData.get('company_id'))
+  if (companyId) retryProductionApprovalAfterSave(companyId)
   if (!companyId) redirectBack('', 'error', 'Bolag saknas.')
 
   let successMessage: string
