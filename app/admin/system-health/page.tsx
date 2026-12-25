@@ -5,6 +5,7 @@ import { humanizeLaunchError, safeCount } from '@/lib/launch/readiness'
 import { supabaseService } from '@/lib/supabase/service'
 import { runProductionConsistencyChecks, type ReconciliationCheckResult } from '@/lib/ops/reconciliation'
 import { getOpsHealth } from '@/lib/ops/health'
+import { readContractHealth } from '@/lib/ops/contractHealth'
 import { reconcileWithdrawalEmailAcceptanceAction, requeueUncertainEmailAction } from './actions'
 import { internalJobPanel } from './internalJobPanel'
 import { formatStatusLabel } from '@/lib/ui/format'
@@ -134,6 +135,7 @@ export default async function SystemHealthPage({ searchParams }: {
 
   const [
     [apiClientErrors, apiServerErrors, rateLimitEvents],
+    [signingFailures, confirmationErrors],
     webhookFailures,
     edielFailures,
     unresolvedInbound,
@@ -149,6 +151,7 @@ export default async function SystemHealthPage({ searchParams }: {
     opsHealth,
   ] = await Promise.all([
     loadRecentApiErrors(companyId),
+    readContractHealth(companyId),
     safeCount('webhook_deliveries', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'dead_letter'] }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'blocked'] }]).catch(() => 0),
     safeCount('ediel_messages', companyId, [{ column: 'status', operator: 'eq', value: 'unresolved' }]).catch(() => 0),
@@ -168,7 +171,7 @@ export default async function SystemHealthPage({ searchParams }: {
       safeCount('tenant_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => 0),
       safeCount('manual_email_outbox', companyId, [{ column: 'status', operator: 'in', value: ['failed', 'delivery_uncertain'] }]).catch(() => 0),
     ]).then(([tenantOutbox, manualOutbox]) => tenantOutbox + manualOutbox),
-    loadErrors(companyId, isPlatformAdmin),
+    loadErrors(companyId, isPlatformAdmin).catch(() => null),
     runProductionConsistencyChecks({ companyId }).catch(() => ({
       checks: [] as ReconciliationCheckResult[],
       criticalCount: 0,
@@ -176,6 +179,18 @@ export default async function SystemHealthPage({ searchParams }: {
     })),
     getOpsHealth().catch(() => null),
   ])
+
+  // Ett totalt läsfel får inte visas som noll fel i de äldre räknarna.
+  if (errors === null && [apiClientErrors, apiServerErrors, rateLimitEvents, signingFailures, confirmationErrors].every(value => value === null)) {
+    return (
+      <main className="space-y-4 p-6">
+        <h1 className="text-xl font-semibold">Systemstatus</h1>
+        <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-900">
+          Systemstatus kunde inte läsas från databasen. Kontrollera anslutningen och läs in sidan igen.
+        </p>
+      </main>
+    )
+  }
 
   const { emails: uncertainEmails, tenantReadFailed } = isPlatformAdmin
     ? await loadUncertainEmails(context.userId)
@@ -207,6 +222,8 @@ export default async function SystemHealthPage({ searchParams }: {
         <Card label="Stoppade utgående" value={blockedOutbound} hint="Skickas inte förrän uppgifterna är kompletta" danger />
         <Card label="Faktureringsstopp" value={billingBlocked} hint="Underlag som behöver kontrolleras" danger />
         <Card label="E-postfel" value={emailFailures} hint="Kundmejl och notiser som inte gick fram" danger />
+        <Card label="Signeringsförsök som misslyckats" value={signingFailures} hint="Senaste dygnet. Kontrollera avtalets status före ett nytt försök." danger />
+        <Card label="Avtalsbekräftelser med fel" value={confirmationErrors} hint="Signerade avtal som väntar efter fel. Kontrollera filarkivet och e-postkön." danger />
         <Card label="Fastnade utskick" value={failedJobs} hint="Utskick som behöver nytt försök eller hantering" danger />
         {isPlatformAdmin ? (
           <>
@@ -382,7 +399,7 @@ export default async function SystemHealthPage({ searchParams }: {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {errors.map((row) => (
+              {errors?.map((row) => (
                 <tr key={`${row.source_table}-${row.id}`}>
                   <td className="px-3 py-3"><span className={`rounded-full border px-2 py-1 text-xs font-medium ${tone(row.severity)}`}>{formatStatusLabel(row.severity)}</span></td>
                   <td className="px-3 py-3 text-slate-700">{row.source_table}</td>
@@ -390,7 +407,8 @@ export default async function SystemHealthPage({ searchParams }: {
                   <td className="px-3 py-3 text-slate-700">{row.recommended_action ?? humanizeLaunchError(row.error_key)}</td>
                 </tr>
               ))}
-              {errors.length === 0 ? <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">Inga öppna launch-fel hittades.</td></tr> : null}
+              {errors === null ? <tr><td colSpan={4} role="alert" className="px-3 py-8 text-red-800">Fellistan kunde inte läsas.</td></tr> : null}
+              {errors?.length === 0 ? <tr><td colSpan={4} className="px-3 py-8 text-center text-slate-500">Inga öppna launch-fel hittades.</td></tr> : null}
             </tbody>
           </table>
         </div>
