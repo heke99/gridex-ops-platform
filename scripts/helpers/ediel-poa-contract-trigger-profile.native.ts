@@ -132,6 +132,6 @@ export function installPoaContractTriggerProfile() {
  }
  return {restore:()=>{if(!restored)restore()},assertInstalled:()=>{
   if(restored)throw Error('poa_profile_already_restored')
-  if(sql<number>(`SELECT to_jsonb(count(*)) FROM pg_trigger WHERE tgrelid='public.customer_contracts'::regclass AND NOT tgisinternal AND tgenabled IN ('O','A')`)!==33)throw Error('actual_profile_changed')
+  if(sql<number>(`SELECT to_jsonb(count(*)) FROM pg_trigger WHERE tgrelid='public.customer_contracts'::regclass AND NOT tgisinternal AND tgenabled IN ('O','A')`)!==profile.triggers.length)throw Error('actual_profile_changed')
  },candidateGuardMD5:candidateBefore}
 }

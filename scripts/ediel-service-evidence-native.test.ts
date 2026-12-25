@@ -272,15 +272,19 @@ it.each(['V','VH'] as const)('genuine archived/reviewed %s scope, sent Z13, nati
  await expect(sendEdielMessageViaSmtp(own,{actorUserId:f.ids.actor})).rejects.toThrow('utilts_positive_ack_storage_unavailable');expect(f.effects()).toEqual(stable)
  expect(external.send).toHaveBeenCalledTimes(1)
 })
-it('real pending grant revocation wins before accepted storage and causes zero business/binding/reservation/audit effects',async()=>{
- const f=await seed(),authority=await qualify(f),positive=await f.utilts('accepted','NATIVE-ESCO-PREWRITE-RACE'),before=f.effects()
+it('values from before a real pending grant revocation are stored and answered exactly once after it commits',async()=>{
+ const f=await seed(),authority=await qualify(f),positive=await f.utilts('accepted','NATIVE-ESCO-PREWRITE-RACE')
  const blocker=spawn('psql',[DB,'-XAtq','-v','ON_ERROR_STOP=1'],{stdio:['pipe','pipe','pipe'],env:nativeLockProcessEnv()})
  const lock=nativeLockProcess(blocker,{marker:'grant-locked',markerError:'native_esco_grant_lock_timeout'})
  try{
  blocker.stdin.write(`BEGIN;LOCK TABLE public.ediel_data_access_grants IN SHARE ROW EXCLUSIVE MODE;UPDATE public.ediel_data_access_grants SET status='revoked',revoked_at=now() WHERE id=${lit(authority.grantId)};SELECT 'grant-locked';\n`)
  await lock.ready;const pending=positive.persist().then(value=>({value,error:null}),error=>({value:null,error}))
  try{let observed=false;for(let n=0;n<100;n++){observed=sql<boolean>(`SELECT to_jsonb(EXISTS(SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%gridex_persist_utilts_consumption_v1%' AND pid<>pg_backend_pid()))`);if(observed)break;await new Promise(resolve=>setTimeout(resolve,25))}expect(observed,'actual HTTP storage command is waiting behind genuine revocation').toBe(true)}finally{await lock.release('COMMIT')}
- expect((await pending).error).toMatchObject({message:expect.stringContaining('ediel_ack_service_scope_current_grant_required')});expect(f.effects()).toEqual(before);expect(external.send).toHaveBeenCalledTimes(1)
+ // NY.46, NY.42: the storage waits for the revocation and then sees it. The values precede the stop, so they are kept and answered.
+ const outcome=await pending;expect(outcome.error).toBeNull();expect(outcome.value).toMatchObject([{persistenceStatus:'persisted'}])
+ expect(sql(`SELECT to_jsonb(status) FROM public.ediel_data_access_grants WHERE id=${lit(authority.grantId)}`)).toBe('revoked')
+ const stored=f.effects();expect(await positive.persist()).toMatchObject([{persistenceStatus:'persisted'}]);expect(f.effects()).toEqual(stored)
+ const answers=await Promise.all([positive.ack(),positive.ack()]);expect(new Set(answers.map(x=>x.id)).size).toBe(1);expect(answers[0]).toMatchObject({message_family:'APERAK',ack_outcome:'positive'});expect(external.send).toHaveBeenCalledTimes(1)
  }finally{await lock.dispose()}
 })
 
