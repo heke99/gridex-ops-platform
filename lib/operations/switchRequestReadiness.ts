@@ -2,17 +2,17 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { OutboundRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
 import { evaluateSiteSwitchReadiness } from './readiness'
-import { InvalidSwitchStart, planSwitchStart, signedSwitchStart } from './switchStartIntent'
+import { checkedSwitchStart, InvalidSwitchStart, planSwitchStart, signedSwitchStart, type SwitchAgreement } from './switchStartIntent'
 import type { PowerOfAttorneyRow, SupplierSwitchRequestRow, SwitchReadinessIssue, SwitchReadinessResult } from './types'
 
-type SwitchRequest = Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { metering_point_id: string | null }
+export type SwitchRequest = Omit<SupplierSwitchRequestRow, 'metering_point_id'> & { metering_point_id: string | null }
 type Evidence = {
   site: CustomerSiteRow
   meteringPoints: MeteringPointRow[]
   powersOfAttorney: PowerOfAttorneyRow[]
   now?: Date
 }
-type Intent = NonNullable<Awaited<ReturnType<typeof signedSwitchStart>>>
+type Intent = ReturnType<typeof checkedSwitchStart>
 
 export function isNormalSwitchRequest(request: Pick<SwitchRequest, 'request_type' | 'prodat_variant' | 'z03_variant' | 'prodat_reason'>) {
   return request.request_type === 'switch' && (request.prodat_variant ?? 'L') === 'L'
@@ -20,7 +20,7 @@ export function isNormalSwitchRequest(request: Pick<SwitchRequest, 'request_type
 }
 
 function normalSwitchReadiness(input: Evidence, pointId: string | null, contractId: string | null, contractPoint: string | null) {
-  const { site, meteringPoints, powersOfAttorney, now } = input
+  const { site, meteringPoints, powersOfAttorney, now = new Date() } = input
   const exact = meteringPoints.filter(point => point.id === pointId && point.company_id === site.company_id
     && point.customer_id === site.customer_id && point.site_id === site.id
     && (point.customer_site_id == null || point.customer_site_id === site.id))
@@ -32,6 +32,18 @@ function normalSwitchReadiness(input: Evidence, pointId: string | null, contract
   // A normal switch never requires or populates a move-in date. Its own signed
   // date is checked separately, including when a historical move-in date exists.
   const issues = result.issues.filter(issue => issue.code !== 'move_in_date_missing')
+  const selected = powersOfAttorney.find(power => power.id === result.latestPowerOfAttorneyId)
+  if (selected && !issues.some(issue => issue.code === 'power_of_attorney_not_signed')) {
+    // Match the database's acceptance time check, including accepted_at precedence.
+    const accepted = Date.parse(selected.accepted_at ?? selected.signed_at ?? '')
+    if (!Number.isFinite(accepted) || accepted > now.getTime()) {
+      issues.push({
+        code: 'power_of_attorney_not_signed', title: 'Fullmaktens godkännande kan inte styrkas',
+        description: 'Kontrollera tidpunkten för kundens godkännande av fullmakten.',
+        priority: 'critical', taskType: 'power_of_attorney_not_signed',
+      })
+    }
+  }
   return { ...result, issues, isReady: issues.length === 0 }
 }
 
@@ -51,7 +63,9 @@ function blocked(readiness: SwitchReadinessResult, error: InvalidSwitchStart): S
 }
 
 /** An existing switch is bound to one agreement. Never look up the newest one for the site. */
-export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: Evidence & { request: SwitchRequest }) {
+export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: Evidence & { request: SwitchRequest },
+  agreements?: ReadonlyMap<string, SwitchAgreement>,
+) {
   const { request, site, now } = input
   if (!isNormalSwitchRequest(request)) {
     return { readiness: evaluateSiteSwitchReadiness(input), contractId: null, plan: null }
@@ -66,7 +80,8 @@ export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: 
       || !pointId || !contractId || (request.customer_contract_id != null && request.customer_contract_id !== contractId)) {
       throw new InvalidSwitchStart('contract', 'Kontrollera bytets avtal, kund, anläggning och mätpunkt.')
     }
-    intent = await signedSwitchStart(db, { companyId, customerId: request.customer_id, siteId: site.id, pointId, contractId })
+    const scope = { companyId, customerId: request.customer_id, siteId: site.id, pointId, contractId }
+    intent = agreements ? checkedSwitchStart(agreements.get(contractId) ?? null, scope) : await signedSwitchStart(db, scope)
     if (!intent) throw new InvalidSwitchStart('contract', 'Bytets signerade avtal saknas.')
   } catch (error) {
     if (!(error instanceof InvalidSwitchStart)) throw error
@@ -75,6 +90,17 @@ export async function evaluateSwitchRequestReadiness(db: SupabaseClient, input: 
   }
 
   let readiness = evaluateSignedSwitchReadiness({ ...input, intent, pointId })
+  if (request.power_of_attorney_id && request.power_of_attorney_id !== readiness.latestPowerOfAttorneyId
+    && !readiness.issues.some(issue => issue.code === 'power_of_attorney_missing' || issue.code === 'power_of_attorney_not_signed')) {
+    // The prepared message carries the request's reference. A different valid
+    // mandate cannot silently replace it.
+    readiness.issues.push({
+      code: 'power_of_attorney_missing', title: 'Kontrollera ärendets fullmakt',
+      description: 'Ärendets fullmakt stämmer inte med den gällande fullmakten för avtalet.',
+      priority: 'critical', taskType: 'power_of_attorney_missing',
+    })
+    readiness.isReady = false
+  }
   const plan = planSwitchStart({ requestType: request.request_type, requestedStartDate: request.requested_start_date, today: now }, intent)
   if (plan.review) {
     readiness = blocked(readiness, new InvalidSwitchStart('date', plan.review.message))
