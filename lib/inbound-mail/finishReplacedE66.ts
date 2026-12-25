@@ -12,8 +12,9 @@ type Claim = {
 
 /**
  * A newer file has replaced this one before it was finished. The values that
- * the newer file kept from this file are evaluated for billing first. Then the
- * database proves the owner of every hour and the older file can be answered.
+ * the newer file kept from this file are evaluated for billing first. Hours
+ * that no newer file has are stored in turns. Then the database proves the owner
+ * of every hour and the older file can be answered.
  */
 export async function finishReplacedE66(claim: Claim): Promise<'replaced' | 'waiting'> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
@@ -36,6 +37,8 @@ export async function finishReplacedE66(claim: Claim): Promise<'replaced' | 'wai
     })
   }
   if (result.state === 'complete') return 'replaced'
-  if (result.state === 'waiting') return 'waiting'
+  if (result.state === 'held') throw new Error('metering_ownership_changed')
+  // More hours remain to be stored, or a newer file is still being processed.
+  if (result.state === 'waiting' || result.state === 'progress') return 'waiting'
   throw new Error(result.state === 'evaluate' ? 'e66_replaced_values_unavailable' : 'e66_replaced_receipt_invalid')
 }

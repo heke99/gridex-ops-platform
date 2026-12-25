@@ -112,6 +112,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const pointDeliveryMigration = '20270120646001_e66_point_delivery.sql'
   const pointRequestMigration = '20270120652001_e66_request_point_delivery.sql'
   const stuckDeliveryMigration = '20270120653001_e66_stuck_delivery_decisions.sql'
+  const otherPeriodMigration = '20270120653101_e66_newer_file_other_period.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
@@ -130,6 +131,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
     ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', pointRequestMigration, mixedWriter, 'migration-history-manifest.additions.json'],
+    ['public.gridex_finish_replaced_e66_v1(uuid,text,uuid,uuid,uuid,uuid)', otherPeriodMigration, meter, 'migration-history-manifest.additions.json'],
   ] as const
   // The stepwise point delivery reaches the producers only through the reviewed callers above.
   // Text, owner, search_path and EXECUTE are still bound for every function of the chain.
@@ -149,7 +151,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['gridex_e66_intake.point_request_stored_v1(uuid,uuid)', pointRequestMigration],
     ['gridex_e66_intake.sync_point_request_v1(gridex_e66_intake.work,uuid)', pointRequestMigration],
     ['public.gridex_drain_sealed_e66_request_v1(uuid,text,uuid,uuid)', stuckDeliveryMigration],
-    ['public.gridex_finish_replaced_e66_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
+    ['gridex_e66_intake.newer_period_owns_hour_v1(uuid,uuid)', otherPeriodMigration],
     ['public.gridex_decide_stuck_e66_v1(uuid,uuid,text,uuid,text,text)', stuckDeliveryMigration],
     ['public.gridex_list_stuck_e66_v1(uuid,uuid)', stuckDeliveryMigration],
     ['gridex_e66_intake.newer_value_v1(uuid,text,uuid,meter_reading_series,text)', stuckDeliveryMigration],

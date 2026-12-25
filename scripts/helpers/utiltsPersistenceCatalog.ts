@@ -205,6 +205,23 @@ export function committedReplacedHourPatch(revision: string, signature: string) 
     return restored
   } }
 }
+// A newer file for another period replaces the hour. The migration declares the predecessor hash
+// and every replacement in order.
+export function committedOtherPeriodMeterBody(revision: string, signature: string, baseBody: string) {
+  const migration = '20270120653101_e66_newer_file_other_period.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block =>
+    block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
+  if (patches.length !== 4 || !patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_other_period_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:predecessor`).toBe(patches[0][1])
+  return patches.reduce((body, [, , before, after]) => {
+    const anchor = before.replaceAll("''", "'")
+    expect(body.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
+    return body.replace(anchor, () => after.replaceAll("''", "'"))
+  }, baseBody)
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

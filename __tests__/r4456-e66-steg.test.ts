@@ -80,6 +80,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120646001_e66_point_delivery')
   await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
+  await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -1167,19 +1168,6 @@ it.each([['utan begäran', false], ['som svar på begäran', true]])('25.9: en n
   if (request) expect(await requestState(request.id)).toEqual({ status: 'sent', received: false, coverage: 'partial', missing: 24, hours: 24 })
 }, 300000)
 
-it('25.9: en äldre fil för en annan period ersätter inte en nyare serie', async () => {
-  const a = await register(newId()), b = await register(newId())
-  const first = file(wire(a.external, 9), wire(b.external))
-  later()
-  const newer = file(wire(a.external, 3, 14, 4), wire(b.external, 5)).replace(/(IDE\+24\+)H/g, '$1N')
-  send(first)
-  expect(await run(3)).toBe('[]')
-  send(newer)
-  await run(3)
-  expect(await values(a.id)).toEqual(day(9))
-  expect((await openCases(newer)).map(item => item.reason)).toEqual(['utilts_consumption_correction_binding_invalid'])
-}, 300000)
-
 it('25.9: timmar som redan ligger på förra kunden flyttas aldrig', async () => {
   const { a, owner, source } = await changedOwner(false, 8)
   await owner.supplied()
@@ -1218,4 +1206,182 @@ it('25.9: ett svar på förra kundens begäran och en punkt som lämnat bolaget 
   expect(await decide(await sourceOf(second), null, 'retry')).toBe('point_left_company')
   expect(await stored(a)).toEqual([])
   expect(await rows('select count(*)::int n from metering_values where metering_point_id=$1', [b.id])).toEqual([{ n: 0 }])
+}, 300000)
+
+/** Filer för en mätpunkt i den ordning de kommer. Varje fil ska gå klart utan ärende. */
+const inOrder = async (read: () => Promise<unknown[]>, ...files: Array<[payload: string, stored: number]>) => {
+  for (const [payload, kwh] of files) {
+    send(payload)
+    const errors = await run(3)
+    // Ett flöde med en serie prövar 16 timmar för fakturering i varje körning.
+    for (let i = 0; i < 8 && !/complete$/.test(String((await status(payload)).phase)); i++) expect(await run()).toBe('[]')
+    expect({ errors, cases: (await allCases(payload)).map(item => item.reason), kwh: ((await read()) as Array<{ kwh: number }>)[0]?.kwh })
+      .toEqual({ errors: '[]', cases: [], kwh })
+    expect((await status(payload)).phase).toMatch(/^(points_)?complete$/)
+    later()
+  }
+}
+const unique = (raw: string) => raw.replace(/IDE\+24\+[^']+/g, () => 'IDE+24+N' + randomUUID().replaceAll('-', '').slice(0, 20))
+// En serie går det vanliga flödet på en punkt i leverans. Flera serier går stegen, med en ny granne i varje fil.
+const flows = (name: string, first: number, proof: (kwh: (day: number, value: number, next?: number) => Promise<string>, read: () => Promise<unknown[]>) => Promise<void>) => {
+  it('25.9b: en serie, ' + name, () => proof(
+    async (offset, value, next) => unique(hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: extra.pointId, external: extra.point, customerId: extra.customer,
+      siteId: extra.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 12, first + offset, () => String(value), true, false, next).raw),
+    () => rows(`select sum(quantity_kwh)::int kwh from normalized_metering_values where metering_point_id=$1 and revision_status='current'
+      and period_start>=$2::timestamptz and period_start<$2::timestamptz+make_interval(days=>$3)`, [extra.pointId, `2026-12-0${first}T00:00+01:00`, first === 3 ? 4 : 2])), 300000)
+  it('25.9b: flera serier, ' + name, async () => {
+    const a = await register(newId())
+    await proof(async (offset, value, next) => unique(file(wire(a.external, value, 14 + offset, next), wire((await register(newId())).external))), () => values(a.id))
+  }, 300000)
+}
+flows('dag för dag, och dag 1 rättas efter dag 2', 1, async (f, read) => {
+  await inOrder(read, [await f(0, 3), 72])
+  await inOrder(read, [await f(1, 4), 168])
+  await inOrder(read, [await f(0, 9), 312])
+})
+flows('period efter period, och den första rättas', 3, async (f, read) => {
+  await inOrder(read, [await f(0, 3, 3), 144])
+  await inOrder(read, [await f(2, 4, 4), 336])
+  await inOrder(read, [await f(0, 9, 9), 624])
+})
+flows('en period som täcker två lagrade dygn ersätter båda', 9, async (f, read) => {
+  await inOrder(read, [await f(0, 3), 72])
+  await inOrder(read, [await f(1, 4), 168])
+  await inOrder(read, [await f(0, 5, 6), 264])
+})
+flows('ett dygn ersätter en del av en lagrad period', 7, async (f, read) => {
+  await inOrder(read, [await f(0, 3, 4), 168])
+  await inOrder(read, [await f(0, 9), 312])
+  await inOrder(read, [await f(1, 1), 240])
+})
+
+const novemberFile = (day: number, value: number, next?: number) => unique(hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: extra.pointId, external: extra.point,
+  customerId: extra.customer, siteId: extra.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, day, () => String(value), true, false, next).raw)
+const novemberDays = (day: number) => rows(`select n.customer_id,date_part('day',n.period_start at time zone 'Europe/Stockholm')::int as day,count(*)::int hours,sum(n.quantity_kwh)::int kwh
+  from normalized_metering_values n where n.metering_point_id=$1 and n.revision_status='current' and n.period_start>=$2::timestamptz and n.period_start<$2::timestamptz+interval '2 days'
+  group by 1,2 order by 2`, [extra.pointId, `2026-11-${day}T00:00+01:00`])
+const finished = async (payload: string) => {
+  for (let i = 0; i < 10 && !/complete$/.test(String((await status(payload))?.phase)); i++) expect(await run()).toBe('[]')
+  // Svaret skapas i körningen efter den som gör filen klar.
+  expect(await run(2)).toBe('[]')
+  expect(await openCases(payload)).toEqual([])
+}
+
+it('25.9b: en serie, en äldre fil för två dygn ersätter aldrig det nyare dygnet, och det andra dygnet lagras', async () => {
+  const older = novemberFile(27, 3, 4)
+  later()
+  const newer = novemberFile(27, 9)
+  send(newer)
+  await finished(newer)
+  send(older)
+  await finished(older)
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await novemberDays(27)).toEqual([
+    { customer_id: extra.customer, day: 27, hours: 24, kwh: 24 * 9 }, { customer_id: extra.customer, day: 28, hours: 24, kwh: 24 * 4 }])
+  expect(await rows(`select count(*)::int n from normalized_metering_values where source_message_id=$1 and billing_gate_evaluated_at is null`, [await sourceOf(older)])).toEqual([{ n: 0 }])
+  expect(await rows(`select jsonb_array_length(replaced_hours) n from gridex_e66_intake.replaced_deliveries where source_id=$1`, [await sourceOf(older)])).toEqual([{ n: 24 }])
+}, 300000)
+
+it('25.9b: en serie, ett äldre dygn ersätter aldrig en nyare fil för två dygn, och får sitt svar', async () => {
+  const older = novemberFile(25, 3)
+  later()
+  const newer = novemberFile(25, 9, 5)
+  send(newer)
+  await finished(newer)
+  send(older)
+  await finished(older)
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect((await novemberDays(25)).map(row => row.kwh)).toEqual([24 * 9, 24 * 5])
+}, 300000)
+
+it('25.9b: en nyare fil som bekräftar värdet räknas, så en fil däremellan ersätter det inte', async () => {
+  const a = await register(newId()), b = await register(newId()), x = await register(newId())
+  const first = unique(file(wire(a.external, 3), wire(x.external)))
+  later()
+  const between = unique(file(wire(a.external, 9), wire(b.external)))
+  later()
+  const confirming = unique(file(wire(a.external, 3, 14, 4), wire(b.external, 5)))
+  for (const payload of [first, confirming, between]) {
+    send(payload)
+    expect(await run(4)).toBe('[]')
+    expect(await openCases(payload)).toEqual([])
+  }
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 7 }])
+  expect(await values(b.id)).toEqual(day(5))
+}, 300000)
+
+it('25.9b: samma tid i två filer med olika period avgör inget: värdet står kvar och ett ärende öppnas', async () => {
+  const a = await register(newId()), b = await register(newId()), x = await register(newId())
+  const first = unique(file(wire(a.external, 3), wire(b.external)))
+  const same = unique(file(wire(a.external, 9, 14, 4), wire(x.external)))
+  send(first)
+  expect(await run(3)).toBe('[]')
+  send(same)
+  await run(3)
+  expect(await values(a.id)).toEqual(day(3))
+  expect((await openCases(same)).map(item => item.reason)).toEqual(['utilts_consumption_correction_not_newer'])
+}, 300000)
+
+it('25.9b: en nyare fil med annan period rör aldrig timmar som ligger på en annan kund eller ett annat bolag', async () => {
+  const a = await register(newId()), b = await register(newId()), x = await register(newId())
+  const owner = await formerOwner({ ...a, day: 14 })
+  send(unique(file(wire(a.external, 3), wire(b.external))))
+  expect(await run(3)).toBe('[]')
+  expect(await values(a.id)).toEqual([{ customer_id: owner.customer, hours: 24, kwh: 72 }])
+  const before = await rows('select id,customer_id,value_kwh,is_current from metering_values where metering_point_id=$1 order by id', [a.id])
+  await owner.change()
+  await owner.supplied()
+  later()
+  const newer = unique(file(wire(a.external, 9, 14, 4), wire(x.external)))
+  send(newer)
+  await run(3)
+  expect(await rows('select id,customer_id,value_kwh,is_current from metering_values where metering_point_id=$1 order by id', [a.id])).toEqual(before)
+  expect((await openCases(newer)).length).toBe(1)
+  // Samma mätpunkt hos ett annat bolag har egna värden.
+  const foreign = principals[1]
+  expect(await rows('select count(*)::int n from metering_values where company_id=$1', [foreign.id])).toEqual([{ n: 0 }])
+}, 300000)
+
+it('25.9b: en redan fakturerad timme som en nyare fil med annan period ändrar går den vanliga rättelsevägen', async () => {
+  const a = await register(newId()), b = await register(newId()), x = await register(newId())
+  send(unique(file(wire(a.external, 3), wire(b.external))))
+  expect(await run(3)).toBe('[]')
+  const [hour] = await rows<{ id: string; meter: string; starts: string; ends: string }>(`select id,source_metering_value_id meter,period_start starts,period_end ends
+    from normalized_metering_values where metering_point_id=$1 order by period_start limit 1`, [a.id])
+  const underlay = randomUUID()
+  await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into billing_underlays(id,company_id,customer_id,metering_point_id,status,energy_direction,billing_period_start,billing_period_end)
+      values ($1,$2,$3,$4,'exported','consumption','2026-11-01','2026-11-30')`, [underlay, c.id, account.customer, a.id])
+    await tx.query(`insert into billing_underlay_items(id,company_id,billing_underlay_id,metering_point_id,source_normalized_metering_value_id,period_start,period_end,quantity,unit)
+      values (gen_random_uuid(),$1,$2,$3,$4,$5,$6,3,'kWh')`, [c.id, underlay, a.id, hour.id, hour.starts, hour.ends])
+    await tx.query(`insert into gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh) values ($1,$2,'{}',$3,3)`, [underlay, c.id, 'a'.repeat(64)])
+  })
+  later()
+  send(unique(file(wire(a.external, 9, 14, 4), wire(x.external))))
+  expect(await run(4)).toBe('[]')
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 13 }])
+  // Fakturans underlag står kvar. Rättelsen är registrerad mot det.
+  expect(await rows(`select j.previous_normalized_value_id=$2 same,n.quantity_kwh::int kwh,n.revision_status status from gridex_billing_source.correction_journal j
+    join normalized_metering_values n on n.id=j.new_normalized_value_id where j.underlay_id=$1 and n.period_start=$3 `, [underlay, hour.id, hour.starts]))
+    .toEqual([{ same: true, kwh: 9, status: 'current' }])
+  expect(await rows('select source_normalized_metering_value_id id from billing_underlay_items where billing_underlay_id=$1', [underlay])).toEqual([{ id: hour.id }])
+}, 300000)
+
+it('25.9b: uppslaget av en lagrad timme använder indexet och läser inte bolagets alla mätvärden', async () => {
+  const a = await register(newId()), b = await register(newId())
+  send(unique(file(wire(a.external), wire(b.external))))
+  expect(await run(3)).toBe('[]')
+  const [value] = await rows<{ key: string }>('select canonical_dedupe_key key from metering_values where metering_point_id=$1 limit 1', [a.id])
+  const plan = async (prepare = '') => stack.db().transaction(async tx => {
+    // Samma villkor som gridex_ingest_metering_value_atomic och consume_owned_e66_meter_scoped_v1 använder.
+    await tx.exec(`analyze metering_values; ${prepare}`)
+    const result = await tx.query<{ 'QUERY PLAN': string }>(`explain select * from metering_values where company_id='${c.id}'
+      and canonical_dedupe_key='${value.key}' and is_current order by created_at desc,id desc limit 1 for update`)
+    await tx.rollback()
+    return result.rows.map(row => row['QUERY PLAN']).join('\n')
+  })
+  expect(await plan()).toMatch(/Index Scan using metering_values_current_dedupe_idx[^]*Index Cond: [^\n]*company_id[^\n]*canonical_dedupe_key/)
+  // Utan indexet finns bara läsning av fler rader.
+  expect(await plan('drop index metering_values_current_dedupe_idx;')).not.toMatch(/Index Cond: [^\n]*canonical_dedupe_key/)
 }, 300000)
