@@ -16,6 +16,7 @@ Börja i **Bolag** som plattformsadministratör. Skapa bolaget med organisations
 * Skapa webbplatsanslutningen på **/admin/platform/api-clients**. Om kontrollen stannar eftersom bolaget ännu inte är aktivt, kontrollera att rätt klient finns i listan med **Inte live**. Under **Avancerat** kontrollerar du **Diagnostisera hemsidans avtal** och väljer **Spara avancerat**. Standardvalet i provet saknade denna behörighet, vilket blockerade bolagets aktivering.
 * Skapa och publicera en avtalsversion under **Avtal**. Välj **Publicera på hemsidan**. Vid beskedet att kanalen sparats men att avtalet fortfarande inte är tillgängligt, fortsätt i **Bolag**. Skapa ingen dubblett. Om en annan orsak visas behöver du rätta den först.
 * Aktivera bolaget i bolagslistan. Kontrollera avtalets tillgänglighet igen. **Sätt live / revalidera** för webbplatsen prövar separat bland annat publicerade juridiska texter, kundautomation och anläggningsuppslag. Ett aktiverat bolag kan därför ha en webbplats som fortfarande är stängd.
+* Innan en superadmin godkänner avsändaren öppnar du **/admin/ediel/route-readiness**. Kontrollera bolag och miljö. Förbered de fasta rutterna för PRODAT och UTILTS. Välj **Pröva och öppna bolagets rutter** och kontrollera att båda kvittensrutterna är öppna för rätt brevlåda. Behöver en rutt läggas till efter godkännandet måste avsändaren granskas på nytt.
 * Provkör på bolagets driftsida med rätt roll, meddelandetyp, kod och rutt. Läs igenom allt som omfattas innan superadmin väljer **Kontrollera och aktivera**. Verifiera **Bolaget är i drift**. Vid saknad testrutt kontrollerar du att testprofilen har sparats för bolagets egen roll.
 * I **/admin/ediel/route-readiness** kan två rutter från guiden stå kvar som stängda mallar. De saknar fast mottagare. Kontrollera den operativa rutten för rätt nätägare, kod och miljö. En stängd rutt till en bestämd motpart kräver egen granskning.
 
@@ -33,7 +34,9 @@ Publicera först erbjudandet för intern försäljning. Kontrollera att avtalsve
 
 Välj rätt bolag i **/admin/customers/intake**. Registrera kunden, anläggningen, mätpunkten, den verifierade nätägaren, nätområdet och elområdet. Fyll i kundens fakturaadress. Om den är samma som anläggningens adress väljer du **Fakturaadress samma som eladress**. Välj leverantörsbyte och kontrollera startdatumet mot avtalet. Ange fakturaavgift även om den är 0 kr när du registrerar ett individuellt fast pris. Bifoga signerat avtal och signerad fullmakt som två separata handlingar. Om kunden redan har registrerats men dokument behöver granskas, öppna kundkortet och fortsätt där.
 
-I det lokala provet gick ett inskannat avtal med individuellt pris och ett digitalt signerat avtal med katalogpris igenom. För ett inskannat avtal med katalogpris stannade granskningen av prisunderlaget efter att kunden sparats. Skapa inte om kunden och ändra inte priset för att komma vidare. Lämna det befintliga avtalet till avtalsansvarig för kontroll av prisunderlaget.
+För kunder med katalogpris provar vi både inskannade avtal och digital signering. Om en kund sparats med ofullständigt prisunderlag öppnar en behörig handläggare **Kontrollera ofullständigt prisunderlag** under avtalet på kundkortet. Jämför prisdelar, elområde, datum och kund mot originalet och bifoga det signerade avtalet. Välj **Avvikelse eller osäkerhet, skapa ärende** om underlagen skiljer sig. Skapa inte om kunden och ändra inte priset för att komma vidare.
+
+När nätägaren har bekräftat bytet och startdagen har kommit väljer du **Slutför leverantörsbyte**. Kontrollera att sidan visar **Leverantörsbytet är slutfört.** Vid ny import av ett inskannat avtal kopplas priskvittots kontrollsumma till avtalet. Avviker kontrollsumman avbryts importen. Äldre avtal måste granskas separat.
 
 Handläggaren ser namn på bolagets egna och gemensamma verifierade nätägare. Saknas nätägaren, be en plattformsadministratör kontrollera registret, Ediel-id och rutten. Välj inte ett annat nät för att komma vidare. Välj elområde i listan och ange nätområdeskoden från underlaget. Kontrollera att samma område har registrerat balansansvar.
 
@@ -54,7 +57,9 @@ Starta bytet från kundkortet när både avtalet och fullmakten är i ordning. V
 
 ### Mätvärden och fakturaunderlag
 
-* På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Det återstår att visa ett bekräftat byte, mottagning av nätägarens mätvärden under leveransperioden och första fakturautkastet.
+* På **/admin/metering** kunde handläggaren registrera ett historiskt mätvärde på 1,25 kWh för den första kundens punkt. Under **/admin/billing** gav **Uppdatera fakturaunderlag** för en månad före leveransstart inga fakturautkast. Efter den simulerade sändningen visade det första bytet nätägarens bekräftade startdatum och väntade till svensk midnatt. Kontrollera att anläggnings-id i intaget stämmer med mätpunktens id. För nya kunder med samma giltiga svenska anläggnings-id i båda fälten sparas det nu även på mätpunktens Ediel-koppling. Äldre rader ändras inte av intaget.
+* Kontrollera att APERAK hör till rätt bolag och rätt original. En gemensam nätägare ska ha kvar sin koppling i svaret. Vid flera möjliga träffar behöver du kontrollera vilket Ediel-id och vilken miljö som hör till rutten.
+* Nätägarens simulerade E66 för det första bekräftade dygnet togs emot på rätt kund och punkt. Utan underlag om utfärdarens historik väntar mätvärdena på granskning. Med simulerat externt underlag stannade normaliseringen på `utilts_consumption_grid_owner_changed`. Den prövar nätägaren mot det egna bolaget. Inga kvartar gick då vidare till fakturering och inget första fakturautkast kunde verifieras. Låt ärendet vänta på granskning. Registrera inte dubbla mätvärden eller en kopia av nätägaren.
 
 ### Lokalt prov för ett nytt bolag
 
@@ -65,6 +70,24 @@ NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" nod
 Provet använder syntetiska uppgifter, serverrenderade sidor, formuläråtgärder och PGlite. Databasen börjar utan bolag. Plattformens gemensamma aktörsregister, systemversion, roller, konton, certifikat och brevlåda finns på plats. De två bolagsrollerna har förberedda behörigheter för registrering respektive granskning. I provet har driftchefen dessutom rätt att registrera ett individuellt pris och att hantera kommunikation och driftärenden. Provplattformens behörigheter gäller bara där. Inbjudans efterjobb och den schemalagda behandlingen av efterföljande inbjudningar är systemsteg.
 
 Inloggning, e-posttjänst, domänkontroll, certifikatuppslag och portalresultat simuleras lokalt. En andra provkund får sin signeringslänk i en inkorg i minnet. Den lokala lagringstjänsten behåller uppladdade filer i minnet och registrerar deras faktiska sökväg, filtyp och byteantal i tjänstens objektkatalog. Inga meddelanden eller filer lämnar provmiljön.
+
+### Fortsatt prov med lokal PostgreSQL
+
+Provkörningen kräver en egen tillfällig PostgreSQL-instans utan andra användare. Använd en privat Unix-socket direkt under `/tmp`, ett separat provkonto `agent` med rätt att skapa en databas och växla till `postgres`, rollen `service_role` med förberedda plattformsrättigheter och en tom provmall `c1_stable13` med det kanoniska schemat före de framåtriktade migreringarna i `newPrincipalPlatform.ts`. Ingen anslutning till en extern databas behövs. Drivrutinen `pg` hämtas från en separat lokal installation.
+
+Bara klockan för den tillfälliga databasprocessen ska läsa filen `seconds` i socketkatalogen. Börja på 0. Ett atomiskt filbyte till ett heltal mellan 0 och 31 622 400 ska lägga till så många sekunder till processens tid. Klockan måste fortsätta gå. Använd inte systemklockan eller en delad instans. Provet kontrollerar tidsförskjutningen, nollställer filen och tar bort sin egen databaskopia vid avslut. Kassera hela provinstansen om körningen avbryts.
+
+Ange den lokala sökvägen, socketkatalogen och porten i `PG_MODULES`, `TEST_SOCKET` och `TEST_PORT`. Kör varje variant på egen hand.
+
+```sh
+env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NEXT_TELEMETRY_DISABLED=1 npm_config_offline=true \
+  NODE_PATH="$PG_MODULES" R4456_NATIVE_SOCKET="$TEST_SOCKET" R4456_NATIVE_PORT="$TEST_PORT" \
+  R4456_SIMULATED_ISSUER=0 NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" \
+  node_modules/.bin/vitest run --config scripts/r4456-new-principal-native.config.mts \
+  --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
+```
+
+Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
 
 ## Återaktivering efter ändrade uppgifter
 

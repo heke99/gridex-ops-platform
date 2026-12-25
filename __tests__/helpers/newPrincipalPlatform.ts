@@ -1,9 +1,10 @@
+import { vi } from 'vitest'
 // r4456 24.2. Gemensam provplattform utan ett enda bolag. Endast referensdata,
 // inloggningskonton, brevlåda och driftsförutsättningar före första användarsteget.
 import type { PGlite } from '@electric-sql/pglite'
 import { X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { REQUIRED_PLATFORM_SCHEMA_VERSION } from '@/lib/platform/schemaReadiness'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
@@ -15,6 +16,14 @@ import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { installSendLockFunctions } from './pendingMigrations'
 import { addProductionConstraints } from './r443ProductionForm'
 
+export function acceptIncoming(_source: Buffer) {
+  void _source
+  throw new Error('Brevlådan är stängd utanför det lokala transportprovet')
+}
+export const useNativeTransportProof: boolean = false
+export async function advancePrincipalClock(at: Date) {
+  vi.setSystemTime(at)
+}
 export const transportId = '51001'
 export const supplierId = '40003'
 export const users = [
@@ -80,7 +89,16 @@ export async function platform(db: PGlite) {
     '20261231870000_ediel_portal_proof_super_admin_approval', '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient',
     '20270120543000_brp_onboarding_register', '20270120543100_agent_activation', '20270120543200_onboarding_routes',
     '20270120543300_ediel_operations_contact',
+    '20270120588001_inbound_claim_order', '20270120596000_planned_move_out_history_need',
+    '20270120600000_former_customer_billing_period', '20270120600001_e66_supply_observation',
+    '20270120600002_e66_ownership_review', '20270120600003_e66_resolve_period_review', '20270120601000_e66_unknown_point',
+    '20270120602000_ediel_prodat_receive_every_subtype',
+    '20270120631001_manual_underlay_meter_receipts',
     '20270120632001_sender_profile_approval', '20270120633001_imported_contract_pdf_archive',
+    ...(existsSync('supabase/migrations/20270120634001_customer_number_series.sql') ? ['20270120634001_customer_number_series'] : []),
+    '20270120635001_catalog_intake_price_receipt',
+    '20270120637001_ack_shared_grid_owner',
+    '20270120639001_imported_contract_price_hash',
   ]) await applyForwardMigration(db, name)
 
   await insertMigrationReferenceRows(db, [
@@ -162,8 +180,8 @@ export async function platform(db: PGlite) {
       insert into public.platform_market_actors(id,name,status,match_status) values ('${actor}','Aktör ${ediel}','active','verified');
       insert into public.platform_actor_identifiers(actor_id,identifier_type,identifier_value,is_verified) values ('${actor}','EdielId','${ediel}',true);
       insert into public.platform_actor_roles(actor_id,actor_role,is_active) values ('${actor}','${role}',true)`).join(';')};
-    insert into public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox,secret_reference,last_successful_poll_at)
-      values ('${uid(41)}',null,'production','Delad','${SHARED_ADDRESS}',true,true,'vault://synthetic',now());
+    insert into public.ediel_mailboxes(id,company_id,environment,mailbox_name,email_address,is_active,is_shared_platform_mailbox,secret_reference,last_successful_poll_at,imap_host,username)
+      values ('${uid(41)}',null,'production','Delad','${SHARED_ADDRESS}',true,true,'vault://synthetic',now(),'imap.example.invalid','${SHARED_ADDRESS}');
     insert into public.platform_actor_routes(actor_id,message_family,environment,communication_address,is_verified,status)
       select '${GRIDEX_ACTOR}',family,'production','${SHARED_ADDRESS}',true,'active' from unnest(array['PRODAT','UTILTS']) family;
     insert into public.platform_actor_certificates(actor_id,environment,status) values ('${GRIDEX_ACTOR}','production','valid');
@@ -200,5 +218,12 @@ export async function platform(db: PGlite) {
         where r.actor_id='${GRID.actor}' returning route_id,source_sha256)
     insert into gridex_registry_import.route_market_current(route_id,source_sha256) select route_id,source_sha256 from s`)
   await db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
+  const { registerUtiltsIssuer } = await import('@/scripts/helpers/utiltsConsumptionParties')
+  const issuerStatements: string[] = []
+  registerUtiltsIssuer(<T>(sql: string) => {
+    issuerStatements.push(sql)
+    return undefined as T
+  }, value => "'" + String(value).replaceAll("'", "''") + "'", GRID.ediel, REGISTRAR)
+  for (const sql of issuerStatements) await db.exec(sql)
   await db.exec('analyze')
 }

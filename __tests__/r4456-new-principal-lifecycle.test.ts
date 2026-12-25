@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { renderToReadableStream } from 'react-dom/server'
 import { minimalPdf } from './helpers/minimalPdf'
 import { createNativeRestStack } from './helpers/nativeRestStack'
-import { customerFiles, platform, supplierId, transportId, users } from './helpers/newPrincipalPlatform'
+import { customerFiles, platform, supplierId, transportId, users, acceptIncoming, useNativeTransportProof, advancePrincipalClock } from './helpers/newPrincipalPlatform'
 import { APPROVER, REGISTRAR, SHARED_ADDRESS } from './helpers/newBusinessGateDatabase'
 import { BUILD } from './helpers/productionActivationDatabase'
 import { GRID, OTHER_GRID, BRP, OTHER_BRP } from './helpers/registeredSupplyBasisFixture'
@@ -13,7 +13,7 @@ const boundary = vi.hoisted(() => ({
   after: [] as Array<() => Promise<void>>,
   inbox: [] as string[],
   recipient: 'digital@prov.example.invalid',
-  sent: vi.fn(async () => { throw Error('Ingen extern leverans i provet') }),
+  acceptOnce: false, deliveries: [] as Buffer[], sent: vi.fn(async () => { throw Error('Ingen extern leverans i provet') }),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/server', async original => ({ ...await original<object>(), after: (fn: () => Promise<void>) => boundary.after.push(fn) }))
@@ -27,7 +27,14 @@ vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw Object.assign(Error('redirect'), { url, digest: 'NEXT_REDIRECT;replace;' + url + ';307;' }) },
   unstable_rethrow: (e: { url?: string }) => { if (e?.url) throw e },
 }))
-vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: boundary.sent }) } }))
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: async (mail: { envelope: { from: string; to: string[] }; raw: Buffer }) => {
+  if (!boundary.acceptOnce) return boundary.sent()
+  boundary.acceptOnce = false
+  expect(mail.envelope.to).toEqual(['nat@prov.example.invalid'])
+  expect(mail.envelope.from).toBe(SHARED_ADDRESS)
+  boundary.deliveries.push(Buffer.from(mail.raw))
+  return { accepted: mail.envelope.to, rejected: [], messageId: mail.raw.toString('latin1').match(/^Message-ID: *([^\s]+)/im)?.[1], response: '250 OK' }
+} }) } }))
 // Bara den externa katalogen ersätts. Uppslag, belägg och beslut om TLS
 // registreras och prövas av den ordinarie klienten och av databasen.
 vi.mock('ldapts', () => ({
@@ -121,6 +128,9 @@ beforeAll(async () => {
       }
     }
     const response = await rest(req)
+    if (!response.ok && url.pathname === '/rest/v1/rpc/gridex_normalize_e66_with_customer_outcome_v1') {
+      normalizationErrors.push((await response.clone().json()).message)
+    }
     if (!response.ok && url.pathname === '/rest/v1/rpc/canonical_approve_first_live_send') {
       const { code, message } = await response.clone().json()
       approvalErrors.push({ code, message })
@@ -380,7 +390,7 @@ it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna
   expect(await submit(savePortalSystemAction, system)).toMatchObject({ nyaAffarer: 'system_saved' })
   // Portalen ger ett resultat först efter att systemet har sparats.
   const afterChange = new Date(Math.ceil(Date.now() / 60000) * 60000 + 60000)
-  vi.setSystemTime(new Date(afterChange.getTime() + 60000))
+  await advancePrincipalClock(new Date(afterChange.getTime() + 60000))
   const portalStatusAt = afterChange.toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' }).replace(' ', 'T').slice(0, 16)
   expect(await submit(registerPortalStatusAction, {
     ...system, company: company + '|supplier', portalStatus: 'approved', portalStatusAt,
@@ -491,29 +501,7 @@ it('kontrollerar webbplatsens avtal igen efter bolagsaktiveringen', async () => 
   expect(result.readinessBlockers?.some(s => s.includes('Kundautomationens'))).toBe(true)
 })
 
-it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattformen', async () => {
-  stack.signIn(APPROVER, company)
-  const view = (await import('@/app/admin/platform/go-live/[companyId]/page')).default
-  const screen = () => page(view({ params: Promise.resolve({ companyId: company }) }))
-  const initial = await screen()
-  const capability = 'supplier|PRODAT|Z03'
-  expect(initial.includes('value="' + capability + '"')).toBe(true)
-  const route = initial.match(/<optgroup[^>]*label="[^"]*PRODAT[^"]*">[^]*?<option[^>]*value="([a-f0-9-]+)"/)?.[1]
-  expect(route).toBeTruthy()
-  const choice = { company_id: company, capability, route_profile_id: route! }
-  const { runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
-  const dry = await submit(runProductionDryRunAction, choice)
-  expect(dry.status, dry.message).toBe('prepared')
-  const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
-  const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
-  expect(approve).toBeTruthy()
-  expect(approve).not.toContain('disabled=""')
-  const live = await submit(approveCompanyProductionAction, choice)
-  expect(live.status, live.message).toBe('live')
-  expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
-}, 120000)
-
-it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () => {
+it('förbereder kvittensrutter före godkännandet', async () => {
   stack.signIn(APPROVER, company)
   const { openCompanyProductionRoutesAction, materializeCompanyGridOwnerRouteAction, bulkMaterializeOperationalRoutesAction } = await import('@/app/admin/ediel/route-readiness/actions')
   const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
@@ -539,6 +527,42 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
     const result = await submit(materializeCompanyGridOwnerRouteAction, fields)
     expect(result.status, fields.messageFamily + ' ' + result.code).toBe('ok')
   }
+
+  const { loadReplyRouteOverview } = await import('@/lib/ediel/replyRoutes')
+  const opened = await submit(openCompanyProductionRoutesAction, { companyId: company })
+  expect(opened.code).toBe('production_routes_some_closed')
+  expect(await loadReplyRouteOverview(company, APPROVER)).toMatchObject({
+    open: 2, closed: 0, missing: 0, unclear: [], problems: [],
+  })
+}, 120000)
+
+it('prövar rutt och godkänner för det nya bolaget i den isolerade provplattformen', async () => {
+  stack.signIn(APPROVER, company)
+  const view = (await import('@/app/admin/platform/go-live/[companyId]/page')).default
+  const screen = () => page(view({ params: Promise.resolve({ companyId: company }) }))
+  const initial = await screen()
+  const capability = 'supplier|PRODAT|Z03'
+  expect(initial.includes('value="' + capability + '"')).toBe(true)
+  const route = initial.match(/<optgroup[^>]*label="[^"]*PRODAT[^"]*">[^]*?<option[^>]*value="([a-f0-9-]+)"/)?.[1]
+  expect(route).toBeTruthy()
+  const choice = { company_id: company, capability, route_profile_id: route! }
+  const { runProductionDryRunAction } = await import('@/app/admin/platform/actor-testing/actions')
+  const dry = await submit(runProductionDryRunAction, choice)
+  expect(dry.status, dry.message).toBe('prepared')
+  const { approveCompanyProductionAction } = await import('@/app/admin/platform/go-live/approval-actions')
+  const approve = (await screen()).match(/<button\b[^>]*>Kontrollera och aktivera<\/button>/)?.[0]
+  expect(approve).toBeTruthy()
+  expect(approve).not.toContain('disabled=""')
+  const live = await submit(approveCompanyProductionAction, choice)
+  expect(live.status, live.message).toBe('live')
+  expect((await screen()).includes('Bolaget är i drift.')).toBe(true)
+}, 120000)
+
+it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () => {
+  stack.signIn(APPROVER, company)
+  const { openCompanyProductionRoutesAction } = await import('@/app/admin/ediel/route-readiness/actions')
+  const routes = (await import('@/app/admin/ediel/route-readiness/page')).default
+  const routePage = () => page(routes({ searchParams: Promise.resolve({}) }))
   const approval = (await routePage()).match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes(company) && r.includes('Godkänn första production-send'))
   expect(approval).toBeUndefined()
   expect(approvalErrors).toEqual([])
@@ -555,6 +579,7 @@ it('prövar de fasta rutterna med bolagets godkända avsändarprofil', async () 
 }, 120000)
 
 const point = '735999888000000017'
+const normalizationErrors: string[] = []
 let customerId = '', siteId = '', pointId = '', networkId = '', startDate = '', contractId = ''
 async function customerStorage() {
   const { supabaseService } = await import('@/lib/supabase/service')
@@ -616,8 +641,7 @@ it('registrerar första kunden med signerat avtal och fullmakt för uppgiftsinh�
       personalNumber: '199001011239', email: 'kund@prov.example.invalid', street: 'Provgatan 2', postalCode: '12345',
       city: 'Stockholm', country: 'SE', facilityId: point, meterPointId: point, gridAreaCode: GRID.area, priceAreaCode: 'SE3',
       gridOwnerId: gridOwnerId!, currentSupplierId: '__unknown__', siteType: 'consumption',
-      // Det inskannade avtalet har ett individuellt pris. Nästa kund väljer katalogpriset.
-      contractTypeOverride: 'fixed', fixedPriceOrePerKwh: '100', invoiceFeeSek: '0', overrideReason: 'Provavtal',
+      contractOfferId: contractOfferId!,
       requestedStartMode: 'specific_date', contractStartDate: start.toISOString().slice(0, 10),
       authorizationStatus: 'signed', authorizationValidFrom: signed, authorizationValidTo: new Date(start.getTime() + 86400000 * 30).toISOString().slice(0, 10),
       signedPowerOfAttorneyFile: pdf('Fullmakt'), contractSigningMethod: 'uploaded_signed', contractSignedDate: signed,
@@ -1060,3 +1084,170 @@ it('förbereder Z03 efter att både kundens uppgifter och mätmetod har granskat
     expect(boundary.sent).not.toHaveBeenCalled()
   } finally { storage.mockRestore() }
 }, 120000)
+
+if (useNativeTransportProof) {
+  it('lämnar bara kundens Z03 till det simulerade nätbolaget efter avsändarkontrollerna', async () => {
+    stack.signIn(users[2].id, company)
+    const { storage } = await customerStorage()
+    const detail = (await import('@/app/admin/operations/switches/[id]/page')).default
+    const screen = () => page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
+    try {
+      const { processEdielOutboxWithResultAction } = await import('@/app/admin/ediel/outbox/actions')
+      boundary.acceptOnce = true
+      const result = await processEdielOutboxWithResultAction(null, form({ environment, limit: '1' }))
+      expect(result).toMatchObject({ sent: 1, failed: 0, blocked: 0, deliveryUncertain: 0 })
+      expect(boundary.deliveries).toHaveLength(1)
+      const [headers, body] = boundary.deliveries[0].toString('latin1').split(/\r?\n\r?\n/)
+      expect(headers).toMatch(/Content-Type: application\/EDIFACT/i)
+      expect(headers).toMatch(/Content-Transfer-Encoding: base64/i)
+      const wire = Buffer.from(body, 'base64').toString('latin1')
+      expect(wire).toContain('PRODAT')
+      expect(wire).toContain('Z03')
+      expect(wire).toContain(point)
+      expect(wire).not.toContain(digitalPoint)
+      stack.signIn(REGISTRAR, company)
+      expect((await screen()).includes('Skicka nu')).toBe(false)
+      expect(boundary.sent).not.toHaveBeenCalled()
+    } finally {
+      storage.mockRestore()
+      boundary.acceptOnce = false
+    }
+  }, 120000)
+
+  it('tar emot nätets bekräftelse från den simulerade brevlådan och visar startdatum på bytet', async () => {
+    stack.signIn(users[2].id, company)
+    const { simulatedZ04, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const wire = Buffer.from(boundary.deliveries[0].toString('latin1').split(/\r?\n\r?\n/)[1], 'base64').toString(
+      'latin1',
+    )
+    acceptIncoming(mailboxSource(simulatedZ04(wire, point, startDate, supplierId), SHARED_ADDRESS))
+    const result = await runInboundEdielMailEngine({
+      environment,
+      actorUserId: users[2].id,
+      sharedOnly: true,
+      force: true,
+    })
+    expect(result).toMatchObject({ fetchedMessages: 1, storedEmails: 1, processedJobs: 1, failedJobs: 0 })
+    expect(result.edielMessageIds).toHaveLength(1)
+    const { listEdielMessages } = await import('@/lib/ediel/db')
+    const replies = await listEdielMessages({ companyId: company, direction: 'outbound', family: 'APERAK' })
+    expect(replies.filter(row => row.related_message_id === result.edielMessageIds[0])).toEqual([
+      expect.objectContaining({ company_id: company, grid_owner_id: networkId, ack_outcome: 'positive' }),
+    ])
+    const detail = (await import('@/app/admin/operations/switches/[id]/page')).default
+    const screen = await page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
+    const summary = screen.replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ')
+    expect(summary).toContain('Nätägaren har bekräftat bytet')
+    expect(summary).toMatch(/Önskad leveransstart (.+?) Bekräftad leveransstart \1 Fullmaktsunderlag/)
+    expect(summary).not.toContain('Bekräftad leveransstart Saknas')
+    expect(screen.includes('Slutför leverantörsbyte')).toBe(false)
+    await advancePrincipalClock(new Date(startDate + 'T09:00:00Z'))
+    stack.signIn(users[2].id, company)
+    const next = await page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
+    const button = next.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find((r) => r.includes('Slutför leverantörsbyte'))
+    expect(button).toBeTruthy()
+    expect(field(button!, 'request_id')).toBe(firstSwitchId)
+    const { finalizeSupplierSwitchExecutionAction } = await import('@/app/admin/operations/actions')
+    await finalizeSupplierSwitchExecutionAction(form({ request_id: firstSwitchId }))
+    const after = await page(detail({ params: Promise.resolve({ id: firstSwitchId }) }))
+    expect(after.includes('Leverantörsbytet är slutfört.')).toBe(true)
+    expect(after.includes('Slutför leverantörsbyte')).toBe(false)
+  }, 120000)
+  it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
+    await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
+    stack.signIn(users[2].id, company)
+    const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const wire = await simulatedMeterDay(
+      {
+        companyId: company,
+        actorUserId: users[2].id,
+        customerId,
+        siteId,
+        pointId,
+        gridId: networkId,
+        external: point,
+        sender: supplierId,
+        agent: transportId,
+      },
+      startDate,
+    )
+    acceptIncoming(mailboxSource(wire, SHARED_ADDRESS))
+    for (let i = 0; i < 4; i++) {
+      const run = await runInboundEdielMailEngine({
+        environment,
+        actorUserId: users[2].id,
+        sharedOnly: true,
+        force: true,
+        resumeDurableE66: true,
+      })
+      expect(run.failedJobs).toBe(0)
+      if (i === 0) expect(run).toMatchObject({ fetchedMessages: 1, storedEmails: 1, processedJobs: 1 })
+    }
+    const { listEdielMessages } = await import('@/lib/ediel/db')
+    const rows = await listEdielMessages({ companyId: company, direction: 'inbound', family: 'UTILTS' })
+    expect(rows).toHaveLength(1)
+    const [message] = rows
+    expect(message).toMatchObject({
+      message_code: 'E66',
+      customer_id: customerId,
+      site_id: siteId,
+      metering_point_id: pointId,
+    })
+    const { readUtiltsIssuerIdentityAuthority, utiltsIssuerIdentityFacts } = await import(
+      '@/lib/ediel/utilts/issuerIdentityAuthority'
+    )
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const policy = resolveCanonicalMessagePolicy(message)!
+    const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
+    const issuer = utiltsIssuerIdentityFacts({ authority, message, policy })
+    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
+    if (simulated) expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
+    else
+      expect(issuer).toMatchObject({ status: 'held', holdReason: 'ediel_utilts_identity_history_coverage_unavailable' })
+    const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
+    const { NextRequest } = await import('next/server')
+    const res = await POST(
+      new NextRequest('http://localhost/api/internal/billing/generate-underlay', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': crypto.randomUUID(),
+          Origin: 'http://localhost',
+        },
+        body: JSON.stringify({
+          billing_month: startDate.slice(0, 7),
+          expected_company_id: company,
+          expected_actor_user_id: users[2].id,
+        }),
+      }),
+    )
+    const { data } = await res.json()
+    if (simulated) expect(normalizationErrors).toContain('utilts_consumption_grid_owner_changed')
+    expect(data).toMatchObject({
+      sourceRows: 0,
+      needsReview: 1,
+      readyForPricing: 0,
+      results: [{ status: 'needs_review', underlayId: null, historyNeed: { customerId, meteringPointId: pointId } }],
+    })
+    expect(res.ok).toBe(true)
+    stack.signIn(REGISTRAR, company)
+    const month = startDate.slice(0, 7)
+    const view = (await import('@/app/admin/billing/page')).default
+    const screen = () => page(view({ searchParams: Promise.resolve({ month }) }))
+    const before = await screen()
+    const update = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find((r) => r.includes('Uppdatera fakturaunderlag'))
+    expect(update).toBeTruthy()
+    const fields = Object.fromEntries(
+      Array.from(update!.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), (v) => [v[1], v[2]]),
+    )
+    const { prepareInvoiceDraftsAction } = await import('@/app/admin/billing/actions')
+    const prepared = await submit(prepareInvoiceDraftsAction, fields)
+    expect(prepared).toMatchObject({ prepared: '1', month })
+    const after = await screen()
+    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(true)
+    expect(after.includes('name="approval_selection_sha256"')).toBe(false)
+    expect(boundary.deliveries).toHaveLength(1)
+  }, 120000)
+}
