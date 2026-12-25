@@ -229,7 +229,10 @@ async function processInboundUtiltsMessageOnce(params: {
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
   ) => Promise<void>
   holdDurableE66PrelinkedMixed?: (assessmentId: string) => Promise<void>
-  reviewDurableE66Points?: (missing: string[], readErrors: string[]) => Promise<boolean>
+  reviewDurableE66Points?: (missing: string[], readErrors: string[], ordinaryPoints: boolean) => Promise<boolean>
+  commitDurableE66PointDelivery?: (
+    command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
+  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void> }>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
@@ -322,10 +325,13 @@ async function processInboundUtiltsMessageOnce(params: {
     message,
     facts: projection.facts,
   })
+  let ordinaryPoints = false
   if (params.reviewDurableE66Points && message.message_code === 'E66') {
     const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
       ? [t.externalMeteringPointId] : [])
-    if (missing.length && await params.reviewDurableE66Points(missing, pointReadErrors)) {
+    ordinaryPoints = Boolean(params.commitDurableE66PointDelivery && !message.grid_owner_data_request_id &&
+      missing.length && !pointReadErrors.length && transactionMatches.some(t => t.matchStatus === 'matched'))
+    if (missing.length && await params.reviewDurableE66Points(missing, pointReadErrors, ordinaryPoints)) {
       return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
     }
   }
@@ -380,7 +386,7 @@ async function processInboundUtiltsMessageOnce(params: {
 
   const finalRuntime = evaluate(runtimeSourceMessage)
   // The source link is stored only after the SG11 hold decision and before effects.
-  if (!classifyMixed) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  if (!classifyMixed && !ordinaryPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
 
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
@@ -554,6 +560,41 @@ async function processInboundUtiltsMessageOnce(params: {
         ingestedMeterValueId: id, ingestedMeterValueIds: id ? [id] : [], billingUnderlayId: null,
       }
     }
+  }
+  if (ordinaryPoints && params.commitDurableE66PointDelivery) {
+    const members = prepareMixedDurableE66(runtime, structuralDecisionRequired)
+    if (!companyId || requestReview || canonicalLinks.matchedDataRequest || !members ||
+        !members.some(row => row.disposition === 'accepted') ||
+        !members.some(row => row.disposition === 'processability_rejected') ||
+        members.some(row => row.disposition !== 'accepted' && (
+          row.disposition !== 'processability_rejected' || row.issues.length !== 1 ||
+          row.issues[0].code !== 'UTILTS_E66_UNKNOWN_METERING_POINT' || row.issues[0].utiltsErrCode !== 'E10'
+        ))) {
+      const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
+        ? [t.externalMeteringPointId] : [])
+      if (await params.reviewDurableE66Points?.(missing, pointReadErrors, false)) {
+        return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+      }
+      throw new Error('e66_point_delivery_unsupported')
+    }
+    const contracts = await prepareCurrentContracts()
+    if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
+      await captureOwnedE66TechnicalSyntax(message, actorUserId)
+    }
+    const { finish, checkpoint } = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
+      actorUserId, companyId, environment: message.environment, sourceMessageId: message.id, messageCode: 'E66',
+      rawPayload: message.raw_payload ?? '', contracts,
+      transactions: buildUtiltsTransactionPersistencePayload({
+        messageCode: 'E66', transactions: runtime.facts.transactions, rawPayload: message.raw_payload,
+        dispositions: transactionDispositions, matches: transactionMatches,
+      }),
+    }), canonicalAssessmentId)
+    const ackIds = await createUtiltsRuntimeAcks({
+      actorUserId, sourceMessage: runtimeSourceMessage, ackPlan, transactionDispositions, testCaseCode: runtimeTestCaseCode,
+      pointCheckpoint: checkpoint,
+    })
+    await finish()
+    return { message, matchedDataRequest: null, ackIds, durableQualificationCommitted: true }
   }
   if (classifyMixed && params.commitDurableE66MixedQualification) {
     const members = prepareMixedDurableE66(runtime, structuralDecisionRequired)

@@ -1,4 +1,4 @@
-// r4456: 21.1, 19.0, 15.4, NY.29, NY.54
+// r4456: 24.6, 21.1, 19.0, 15.4, NY.29, NY.54
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { randomUUID } from 'node:crypto'
 import { recountEdifactUnt } from './helpers/recountEdifactUnt'
@@ -54,6 +54,17 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
   await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
   await applyForwardMigration(stack.db(), '20270120601000_e66_unknown_point')
+  const testOwners = async () => (await stack.db().query<{ body: string }>(
+    `select prosrc as body from pg_proc where oid in (
+      'gridex_e66_intake.require_supported_mixed_source_v1(uuid,text,uuid,uuid,uuid)'::regprocedure,
+      'public.gridex_step_mixed_e66_worker_v1(uuid,text,uuid,uuid,text,uuid,text,uuid,uuid,jsonb)'::regprocedure
+    ) order by oid`,
+  )).rows
+  const previous = await testOwners()
+  expect(previous).toHaveLength(2)
+  for (const owner of previous) expect(owner.body).toContain("p_environment IS DISTINCT FROM 'test'")
+  await applyForwardMigration(stack.db(), '20270120646001_e66_point_delivery')
+  expect(await testOwners()).toEqual(previous)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -232,7 +243,7 @@ it.each(principals.slice(0, 3))(
         false,
         next,
       ).raw
-    const inject = async (payload: string, interrupt = false) => {
+    const inject = async (payload: string, interrupt: boolean | 'after_metering' = false) => {
       const source = Buffer.from(
         [
           'From: sender@example.invalid',
@@ -252,7 +263,32 @@ it.each(principals.slice(0, 3))(
           resumeDurableE66: true,
           allowTestEnvironmentBusinessEffects: true,
         })
-        if (interrupt && i === 0) {
+        if (interrupt === 'after_metering' && i === 0) {
+          expect(JSON.stringify(run.debug.autoProcessErrors)).toContain('interrupted_test_completion')
+          expect(await rows(
+            `select j.next_ordinal, d.normalized_at is null as pending,
+                    (select count(*)::int from gridex_e66_metering_stage.mixed_effects e where e.source_id=w.source_id) hours,
+                    (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id and a.message_family='APERAK') replies
+             from gridex_e66_intake.work w join gridex_e66_intake.point_deliveries d using(source_id)
+             join gridex_e66_metering_stage.mixed_jobs j using(source_id)
+             where w.company_id=$1 and d.completed_at is null`, [c.id],
+          )).toEqual([{ next_ordinal: 8, pending: true, hours: 8, replies: 0 }])
+          await stack.db().exec(`drop trigger interrupt_point_step on gridex_e66_metering_stage.mixed_effects;
+          update gridex_e66_intake.work set lease_until=now()-interval '1 second', ready_at=now()-interval '1 second'
+          where company_id='${c.id}' and phase='qualification'`)
+        } else if (interrupt === 'after_metering' && i === 1) {
+          expect(run.debug.autoProcessErrors).toHaveLength(1)
+          expect(await rows(
+            `select gridex_e66_intake.request_upgrade_state_v1(w.source_id) as resume,
+                    (select count(*)::int from gridex_e66_metering_stage.mixed_effects e where e.source_id=w.source_id) hours,
+                    (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id and a.message_family='APERAK') replies
+             from gridex_e66_intake.work w join gridex_e66_intake.point_deliveries d using(source_id)
+             where w.company_id=$1 and d.completed_at is null`, [c.id],
+          )).toEqual([{ resume: 'qualify_normally', hours: 24, replies: 0 }])
+          await stack.db().exec(`drop trigger interrupt_point_reply on ediel_messages;
+          update gridex_e66_intake.work set lease_until=now()-interval '1 second', ready_at=now()-interval '1 second'
+          where company_id='${c.id}' and phase='qualification'`)
+        } else if (interrupt && i === 0) {
           expect(JSON.stringify(run.debug.autoProcessErrors)).toContain('interrupted_test_completion')
           await stack.db().exec(`drop trigger interrupt_finish on gridex_e66_intake.registration_rejections;
           update gridex_e66_intake.work set lease_until=now()-interval '1 second', ready_at=now()-interval '1 second'
@@ -360,20 +396,37 @@ it.each(principals.slice(0, 3))(
         'RFF+E66:' + unknown.match(/BGM\+[^+]+\+([^+]+)/)?.[1],
       ])
         expect(err).toContain(part)
-      const known = make(13)
+      // A new physical transaction for the missing point, alongside a
+      // complete day owned by the active supply. Neither reuses the first IDE.
+      const known = make(14)
+      const missing = make(14, 2, pending.point)
       const mixed = recountEdifactUnt(
-        known.replace('UNT+', unknown.slice(unknown.indexOf('IDE+24+'), unknown.indexOf('UNT+')) + 'UNT+'),
+        known.replace('UNT+', missing.slice(missing.indexOf('IDE+24+'), missing.indexOf('UNT+')) + 'UNT+'),
       )
+      const received = [{ customer_id: account.customer, hours: 24, kwh: c.n * 24 }]
+      await stack.db().exec(`create trigger interrupt_point_step before insert on gridex_e66_metering_stage.mixed_effects
+        for each row when (new.ordinal=8) execute function pg_temp.block_completion();
+        create trigger interrupt_point_reply before insert on ediel_messages
+        for each row when (new.direction='outbound' and new.message_family='APERAK')
+        execute function pg_temp.block_completion()`)
+      await inject(mixed, 'after_metering')
       await inject(mixed)
       expect(await cases()).toEqual(expectedCase)
-      expect(await totals()).toEqual([])
-      expect(
-        await rows(
-          `select w.phase,w.ready_at>now() as deferred,w.lease_token is null released
-      from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where w.company_id=$1 and m.raw_payload=$2`,
-          [c.id, mixed],
-        ),
-      ).toEqual([{ phase: 'qualification', deferred: true, released: true }])
+      expect(await totals()).toEqual(received)
+      const answers = await rows<{ raw_payload: string }>(
+        `select a.message_family,a.raw_payload,w.phase
+         from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id
+         join ediel_messages a on a.related_message_id=w.source_id and a.company_id=w.company_id
+         where w.company_id=$1 and m.raw_payload=$2 order by a.message_family`,
+        [c.id, mixed],
+      )
+      expect(answers).toMatchObject(['APERAK', 'CONTRL', 'UTILTS_ERR'].map(message_family => ({
+        message_family, phase: 'points_complete',
+      })))
+      expect(answers[0].raw_payload).toContain('RFF+ACW:' + known.match(/IDE\+24\+([^']+)/)?.[1])
+      expect(answers[2].raw_payload).toContain('RFF+TN:' + missing.match(/IDE\+24\+([^']+)/)?.[1])
+      expect(answers[2].raw_payload).toContain('LOC+172+' + pending.point + '::9')
+      expect(answers[2].raw_payload).toContain('STS+E01::260+41+E10::260')
 
       // A read error must be retained for review, never converted into E10.
       const unreadable = '735999888000000055'
@@ -407,19 +460,19 @@ it.each(principals.slice(0, 3))(
         await rows(`select count(*)::int as n from ediel_messages where company_id=$1 and message_family='UTILTS_ERR'`, [
           c.id,
         ]),
-      ).toEqual([{ n: 1 }])
+      ).toEqual([{ n: 2 }])
       expect(
         await rows(
           `select count(*)::int as n from gridex_e66_intake.work where company_id=$1 and phase='qualification'
       and lease_token is null and ready_at>now()`,
           [c.id],
         ),
-      ).toEqual([{ n: 3 }])
-      expect(await totals()).toEqual([])
+      ).toEqual([{ n: 2 }])
+      expect(await totals()).toEqual(received)
     }
     const last = make(15, c.n, account.point, c.n === 2 ? c.n + 10 : undefined)
     await inject(last)
-    await inject(make(14))
+    if (c.n !== 3) await inject(make(14))
     if (c.n === 1) await inject(last)
     const expected = [{ customer_id: account.customer, hours: 48, kwh: c.n * 48 }]
     if (c.n === 2) expected.push({ customer_id: next, hours: 24, kwh: (c.n + 10) * 24 })
@@ -432,7 +485,7 @@ it.each(principals.slice(0, 3))(
     where w.company_id=$1 and w.phase='complete' group by 1,2 order by 1`,
         [c.id],
       ),
-    ).toEqual([{ message_family: 'APERAK', ack_outcome: 'positive', n: 2 }])
+    ).toEqual([{ message_family: 'APERAK', ack_outcome: 'positive', n: c.n === 3 ? 1 : 2 }])
     if (c.n === 1)
       expect(
         await rows(
@@ -467,6 +520,59 @@ it.each(principals.slice(0, 3))(
       expect(JSON.stringify(corrected.underlayResult)).toContain('billing_source_finalized_underlay_requires_correction')
       expect(await totals()).toEqual([{ customer_id: account.customer, hours: 48, kwh: 96 }])
       expect(await invoices()).toEqual([{ ...drafts[0], status: 'issued' }])
+    }
+    if (c.n === 3 && process.env.GRIDEX_E66_SIZE_POINTS) {
+      // GRIDEX_E66_SIZE_POINTS=13: 22,680 bytes, 12 known hourly series and
+      // one unknown. At 9ae1b220e the 60 s claim expired during APERAK
+      // creation (60.848 s locally). The threshold depends on the machine,
+      // so verify receipts on replay instead of asserting an elapsed time.
+      const points = Number(process.env.GRIDEX_E66_SIZE_POINTS)
+      expect(Number.isSafeInteger(points) && points >= 2 && points <= 100).toBe(true)
+      const wires: string[] = []
+      for (let index = 0; index < points; index++) {
+        const prefix = '735999888' + (20000000 + index)
+        const sum = Array.from(prefix).reduce((a, v, i) => a + Number(v) * (i % 2 === 0 ? 3 : 1), 0)
+        const external = prefix + ((10 - (sum % 10)) % 10)
+        if (index < points - 1) {
+          await rows(
+            `insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,
+                ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+              select gen_random_uuid(),company_id,customer_id,site_id,customer_site_id,$1,$1,$1,
+                grid_owner_id,grid_owner_ediel_id,grid_area_code from metering_points where id=$2 and company_id=$3`,
+            [external, account.pointId, c.id],
+          )
+        }
+        wires.push(make(14, c.n, external))
+      }
+      const body = wires.slice(1).map(wire => wire.slice(wire.indexOf('IDE+24+'), wire.indexOf('UNT+'))).join('')
+      const payload = recountEdifactUnt(wires[0].replace('UNT+', body + 'UNT+'))
+      // PGlite reads Date.now(). Keep the synthetic business date but let
+      // the database lease run at actual wall speed for the size sweep.
+      const base = Date.now()
+      const started = performance.now()
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => base + Math.floor(performance.now() - started))
+      try {
+        await inject(payload)
+      } finally {
+        clock.mockRestore()
+        console.info({ points, bytes: Buffer.byteLength(payload), elapsedMs: Math.round(performance.now() - started) })
+      }
+      await inject(payload)
+      expect(await rows(
+        `select w.phase,
+           (select count(*)::int from normalized_metering_values v where v.source_message_id=w.source_id) hours,
+           (select count(distinct v.metering_point_id)::int from normalized_metering_values v
+              where v.source_message_id=w.source_id) meters,
+           (select count(*)::int from gridex_e66_metering_stage.mixed_chunk_receipts r where r.source_id=w.source_id) chunks,
+           (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id and a.message_family='APERAK') accepted,
+           (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id and a.message_family='UTILTS_ERR') rejected
+         from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id
+         where w.company_id=$1 and m.raw_payload=$2`,
+        [c.id, payload],
+      )).toEqual([{
+        phase: 'points_complete', hours: 24 * (points - 1), meters: points - 1, chunks: 3 * (points - 1),
+        accepted: points - 1, rejected: 1,
+      }])
     }
   },
   360000,

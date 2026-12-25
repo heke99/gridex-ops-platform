@@ -773,6 +773,7 @@ export function sourceRequestsApplicationAcknowledgement(sourceMessage: EdielMes
 }
 
 export async function createUtiltsRuntimeAcks(params: {
+  pointCheckpoint?: () => Promise<void>
   actorUserId: string
   sourceMessage: EdielMessageRow
   ackPlan: ReturnType<typeof runUtiltsRuntimeForMessage>['ackPlan']
@@ -824,6 +825,7 @@ export async function createUtiltsRuntimeAcks(params: {
     if (!companyId) throw new Error('UTILTS transaktionskvittens saknar tenantkoppling')
 
     for (const [dispositionIndex, disposition] of transactionDispositions.entries()) {
+      if (params.pointCheckpoint) await params.pointCheckpoint()
       // Unknown internal evidence is not a national rejection and must never
       // fall through to positive APERAK, even when the sender requested one.
       if (disposition.disposition === 'internal_review' || disposition.responseType === 'none') continue
