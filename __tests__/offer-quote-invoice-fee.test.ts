@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { resolvePublicContractOffer } from "@/lib/website/publicContracts";
@@ -99,6 +99,8 @@ function offer(amount: number): PublicContractOffer {
 }
 
 beforeEach(() => {
+  // From 2027-01-01 a consumer cannot get a quote with an invoice fee, so the older cases state their own day.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-08-01T10:00:00Z") });
   vi.mocked(resolvePublicContractOffer).mockReset();
   vi.mocked(resolvePricingConfiguration).mockReset();
   vi.mocked(resolveBasePriceSourceValues).mockReset();
@@ -131,7 +133,26 @@ beforeEach(() => {
   vi.mocked(resolveBasePriceSourceValues).mockResolvedValue({});
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("website quote invoice fee", () => {
+  it.each([
+    ["2026-12-31T22:59:59Z", "private", 19, null],
+    ["2026-12-31T23:00:00Z", "private", 19, "invoice_fee_not_allowed_for_consumer"],
+    ["2027-02-01T10:00:00Z", "business", 19, null],
+    ["2027-02-01T10:00:00Z", "private", 0, null],
+  ] as const)("at %s a %s customer with fee %s gets %s", async (now, customerType, fee, code) => {
+    vi.setSystemTime(new Date(now));
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(fee));
+    const quote = calculateOfferQuote({ client, offerReference: "offer_quote_v1", priceArea: "SE3", annualConsumptionKwh: 5000, startDate: "2027-03-01", customerType });
+    if (code) {
+      await expect(quote).rejects.toMatchObject({ code, status: 422 });
+      expect(persistWebsiteQuote).not.toHaveBeenCalled();
+    } else await expect(quote).resolves.toMatchObject({ lines: expect.any(Array) });
+  });
+
   it("includes a hidden invoice fee in quote lines", async () => {
     vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(19));
 

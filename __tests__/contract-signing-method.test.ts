@@ -184,9 +184,16 @@ describe("admin intake signing choice", () => {
       contractSigningMethod: "uploaded_signed", signedAgreementFile: new File(["%PDF-1.4"], "avtal.pdf", { type: "application/pdf" }),
     });
     expect(validateContractSigningChoice(manual)).toEqual({ invoiceFeeSek: expect.stringMatching(/fakturaavgift.*0/i) });
-    for (const invoiceFeeSek of [0, 29]) {
-      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek })).toEqual({});
-    }
+    // En avgift över 0 går för en konsument bara till och med 2026 (elmarknadslagen 12 kap. 28 §).
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-31T22:59:59Z") });
+    try {
+      for (const invoiceFeeSek of [0, 29]) {
+        expect(validateContractSigningChoice({ ...manual, invoiceFeeSek })).toEqual({});
+      }
+      vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek: 0 })).toEqual({});
+      expect(validateContractSigningChoice({ ...manual, invoiceFeeSek: 29 })).toEqual({ invoiceFeeSek: expect.stringMatching(/ska vara 0 kr/) });
+    } finally { vi.useRealTimers(); }
     expect(validateContractSigningChoice({ ...manual, contractOfferId: "offer-1" })).toEqual({});
     expect(validateContractSigningChoice({ ...manual, contractSigningMethod: "draft", signedAgreementFile: null })).toEqual({});
     expect(validateContractSigningChoice({ ...manual, requireContractSigningChoice: false })).toEqual({});

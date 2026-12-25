@@ -2,7 +2,7 @@ import { queueAdvice } from '@/lib/admin/operatorReadAdvice'
 import { isUuid } from '@/lib/validation/uuid'
 import {
   ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
-  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
+  SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, finalInvoiceDeadline, SUPPLY_END_TASK_UNVERIFIED_COPY,
   WORK_QUEUE_TASK_STATUSES, readSupplyEndTaskReviewIds,
 } from '@/lib/admin/supplyEndTaskReview'
 import { formatE66ImportProgress, readE66ImportProgress } from '@/lib/ediel/operations/e66ImportProgress'
@@ -77,6 +77,7 @@ type QueueItem = {
   operationId?: string | null
   taskCompanyId?: string
   isSupplyEndTask?: boolean
+  finalInvoice?: { text: string; urgent: boolean } | null
   supplyEndReviewRequired?: boolean
   actionRequired?: boolean | null
   source: string
@@ -478,7 +479,7 @@ export default async function AdminWorkQueuePage() {
       supabase,
       'customer_operation_tasks',
       companyId,
-      'id, company_id, customer_id, task_type, status, priority, title, description, created_at',
+      'id, company_id, customer_id, task_type, status, priority, title, description, created_at, due_at',
       [{ column: 'status', op: 'or', value: `status.in.(${WORK_QUEUE_TASK_STATUSES.join(',')}),and(task_type.eq.${SUPPLY_END_TASK_TYPE},status.in.(${ACTIVE_SUPPLY_END_TASK_STATUSES.join(',')}))` }],
       customerIds,
       80,
@@ -621,6 +622,7 @@ export default async function AdminWorkQueuePage() {
       source: 'Ärende',
       taskCompanyId: row.company_id === customer.company_id ? customer.company_id ?? undefined : undefined,
       isSupplyEndTask: row.task_type === SUPPLY_END_TASK_TYPE,
+      finalInvoice: row.task_type === SUPPLY_END_TASK_TYPE ? finalInvoiceDeadline(row.due_at) : null,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: textValue(row.title) ?? taskTypeLabel(row.task_type),
@@ -732,6 +734,12 @@ export default async function AdminWorkQueuePage() {
     if (known || review?.qualifiedTaskIds.has(item.id)) return { ...item, ...SUPPLY_END_TASK_CONFIRMATION_COPY }
     return item
   })
+  for (const item of reviewedItems) {
+    const deadline = item.source === 'Ärende' ? exactSupplyEndTasks.get(item.id)?.finalInvoice : null
+    if (!deadline) continue
+    item.description = `${item.description} ${deadline.text}`
+    if (deadline.urgent) item.priority = 'critical'
+  }
   // The summary and the fallback both point at a generic customer card.
   // Keep the dedicated request, dispatch and supply-end decisions intact.
   for (const item of reviewedItems) {

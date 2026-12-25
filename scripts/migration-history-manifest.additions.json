@@ -914,6 +914,11 @@
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1",
     "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
     "20270120653001_e66_stuck_delivery_decisions.sql": "e4179c21ed26b5999e55cd2c2fa96a07528a20c2cda5bac10e9b74939ce7fec9",
-    "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a"
+    "20270120655001_production_attestation.sql": "3cb44d5070656e1d99ad26df7b58523fe26a509ab17fc2d9b6deca6bdd5f0f4a",
+    "20270120655101_z03l_corrected_switch_withdrawn.sql": "f458910080b34ae925b8cf3a844a979f66d06d1f9e4cbffe91a08c97cf50e7b5",
+    "20270120655201_confirmed_switch_never_failed.sql": "babfbc2c10674b2c85c2283b365758d9cec8791e4c1aa8ad3fa392b0fdb0fd73",
+    "20270120655301_confirmed_switch_before_customer_ending.sql": "a2278555ff017a0b30f19457507274b5d2a8d1ffa206f36a83bb8bfa011de64a",
+    "20270120655401_company_invoice_reference.sql": "134f4c414bc85947255bef5527ffd0ef57caef2a9f8ce920cd922eaf00c1e1db",
+    "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661"
   }
 }

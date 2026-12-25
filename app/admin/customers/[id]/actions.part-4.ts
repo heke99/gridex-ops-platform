@@ -13,6 +13,7 @@ import { MASTERDATA_PERMISSIONS } from "@/lib/admin/masterdataPermissions"
 
 import { supabaseService } from "@/lib/supabase/service"
 import { companyEndingRefusal } from "@/lib/customer-contracts/waitingNewBusiness"
+import { hasConfirmedSwitchAhead } from "@/lib/customer-contracts/confirmedSwitchEnding"
 import { syncCustomerOperationsForCustomer } from "@/lib/operations/db"
 
 
@@ -626,6 +627,10 @@ export async function registerCustomerLifecycleDecisionAction(
   // NY.68: ett tecknat avtal som bolaget avvisar eller avbryter väntar på ett godkänt aktörstest. Kundens ånger går alltid.
   if (decisionType !== "withdrawal" && await companyEndingRefusal({ companyId, customerId, contractId: selectedContractId, endedBy: "supplier" })) {
     redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=waits#lifecycle-decisions`);
+  }
+  // Ett bekräftat byte som inte har börjat återtas först. Kundens ånger går alltid.
+  if (decisionType !== "withdrawal" && scopeType === "customer" && await hasConfirmedSwitchAhead({ companyId, customerId })) {
+    redirect(`/admin/customers/${encodeURIComponent(customer.id)}?tab=lifecycle-decisions&decision=confirmed-switch#lifecycle-decisions`);
   }
 
   let switchContext: Record<string, unknown> | null = null;

@@ -5,7 +5,8 @@ import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { requireAdminActionAccess } from '@/lib/admin/guards'
 import { resolveAdminSelectedCompanyReadScope } from '@/lib/tenant/adminScope'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
-import { BillingSettingsSaveError, saveCompanyBillingSettings, type BillingSettingsSaveErrorCode } from '@/lib/billing/billingSettings'
+import { parseInvoiceReferenceForm, type InvoiceReferenceActionState } from '@/lib/billing/invoiceReferenceModel'
+import { BillingSettingsSaveError, saveCompanyBillingSettings, saveCompanyInvoiceReference, type BillingSettingsSaveErrorCode } from '@/lib/billing/billingSettings'
 import {
   BILLING_SETTINGS_PERMISSION,
   parseBillingSettingsForm,
@@ -28,6 +29,50 @@ const SAVE_ERRORS: Record<BillingSettingsSaveErrorCode, string> = {
   billing_settings_save_failed: 'Faktureringsinställningarna kunde inte sparas. Försök igen.',
 }
 
+/** Behörighet och bolag prövas på servern. Formuläret visar bara vilket bolag sidan gällde. */
+async function settingsScope(formData: FormData): Promise<{ refusal: string } | { actor: Awaited<ReturnType<typeof requireAdminActionAccess>>; companyId: string }> {
+  let actor: Awaited<ReturnType<typeof requireAdminActionAccess>>
+  try {
+    actor = await requireAdminActionAccess([BILLING_SETTINGS_PERMISSION])
+  } catch {
+    return { refusal: FORBIDDEN }
+  }
+  const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
+  if (!companyId) return { refusal: 'Välj ett bolag innan du ändrar faktureringsinställningar.' }
+  const shown = formData.getAll('expected_company_id')
+  if (shown.length !== 1 || shown[0] !== companyId) {
+    return { refusal: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och kontrollera inställningarna igen.' }
+  }
+  try {
+    await requireCompanyOperationalForWrites(companyId)
+  } catch (error) {
+    return { refusal: error instanceof Error ? error.message : SAVE_ERRORS.billing_settings_company_not_operational }
+  }
+  return { actor, companyId }
+}
+
+/** Sparar hänvisningarna till fakturan. De används inte på någon faktura ännu. */
+export async function saveInvoiceReferenceAction(
+  _previous: InvoiceReferenceActionState,
+  formData: FormData,
+): Promise<InvoiceReferenceActionState> {
+  const scope = await settingsScope(formData)
+  if ('refusal' in scope) return { status: 'error', message: scope.refusal }
+  const parsed = parseInvoiceReferenceForm(formData)
+  if (!parsed.ok) return { status: 'error', message: 'Kontrollera de markerade fälten.', fieldErrors: parsed.fieldErrors }
+  try {
+    const receipt = await saveCompanyInvoiceReference({
+      companyId: scope.companyId, actorUserId: scope.actor.userId, expectedRevision: parsed.expectedRevision, values: parsed.values,
+    })
+    if (!receipt.changed) return { status: 'unchanged', revision: receipt.revision, message: 'Inga ändringar att spara.' }
+    revalidatePath('/admin/billing/settings')
+    revalidatePath('/admin/operations/lagkrav')
+    return { status: 'saved', revision: receipt.revision, message: 'Uppgifterna är sparade. De läggs inte på fakturan ännu.' }
+  } catch (error) {
+    return { status: 'error', message: SAVE_ERRORS[error instanceof BillingSettingsSaveError ? error.code : 'billing_settings_save_failed'] }
+  }
+}
+
 /**
  * Saves the selected company's payment terms and invoice profile. The company comes from the
  * server-validated selection only; the form's expected_company_id just proves the page showed the
@@ -37,23 +82,9 @@ export async function saveBillingSettingsAction(
   _previous: BillingSettingsActionState,
   formData: FormData,
 ): Promise<BillingSettingsActionState> {
-  let actor: Awaited<ReturnType<typeof requireAdminActionAccess>>
-  try {
-    actor = await requireAdminActionAccess([BILLING_SETTINGS_PERMISSION])
-  } catch {
-    return { status: 'error', message: FORBIDDEN }
-  }
-  const { companyId } = await resolveAdminSelectedCompanyReadScope(actor, { allowMissing: true })
-  if (!companyId) return { status: 'error', message: 'Välj ett bolag innan du ändrar faktureringsinställningar.' }
-  const shown = formData.getAll('expected_company_id')
-  if (shown.length !== 1 || shown[0] !== companyId) {
-    return { status: 'error', message: 'Bolagsvalet har ändrats sedan sidan visades. Ladda om sidan och kontrollera inställningarna igen.' }
-  }
-  try {
-    await requireCompanyOperationalForWrites(companyId)
-  } catch (error) {
-    return { status: 'error', message: error instanceof Error ? error.message : SAVE_ERRORS.billing_settings_company_not_operational }
-  }
+  const scope = await settingsScope(formData)
+  if ('refusal' in scope) return { status: 'error', message: scope.refusal }
+  const { actor, companyId } = scope
 
   const parsed = parseBillingSettingsForm(formData)
   if (!parsed.ok) return { status: 'error', message: 'Kontrollera de markerade fälten.', fieldErrors: parsed.fieldErrors }
