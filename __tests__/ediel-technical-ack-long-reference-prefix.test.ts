@@ -9,6 +9,8 @@ import {createHash} from 'node:crypto'
 import {existsSync,readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {PGlite} from '@electric-sql/pglite'
+import {isCaptured} from './helpers/forwardMigration'
+import {CAPTURE_BEFORE_COLLECTION_12,canonicalSchemaForPglite} from './helpers/fullCanonicalSchemaDatabase'
 import {afterAll,afterEach,beforeAll,beforeEach,describe,expect,it} from 'vitest'
 
 const schema=readFileSync(resolve('supabase/schema.sql'),'utf8')
@@ -27,10 +29,12 @@ const prefixParentLookup=" SELECT * INTO source FROM public.ediel_messages WHERE
 const currentParentLookup=" SELECT parent.* INTO source FROM public.ediel_messages parent WHERE parent.id=m.related_message_id AND parent.direction='inbound' AND parent.environment=m.environment AND (parent.company_id=m.company_id OR parent.company_id IS NULL) AND EXISTS(\n   SELECT FROM gridex_ediel_technical_ack.sources receipt WHERE receipt.source_message_id=parent.id AND receipt.company_id=m.company_id\n    AND receipt.environment=parent.environment AND receipt.status='ready' AND receipt.source_received_at IS NOT DISTINCT FROM parent.message_received_at\n    AND receipt.payload_sha256=encode(sha256(convert_to(parent.raw_payload,'UTF8')),'hex')) FOR SHARE;"
 type Epoch=keyof typeof epochHashes
 const digest=(text:string)=>createHash('sha256').update(text).digest('hex')
-function definition(name:string){
- const start=schema.indexOf('CREATE FUNCTION '+name+'(')
+// The epochs below are historical. 20270120540500 rewrote the lookup of this guard, so its text comes from the capture before that.
+const guardSchema=isCaptured('20270120540500_ediel_contrl_original_lookup.sql')?canonicalSchemaForPglite(CAPTURE_BEFORE_COLLECTION_12):schema
+function definition(name:string,source=name==='gridex_ediel_technical_ack.require_contrl_v1'?guardSchema:schema){
+ const start=source.indexOf('CREATE FUNCTION '+name+'(')
  if(start<0)throw Error('actual_function_missing:'+name)
- const rest=schema.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
+ const rest=source.slice(start),delimiter=rest.match(/AS (\$[^$]*\$)/)?.[1]
  if(!delimiter)throw Error('actual_function_body_missing:'+name)
  const end=rest.indexOf(delimiter+';',rest.indexOf(delimiter)+delimiter.length)
  if(end<0)throw Error('actual_function_end_missing:'+name)

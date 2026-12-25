@@ -32,7 +32,7 @@ beforeAll(async () => {
     CREATE TABLE customer_supply_periods (id uuid primary key default gen_random_uuid(), company_id uuid,
       metering_point_id uuid, customer_id uuid, status text, start_date date, end_date date,
       actual_start_date date, actual_end_date date, market_start_at timestamptz, market_end_at timestamptz,
-      contract_id uuid, customer_contract_id uuid);
+      contract_id uuid, customer_contract_id uuid, source text, source_process text, source_message_id uuid, source_end_message_id uuid, metadata jsonb);
     CREATE TABLE customer_contracts (id uuid, company_id uuid, customer_id uuid, metering_point_id uuid,
       energy_direction text, status text, actual_start_date date, actual_start_at date, confirmed_start_date date,
       confirmed_start_at date, grid_owner_confirmed_start_at date, ediel_confirmed_start_at date, ends_at date);

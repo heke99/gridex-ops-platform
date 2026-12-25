@@ -2,10 +2,11 @@
 // Ett annullerat Z09D som aldrig har lämnat systemet släpper mätpunkten, och händelsen kan få ett nytt utkast.
 // Hela schemat med alla spärrar på vid annulleringen, två bolag, start i sommartid och vintertid. Inget sänds.
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
-import { applyForwardMigration } from './helpers/forwardMigration'
-import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+import { CAPTURE_BEFORE_COLLECTION_12, createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { draft, insertMessage, prepareProductionDrafts, reserve, scope, type Kind, type SqlRunner } from './helpers/productionDraftDatabase'
 import { cancellationRefusal } from '@/lib/ediel/production/draftCancellation'
 
@@ -36,14 +37,25 @@ beforeEach(async () => { await seed(`delete from gridex_received_sources.product
   do $$ begin if to_regclass('gridex_received_sources.production_contract_releases') is not null then delete from gridex_received_sources.production_contract_releases; end if; end $$`) })
 
 it('före ändringen sitter mätpunkten fast när utkastet är annullerat', async () => {
+  // Den nuvarande bilden innehåller redan ändringen. Läget före den finns bara i den tidigare bilden.
+  const captured = isCaptured(migrations[0] + '.sql'), current = db
+  if (captured) { db = await createFullCanonicalDatabase(CAPTURE_BEFORE_COLLECTION_12); await prepareProductionDrafts(run()) }
   const own = await make(1, 'start')
   await cancel(own.message)
   expect(await periods(1)).toHaveLength(1)
   expect(await reserve(run(), 1, 'start', own)).toMatchObject({ messageId: own.message })
   const later = ids()
   expect(await draft(run(), 1, 'later', later)).toMatchObject({ status: 'held', missing: ['production_contract_overlapping_owned_period'] })
+  if (captured) {
+    await db.exec(readFileSync(`supabase/migrations/${migrations[0]}.sql`, 'utf8'))
+    const fresh = await make(2, 'start')
+    expect(await periods(2)).toHaveLength(1)
+    await cancel(fresh.message)
+    expect(await periods(2)).toEqual([])
+    await db.close(); db = current
+  }
   for (const name of migrations) await applyForwardMigration(db, name)
-}, 60_000)
+}, 180_000)
 
 describe.each([[1, 2], [2, 1]])('bolag %i', (n, other) => {
   it('ett annullerat startutkast släpper perioden, loggas och kan göras om', async () => {

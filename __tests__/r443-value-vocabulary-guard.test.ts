@@ -24,6 +24,13 @@ beforeAll(async () => {
   const changes = later.flatMap((file) => {
     const source = readFileSync(join('supabase/migrations', file), 'utf8')
     const statements = [...source.matchAll(/ALTER TABLE (?:ONLY )?public\.\w+\s+(?:DROP|ADD) CONSTRAINT[^;]*;/gi)].map(match => match[0])
+    if (file === '20270120542202_brp_review_periods.sql') {
+      // Samma sak här: spärren tas bort och byggs om med format() i ett steg.
+      const drop = 'ALTER TABLE public.customer_operation_tasks DROP CONSTRAINT customer_operation_tasks_customer_id_state_check;'
+      expect(source).toContain(drop + '\n  EXECUTE format($check$ALTER TABLE public.customer_operation_tasks ADD CONSTRAINT customer_operation_tasks_customer_id_state_check')
+      expect(statements.filter(sql => sql === drop)).toHaveLength(1)
+      return statements.filter(sql => sql !== drop)
+    }
     if (file !== '20270120330000_ediel_match_production_reference.sql') return statements
     // DROP and the dynamically constructed multi-column CHECK are one operation.
     const drop = 'ALTER TABLE public.customer_operation_tasks DROP CONSTRAINT customer_operation_tasks_customer_id_state_check;'
