@@ -32,7 +32,14 @@ export default function AlarmMailSettings({ status, companies, feedback }: {
       ) : null}
       {status && status.withoutRecipient > 0 ? <p role="alert" className="text-sm font-semibold text-red-900">Öppna larm utan mottagare just nu: {status.withoutRecipient}.</p> : null}
       {status?.senderMissing ? <p role="alert" className="text-sm font-semibold text-red-900">Plattformens avsändaradress saknas. Inga larm skickas med e-post.</p> : null}
-      {status && status.notDelivered > 0 ? <p role="alert" className="text-sm font-semibold text-red-900">Larmmejl som inte har gått ut de senaste sju dagarna: {status.notDelivered}. Se Systemstatus.</p> : null}
+      {status && status.notDelivered > 0 ? (
+        <p role="alert" className="text-sm font-semibold text-red-900">
+          Det saknas bekräftad leverans för {status.notDelivered} larmmejl från de senaste sju dagarna.
+          {status.queuedAfterAttempt > 0 ? (
+            <> {status.queuedAfterAttempt} ligger kvar i kön efter ett sändningsförsök. Ett sådant mejl skickas inte automatiskt till en ny mottagare. Kontrollera leveransen innan du försöker igen.</>
+          ) : ' Se Systemstatus.'}
+        </p>
+      ) : null}
       <form action={saveAlarmMailSettingsAction} className="grid gap-4 sm:grid-cols-2">
         <label htmlFor="alarm-mail-recipient" className="text-sm font-semibold text-slate-900">Larmadress
           <input id="alarm-mail-recipient" name="recipientEmail" type="email" required maxLength={320} defaultValue={status?.recipientEmail ?? ''} className={FIELD} />

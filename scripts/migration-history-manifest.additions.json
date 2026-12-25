@@ -858,6 +858,7 @@
     "20270120573001_prodat_technical_parties.sql": "6e7bdf4922dda0c642f0934c5ecac6c5aa5bafa40d139f4fc44ccc4bf59c8ec9",
     "20270120574201_prodat_profile_coverage.sql": "d8dfd8d7661963832992532896780c313acd4c6b9569389b1bd1ca76b9d6a3bd",
     "20270120575001_metering_list_common_rule.sql": "72bfac2fce3fc0f83a2e4416a162e22a9ede6aa7dff22a4780a9ca7161f21fa2",
+    "20270120546000_alarm_mail_status_after_attempt.sql": "0f6944beb05de2ccaf6832fc1106e1528e817d3541a862ae8b4388c1d4a04825",
     "20270120576001_ediel_lock_order.sql": "bc30a55246c4c8c664f3d6b6832bc10e66b0aecbefc64385bbb550bf4144034b",
     "20270120577001_z05lk_confirmed_window.sql": "f1e8b5585161288f0dbc53d0feccbd6c3fc3d9f0f46f1f9b3a1a65cf7897d5f5",
     "20270120577101_planned_move_out_market_day.sql": "05da64faeb1a249c88ad3a7342d46e96c60eab19f888b21bc014d3a36f7b5b0c",

@@ -146,7 +146,7 @@ export async function runAlarmMail(): Promise<AlarmMailRun> {
   return run
 }
 
-export type AlarmMailStatus = { recipientEmail: string | null; sendingCompanyId: string | null; withoutRecipient: number; notDelivered: number; senderMissing: boolean }
+export type AlarmMailStatus = { recipientEmail: string | null; sendingCompanyId: string | null; withoutRecipient: number; notDelivered: number; queuedAfterAttempt: number; senderMissing: boolean }
 export async function readAlarmMailStatus(): Promise<AlarmMailStatus> {
   const data = (await rpc('gridex_ops_alarm_mail_status_v1')) as Omit<AlarmMailStatus, 'senderMissing'>
   return { ...data, senderMissing: !DEFAULT_FROM_EMAIL }
