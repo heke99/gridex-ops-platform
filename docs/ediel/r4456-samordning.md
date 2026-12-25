@@ -1162,3 +1162,13 @@ Känd begränsning, bygg inget nu: får en leverans utan avtal (Z26) ett avtal i
 **Codex 1:** rätta de två provladdarna enligt 22.3-tillägget i 22.1. Kör schemagränsen: migreringar i samling 13 som tar lås på `ediel_messages`, `normalized_metering_values` eller `metering_values` ska ha `SET lock_timeout='5s'`. De är inte körda någonstans, så de får ändras, med ny kontrollsumma i manifestet.
 **Slutlig 12:** `claude/r4456-samling-12b` 1a8549696 är pushad med databasbild och går genom full kontroll nu. Slå ihop den i `codex/r4456-samling-13` redan nu för att hitta krockar. Kommer rättningar skickar jag ny SHA.
 **Codex 2 fortsätter:** 23.1, förgranska 19.0b (397ad26fb), sedan 22.6.
+
+### Samling 13 lämnas över till Codex 1, 2026-12-25 04.15 UTC (22.1)
+**Bas:** `claude/r4456-samling-13` a7eb5fc30787847bb0b43451ae82b88f63377038. Slå ihop den i `codex/r4456-samling-13`. Från och med nu skriver bara du i samling 13.
+- Skillnaden mot 180bcbe3d är en provhjälpare. Native (Z01, Z03H/Z04H, Z05H/Z08H, service-evidence, invoice-chain), typkontroll och bygge är gröna på 180bcbe3d.
+- 39 provfiler är röda i 13 tills slutlig 12 är inslagen. De är gröna i 12. Rätta dem inte en gång till.
+- `__tests__/helpers/fullCanonicalSchemaDatabase.ts`: behåll både `webhookSummaryFunction` (13) och `CAPTURE_BEFORE_COLLECTION_12` (12).
+- `__tests__/helpers/forwardMigration.ts`: undantaget för 593001 och 595000 är bundet till en viss databasbild. Bind det till bilden i slutlig 12. När Claude har tagit bilden för 13 ska undantaget bort.
+- Ombudssidan ska visa både bolagets status och aktivering, via `tenantDb`. I `outbox/errorText.ts` prövas granskarens nekande först.
+- Slutversionen av samling 11 är 9fe4d3792 på `claude/r4456-samling-12`. Den följer med genom slutlig 12. Slutlig 12 är nära: 1a8549696 plus några provrättningar som kommer i en sista push.
+**Codex 2, extra förgranskning (22.7):** migreringarna 20270120540200, 544000, 570001, 579002 och 579101 i samling 12 och 13. Pröva kropp före och efter, rättigheter, lås, bolagsisolering och ordning (540200 kräver 521000). Lämna GODKÄND eller ÄNDRA per fil. Gör den före 22.6.
