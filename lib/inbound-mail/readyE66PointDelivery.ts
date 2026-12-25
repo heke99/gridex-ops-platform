@@ -4,16 +4,25 @@ import { supabaseService } from '@/lib/supabase/service'
 
 // A delivery may have several accepted IDEs. Evaluate each observation using
 // the ordinary meter-value matcher and its guarded, company-scoped writer.
-export async function readyE66PointDelivery(companyId: string, sourceId: string, checkpoint: () => Promise<void>) {
+// Only IDEs with every hour stored are passed in. Values that were already
+// evaluated are skipped, so a resumed claim spends its time on new work. Hours
+// that a newer file has replaced are evaluated with that file.
+export async function readyE66PointDelivery(
+  companyId: string, sourceId: string, storedTransactions: readonly string[], checkpoint: () => Promise<void>,
+) {
+  if (!storedTransactions.length) return
   const size = 16
-  for (let offset = 0; ; offset += size) {
+  let after = '00000000-0000-0000-0000-000000000000'
+  for (;;) {
     const { data: values, error } = await supabaseService.from('normalized_metering_values')
-      .select('id,source_metering_value_id,metering_point_id,period_start,period_end,billing_gate_status')
+      .select('id,source_metering_value_id,metering_point_id,period_start,period_end,billing_gate_evaluated_at')
       .eq('company_id', companyId).eq('source_message_id', sourceId).eq('revision_status', 'current')
-      .order('id').range(offset, offset + size - 1)
+      .in('source_transaction_reference', [...storedTransactions]).gt('id', after).order('id').limit(size)
     if (error) throw error
-    if (!values || (!offset && !values.length)) throw new Error('e66_point_delivery_values_required')
-    const pending = values.filter(row => row.billing_gate_status !== 'eligible')
+    if (!values) throw new Error('e66_point_delivery_values_required')
+    if (!values.length) return
+    after = values[values.length - 1].id
+    const pending = values.filter(row => !row.billing_gate_evaluated_at)
     const qualifiedValues = await loadQualifiedBillingValues(companyId, pending.map(row => row.id))
     for (const row of pending) {
       const meterId = row.source_metering_value_id
