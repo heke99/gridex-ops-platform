@@ -31,7 +31,7 @@ ok(!automation.includes('run_after: terminal ? null : retryAt'), 'terminal error
 ok(automation.includes('run_after: safeRunAfter(outcome.runAfter)'), 'job outcome update guards run_after')
 
 const shared = read('lib/ediel/flows/shared.ts')
-ok(shared.includes("import { createOutboxItem } from '@/lib/ediel/outbox/createOutboxItem'"), 'queuePreparedEdielMessage imports createOutboxItem')
+ok(/import \{ createOutboxItem(?:, \w+)* \} from '@\/lib\/ediel\/outbox\/createOutboxItem'/.test(shared), 'queuePreparedEdielMessage imports createOutboxItem')
 ok(shared.includes('await createOutboxItem({'), 'queuePreparedEdielMessage creates ediel_outbox rows')
 ok(shared.includes("status: 'queued'"), 'prepared Ediel message is queued to transport outbox')
 ok(shared.includes('edielOutboxQueued'), 'outbound response payload records transport queue state')

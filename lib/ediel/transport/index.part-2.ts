@@ -365,6 +365,8 @@ const recipientMailbox = z.email()
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
+    /** NY.03: motparten saknar filen. Databasen prövar beskedet igen när försöket börjar. */
+    confirmedMissing?: boolean
     /** OPS-04: minted only by sendControlledLiveEdielMessage; verified by the guard. */
     controlledBinding?: ControlledLiveBinding }
 ): Promise<{
@@ -387,7 +389,7 @@ export async function sendEdielMessageViaSmtp(
         dispatchObservedAt: repaired.observedAt, delivery: 'repaired_projection' }
     } catch (error) { throw new SmtpDeliveryUncertainError(error, established.providerReceipt.messageId) }
   }
-  if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
+  if (!params?.confirmedMissing && ['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
   if (cancelledOutboundProdat(message)) throw new Error(CANCELLED_PRODAT_TRANSPORT)

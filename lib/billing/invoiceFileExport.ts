@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { LOCKED_INVOICE_FEE_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
 import {
   approval,
   assertItemStillReady,
@@ -602,6 +603,7 @@ function intentError(error: { code?: string; message: string }) {
   if (error.code === '23514' && error.message === 'billing_source_correction_required') {
     return sourceCorrected()
   }
+  if (error.code === '23514' && error.message === 'invoice_fee_locked') return new InvoiceProviderConfigError(error.message, LOCKED_INVOICE_FEE_MESSAGE)
   if (error.code === '55P03' && error.message === 'invoice_correction_source_busy') {
     return new InvoiceProviderConfigError(error.message, 'Fakturaunderlaget är tillfälligt låst. Försök igen om en stund.')
   }
@@ -959,7 +961,7 @@ export async function createInvoiceFile(input: CreateInvoiceFileInput) {
       if (intentScope.selection.length) await prepareInvoiceFileRows({ ...input, now }, selected, intentScope.selection)
       const { p_provider: _provider, ...args } = frozenInvoiceFileArgs(input, intentScope)
       const { data, error } = await supabaseService.rpc('gridex_prepare_mixed_invoice_month_file_v1', args)
-      if (error?.code === '23514' && ['invoice_file_contract_case_hold', 'billing_source_correction_required'].includes(error.message)) throw intentError(error)
+      if (error?.code === '23514' && ['invoice_file_contract_case_hold', 'billing_source_correction_required', 'invoice_fee_locked'].includes(error.message)) throw intentError(error)
       if (error?.code === '40001' || error?.code === '23514') throw staleSelection()
       if (error) throw intentError(error)
       return withHeld(decodeFrozenInvoiceFileReceipt(data, intentScope), heldForReview)
@@ -1063,7 +1065,8 @@ export async function loadInvoiceFilePeriodReconciliation(companyId: string, fil
     throw new Error('invoice_file_invalid_period_reconciliation')
   }
   return { status, currentPeriodStatus, retryingAfterFailure: status === 'pending' && receipt.reason === 'reconcile_failed',
-    awaitingHandoff: status === 'pending' && receipt.reason === 'awaiting_verified_handoff' }
+    awaitingHandoff: status === 'pending' && receipt.reason === 'awaiting_verified_handoff',
+    awaitingUndo: status === 'pending' && receipt.reason === 'awaiting_undo_window' }
 }
 
 export async function loadInvoiceFile(companyId: string, fileId: string) {

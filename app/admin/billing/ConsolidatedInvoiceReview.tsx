@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { consolidatedInvoiceStatuses, readConsolidatedInvoiceReviewsForAdmin } from '@/lib/billing/consolidatedInvoiceAdmin'
-import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction } from './actions'
+import { applyRequiredPaymentPeriodAction, approveConsolidatedInvoiceDraftAction, issueConsolidatedInvoiceAction, voidInvoiceFeeGroupDraftAction } from './actions'
 import { createConsolidatedInvoiceNeutralFileAction } from './group-invoice-files/actions'
 import { GroupedInvoiceCorrectionPreparation } from './invoices/[id]/InvoiceCorrectionPreparationPanel'
 
@@ -13,6 +13,8 @@ type Props = {
   canPrepareCorrection?: boolean
   /** Owner decision 2026-12-03: a draft refused for a too short payment period, or one just updated. */
   paymentPeriod?: { kind: 'too_short' | 'updated'; invoiceId: string; requiredDueDate: string | null }
+  /** Utkastet som stoppades för en låst fakturaavgift. */
+  feeLockedInvoiceId?: string | null
 }
 
 async function approveReview(formData: FormData) {
@@ -21,7 +23,7 @@ async function approveReview(formData: FormData) {
 }
 
 export default async function ConsolidatedInvoiceReview(props: Props) {
-  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod } = props
+  const { companyId, billingMonth, customerId, afterInvoiceId, canApprove, canPrepareCorrection, paymentPeriod, feeLockedInvoiceId } = props
   const rows = await readConsolidatedInvoiceReviewsForAdmin({ companyId, billingMonth, customerId, afterInvoiceId })
   if (rows === null) {
     return <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Samlingsfakturorna kunde inte läsas. Försök igen.</p>
@@ -92,6 +94,18 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                   <button className="rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Uppdatera till krävd förfallodag</button>
                 </form>
               </div>
+            ) : null}
+            {feeLockedInvoiceId === row.invoiceId && !priceSeries && canApprove && (row.status === 'pending_review' || row.status === 'approved') ? (
+              <form action={voidInvoiceFeeGroupDraftAction} className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                <p>Utkastet har en låst avgift för fakturan och kan inte utfärdas. Makulera det, beräkna månadens underlag på nytt och förbered fakturorna igen. Utkastet sparas som makulerat. Ett avdrag för produktion släpps och räknas in i nästa faktura.</p>
+                <input type="hidden" name="billing_month" value={row.billingMonth} />
+                <input type="hidden" name="invoice_id" value={row.invoiceId} />
+                <input type="hidden" name="review_hash" value={row.reviewHash} />
+                <label className="block">Motivering
+                  <input name="reason" required minLength={5} maxLength={1000} className="mt-1 block w-full rounded-lg border border-amber-300 bg-white px-3 py-2" />
+                </label>
+                <button className="rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Makulera utkastet och släpp priset</button>
+              </form>
             ) : null}
             {row.status === 'pending_review' && canApprove ? (
               <form action={approveReview}>

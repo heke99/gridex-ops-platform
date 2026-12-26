@@ -268,7 +268,7 @@ describe('samma mejl i två brevlådor', () => {
   const again2 = async () => { const before = await answers(); await again(); expect(await answers()).toEqual(before) }
   beforeEach(() => s.seed(`insert into ediel_mailboxes select (jsonb_populate_record(b,'{"id":"${OTHER_BOX}","mailbox_name":"Reserv","email_address":"reserv@example.invalid","username":"reserv@example.invalid"}')).* from ediel_mailboxes b where b.is_active and b.id<>'${OTHER_BOX}' on conflict do nothing`))
   afterAll(() => s.seed(`delete from ediel_mailboxes where id='${OTHER_BOX}'`))
-  const families = [['PRODAT', () => file([prodat('1', ID_A)])], ['UTILTS S04', () => utiltsFile([e66('1', ID_A).replace('BGM+E66', 'BGM+S04')])], 
+  const families = [['PRODAT', () => file([prodat('1', ID_A)])], ['UTILTS S04', () => utiltsFile([e66('1', ID_A).replace('BGM+E66', 'BGM+S04')])],
     ['APERAK', () => file([aperak('1', ID_A)])], ['flera meddelanden', () => file([prodat('1', ID_A), prodat('2', ID_B)])]] as const
   const times = [['samma mottagningstid', 0], ['den andra senare', 7], ['den andra tidigare', -7]] as const
   it.each(families.flatMap(([name, build]) => times.map(([time, seconds]) => [name, time, build, seconds] as const)))('%s, %s: ett svar, en gång', async (name, _time, build, seconds) => {

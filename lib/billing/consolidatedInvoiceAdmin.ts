@@ -196,6 +196,31 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
     requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
 }
 
+const voidErrors: Record<string, string> = {
+  invoice_group_void_forbidden: 'Du saknar behörighet att makulera fakturautkast i valt bolag.',
+  invoice_group_void_input_invalid: 'Ange en motivering på 5 till 1000 tecken.',
+  invoice_group_void_not_needed: 'Utkastet har ingen låst fakturaavgift och makuleras inte här.',
+  invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
+  invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
+  invoice_group_not_reviewable: 'Fakturan är redan utfärdad, skickad eller avbruten och kan inte makuleras.',
+  invoice_group_issue_period_locked: 'Fakturaperioden är låst. Öppna perioden och makulera sedan utkastet.',
+  invoice_group_period_busy: SOURCE_BUSY,
+  invoice_group_source_busy: SOURCE_BUSY,
+  protected_customer_handler_required: 'Kundens uppgifter är begränsade. Åtgärden kräver en handläggare med särskild behörighet.',
+}
+
+/** Makulerar ett outfärdat utkast vars låsta pris har en avgift för fakturan. Databasen prövar allt och släpper underlagen. */
+export async function voidInvoiceFeeGroupDraftForAdmin(input: { invoiceId: string; reviewHash: string; reason: string }) {
+  const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const { data, error } = await supabaseService.rpc('gridex_void_invoice_fee_group_draft_v1' as never, {
+    p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id, p_review_hash: reviewHash, p_reason: input.reason,
+  } as never)
+  if (error || (data as { invoiceId?: string } | null)?.invoiceId !== invoiceId) {
+    const known = error?.message && Object.hasOwn(voidErrors, error.message) ? voidErrors[error.message] : null
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : 'Utkastet kunde inte makuleras. Läs om samlingsfakturan.'))
+  }
+}
+
 export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
   const result = await supabaseService.rpc('gridex_approve_consolidated_invoice_draft_v1', {

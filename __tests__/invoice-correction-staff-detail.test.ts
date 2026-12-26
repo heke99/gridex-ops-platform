@@ -73,6 +73,13 @@ it.each([[30, 'Delvis krediterad'], [0, 'Krediterad']])('shows a credited invoic
   expect(data.totals).toHaveBeenCalledExactlyOnceWith(company, [invoice])
 })
 
+it('says that the credit could not be read', async () => {
+  const view = detail()
+  data.detail.mockResolvedValue({ ...view, invoice: { ...view.invoice, status: 'credited' } })
+  const html = await render()
+  expect(html).toContain('Krediterat belopp kunde inte läsas'); expect(html).not.toContain('>Krediterad<'); expect(html).not.toContain('Kvar att betala')
+})
+
 it('renders an on-demand read in the ordinary invoice detail for the exact stored invoice and original', async () => {
   const html = await render()
   expect(html).toContain('Rättelseunderlag')
