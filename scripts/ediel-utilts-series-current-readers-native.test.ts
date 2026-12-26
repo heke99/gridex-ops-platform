@@ -4,15 +4,17 @@
 // issuer and metering point (prefix t3-017-<run>). Seed and production-order
 // preparation are taken from scripts/ediel-utilts-consumption-native.test.ts
 // (seed/insertSource/prepare) and scripts/helpers/utiltsConsumptionParties.ts.
-// Mode: default asserts the deployed persist_series_v2 body (pre-T3-017 body,
-// restored by 20261202230000 after 20261202060700) and the canonical consumer
+// Mode: default asserts the deployed persist_series_v2 body (restored by
+// 20261202230000, then patched by 20270120673101 and 20270120678001) and the canonical consumer
 // contract (SC046: equal version time is refused as correction_not_newer).
 // SERIES_CURRENT_T3017=1 asserts the withdrawn T3-017 body and outcome on a
 // stack where only 20261202060700 is applied (never applied by this test).
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { committedSeriesChecks } from './helpers/utiltsPersistenceCatalog'
+import { committedPatchedBody, committedPersistenceBody, committedSeriesChecks } from './helpers/utiltsPersistenceCatalog'
+import { persistenceCatalogBodyPatches, persistenceCatalogOwners } from './helpers/utiltsPersistenceCatalogFixture'
+import { committedSeriesAnswers } from './helpers/utiltsSeriesStepCatalog'
 import { cleanE30SourceFixture } from './helpers/utiltsConsumptionSourceFixture'
 import { energyHandoffMessage } from '../__tests__/helpers/utiltsObservationHandoff'
 import { utiltsNativeSourceFixture, utiltsRecountUnt, utiltsTestEnvironmentWire } from '../__tests__/helpers/utiltsNativeSourceFixture'
@@ -27,6 +29,8 @@ import { recordUtiltsFinalRuntime, recordUtiltsTechnicalReception, seedUtiltsCon
 
 const DB = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 const PREIMAGE = 'afd313aca7c2ba1ef5022c766eb2852669042b6fc37c7fd3e8dffeb9624d712f'
+// The exact predecessor required by the 20261202230000 restore.
+const WITHDRAWN = 'e82c1a961eedf9a44052266f5b5198e61f89f773e8ed47d8cf055de27265b11d'
 const BASELINE = process.env.SERIES_CURRENT_T3017 !== '1'
 const lit = (value: unknown) => value === null ? 'NULL' : "'" + String(typeof value === 'object' ? JSON.stringify(value) : value).replaceAll("'", "''") + "'"
 function sql<T = unknown>(input: string): T {
@@ -128,9 +132,20 @@ it('equal-532 v3 with other content: readers keep the 600 head (claude-track3/01
   const owner = 'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)'
   const source = sql<string>(`SELECT to_jsonb(prosrc) FROM pg_proc WHERE oid=${lit(owner)}::regprocedure`)
   const hash = (body: string) => createHash('sha256').update(body).digest('hex')
-  // 20270120673101 only narrows which tokens the regulating object check reads. Undoing its exact text pairs must give the same body as before.
-  if (BASELINE) expect(hash(committedSeriesChecks('HEAD', owner).predecessor(source))).toBe(PREIMAGE)
-  else expect(hash(source), 'migration_20261202060700_only_applied_to_stack').not.toBe(PREIMAGE)
+  if (BASELINE) {
+    // 678001 removes two declarations, so replay both guarded migrations forward.
+    const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    const entry = persistenceCatalogOwners.find(([signature]) => signature === owner)
+    if (!entry) throw Error('native_series_owner_missing')
+    const [, migration, name, manifest] = entry
+    const restored = persistenceCatalogBodyPatches[owner].reduce(
+      (base, [file, block]) => committedPatchedBody(revision, base, file, block),
+      committedPersistenceBody(revision, migration, name, manifest),
+    )
+    expect(hash(restored.body)).toBe(PREIMAGE)
+    const checked = committedSeriesChecks(revision, owner).apply(restored.body)
+    expect(source).toBe(committedSeriesAnswers(revision, owner, checked, undefined))
+  } else expect(hash(source), 'migration_20261202060700_only_applied_to_stack').toBe(WITHDRAWN)
   const f = await seed()
   const v1 = await f.version(1, '202607010020', 500)
   const p1 = await persistUtiltsTransactionResults(await f.prepare(v1))
