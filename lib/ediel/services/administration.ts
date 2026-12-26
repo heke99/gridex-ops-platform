@@ -10,6 +10,7 @@ import {closeHistoryPermissionFields,closeHistoryPermissionLocally} from './clos
 import {prepareAndQueueServicePermissionZ13,prepareAndQueueServicePermissionZ18} from '@/lib/ediel/flows/prodatServicePermission'
 import {EDIEL_SERVICE_PURPOSE_MAX_LENGTH,OWN_TERMINATION_REASONS} from './limits'
 import {reprocessHeldDgiE66AfterAssignmentDecision} from './heldDgiE66Reprocess'
+import {releaseDecidedE66} from './releaseDecidedE66'
 const uuid=z.string().uuid(),version=z.number().int().positive().safe(),date=z.string().datetime({offset:true})
 const calendarDate=z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/).refine(value=>{const day=new Date(value+'T00:00:00Z');return Number.isFinite(day.getTime())&&day.toISOString().slice(0,10)===value})
 const texts=z.array(z.string().trim().min(1).max(100)).nonempty().max(4096).refine(v=>new Set(v).size===v.length,'Duplicerade scopevärden.')
@@ -44,6 +45,9 @@ function scheduleHeldDgiE66Reprocess(input:{companyId:string;actorUserId:string;
   after(async()=>{
    const result=await reprocessHeldDgiE66AfterAssignmentDecision(input)
    if(result.status!=='done'&&result.status!=='skipped')console.error('[held-dgi-e66] reprocess_not_done',{companyId:input.companyId,assignmentId:input.assignmentId,status:result.status,failed:result.failed.length})
+   // Filer i de vanliga stegen. Misslyckas det tar driftcronen dem.
+   for(const environment of ['test','production'] as const)await releaseDecidedE66({environment,companyId:input.companyId,actorUserId:input.actorUserId})
+    .catch(()=>console.error('[held-dgi-e66] release_failed',{companyId:input.companyId,environment}))
   })
   return {status:'queued'}
  }catch{

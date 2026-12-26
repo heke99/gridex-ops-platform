@@ -1122,6 +1122,25 @@ it('prior held reading, exempt energy and E19-rejected sibling retain three inde
  expect(io.meter).not.toHaveBeenCalled();expect(io.bill).not.toHaveBeenCalled()
 })
 
+// Den direkta vägen lagrar inte en godkänd serie bredvid en avvisad. Då går inget positivt svar, och en person får veta det.
+it('withholds the positive reply for an accepted series that is not stored and always leaves it to a person', async () => {
+  const message = incoming(true, true, '2026-09-30')
+  const lines = message.raw_payload!.split('\n'), first = lines.findIndex(line => line.startsWith('IDE+24+'))
+  const second = lines.findIndex((line, index) => index > first && line.startsWith('IDE+24+'))
+  const rejected = lines.slice(first, second).map(line => line.replace('GRIDEX2607E66001', 'GRIDEX2607E66003').replace('QTY+220:10500', 'QTY+220:11000'))
+  lines.splice(lines.findIndex(line => line.startsWith('UNT+')), 0, ...rejected)
+  lines.splice(first, second - first)
+  message.raw_payload = recountEdifactUnt(lines.join('\n').replace("+260831181101++23-DDQ-E66-T++1'", "+260831181101++23-DDQ-E66-T++1++1'"))
+  io.get.mockResolvedValue(declaredTestSource(message))
+  results = [accepted('GRIDEX2607E66002'), { transactionId: 'GRIDEX2607E66003', disposition: 'processability_rejected', responseType: 'utilts_err', persistenceStatus: 'not_applicable' }]
+  await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
+  expect(io.ack.mock.calls.map(([call]) => call.ackFamily).filter(family => family !== 'CONTRL')).toEqual(['UTILTS_ERR'])
+  expect(io.meter).not.toHaveBeenCalled()
+  expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_hold_e66_outside_steps_v1')).toHaveLength(1)
+  expect(io.event.mock.calls.map(([event]) => event).filter(event => event.payload?.reason === 'E66_ACCEPTED_NOT_STORED')).toEqual([
+    expect.objectContaining({ eventStatus: 'warning', eventCompanyId: message.company_id, message: expect.stringContaining('är inte lagrad') })])
+})
+
 for (const invalid of ['missing tenant', 'duplicate physical identities']) it(`processor stops ${invalid} before ACK, sinks or completion`, async () => {
   const message = incoming()
   if (invalid === 'missing tenant') message.company_id = null

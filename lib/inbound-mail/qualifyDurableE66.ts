@@ -1,5 +1,6 @@
 import { resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
 import { e66Sg11ReviewEnabled } from '@/lib/inbound-mail/e66Steps'
+import { isUnassignedE66Issue } from '@/lib/ediel/utilts/periodicReasonGuide'
 import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
@@ -63,8 +64,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     }): Outcome
     (name: 'gridex_note_e66_request_deviation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_reason: string}): Outcome
     (name: 'gridex_hold_e66_request_correlation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_review:E66RequestCorrelationReview}): Outcome
-    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1', args: NativeCommit): Outcome
-    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
+    (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1' | 'gridex_commit_e66_unassigned_rejection_v1', args: NativeCommit): Outcome
+    (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1' | 'gridex_finish_e66_unassigned_rejection_v1' | 'gridex_hold_e66_service_decision_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
     (name: 'gridex_finish_e66_technical_rejection_v1', args: Omit<NativeCommit,'p_transactions'> & {p_ack: string}): Outcome
   }
   const nativeScope = {
@@ -94,8 +95,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   }
   let technicalAckId: string | null = null
   let rejectedRegistration = false
-  let rejectedDeliveryEnd = false
-  let rejectedUnknownPoint = false
+  let rejection: 'registration' | 'e50' | 'e10' | 'unassigned' = 'registration'
   let peakReview: PeakReview | null = null
   let separateReview: QualificationResult | null = null
   let heldForIssuerReview = false
@@ -240,6 +240,12 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       if (reply.error) throw new Error(`e66_request_deviation_note_failed:${reply.error.message}`)
       if (reply.data !== sourceId) throw new Error('e66_request_deviation_note_invalid')
     },
+    async holdDurableE66ServiceDecision() {
+      const reply = await rpc('gridex_hold_e66_service_decision_v1', claimedSource)
+      if (reply.error) throw new Error(`e66_service_decision_hold_failed:${reply.error.message}`)
+      if (reply.data !== sourceId) throw new Error('e66_service_decision_receipt_invalid')
+      heldForRequestReview = true
+    },
     async holdDurableE66RequestReview(review) {
       const reply = await rpc('gridex_hold_e66_request_correlation_v1',{...claimedSource,p_review:review})
       if (reply.error) throw new Error(`e66_request_correlation_hold_failed:${reply.error.message}`)
@@ -252,9 +258,10 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
           command.p_message_code !== 'E66' || command.p_transactions.length !== 1) {
         throw new Error('e66_registration_rejection_command_scope_invalid')
       }
-      rejectedDeliveryEnd = command.p_transactions[0].responseType === 'utilts_err'
-      rejectedUnknownPoint = rejectedDeliveryEnd && command.p_transactions[0].issueCodes[0] === 'UTILTS_E66_UNKNOWN_METERING_POINT'
-      const reply = await rpc(rejectedUnknownPoint ? 'gridex_commit_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_commit_e66_e50_rejection_v1' : 'gridex_commit_e66_registration_rejection_v1',{
+      const [{ responseType, issueCodes: [issue] }] = command.p_transactions
+      rejection = responseType !== 'utilts_err' ? 'registration' : issue === 'UTILTS_E66_UNKNOWN_METERING_POINT' ? 'e10'
+        : isUnassignedE66Issue(issue) ? 'unassigned' : 'e50'
+      const reply = await rpc(`gridex_commit_e66_${rejection}_rejection_v1`,{
         ...claimedSource,p_transactions:command.p_transactions,
       })
       if (reply.error) throw new Error(`e66_registration_rejection_persist_failed:${reply.error.message}`)
@@ -301,7 +308,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   if (contrlOnly) return { state: 'stopped', sourceId }
   if (heldForRequestReview) return { state: 'request_review', sourceId }
   if (rejectedRegistration) {
-    const finished = await rpc(rejectedUnknownPoint ? 'gridex_finish_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_finish_e66_e50_rejection_v1' : 'gridex_finish_e66_registration_rejection_v1',claimedSource)
+    const finished = await rpc(`gridex_finish_e66_${rejection}_rejection_v1`, claimedSource)
     if (finished.error) throw new Error(`e66_registration_rejection_ack_failed:${finished.error.message}`)
     if (typeof finished.data !== 'string' || !applicationResult.ackIds.includes(finished.data)) {
       throw new Error('e66_registration_rejection_ack_receipt_invalid')

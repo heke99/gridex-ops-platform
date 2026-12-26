@@ -70,8 +70,11 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
+  await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
+  await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
+  await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
-  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
+  await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   expect(await testOwners()).toEqual(previous)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),

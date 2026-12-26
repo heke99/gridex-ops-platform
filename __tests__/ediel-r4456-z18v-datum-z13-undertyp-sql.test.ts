@@ -279,7 +279,7 @@ describe('NY.43: Z18V bär dagens datum när det sänds', () => {
     expect(error).toBe('ediel_permission_termination_date_not_today')
     expect(await failure(mayLeave(m, message))).toBe(error)
     const fail = async (text: string) => { await db.query(`update ediel_outbox set status='failed',last_error=$2 where ediel_message_id=$1`, [message, text]); await seed(`update ediel_outbox set status='queued' where ediel_message_id=$1`, [message]) }
-    const tasks = () => query(`select company_id,customer_id,status,priority,assigned_to,title,description from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [message])
+    const tasks = () => query(`select company_id,customer_id,status,priority,assigned_to,title,description from customer_operation_tasks where metadata->>'edielMessageId'=$1 and task_type<>'ediel_outbox_unsent'`, [message])
     await fail('ett annat fel')
     expect(await tasks()).toEqual([])
     await fail(`P0001: ${error}`)

@@ -1,5 +1,6 @@
 // lib/ediel/flows/inboundAckProcessing.ts
 
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend';
 import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import { supabaseService } from "@/lib/supabase/service";
@@ -540,6 +541,13 @@ export async function processInboundAckMessage(params: {
       switchRequestId: null,
       gridOwnerDataRequestId: null,
     };
+  }
+
+  // Samma fil kan ha sänts två gånger. Då väntar en nekande CONTRL på en persons beslut, och inget avvisas.
+  if (outcome === 'negative' && ackMessage.message_family === 'CONTRL' && ackMessage.company_id && await holdContrlAfterResend({
+    companyId: ackMessage.company_id, ackMessageId: ackMessage.id, messageId: sourceMessage.id, outboundRequestId: null, context: {} })) {
+    return { ackMessage, sourceMessage, outcome, finalAckReached: false, wholeSourceRejected: false, sourceAccepted: false,
+      outboundRequestId: sourceMessage.outbound_request_id, switchRequestId: sourceMessage.switch_request_id, gridOwnerDataRequestId: sourceMessage.grid_owner_data_request_id };
   }
 
   const sourcePatch = await patchSourceMessageFromAck({

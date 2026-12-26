@@ -1,13 +1,15 @@
 // r4456: 25.23
 // En fullmakt med ett angivet datum gäller från midnatt svensk tid den dagen. Provas 00:30 och 23:30, sommar och vinter. Alla uppgifter är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { isCaptured } from './helpers/forwardMigration'
 import { prepareSigning, seedSignable, type Signable } from './helpers/signableContractFixture'
 import { CLIENT_A, createNewBusinessDatabase } from './helpers/newBusinessGateDatabase'
 import { powerOfAttorneyIsWithinValidity, poaSignedAt, stockholmDayOf } from '@/lib/customers/poaReadiness'
 vi.mock('server-only', () => ({}))
 
+const MIGRATION = 'supabase/migrations/20270120661011_poa_dates_swedish_day.sql'
 const NIGHTS = [
   ['sommar 00:30', '2026-07-14T22:30:00Z', '2026-07-15', '2026-07-14T22:00:00.000Z'], ['sommar 23:30', '2026-07-15T21:30:00Z', '2026-07-15', '2026-07-14T22:00:00.000Z'],
   ['vinter 00:30', '2027-01-14T23:30:00Z', '2027-01-15', '2027-01-14T23:00:00.000Z'], ['vinter 23:30', '2027-01-15T22:30:00Z', '2027-01-15', '2027-01-14T23:00:00.000Z'],
@@ -59,9 +61,14 @@ describe('databasen räknar dagen i svensk tid', () => {
     } catch (error) { return (error as Error).message } finally { await db.exec('rollback') }
   }
   it('en fullmakt som gäller i dag i Sverige godtas oavsett databasens dag', async () => {
+    // När schema.sql redan har ändringen läggs den gamla texten tillbaka först. Filen nekar om den inte blir exakt den gamla.
+    if (isCaptured('20270120661011_poa_dates_swedish_day.sql')) {
+      const { rows: [{ definition }] } = await db.query<{ definition: string }>(`select pg_get_functiondef('public.gridex_commit_customer_application_provisioning(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,jsonb)'::regprocedure) definition`)
+      await db.exec(definition.replaceAll(`(now() at time zone 'Europe/Stockholm')::date`, 'current_date'))
+    }
     const both = async () => [await commit('Pacific/Pago_Pago'), await commit('Pacific/Kiritimati')]
     expect(await both()).toContain('power_of_attorney_not_active')
-    await applyForwardMigration(db, '20270120661011_poa_dates_swedish_day')
+    await db.exec(readFileSync(MIGRATION, 'utf8'))
     expect(await both()).toEqual(['godkänd', 'godkänd'])
   })
 })

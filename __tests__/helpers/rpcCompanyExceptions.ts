@@ -75,8 +75,11 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_list_due_invoice_export_period_reconciliations_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
+  gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
+  ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',
   ediel_admit_held_file_v1: 'Inläsningen avgör bolaget ur filens tekniska mottagare. Anropas bara av mejlhämtningen.',
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
@@ -89,6 +92,7 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  gridex_ediel_resend_evidence_v1: 'Svarar bara för en rad med ett utgående meddelande. Provraden saknar det. Två bolag prövas i ediel-r4456-resend-proof-of-loss.',
   canonical_actor_is_platform_admin: 'Svarar bara om en person är plattformens administratör. En vanlig handläggare får nej, oavsett bolag.',
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
     'ediel_apply_permission_source_v1', 'ediel_permission_source_is_current_v1', 'ediel_create_assigned_prodat_header_negative_v1',
@@ -124,6 +128,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_release_decided_e66_v1: 'Tar bara bolag och handläggare. Varje fil som släpps prövas mot handläggarens rätt i filens eget bolag.',
   ...each('Läser eller räknar bara för det angivna bolaget.',
     'ediel_production_payout_overview_v1', 'ediel_production_approved_payouts_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
@@ -143,6 +148,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',
     'gridex_rebuild_metering_monthly_consumption', 'gridex_refresh_metering_permission_locks_v1',
     'gridex_save_company_invoice_reference_v1'),
+  ...each('!Tar bara bolag och månad. Bara tjänsten får anropa den, och den prövar handläggarens rätt före anropet.', 'gridex_set_billing_period_lock_v1'),
   ...each('Plattformens egna uppgifter eller jobb. Tar varken bolag eller id från en kund.',
     'gridex_admin_agent_activation_actor_v1', 'gridex_admin_operations_contacts_v1', 'gridex_claim_area_replies_v1',
     'gridex_early_start_text_v1', 'gridex_internal_job_watch_v1'),

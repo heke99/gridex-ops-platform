@@ -84,8 +84,11 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
+  await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
+  await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
+  await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
-  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
+  await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -565,6 +568,9 @@ it('4: flera serier som svar på egen begäran får ett ärende direkt', async (
   send(payload)
   expect(await run()).toContain('e66_request_several_points')
   expect(await cases(payload)).toEqual([{ status: 'open', reason: 'e66_delivery_failed', cause: 'e66_request_several_points' }])
+  // Samma fil ger samma svar. Den väntar på en person och provas inte varje timme.
+  expect(await rows(`select w.ready_at='infinity' waits from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id
+    where m.raw_payload=$1`, [payload])).toEqual([{ waits: true }])
   await expire(payload)
   await run()
   // Ett ärende per fil, inga svar eller värden, och begäran är inte klar.
@@ -1571,7 +1577,15 @@ it.each(ways.flatMap(([name, several]) => [[name, 'perioden är fel', several, '
   expect(row).toMatchObject({ answered: false, replyDueAt: expect.any(String), rejectCode: 'E50' })
   expect(await openRows(source)).toEqual([{ severity: 'critical', due: expect.any(String), reason: expect.stringMatching(/Svaret på filen ska sändas senast 2026-12-\d\d kl\. \d\d\.\d\d\.$/) }])
   const change = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
-  if (code === 'E14') await owner.supplied()
+  if (code === 'E14') {
+    await owner.supplied()
+    // En del av perioden utanför: fortfarande fel period (U bilaga 2).
+    const [period] = await rows<{ id: string; start: string | null }>('select id,market_start_at::text start from customer_supply_periods where company_id=$1 and metering_point_id=$2 and status=\'active\'', [c.id, a.id])
+    await change(`update customer_supply_periods set market_start_at=(select (k.contract#>>'{observations,1,periodStart}')::timestamptz
+      from gridex_utilts_binding.contracts k where k.source_message_id='${source}' and k.contract#>>'{metering,meteringPointId}'='${a.id}') where id='${period.id}'`)
+    expect(await stuckRow(source)).toMatchObject({ rejectCode: 'E50' })
+    await change(`update customer_supply_periods set market_start_at=${period.start ? `'${period.start}'` : 'null'} where id='${period.id}'`)
+  }
   if (code === 'E55') await change(`update metering_points set grid_owner_id=(select id from grid_owners where id<>'${c.grid}' limit 1) where id='${a.id}'`)
   if (code === 'E10') await change(`update metering_points set company_id='${principals[1].id}' where id='${a.id}'`)
   try {
@@ -1679,8 +1693,9 @@ const newerStops = async (several: boolean, day: number) => {
   }
   return { ...x, blocked }
 }
+// Varje körning tar en fil. En fil som skjuts upp släpps först när de andra har fått sin tur.
 const settle = async (...payloads: string[]) => {
-  for (let i = 0; i < 4; i++) { for (const payload of payloads) await release(payload); await run() }
+  for (let i = 0; i < 3; i++) { for (const payload of payloads) await release(payload); await run(payloads.length + 1) }
 }
 
 it.each(ways.flatMap(([name, several], n) => (['före', 'efter'] as const).map((when, m) => [name, when, several, 17 + n * 5 + m] as const)))(
@@ -1760,4 +1775,84 @@ it.each(ways.flatMap(([name, several], n) => (['före', 'efter'] as const).map((
   expect(await sentReplies(older)).toEqual(Array(several ? 2 : 1).fill(positiveReply))
   const open = (await stuck()).filter(item => item.cause === 'e66_newer_value_missing' && item.answered)
   expect(open.length).toBeGreaterThanOrEqual(several ? 2 : 1)
+}, 600000)
+
+// 25.12e: beslut i flera led, utan någon körning mellan besluten.
+type Stopped = { source: string; stopped: Awaited<ReturnType<typeof stuck>> }
+const decideAll = async ({ source, stopped }: Stopped, how: 'close' | 'reject') => {
+  for (const item of stopped) expect(how === 'close' ? await decide(source, item.transactionId as string | null, 'close', 'Rättas för hand')
+    : await reject(source, item.transactionId as string | null, item.rejectCode as string)).toBe('ok')
+}
+const waitsForGridOwner = async (payload: string, several: boolean) => {
+  const source = await sourceOf(payload), found = (await stuck()).filter(item => item.sourceId === source)
+  expect(found.map(item => [item.cause, item.canRetry])).toEqual(Array(several ? 2 : 1).fill(['e66_newer_value_missing', false]))
+  const open = await rows<{ reason: string }>(`select reason from ediel_unresolved_items where source_message_id=$1 and status='open'`, [source])
+  expect(open.length).toBeGreaterThanOrEqual(1)
+  for (const item of open) expect(item.reason).toContain('Begär mätvärdena igen från nätägaren')
+}
+const quiet = () => rows("update gridex_e66_intake.work set ready_at='2030-01-01',lease_actor=null,lease_token=null,lease_until=null where phase not in ('complete','points_complete','closed') returning 1")
+
+it.each(ways.flatMap(([name, several]) => ([['M close', 'N reject'], ['N close', 'M reject'], ['N close', 'M close']] as const).map((order, n) => [name, order.join(', '), order, several, 24 + n] as const)))(
+  '25.12e: %s, %s: den äldsta filen får ett ärende', async (_name, _order, order, several, day) => {
+  await quiet()
+  const x = await newerStops(several, day), oldest = await x.send(() => 3)
+  later()
+  const m = await x.send(() => 4), M = await x.blocked(m)
+  later()
+  const n = await x.send(() => 5), N = await x.blocked(n)
+  send(oldest)
+  await run(2)
+  for (const step of order) await decideAll(step[0] === 'M' ? M : N, step.slice(2) as 'close' | 'reject')
+  await settle(oldest, m, n)
+  expect(await x.hours()).toEqual([{ hours: 0, kwh: null }])
+  await waitsForGridOwner(oldest, several)
+  expect(await sentReplies(oldest)).toEqual(Array(several ? 2 : 1).fill(positiveReply))
+}, 600000)
+
+it.each(ways)('25.12e: %s, fyra filer: avvisade led tar närmast äldre fil i bruk, avslutade led ger varje äldre fil ett ärende', async (_name, several) => {
+  for (const how of ['reject', 'close'] as const) {
+    await quiet()
+    const x = await newerStops(several, how === 'reject' ? 28 : 11), first = await x.send(() => 2)
+    later()
+    const second = await x.send(() => 3)
+    later()
+    const m = await x.send(() => 4), M = await x.blocked(m)
+    later()
+    const n = await x.send(() => 5), N = await x.blocked(n)
+    send(first); send(second)
+    await run(3)
+    await decideAll(N, how)
+    await decideAll(M, how)
+    await settle(second, first, m, n)
+    if (how === 'reject') {
+      expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+      expect([...await openCases(first), ...await openCases(second)]).toEqual([])
+      continue
+    }
+    expect(await x.hours()).toEqual([{ hours: 0, kwh: null }])
+    await waitsForGridOwner(second, several)
+    const source = await sourceOf(second)
+    await decideAll({ source, stopped: (await stuck()).filter(item => item.sourceId === source) }, 'close')
+    await settle(first)
+    await waitsForGridOwner(first, several)
+  }
+}, 900000)
+
+it.each(ways)('25.12e: %s: det äldre värdet är lagrat och den nyare avslutas: värdet gäller och ett ärende säger det', async (_name, several) => {
+  await quiet()
+  const x = await newerStops(several, 27), older = await x.send(() => 2)
+  await deliver(older)
+  later()
+  const newer = await x.send(() => 5), stopped = await x.blocked(newer)
+  await decideAll(stopped, 'close')
+  await settle(newer)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 48 }])
+  const source = await sourceOf(older), open = () => rows(`select reason,status from ediel_unresolved_items where source_message_id=$1 and extracted_identifiers->>'cause'='e66_older_value_applies'`, [source])
+  expect(await open()).toEqual([{ status: 'open', reason: expect.stringContaining('De äldre värdena gäller tills nätägaren har skickat mätvärdena igen') }])
+  if (several) return
+  // Handläggaren avslutar ärendet. Det öppnas inte igen och värdet står kvar.
+  expect(await stuckRow(source)).toMatchObject({ cause: 'e66_older_value_applies', canRetry: false, canClose: true })
+  expect(await decide(source, null, 'close', 'Begärt på nytt')).toBe('ok')
+  expect((await open()).map(item => item.status)).toEqual(['resolved'])
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 48 }])
 }, 600000)

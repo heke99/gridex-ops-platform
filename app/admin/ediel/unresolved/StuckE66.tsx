@@ -27,8 +27,9 @@ export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
       {item.rejectCode && item.rejectText ? <Decision item={item} companyId={companyId} decision="reject" code={item.rejectCode} button="Värdet kan inte lagras"
         text={`Nätägaren får UTILTS-ERR med koden ${item.rejectText}. Inga värden från serien lagras. Beslutet kan inte ångras.`} /> : null}
       {item.canClose && !item.rejectCode ? <Decision item={item} companyId={companyId} decision="close" button="Avsluta med skäl"
-        text={(item.cause === 'e66_request_not_updated' ? 'Mätvärdena och svaren står kvar.' : item.answered ? item.replyRequested ? 'Inga fler mätvärden läses in. Svaret till nätägaren ändras inte.' : 'Inga fler mätvärden läses in. Nätägaren får inget svar.'
+        text={(item.cause === 'e66_request_not_updated' || item.cause === 'e66_older_value_applies' ? 'Mätvärdena och svaren står kvar.' : item.answered ? item.replyRequested ? 'Inga fler mätvärden läses in. Svaret till nätägaren ändras inte.' : 'Inga fler mätvärden läses in. Nätägaren får inget svar.'
           : 'Inga fler mätvärden läses in och nätägaren får inget svar.')
+          + (item.cause === 'e66_request_not_updated' || item.cause === 'e66_older_value_applies' ? '' : ' Finns äldre värden för perioden gäller de tills nätägaren har skickat igen.')
           + ' En begäran som filen svarar på är fortfarande öppen. Beslutet kan inte ångras.'} /> : null}
     </article>)}
   </section>

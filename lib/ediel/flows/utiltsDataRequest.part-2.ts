@@ -2,6 +2,7 @@ import { needsSeparatePeakReview, separatePeakReviewPair } from '@/lib/ediel/uti
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { preparePointDeliveryMembers, withPointRejections } from '@/lib/inbound-mail/preparePointDelivery'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
+import { isUnassignedE66Issue } from '@/lib/ediel/utilts/periodicReasonGuide'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { MISSING_PEAK_REVIEW } from '@/lib/ediel/utilts/quantityPrecision'
 import { segmentComposite, segmentElementCount, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -231,6 +232,8 @@ async function processInboundUtiltsMessageOnce(params: {
   commitDurableE66PointDelivery?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
   ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string> }>
+  /** The file waits for a decision about the assignment or the energy sharing. */
+  holdDurableE66ServiceDecision?: () => Promise<void>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
@@ -481,8 +484,18 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionDispositions[0].issueCodes[0] === 'UTILTS_E66_UNKNOWN_METERING_POINT' &&
     transactionMatches.length === 1 && transactionMatches[0].matchStatus === 'unmatched' &&
     ackPlan.utiltsErrCodes.length === 1 && ackPlan.utiltsErrCodes[0] === 'E10'
+  // An energy service company has no assignment for the point (E10) or the period (E50).
+  const rejectUnassigned = ackPlan.contrlOutcome !== 'negative' && ackPlan.shouldSendUtiltsErr &&
+    transactionDispositions.length === 1 && transactionDispositions[0].disposition === 'processability_rejected' &&
+    transactionDispositions[0].responseType === 'utilts_err' && transactionDispositions[0].issueCodes.length === 1 &&
+    isUnassignedE66Issue(transactionDispositions[0].issueCodes[0]) && ackPlan.utiltsErrCodes.length === 1
   const persistRegistrationRejection = messageCode === 'E66' && !structuralDecisionRequired &&
-    (rejectRegistration || rejectDeliveryEnd || rejectUnknownPoint) ? params.persistDurableE66RegistrationRejection : undefined
+    (rejectRegistration || rejectDeliveryEnd || rejectUnknownPoint || rejectUnassigned) ? params.persistDurableE66RegistrationRejection : undefined
+  if (messageCode === 'E66' && params.holdDurableE66ServiceDecision && ackPlan.contrlOutcome !== 'negative' &&
+      runtime.validation.issues.some(issue => issue.code === 'UTILTS_PERIODIC_REASON_SOURCE_UNAVAILABLE')) {
+    await params.holdDurableE66ServiceDecision()
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+  }
   const requestReview = canonicalLinks.requestReview
   // The review keeps the CONTRL that was drafted first. Dispatch belongs to the
   // transport step, as for durable syntax rejections.
@@ -842,7 +855,15 @@ async function processInboundUtiltsMessageOnce(params: {
     // keep a repeated attempt tied to the same accepted IDE and source bytes.
     const acceptedNotStored = message.message_code === 'E66' && !structuralDecisionRequired && !consumeAcceptedGuideSiblings &&
       transactionDispositions.some(item => item.disposition === 'accepted')
-    if (acceptedNotStored && message.company_id) await openE66SeveralSeriesCase(message.company_id, message.id, actorUserId)
+    // Without the case for several series, the withheld reply still needs a person.
+    if (acceptedNotStored && message.company_id && !await openE66SeveralSeriesCase(message.company_id, message.id, actorUserId)) {
+      await createEdielMessageEvent({
+        actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
+        message: 'En godkänd serie är inte lagrad och har inte fått något positivt svar. Kontrollera meddelandet och bevaka kvittensfristen.',
+        payload: { reason: 'E66_ACCEPTED_NOT_STORED', reviewRequired: true, sideEffectsApplied: false },
+        eventCompanyId: message.company_id, onceKey: 'E66_ACCEPTED_NOT_STORED',
+      })
+    }
     const partialMeterValues = consumeAcceptedGuideSiblings ? await maybeIngestMeteringValue({
       boundOutcomes: transactionPersistenceResults,
       actorUserId,

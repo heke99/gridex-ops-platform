@@ -245,7 +245,9 @@ describe('billing gate: the hour before market start is pending_match, and a dat
     expect(billable.every(row => row.supply_period_id === periodId && row.period_start >= MARKET_START)).toBe(true)
     const items = openItems(f.companyId)
     expect(items).toHaveLength(1)
-    expect(items[0]).toMatchObject({ issue_type: 'billing_period_missing', ids: { meteringPointId: f.pointId, normalizedValueId: before[0].id, supplyPeriodIds: [] } })
+    // One item covers the metering point and the month (25.22), so it names no single value.
+    expect(items[0]).toMatchObject({ issue_type: 'billing_period_missing', ids: { meteringPointId: f.pointId, periodMonth: BEFORE_MARKET_START.slice(0, 7), supplyPeriodIds: [] } })
+    expect(items[0].ids).not.toHaveProperty('normalizedValueId')
     expect(items[0].ids.reasonCodes).toContain('supply_period_missing')
     S.summerFirst = rows
     S.summerItems = items
