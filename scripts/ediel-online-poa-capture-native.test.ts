@@ -12,6 +12,7 @@ import {archiveOnlineSignaturePoa} from '@/lib/customer-contracts/onlineSigning'
 import {poaMailEvidenceFingerprint} from '@/lib/email/poaMailEvidence'
 import {futureNativeSupplyDate,literal,nativeSql as sql,seedNormalSwitchNativeFixture,type NormalSwitchStageNativeFixture} from './helpers/ediel-normal-switch-native-fixture'
 import {createCustomerRecordRetentionNativeUser} from './helpers/ediel-customer-record-retention-native-fixture'
+import {restoreInvoiceFeeRule,suspendInvoiceFeeRule} from './helpers/native-fixture-company-identity'
 import {installPoaContractTriggerProfile} from './helpers/ediel-poa-contract-trigger-profile.native'
 import {resolvePricingConfiguration} from '@/lib/pricing/priceSourceResolver'
 import {calculatePriceComponents} from '@/lib/pricing/priceComponentCalculator'
@@ -27,6 +28,9 @@ const digest=(v:Buffer|string)=>createHash('sha256').update(v).digest('hex')
 const effectTables=['customer_contracts','customer_contract_signature_requests','contract_price_snapshots','customer_legal_acceptances','customer_contract_acceptances','customer_contract_evidence','powers_of_attorney','power_of_attorney_scopes','customer_authorization_documents','authorization_scopes','customer_operation_jobs','customer_operation_events','customer_contract_events']
 function effects(ignoreArchiveRetryTimestamp=false){return sql<Record<string,string>>(`SELECT jsonb_build_object(${effectTables.map(t=>`${literal(t)},(SELECT encode(extensions.digest(convert_to(coalesce(jsonb_agg(${ignoreArchiveRetryTimestamp&&t==='powers_of_attorney'?"to_jsonb(r)-'updated_at'":'to_jsonb(r)'} ORDER BY r.id),'[]'::jsonb)::text,'UTF8'),'sha256'),'hex') FROM public.${t} r WHERE company_id=${literal(f.companyId)})`).join(',')})`)}
 function guard(){overlay!.assertInstalled()}
+// The cases below sign earlier agreements with an invoice fee in several steps. The rule is back when the file is done.
+beforeAll(() => suspendInvoiceFeeRule(sql), 180_000)
+afterAll(() => restoreInvoiceFeeRule(sql), 60_000)
 beforeAll(async()=>{
  overlay=installPoaContractTriggerProfile()
  // The base's V1/manual-POA data is NEVER substituted for target V2 evidence.

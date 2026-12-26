@@ -25,7 +25,7 @@ import type {EdielMessageRow} from '@/lib/ediel/types'
 import {getEdielMessageById} from '@/lib/ediel/db'
 import {tokenizeEdifact,segmentComposite} from '@/lib/ediel/core/edifactTokenizer'
 import {syntheticSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
-import {nativeFixtureCompanyIdentitySql} from './native-fixture-company-identity'
+import {nativeFixtureCompanyIdentitySql,withEarlierAgreement} from './native-fixture-company-identity'
 import {buildIntakePriceSnapshot} from '@/lib/customers/intakePriceSnapshot'
 import type {createBilateralSourceOperator as createBilateralSourceOperatorType} from './ediel-bilateral-customer-native-fixture'
 // Legacy random Luhn candidate; it does not reserve database uniqueness.
@@ -266,7 +266,7 @@ async function seedNormalSwitchSite(company:NormalSwitchCompanyContext,input:Nor
  {
   // G2-DYNPRIS-SAMTYCKE: an hourly/quarter contract is signed only with stored consent.
   if(isDynamicPriceContract(contractType))await recordNativeDynamicPriceConsent({companyId,customerId,contractId,contractType})
-  const signed=await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
+  const signed=await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))
   expect(signed).toMatchObject({status:'signed',signature_snapshot_sha256:expect.stringMatching(/^[a-f0-9]{64}$/)})
   const signedFacts=sql<{old:string;next:string;signedAt:string|null}[]>(`SELECT jsonb_agg(jsonb_build_object(
    'old',old_fact->>'status','next',new_fact->>'status','signedAt',new_fact->>'signed_at') ORDER BY id)

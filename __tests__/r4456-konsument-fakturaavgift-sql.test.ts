@@ -7,7 +7,7 @@
 // Alla namn, nummer och adresser är påhittade.
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { EARLIER_AGREEMENTS_SQL } from '@/scripts/helpers/native-fixture-company-identity'
+import { SUSPEND_INVOICE_FEE_RULE_SQL, restoreInvoiceFeeRuleSql } from '@/scripts/helpers/native-fixture-company-identity'
 import { isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
 import { commercialComponentAsPriceComponent, type CommercialPriceComponent } from '@/lib/pricing/commercialModel'
 import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
@@ -181,12 +181,23 @@ describe('fakturaavgift på elavtal', () => {
     await db.query(`update customer_contracts set status='terminated' where id=$1`, [b.contract])
     expect(await value(`select jsonb_build_array(status,invoice_fee_sek) as value from customer_contracts where id=$1`, [b.contract])).toEqual(['terminated', 19])
   })
-  it('de lokala proven kan stå för äldre avtal utan att någon trigger stängs av', async () => {
-    await fee(a, 19)
-    await db.exec(EARLIER_AGREEMENTS_SQL); await db.exec(EARLIER_AGREEMENTS_SQL)
+  it('de lokala proven kan stå för äldre avtal, och regeln är exakt tillbaka när avtalet är tecknat', async () => {
+    // Provet har redan en transaktion.
+    const run = async (sql: string) => (await db.exec(sql.replace(/^BEGIN;/, '').replace(/COMMIT;$/, ''))).flatMap(result => result.rows as Array<{ to_jsonb: unknown }>).at(-1)?.to_jsonb
+    const rule = () => value(`select jsonb_build_array(p.oid::text,pg_get_functiondef(p.oid),p.proacl::text,p.proowner::text,p.proconfig) as value from pg_proc p where p.proname='gridex_consumer_invoice_fee_refused_v1'`)
+    await fee(a, 19); await fee(b, 19)
+    const before = await rule()
+    const definition = await run(SUSPEND_INVOICE_FEE_RULE_SQL)
+    expect(definition).toContain('gridex_contract_invoice_fee_v1(p_contract) > 0')
+    // Den som kommer medan regeln är av får inget att spara och väntar.
+    expect(await run(SUSPEND_INVOICE_FEE_RULE_SQL)).toBeNull()
     await signOnline(db, a)
     expect(await status(a)).toBe('signed')
+    expect(await run(restoreInvoiceFeeRuleSql(definition as string))).toBe(true)
+    expect(await rule()).toEqual(before)
     expect(await value(`select count(*)::int as value from pg_trigger where tgname='zzz_consumer_invoice_fee' and tgenabled='O'`)).toBe(2)
+    expect([await refused(a), await refused(b)]).toEqual([true, true])
+    expect(await refusal(db, () => signOnline(db, b))).toMatchObject(REFUSED)
   })
   it('de nya funktionerna kan inte köras utifrån', async () => {
     expect(await value(`select bool_or(has_function_privilege(r,p.oid,'execute')) as value from pg_proc p,unnest(ARRAY['anon','authenticated','service_role']) r
