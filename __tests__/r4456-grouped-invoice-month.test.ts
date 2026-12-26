@@ -304,6 +304,23 @@ describe('en enskild faktura', () => {
       .toEqual([{ status: 'blocked' }, { status: 'ready' }])
     expect(await value(`select count(*)::int from public.audit_logs where company_id=$1 and action='customer_invoice.draft_voided'`, [id(1)])).toBe(1)
   })
+  it('backar hela makuleringen när priset är upptaget och klarar ett nytt försök', async () => {
+    await vat(1); await agreement(1); await statement()
+    const { invoice } = await one()
+    const before = [await invoices(), await lockedRuns(), await charges()]
+    // PGlite har en session. Simulera samma låsfel som PostgreSQL ger när en annan skrivare håller priset.
+    await db.exec(`create function pg_temp.price_busy() returns trigger language plpgsql as $$
+      begin raise lock_not_available; end $$;
+      create trigger price_busy before update of status on public.pricing_runs
+      for each row when (old.status='locked' and new.status='superseded') execute function pg_temp.price_busy()`)
+    expect(await drop(invoice)).toBe('invoice_correction_source_busy')
+    expect([await invoices(), await lockedRuns(), await charges()]).toEqual(before)
+    expect(await rows('select status from public.invoice_export_items where company_id=$1', [id(1)])).toEqual([{ status: 'pending' }])
+    expect(await rows(`select id from public.audit_logs where company_id=$1 and action='customer_invoice.draft_voided'`, [id(1)])).toEqual([])
+    await db.exec('drop trigger price_busy on public.pricing_runs')
+    expect(await drop(invoice)).toBe('voided')
+    expect(await lockedRuns()).toEqual([])
+  })
   it('nekar den tidigare prisberäkningen även när samma anrop görs om efter makuleringen', async () => {
     const client = port.client as ReturnType<typeof pgliteServiceClient>
     const calls = vi.spyOn(client, 'rpc')
