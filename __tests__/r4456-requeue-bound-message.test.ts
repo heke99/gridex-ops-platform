@@ -250,17 +250,23 @@ describe('nekande CONTRL efter en ny sändning', () => {
   })
 })
 
-it('bevakningen av affärssvaret räknas om från den nya sändningen', async () => {
+const swedishDay = (days: number) => new Date(Date.now() + days * 86400_000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
+const weekend = (day: string) => [0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())
+it.each([
+  ['minuter', { unit: 'minutes', offset: 60 }, null],
+  // R-Z13V-X-001: tre veckor från den nya sändningen, flyttat till nästa vardag när dagen är en helgdag.
+  ['tre veckor med helgflytt', { unit: 'calendar_days', offset: 21, holidayShift: 'sfs1930_173', nonWorkingDates: [21, 22, 23].map(swedishDay) }, [24, 25, 26].map(swedishDay).find(day => !weekend(day))],
+])('bevakningen av affärssvaret räknas om från den nya sändningen: %s', async (_name, timer, day) => {
   const m = await failed('Z13'), first = await attempt(m, 'accepted'), expectation = randomUUID()
   await link('gridex_service_permission.origins', 'message_id', m); await contact(m); await requeue(m)
-  const plan = { version: '1', sourceCode: 'Z13', expectedFamily: 'PRODAT', anchor: 'actual_accepted_smtp_observed_at', timerKind: 'internal_sender_watch', unit: 'minutes', offset: 60, policy: {} }
+  const plan = { version: '1', sourceCode: 'Z13', expectedFamily: 'PRODAT', anchor: 'actual_accepted_smtp_observed_at', timerKind: 'internal_sender_watch', ...timer, policy: {} }
   await seed(`insert into ediel_business_expectations(id,company_id,environment,source_message_id,source_operation_id,expected_family,expected_code,due_at,status,metadata) values($1,$2,'production',$3,'prov','PRODAT','Z14',now(),'manual_review',jsonb_build_object('anchorAt',now()-interval '1 hour','transportAttemptId',$4::text,'expiredAt',now()))`, [expectation, company(1), m.message, first])
   const call = () => rows(`select gridex_business_expectations.reanchor_after_resend_v1(x,$2) from ediel_messages x where id=$1`, [m.message, expectation])
   const next = randomUUID(), hash = `encode(sha256(convert_to($4::text,'UTF8')),'hex')`
   await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
     values($1,$2,$3,'production',$5,'{"kind":"worker"}',jsonb_build_object('originalHash',${hash},'to','motpart@example.invalid','businessExpectationPlan',$6::jsonb),clock_timestamp(),clock_timestamp(),'{"accepted":["motpart@example.invalid"],"rejected":[]}','accepted')`, [next, m.message, company(1), m.raw, actor(1), JSON.stringify(plan)])
   await call()
-  expect(await rows(`select e.status,e.metadata->>'transportAttemptId' attempt,e.due_at=a.observed_at+interval '1 hour' due,(e.metadata->>'anchorAt')::timestamptz=a.observed_at anchor from ediel_business_expectations e join gridex_ediel_transport.attempts a on a.id=$2 where e.id=$1`, [expectation, next])).toEqual([{ status: 'pending', attempt: next, due: true, anchor: true }])
+  expect(await rows(`select e.status,e.metadata->>'transportAttemptId' attempt,case when $3::text is null then e.due_at=a.observed_at+interval '1 hour' else e.due_at at time zone 'Europe/Stockholm'=$3::date+(a.observed_at at time zone 'Europe/Stockholm')::time end due,(e.metadata->>'anchorAt')::timestamptz=a.observed_at anchor from ediel_business_expectations e join gridex_ediel_transport.attempts a on a.id=$2 where e.id=$1`, [expectation, next, day])).toEqual([{ status: 'pending', attempt: next, due: true, anchor: true }])
 })
 
 it('ett svar från motparten stoppar alltid', async () => {
