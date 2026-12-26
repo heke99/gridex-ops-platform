@@ -929,6 +929,7 @@
     "20270120656101_ediel_smtp_mailbox_hold.sql": "02594531b6c244b65e8ec17fc65876a3f5da0011f658ab2c51b82a5ecb5ec993",
     "20270120657001_production_invoice_offset.sql": "476f7ee8df47f3abc8d7bed951e542af4eeb757ca0bfee4d8a2e77e1766dc0d4",
     "20270120658001_production_offset_settlement.sql": "5a884453dc215e52fc4fa5936686546a475cec0be3c1ee6b0957a458775b5945",
+    "20270120658101_production_offset_after_partner_credit.sql": "7c5e8555a201f033175c2c05fdacc9cc4256dc16a720257fdd65254151624656",
     "20270120659001_energy_sharing_end_held.sql": "412c38999e98ffcefce8aa63eb0f66ff51682f2bc004d9d5ef0ec670f9554573",
     "20270120659101_sharing_watch_tasks.sql": "0386e28096e3059d362712b218acc7b89654d0fe320526558127c18b8f1b8bca",
     "20270120659201_sharing_metering_values.sql": "57d05358928ab7fad067f0f1ff0a960da725fb5518d927e87a8fdfb1dc4b37b3",

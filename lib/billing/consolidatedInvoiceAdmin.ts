@@ -165,6 +165,8 @@ function readPaymentPeriodTooShort(
   return { invoiceId, requiredDueDate, message }
 }
 
+const SOURCE_BUSY = 'Underlaget ändras just nu. Försök igen om en stund.'
+
 const paymentPeriodUpdateErrors: Record<string, string> = {
   invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
   invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
@@ -188,7 +190,7 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
   const receipt = data as { invoiceId?: string; reviewHash?: string; requiredDueDate?: string } | null
   if (error || receipt?.invoiceId !== invoiceId || typeof receipt.reviewHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.reviewHash)) {
     const known = error?.message && Object.hasOwn(paymentPeriodUpdateErrors, error.message) ? paymentPeriodUpdateErrors[error.message] : null
-    throw new Error(known ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : null) ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
   }
   return { success: true, invoiceId, reviewHash: receipt.reviewHash,
     requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
@@ -214,6 +216,7 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     if (paymentPeriod) return { success: false, paymentPeriod } as const
     const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
+    if (result.error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
   }
   return { success: true } as const
@@ -249,6 +252,7 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     }
     const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
+    if (error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }
   return { success: true } as const
