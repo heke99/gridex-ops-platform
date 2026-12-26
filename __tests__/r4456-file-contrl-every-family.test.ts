@@ -309,6 +309,22 @@ describe('samma mejl i två brevlådor', () => {
     await again2()
   }, 240_000)
 
+  it('den elfte kopian kommer till svarsbrevlådan efter tio olika UID i reservbrevlådan', async () => {
+    const source = mail(file([prodat('1', ID_A)]))
+    for (let n = 0; n < 10; n++) inbox.sources.push({ uid: ++uid, source, at: at(10 + n), box: OTHER_BOX })
+    await s.runJob()
+    const original = await s.inbound()
+    expect(original).toHaveLength(1)
+    expect(await answers()).toEqual([])
+    inbox.sources.push({ uid: ++uid, source, at: at(25) })
+    await s.runJob()
+    expect((await files()).filter(row => row.match_status === 'same_mail_again')).toHaveLength(10)
+    expect((await answers()).map(row => row.slice(1))).toEqual([uci('1').slice(1)])
+    expect(await s.inbound()).toEqual(original)
+    await s.runJob()
+    expect(await answers()).toHaveLength(1)
+  }, 240_000)
+
   // Körningarna är åtskilda: den ena brevlådan är läst och mejlet behandlat innan samma mejl kommer till den andra.
   const summary = async () => ({ contrl: (await answers()).map(row => [row[1], row[2]]), sent: (await s.outbound()).map(row => `${row.message_family}:${row.ack_outcome}`).sort(),
     originals: (await s.inbound()).map(row => [row.message_family, row.company_id]), cases: (await open()).map(item => item.cause ?? item.issue_type), business: await business(),
