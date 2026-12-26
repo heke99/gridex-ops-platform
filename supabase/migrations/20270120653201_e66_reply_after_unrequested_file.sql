@@ -178,6 +178,17 @@ BEGIN
      'delivery_case_text_v1(p_code,','delivery_case_text_v2(w,p_code,'),
     ('gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)',2,
      'delivery_case_text_v1(p_reason,','delivery_case_text_v2(w,p_reason,'),
+    -- The reply is due within thirty minutes and only a person can decide.
+    ('gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)',1,'''warning'',w.environment','CASE WHEN p_code=''utilts_consumption_correction_not_newer'' THEN ''critical'' ELSE ''warning'' END,w.environment'),
+    ('gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)',1,
+     'reason=gridex_e66_intake.delivery_case_text_v2(w,p_code,false)',
+     'severity=CASE WHEN p_code=''utilts_consumption_correction_not_newer'' THEN ''critical'' ELSE ''warning'' END,
+      reason=gridex_e66_intake.delivery_case_text_v2(w,p_code,false)'),
+    ('gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)',1,'''warning'',w.environment','CASE WHEN p_reason=''utilts_consumption_correction_not_newer'' THEN ''critical'' ELSE ''warning'' END,w.environment'),
+    ('gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)',1,
+     'reason=gridex_e66_intake.delivery_case_text_v2(w,p_reason,true)',
+     'severity=CASE WHEN p_reason=''utilts_consumption_correction_not_newer'' THEN ''critical'' ELSE ''warning'' END,
+      reason=gridex_e66_intake.delivery_case_text_v2(w,p_reason,true)'),
     -- The same rows as before, but found through an index.
     ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',1,
      'AND (h.id=sc046_old.id OR h.id IN (SELECT a.persisted_series_id','AND h.id=ANY(ARRAY(SELECT sc046_old.id UNION ALL SELECT a.persisted_series_id'),

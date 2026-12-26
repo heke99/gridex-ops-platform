@@ -1451,8 +1451,8 @@ it.each(ways)('25.9c: %s: samma tid och ett annat värde avgör inget: värdet s
   // Flödet med en serie anger felet som orsak, flera serier anger det som skäl.
   expect((await openCases(answer)).map(item => several ? item.reason : item.cause)).toEqual(['utilts_consumption_correction_not_newer'])
   // Handläggaren ser när svaret till nätägaren ska ha gått (U 5.2: 30 minuter).
-  expect(await rows(`select reason from ediel_unresolved_items where source_message_id=$1 and status<>'resolved'`, [await sourceOf(answer)]))
-    .toEqual([{ reason: expect.stringMatching(/^Filen har ett annat värde än det lagrade .* Svaret på filen ska sändas (senast 20\d\d-\d\d-\d\d kl\. \d\d\.\d\d|inom 30 minuter från att den kom)\.$/) }])
+  expect(await rows(`select severity,reason from ediel_unresolved_items where source_message_id=$1 and status<>'resolved'`, [await sourceOf(answer)]))
+    .toEqual([{ severity: 'critical', reason: expect.stringMatching(/^Filen har ett annat värde än det lagrade .* Svaret på filen ska sändas (senast 20\d\d-\d\d-\d\d kl\. \d\d\.\d\d|inom 30 minuter från att den kom)\.$/) }])
   expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
 }, 300000)
 
@@ -1466,6 +1466,8 @@ it.each(ways)('25.9c: %s: ett äldre svar skriver inte över, och en person ser 
   await run(6)
   expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
   expect((await openCases(newer)).map(item => item.reason)).toEqual(['e66_open_request_not_referenced'])
+  // Filen med svaret är redan kvitterad (U 5.2), så ingen svarstid löper medan personen avgör.
+  expect(await status(answer)).toMatchObject({ replies: expect.arrayContaining([APERAK]) })
   expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
 }, 300000)
 
