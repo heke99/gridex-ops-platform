@@ -60,19 +60,31 @@ CREATE FUNCTION public.gridex_void_invoice_draft_v1(p_company_id uuid, p_invoice
     SET lock_timeout TO '5s'
     AS $$
 DECLARE c public.customer_invoices%rowtype; u public.billing_underlays%rowtype; v_reason text := nullif(btrim(p_reason), ''); v_at timestamptz := clock_timestamp();
- v_hold text; v_released integer := 0;
+ v_hold text; v_released integer := 0; v_underlay uuid; v_runs uuid[]; v_run uuid;
 BEGIN
  IF coalesce(current_setting('role', true), '') <> 'service_role' OR p_company_id IS NULL OR p_actor_user_id IS NULL
   OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_underlay.export') IS NOT TRUE THEN
   RAISE EXCEPTION 'invoice_draft_void_forbidden' USING ERRCODE = '42501';
  END IF;
  IF p_invoice_id IS NULL OR v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'invoice_draft_void_input_invalid' USING ERRCODE = '22023'; END IF;
+ -- Samma ordning som vid attest och filöverlämning. Vänta inte på produktionen eller månadens tabellås med bolagsraden låst.
+ PERFORM gridex_production_settings.lock_offset_customer_v1(p_company_id, p_invoice_id, NULL);
+ LOCK TABLE public.customer_invoices, public.invoice_export_items IN ROW EXCLUSIVE MODE;
  PERFORM FROM public.companies x WHERE x.id = p_company_id AND x.is_active AND NOT x.is_paused AND x.status IN ('active','onboarding') FOR SHARE;
  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_forbidden' USING ERRCODE = '42501'; END IF;
- -- Samma låsordning som attesten och uppgiften om rättade mätvärden: kundens produktion, underlaget, fakturaraden, fakturan.
- PERFORM gridex_production_settings.lock_offset_customer_v1(p_company_id, p_invoice_id, NULL);
- SELECT b.* INTO u FROM public.billing_underlays b JOIN public.customer_invoices x ON x.company_id = b.company_id AND x.billing_underlay_id = b.id
-  WHERE x.company_id = p_company_id AND x.id = p_invoice_id FOR UPDATE OF b;
+
+ -- Ta reda på underlaget utan radlås. Kopplingen kontrolleras igen när fakturan låses.
+ SELECT x.billing_underlay_id INTO v_underlay FROM public.customer_invoices x
+  WHERE (x.company_id, x.id) = (p_company_id, p_invoice_id);
+ IF v_underlay IS NULL THEN RAISE EXCEPTION 'invoice_draft_void_not_found' USING ERRCODE = 'P0002'; END IF;
+ -- Flera körningar kan avse samma underlag. Lås alla köer i id-ordning, sedan körningarna och sist underlaget.
+ v_runs := ARRAY(SELECT DISTINCT i.billing_export_run_id FROM public.billing_export_run_items i
+  WHERE (i.company_id, i.billing_underlay_id) = (p_company_id, v_underlay) ORDER BY i.billing_export_run_id);
+ FOREACH v_run IN ARRAY v_runs LOOP
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text || ':' || v_run::text || ':queue', 0));
+ END LOOP;
+ PERFORM FROM public.billing_export_runs r WHERE r.company_id = p_company_id AND r.id = ANY(v_runs) ORDER BY r.id FOR UPDATE;
+ SELECT * INTO u FROM public.billing_underlays b WHERE (b.company_id, b.id) = (p_company_id, v_underlay) FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_not_found' USING ERRCODE = 'P0002'; END IF;
  PERFORM gridex_billing_source.assert_protected_handler_v1(u, p_actor_user_id);
  PERFORM FROM public.invoice_export_items x WHERE (x.company_id, x.billing_underlay_id) = (p_company_id, u.id) ORDER BY x.id FOR UPDATE;

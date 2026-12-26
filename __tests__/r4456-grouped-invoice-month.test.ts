@@ -209,6 +209,15 @@ const recalculateMonth = async () => (await import('@/lib/pricing/engine')).calc
 const LOCKED_TEXT = 'Priset är redan låst och räknas inte om.'
 
 describe('ett utkast utan låst avgift', () => {
+  it('behåller fakturan och dess priser när utfärdandet hann före makuleringen', async () => {
+    await twoSites(); await prepare()
+    const [review] = await reviews()
+    await approveAndIssue()
+    const before = [await invoices(), await lockedRuns(), await charges()]
+    await expect((await admin()).voidInvoiceFeeGroupDraftForAdmin({ ...review, reason: 'Inaktuellt utkast' })).rejects.toThrow('redan utfärdad')
+    expect([await invoices(), await lockedRuns(), await charges()]).toEqual(before)
+    expect(await invoices()).toMatchObject([{ id: review.invoiceId, status: 'issued', number: 'F1-0001' }])
+  })
   it.each([false, true])('samlingsfakturan makuleras, räknas om och blir en enda ny faktura (avbrutet först: %s)', async cancelled => {
     await twoSites(); await vat(1); await agreement(1); await statement(); await prepare()
     let [review] = await reviews()
@@ -266,6 +275,49 @@ describe('en enskild faktura', () => {
     expect(await value<number>(`select count(*)::int from public.audit_logs where company_id=$1 and action='customer_invoice.draft_voided' and actor_user_id=$2`, [id(1), id(11)])).toBe(1)
     // Det makulerade utkastet kan aldrig bli en faktura igen.
     expect(await refused(() => db.query(`update public.customer_invoices set status='draft' where id=$1`, [invoice]))).toBe('void_invoice_is_final')
+  })
+  it('låser exportkön och lämnar inget att köa efter makuleringen', async () => {
+    const { invoice, underlay } = await one()
+    const run = await value<string>('select billing_export_run_id from public.billing_export_run_items where company_id=$1 and billing_underlay_id=$2', [id(1), underlay])
+    const holdsQueue = () => value<boolean>(`select exists(select from pg_locks l
+      where l.granted and l.locktype='advisory' and l.objsubid=1
+      and (l.classid::bigint << 32 | l.objid::bigint) = hashtextextended($1,0))`, [id(1) + ':' + run + ':queue'])
+    expect(await holdsQueue()).toBe(false)
+    expect(await drop(invoice)).toBe('voided')
+    expect(await holdsQueue()).toBe(true)
+    expect(await value('select public.gridex_queue_billing_export_run($1,$2,$3)', [id(1), run, id(11)])).toMatchObject({ queued: 0, blocked: 1 })
+    expect(await rows('select id from public.partner_exports where billing_underlay_id=$1', [underlay])).toEqual([])
+  })
+  it('nekar den tidigare prisberäkningen även när samma anrop görs om efter makuleringen', async () => {
+    const client = port.client as ReturnType<typeof pgliteServiceClient>
+    const calls = vi.spyOn(client, 'rpc')
+    const { invoice } = await one()
+    const [call] = calls.mock.calls.filter(([name]) => name === 'gridex_create_invoice_review_draft_v1')
+    calls.mockRestore()
+    expect(call?.[1]).toBeDefined()
+    expect(await drop(invoice)).toBe('voided')
+    expect(await client.rpc(...call)).toMatchObject({ error: { code: '55000', message: 'proof_locked_run_not_current' } })
+    expect(await invoices()).toMatchObject([{ id: invoice, status: 'void' }])
+    expect(await lockedRuns()).toEqual([])
+  })
+  it('för över överskott från produktion bara en gång när ett nollutkast räknas om', async () => {
+    await vat(1); await agreement(1); await statement()
+    await addPlace(1, 1, { components: [] })
+    await outside('update public.customer_contracts set consolidated_invoice=false where company_id=$1', [id(1)])
+    await addUnderlay(1, 1, 8)
+    const offsets = () => rows(`select invoice_id, applied_ore::int, carry_out_ore::int from gridex_production_settings.invoice_offsets where company_id=$1`, [id(1)])
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0 })
+    const [first] = await invoices()
+    expect(first).toMatchObject({ status: 'draft', inc: 10, pay: 0 })
+    expect(await offsets()).toEqual([{ invoice_id: first.id, applied_ore: 1000, carry_out_ore: 5000 }])
+    expect(await drop(first.id)).toBe('voided')
+    expect(await drop(first.id)).toBe('voided')
+    expect(await offsets()).toEqual([])
+    expect(await recalculateMonth()).toMatchObject({ priced: 1, failed: 0 })
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0 })
+    const active = (await invoices()).filter(row => row.status !== 'void')
+    expect(active).toMatchObject([{ status: 'draft', inc: 10, pay: 0 }])
+    expect(await offsets()).toEqual([{ invoice_id: active[0].id, applied_ore: 1000, carry_out_ore: 5000 }])
   })
   it('släpper avdraget för produktion en gång, och det räknas in i nästa utkast', async () => {
     await vat(1); await agreement(1); await statement()
