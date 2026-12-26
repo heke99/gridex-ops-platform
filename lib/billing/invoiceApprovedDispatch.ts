@@ -262,6 +262,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (result.error?.code === '40001' && result.error.message === 'invoice_approval_selection_changed') {
     throw new InvoiceApprovalSelectionChangedError()
   }
+  if (result.error?.message === 'invoice_fee_locked') throw new Error(LOCKED_INVOICE_FEE_MESSAGE)
   if (result.error?.message === 'production_offset_changed') throw new Error('Produktionen har räknats om. Förbered fakturan igen.')
   if (result.error?.message === 'production_offset_plan_failed') throw new Error('Kundens produktion kunde inte räknas in. Se uppgiften om produktion och förbered fakturan igen.')
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {
@@ -283,6 +284,8 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
        result.error.message === 'invoice_group_source_busy')) {
     return 'retry-approval' as const
   }
+  // Ett samtidigt stopp av underlaget kan få databasen att avbryta den här attesten. Inget är sparat och den kan göras om.
+  if (result.error?.code === '40P01') return 'retry-approval' as const
   if (result.error?.code === '23514' && result.error.message === 'invoice_file_contract_case_hold') {
     throw new Error('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
   }

@@ -35,6 +35,7 @@ type WebhookSubscriptionRow = {
 }
 
 type WebhookDeliveryRow = {
+  next_attempt_at?: string | null
   id: string
   company_id: string
   webhook_subscription_id: string
@@ -53,6 +54,8 @@ type WebhookDeliveryRow = {
 }
 
 type EnqueueOptions = {
+  /** When the event was due. Sorts it before later events in the same run. */
+  dueAt?: string
   subscriptionIds?: string[]
   force?: boolean
   strict?: boolean
@@ -541,6 +544,7 @@ export async function enqueueWebhookDeliveriesForEventDetailed(event: DomainEven
     max_attempts: subscription.max_attempts,
     target_url: subscription.endpoint_url,
     idempotency_key: `webhook:${subscription.id}:${event.id}`,
+    ...(options.dueAt ? { next_attempt_at: options.dueAt } : {}),
     payload: buildPublicWebhookPayload(event, tenantReference, isPartnerSubscription(subscription) ? 'partner' : 'website'),
   }))
 
@@ -679,7 +683,8 @@ async function claimDueDeliveries(limit: number) {
     .select('*')
 
   if (claimed.error) throw claimed.error
-  const claimedRows = (claimed.data ?? []) as WebhookDeliveryRow[]
+  // The update returns the rows in any order. A receiver gets an earlier event first, for example sent before paid.
+  const claimedRows = ((claimed.data ?? []) as WebhookDeliveryRow[]).sort((a, b) => Date.parse(a.next_attempt_at ?? '') - Date.parse(b.next_attempt_at ?? '') || 0)
   const allowed: WebhookDeliveryRow[] = []
   // One decision per company right after the claim (API-125); the transport step
   // still asks again immediately before each network call.

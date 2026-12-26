@@ -1,5 +1,6 @@
 import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
+import { listInvoiceFileHandoffs } from '@/lib/billing/invoiceFileHandoff'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { readBillingRows } from '@/lib/pricing/adminData'
 import { isDispatchImplemented, loadTenantInvoiceProviderSelection, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -115,15 +116,23 @@ function isEarlierInvoiceReservation(item: Row | null, run: Row | null, activePa
     text(row?.environment) !== activePath.environment)
 }
 
-function readFileExportStatus(item: Row | null, invoice: Row | null) {
+function readFileExportStatus(item: Row | null, invoice: Row | null, handedOver: boolean) {
   const id = text(item?.export_file_id)
-  if (id) return { id, label: 'Fil skapad', needsAction: false }
+  if (id) return { id, label: handedOver ? 'Skickad' : 'Fil skapad', needsAction: false }
 
   // A legacy marker identifies the file path without proving a saved file.
   if (item?.provider_status === 'exported_to_file' || text(invoice?.partner_invoice_reference)?.startsWith('file:')) {
     return { id: null, label: 'Filstatus behöver kontrolleras', needsAction: true }
   }
   return null
+}
+
+/** Files whose handover to the invoice partner has been confirmed. An older file has no confirmation and keeps its label. */
+async function readHandedOverFiles(companyId: string, items: Row[]): Promise<Set<string>> {
+  const ids = items.filter(item => item.status === 'sent').map(item => text(item.export_file_id)).filter((id): id is string => id !== null)
+  if (!ids.length) return new Set()
+  const files = await listInvoiceFileHandoffs(companyId, ids).catch(() => new Map())
+  return new Set([...files.values()].filter(file => file.confirmedAt).map(file => file.fileId))
 }
 
 function deriveStatus(input: {
@@ -134,6 +143,7 @@ function deriveStatus(input: {
   activePath: InvoicePath | null
   blockReason: string | null
   competingDrafts: number
+  handedOver: boolean
 }): {
   status: InvoiceReviewStatus
   label: string
@@ -142,10 +152,10 @@ function deriveStatus(input: {
 } {
   const itemStatus = text(input.item?.status)
   const invoiceStatus = text(input.invoice?.status)
-  const fileExport = readFileExportStatus(input.item, input.invoice)
+  const fileExport = readFileExportStatus(input.item, input.invoice, input.handedOver)
   if (input.invoice && fileExport) {
     return fileExport.id
-      ? { status: 'file_created', label: fileExport.label, blocker: null }
+      ? { status: input.handedOver ? 'sent' : 'file_created', label: fileExport.label, blocker: null }
       : { status: 'failed', label: fileExport.label, blocker: 'Kontrollera den sparade fakturafilen.' }
   }
   // The export item records the attempt before the invoice mirror is updated.
@@ -321,6 +331,7 @@ export async function listInvoiceReviewRows(input: {
     loadByIds({ table: 'customer_contracts', select: 'id,contract_name,contract_type,price_area_used', companyId: input.companyId, column: 'id', ids: contractIds }),
     loadByIds({ table: 'invoice_export_runs', select: 'id,provider,environment', companyId: input.companyId, column: 'id', ids: runIds }),
   ])
+  const handedOver = await readHandedOverFiles(input.companyId, activeItems)
   const runById = new Map(runs.map(run => [text(run.id), run]))
   const customerById = new Map(customers.map((row) => [text(row.id) ?? '', row]))
   const contractById = new Map(contracts.map((row) => [text(row.id) ?? '', row]))
@@ -344,6 +355,7 @@ export async function listInvoiceReviewRows(input: {
       run: runById.get(text(item?.export_run_id)) ?? null,
       activePath: input.activePath ?? null,
       competingDrafts: competing.length,
+      handedOver: handedOver.has(text(item?.export_file_id) ?? ''),
     })
     return {
       underlayId,
@@ -417,11 +429,12 @@ export async function getInvoiceReviewDetail(input: {
       () => ({ ...notCompared, reservationReadFailed: true }),
     )
     : notCompared
-  const fileExport = readFileExportStatus(item, invoiceRow)
+  const handedOver = (await readHandedOverFiles(input.companyId, [item])).size > 0
+  const fileExport = readFileExportStatus(item, invoiceRow, handedOver)
   const exportStatus = fileExport ?? invoiceExportStatus(item.status)
   const lifecycleStage: InvoiceReviewLifecycleStage = !invoiceRow
     ? 'awaiting_invoice_projection'
-    : fileExport?.id
+    : fileExport?.id && !handedOver
       ? 'file_created'
       : !exportStatus.needsAction && (text(item.status) === 'sent' || text(invoiceRow.status) === 'sent')
         ? 'dispatched'

@@ -165,6 +165,8 @@ function readPaymentPeriodTooShort(
   return { invoiceId, requiredDueDate, message }
 }
 
+const SOURCE_BUSY = 'Underlaget ändras just nu. Försök igen om en stund.'
+
 const paymentPeriodUpdateErrors: Record<string, string> = {
   invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
   invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
@@ -188,10 +190,35 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
   const receipt = data as { invoiceId?: string; reviewHash?: string; requiredDueDate?: string } | null
   if (error || receipt?.invoiceId !== invoiceId || typeof receipt.reviewHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.reviewHash)) {
     const known = error?.message && Object.hasOwn(paymentPeriodUpdateErrors, error.message) ? paymentPeriodUpdateErrors[error.message] : null
-    throw new Error(known ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : null) ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
   }
   return { success: true, invoiceId, reviewHash: receipt.reviewHash,
     requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
+}
+
+const voidErrors: Record<string, string> = {
+  invoice_group_void_forbidden: 'Du saknar behörighet att makulera fakturautkast i valt bolag.',
+  invoice_group_void_input_invalid: 'Ange en motivering på 5 till 1000 tecken.',
+  invoice_group_void_not_needed: 'Utkastet har ingen låst fakturaavgift och makuleras inte här.',
+  invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
+  invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
+  invoice_group_not_reviewable: 'Fakturan är redan utfärdad, skickad eller avbruten och kan inte makuleras.',
+  invoice_group_issue_period_locked: 'Fakturaperioden är låst. Öppna perioden och makulera sedan utkastet.',
+  invoice_group_period_busy: SOURCE_BUSY,
+  invoice_group_source_busy: SOURCE_BUSY,
+  protected_customer_handler_required: 'Kundens uppgifter är begränsade. Åtgärden kräver en handläggare med särskild behörighet.',
+}
+
+/** Makulerar ett outfärdat utkast vars låsta pris har en avgift för fakturan. Databasen prövar allt och släpper underlagen. */
+export async function voidInvoiceFeeGroupDraftForAdmin(input: { invoiceId: string; reviewHash: string; reason: string }) {
+  const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const { data, error } = await supabaseService.rpc('gridex_void_invoice_fee_group_draft_v1' as never, {
+    p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id, p_review_hash: reviewHash, p_reason: input.reason,
+  } as never)
+  if (error || (data as { invoiceId?: string } | null)?.invoiceId !== invoiceId) {
+    const known = error?.message && Object.hasOwn(voidErrors, error.message) ? voidErrors[error.message] : null
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : 'Utkastet kunde inte makuleras. Läs om samlingsfakturan.'))
+  }
 }
 
 export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
@@ -214,6 +241,7 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     if (paymentPeriod) return { success: false, paymentPeriod } as const
     const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
+    if (result.error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
   }
   return { success: true } as const
@@ -249,6 +277,7 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     }
     const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
+    if (error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }
   return { success: true } as const

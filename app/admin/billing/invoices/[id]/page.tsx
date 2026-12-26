@@ -14,6 +14,8 @@ import { isFileProvider } from '@/lib/billing/providers/registry'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
 import ProductionInvoiceSection from '@/components/production/ProductionInvoiceSection'
 import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
+import { readInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
+import { CREDIT_UNREADABLE_LABEL, isCreditUnreadable, isPartlyCreditedInvoice } from '@/lib/customer-portal/format'
 import { readSettledInvoice } from '@/lib/billing/settledInvoiceDelivery'
 import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPanel'
 
@@ -101,13 +103,15 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
   const pendingFilePath = !fileExport && !reservation && invoice.status === 'draft' &&
     detail.lifecycleStage === 'approved' && detail.item.status === 'pending' && isFileProvider(detail.item.provider)
   const pendingFileLabel = detail.reservationReadFailed ? 'Fakturavägen behöver kontrolleras' : 'Väntar på fakturafil'
-  const fileReceipt = detail.lifecycleStage === 'file_created' && fileExport?.id &&
+  const fileReceipt = ['file_created', 'dispatched'].includes(detail.lifecycleStage) && fileExport?.id &&
     hasInvoiceFileDownloadPermission(admin.permissions)
     ? new URLSearchParams({ ...(billingMonth ? { month: billingMonth } : {}), file: fileExport.id })
     : null
   const invoiceId = text(invoice.id)
   const offset = invoiceId && hasProductionOffset(invoice) ? (await readProductionOffsets(companyId, [invoiceId])).get(invoiceId) : undefined
   const settled = invoiceId && offset?.amountToPayOre === '0' ? await readSettledInvoice(companyId, invoiceId) : null
+  const credited = invoiceId && invoice.status === 'credited' ? { status: 'credited', credited_amount: null, remaining_amount: null, ...(await readInvoiceCreditTotals(companyId, [invoiceId]))?.get(invoiceId) } : null
+  const partlyCredited = credited !== null && isPartlyCreditedInvoice(credited)
   const underlayId = text(detail.underlay.id)
   const correctionOrigin = fileExport?.id && isFileProvider(detail.item.provider) &&
     invoiceId && UUID_PATTERN.test(invoiceId) && underlayId && UUID_PATTERN.test(underlayId) &&
@@ -141,7 +145,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             ← Till fakturor
           </Link>
           <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
-            {reservation ? 'Tidigare reservation' : awaitingProjection ? 'Faktura förbereds' : fileExport ? fileExport.label : detail.lifecycleStage === 'dispatched' ? 'Skickad' : approvalStatus === 'approved' ? 'Godkänd' : 'Väntar på granskning'}
+            {credited ? (isCreditUnreadable(credited) ? CREDIT_UNREADABLE_LABEL : partlyCredited ? 'Delvis krediterad' : 'Krediterad') : reservation ? 'Tidigare reservation' : awaitingProjection ? 'Faktura förbereds' : fileExport ? fileExport.label : detail.lifecycleStage === 'dispatched' ? 'Skickad' : approvalStatus === 'approved' ? 'Godkänd' : 'Väntar på granskning'}
           </span>
         </div>
 
@@ -149,6 +153,14 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
           <p id="price-warning" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
             {detail.priceWarnings.join(' ')}
           </p>
+        ) : null}
+
+        {partlyCredited ? (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-950 shadow-sm">
+            <h2 className="text-sm font-semibold">Kvar att betala</h2>
+            <p className="mt-1 text-3xl font-bold tabular-nums">{money(credited.remaining_amount)}</p>
+            <p className="mt-1 text-sm">Förfallodag {text(invoice.due_date) ?? 'saknas'} · Krediterat {money(credited.credited_amount)}</p>
+          </section>
         ) : null}
 
         {detail.reservationReadFailed ? (
@@ -194,7 +206,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
         <section className={`rounded-2xl border p-5 text-sm ${detail.exportStatus.needsAction ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-white'}`}>
           <h2 className="font-semibold">{fileExport || pendingFilePath ? 'Fakturafil' : 'Överföring till fakturapartner'}</h2>
           <p className="mt-1">{pendingFilePath ? pendingFileLabel : detail.exportStatus.label}</p>
-          {fileExport?.id ? <p className="mt-1">Följ upp överlämningen till mottagaren separat.</p> : null}
+          {fileExport?.id && detail.lifecycleStage !== 'dispatched' ? <p className="mt-1">Följ upp överlämningen till mottagaren separat. Fakturan räknas som skickad när någon bekräftar att filen är lämnad.</p> : null}
           {fileReceipt ? (
             <Link href={`/admin/billing?${fileReceipt}`} prefetch={false} className="mt-2 inline-block font-semibold underline">
               Visa fakturafilens kvitto

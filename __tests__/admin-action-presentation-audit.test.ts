@@ -169,6 +169,10 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/underlayCorrectionTask') return load('lib/billing/underlayCorrectionTask.ts')
     if (name === './UnderlayCorrectionDecision') return load('app/admin/operations/tasks/UnderlayCorrectionDecision.tsx')
     if (name === './correctionActions') return actions
+    if (name === './ProductionCreditDecision') return load('app/admin/operations/tasks/ProductionCreditDecision.tsx')
+    if (name === './productionCreditActions') return actions
+    if (name === '@/lib/billing/productionCreditDecision') return load('lib/billing/productionCreditDecision.ts')
+    if (name === '@/lib/billing/underlayPeriodOverlap') return load('lib/billing/underlayPeriodOverlap.ts')
     if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
     if (name === './TaskGuide') return load('app/admin/operations/tasks/TaskGuide.tsx')
     if (name === '@/app/admin/ediel/outbox/RequeueForm') return { default: () => null }
@@ -194,6 +198,9 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/billing/correctedInvoiceHolds') return { listCorrectedInvoiceHolds: async () => [], readCorrectedUnderlayExits: async () => new Map() }
     if (name === './CorrectedInvoiceHolds') return load('app/admin/billing/CorrectedInvoiceHolds.tsx')
     if (name === './RestrictedInvoiceHolds') return load('app/admin/billing/RestrictedInvoiceHolds.tsx')
+    if (name === './InvoiceFileHandoffControl') return load('app/admin/billing/InvoiceFileHandoffControl.tsx')
+    if (name === './invoice-files/handoffActions') return actions
+    if (name === '@/lib/billing/invoiceFileHandoff') return { listInvoiceFileHandoffs: async () => new Map(), invoiceFileHandoffMessage: (code: string) => code }
     if (name === '@/lib/gdpr/invoiceExportRestriction') return {
       INVOICE_RESTRICTED_REVIEW_LABEL: 'Spärrad – för granskning',
       listInvoiceExportRestrictionHolds: async () => records.restrictedHolds ?? [],

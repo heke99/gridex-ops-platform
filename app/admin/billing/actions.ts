@@ -16,7 +16,7 @@ import { InvoiceApprovalSelectionChangedError } from '@/lib/billing/invoiceAppro
 import { parseBillingMonth } from '@/lib/time/stockholm'
 import { readSubmittedBillingMonth } from './billingMonthForm'
 import {
-  applyRequiredPaymentPeriodForAdmin, approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin,
+  applyRequiredPaymentPeriodForAdmin, approveConsolidatedInvoiceDraftForAdmin, issueConsolidatedInvoiceForAdmin, voidInvoiceFeeGroupDraftForAdmin,
   type ConsolidatedInvoicePaymentPeriod,
 } from '@/lib/billing/consolidatedInvoiceAdmin'
 import type { InvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
@@ -150,6 +150,7 @@ export async function approveAndSendReadyInvoicesAction(formData: FormData) {
 
 function showConsolidatedInvoiceConflict(formData: FormData, groupError: InvoiceGroupPreparationCode): never {
   const query = new URLSearchParams({ group_error: groupError })
+  if (groupError === 'invoice_fee_locked') query.set('fee_invoice', value(formData, 'invoice_id'))
   try {
     query.set('month', parseBillingMonth(value(formData, 'billing_month')).value)
   } catch {
@@ -195,6 +196,15 @@ export async function issueConsolidatedInvoiceAction(formData: FormData): Promis
     showConsolidatedInvoiceConflict(formData, receipt.groupError)
   }
   revalidatePath('/admin/billing')
+}
+
+/** Makulerar utkastet med låst fakturaavgift. Månaden kan sedan räknas om och ett nytt utkast skapas. */
+export async function voidInvoiceFeeGroupDraftAction(formData: FormData): Promise<void> {
+  await voidInvoiceFeeGroupDraftForAdmin({
+    invoiceId: value(formData, 'invoice_id'), reviewHash: value(formData, 'review_hash'), reason: value(formData, 'reason'),
+  })
+  revalidatePath('/admin/billing')
+  redirect(`/admin/billing?${withSubmittedMonth(formData, new URLSearchParams({ fee_draft_voided: '1' })).toString()}`)
 }
 
 /** Updates the unsent draft to the required payment period; the handler then approves it again. */

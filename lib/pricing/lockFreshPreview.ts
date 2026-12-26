@@ -1,5 +1,6 @@
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from "@/lib/customer-contracts/invoiceFeeRule";
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from "@/lib/pricing/engine";
+import { PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { checkLockedAdditions } from "@/lib/pricing/templateConditions";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
@@ -25,7 +26,7 @@ export async function lockFreshPricingPreview(input: {
     const underlay = await tenantSelect(input.companyId, "billing_underlays", "energy_direction,customer_contract_id,contract_id,price_plan_version_id")
       .eq("id", run.billing_underlay_id).maybeSingle<Record<string, unknown>>();
     if (underlay.error) throw underlay.error;
-    const checked = await checkLockedAdditions({ companyId: input.companyId, underlay: underlay.data ?? {}, lines: lines.data ?? [] });
+    const checked = await checkLockedAdditions({ companyId: input.companyId, underlay: underlay.data ?? {}, lines: (lines.data ?? []) as Record<string, unknown>[] });
     if (lockedLinesHaveInvoiceFee(checked.lines)) return { ok: false, message: LOCKED_INVOICE_FEE_MESSAGE };
     return { ok: true, pricingRunId: String(run.id), ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}) };
   }
@@ -33,6 +34,11 @@ export async function lockFreshPricingPreview(input: {
   if (fresh.status !== "success" || !fresh.pricingRunId) {
     return { ok: false, message: ["Priset kunde inte räknas om och är inte låst.", ...fresh.errors].join(" ") };
   }
-  await lockPricingPreview({ companyId: input.companyId, pricingRunId: fresh.pricingRunId, actorUserId: input.actorUserId ?? null });
+  try {
+    await lockPricingPreview({ companyId: input.companyId, pricingRunId: fresh.pricingRunId, actorUserId: input.actorUserId ?? null });
+  } catch (refused) {
+    if (refused instanceof PricingLockRefusedError) return { ok: false, message: refused.message };
+    throw refused;
+  }
   return { ok: true, pricingRunId: fresh.pricingRunId };
 }

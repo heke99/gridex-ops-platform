@@ -265,6 +265,24 @@ export function committedUnrequestedFilePatch(revision: string, signature: strin
     predecessor: (body: string) => patches.reduceRight((text, patch) => swap(text, patch.after, patch.before, patch.count), body),
   }
 }
+// The replies of waiting series patch owners in place. The migration declares the predecessor hash and
+// the exact replacement. Every other function is returned unchanged.
+export function committedWaitingReplyBody(revision: string, signature: string, baseBody: string) {
+  const migration = '20270120654101_e66_reply_before_use.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block =>
+    block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
+  if (!patches.length) return baseBody
+  if (!patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_waiting_reply_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:${signature}:predecessor`).toBe(patches[0][1])
+  return patches.reduce((body, [, , before, after]) => {
+    const anchor = before.replaceAll("''", "'")
+    expect(body.split(anchor), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(anchor, () => after.replaceAll("''", "'"))
+  }, baseBody)
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

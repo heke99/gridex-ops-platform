@@ -19,9 +19,11 @@ import {
 } from "@/lib/pricing/exactInvoiceDecimal";
 import {
   resolveBasePriceSourceValues,
+  PricePeriodBoundaryError,
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
 import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
+import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE, duplicateOnceFeeErrors, ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { ensureSpotPricesForBillingMonth } from "@/lib/pricing/spot/spotImportScheduler";
 import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import {
@@ -208,6 +210,13 @@ function normalizePricingSnapshot(
   return underlaySnapshot;
 }
 
+/** Bara ett avtal från webben sparar erbjudandets sista säljdag här. För andra avtal är samma fält avtalets eget slutdatum. */
+function offerLastSaleDay(snapshot: Record<string, unknown> | null): string | null {
+  const stored = isObject(snapshot?.snapshot_json) ? snapshot.snapshot_json : {};
+  if (![snapshot?.source, stored.source].includes("website_customer_applications")) return null;
+  return stringValue(snapshot?.valid_to) ?? stringValue(stored.valid_to);
+}
+
 function underlayToInput(
   companyId: string,
   underlay: Record<string, unknown>,
@@ -280,6 +289,7 @@ function underlayToInput(
     periodEndInstant: intervalPeriod.end,
     activeFrom: contractStart,
     activeTo: stringValue(contract?.ends_at),
+    offerLastSaleDay: offerLastSaleDay(snapshot),
     siteCount: 1,
     invoiceCreated: true,
     isFirstContractPeriod: firstContractPeriod,
@@ -520,12 +530,21 @@ export async function calculatePricingPreviewForUnderlay(input: {
   const exactMoney = "invoice_decimal_v1" as const;
   const fixedSource = contract?.fixed_price_ore_per_kwh;
   const fixedOre = numberValue(fixedSource);
-  const config = await resolvePricingConfiguration({
-    companyId: input.companyId,
-    underlay,
-    contract,
-    rounding: exactMoney,
-  });
+  let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
+  try {
+    config = await resolvePricingConfiguration({
+      companyId: input.companyId,
+      underlay,
+      contract,
+      rounding: exactMoney,
+    });
+  } catch (error) {
+    // Ett känt fel i avtalets pris sparas på beräkningen. Fakturaraden blockeras och får ett ärende med texten.
+    if (!(error instanceof PricePeriodBoundaryError)) throw error;
+    const failed = finalizePricingPreview({ billingUnderlayId: input.billingUnderlayId, lines: [], warnings, errors: [...errors, error.message] });
+    await persistPreview(failed);
+    return { ...failed, pricingRunId: null };
+  }
   warnings.push(...config.warnings);
 
   // With 0 kWh every energy amount is 0, so no base/spot price is needed.
@@ -656,7 +675,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
     startSortOrder: 100,
   });
   warnings.push(...component.warnings);
-  errors.push(...component.errors);
+  errors.push(...component.errors, ...duplicateOnceFeeErrors(component.lines));
 
   // Invoice wording: preliminary periods and their later settlement are explicit.
   const periodLabel = priceMonth;
@@ -796,6 +815,8 @@ export async function lockPricingPreview(input: {
     p_pricing_run_id: input.pricingRunId,
     p_actor_user_id: input.actorUserId ?? null,
   });
+  if (error?.message?.includes("once_fee_already_charged")) throw new PricingLockRefusedError(ONCE_FEE_ALREADY_CHARGED_MESSAGE);
+  if (error?.message?.includes("once_fee_duplicate_key")) throw new PricingLockRefusedError(DUPLICATE_ONCE_FEE_LOCK_MESSAGE);
   if (error) throw error;
   return data;
 }

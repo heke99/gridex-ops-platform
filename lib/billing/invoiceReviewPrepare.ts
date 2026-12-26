@@ -20,6 +20,7 @@ import {
 } from '@/lib/pricing/underlayPricingAdapter'
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { lockPricingPreview } from '@/lib/pricing/engine'
+import { PricingLockRefusedError } from '@/lib/pricing/lockRefusal'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { FROZEN_PAYMENT_TERMS_SOURCE } from '@/lib/billing/invoiceApprovalSnapshot'
@@ -595,7 +596,7 @@ class DraftReviewError extends Error {}
 class LockedInvoiceFeeError extends DraftReviewError {}
 
 function preparationMessage(error: unknown, fallback: string): string {
-  if (error instanceof DraftReviewError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
+  if (error instanceof DraftReviewError || error instanceof PricingLockRefusedError || error instanceof InvoiceBillingSettingsNotFrozenError || error instanceof GroupedDraftError) {
     return error.message
   }
   return fallback

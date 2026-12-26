@@ -51,11 +51,18 @@ DECLARE
   errors jsonb:=r->'applicationErrors';
   codes jsonb:=r->'codes';
   expected jsonb;
+  guide jsonb;
 BEGIN
   IF (p_transaction->>'disposition',p_transaction->>'responseType')=('guide_rejected','negative_aperak') THEN
+    -- The codes and the text of a positive reply come from the installed APERAK guide.
+    -- 100 is the code of an approved object (U 5.5), so it is never an error.
+    SELECT e.projection->'constraints' INTO STRICT guide FROM gridex_ediel_ack_guide.editions e
+      WHERE e.projection#>'{constraints,UTILTS}'=gridex_ediel_ack_guide.utilts_reference_constraints_v1()
+      ORDER BY e.installed_at DESC,e.source_version LIMIT 1;
     IF jsonb_typeof(errors) IS DISTINCT FROM 'array' OR jsonb_array_length(errors)=0 OR r ? 'codes'
       OR EXISTS(SELECT FROM jsonb_array_elements(errors) e
-        WHERE (e->>'ercCode' ~ '^[0-9]{1,3}$' AND e->>'ercCode'<>'100' AND jsonb_typeof(e->'text')='string') IS NOT TRUE)
+        WHERE ((guide#>'{UTILTS,allowedErc}')-'100' ? (e->>'ercCode') AND e->>'text'<>guide#>>'{common,positiveText}'
+          AND jsonb_typeof(e->'text')='string') IS NOT TRUE)
     THEN RAISE EXCEPTION 'e66_point_rejection_required'; END IF;
     IF r->>'scope'='message' THEN
       IF EXISTS(SELECT FROM jsonb_array_elements(p_transactions) t

@@ -688,7 +688,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
     return { status: 'processed', companyId: text(row.company_id), parseResultId: null }
   }
   // Bara brevlådans egen mottagningstid visar vilken fil som är den senaste.
-  const reusedReference = !severalMessages && file?.answered === true && reused && row.received_at_source === 'imap_internal_date' && parsed.messageFamily === 'UTILTS' && parsed.messageCode === 'E66'
+  const reusedReference = !severalMessages && file?.answered === true && reused && row.received_at_source === 'imap_internal_date'
   const interchangeService = reusedReference ? await observeAt(new Date(), true) : observed
   const wholeFile = severalMessages || reusedReference
 

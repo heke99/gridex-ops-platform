@@ -75,6 +75,8 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_list_due_invoice_export_period_reconciliations_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
+  gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',
@@ -144,6 +146,7 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',
     'gridex_rebuild_metering_monthly_consumption', 'gridex_refresh_metering_permission_locks_v1',
     'gridex_save_company_invoice_reference_v1'),
+  ...each('!Tar bara bolag och månad. Bara tjänsten får anropa den, och den prövar handläggarens rätt före anropet.', 'gridex_set_billing_period_lock_v1'),
   ...each('Plattformens egna uppgifter eller jobb. Tar varken bolag eller id från en kund.',
     'gridex_admin_agent_activation_actor_v1', 'gridex_admin_operations_contacts_v1', 'gridex_claim_area_replies_v1',
     'gridex_early_start_text_v1', 'gridex_internal_job_watch_v1'),

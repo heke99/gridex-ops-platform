@@ -27,6 +27,7 @@ import {
   loadLockedUnderlayPricingWithCore,
 } from "@/lib/pricing/underlayPricingAdapter";
 import { lockPricingPreview } from "@/lib/pricing/engine";
+import { PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { buildXlsxWorkbook } from "@/lib/billing/xlsx";
 import {
@@ -311,16 +312,22 @@ export async function createBillingExportRun(input: {
         persist: true,
       });
       if (pricing.status === "success" && pricing.pricingRunId) {
-        await lockPricingPreview({
-          companyId: input.companyId,
-          pricingRunId: pricing.pricingRunId,
-          actorUserId: input.actorUserId,
-        });
-        pricing =
-          (await loadLockedUnderlayPricingWithCore({
+        try {
+          await lockPricingPreview({
             companyId: input.companyId,
-            billingUnderlayId: underlay.id,
-          })) ?? pricing;
+            pricingRunId: pricing.pricingRunId,
+            actorUserId: input.actorUserId,
+          });
+          pricing =
+            (await loadLockedUnderlayPricingWithCore({
+              companyId: input.companyId,
+              billingUnderlayId: underlay.id,
+            })) ?? pricing;
+        } catch (refused) {
+          // Bara den här raden stoppas, med texten om att räkna om.
+          if (!(refused instanceof PricingLockRefusedError)) throw refused;
+          pricing = { ...pricing, errors: [...pricing.errors, refused.message] };
+        }
       }
     }
     const { data: canonicalReadiness, error: readinessError } =
@@ -870,6 +877,11 @@ function readSnapshotNumber(
   return typeof cursor === "number" && Number.isFinite(cursor) ? cursor : null;
 }
 
+export const BILLING_EXPORT_AMOUNTS = {
+  sales: "Elförsäljning inkl. moms. Inte kundfordran: avdrag för produktion ingår inte.",
+  production: "Ersättning för produktion inkl. moms. Inte kundfordran.",
+} as const;
+
 function exportRowFromItem(item: BillingExportRunItemRow) {
   const snapshot = item.payload_snapshot ?? {};
   const underlay =
@@ -936,6 +948,8 @@ function exportRowFromItem(item: BillingExportRunItemRow) {
     invoice_address_snapshot: item.invoice_address_snapshot ?? null,
     site_address_snapshot: item.site_address_snapshot ?? null,
     blocker_reasons: item.blocker_reasons ?? [],
+    // Filen är underlaget för elen. Kundens skuld står på fakturan, efter avdrag för produktion.
+    amounts_refer_to: rawEnergyDirection === "production" ? BILLING_EXPORT_AMOUNTS.production : BILLING_EXPORT_AMOUNTS.sales,
   };
 }
 
@@ -1028,6 +1042,7 @@ export function buildBillingExportFile(params: {
       "invoice_address_snapshot",
       "site_address_snapshot",
       "blocker_reasons",
+      "amounts_refer_to",
     ];
     const body = [
       headers.join(";"),
@@ -1078,6 +1093,7 @@ export function buildBillingExportFile(params: {
       "invoice_address_snapshot",
       "site_address_snapshot",
       "blocker_reasons",
+      "amounts_refer_to",
     ];
     return {
       fileName: `${baseName}.xlsx`,

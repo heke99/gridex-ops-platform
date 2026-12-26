@@ -113,6 +113,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const pointRequestMigration = '20270120652001_e66_request_point_delivery.sql'
   const stuckDeliveryMigration = '20270120653001_e66_stuck_delivery_decisions.sql'
   const seriesOutcomeMigration = '20270120654001_e66_series_outcomes.sql'
+  const waitingReplyMigration = '20270120654101_e66_reply_before_use.sql'
   const otherPeriodMigration = '20270120653101_e66_newer_file_other_period.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
@@ -175,6 +176,13 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_hold_e66_outside_steps_v1(uuid,uuid,uuid)', seriesOutcomeMigration],
     ['gridex_e66_intake.point_rejection_answered_v1(uuid,text,ediel_ack_transaction_results,ediel_messages)', seriesOutcomeMigration],
     ['public.gridex_set_e66_stop_v1(text,uuid[],uuid,uuid,boolean)', seriesOutcomeMigration],
+    ['gridex_e66_intake.rejected_series_v1(uuid,uuid)', waitingReplyMigration],
+    ['gridex_e66_intake.receive_before_use_v1(gridex_e66_intake.work,text,text,uuid)', waitingReplyMigration],
+    ['gridex_e66_intake.received_before_use_v1(uuid,text,uuid,text,text,text)', waitingReplyMigration],
+    ['gridex_e66_intake.stuck_reply_v1(uuid,uuid,text,text)', waitingReplyMigration],
+    ['gridex_e66_intake.decided_rejection_facet_v1(ediel_messages,jsonb)', waitingReplyMigration],
+    ['public.gridex_e66_waiting_replies_v1(text,uuid[],uuid,uuid,integer)', waitingReplyMigration],
+    ['public.gridex_reject_stuck_e66_v1(uuid,uuid,text,uuid,text,text)', waitingReplyMigration],
   ] as const
   // Existing owners that the same migration patches in place, with exact replacements.
   const pointRequestPatches = [
