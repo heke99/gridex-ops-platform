@@ -110,6 +110,52 @@ it('känner igen samma avgift i ett eller två fält vid månadsdebitering och i
   } finally { await db.close() }
 })
 
+it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar fakturatexten', async () => {
+  const charged = [
+    'Administrationsavgift för pappersfaktura', 'Extra fakturaavgift', 'Tillägg för pappersfaktura',
+    'Avgift för betalning på pappersfaktura', 'Avgift för att betala på pappersfaktura',
+    'Fakturaavgift ingår inte', 'Pappersavgift ingår ej', 'Avgift för faktura ingår ej',
+    'Fakturaavgift inkl. moms', 'Pappersfaktura inklusive moms', 'Månadsavgift för fakturering',
+    'Månadsavgift för fakturahantering', 'Månadsavgift för fakturautskick', 'Månadsavgift för utskick av faktura',
+    'Månadsavgift för kopia på faktura', 'Månadsavgift för att fakturera dig', 'Tillägg för faktura på papper',
+    'Tillägg för e-faktura',
+  ]
+  const other = [
+    'Månadsavgift inkl. fakturaavgift', 'Månadsavgift inkl. pappersfaktura', 'Månadsavgift utan pappersavgift',
+    'Månadsavgift utan fakturaavgift', 'Avgift för flytt på nästa faktura', 'Avgift för avläsning vid slutfaktura',
+    'Avgift för flytt på fakturan', 'Pappersfaktura ingår', 'Fakturaavgift utan extra kostnad', 'Pappersavgift 0 kr',
+    'Avgift för faktura på papper ingår', 'Fakturaavgift gratis',
+  ]
+  const rows: Array<{ component: Record<string, unknown>; expected: boolean }> = []
+  for (const component_type of ['addon', 'fixed_monthly_fee']) {
+    for (const phrase of [...charged, ...other]) {
+      const expected = charged.includes(phrase)
+      const words = phrase.split(' ')
+      for (let split = 1; split <= words.length; split++) {
+        const customer_name = words.slice(0, split).join(' ')
+        const invoice_line_name = words.slice(split).join(' ')
+        const name = invoice_line_name || customer_name
+        rows.push(
+          { component: { component_type, name: customer_name, label: invoice_line_name }, expected },
+          { component: { component_type, customer_name, invoice_line_name }, expected },
+          { component: { component_type, name, metadata: { customer_name, invoice_line_name } }, expected },
+        )
+      }
+    }
+  }
+  const db = new PGlite()
+  try {
+    await db.exec(feeDefinition())
+    const { rows: dbRows } = await db.query<{ fee: boolean }>(
+      'select public.gridex_is_invoice_fee_component_v1(value) fee from jsonb_array_elements($1::jsonb) with ordinality order by ordinality',
+      [JSON.stringify(rows.map(row => row.component))],
+    )
+    expect(dbRows).toHaveLength(rows.length)
+    const errors = rows.filter(({ component, expected }, i) => isInvoiceFeeComponent(component) !== expected || dbRows[i].fee !== expected)
+    expect(errors.slice(0, 10)).toEqual([])
+  } finally { await db.close() }
+})
+
 it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
   const db = new PGlite(); await db.exec(feeDefinition())
   let s = 7; const r = (n: number) => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n }
