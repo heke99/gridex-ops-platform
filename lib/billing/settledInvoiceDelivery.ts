@@ -1,5 +1,6 @@
 import 'server-only'
 import { AutomationAlreadyRunningError, withAutomationLock } from '@/lib/automation/locks'
+import { LOCKED_INVOICE_FEE_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
 import { loadItemContext, readInvoiceOffset } from '@/lib/billing/invoiceApprovedDispatch'
 import { readApprovedInvoiceSnapshot } from '@/lib/billing/invoiceApprovalSnapshot'
 import { buildInvoiceFileRow, isInvoiceEmailAddress } from '@/lib/billing/invoiceFileExport'
@@ -114,6 +115,7 @@ export async function settleInvoiceWithNothingToPay(input: { companyId: string; 
     await leaveBillingReview(input.companyId, { customerId: String(item.data.customer_id), meteringPointId: null }, message, input.actorUserId)
     throw new Error(message)
   }
+  if (error?.message === 'invoice_fee_locked') throw new Error(LOCKED_INVOICE_FEE_MESSAGE)
   if (error) throw error
   const settled = data as unknown as { invoice_id?: string; delivery_status?: string } | null
   if (!settled?.invoice_id) throw new Error('settled_invoice_receipt_invalid')
