@@ -15,15 +15,20 @@ END $check$;
 
 CREATE OR REPLACE FUNCTION public.gridex_is_invoice_fee_component_v1(p_row jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
- WITH codes AS (
-  SELECT lower(btrim(code)) AS code FROM unnest(ARRAY[p_row->>'component_code',p_row->>'componentCode',p_row->>'component_type',
-   p_row->>'componentType',p_row#>>'{metadata,component_code}',p_row#>>'{metadata,component_key}']) code WHERE code IS NOT NULL
+ -- Samma Unicode-blanktecken som i isInvoiceFeeComponent, oberoende av databasens språk.
+ WITH whitespace AS (
+  SELECT U&'[\0009-\000D\0020\0085\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+' AS pattern
+ ), codes AS (
+  SELECT btrim(regexp_replace(lower(code),pattern,' ','g')) AS code, n
+  FROM whitespace, unnest(ARRAY[p_row->>'component_code',p_row->>'componentCode',p_row->>'component_type',
+   p_row->>'componentType',p_row#>>'{metadata,component_code}',p_row#>>'{metadata,component_key}']) WITH ORDINALITY AS t(code,n)
+  WHERE code IS NOT NULL
  ), labels AS (
-  SELECT nullif(btrim(regexp_replace(lower(label),'\s+',' ','g')),'') AS label, n
-  FROM unnest(ARRAY[p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
+  SELECT nullif(btrim(regexp_replace(lower(label),pattern,' ','g')),'') AS label, n
+  FROM whitespace, unnest(ARRAY[p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
    p_row#>>'{metadata,customer_name}',p_row#>>'{metadata,invoice_line_name}']) WITH ORDINALITY AS t(label,n)
  ), words AS (
-  SELECT coalesce((SELECT string_agg(code,' ') FROM codes),'') AS codes,
+  SELECT coalesce((SELECT string_agg(code,' ' ORDER BY n) FROM codes WHERE code<>''),'') AS codes,
    coalesce(string_agg(label,' ' ORDER BY n),'') AS names,
    -- Behåll gränsen mellan två namn men ta bort tomma fält.
    coalesce(string_agg(label,chr(10) ORDER BY n),'') AS lines,
@@ -32,7 +37,8 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   FROM labels
  )
  SELECT CASE
-  WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%') OR coalesce(p_row->>'calculation_type',p_row->>'calculationType','') LIKE 'discount%' THEN false
+  WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%')
+    OR btrim(regexp_replace(lower(coalesce(p_row->>'calculation_type',p_row->>'calculationType','')),(SELECT pattern FROM whitespace),' ','g')) LIKE 'discount%' THEN false
   WHEN EXISTS (SELECT FROM codes WHERE code IN ('invoice_fee','invoice_administration_fee')) THEN true
   WHEN concat(codes,' ',names) ~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)' THEN false
   WHEN coalesce(conditions->'invoice_delivery_methods'='["paper"]'::jsonb,false) OR codes ~ fee THEN true
@@ -41,7 +47,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   -- "Inkl." och "utan" räknas bara när de gäller fakturan, inte momsen, och "ingår ej" är en avgift.
   WHEN names ~ 'm[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|m[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*)(e-?|elektronisk |elektroniska )?faktur(a|an|or|orna)(?![a-zåäö])(?!( (på|via|per|med|som) [a-zåäö-]+)?[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
   -- Radens namn kan ange en fakturaavgift även om debiteringen sker månadsvis.
-  WHEN lines ~ '(^|\n)(pappers[ _-]?avgift|((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska) )*(e-?)?faktur(a|an|or|orna|ering|erings)[ _\n-]?(administrations?[ _-]?)?avgift|avgift[ \n](per|för)[ \n]((varje|en|elektronisk) )*(e-?|pappers)?faktur(a|an|or|orna))(\n|$|[ ,:]+[0-9])' THEN true
+  WHEN lines ~ '(^|\n)(pappers[ _-]?avgift|((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska) )*(e-?)?faktur(a|an|or|orna|ering|erings)([ _-]?|\n(?!avgift för ))(administrations?[ _-]?)?avgift|avgift[ \n](per|för)[ \n]((den|din|er|vår|varje|en|elektronisk)[ \n])*(e-?|pappers)?faktur(a|an|or|orna|ering))(?![a-zåäö])(?!( (på|via|per|med|som) [a-zåäö-]+)?[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[\n,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))' THEN true
   WHEN names ~ 'månadsavgift|manadsavgift' THEN false
   WHEN EXISTS (SELECT FROM codes WHERE code IN ('monthly_fee','fixed_monthly_fee','start_fee','break_fee',
    'variable_fee','spot_markup','fixed_markup','markup_ore_per_kwh','fixed_price','green_energy_fee','green_fee','elcertificate_fee','balancing_fee','environmental_fee')) THEN false
