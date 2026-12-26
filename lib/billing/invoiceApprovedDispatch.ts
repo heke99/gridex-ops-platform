@@ -4,6 +4,7 @@ import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
+import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { tenantUpdate } from '@/lib/supabase/tenantQuery'
@@ -140,6 +141,7 @@ export async function assertItemStillReady(context: Awaited<ReturnType<typeof lo
   if (context.underlay.status !== 'validated' || context.underlay.readiness_status !== 'ready') throw new Error('Faktureringsunderlaget är inte längre klart.')
   if ((num(context.underlay.missing_values_count) ?? 0) > 0) throw new Error('Mätvärden saknas fortfarande för kunden.')
   if (context.pricingRun.status !== 'locked' || !context.pricingRun.locked_at) throw new Error('Prisberäkningen är inte låst.')
+  if (context.underlay.energy_direction !== 'production' && lockedLinesHaveInvoiceFee(context.lines)) throw Object.assign(new Error(LOCKED_INVOICE_FEE_MESSAGE), { code: 'invoice_fee_locked' })
   if (text(context.pricingRun.billing_underlay_id) !== text(context.underlay.id)) throw new Error('Prisberäkningen tillhör inte samma faktureringsunderlag.')
   if (text(context.item.customer_id) !== text(context.underlay.customer_id)) throw new Error('Fakturans kund matchar inte faktureringsunderlaget.')
   if (text(context.item.customer_contract_id) !== (text(context.underlay.customer_contract_id) ?? text(context.underlay.contract_id))) throw new Error('Fakturans avtal matchar inte faktureringsunderlaget.')

@@ -1,5 +1,5 @@
 import { createBillingExportBlockerTasks } from "@/lib/billing/exportBlockerTasks";
-import { INVOICE_FEE_WAIVED_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
+import { INVOICE_FEE_WAIVED_NOTICE, LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from "@/lib/customer-contracts/invoiceFeeRule";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import {
   resolveInvoiceDeliveryFor,
@@ -361,6 +361,11 @@ export async function createBillingExportRun(input: {
             title: "Prisberäkning blockerad",
             description: message,
           }));
+    // Ett låst pris ändras inte. Har det en avgift för fakturan stoppas raden i stället för att avgiften faktureras.
+    const invoiceFeeLocked = pricing.locked && pricing.energyDirection !== "production" && lockedLinesHaveInvoiceFee(pricing.lines);
+    const invoiceFeeBlockers = invoiceFeeLocked
+      ? [{ code: "invoice_fee_locked", severity: "blocked", title: "Fakturaavgift i låst pris", description: LOCKED_INVOICE_FEE_MESSAGE }]
+      : [];
     const missingContractIssue = !contract
       ? [
           {
@@ -376,6 +381,7 @@ export async function createBillingExportRun(input: {
       ...canonicalBlockers,
       ...pricingWarnings,
       ...pricingBlockers,
+      ...invoiceFeeBlockers,
       ...missingContractIssue,
     ];
     const invoiceSnapshot = buildInvoiceSnapshot({
@@ -399,7 +405,8 @@ export async function createBillingExportRun(input: {
         canonicalReadiness?.is_exportable === true &&
         contract &&
         pricing.status === "success" &&
-        pricing.locked
+        pricing.locked &&
+        !invoiceFeeLocked
           ? "ready"
           : "blocked",
       readiness_status: canonicalReadiness?.status ?? "blocked",
