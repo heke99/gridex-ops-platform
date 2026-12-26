@@ -4,7 +4,7 @@ import { agreement, db, id, setupSelfBillingDocuments, statement, value, vat } f
 import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, offset, openInvoiceGates, ownInvoiceSeries, plan, refused, underlayId } from './helpers/productionInvoice'
 
 const OFFSET = ['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit']
-setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer', ...OFFSET, '20270120667001_locked_invoice_fee_stops_issue'], ['billing_underlay.export', 'billing_underlay.write'])
+setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer', ...OFFSET, '20270120667001_locked_invoice_fee_stops_issue', '20270120670201_monthly_fee_for_any_invoice'], ['billing_underlay.export', 'billing_underlay.write'])
 
 const group = (n = 1) => id(n * 1000 + 900)
 const member = (k: 901 | 902, n = 1) => id(n * 1000 + k)
