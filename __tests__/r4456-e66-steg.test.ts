@@ -968,15 +968,22 @@ it('25.17: en stor ersatt fil som inte hinner klart i en körning blir klar i n�
   expect(await left()).toBe(40)
   await release(older)
   Object.assign(slow, { values: 0, value: 1_000 })
+  const start = Date.now()
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() - start)
   try {
     expect(await run()).toBe('[]')
-    // Tiden är slut efter den första omgången. Resten är kvar och är inget fel.
-    expect([slow.values, await left()]).toEqual([32, 8])
+    // Normaliseringen har 12 sekunder. En sekund per värde ger ett avbrott mitt i sidan om 32.
+    expect(Date.now() - start).toBe(12_000)
+    expect([slow.values, await left()]).toEqual([12, 28])
     expect(await allCases(older)).toEqual([])
-  } finally { Object.assign(slow, { values: 0, value: 0 }) }
+  } finally {
+    clock.mockRestore()
+    Object.assign(slow, { values: 0, value: 0 })
+  }
   // Nästa körning. Den förra körningens tid har löpt ut av sig själv, utan att något annat ändras.
   later()
-  await run(2).then(() => expect(slow.values).toBeGreaterThanOrEqual(8))
+  expect(await run(2)).toBe('[]')
+  expect(slow.values).toBe(28)
   expect(await left()).toBe(0)
   for (let i = 0; i < 2; i++) { await release(newer); await run(3); await release(older); await run(2) }
   for (const payload of [older, newer]) expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
