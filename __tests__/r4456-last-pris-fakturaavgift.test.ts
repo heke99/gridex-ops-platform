@@ -59,6 +59,28 @@ describe('priset låses först när det har räknats om', () => {
     expect(await lock('r3')).toEqual({ ok: true, pricingRunId: 'r3' })
     expect(io.calls).toEqual([])
   })
+  it('varnar för ett låst tillägg när mallen saknas, stoppar det när mallen säger papper, och är tyst när mallen säger annat', async () => {
+    const addition = { line_type: 'custom_addon', description: 'Utskick', amount_ex_vat: 39, metadata: { component_reference: 'extra_ref_1' } }
+    io.tables.pricing_preview_lines = [line('r3', 'A', addition)]
+    io.tables.billing_underlays = [{ id: 'underlag-r3', company_id: 'A', customer_contract_id: 'c1', price_plan_version_id: 'v1', energy_direction: 'consumption' }]
+    const template = (company: string, methods: string[]) => ({ company_id: company, price_plan_version_id: 'v1', component_reference: 'extra_ref_1', conditions: { invoice_delivery_methods: methods }, customer_name: 'Utskick' })
+    io.tables.price_components = [template('B', ['paper'])]
+    expect(await lock('r3')).toEqual({ ok: true, pricingRunId: 'r3', warnings: [expect.stringMatching(/^Kontrollera om tillägget är en avgift för faktura på papper.*Utskick/)] })
+    io.tables.price_components = [template('A', ['paper'])]
+    expect(await lock('r3')).toEqual({ ok: false, message: LOCKED_INVOICE_FEE_MESSAGE })
+    io.tables.price_components = [template('A', ['email', 'paper'])]
+    expect(await lock('r3')).toEqual({ ok: true, pricingRunId: 'r3' })
+    expect([io.calls, io.writes]).toEqual([[], 0])
+  })
+  it('exporten och granskningen får varningen också för ett pris som låstes innan kontrollen fanns', async () => {
+    const { checkLockedAdditions } = await import('@/lib/pricing/templateConditions')
+    const lines = [{ componentType: 'custom_addon', componentLabel: 'Utskick', amountSekExVat: 39, metadata: { component_reference: 'extra_ref_1' } }]
+    const check = (more: Row = {}) => checkLockedAdditions({ companyId: 'A', underlay: { customer_contract_id: 'c1', price_plan_version_id: 'v1', ...more }, lines })
+    expect(await check()).toEqual({ lines, warnings: [expect.stringContaining('Utskick')] })
+    expect(await check({ energy_direction: 'production' })).toEqual({ lines, warnings: [] })
+    io.tables.customer_contracts = [{ id: 'c1', company_id: 'A', price_snapshot: { commercial_components: [{ component_reference: 'extra_ref_1', conditions: { invoice_delivery_methods: ['email'] } }] } }]
+    expect(await check()).toEqual({ lines, warnings: [] })
+  })
   it('hittar inte ett annat bolags beräkning', async () => {
     expect(await lock('r4')).toEqual({ ok: false, message: 'Prisberäkningen hittades inte.' })
     expect(io.calls).toEqual([])

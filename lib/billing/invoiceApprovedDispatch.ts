@@ -4,6 +4,7 @@ import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
+import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
@@ -114,11 +115,13 @@ export async function loadItemContext(companyId: string, itemId: string, shared?
     supabaseService.from('customer_invoices').select('*').eq('company_id', companyId).eq('invoice_export_item_id', itemId).single(),
   ])
   for (const result of [run, pricingRun, lines, customer, underlay, company, invoice]) if (result.error) throw result.error
+  // En låst rad som enligt mallen bara gäller faktura på papper stoppas i assertItemStillReady.
+  const checked = await checkLockedAdditions({ companyId, underlay: underlay.data as Row, lines: (lines.data ?? []) as Row[] })
   return {
     item,
     run: run.data as Row,
     pricingRun: pricingRun.data as Row,
-    lines: (lines.data ?? []) as Row[],
+    lines: checked.lines,
     customer: customer.data as Row,
     underlay: underlay.data as Row,
     company: (company.data as Row | null) ?? null,
