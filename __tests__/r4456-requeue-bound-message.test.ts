@@ -23,6 +23,7 @@ import { decideContrlAfterResend, readContrlAfterResend } from '@/lib/ediel/outb
 import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend'
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
+import { SWITCH_AWAITING_CONFIRMATION, switchAckRejectionReason } from '@/lib/operations/types'
 import { isRequeued, requeueRefusal, requeueText } from '@/lib/ediel/outbox/requeueReadiness'
 
 const id = (n: number) => `66500000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -41,7 +42,7 @@ const unh = (reference: string) => '1' + reference.slice(-13)
 /** Ett eget meddelande vars rad i utkorgen har misslyckats, utan att filen har lämnat oss. */
 async function failed(code: string, n = 1, over: { data?: string; app?: string; reference?: string; scope?: string } = {}): Promise<Made> {
   const reference = over.reference ?? `R${++serial}X${String(serial).padStart(4, '0')}`, family = code === 'E73' ? 'UTILTS' : 'PRODAT'
-  const raw = `UNB+UNOC:3+4000:ZZ+54321:ZZ+270120:0800+${reference}++23-DDQ-PRODAT'UNH+${unh(reference)}+${family}:D:97A:UN:E2SE6A'BGM+${code}+D${reference}+9${PARTIES}'LIN+1++735999100000000001:::9'${body[code]}'UNT+9+${unh(reference)}'UNZ+1+${reference}'`
+  const raw = `UNB+UNOC:3+4000:ZZ+54321:ZZ+270120:0800+${reference}++${over.app ?? '23-DDQ-PRODAT'}'UNH+${unh(reference)}+${family}:D:97A:UN:E2SE6A'BGM+${code}+D${reference}+9${PARTIES}'LIN+1++735999100000000001:::9'${body[code]}'UNT+${code === 'E73' ? 7 : 9}+${unh(reference)}'UNZ+1+${reference}'`
   const m = { n, message: randomUUID(), outbox: randomUUID(), intent: randomUUID(), request: randomUUID(), event: randomUUID(), reference, raw, code, scope: over.scope ?? id(90) }
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_rendered_at,immutable_payload_hash,intent_id,outbound_request_id,source_operation_id,
       customer_id,site_id,metering_point_id,communication_route_id,route_profile_id,sender_ediel_id,receiver_ediel_id,interchange_reference,transaction_reference,application_reference,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,grid_owner_data_request_id,created_by)
@@ -191,22 +192,43 @@ it('en UTILTS-fil kräver också att motparten har godkänt en ny sändning', as
 })
 
 describe('nekande CONTRL efter en ny sändning', () => {
-  type Answer = { reference?: string; sender?: string; receiver?: string; ucm?: string; shared?: boolean | 'wrapped' | 'escaped' }
+  const sources = ['supplier_switch_request', 'grid_owner_data_request'] as const
+  type Source = typeof sources[number]
+  type Answer = { reference?: string; sender?: string; receiver?: string; ucm?: string; shared?: boolean | 'wrapped' | 'escaped'; source?: Source }
   /** Samma fil är sänd två gånger, och mottagaren nekar en av dem. */
   async function rejectedTwice(n = 1, resent = true, overdue?: Answer) {
-    const m = await z09b(n, overdue && { scope: id(200 + n), reference: overdue.reference }); await attempt(m, 'accepted')
+    const source = overdue?.source, sourceId = randomUUID()
+    const m = source === 'supplier_switch_request' ? await failed('Z03', n, { scope: randomUUID() })
+      : source === 'grid_owner_data_request' ? await failed('E73', n, { scope: randomUUID(), app: '23-DGI-E66-T', data: sourceId })
+      : await z09b(n, overdue && { scope: id(200 + n), reference: overdue.reference })
+    await attempt(m, 'accepted')
     if (overdue) {
       await seed('insert into customers(id,company_id) values($1,$2) on conflict do nothing', [m.scope, company(n)])
+      if (source === 'supplier_switch_request') {
+        await seed(`insert into supplier_switch_requests(id,company_id,customer_id,site_id,metering_point_id,incoming_supplier_name,status,outbound_z03_message_id)
+          values($1,$2,$3,$3,$3,'Provbolag','submitted',$4)`, [sourceId, company(n), m.scope, m.message])
+        await seed('update ediel_messages set switch_request_id=$2 where id=$1', [m.message, sourceId])
+      } else if (source === 'grid_owner_data_request') {
+        await seed(`insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,request_scope,status)
+          values($1,$2,$3,$3,$3,'meter_values','sent')`, [sourceId, company(n), m.scope])
+      }
       await seed(`insert into outbound_requests(id,company_id,customer_id,site_id,metering_point_id,communication_route_id,request_type,message_family,message_code,status,sent_at,source_type,source_id,operation_id,payload)
-        values($1,$2,$3,$3,$3,$3,'customer_masterdata','PRODAT','Z09','sent',now()-interval '1 hour','manual',$4,$5,'{"environment":"production"}')`, [m.request, company(n), m.scope, m.intent, m.event])
-      expect(await rows('select gridex_brp_changes.request_binding_v1(r,o) ok from outbound_requests r join gridex_brp_changes.origins o on r.id=o.outbound_request_id where r.id=$1', [m.request])).toEqual([{ ok: true }])
+        values($1,$2,$3,$3,$3,$3,$4,$5,$6,'sent',now()-interval '1 hour',$7,$8,$9,'{"environment":"production"}')`,
+      [m.request, company(n), m.scope, source === 'supplier_switch_request' ? 'supplier_switch' : source ? 'meter_values' : 'customer_masterdata',
+        m.code === 'E73' ? 'UTILTS' : 'PRODAT', m.code, source ?? 'manual', source ? sourceId : m.intent, m.event])
+      if (!source) expect(await rows('select gridex_brp_changes.request_binding_v1(r,o) ok from outbound_requests r join gridex_brp_changes.origins o on r.id=o.outbound_request_id where r.id=$1', [m.request])).toEqual([{ ok: true }])
       expect(await rows(`select gridex_record_inbound_overdue_task_v1($1,$2,'ack_overdue',now(),30) made`, [company(n), m.request])).toEqual([{ made: true }])
     }
     if (resent) {
-      await contact(m); await requeue(m)
+      await contact(m)
+      if (m.code === 'E73') await seed(`update ediel_manual_review_items set payload=jsonb_set(payload,'{contact,resendAgreed}','true') where ediel_message_id=$1`, [m.message])
+      await requeue(m)
+      const resentId = randomUUID()
       await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
-        values(gen_random_uuid(),$1,$2,'production',$3,'{"kind":"worker"}','{}',clock_timestamp(),clock_timestamp(),'{}','accepted')`, [m.message, company(n), actor(n)])
-      await seed(`update ediel_outbox set status='sent',sent_at=clock_timestamp(),current_send_attempt_id=gen_random_uuid() where id=$1`, [m.outbox])
+        values($4,$1,$2,'production',$3,'{"kind":"worker"}',jsonb_build_object('originalHash',encode(sha256(convert_to($5,'UTF8')),'hex'),'to','motpart@example.invalid'),
+          clock_timestamp(),clock_timestamp(),'{"accepted":["motpart@example.invalid"],"rejected":[]}','accepted')`, [m.message, company(n), actor(n), resentId, m.raw])
+      await seed(`update ediel_outbox set status='sent',sent_at=a.observed_at,current_send_attempt_id=a.id from gridex_ediel_transport.attempts a where ediel_outbox.id=$1 and a.id=$2`, [m.outbox, resentId])
+      await seed(`update ediel_messages set message_sent_at=a.observed_at from gridex_ediel_transport.attempts a where ediel_messages.id=$1 and a.id=$2`, [m.message, resentId])
     }
     const ref = m.reference.slice(0, 14), answerRef = 'C' + m.reference.slice(-13)
     if (overdue?.shared) {
@@ -223,23 +245,93 @@ describe('nekande CONTRL efter en ny sändning', () => {
     await seed(`insert into customers(id,company_id) values($1,$2) on conflict do nothing`, [id(200 + n), company(n)]).catch(() => undefined)
     const receive = (inboundEmailMessageId = mail) => applyCanonicalInboundAckStatusUpdate({ companyId: company(n), environment: 'production', parsed: parseEdifactPayload(raw), inboundEmailMessageId, meteringPointMatch: { status: 'unmatched', entityType: null, entityId: null } as never,
       outboundMatch: (overdue
-        ? { status: 'matched', entityType: 'outbound_request', entityId: m.request, correlatedOutboundMessageId: m.message, candidates: [{ id: m.request, customer_id: m.scope }] }
+        ? { status: 'matched', entityType: 'outbound_request', entityId: m.request, correlatedOutboundMessageId: m.message, candidates: [{ id: m.request, customer_id: m.scope, source_type: source ?? 'manual', source_id: source ? sourceId : m.intent }] }
         : { status: 'matched', entityType: 'ediel_message', entityId: m.message, candidates: [{ id: m.message, customer_id: null }] }) as never })
-    return { m, receive }
+    return { m, receive, sourceId }
   }
   const state = (m: Made) => rows(`select status,contrl_status,ack_outcome from ediel_messages where id=$1`, [m.message])
   const open = { status: 'sent', ack_outcome: null }
   const request = (m: Made) => rows('select status,failure_reason from outbound_requests where id=$1 and company_id=$2', [m.request, company(m.n)])
   async function overdueDecision(answer: Answer = {}) {
-    const { m, receive } = await rejectedTwice(1, true, answer)
+    const { m, receive, sourceId } = await rejectedTwice(1, true, answer)
     const got = await receive()
     expect(got).toMatchObject({ status: 'manual_review', matchStatus: 'negative_contrl_after_resend' })
     expect(await request(m)).toEqual([{ status: 'waiting_attention', failure_reason: 'Ediel-kvittens saknas' }])
     const decide = (outcome: 'rejected' | 'first_received' = 'rejected') => decideContrlAfterResend({
       companyId: company(m.n), actorUserId: actor(m.n), ackMessageId: got.inboundEdielMessageId!, outcome, note: 'Besked per telefon',
     })
-    return { m, decide, receive, ack: got.inboundEdielMessageId! }
+    return { m, decide, receive, sourceId, ack: got.inboundEdielMessageId! }
   }
+  it.each(sources)('ett avbrott vid ändring av %s lämnar hela avvisningen möjlig att slutföra', async source => {
+    const { m, decide, sourceId, ack } = await overdueDecision({ source })
+    const table = source + 's'
+    const before = await request(m)
+    const unfinished = async () => (await readContrlAfterResend({ companyId: company(m.n), outboxId: m.outbox }))[0].unfinished
+    await io.db.exec(`create or replace function pg_temp.stop_source() returns trigger language plpgsql as $$
+      begin raise exception 'syntetiskt avbrott'; end $$;
+      create trigger stop_source before update on ${table} for each row execute function pg_temp.stop_source()`)
+    try { await expect(decide()).rejects.toThrow('canonical_inbound_ack_request_update_required') } finally { await io.db.exec(`drop trigger stop_source on ${table}`) }
+    expect(await request(m)).toEqual(before)
+    expect(await state(m)).toMatchObject([open])
+    expect(await unfinished()).toBe(true)
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await unfinished()).toBe(false)
+    const outcome = () => rows(`select s.status,s.failure_reason,s.failed_at=a.message_received_at original_time,s.updated_at from ${table} s join ediel_messages a on a.id=$2 where s.id=$1`, [sourceId, ack])
+    const done = await outcome()
+    expect(done).toMatchObject([{ status: source === 'supplier_switch_request' ? 'rejected' : 'failed', failure_reason: switchAckRejectionReason('CONTRL'), original_time: true }])
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await outcome()).toEqual(done)
+    // Ett nytt arbete på samma källa ska inte upprepa den tidigare avvisningen.
+    await seed(`update ${table} set status=$2,failed_at=null,failure_reason=null where id=$1`, [sourceId, source === 'supplier_switch_request' ? 'submitted' : 'pending'])
+    const later = await outcome()
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await outcome()).toEqual(later)
+  })
+  describe.each(sources)('%s', source => {
+    it.each(['annat bolag', 'annan kund', 'annan mätpunkt', 'annan källa', 'nyare begäran'])('fel koppling till följdärendet stoppar hela avvisningen vid %s', async change => {
+      const { m, decide, sourceId } = await overdueDecision({ source })
+      const table = source + 's'
+      if (change === 'annat bolag') await seed(`update ${table} set company_id=$2 where id=$1`, [sourceId, company(2)])
+      if (change === 'annan kund') await seed(`update ${table} set customer_id=gen_random_uuid() where id=$1`, [sourceId])
+      if (change === 'annan mätpunkt') await seed(`update ${table} set metering_point_id=gen_random_uuid() where id=$1`, [sourceId])
+      if (change === 'annan källa') await seed('update outbound_requests set source_id=gen_random_uuid() where id=$1', [m.request])
+      if (change === 'nyare begäran') await seed(`insert into outbound_requests(company_id,customer_id,site_id,metering_point_id,source_type,source_id,request_type,status,sent_at)
+        select company_id,customer_id,site_id,metering_point_id,source_type,source_id,request_type,'sent',now() from outbound_requests where id=$1`, [m.request])
+      const before = await request(m)
+      expect(await decide()).toBe('ediel_contrl_decision_failed')
+      expect(await request(m)).toEqual(before)
+      expect(await state(m)).toMatchObject([open])
+      expect(await rows(`select status from ${table} where id=$1`, [sourceId])).toEqual([{ status: source === 'supplier_switch_request' ? 'submitted' : 'sent' }])
+    })
+  })
+  it.each(['pending','received','failed','cancelled'])('nätägarbegäran i %s avvisas bara medan den väntar', async status => {
+    const { sourceId, decide } = await overdueDecision({ source: 'grid_owner_data_request' })
+    await seed(`update grid_owner_data_requests set status=$2,failure_reason='Tidigare utfall' where id=$1`, [sourceId, status])
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await rows('select status,failure_reason from grid_owner_data_requests where id=$1', [sourceId])).toEqual([
+      status === 'pending' ? { status: 'failed', failure_reason: switchAckRejectionReason('CONTRL') } : { status, failure_reason: 'Tidigare utfall' },
+    ])
+  })
+  it.each([...SWITCH_AWAITING_CONFIRMATION])('ett byte i %s kan avvisas innan starten bekräftats', async status => {
+    const { sourceId, decide } = await overdueDecision({ source: 'supplier_switch_request' })
+    await seed('update supplier_switch_requests set status=$2 where id=$1', [sourceId, status])
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await rows('select status,failure_reason from supplier_switch_requests where id=$1', [sourceId])).toEqual([{ status: 'rejected', failure_reason: switchAckRejectionReason('CONTRL') }])
+  })
+  it.each(['Z04N', 'bekräftad start'])('en nekande kvittens ändrar inte ett byte efter %s', async decision => {
+    const { m, sourceId, decide } = await overdueDecision({ source: 'supplier_switch_request' })
+    if (decision === 'Z04N') {
+      const z04 = randomUUID()
+      await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status)
+        values($1,$2,'production','inbound','edifact','PRODAT','Z04','received')`, [z04, company(m.n)])
+      await seed(`update supplier_switch_requests set status='rejected',failure_reason='Z04N',inbound_z04_message_id=$2 where id=$1`, [sourceId, z04])
+    } else await seed(`update supplier_switch_requests set confirmed_start_date=current_date where id=$1`, [sourceId])
+    const read = () => rows('select status,confirmed_start_date,failure_reason,updated_at from supplier_switch_requests where id=$1', [sourceId])
+    const before = await read()
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await request(m)).toMatchObject([{ status: 'syntax_rejected' }])
+    expect(await read()).toEqual(before)
+  })
   it.each([
     { reference: '12345678901234A' },
     { reference: '12345678901235A', shared: true, ucm: unh('12345678901235A') },
