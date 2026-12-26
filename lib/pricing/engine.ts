@@ -23,7 +23,7 @@ import {
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
 import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
-import { ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
+import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE, duplicateOnceFeeErrors, ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { ensureSpotPricesForBillingMonth } from "@/lib/pricing/spot/spotImportScheduler";
 import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import {
@@ -675,7 +675,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
     startSortOrder: 100,
   });
   warnings.push(...component.warnings);
-  errors.push(...component.errors);
+  errors.push(...component.errors, ...duplicateOnceFeeErrors(component.lines));
 
   // Invoice wording: preliminary periods and their later settlement are explicit.
   const periodLabel = priceMonth;
@@ -816,6 +816,7 @@ export async function lockPricingPreview(input: {
     p_actor_user_id: input.actorUserId ?? null,
   });
   if (error?.message?.includes("once_fee_already_charged")) throw new PricingLockRefusedError(ONCE_FEE_ALREADY_CHARGED_MESSAGE);
+  if (error?.message?.includes("once_fee_duplicate_key")) throw new PricingLockRefusedError(DUPLICATE_ONCE_FEE_LOCK_MESSAGE);
   if (error) throw error;
   return data;
 }
