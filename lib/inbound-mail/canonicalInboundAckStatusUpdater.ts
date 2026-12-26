@@ -332,6 +332,7 @@ async function updateOutboundAck(input: {
   outboundMatch: InboundEntityMatch
   recoveredSmime?: boolean
   replay?: boolean
+  decidedContrl?: boolean
 }): Promise<OutboundAckUpdate> {
   const classification = classifyAckForPersistence(input.parsed)
   if (classification.outcome !== 'positive' && classification.outcome !== 'negative') return 'applied'
@@ -368,6 +369,7 @@ async function updateOutboundAck(input: {
           : null,
         p_response_payload: {
           canonicalAck: classification,
+          ...(input.decidedContrl ? { decidedContrlId: input.inboundEdielMessageId } : {}),
           ...(input.recoveredSmime ? { inboundEdielMessageId: input.inboundEdielMessageId } : { rawPayload: input.parsed.rawPayload }),
         },
         p_failure_reason: `${ackLabel(input.parsed)} avvisade meddelandet.`,
@@ -495,8 +497,21 @@ async function updateOutboundAck(input: {
         ? ['id', correlatedSendId] as const
         : [outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId] as const))
     // A negative replay never overwrites an outbound message that has since moved on.
-    const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
-    if (error) throw error
+    if (input.decidedContrl) {
+      // Ett omtag får slutföra just det sparade beslutet. Noll träffar är ingen avvisning.
+      const { data, error } = await outboundMessages
+        .is('acknowledged_at', null)
+        .or(`ack_outcome.is.null,and(ack_outcome.eq.negative,related_message_id.eq.${input.inboundEdielMessageId})`)
+        .or(`contrl_status.is.null,contrl_status.in.(pending,not_required,sent),and(contrl_status.eq.rejected,related_message_id.eq.${input.inboundEdielMessageId})`)
+        .or('aperak_status.is.null,aperak_status.in.(pending,not_required,sent)')
+        .or('utilts_err_status.is.null,utilts_err_status.in.(pending,not_required,sent)')
+        .select('id').maybeSingle()
+      if (error) throw error
+      if (data?.id !== correlatedSendId) return 'outcome_conflict'
+    } else {
+      const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
+      if (error) throw error
+    }
   }
 
   if (!negative || input.outboundMatch.entityType !== 'outbound_request') return 'applied'
@@ -605,18 +620,25 @@ function heldAfterResend(input: AckHoldInput, classification: ReturnType<typeof 
 }
 
 /** En person har avgjort att motparten avvisar meddelandet. Avvisningen får då samma verkan som en vanlig nekande CONTRL. */
-export async function applyDecidedContrlRejection(input: { companyId: string; ackMessageId: string; context: Record<string, unknown> }): Promise<void> {
+export async function applyDecidedContrlRejection(input: { companyId: string; ackMessageId: string; originalMessageId: string; context: Record<string, unknown> }): Promise<boolean> {
   const { data, error } = await tenantSelect(input.companyId, 'ediel_messages', 'id,raw_payload,message_received_at')
     .eq('id', input.ackMessageId).eq('direction', 'inbound').eq('message_family', 'CONTRL').maybeSingle()
   if (error) throw error
   const ack = data as { raw_payload?: string | null; message_received_at?: string | null } | null
   if (!ack?.raw_payload) throw new Error('canonical_inbound_ack_original_persistence_required')
-  await updateOutboundAck({
+  const parsed = parseEdifactPayload(ack.raw_payload)
+  const classification = classifyAckForPersistence(parsed)
+  const match = input.context.outboundMatch as InboundEntityMatch
+  if (classification.family !== 'CONTRL' || classification.outcome !== 'negative' || match.status !== 'matched' || !match.entityId
+    || (match.entityType !== 'outbound_request' && match.entityType !== 'ediel_message')
+    || (match.entityType === 'ediel_message' && match.entityId !== input.originalMessageId)
+    || (match.correlatedOutboundMessageId && match.correlatedOutboundMessageId !== input.originalMessageId)) return false
+  const result = await updateOutboundAck({
     companyId: input.companyId, inboundEdielMessageId: input.ackMessageId, receivedAt: ack.message_received_at ?? String(input.context.receivedAt),
-    outboundMessageId: typeof input.context.outboundMessageId === 'string' ? input.context.outboundMessageId : null,
-    parsed: parseEdifactPayload(ack.raw_payload), outboundMatch: input.context.outboundMatch as InboundEntityMatch,
-    recoveredSmime: input.context.recoveredSmime === true, replay: true,
+    parsed, outboundMatch: { ...match, correlatedOutboundMessageId: input.originalMessageId },
+    recoveredSmime: input.context.recoveredSmime === true, replay: true, decidedContrl: true,
   })
+  return result === 'applied' || result === 'switch_unchanged'
 }
 
 export async function applyCanonicalInboundAckStatusUpdate(input: {
