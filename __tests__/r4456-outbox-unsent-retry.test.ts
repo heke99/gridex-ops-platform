@@ -114,6 +114,7 @@ beforeAll(async () => {
     await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_common_header.source_editions', 'gridex_ediel_header_negative_birth.guide_extensions'])
     await applyForwardMigration(db, '20270120656001_ediel_unsent_outbox_retry')
     await applyForwardMigration(db, '20270120656101_ediel_smtp_mailbox_hold')
+    await applyForwardMigration(db, '20270120656201_z09b_supply_start_notice_exemption')
     await applyForwardMigration(db, '20270120663001_ediel_outbox_turns')
     // PGlite saknar omvandlingen till LATIN1. Provets filer är ren ASCII, så bytena är desamma i UTF8.
     await db.exec(`do $$ declare f record; begin for f in select oid from pg_proc where prosrc ~ 'convert_(to|from)' and prosrc ~ '''LATIN1''' loop
@@ -262,6 +263,31 @@ it('e-postservern är nere över dygnsskiftet: Z03L går inte ut dagen efter sis
     { company_id: late.company_id, priority: 'urgent', description: expect.stringContaining('Köa inte om det'), requeue: false }])
   // En omsändning får en ny skapandetid men öppnar inte fönstret igen.
   await expect(requeueEdielOutboundWithNewInterchange({ companyId: late.company_id, outboxId: late.id, actorUserId: ACTOR, reason: 'Försöker igen' })).rejects.toThrow('ediel_requeue_deadline_passed')
+}, 180_000)
+
+it('Z09B efter månadens gräns: väntar när frågan inte kan besvaras, stoppas vid ett vanligt byte och släpps vidare vid en ny leverans', async () => {
+  const [row] = await answers(ID_B)
+  const [year, month] = stockholmDateForInstant(new Date()).split('-').map(Number), first = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10).replaceAll('-', '')
+  const wire = `UNA:+.? 'UNB+UNOC:3+1:ZZ+2:ZZ+261222:0800+SEN'UNH+1+PRODAT:D:97A:UN:E2SE6A'BGM+Z09+DOK+9+AB'LIN+1++735999100000000001:::9'DTM+157:${first}0000:203'CCI++Z13'CAV+Z27'UNT+7+1'UNZ+1+SEN'`
+  await s.seed(`update ediel_messages set message_family='PRODAT',message_code='Z09',ack_outcome=null,related_message_id=null,original_message_id=null,rule_profile_version_id=gen_random_uuid(),rule_pack_checksum=repeat('a',64),
+    raw_payload=$w$${wire}$w$,created_at='${new Date(Date.UTC(year, month - 1, 0, 11)).toISOString()}' where id='${row.message}'`)
+  await s.seed(`create or replace function public.canonical_ediel_production_evidence_readiness(p_company_id uuid) returns jsonb language sql stable as $f$select '{"ready":true}'::jsonb$f$;
+    insert into company_capabilities(company_id,capability_code,enabled,readiness_status) values ('${row.company_id}','ediel_production',true,'ready')
+      on conflict (company_id,capability_code) do update set enabled=true,readiness_status='ready';
+    insert into ediel_production_state(company_id,state) values ('${row.company_id}','live') on conflict (company_id) do update set state='live'`)
+  server.fault = name => name === 'ediel_brp_change_message_exemption_v1' ? { message: 'timeout' } : null
+  await run(); expect(await queue()).toMatchObject([{ status: 'queued', last_error: 'ediel_own_send_check_unavailable' }]); expect(server.calls).toEqual([])
+  // Ändringen finns inte bland bolagets nya leveranser: ett vanligt byte.
+  server.fault = null; await later(); await run(); expect(await queue()).toMatchObject([{ status: 'failed', last_error: expect.stringMatching(/^ediel_own_send_deadline_passed: /) }]); expect(server.calls).toEqual([])
+  const again = () => requeueEdielOutboundWithNewInterchange({ companyId: row.company_id, outboxId: row.id, actorUserId: ACTOR, reason: 'Försöker igen' })
+  await expect(again()).rejects.toThrow('ediel_requeue_deadline_passed')
+  server.fault = name => name === 'ediel_brp_change_message_exemption_v1' ? { message: 'timeout' } : null; await expect(again()).rejects.toThrow('ediel_requeue_deadline_unknown'); server.fault = null
+  // Följer en ny leverans. Vilka fall det gäller, och ändringens eget underlag, har egna prov.
+  await s.seed(`create or replace function public.ediel_brp_change_message_exemption_v1(p_company_id uuid,p_message_id uuid) returns text language sql as $f$select 'z04_supply_start'$f$;
+    update ediel_outbox set status='queued',last_error=null,locked_at=null,locked_by=null where id='${row.id}'`)
+  await expect(again()).rejects.not.toThrow(/deadline/); await later(); await run()
+  // Fristen stoppar inte. Provets påhittade rad saknar certifikat och stannar först vid den kontrollen.
+  expect(await queue()).toMatchObject([{ status: 'blocked', last_error: 'production_prodat_smime_required' }])
 }, 180_000)
 
 it('handläggaren köar om en misslyckad rad: ärendet stängs och filen sänds en gång med ny referens', async () => {

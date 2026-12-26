@@ -25,7 +25,7 @@ export async function lockFreshPricingPreview(input: {
     const underlay = await tenantSelect(input.companyId, "billing_underlays", "energy_direction,customer_contract_id,contract_id,price_plan_version_id")
       .eq("id", run.billing_underlay_id).maybeSingle<Record<string, unknown>>();
     if (underlay.error) throw underlay.error;
-    const checked = await checkLockedAdditions({ companyId: input.companyId, underlay: underlay.data ?? {}, lines: lines.data ?? [] });
+    const checked = await checkLockedAdditions({ companyId: input.companyId, underlay: underlay.data ?? {}, lines: (lines.data ?? []) as Record<string, unknown>[] });
     if (lockedLinesHaveInvoiceFee(checked.lines)) return { ok: false, message: LOCKED_INVOICE_FEE_MESSAGE };
     return { ok: true, pricingRunId: String(run.id), ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}) };
   }

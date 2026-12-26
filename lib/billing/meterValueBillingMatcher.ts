@@ -20,6 +20,8 @@ async function createBillingUnresolvedItem(params: {
   issueType: 'billing_period_missing' | 'billing_period_conflict' | 'billing_gate_blocked'
   severity: 'warning' | 'critical'
   identifiers: Record<string, unknown>
+  /** The item covers the whole supply period (or month), so any open match is enough. */
+  shared: boolean
 }) {
   const existing = await supabaseService
     .from('ediel_unresolved_items')
@@ -30,6 +32,7 @@ async function createBillingUnresolvedItem(params: {
     .contains('extracted_identifiers', params.identifiers)
     .limit(2)
   if (existing.error) throw existing.error
+  if (params.shared && (existing.data ?? []).length > 0) return
   if ((existing.data ?? []).length > 1) throw new Error('billing_unresolved_item_ambiguous')
   if ((existing.data ?? []).length === 1) return
 
@@ -266,16 +269,25 @@ export async function updateMeterValueBillingReadiness(params: {
 
   if (!gate.eligible) {
     const issueType = periods.length > 1 ? 'billing_period_conflict' : periods.length === 0 ? 'billing_period_missing' : 'billing_gate_blocked'
-    // An unqualified supply source blocks every value of the period for the same
-    // reason; one open item per supply period, not one per quarter-hour.
-    const periodWide = gate.reasons.some((entry) => entry.code === 'supply_source_unqualified')
+    // One reason blocks every value of the period alike: one open item per metering
+    // point and supply period (or month when no period matched), never one per
+    // quarter-hour. Only an unqualified source is evidence about one exact value,
+    // which gridex_read_billing_ediel_blocker_sources_v1 looks up by its id.
+    const reasonCodes = gate.reasons.map((entry) => entry.code).sort()
+    const shared = !reasonCodes.includes('source_basis_unqualified')
     await createBillingUnresolvedItem({
       companyId,
       sourceMessageId,
       issueType,
       severity: gate.status === 'conflict' ? 'critical' : 'warning',
-      identifiers: periodWide
-        ? { meteringPointId, supplyPeriodIds: periods.map((row) => row.id), reasonCodes: ['supply_source_unqualified'] }
+      shared,
+      identifiers: shared
+        ? {
+            meteringPointId,
+            supplyPeriodIds: periods.map((row) => row.id).sort(),
+            ...(periods.length === 0 ? { periodMonth: periodStart.slice(0, 7) } : {}),
+            reasonCodes: gate.reasons.some((entry) => entry.code === 'supply_source_unqualified') ? ['supply_source_unqualified'] : reasonCodes,
+          }
         : {
             meterValueId: params.meterValue.id,
             normalizedValueId,
@@ -283,7 +295,7 @@ export async function updateMeterValueBillingReadiness(params: {
             periodStart,
             periodEnd,
             supplyPeriodIds: periods.map((row) => row.id),
-            reasonCodes: gate.reasons.map((entry) => entry.code),
+            reasonCodes,
           },
     })
   }

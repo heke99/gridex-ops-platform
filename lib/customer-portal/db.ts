@@ -668,9 +668,17 @@ async function hasPortalActiveContract({ companyId, customerIds }: CustomerPorta
   return data.length === 1
 }
 
+/** Startsidan visar det som är kvar att betala på en krediterad faktura. Andra fakturor behöver ingen läsning. */
+async function withCreditedRemainder(companyId: string | null, rows: CustomerInvoiceRow[]): Promise<CustomerInvoiceRow[]> {
+  const credited = rows.filter(row => row.status === 'credited')
+  if (!companyId || credited.length === 0) return rows
+  const read = new Map((await withInvoiceCreditTotals(companyId, credited)).map(row => [row.id, row]))
+  return rows.map(row => read.get(row.id) ?? row)
+}
+
 async function loadPortalDashboardBasis(context: CustomerPortalContext) {
   const [invoices, sites, contracts, hasActiveContract, powersOfAttorney, legalAcceptances, websiteApplications, consumptionMonths] = await Promise.all([
-    listPortalInvoices(context),
+    listPortalInvoices(context).then(rows => withCreditedRemainder(context.companyId, rows)),
     listPortalSites(context),
     listPortalContracts(context),
     hasPortalActiveContract(context),

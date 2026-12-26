@@ -22,6 +22,7 @@ const TEXT = {
   ediel_requeue_status_not_requeueable: 'Sändningens status tillåter ingen omsändning.',
   ediel_requeue_rule_pack_basis_required: 'Meddelandet saknar det regelunderlag som en omsändning kräver. Skapa ett nytt meddelande i stället.',
   ediel_requeue_deadline_passed: 'Sändfristen för meddelandet har passerat. Kontrollera datumet och gör ett nytt underlag.',
+  ediel_requeue_deadline_unknown: 'Det gick inte att kontrollera sändfristen just nu. Inget är köat om. Försök igen om en stund.',
   ediel_requeue_failed: 'Omsändningen kunde inte bekräftas. Kontrollera utkorgen innan du försöker igen.',
 } as const
 export type RequeueCode = keyof typeof TEXT

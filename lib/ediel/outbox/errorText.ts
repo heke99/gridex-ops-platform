@@ -19,6 +19,7 @@ const advice: Record<string, string> = {
   missing_company_scope_for_production_send: 'Bolag saknas för utskicket. Kontrollera valt bolag.',
   first_live_send_approval_required: 'Det första produktionsutskicket kräver godkännande. Kontakta administratören.',
   ediel_smtp_throttled: 'Gränsen för utskick har nåtts. Meddelandet väntar i kön.',
+  ediel_own_send_check_unavailable: 'Sändfristen kunde inte kontrolleras. Meddelandet väntar i kön och prövas igen.',
   ediel_smtp_throttle_unavailable: 'Sändningsgränsen kunde inte läsas. Meddelandet väntar i kön.',
   ediel_smtp_throttle_invalid_response: 'Sändningsgränsen kunde inte verifieras. Meddelandet väntar i kön.',
   receiver_ediel_id_missing: 'Mottagarens Ediel-ID saknas. Kontrollera mottagaren.',

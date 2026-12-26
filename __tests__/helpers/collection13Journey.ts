@@ -8,6 +8,6 @@ export async function installJourneyMigrations(db: PGlite) {
   // 602000 and the guide data (625001). Include the rest of collection 13 here.
   for (const file of readdirSync('supabase/migrations').sort()) {
     if (!/^20270120\d{6}_.*\.sql$/.test(file) || file < '20270120580000' || isCaptured(file)) continue
-    if (!/^20270120(602000|625001|657001|658001)_/.test(file)) await applyForwardMigration(db, file)
+    if (!/^20270120(602000|625001|657001|658001|658101)_/.test(file)) await applyForwardMigration(db, file)
   }
 }
