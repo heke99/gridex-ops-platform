@@ -221,6 +221,42 @@ it('avgränsar det som ingår vid första fakturan och prövar nästa avgift fö
   await checkFeeRows(rows)
 })
 
+it('låter inte ett undantag för en annan avgift dölja en fakturaavgift', async () => {
+  const unrelated = [
+    'Månadsavgift utan avgift för flytt', 'Månadsavgift inklusive avgift för avläsning',
+    'Månadsavgift utan tillägg för el', 'Månadsavgift inkl. kostnad för mätning',
+    'Månadsavgift utan avgift för utskick', 'Månadsavgift inklusive kostnad för papper',
+  ]
+  const next: Array<[string, boolean]> = [
+    ['Fakturaavgift', true], ['Tillägg för pappersfaktura', true], ['Avgift per faktura', true],
+    ['Avgift för kopia på faktura', true], ['Utskick av elektronisk faktura', true], ['Faktura Avgift', true],
+    ['Pappersfaktura ingår inte', true], ['Fakturaavgift ingår', false], ['Avgift per faktura 0 kr', false],
+    ['Avgift för flytt på nästa faktura', false],
+  ]
+  const rows: Array<{ component: Record<string, unknown>; expected: boolean }> = []
+  for (const component_type of ['addon', 'fixed_monthly_fee']) {
+    for (const customer_name of unrelated) {
+      rows.push({ component: { component_type, customer_name }, expected: false })
+      for (const [invoice_line_name, expected] of next) {
+        rows.push(
+          { component: { component_type, customer_name, invoice_line_name }, expected },
+          { component: { component_type, name: [customer_name, invoice_line_name].join(' + ') }, expected },
+          { component: { component_type, name: [customer_name, invoice_line_name].join('; ') }, expected },
+          { component: { component_type, name: invoice_line_name, metadata: { customer_name, invoice_line_name } }, expected },
+          { component: { component_type, name: customer_name, customer_name: 'Pappersavgift ingår', invoice_line_name }, expected },
+        )
+        const words = invoice_line_name.split(' ')
+        for (let split = 1; split < words.length; split++) {
+          const left = words.slice(0, split).join(' ')
+          const right = words.slice(split).join(' ')
+          rows.push({ component: { component_type, name: customer_name, customer_name: left, invoice_line_name: right }, expected })
+        }
+      }
+    }
+  }
+  await checkFeeRows(rows)
+})
+
 it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
   const db = new PGlite(); await db.exec(feeDefinition())
   let s = 7; const r = (n: number) => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n }
