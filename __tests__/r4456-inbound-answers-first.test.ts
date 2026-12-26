@@ -31,6 +31,7 @@ vi.mock('@/lib/supabase/service', () => ({
         eq: () => query,
         in: () => query,
         not: () => query,
+        lt: () => query,
         lte: () => query,
         is: () => query,
         or: () => query,
@@ -167,4 +168,27 @@ it('ett definitivt fel väntar inte kvar som ett avbrott', async () => {
   await round([id(7)], ms)
   expect((await round([], ms)).order.filter(item => item !== 'E66')).toEqual([])
   expect(ports.processMessage).toHaveBeenCalledTimes(1)
+})
+
+it('efter en sista lagring på 45 s startar inga fler förberedelser vid 265 s', async () => {
+  const read = ports.rpc.getMockImplementation()!
+  const message = vi.spyOn(await import('@/lib/ediel/db'), 'getEdielMessageById').mockResolvedValue(null)
+  const start = Date.now()
+  ports.rpc.mockImplementation(async (name, args) => {
+    if (name === 'gridex_e66_waiting_replies_v1') {
+      vi.setSystemTime(Date.now() + 1_000)
+      return { data: [{ sourceId: E66, companyId: A, transactionId: 'TN1', code: 'E10' }], error: null }
+    }
+    return read(name, args)
+  })
+  try {
+    const { lastTurn } = await round([id(7)], { turn: 45_000, answer: 219_000 })
+    expect(lastTurn).toBe(219_000)
+    expect(message).not.toHaveBeenCalled()
+  } finally { message.mockRestore() }
+  expect(Date.now() - start).toBe(265_000)
+  // Endast den första läsningen, innan ordinarie meddelanden besvarades.
+  for (const rpc of ['gridex_e66_without_contrl_v1', 'gridex_pending_e66_replies_v1']) {
+    expect(ports.rpc.mock.calls.filter(([name]) => name === rpc)).toHaveLength(1)
+  }
 })

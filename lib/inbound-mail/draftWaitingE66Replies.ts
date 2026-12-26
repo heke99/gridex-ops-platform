@@ -1,5 +1,6 @@
 import { createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { getEdielMessageById } from '@/lib/ediel/db'
+import { E66_FILE_TURN_MS } from '@/lib/inbound-mail/continueE66PointDelivery'
 import { mapWithConcurrency } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
 import { failureReason } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
@@ -22,7 +23,9 @@ const waitingReply = (value: unknown): value is Waiting => {
  */
 export async function draftWaitingE66Replies(input: {
   environment: 'test' | 'production'; mailboxIds: string[]; companyId: string | null; actorUserId: string
-}): Promise<string[]> {
+}, deadline: number): Promise<string[]> {
+  const until = Math.min(deadline, Date.now() + E66_FILE_TURN_MS)
+  if (Date.now() >= until) return []
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_e66_waiting_replies_v1', args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
@@ -34,6 +37,7 @@ export async function draftWaitingE66Replies(input: {
   if (!Array.isArray(data)) throw new Error('e66_waiting_replies_read_invalid')
   const files = Map.groupBy(data as unknown[], row => waitingReply(row) ? row.sourceId : '')
   const results = await mapWithConcurrency([...files.values()], 4, async rows => {
+    if (Date.now() >= until) return null
     const waiting = rows.filter(waitingReply)
     const { sourceId, companyId } = waiting[0] ?? {}
     if (!sourceId || !companyId || waiting.length !== rows.length || (input.companyId && companyId !== input.companyId)) {
@@ -42,9 +46,10 @@ export async function draftWaitingE66Replies(input: {
     try {
       const message = await getEdielMessageById(sourceId, { companyId })
       if (!message || message.environment !== input.environment) throw new Error('e66_waiting_source_missing')
+      if (Date.now() >= until) return null
       const errors = waiting.flatMap(({ transactionId, code }) => code ? [{ code, referenceQualifier: 'TN', referenceNumber: transactionId }] : [])
       await createUtiltsRuntimeAcks({
-        actorUserId: input.actorUserId, sourceMessage: message,
+        actorUserId: input.actorUserId, sourceMessage: message, waitingReplyDeadline: until,
         ackPlan: {
           shouldSendContrl: true, contrlOutcome: 'positive', shouldSendAperak: false, aperakOutcome: null,
           shouldSendUtiltsErr: errors.length > 0, utiltsErrCodes: [...new Set(errors.map(row => row.code))], utiltsErrDetails: errors,
