@@ -86,9 +86,14 @@ DO $answers$ DECLARE v record; body text; BEGIN
       $o$public.gridex_read_outbound_acks_for_source_v2(p_source_message_id uuid, p_ack_family text, p_actor_user_id uuid, p_phase text)$o$,
       $o$public.gridex_read_outbound_acks_for_series_v1(p_source_message_id uuid, p_ack_family text, p_actor_user_id uuid, p_phase text, p_references text[])$o$),
     (3,9,'public.gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)',
+      $o$ PERFORM gridex_prodat_object_batch.require_service_v1();PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id);$o$,
+      $o$ PERFORM gridex_prodat_object_batch.require_service_v1();
+ -- Felaktiga referenser avvisas innan källan läses.
+ IF p_references IS NULL OR cardinality(p_references)=0 OR array_position(p_references,NULL) IS NOT NULL THEN RAISE EXCEPTION 'ediel_ack_replay_scope_required' USING ERRCODE='22023';END IF;
+ PERFORM gridex_utilts_binding.prepare_message_v1(p_source_message_id);$o$),
+    (3,10,'public.gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)',
       $o$ basis:=gridex_ack_authority.read_outbound_originals_v1(s.id,p_ack_family);$o$,
-      $o$ IF p_references IS NULL OR cardinality(p_references)=0 OR array_position(p_references,NULL) IS NOT NULL THEN RAISE EXCEPTION 'ediel_ack_replay_scope_required' USING ERRCODE='22023';END IF;
- basis:=gridex_ack_authority.read_series_originals_v1(s.id,p_ack_family,p_references);$o$)
+      $o$ basis:=gridex_ack_authority.read_series_originals_v1(s.id,p_ack_family,p_references);$o$)
   ) x(step,n,own,old_text,new_text) GROUP BY step,own ORDER BY step LOOP
     body:=pg_get_functiondef(v.own::regprocedure);
     FOR i IN 1..array_length(v.changes,1) LOOP
