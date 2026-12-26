@@ -15,8 +15,10 @@ export async function captureOwnedE66TechnicalSyntax(
   decision: { syntaxDecision: 'accepted' | 'rejected'; reasonCodes: string[] } = {
     syntaxDecision: 'accepted', reasonCodes: [],
   },
+  checkTime?: () => void,
 ) {
   const execution = { actorUserId, phase: 'prepare' as const }
+  checkTime?.()
   const endpoint = await readEdielTechnicalSourceEndpoint(message.id, execution)
   const hash = createHash('sha256').update(message.raw_payload ?? '', 'utf8').digest('hex')
   if (!endpoint || endpoint.companyId !== message.company_id || endpoint.environment !== message.environment ||
@@ -24,10 +26,13 @@ export async function captureOwnedE66TechnicalSyntax(
     throw new Error('technical_source_wire_scope_mismatch')
   }
   const companyId = endpoint.companyId
+  checkTime?.()
   await assertEdielTenantActor({ companyId, actorUserId, permission: 'communication.write' })
+  checkTime?.()
   await recordEdielTechnicalSyntaxDecision({
     companyId, sourceMessageId: message.id, sourceHash: hash, execution, ...decision,
   })
+  checkTime?.()
   const evidence = await captureEdielTechnicalSyntaxAckEvidence(companyId, message.id, execution)
   return { evidence, hash }
 }
@@ -44,21 +49,27 @@ export async function prepareDurableE66TechnicalRejection(input: {
   environment: 'test' | 'production'
   sourceId: string
   reuse?: readonly InboundServiceFinding[]
+  checkTime?: () => void
 }): Promise<string | null> {
-  const { message, actorUserId, companyId, environment, sourceId } = input
+  const { message, actorUserId, companyId, environment, sourceId, checkTime } = input
   if (message.id !== sourceId || message.company_id !== companyId || message.environment !== environment ||
       message.direction !== 'inbound' || message.message_standard !== 'edifact' ||
       message.message_family !== 'UTILTS' || message.message_code !== 'E66' || !message.raw_payload) {
     throw new Error('e66_technical_rejection_source_scope_changed')
   }
-  const syntax = withActiveInboundServiceRejections(validateEdifactSyntax({
+  checkTime?.()
+  const baseSyntax = validateEdifactSyntax({
     ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null,
-  }), message.raw_payload, await inboundServiceModesForSource(message), input.reuse)
+  })
+  checkTime?.()
+  const modes = await inboundServiceModesForSource(message)
+  checkTime?.()
+  const syntax = withActiveInboundServiceRejections(baseSyntax, message.raw_payload, modes, input.reuse)
   if (syntax.ok || syntax.grammarQualification === 'unavailable') return null
   const reasonCodes = syntax.issues.filter(issue => issue.severity === 'error').map(issue => issue.code)
   const captured = await captureOwnedE66TechnicalSyntax(message, actorUserId, {
     syntaxDecision: 'rejected', reasonCodes,
-  })
+  }, checkTime)
   const evidence = technicalSyntaxAckQualification({
     evidence: captured.evidence, companyId, environment, sourceMessageId: sourceId,
   })
@@ -67,10 +78,12 @@ export async function prepareDurableE66TechnicalRejection(input: {
     throw new Error('e66_technical_rejection_evidence_unqualified')
   }
   const reply = { actorUserId, sourceMessage: message, ackFamily: 'CONTRL' as const, outcome: 'negative' as const }
+  checkTime?.()
   const prepared = await prepareSourceAckDraft(reply)
   // The retained draft is the technical receipt. No dispatch or outbox work
   // is delegated by the durable qualification owner.
-  const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft })
+  if (prepared.kind !== 'existing') checkTime?.()
+  const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft, checkTime })
   if (ack.company_id !== companyId || ack.environment !== environment || ack.direction !== 'outbound' ||
       ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'negative' || ack.related_message_id !== sourceId || !ack.raw_payload) {
     throw new Error('e66_technical_rejection_ack_unqualified')

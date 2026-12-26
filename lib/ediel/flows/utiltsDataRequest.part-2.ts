@@ -2,6 +2,7 @@ import { needsSeparatePeakReview, separatePeakReviewPair } from '@/lib/ediel/uti
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
 import { preparePointDeliveryMembers, withPointRejections } from '@/lib/inbound-mail/preparePointDelivery'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
+import { SAME_MAIL_DEADLINE } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { isUnassignedE66Issue } from '@/lib/ediel/utilts/periodicReasonGuide'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { MISSING_PEAK_REVIEW } from '@/lib/ediel/utilts/quantityPrecision'
@@ -202,6 +203,7 @@ type ProcessInboundUtiltsParams = Parameters<typeof processInboundUtiltsMessageO
 export async function processInboundUtiltsMessage(params: ProcessInboundUtiltsParams): Promise<UtiltsProcessResult> {
   const finalDecision: FinalDecisionSink = {}
   const result = await processInboundUtiltsMessageOnce(params, finalDecision).catch(async (error: unknown) => {
+    if (params.checkContrlTime && error === SAME_MAIL_DEADLINE) throw error
     await noteUtiltsNotSaved({ actorUserId: params.actorUserId, edielMessageId: params.edielMessageId, error, retried: !!params.commitDurableE66Qualification })
     throw error
   })
@@ -241,6 +243,7 @@ async function processInboundUtiltsMessageOnce(params: {
   ) => Promise<void>
   /** The emergency stop is on: only CONTRL is drafted. */
   contrlOnly?: boolean
+  checkContrlTime?: () => void
   noteDurableE66RequestDeviation?: (reason: NonNullable<InboundUtiltsCanonicalLinks['requestDeviation']>) => Promise<void>
   tryDurableE66TechnicalRejection?: (message: EdielMessageRow, reuse?: DurableE66Contrl['reuse']) => Promise<string | null>
   persistDurableE66RegistrationRejection?: (command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>) => Promise<unknown>
@@ -273,11 +276,13 @@ async function processInboundUtiltsMessageOnce(params: {
   })
   const technicalAckId = await params.tryDurableE66TechnicalRejection?.(message)
   if (technicalAckId) return technicallyRejected(technicalAckId)
+  params.checkContrlTime?.()
   await assertEdielTenantActor({companyId:message.company_id,actorUserId,permission:'metering.write'})
   // CONTRL first: it is due also when the content is held, rejected or fails below.
   let durableContrl: DurableE66Contrl | null = null
   if (params.commitDurableE66Qualification && message.message_code === 'E66') {
-    durableContrl = await draftDurableE66Contrl(message, actorUserId)
+    durableContrl = await draftDurableE66Contrl(message, actorUserId, params.checkContrlTime)
+    params.checkContrlTime?.()
     const reusedAckId = durableContrl.reuse ? await params.tryDurableE66TechnicalRejection?.(message, durableContrl.reuse) : null
     if (reusedAckId) return technicallyRejected(reusedAckId)
     if (params.contrlOnly) return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }

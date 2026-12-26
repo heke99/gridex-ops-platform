@@ -92,6 +92,7 @@ export function buildAckTimerPlan(message: EdielMessageRow, params?: { testRunSt
 export async function createAckTimersForMessage(params: {
   actorUserId: string
   message: EdielMessageRow
+  checkTime?: () => void
   testRunStartedAt?: string | null
   /** Optional independently verified observations for a single transaction. */
   z01Evidence?: (NonNullable<Parameters<typeof reviewZ01>[0]> & { exchangeLog?: AckObservation }) | null
@@ -99,6 +100,7 @@ export async function createAckTimersForMessage(params: {
   const shouldCreateTimers = params.message.direction === 'inbound' && params.message.message_standard === 'edifact'
 
   if (!shouldCreateTimers) return null
+  params.checkTime?.()
   const requirements = canonicalAckRequirementsForFamilyCode({ family: params.message.message_family, code: params.message.message_code })
   // The local timer event records a requirement, never proof of a send.
   // Local ingress is not a verified K02 for the legal recipient.
@@ -194,13 +196,18 @@ export async function createAckTimersForMessage(params: {
   ].filter((row): row is NonNullable<typeof row> => Boolean(row))
 
   if (rows.length > 0) {
+    params.checkTime?.()
     const { error } = await supabaseService
       .from('ediel_sla_timers')
       .upsert(rows, { onConflict: 'ediel_message_id,timer_type', ignoreDuplicates: true })
     if (error) throw error
   }
 
+  // The next turn can safely repeat both writes if interrupted between them.
+  params.checkTime?.()
   await createEdielMessageEvent({
+    checkTime: params.checkTime,
+    ...(params.checkTime && original.company_id ? { eventCompanyId: original.company_id, onceKey: 'CONTRL_TIMERS' } : {}),
     actorUserId: params.actorUserId,
     edielMessageId: params.message.id,
     eventType: 'manual_note',
