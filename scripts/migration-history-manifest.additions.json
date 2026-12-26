@@ -953,6 +953,8 @@
     "20270120668001_once_fee_locked_on_one_run.sql": "e2982fe5496fb9fbc7a43a7931ac4134009e5925ccfef291f9820e1f6ca4c63b",
     "20270120669001_wrong_recipient_resent_content.sql": "616c6dd42a1b892ec7b5a6f62ba5329bb4c2a87ddb7e7c0169c32a79ae70b08c",
     "20270120670001_one_charge_per_event.sql": "3cff6bf8d38867cc92fa5608cdc1fe3359c86c339da2e435b360619490008108",
-    "20270120670101_partner_invoice_event_order.sql": "c3c2a3bc071acb1c61980b6f0d323a9f859895df49e5bdad7522e2bd386c782c"
+    "20270120670101_partner_invoice_event_order.sql": "c3c2a3bc071acb1c61980b6f0d323a9f859895df49e5bdad7522e2bd386c782c",
+    "20270120670301_zero_fee_needs_no_receipt.sql": "12cac10771044d40b0f321f376599a92e468a8bdbaa0ec3f9ae3225f11eec579",
+    "20270120670311_partner_invoice_events_wait_for_earlier.sql": "17996f01375708fadefbaf7ec6c6346776c435af97c1d8f200c5e35192644469"
   }
 }
