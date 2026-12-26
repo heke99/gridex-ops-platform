@@ -121,7 +121,7 @@ async function finishSealedE66Request(scope: DurableE66Scope) {
 type QualificationReviewState = Extract<Awaited<ReturnType<typeof qualifyNextDurableE66>>['state'], `${string}_review`>
 export type QualificationReviewCounts = Partial<Record<QualificationReviewState, number>>
 
-export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void) {
+export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void, stopped = false) {
   const stages = {
     readiness: () => withE66FailureRecord(scope, onClaim =>
       readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
@@ -130,7 +130,7 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
     normalization: () => withE66FailureRecord(scope, onClaim =>
       normalizeNextDurableE66(scope, { maxChunks: 4, budgetMs: 12_000 }, onClaim)),
     qualification: async () => {
-      const outcome = await withE66FailureRecord(scope, onClaim => qualifyNextDurableE66(scope, onClaim))
+      const outcome = await withE66FailureRecord(scope, onClaim => qualifyNextDurableE66(scope, onClaim, stopped))
       const { state } = outcome
       if (state === 'issuer_review' || state === 'request_review' || state === 'sg11_format_review' || state === 'mixed_prelinked_review' ||
           state === 'missing_peak_review' || state === 'peak_energy_review' ||
@@ -140,7 +140,8 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
     mixed: () => runNextMixedDurableE66(scope),
   }
   const errors: string[] = []
-  for (const [phase, run] of Object.entries(stages)) {
+  // With the emergency stop on, a file only gets its CONTRL.
+  for (const [phase, run] of Object.entries(stopped ? { qualification: stages.qualification } : stages)) {
     try {
       const outcome = await run()
       if (outcome.state === 'retry_required') errors.push(`${phase}: database_lock_contended`)

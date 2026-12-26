@@ -1,0 +1,842 @@
+// r4456: 25.12
+import { applyForwardMigration } from './helpers/forwardMigration'
+import { randomUUID } from 'node:crypto'
+import { recountEdifactUnt } from './helpers/recountEdifactUnt'
+import { hourlyDayWire } from './helpers/agentMeterDay'
+import { NETWORK, gridex } from './helpers/supplyReceptionStack'
+import { productionForm } from './helpers/r443ProductionForm'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { smtpEnvironment } from './helpers/supplyReceptionStack'
+import { createNativeRestStack } from './helpers/nativeRestStack'
+import { agentChain, principals } from './helpers/agentSupplyChain'
+const delivery = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error('external_delivery_forbidden')
+  }),
+)
+vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
+vi.mock('server-only', () => ({}))
+vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: async () => undefined }))
+// Cronprovet kör testmiljöns brevlåda. Bara miljöspärren öppnas då, som i produktion.
+const cron = vi.hoisted(() => ({ on: false, mailbox: '00000000-0000-4000-8000-000000000050' }))
+vi.mock('@/lib/ediel/inbound/environmentGate', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/inbound/environmentGate')>()
+  return { ...actual, decideInboundEnvironmentGate: (...input: Parameters<typeof actual.decideInboundEnvironmentGate>) =>
+    cron.on ? null : actual.decideInboundEnvironmentGate(...input) }
+})
+const jobs = vi.hoisted(() => [] as Array<() => Promise<void>>)
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (job: () => Promise<void>) => jobs.push(job),
+}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+// Klockan går framåt för varje mätvärde eller svar när provet begär det.
+const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0 }))
+const wait = (ms: number) => { if (ms) vi.setSystemTime(new Date(Date.now() + ms)) }
+vi.mock('@/lib/billing/meterValueBillingMatcher', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/billing/meterValueBillingMatcher')>()
+  return {
+    ...actual,
+    updateMeterValueBillingReadiness: async (input: Parameters<typeof actual.updateMeterValueBillingReadiness>[0]) => {
+      if (slow.stopAfter && slow.values >= slow.stopAfter) throw new Error('interrupted_test_readiness')
+      slow.values++
+      wait(slow.value)
+      return actual.updateMeterValueBillingReadiness(input)
+    },
+  }
+})
+vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/ack/prepareSourceAckDraft')>()
+  return {
+    ...actual,
+    prepareSourceAckDraft: async (input: Parameters<typeof actual.prepareSourceAckDraft>[0]) => {
+      wait(slow.reply)
+      return actual.prepareSourceAckDraft(input)
+    },
+  }
+})
+const stack = createNativeRestStack()
+const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
+beforeAll(async () => {
+  for (const [k, v] of Object.entries(smtpEnvironment)) vi.stubEnv(k, v)
+  let installed = Date.parse('2026-11-20T08:00:00Z')
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => ++installed)
+  try {
+    await chain.start()
+  } finally {
+    clock.mockRestore()
+  }
+  await applyForwardMigration(stack.db(), '20270120588001_inbound_claim_order')
+  await applyForwardMigration(stack.db(), '20270120596000_planned_move_out_history_need')
+  await applyForwardMigration(stack.db(), '20270120600000_former_customer_billing_period')
+  await applyForwardMigration(stack.db(), '20270120600001_e66_supply_observation')
+  await applyForwardMigration(stack.db(), '20270120600002_e66_ownership_review')
+  await applyForwardMigration(stack.db(), '20270120601000_e66_unknown_point')
+  await applyForwardMigration(stack.db(), '20270120646001_e66_point_delivery')
+  await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
+  await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
+  await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
+  await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
+  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
+  for (const c of productionForm.checks.filter((row) =>
+    ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
+  )) {
+    await stack.db().exec(`alter table ${c.table} add constraint "r154_${c.name}" ${c.production} not valid`)
+  }
+}, 300000)
+afterAll(async () => {
+  vi.useRealTimers()
+  for (const job of jobs.splice(0)) await job()
+  await stack.stop()
+  vi.unstubAllEnvs()
+  expect(delivery).not.toHaveBeenCalled()
+  expect(stack.unsupported).toEqual([])
+})
+
+const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
+  return {
+    ...actual,
+    pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
+      const stored: string[] = []
+      for (const { uid, source } of inbox.sources.splice(0))
+        stored.push(
+          (
+            await actual.storeMailboxFetchMessage({
+              mailbox: box,
+              message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source },
+              transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 },
+            })
+          ).id,
+        )
+      return {
+        mailboxId: box.id,
+        mailboxName: box.mailbox_name,
+        companyId: box.company_id,
+        environment: box.environment,
+        outcome: 'complete',
+        fetched: stored.length,
+        stored: stored.length,
+        deduped: 0,
+        errors: [],
+        inboundEmailMessageIds: stored,
+        dedupedInboundEmailMessageIds: [],
+      }
+    },
+  }
+})
+
+import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller.part-3'
+import { registerUtiltsIssuer, seedUtiltsIssuerHistoryGround } from '@/scripts/helpers/utiltsConsumptionParties'
+vi.mock('@/lib/inbound-mail/runDurableE66', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/inbound-mail/runDurableE66')>()
+  return {
+    ...actual,
+    prepareDurableE66Work: async (input: Parameters<typeof actual.prepareDurableE66Work>[0]) => {
+      for (const id of input.sourceIds) {
+        if (
+          (await rows('select 1 from gridex_utilts_issuer.source_absence_grounds where source_message_id=$1', [id]))
+            .length
+        )
+          continue
+        const statements: string[] = []
+        seedUtiltsIssuerHistoryGround(
+          <T>(sql: string) => {
+            statements.push(sql)
+            return undefined as T
+          },
+          (value) => "'" + String(value).replaceAll("'", "''") + "'",
+          id,
+          input.actorUserId,
+        )
+        for (const sql of statements) await stack.db().exec(sql)
+      }
+      return actual.prepareDurableE66Work(input)
+    },
+  }
+})
+const rows = async <T = Record<string, unknown>>(q: string, params: unknown[] = []) =>
+  (await stack.db().query<T>(q, params)).rows
+
+
+let serial = 0
+const c = principals[2]
+let account: Awaited<ReturnType<typeof chain.switchIn>>
+beforeAll(async () => {
+  vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'))
+  account = await chain.switchIn(c)
+  await chain.moveOut(account, await chain.activate(account))
+  const statements: string[] = []
+  registerUtiltsIssuer(
+    <T>(sql: string) => {
+      statements.push(sql)
+      return undefined as T
+    },
+    (value) => "'" + String(value).replaceAll("'", "''") + "'",
+    NETWORK,
+    c.actor,
+  )
+  for (const sql of statements) await stack.db().exec(sql)
+  await stack.db().exec(`set session_replication_role=replica;
+  update ediel_mailboxes set is_active=true,imap_host='imap.example.invalid',username='test',metadata='{"scope":"platform_shared"}';
+  update companies set billing_automation_enabled=true,invoice_export_enabled=true,billing_provider_environment='test',invoice_export_target_system='file_export';
+  insert into ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
+  select gen_random_uuid(),company_id,communication_route_id,'Synthetic E66',environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,'23-DDQ-E66-T',is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email from ediel_route_profiles where id in ('${c.profile}','${principals[1].profile}');
+  insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system)
+    select '00000000-0000-4000-8000-0000000009a1','${gridex.id}','Svar från ombudet','ediel_ack',environment_type,target_email,true,target_system from communication_routes
+      where id=(select communication_route_id from ediel_route_profiles where id='${c.profile}');
+  insert into ediel_route_profiles(id,company_id,communication_route_id,route_name,environment,message_standard,payload_format,sender_ediel_id,receiver_ediel_id,application_reference,is_enabled,is_active,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email)
+    select gen_random_uuid(),'${gridex.id}','00000000-0000-4000-8000-0000000009a1','Svar från ombudet',environment,message_standard,payload_format,'${gridex.ediel}',receiver_ediel_id,'23-DDQ-E66-T',true,true,transport_security_mode,mailbox,smtp_host,smtp_port,smtp_to,receiver_email from ediel_route_profiles where id='${c.profile}';
+  insert into admin_users(user_id,role,is_active) values ('${c.actor}','super_admin',true);
+  set session_replication_role=origin`)
+  await stack.db().exec(`create function public.prov_avbrott() returns trigger language plpgsql as $$
+    begin raise exception 'interrupted_test_step'; end $$`)
+}, 300000)
+beforeEach(async () => {
+  await stack.db().exec('drop trigger if exists prov_avbrott on gridex_e66_metering_stage.mixed_effects')
+  Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
+  await parkAll()
+  // Statistik som i en riktig databas; annars blir frågorna långsammare för varje prov.
+  await stack.db().exec('analyze')
+  vi.setSystemTime(new Date(Date.now() + 180_000))
+})
+// Ett prov som stannar får inte ta kön från nästa.
+const parkAll = () => rows(`update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null,
+  ready_at='2030-01-01' where phase not in ('complete','points_complete') and company_id=$1 returning source_id`, [c.id])
+
+let number = 0
+const newId = () => {
+  const prefix = '735999888' + (30000000 + ++number)
+  const sum = Array.from(prefix).reduce((a, v, i) => a + Number(v) * (i % 2 === 0 ? 3 : 1), 0)
+  return prefix + ((10 - (sum % 10)) % 10)
+}
+const register = async (external: string) => {
+  const [row] = await rows<{ id: string }>(
+    `insert into metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,
+        ediel_metering_point_id,meter_point_id,grid_owner_id,grid_owner_ediel_id,grid_area_code)
+      select gen_random_uuid(),company_id,customer_id,site_id,customer_site_id,$1,$1,$1,
+        grid_owner_id,grid_owner_ediel_id,grid_area_code from metering_points where id=$2 and company_id=$3 returning id`,
+    [external, account.pointId, c.id])
+  return { external, id: row.id }
+}
+const wire = (external: string, kwh = 3, from = 14, nextDayKwh?: number) => hourlyDayWire({
+  companyId: c.id, actorUserId: c.actor, pointId: account.pointId, external, customerId: account.customer,
+  siteId: account.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK,
+}, 2026, 11, from, () => String(kwh), true, false, nextDayKwh).raw
+const file = (...wires: string[]) => recountEdifactUnt(wires[0].replace('UNT+',
+  wires.slice(1).map(w => w.slice(w.indexOf('IDE+24+'), w.indexOf('UNT+'))).join('') + 'UNT+'))
+const send = (payload: string) => inbox.sources.push({ uid: ++serial, source: Buffer.from([
+  'From: sender@example.invalid', 'To: configured@example.invalid', 'Message-ID: <' + randomUUID() + '@example.invalid>',
+  'Content-Type: text/plain; charset=utf-8', '', payload].join('\r\n')) })
+const run = async (times = 1, actorUserId = c.actor) => {
+  const errors: unknown[] = []
+  for (let i = 0; i < times; i++) {
+    const result = await runInboundEdielMailEngine({ environment: 'test', force: true, actorUserId,
+      resumeDurableE66: true, allowTestEnvironmentBusinessEffects: true })
+    errors.push(...result.debug.autoProcessErrors)
+  }
+  return JSON.stringify(errors)
+}
+/** Tidigare körning dog: låset löper ut och filen kan hämtas igen. */
+const expire = (payload: string) => rows(`update gridex_e66_intake.work w set lease_actor=null,lease_token=null,lease_until=null,
+  ready_at=now()-interval '1 second' from ediel_messages m where m.id=w.source_id and m.raw_payload=$1 returning w.source_id`, [payload])
+const interruptAt = async (table: string, when: string) => {
+  await stack.db().exec(`create trigger prov_avbrott before insert on ${table} for each row when (${when})
+    execute function public.prov_avbrott()`)
+  return () => stack.db().exec(`drop trigger prov_avbrott on ${table}`)
+}
+const step = (ordinal: number) => interruptAt('gridex_e66_metering_stage.mixed_effects', `new.ordinal=${ordinal}`)
+const state = async (payload: string) => (await rows<{
+  phase: string; replies: string[]; unqueued: number; hours: number; receipts: number
+}>(
+  `select w.phase,
+     (select coalesce(array_agg(a.message_family order by a.message_family),'{}') from ediel_messages a
+       where a.related_message_id=w.source_id and a.direction='outbound') replies,
+     (select count(*)::int from ediel_messages a where a.related_message_id=w.source_id and a.direction='outbound'
+       and not exists(select from ediel_outbox o where o.ediel_message_id=a.id)) unqueued,
+     (select count(*)::int from gridex_e66_metering_stage.mixed_effects e where e.source_id=w.source_id) hours
+   from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload]))[0]
+const values = (id: string) => rows(`select customer_id,count(*)::int hours,sum(quantity_kwh)::int kwh from normalized_metering_values
+  where company_id=$1 and metering_point_id=$2 and revision_status='current' group by customer_id`, [c.id, id])
+const day = (kwh = 3) => [{ customer_id: account.customer, hours: 24, kwh: kwh * 24 }]
+const APERAK = 'APERAK', CONTRL = 'CONTRL', ERR = 'UTILTS_ERR'
+
+// 25.8: ett svar på egen begäran (E73) med flera serier. Hela vägen är riktig. Bara
+// leverantörens mottagningsbevis för det skickade E73-meddelandet är ersatt i databasen.
+beforeAll(async () => {
+  await stack.db().exec(`create table public.prov_e73(id uuid primary key);
+    alter function gridex_ediel_outbound_owner.require_v1(uuid,uuid) rename to require_original_v1;
+    create function gridex_ediel_outbound_owner.require_v1(p_company_id uuid,p_message_id uuid) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message_id) then return '{}'::jsonb; end if;
+      return gridex_ediel_outbound_owner.require_original_v1(p_company_id,p_message_id); end $$;
+    alter function gridex_ediel_transport.accepted_source_basis_v1(public.ediel_messages) rename to accepted_original_v1;
+    create function gridex_ediel_transport.accepted_source_basis_v1(p_message public.ediel_messages) returns jsonb
+      language plpgsql security definer set search_path=pg_catalog as $$ begin
+      if exists(select from public.prov_e73 p where p.id=p_message.id) then return '{}'::jsonb; end if;
+      return gridex_ediel_transport.accepted_original_v1(p_message); end $$`)
+})
+type Point = { external: string; id: string }
+const ownRequest = async (point: Point, from: string, until: string, scope = 'meter_values', company = c, owner = { customer: account.customer, site: account.site }) => {
+  const message = randomUUID(), request = randomUUID(), reference = 'E73' + message.replaceAll('-', '').slice(0, 16)
+  const raw = ["UNA:+.? '", `UNB+UNOC:3+${gridex.ediel}:ZZ+${NETWORK}:ZZ+261210:0900+${message.slice(0, 8)}++23-DDQ-E66-T+++1+1'`,
+    "UNH+1+UTILTS:D:02B:UN:E5SE5A'", `BGM+E73::260+${reference}+9+AB'`, "DTM+137:202612100900:203'", "DTM+735:?+0100:406'",
+    "MKS+23+E02::260'", `NAD+MS+${company.ediel}:SVK:260'`, `NAD+MR+${NETWORK}:SVK:260'`, "NAD+DDQ'", `IDE+24+${reference}'`,
+    `LOC+172+${point.external}::9'`, "LOC+239+TES:SVK:260'", "LIN+++8716867000030:::9'", `DTM+324:${from}0000${until}0000:719'`,
+    "DTM+597:202612100900:203'", "STS+7++E73::260'", "FTX+AAO+++Request missing E66'", "FTX+ZZZ+++Consumption'", "RFF+E66'",
+    "UNT+19+1'", `UNZ+1+${message.slice(0, 8)}'`].join('')
+  await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into grid_owner_data_requests(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,request_scope,status,external_reference)
+      values ($1,$2,$3,$4,$5,$6,$7,'sent',$8)`, [request, company.id, owner.customer, owner.site, point.id, company.grid, scope, reference])
+    await tx.query(`insert into ediel_messages(id,company_id,customer_id,site_id,metering_point_id,grid_owner_id,grid_owner_data_request_id,environment,
+        direction,message_standard,message_family,message_code,status,raw_payload,immutable_payload_hash,immutable_rendered_at,message_sent_at,
+        application_reference,sender_ediel_id,receiver_ediel_id,transaction_reference,external_reference)
+      values ($1,$2,$3,$4,$5,$6,$7,'test','outbound','edifact','UTILTS','E73','sent',$8,encode(sha256(convert_to($8,'UTF8')),'hex'),now(),now(),
+        '23-DDQ-E66-T',$9,$10,$11,$11)`,
+      [message, company.id, owner.customer, owner.site, point.id, company.grid, request, raw, gridex.ediel, NETWORK, reference])
+    await tx.query('insert into prov_e73 values ($1)', [message])
+  })
+  return { id: request, reference }
+}
+const reply = (reference: string, ...wires: string[]) => recountEdifactUnt(file(...wires).replace('NAD+MS+', `RFF+ACW:${reference}'NAD+MS+`))
+const requestState = async (id: string) => (await rows<Record<string, unknown>>(`select status,received_at is not null received,
+  response_payload->>'e66CoverageState' coverage,(response_payload#>>'{verifiedCoverage,remainingSeconds}')::numeric::int/3600 missing,
+  (select count(*)::int from metering_values v where v.source_request_id=r.id and v.is_current) hours
+  from grid_owner_data_requests r where id=$1`, [id]))[0]
+const full = { status: 'received', received: true, coverage: 'complete', missing: 0 }
+
+
+// Seriens egen registreringstid (DTM+597) är det första värdet efter IDE.
+const registered = (w: string, at: string) => w.replace(/DTM\+597:\d{12}:203/, `DTM+597:${at}:203`)
+/** Registrerad efter att filen togs emot: fel mot anvisningen, felkod 42. */
+const wrong = (w: string) => registered(w, '202701011200')
+/** Leveransen slutar efter registreringen: funktionsfel E50. */
+const early = (w: string) => registered(w, '202611141200')
+const ide = (w: string) => /IDE\+24\+([^']+)'/.exec(w)![1]
+type Answer = { ide: string | null; family: string; outcome: string; codes: string[]; queued: number }
+/** Varje utgående svar på filen: vilken serie det gäller, dess felkoder och hur många gånger det är köat. */
+const answers = (payload: string) => rows<Answer>(`select
+    coalesce(w.wire#>>'{refs,TN,0}',w.wire#>>'{refs,ACW,0}') ide,a.message_family family,a.ack_outcome outcome,
+    array(select case t->>'tag' when 'ERC' then t#>>'{elements,1,0}' else t#>>'{elements,3,0}' end
+      from jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(a.raw_payload)) t
+      where t->>'tag'='ERC' or (t->>'tag'='STS' and t#>>'{elements,1,0}'='E01')) codes,
+    (select count(*)::int from ediel_outbox o where o.ediel_message_id=a.id) queued
+  from ediel_messages m join ediel_messages a on a.related_message_id=m.id and a.direction='outbound'
+  cross join lateral (select gridex_ack_authority.wire_v1(a.raw_payload) wire) w
+  where m.raw_payload=$1 order by a.message_family,a.created_at,1`, [payload])
+const cases = (payload: string) => rows<{ status: string; reason: string; cause: string | null; text: string }>(
+  `select i.status,i.extracted_identifiers->>'reason' reason,i.extracted_identifiers->>'cause' cause,i.reason text from ediel_unresolved_items i
+   join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 and i.company_id=$2 order by i.created_at,2`, [payload, c.id])
+const contrl = { ide: null, family: CONTRL, outcome: 'positive', codes: [], queued: 1 }
+
+
+const positive = (w: string) => ({ ide: ide(w), family: APERAK, outcome: 'positive', codes: ['100'], queued: 1 })
+const guide = (w: string) => ({ ide: ide(w), family: APERAK, outcome: 'negative', codes: ['42'], queued: 1 })
+const functional = (w: string, code: string) => ({ ide: ide(w), family: ERR, outcome: 'negative', codes: [code], queued: 1 })
+const sorted = (list: Answer[]) => list.map(row => JSON.stringify(row)).sort()
+const expectAnswers = async (payload: string, ...expected: Answer[]) =>
+  expect(sorted(await answers(payload))).toEqual(sorted([contrl, ...expected]))
+/** Ytterligare körningar ändrar varken svar, kö eller värden. */
+const again = async (payload: string) => {
+  const before = [await answers(payload), await state(payload)]
+  await rows(`update gridex_e66_intake.work w set ready_at=now()-interval '1 second' from ediel_messages m
+    where m.id=w.source_id and m.raw_payload=$1 returning w.source_id`, [payload])
+  await run(2)
+  expect([await answers(payload), await state(payload)]).toEqual(before)
+}
+const points = (n: number) => Promise.all(Array.from({ length: n }, () => register(newId())))
+// Skyddet mot att radera ett bolag med historik prövas inte här.
+const status = (company: string, value: string) => stack.db().transaction(async tx => {
+  await tx.exec('set local session_replication_role=replica')
+  await tx.query('update companies set status=$2 where id=$1', [company, value])
+})
+/** Automatikens användare arbetar för flera bolag, som i drift. */
+const joins = async (company: string) => {
+  await stack.db().exec(`set session_replication_role=replica;
+    insert into company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at,role_key)
+      values ('${company}','${c.actor}','company_admin','active',true,now(),'company_admin') on conflict do nothing;
+    insert into user_permissions(user_id,company_id,permission_id,permission_key,effect,status,is_active)
+      select '${c.actor}','${company}',permission_id,permission_key,'allow','active',true from user_permissions where user_id='${c.actor}' and company_id='${c.id}' on conflict do nothing;
+    set session_replication_role=origin`)
+}
+/** En ensam serie för kontots egen mätpunkt, med nya värden varje gång. */
+let level = 10
+const single = () => wire(account.point, ++level)
+
+it('en serie, godkänd: CONTRL och positivt APERAK köas en gång, CONTRL först', async () => {
+  const payload = single()
+  send(payload)
+  expect(await run(6)).toBe('[]')
+  expect(await state(payload)).toMatchObject({ phase: 'complete', unqueued: 0 })
+  await expectAnswers(payload, positive(payload))
+  expect(await rows(`select o.message_family,o.status,o.company_id from ediel_outbox o join ediel_messages m on m.id=o.source_message_id
+    where m.raw_payload=$1 order by o.created_at`, [payload])).toEqual([CONTRL, APERAK].map(message_family => ({ message_family, status: 'queued', company_id: c.id })))
+  expect(await cases(payload)).toEqual([])
+  await again(payload)
+}, 300000)
+
+it('en godkänd och en avvisad enligt anvisningen (42)', async () => {
+  const [a, b] = await points(2), ok = wire(a.external), bad = wrong(wire(b.external, 5, 15)), payload = file(ok, bad)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, positive(ok), guide(bad))
+  expect(await state(payload)).toMatchObject({ phase: 'points_complete', hours: 24, unqueued: 0 })
+  expect(await values(a.id)).toEqual(day())
+  expect(await values(b.id)).toEqual([])
+  await again(payload)
+}, 300000)
+
+it('en godkänd och en med funktionsfel (E50)', async () => {
+  const [a, b] = await points(2), ok = wire(a.external), bad = early(wire(b.external, 5, 15)), payload = file(ok, bad)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, positive(ok), functional(bad, 'E50'))
+  expect(await values(a.id)).toEqual(day())
+  expect(await values(b.id)).toEqual([])
+  await again(payload)
+}, 300000)
+
+it('fyra olika utfall i samma fil', async () => {
+  const [a, b, d] = await points(3)
+  const ok = wire(a.external), format = wrong(wire(b.external, 5, 15)), late = early(wire(d.external, 6, 15)), unknown = wire(newId(), 7, 14)
+  const payload = file(ok, format, late, unknown)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, positive(ok), guide(format), functional(late, 'E50'), functional(unknown, 'E10'))
+  expect(await values(a.id)).toEqual(day())
+  for (const point of [b, d]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
+it('alla serier avvisade: varje serie får sitt svar och inget lagras', async () => {
+  const [a, b] = await points(2), format = wrong(wire(a.external)), late = early(wire(b.external, 5, 15)), payload = file(format, late)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, guide(format), functional(late, 'E50'))
+  expect(await state(payload)).toMatchObject({ phase: 'points_complete', hours: 0 })
+  await again(payload)
+}, 300000)
+
+it('fel i huvudet: ett negativt APERAK för hela filen och inga värden', async () => {
+  const [a, b] = await points(2), payload = file(wire(a.external), wire(b.external, 5, 15)).replace("MKS+23+", "MKS+99+")
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  const saved = await answers(payload)
+  expect(saved.filter(row => row.family === CONTRL)).toEqual([contrl])
+  expect(saved.filter(row => row.family !== CONTRL)).toEqual([expect.objectContaining({ ide: null, family: APERAK, outcome: 'negative', queued: 1 })])
+  for (const point of [a, b]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
+it.each([
+  ['efter att beslutet sparats', () => step(0)],
+  ['mitt i lagringen', () => step(10)],
+  ['före det negativa APERAK', () => interruptAt('public.ediel_messages', `new.message_family='APERAK' and new.ack_outcome='negative'`)],
+  ['mellan svar och utkorg', () => interruptAt('public.ediel_outbox', `new.message_family='UTILTS_ERR'`)],
+])('avbrott %s: samma svar en gång', async (_name, interrupt) => {
+  const [a, b, d] = await points(3)
+  const ok = wire(a.external), format = wrong(wire(b.external, 5, 15)), late = early(wire(d.external, 6, 15)), payload = file(ok, format, late)
+  const release = await interrupt()
+  send(payload)
+  expect(await run()).not.toBe('[]')
+  await release()
+  await expire(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, positive(ok), guide(format), functional(late, 'E50'))
+  expect(await values(a.id)).toEqual(day())
+  for (const point of [b, d]) expect(await values(point.id)).toEqual([])
+}, 300000)
+
+it('svar på egen begäran: den begärda serien avvisas och begäran väntar kvar', async () => {
+  const [a, b] = await points(2), request = await ownRequest(a, '20261114', '20261115')
+  const bad = wrong(wire(a.external)), ok = wire(b.external, 5, 15), payload = reply(request.reference, bad, ok)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, guide(bad), positive(ok))
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false, hours: 0 })
+  expect(await values(a.id)).toEqual([])
+  const text = (await cases(payload)).find(row => row.reason === 'e66_request_series_rejected')?.text
+  expect(text).toBe(`En eller flera serier i svaret på begäran kunde inte godkännas. Inlästa serier: ${ide(ok)}. Avvisade serier: ${ide(bad)}. ` +
+    'Avvisningarna är besvarade. Kontrollera om de saknade mätvärdena behöver begäras igen.')
+}, 300000)
+
+it('svar på egen begäran: den begärda serien är godkänd och räknas, den andra avvisas', async () => {
+  const [a, b] = await points(2), request = await ownRequest(a, '20261114', '20261115')
+  const ok = wire(a.external), bad = early(wire(b.external, 5, 15)), payload = reply(request.reference, ok, bad)
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await expectAnswers(payload, positive(ok), functional(bad, 'E50'))
+  expect(await requestState(request.id)).toMatchObject({ ...full, hours: 24 })
+}, 300000)
+
+it('svar på egen begäran med en serie köas som andra svar', async () => {
+  const request = await ownRequest({ external: account.point, id: account.pointId }, '20261115', '20261116'), payload = reply(request.reference, wire(account.point, 9, 15))
+  send(payload)
+  expect(await run(8)).toBe('[]')
+  await expectAnswers(payload, positive(payload))
+}, 300000)
+
+// PV.08, med stöd av UTILTS-anvisningen s. 41, 86 och 101: värdena tas emot och avvikelsen syns internt.
+it('okänd referens: serierna lagras och besvaras, begäran står öppen och ett ärende skapas', async () => {
+  const [b, d] = await points(2), open = await ownRequest(b, '20261114', '20261115')
+  const one = single(), two = wire(b.external, 3, 14), bad = early(wire(d.external, 5, 15))
+  for (const [payload, replies] of [[reply('E73OKAND0000001', one), [positive(one)]],
+    [reply('E73OKAND0000002', two, bad), [positive(two), functional(bad, 'E50')]]] as const) {
+    send(payload)
+    expect(await run(6)).toBe('[]')
+    await expectAnswers(payload, ...replies)
+    expect(await cases(payload)).toContainEqual(expect.objectContaining({ status: 'open', reason: 'e66_request_not_matched', cause: 'unknown_reference' }))
+  }
+  expect(await values(b.id)).toEqual(day())
+  expect(await values(d.id)).toEqual([])
+  expect(await requestState(open.id)).toMatchObject({ status: 'sent', received: false, hours: 0 })
+}, 300000)
+
+// UTILTS-anvisningen s. 41 och 101: referensen prövas inte, och varje serie besvaras.
+it('begäran gäller en annan punkt eller period, eller nämns inte: serien lagras och besvaras, begäran står öppen', async () => {
+  const [a] = await points(1), own = { external: account.point, id: account.pointId }
+  const otherPoint = await ownRequest(a, '20261114', '20261115'), otherPeriod = await ownRequest(own, '20261101', '20261102'), sent = [otherPoint, otherPeriod]
+  const plain = single()
+  send(plain)
+  expect(await run(6)).toBe('[]')
+  await expectAnswers(plain, positive(plain))
+  // 25.9c: en fil utan referens hindras aldrig av en öppen begäran. En person får veta att begäran står öppen.
+  expect(await cases(plain)).toEqual([expect.objectContaining({ status: 'open', reason: 'e66_open_request_not_referenced' })])
+  for (const [cause, change] of [['point_mismatch', (w: string) => reply(otherPoint.reference, w)],
+    ['disjoint_period', (w: string) => reply(otherPeriod.reference, w)]] as const) {
+    // Varje fil rättar samma dygn och måste vara nyare än den förra.
+    wait(180_000)
+    const payload = change(single())
+    send(payload)
+    expect(await run(6), cause).toBe('[]')
+    await expectAnswers(payload, positive(payload))
+    expect(await cases(payload), cause).toEqual([expect.objectContaining({ status: 'open', reason: 'e66_request_not_matched', cause })])
+  }
+  for (const request of sent) expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false, hours: 0 })
+  await rows(`update grid_owner_data_requests set status='cancelled' where id=any($1::uuid[]) returning id`, [sent.map(request => request.id)])
+}, 300000)
+
+it('syntaxfel: negativ CONTRL köas och inget annat', async () => {
+  const payload = single().replace(/UNT\+(\d+)\+/, (_all, n) => `UNT+${Number(n) + 1}+`)
+  send(payload)
+  await run(4)
+  expect(await answers(payload)).toEqual([{ ...contrl, outcome: 'negative' }])
+}, 300000)
+
+// Teknisk Ediel-anvisning s. 13: varje syntaxfel ger en negativ CONTRL.
+const once = (from: RegExp, to: string) => (payload: string) => { const wrong = payload.replace(from, to); expect(wrong).not.toBe(payload); return wrong }
+it.each<[string, (payload: string) => string]>([
+  ['meddelandets referens skiljer mellan UNH och UNT', once(/UNT\+(\d+)\+1'/, "UNT+$1+2'")],
+  ['filens referens skiljer mellan UNB och UNZ', once(/UNZ\+1\+[^']*'/, "UNZ+1+FEL'")],
+  ['antalet meddelanden i UNZ är fel', once(/UNZ\+1\+/, 'UNZ+2+')],
+  ['UNT saknas', once(/UNT\+[^']*'/, '')],
+  ['UNZ saknas', once(/UNZ\+[^']*'/, '')],
+  ['ett obligatoriskt element saknas', once(/QTY\+136:\d+'/, "QTY'")],
+  ['ett obligatoriskt segment saknas', payload => recountEdifactUnt(once(/BGM\+[^']*'/, '')(payload))],
+  ['ett segment upprepas för många gånger', payload => recountEdifactUnt(once(/(BGM\+[^']*')/, '$1$1')(payload))],
+  ['ett segment har fler fält än tillåtet', once(/QTY\+136:(\d+)'/, "QTY+136:$1:KWH:1:2:3+X+Y'")],
+  ['ett fält har fel format', once(/DTM\+137:[^']*'/, `DTM+137:${'X'.repeat(60)}:203'`)],
+  ['skiljetecknen följer inte UNA', payload => "UNA:*.? '" + payload.replace(/^UNA.{6}/, '')],
+  ['ett numeriskt fält har inledande nollor', once(/UNT\+(\d+)\+/, 'UNT+00$1+')],
+])('syntaxfel: %s', async (_name, change) => {
+  const sentIn = change(single())
+  await joins(gridex.id)
+  send(sentIn)
+  await run(1)
+  // En fil utan UNZ sparas med mejlets avslutande radbrytning.
+  const [kept] = await rows<{ raw_payload: string }>(`select raw_payload from ediel_messages where direction='inbound' and rtrim(raw_payload,E'\\r\\n')=$1`, [sentIn.trimEnd()])
+  const payload = kept?.raw_payload ?? sentIn
+  const sent = await rows(`select a.ack_outcome outcome,count(o.id)::int queued from inbound_email_messages i
+    join ediel_messages m on m.inbound_email_message_id=i.id join ediel_messages a on a.related_message_id=m.id and a.direction='outbound'
+    left join ediel_outbox o on o.ediel_message_id=a.id where m.raw_payload=$1 group by a.id`, [payload])
+  if (_name.startsWith('skiljetecknen')) {
+    // Utan läsbar avsändare finns ingen att svara. Mejlet väntar på en person.
+    expect(sent).toEqual([])
+    expect(await rows('select processing_status from inbound_email_messages order by created_at desc limit 1')).toEqual([{ processing_status: 'manual_review' }])
+    return
+  }
+  expect(sent).toEqual([{ outcome: 'negative', queued: 1 }])
+  await run(3)
+  expect((await answers(payload)).map(row => [row.family, row.outcome, row.queued])).toEqual([[CONTRL, 'negative', 1]])
+  expect(await rows('select 1 from metering_values v join ediel_messages m on m.id=v.source_ediel_message_id where m.raw_payload=$1', [payload])).toEqual([])
+}, 300000)
+
+// Teknisk Ediel-anvisning s. 25: den senaste filen med samma referens avvisas, även när innehållet är detsamma.
+it('återanvänd UNB-referens: den senaste filen får en negativ CONTRL och den första är orörd', async () => {
+  await joins(gridex.id)
+  const first = single(), reference = (payload: string) => /UNB\+[^']*'/.exec(payload)![0].split('+')[5]
+  send(first)
+  expect(await run(6)).toBe('[]')
+  await expectAnswers(first, positive(first))
+  const before = [await answers(first), await state(first)], other = single(), changed = other.replaceAll(reference(other), reference(first))
+  for (const [payload, arrivals] of [[changed, 1], [first, 2]] as const) {
+    send(payload)
+    await run(1)
+    const replies = () => rows(`select a.ack_outcome outcome,(select count(*)::int from ediel_outbox o where o.ediel_message_id=a.id) queued,m.company_id
+      from inbound_email_messages i join ediel_messages m on m.inbound_email_message_id=i.id
+      join ediel_messages a on a.related_message_id=m.id and a.direction='outbound' and a.message_family='CONTRL'
+      where i.raw_edifact_payload=$1 order by a.ack_outcome`, [payload])
+    const rejected = { outcome: 'negative', queued: 1, company_id: null }
+    const expected = payload === first ? [rejected, { outcome: 'positive', queued: 1, company_id: c.id }] : [rejected]
+    expect(await replies()).toEqual(expected)
+    await run(3)
+    expect(await replies()).toEqual(expected)
+    expect(await rows('select id from inbound_email_messages where raw_edifact_payload=$1', [payload])).toHaveLength(arrivals)
+  }
+  expect((await answers(first)).filter(row => row.outcome !== 'negative')).toEqual(before[0])
+  expect(await state(first)).toEqual(before[1])
+}, 300000)
+
+// Teknisk Ediel-anvisning s. 43: en mejlserver kan lämna samma mejl igen. Det är ingen ny överföring.
+it('samma mejl läst igen: inget nytt svar och inget ärende', async () => {
+  const payload = single(), sent = { uid: ++serial, source: Buffer.from(['From: sender@example.invalid', 'To: configured@example.invalid',
+    'Message-ID: <' + randomUUID() + '@example.invalid>', 'Content-Type: text/plain; charset=utf-8', '', payload].join('\r\n')) }
+  inbox.sources.push(sent)
+  // Avbruten körning: svaret är skapat men inte köat när samma mejl läses igen.
+  const resume = await interruptAt('ediel_outbox', 'true')
+  try { await run(1) } finally { await resume() }
+  inbox.sources.push(sent, { uid: ++serial, source: sent.source })
+  await expire(payload)
+  await rows(`update gridex_e66_intake.reply_transport_stops set retry_at=now()-interval '1 second' returning reply_id`)
+  await run(8)
+  await expectAnswers(payload, positive(payload))
+  expect(await rows(`select processing_status,match_status from inbound_email_messages where raw_edifact_payload=$1 and match_status='same_mail_again'`, [payload]))
+    .toEqual([{ processing_status: 'processed', match_status: 'same_mail_again' }])
+  expect(await rows(`select count(*)::int n from ediel_messages a where a.direction='outbound' and a.message_family='CONTRL' and a.ack_outcome='negative'
+    and a.raw_payload like '%' || $1 || '%'`, [/UNB\+[^']*'/.exec(payload)![0].split('+')[5]])).toEqual([{ n: 0 }])
+}, 300000)
+
+it('CONTRL köas för varje fil i samma körning som filen hämtas, före innehållet', async () => {
+  const [a, b] = await points(2), one = single()
+  // Den andra filen rättar samma dygn och måste vara nyare än den första.
+  wait(180_000)
+  const next = single(), series = [wire(a.external), wire(b.external, 5, 15)]
+  const files = [one, next, file(...series)]
+  for (const payload of files) send(payload)
+  // Prövningen stannar direkt: bara CONTRL hinner göras.
+  const resume = await interruptAt('ediel_message_events', "new.event_type='validated'")
+  try { await run(1) } finally { await resume() }
+  for (const payload of files) expect((await answers(payload)).filter(row => row.family === CONTRL)).toEqual([contrl])
+  for (const payload of files) await expire(payload)
+  await run(12)
+  for (const payload of [one, next]) await expectAnswers(payload, positive(payload))
+  await expectAnswers(files[2], ...series.map(positive))
+}, 300000)
+
+// NY.53, NY.58, NY.68: svaret följer samma regel som alla andra svar.
+it.each(['active', 'paused', 'suspended', 'onboarding'])('bolag med status %s: svaren köas', async value => {
+  const payload = single()
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await rows('delete from ediel_outbox o using ediel_messages m where m.id=o.source_message_id and m.raw_payload=$1 returning o.id', [payload])
+  await status(c.id, value)
+  try { await run(2) } finally { await status(c.id, 'active') }
+  await expectAnswers(payload, positive(payload))
+}, 300000)
+
+it('raderat testbolag: svaren stannar som utkast med ett ärende och köas när hindret är borta', async () => {
+  const payload = single()
+  send(payload)
+  expect(await run(4)).toBe('[]')
+  await rows('delete from ediel_outbox o using ediel_messages m where m.id=o.source_message_id and m.raw_payload=$1 returning o.id', [payload])
+  await status(c.id, 'deleted_test_only')
+  try { await run(2) } finally { await status(c.id, 'active') }
+  expect((await answers(payload)).map(row => row.queued)).toEqual([0, 0])
+  expect((await cases(payload)).filter(row => row.reason === 'e66_reply_not_queued')).toEqual([
+    expect.objectContaining({ status: 'open', cause: 'send_not_allowed:tenant_deleted_test_only' })])
+  await rows(`update gridex_e66_intake.reply_transport_stops set retry_at=now()-interval '1 second' returning reply_id`)
+  expect(await run(2)).toBe('[]')
+  await expectAnswers(payload, positive(payload))
+  expect((await cases(payload)).filter(row => row.reason === 'e66_reply_not_queued')).toEqual([expect.objectContaining({ status: 'resolved' })])
+}, 300000)
+
+it('utkast från före ändringen köas aldrig, inte heller när filen körs om, men räknas', async () => {
+  const [a, b] = await points(2), one = single(), several = file(wire(a.external, 4, 15), wrong(wire(b.external, 5, 15)))
+  const count = async () => (await rows<{ n: number }>('select public.gridex_count_old_e66_reply_drafts_v1($1)::int n', [c.id]))[0].n
+  const before = await count()
+  for (const payload of [one, several]) {
+    send(payload)
+    await run(6)
+  }
+  for (const payload of [one, several]) {
+    await rows('delete from ediel_outbox o using ediel_messages m where m.id=o.source_message_id and m.raw_payload=$1 returning o.id', [payload])
+  }
+  const [start] = await rows<{ started_at: Date }>('select started_at from gridex_e66_intake.reply_transport_start')
+  await rows(`update gridex_e66_intake.reply_transport_start set started_at=clock_timestamp()+interval '1 day' returning started_at`)
+  try {
+    await run(2)
+    for (const payload of [one, several]) expect(new Set((await answers(payload)).map(row => row.queued))).toEqual(new Set([0]))
+    expect(await cases(one)).toEqual([])
+    expect(await count()).toBe(before + 5)
+  } finally {
+    await rows('update gridex_e66_intake.reply_transport_start set started_at=$1 returning started_at', [start.started_at])
+  }
+}, 300000)
+
+it('två arbetare samtidigt ger en rad per svar', async () => {
+  const { queueDraftedE66Replies } = await import('@/lib/inbound-mail/queueDraftedE66Replies')
+  const payload = single()
+  send(payload)
+  expect(await run(6)).toBe('[]')
+  await rows('delete from ediel_outbox o using ediel_messages m where m.id=o.source_message_id and m.raw_payload=$1 returning o.id', [payload])
+  const [{ mailbox_id: mailbox }] = await rows<{ mailbox_id: string }>(`select mailbox_id from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])
+  const work = () => queueDraftedE66Replies({ environment: 'test', mailboxIds: [mailbox], companyId: null, actorUserId: c.actor })
+  expect(await Promise.all([work(), work()])).toEqual([[], []])
+  await expectAnswers(payload, positive(payload))
+}, 300000)
+
+it('två bolag: varje bolags svar och ärenden stannar i bolaget', async () => {
+  const other = principals[1], mine = single()
+  const theirs = hourlyDayWire({ companyId: other.id, actorUserId: other.actor, pointId: account.pointId, external: newId(), customerId: account.customer,
+    siteId: account.site, gridId: other.grid, sender: other.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, 14, () => '3', true, false).raw
+  await status(other.id, 'paused')
+  await joins(other.id)
+  try { send(mine); send(theirs); expect(await run(6)).toBe('[]') } finally { await status(other.id, 'active') }
+  await expectAnswers(mine, positive(mine))
+  await expectAnswers(theirs, functional(theirs, 'E10'))
+  for (const [payload, company] of [[mine, c.id], [theirs, other.id]]) {
+    expect(await rows(`select distinct o.company_id outbox,a.company_id reply from ediel_messages m join ediel_messages a on a.related_message_id=m.id
+      join ediel_outbox o on o.ediel_message_id=a.id where m.raw_payload=$1`, [payload])).toEqual([{ outbox: company, reply: company }])
+  }
+}, 300000)
+
+it('pausat bolag: svaren tas ur kön, bolagets egna Z03 och E73 stoppas', async () => {
+  const { claimEdielOutboxItemsWithProgress } = await import('@/lib/ediel/outbox/claimOutboxItems')
+  const payload = single(), [a] = await points(1)
+  await ownRequest(a, '20261114', '20261115')
+  await status(c.id, 'paused')
+  try {
+    send(payload)
+    expect(await run(6)).toBe('[]')
+    await expectAnswers(payload, positive(payload))
+    const own: string[] = []
+    for (const code of ['Z03', 'E73']) {
+      const [message] = await rows<{ id: string }>(`select id from ediel_messages where company_id=$1 and direction='outbound' and message_code=$2 order by created_at desc limit 1`, [c.id, code])
+      expect(message, code).toBeDefined()
+      own.push(message.id)
+    }
+    await stack.db().transaction(async tx => {
+      await tx.exec('set local session_replication_role=replica')
+      // Bara filens svar och de två egna meddelandena ligger i kön.
+      await tx.query(`update ediel_outbox set status='sent' where ediel_message_id not in
+        (select a.id from ediel_messages a join ediel_messages m on m.id=a.related_message_id where m.raw_payload=$1)`, [payload])
+      await tx.query('delete from ediel_outbox where ediel_message_id=any($1)', [own])
+      for (const message of own) await tx.query(`insert into ediel_outbox(company_id,ediel_message_id,status,lock_key,message_family,message_code,environment)
+        select company_id,id,'queued',id::text,message_family,message_code,environment from ediel_messages where id=$1`, [message])
+    })
+    // Provets E73 saknar regelprofil. Den kontrollen är en egen regel; här prövas bara bolagets status.
+    await stack.db().exec('alter table ediel_outbox disable trigger user')
+    const claim = await claimEdielOutboxItemsWithProgress({ workerId: 'prov', companyId: c.id, environment: 'test', limit: 25 })
+    expect((claim.items as unknown as Array<{ message_family: string }>).map(item => item.message_family).sort()).toEqual(['APERAK', 'CONTRL'])
+    const stopped = await rows<{ code: string; blocked_reason: string }>('select message_code code,blocked_reason from ediel_outbox where ediel_message_id=any($1) order by 1', [own])
+    expect(stopped).toEqual([{ code: 'E73', blocked_reason: 'tenant_paused' }, { code: 'Z03', blocked_reason: 'tenant_paused' }])
+  } finally {
+    await stack.db().exec('alter table ediel_outbox enable trigger user')
+    await status(c.id, 'active')
+  }
+}, 300000)
+
+// Nödstoppet: filen är aldrig tyst och fortsätter själv.
+it('nödstopp: CONTRL och ett ärende, inga andra svar, och filen fortsätter när stoppet tas bort', async () => {
+  const [a, b] = await points(2), one = single(), several = file(wire(a.external, 6), early(wire(b.external, 5, 15)))
+  vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66', '0')
+  try {
+    send(one)
+    send(several)
+    expect(await run(3)).toBe('[]')
+    for (const payload of [one, several]) {
+      expect(await answers(payload)).toEqual([contrl])
+      expect(await cases(payload)).toEqual([expect.objectContaining({ status: 'open', reason: 'e66_processing_stopped' })])
+      expect(await state(payload)).toMatchObject({ phase: 'qualification', hours: 0 })
+    }
+  } finally { vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66', '') }
+  await expire(one)
+  await expire(several)
+  expect(await run(5)).toBe('[]')
+  await expectAnswers(one, positive(one))
+  await expectAnswers(several, positive(several), functional(several.slice(several.lastIndexOf('IDE+24')), 'E50'))
+  for (const payload of [one, several]) expect((await cases(payload)).filter(row => row.reason === 'e66_processing_stopped'))
+    .toEqual([expect.objectContaining({ status: 'resolved' })])
+}, 300000)
+
+it('nödstopp mitt i lagringen: inget mer svar förrän stoppet tas bort', async () => {
+  const [a, b] = await points(2), payload = file(wire(a.external), wire(b.external, 5, 15)), release = await step(5)
+  send(payload)
+  await run()
+  await release()
+  await expire(payload)
+  vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66', '0')
+  try {
+    await run(2)
+    expect((await answers(payload)).map(row => row.family)).toEqual([CONTRL])
+    expect(await cases(payload)).toContainEqual(expect.objectContaining({ status: 'open', reason: 'e66_processing_stopped' }))
+  } finally { vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66', '') }
+  await expire(payload)
+  await run(4)
+  expect((await answers(payload)).map(row => [row.family, row.queued])).toEqual([[APERAK, 1], [APERAK, 1], [CONTRL, 1]])
+}, 300000)
+
+it('flera serier utanför stegen hålls med ett ärende, en serie släpps', async () => {
+  const { holdE66WithSeveralSeries } = await import('@/lib/inbound-mail/e66Steps')
+  const [a, b] = await points(2), several = file(wire(a.external), wire(b.external, 5, 15)), one = wire(a.external, 8)
+  for (const payload of [several, one]) {
+    send(payload)
+    await run()
+    await rows('delete from gridex_e66_intake.stopped_sources returning source_id')
+    const [message] = await rows<Record<string, unknown>>('select * from ediel_messages where raw_payload=$1', [payload])
+    const hold = (environment: string) => holdE66WithSeveralSeries({ ...message, environment } as never, c.actor)
+    expect(await hold('production')).toBe(payload === several)
+    expect(await hold('test')).toBe(false)
+  }
+}, 300000)
+
+it('cronrutten utan flaggor kör hela vägen', async () => {
+  for (const name of ['', '_REQUEST_RETRY', '_SG11_REVIEW', '_MIXED']) vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66' + name, undefined)
+  vi.stubEnv('CRON_SECRET', 'prov')
+  vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', c.actor)
+  const { GET } = await import('@/app/api/internal/inbound-mail/cron/route')
+  const { NextRequest } = await import('next/server')
+  cron.on = true
+  try {
+    const [a, b] = await points(2), ok = wire(a.external), bad = early(wire(b.external, 5, 15)), payload = file(ok, bad)
+    send(payload)
+    for (let i = 0; i < 4; i++) {
+      const response = await GET(new NextRequest('https://ops.example.invalid/api/internal/inbound-mail/cron?environment=test&mailbox_id=' + cron.mailbox,
+        { headers: { authorization: 'Bearer prov' } }))
+      expect(response.status, await response.clone().text()).toBe(200)
+    }
+    await expectAnswers(payload, positive(ok), functional(bad, 'E50'))
+    expect(await values(a.id)).toEqual(day())
+  } finally { cron.on = false }
+}, 300000)
+
+// Den gamla vägen, utan stegen: ett positivt svar får aldrig gå före lagringen.
+it('gamla vägen: positivt APERAK köas aldrig utan att seriens värden är sparade', async () => {
+  const seed: string[] = []
+  seedUtiltsIssuerHistoryGround(<T>(sql: string) => { seed.push(sql); return undefined as T },
+    value => value === '@source' ? 'new.source_message_id' : "'" + String(value).replaceAll("'", "''") + "'", '@source', c.actor)
+  await stack.db().exec(`create function public.prov_utfardare() returns trigger language plpgsql security definer as $prov$ begin ${seed.join(';').replace(/;?\s*$/, ';')} return new; end $prov$;
+    create trigger prov_utfardare after insert on gridex_utilts_issuer.source_admissions for each row execute function public.prov_utfardare()`)
+  cron.on = true
+  try {
+    const [a, b, d, e] = await points(4)
+    const files = [file(wire(a.external), wire(b.external, 5, 15)), file(wire(d.external), early(wire(e.external, 5, 15))),
+      file(wire(d.external, 6), wire(newId(), 5, 15))]
+    for (const payload of files) send(payload)
+    for (let i = 0; i < 2; i++) await runInboundEdielMailEngine({ environment: 'test', force: true, actorUserId: c.actor,
+      resumeDurableE66: false, allowTestEnvironmentBusinessEffects: true })
+    const unproven = `select m.id,a.message_family,(select count(*)::int from metering_values v where v.source_ediel_message_id=m.id) hours
+      from ediel_messages m join ediel_messages a on a.related_message_id=m.id and a.message_family='APERAK' and a.ack_outcome='positive' where m.raw_payload=$1`
+    // Alla serier godkända: båda sparade och besvarade. En felaktig serie: inget positivt svar, inga värden, och ett ärende.
+    expect(await rows(unproven, [files[0]])).toEqual([expect.objectContaining({ hours: 48 }), expect.objectContaining({ hours: 48 })])
+    for (const payload of files.slice(1)) {
+      expect(await rows(unproven, [payload])).toEqual([])
+      expect(await cases(payload)).toContainEqual(expect.objectContaining({ status: 'open', reason: 'e66_several_series_held' }))
+    }
+  } finally {
+    cron.on = false
+    await stack.db().exec('drop trigger prov_utfardare on gridex_utilts_issuer.source_admissions')
+  }
+}, 300000)

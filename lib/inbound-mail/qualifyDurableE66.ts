@@ -1,4 +1,5 @@
 import { resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
+import { e66Sg11ReviewEnabled } from '@/lib/inbound-mail/e66Steps'
 import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
@@ -19,7 +20,7 @@ type PeakReview = 'missing_peak_review' | 'peak_energy_review'
 type QualificationResult =
   | { state: 'idle' }
   | { state: 'separate_energy_review'; sourceId: string; meterValueId: string }
-  | { state: 'qualified' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected'; sourceId: string }
+  | { state: 'qualified' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected' | 'stopped'; sourceId: string }
 
 type NativeScope = {
   p_company: string
@@ -43,7 +44,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed): Promise<QualificationResult> {
+export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed, contrlOnly = false): Promise<QualificationResult> {
   // The local forward migration supplies these RPCs. Generated types remain
   // owned by the official generator for the final migration graph.
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as {
@@ -60,6 +61,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
+    (name: 'gridex_note_e66_request_deviation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_reason: string}): Outcome
     (name: 'gridex_hold_e66_request_correlation_v1', args: Omit<NativeCommit,'p_transactions'> & {p_review:E66RequestCorrelationReview}): Outcome
     (name: 'gridex_commit_e66_registration_rejection_v1' | 'gridex_commit_e66_e50_rejection_v1' | 'gridex_commit_e66_e10_rejection_v1', args: NativeCommit): Outcome
     (name: 'gridex_finish_e66_registration_rejection_v1' | 'gridex_finish_e66_e50_rejection_v1' | 'gridex_finish_e66_e10_rejection_v1', args: Omit<NativeCommit,'p_transactions'>): Outcome
@@ -87,6 +89,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   // The registry may have changed since the file was accepted. An open
   // delivery therefore continues from its saved decision.
   if (claim.data.openPointDelivery === true) {
+    if (contrlOnly) return { state: 'stopped', sourceId }
     return { state: await resumeE66PointDelivery(rpc, claimedSource) ? 'qualified' : 'request_review', sourceId }
   }
   let technicalAckId: string | null = null
@@ -101,7 +104,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   let mixedResult: 'mixed_qualified' | 'mixed_prelinked_review' | null = null
   const mixedEnabled = scope.environment === 'test' &&
     process.env.GRIDEX_EDIEL_DURABLE_E66_MIXED === '1' &&
-    process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1'
+    e66Sg11ReviewEnabled()
   const commitMixed = async (p_transactions: {
     operation: 'qualify_mixed'; assessmentId: string; transactions: NativeCommit['p_transactions']
   } | { operation: 'hold_prelinked_mixed'; assessmentId: string }, expected: 'mixed_qualified' | 'mixed_prelinked_review') => {
@@ -173,11 +176,12 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       if (review.error || !review.data?.id) throw new Error('e66_issuer_review_missing')
       heldForIssuerReview = true
     },
-    async tryDurableE66TechnicalRejection(message) {
-      technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId })
+    contrlOnly,
+    async tryDurableE66TechnicalRejection(message, reuse) {
+      technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId, reuse })
       return technicalAckId
     },
-    ...(process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1' ? {
+    ...(e66Sg11ReviewEnabled() ? {
       async holdDurableE66Sg11FormatReview() {
         const reply = await rpc('gridex_commit_e66_qualification_v1', {
           ...claimedSource, p_transactions: { operation: 'hold_sg11_format_review' },
@@ -230,6 +234,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       if (typeof result.data !== 'boolean') throw new Error('e66_point_review_receipt_invalid')
       heldForRequestReview = result.data
       return heldForRequestReview
+    },
+    async noteDurableE66RequestDeviation(reason) {
+      const reply = await rpc('gridex_note_e66_request_deviation_v1', { ...claimedSource, p_reason: reason })
+      if (reply.error) throw new Error(`e66_request_deviation_note_failed:${reply.error.message}`)
+      if (reply.data !== sourceId) throw new Error('e66_request_deviation_note_invalid')
     },
     async holdDurableE66RequestReview(review) {
       const reply = await rpc('gridex_hold_e66_request_correlation_v1',{...claimedSource,p_review:review})
@@ -289,6 +298,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     if (finished.data !== technicalAckId) throw new Error('e66_technical_rejection_receipt_invalid')
     return { state: 'technical_rejected', sourceId }
   }
+  if (contrlOnly) return { state: 'stopped', sourceId }
   if (heldForRequestReview) return { state: 'request_review', sourceId }
   if (rejectedRegistration) {
     const finished = await rpc(rejectedUnknownPoint ? 'gridex_finish_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_finish_e66_e50_rejection_v1' : 'gridex_finish_e66_registration_rejection_v1',claimedSource)

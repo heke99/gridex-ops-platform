@@ -205,6 +205,28 @@ export function committedReplacedHourPatch(revision: string, signature: string) 
     return restored
   } }
 }
+// A file where only some series are accepted passes the owners. The migration declares the
+// predecessor hash and the exact replacement.
+export function committedSeriesOutcomePatch(revision: string, signature: string) {
+  const migration = '20270120654001_e66_series_outcomes.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.replaceAll(',public.ediel_messages,', ',ediel_messages,').split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, before, after] = blocks[1].match(/^'([0-9a-f]{32})',\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+  if (!guardHash || !before || !after) throw Error('native_e66_series_outcome_source_chain_conflict')
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  const [anchor, replacement] = [before, after].map(text => text.replaceAll("''", "'"))
+  const bound = (body: string) => {
+    expect(createHash('md5').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return body
+  }
+  return { apply: (body: string) => swap(bound(body), anchor, replacement), predecessor: (body: string) => bound(swap(body, replacement, anchor)) }
+}
 // A newer file for another period replaces the hour. The migration declares the predecessor hash
 // and every replacement in order.
 export function committedOtherPeriodMeterBody(revision: string, signature: string, baseBody: string) {
@@ -221,6 +243,27 @@ export function committedOtherPeriodMeterBody(revision: string, signature: strin
     expect(body.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
     return body.replace(anchor, () => after.replaceAll("''", "'"))
   }, baseBody)
+}
+// The migration that answers our own request after an unrequested file patches owners in place. It
+// declares the hit count and the exact replacement. Every other function is returned unchanged.
+export function committedUnrequestedFilePatch(revision: string, signature: string) {
+  const migration = '20270120653201_e66_reply_after_unrequested_file.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block => {
+    const [, count, before, after] = block.match(/^(\d+),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+    if (!count || !before || !after) throw Error('native_e66_unrequested_file_source_chain_conflict')
+    return { count: Number(count), before: before.replaceAll("''", "'"), after: after.replaceAll("''", "'") }
+  })
+  const swap = (body: string, from: string, to: string, count: number) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(count + 1)
+    return body.replaceAll(from, () => to)
+  }
+  return {
+    apply: (body: string) => patches.reduce((text, patch) => swap(text, patch.before, patch.after, patch.count), body),
+    predecessor: (body: string) => patches.reduceRight((text, patch) => swap(text, patch.after, patch.before, patch.count), body),
+  }
 }
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count

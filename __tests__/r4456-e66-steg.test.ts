@@ -82,6 +82,9 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
+  await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
+  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -279,7 +282,7 @@ it('C: den okända punkten läggs upp efter 8 av 24 timmar', async () => {
   const resume = await step(8)
   send(payload)
   expect(await run()).toContain('interrupted_test_step')
-  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours: 8, replies: [] })
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', hours: 8, replies: [CONTRL] })
   await resume()
   const late = await register(unknown)
   await expire(payload)
@@ -332,7 +335,7 @@ it.each([
 
 it.each([
   ['D4: 8 av 24 timmar lagrade', () => step(8), 8, 0],
-  ['D5: allt lagrat men inget svar', () => interruptAt('public.ediel_messages', "new.direction='outbound' and new.message_family='CONTRL'"), 24, 0],
+  ['D5: allt lagrat men inget svar', () => interruptAt('public.ediel_messages', "new.direction='outbound' and new.message_family<>'CONTRL'"), 24, 0],
   ['D6: CONTRL utan utkorgspost', () => interruptAt('public.ediel_outbox', 'true'), 24, 1],
 ])('%s när en nyare fil kommer', async (_name, interrupt, hours, unqueued) => {
   const a = await register(newId()), unknown = newId()
@@ -487,9 +490,9 @@ it('1: den äldre filen får ett ärende om den nyare filens värden aldrig lagr
 }, 300000)
 
 it.each([
-  ['den nyare är längre', undefined, 5],
-  ['den nyare är kortare', 3, undefined],
-])('2: samma timmar men annan periodlängd, %s', async (_name, olderNext, newerNext) => {
+  ['den nyare är längre', undefined, 5, { hours: 48, kwh: 48 * 5 }],
+  ['den nyare är kortare', 3, undefined, { hours: 48, kwh: 24 * 5 + 24 * 3 }],
+])('2: samma timmar men annan periodlängd, %s', async (_name, olderNext, newerNext, stored) => {
   const a = await register(newId()), unknown = newId()
   const older = file(wire(a.external, 3, 14, olderNext), wire(unknown))
   send(older)
@@ -563,7 +566,7 @@ it('4: flera serier som svar på egen begäran får ett ärende direkt', async (
   await run()
   // Ett ärende per fil, inga svar eller värden, och begäran är inte klar.
   expect(await cases(payload)).toHaveLength(1)
-  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [] })
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [CONTRL] })
   expect(await values(a.id)).toEqual([])
   expect(await rows('select status from grid_owner_data_requests where id=$1', [request.id])).toEqual([{ status: 'sent' }])
   await rows('delete from grid_owner_data_requests where id=$1 and not exists(select from ediel_messages where grid_owner_data_request_id=$1)', [request.id])
@@ -793,11 +796,15 @@ it('25.8: ett annat bolags begäran och punkt rörs aldrig', async () => {
     set session_replication_role=origin`)
   const foreign = await ownRequest(twin, '20261114', '20261116', 'meter_values', company, { customer, site })
   const own = await ownRequest(a, '20261114', '20261116')
-  // Filen till det egna bolaget nämner det andra bolagets begäran: den hålls hel.
-  const wrong = reply(foreign.reference, wire(a.external, 6), wire(b.external, 6))
+  // Filen till det egna bolaget nämner det andra bolagets begäran. För bolaget är referensen okänd:
+  // värdena tas emot som en vanlig leverans och avvikelsen syns bara internt (PV.08; UTILTS-anvisningen s. 41, 86 och 101).
+  const wrong = reply(foreign.reference, wire(b.external, 6), wire(b.external, 6, 15))
   send(wrong)
-  expect(await run(2)).toBe('[]')
-  expect(await state(wrong)).toMatchObject({ hours: 0 })
+  expect(await run(3)).toBe('[]')
+  expect(await state(wrong)).toMatchObject({ hours: 48, replies: ['APERAK', 'APERAK', 'CONTRL'] })
+  const noted = await rows(`select i.company_id,i.reason,i.extracted_identifiers from ediel_unresolved_items i
+    join ediel_messages m on m.id=i.source_message_id where m.raw_payload=$1 and i.extracted_identifiers->>'reason' is not null`, [wrong])
+  expect(noted).toEqual([{ company_id: c.id, reason: expect.stringContaining('okänd referens'), extracted_identifiers: { reason: 'e66_request_not_matched', cause: 'unknown_reference' } }])
   const right = reply(own.reference, wire(a.external), wire(a.external, 4, 15))
   send(right)
   expect(await run(3)).toBe('[]')
@@ -868,7 +875,7 @@ it('25.9: en serie, svaret går inte att skapa: ärende efter tre försök och n
   await resume()
   await release(payload)
   expect(await run(2)).toBe('[]')
-  expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await cases(payload)).toMatchObject([{ status: 'resolved' }])
 }, 300000)
 
@@ -888,7 +895,7 @@ it('25.9: en serie, begäran går inte att uppdatera: ärende efter tre försök
   await release(payload)
   expect(await run(3)).toBe('[]')
   expect(await requestState(request.id)).toEqual({ ...full, hours: 24 })
-  expect(await status(payload)).toMatchObject({ replies: [APERAK] })
+  expect(await status(payload)).toMatchObject({ replies: [APERAK, CONTRL] })
   expect(await cases(payload)).toMatchObject([{ status: 'resolved' }])
 }, 300000)
 
@@ -916,8 +923,8 @@ it.each([
   expect(await run(3)).toBe('[]')
   await release(older)
   expect(await run(2)).toBe('[]')
-  expect(await status(newer)).toMatchObject({ phase: 'complete', replies: [APERAK] })
-  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(newer)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await stored(a)).toEqual(own(kwh))
   expect((await allCases(older)).filter(row => row.status !== 'resolved')).toEqual([])
   expect(await rows(`select x.contract_hash=q.contract_hash same,jsonb_array_length(x.replaced_hours) hours from gridex_e66_intake.replaced_deliveries x
@@ -939,7 +946,7 @@ it('25.9: den äldre filen ersätts när alla värden är lagrade men inte pröv
   expect(await run(5)).toBe('[]')
   await release(older)
   expect(await run(3)).toBe('[]')
-  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await stored(a)).toEqual(own(5))
 }, 300000)
 
@@ -960,7 +967,7 @@ it('25.9: den äldre filen svarar inte innan den nyare är lagrad, och väntan s
   await parkAll()
   await release(older)
   expect(await run(2)).toBe('[]')
-  expect(await status(older)).toMatchObject({ phase: 'normalization', replies: [] })
+  expect(await status(older)).toMatchObject({ phase: 'normalization', replies: [CONTRL] })
   expect(await cases(older)).toEqual([])
   await rows(`update gridex_e66_intake.delivery_failures set first_at=first_at-interval '2 hours' where source_id=$1`, [await sourceOf(older)])
   await release(older)
@@ -971,7 +978,7 @@ it('25.9: den äldre filen svarar inte innan den nyare är lagrad, och väntan s
   expect(await run(4)).toBe('[]')
   await release(older)
   expect(await run(3)).toBe('[]')
-  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await cases(older)).toMatchObject([{ status: 'resolved' }])
   expect(await stored(a)).toEqual(own(5))
 }, 300000)
@@ -1044,7 +1051,7 @@ it.each([
   expect(await run(5)).toBe('[]')
   expect(await stored(a)).toEqual([{ customer_id: current, hours: 24, kwh: 72 }])
   expect(await rows('select count(*)::int n from metering_values where customer_id=$1', [owner.customer])).toEqual([{ n: 0 }])
-  expect(await status(payload)).toMatchObject({ phase: several ? 'points_complete' : 'complete', replies: several ? [APERAK, APERAK, CONTRL] : [APERAK] })
+  expect(await status(payload)).toMatchObject({ phase: several ? 'points_complete' : 'complete', replies: several ? [APERAK, APERAK, CONTRL] : [APERAK, CONTRL] })
   expect(await openCases(payload)).toEqual([])
   expect((await stuck()).filter(item => item.sourceId === source)).toEqual([])
   expect(await rows(`select decision,reattributed,previous_owners#>>'{0,live_owner,0}' before,actor_id from gridex_e66_intake.delivery_decisions where source_id=$1`, [source]))
@@ -1066,7 +1073,7 @@ it.each([
   if (several) expect(await values(b.id)).toEqual(day())
   // Den andra serien får sitt svar som vanligt. Den avslutade får inget.
   expect(await status(payload)).toMatchObject(several
-    ? { phase: 'points_complete', replies: [APERAK, CONTRL] } : { phase: 'closed', replies: [] })
+    ? { phase: 'points_complete', replies: [APERAK, CONTRL] } : { phase: 'closed', replies: [CONTRL] })
   expect(await openCases(payload)).toEqual([])
   expect(await rows(`select resolution_notes,resolved_by from ediel_unresolved_items where source_message_id=$1 and resolution_status='closed_with_reason'`, [source]))
     .toEqual([{ resolution_notes: 'Punkten är såld', resolved_by: c.actor }])
@@ -1283,7 +1290,7 @@ it('25.9b: en serie, en äldre fil för två dygn ersätter aldrig det nyare dyg
   await finished(newer)
   send(older)
   await finished(older)
-  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await novemberDays(27)).toEqual([
     { customer_id: answers.customer, day: 27, hours: 24, kwh: 24 * 9 }, { customer_id: answers.customer, day: 28, hours: 24, kwh: 24 * 4 }])
   expect(await rows(`select count(*)::int n from normalized_metering_values where source_message_id=$1 and billing_gate_evaluated_at is null`, [await sourceOf(older)])).toEqual([{ n: 0 }])
@@ -1298,7 +1305,7 @@ it('25.9b: en serie, ett äldre dygn ersätter aldrig en nyare fil för två dyg
   await finished(newer)
   send(older)
   await finished(older)
-  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
+  expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect((await novemberDays(25)).map(row => row.kwh)).toEqual([24 * 9, 24 * 5])
 }, 300000)
 
