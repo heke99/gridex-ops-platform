@@ -112,12 +112,16 @@ it('känner igen samma avgift i ett eller två fält vid månadsdebitering och i
 
 it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar fakturatexten', async () => {
   const charged = [
-    'Månadsavgift för betalning på faktura', 'Månadsavgift för betalning på e-faktura',
-    'Månadsavgift för betalning på pappersfaktura', 'Månadsavgift för varje fakturering',
-    'Tillägg för betalning på faktura', 'Tillägg för betalning på e-faktura', 'Tillägg för att betala på pappersfaktura',
+    ...['Avgift', 'Månadsavgift', 'Tillägg'].flatMap(fee =>
+      ['betalning', 'att betala'].flatMap(payment =>
+        ['på', 'med'].flatMap(method =>
+          ['faktura', 'e-faktura', 'pappersfaktura'].map(bill => [fee, 'för', payment, method, bill].join(' ')),
+        ),
+      ),
+    ),
+    'Månadsavgift för varje fakturering',
     'Kostnad för pappersfaktura', 'Porto för pappersfaktura', 'Utskick av pappersfaktura',
     'Administrationsavgift för pappersfaktura', 'Extra fakturaavgift', 'Tillägg för pappersfaktura',
-    'Avgift för betalning på pappersfaktura', 'Avgift för att betala på pappersfaktura',
     'Fakturaavgift ingår inte', 'Pappersavgift ingår ej', 'Avgift för faktura ingår ej',
     'Fakturaavgift inkl. moms', 'Pappersfaktura inklusive moms', 'Månadsavgift för fakturering',
     'Månadsavgift för fakturahantering', 'Månadsavgift för fakturautskick', 'Månadsavgift för utskick av faktura',
@@ -125,10 +129,15 @@ it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar faktur
     'Tillägg för e-faktura',
   ]
   const other = [
+    ...['Månadsavgift', 'Månadsavgift för el'].flatMap(price =>
+      ['inkl.', 'inklusive', 'inkluderar', 'utan'].flatMap(modifier =>
+        ['fakturaavgift', 'pappersfaktura', 'pappersavgift', 'avgift för e-faktura'].map(bill => [price, modifier, bill].join(' ')),
+      ),
+    ),
     'Månadsavgift – pappersfaktura är inte inkluderad', 'Månadsavgift för kund med e-faktura',
     'Månadsavgift för avtal utan faktura på papper', 'Månadsavgift för fakturerad period',
-    'Månadsavgift inkl. fakturaavgift', 'Månadsavgift inkl. pappersfaktura', 'Månadsavgift utan pappersavgift',
-    'Månadsavgift utan fakturaavgift', 'Avgift för flytt på nästa faktura', 'Avgift för avläsning vid slutfaktura',
+    'Månadsavgift inkluderar avgift för betalning med faktura', 'Månadsavgift för el inklusive utskick av faktura',
+    'Avgift för flytt på nästa faktura', 'Avgift för avläsning vid slutfaktura',
     'Avgift för flytt på fakturan', 'Pappersfaktura ingår', 'Fakturaavgift utan extra kostnad', 'Pappersavgift 0 kr',
     'Avgift för faktura på papper ingår', 'Fakturaavgift gratis',
   ]
@@ -159,7 +168,11 @@ it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar faktur
     expect(dbRows).toHaveLength(rows.length)
     const errors = rows.filter(({ component, expected }, i) => {
       const refused = invoiceFeeRefused({ invoiceFeeSek: 0, components: [{ ...component, amount: 19 }] })
-      return refused !== expected || isInvoiceFeeComponent(component) !== expected || dbRows[i].fee !== expected
+      const locked = lockedLinesHaveInvoiceFee([{
+        amount_ex_vat: 19, line_type: component.component_type, description: component.name,
+        metadata: component.metadata ?? { customer_name: component.customer_name, invoice_line_name: component.invoice_line_name ?? component.label },
+      }])
+      return refused !== expected || locked !== expected || isInvoiceFeeComponent(component) !== expected || dbRows[i].fee !== expected
     })
     expect(errors.slice(0, 10)).toEqual([])
   } finally { await db.close() }

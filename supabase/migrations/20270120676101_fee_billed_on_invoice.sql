@@ -32,32 +32,36 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   SELECT label, max(n) AS n FROM labels WHERE label IS NOT NULL GROUP BY label
  ), words AS (
   SELECT coalesce((SELECT string_agg(code,' ' ORDER BY n) FROM codes WHERE code<>''),'') AS codes,
-   coalesce(string_agg(label,' ' ORDER BY n),'') AS names,
    -- Behåll gränsen mellan två namn men ta bort tomma fält.
-   coalesce(string_agg(label,chr(10) ORDER BY n),'') AS lines,
+   coalesce(string_agg(label,chr(10) ORDER BY n),'') AS raw_names,
    'pappersfaktur[a-zåäö]*|pappers[ _\n-]?avgift|paper[ _\n-]?invoice|invoice[ _\n-]?(administration[ _\n-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _\n-]?)?avgift|((avgift|tillägg|kostnad|porto)\s(för|per)|utskick\sav)\s((?!(e-?)?fakturer(as|ad|at|ade|ades|ats)(?![a-zåäö])|(\s(på|med|utan)\s((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens|elektronisk)\s)*(e-|[a-zåäö]*)|\s(i|till|vid|via)\sslut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|(avgift|tillägg|kostnad|porto)\sför\s([a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]*[ \n]på[ \n][a-zåäö \n]*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|avi(serings)?[ _\n-]?avgift' AS fee,
    '((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska)[ \n])*(e-?)?faktur[a-zåäö]*([ _-]?|\n(?!avgift\sför\s))(administrations?[ _\n-]?)?avgift' AS split_fee,
-   '(avgift|tillägg|kostnad|porto)\sför\s(att\s(e-?)?faktureras(?![a-zåäö])|(betalning|att\sbetala)\spå\s((en|din|er|vår|elektronisk)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))' AS delivery_fee,
-   '(^|\n)(?<!(inkl(\.|usive)?|utan|ingen|[:(–-])\s)(extra\s|administrations|m[åa]nads)?' AS fee_start,
+   '(avgift|tillägg|kostnad|porto)\sför\s(att\s(e-?)?faktureras(?![a-zåäö])|(betalning|att\sbetala)\s(på|med)\s((en|din|er|vår|elektronisk)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))' AS delivery_fee,
+   '(^|\n)(?<![:(–-]\s)(extra\s|administrations|m[åa]nads)?' AS fee_start,
    '(?![a-zåäö])(?!(\s(på|via|per|med|som)\s[a-zåäö-]+)?[\s,:(–-]*(är\s)?(ingår(?!\s*(ej|inte|icke|moms))|inkludera[dts](?!\s*(ej|inte|icke|moms))|inkl(\.|usive)?(?=\s*($|[,;)–-])|\si\s|\sm[åa]nadsavgift)|utan\s([a-zåäö]+\s)?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)?\s?(kr|sek)))' AS fee_end,
    coalesce(nullif(p_row->'conditions','null'::jsonb),p_row#>'{metadata,conditions}') AS conditions
   FROM distinct_labels
+ ), charges AS (
+  -- Avgränsa bara det som uttryckligen ingår. Moms och övriga namn på raden bevaras.
+  SELECT words.*, regexp_replace(raw_names,
+   '(?<![a-zåäö])(inkl(\.|usive|uderar|uderas|uderad|uderat|uderade)?|utan|ingen|inga)\s((en|din|er|varje|extra|elektronisk)\s)*(' || fee || '|' || delivery_fee || '|' || split_fee || '|(e-?)?faktur[a-zåäö]+)', '#', 'g') AS lines
+  FROM words
  )
  SELECT CASE
   WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%')
     OR btrim(regexp_replace(lower(coalesce(p_row->>'calculation_type',p_row->>'calculationType','')),(SELECT pattern FROM whitespace),' ','g')) LIKE 'discount%' THEN false
   WHEN EXISTS (SELECT FROM codes WHERE code IN ('invoice_fee','invoice_administration_fee')) THEN true
-  WHEN concat(codes,' ',names) ~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)' THEN false
+  WHEN concat(codes,' ',raw_names) ~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _\n-]?(fee|payment)' THEN false
   WHEN coalesce(conditions->'invoice_delivery_methods'='["paper"]'::jsonb,false) OR codes ~ fee THEN true
   -- En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är en vanlig månadsavgift.
   -- "Inkl." och "utan" räknas bara när de gäller fakturan, inte momsen, och "ingår ej" är en avgift.
-  WHEN names ~ 'm[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|m[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*)(e-?|elektronisk |elektroniska )?faktur(a|an|or|orna)(?![a-zåäö])(?!( (på|via|per|med|som) [a-zåäö-]+)?[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
+  WHEN replace(lines,chr(10),' ') ~ 'm[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|m[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*)(e-?|elektronisk |elektroniska )?faktur(a|an|or|orna)(?![a-zåäö])(?!( (på|via|per|med|som) [a-zåäö-]+)?[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
   -- Radens namn kan ange en fakturaavgift även om debiteringen sker månadsvis.
   WHEN lines ~ (fee_start || '(' || fee || '|' || delivery_fee || '|' || split_fee || ')' || fee_end) THEN true
-  WHEN names ~ 'månadsavgift|manadsavgift' THEN false
+  WHEN lines ~ 'månadsavgift|manadsavgift' THEN false
   WHEN EXISTS (SELECT FROM codes WHERE code IN ('monthly_fee','fixed_monthly_fee','start_fee','break_fee',
    'variable_fee','spot_markup','fixed_markup','markup_ore_per_kwh','fixed_price','green_energy_fee','green_fee','elcertificate_fee','balancing_fee','environmental_fee')) THEN false
-  ELSE lines ~ ('(' || fee || '|' || delivery_fee || ')' || fee_end) END FROM words
+  ELSE lines ~ ('(' || fee || '|' || delivery_fee || ')' || fee_end) END FROM charges
 $$;
 REVOKE ALL ON FUNCTION public.gridex_is_invoice_fee_component_v1(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 COMMIT;
