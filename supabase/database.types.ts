@@ -123156,6 +123156,15 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_queue_company_email_v1: {
+        Args: {
+          p_company_id: string
+          p_expected_status: string
+          p_log: Json
+          p_outbox: Json
+        }
+        Returns: Json
+      }
       gridex_queue_customer_contract_signature_command_v1: {
         Args: {
           p_actor_user_id: string

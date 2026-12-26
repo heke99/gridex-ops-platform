@@ -104785,6 +104785,18 @@ begin
     raise exception using errcode = '22023', message = 'customer_archive_payload_invalid';
   end if;
 
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
   select * into v_customer
   from public.customers
   where id = p_customer_id and company_id = p_company_id
@@ -104794,7 +104806,19 @@ begin
   end if;
 
   if v_customer.status = 'archived' then
-    return jsonb_build_object('customer', to_jsonb(v_customer), 'already_archived', true);
+    IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active FOR SHARE OF m NOWAIT
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
+  return jsonb_build_object('customer', to_jsonb(v_customer), 'already_archived', true);
   end if;
   v_kept := public.gridex_check_confirmed_switch_before_ending_v1(p_company_id, p_customer_id);
 
@@ -104884,6 +104908,18 @@ begin
     v_customer.status, 'archived'
   );
 
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active FOR SHARE OF m NOWAIT
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
   return jsonb_build_object(
     'customer', to_jsonb(v_after),
     'already_archived', false,
@@ -111346,6 +111382,18 @@ begin
     raise exception using errcode = '22023', message = 'customer_lifecycle_payload_invalid';
   end if;
 
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
   select * into v_before
   from public.customers
   where id = p_customer_id and company_id = p_company_id
@@ -111534,6 +111582,18 @@ begin
     p_actor_user_id
   );
 
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active FOR SHARE OF m NOWAIT
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
   return jsonb_build_object(
     'customer_before', to_jsonb(v_before),
     'customer', to_jsonb(v_after),
@@ -163511,6 +163571,96 @@ begin
 end $$;
 
 --
+-- Name: gridex_queue_company_email_v1(uuid, jsonb, jsonb, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_queue_company_email_v1(p_company_id uuid, p_log jsonb, p_outbox jsonb, p_expected_status text) RETURNS jsonb
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE
+  item public.communication_logs;
+  mail public.tenant_email_outbox;
+  previous public.communication_logs;
+  saved public.communication_logs;
+BEGIN
+  item := jsonb_populate_record(NULL::public.communication_logs,p_log);
+  mail := jsonb_populate_record(NULL::public.tenant_email_outbox,p_outbox);
+  IF p_company_id IS NULL OR item.company_id IS DISTINCT FROM p_company_id
+     OR (p_outbox IS NOT NULL AND (mail.company_id IS DISTINCT FROM p_company_id
+         OR mail.communication_log_id IS DISTINCT FROM item.id OR mail.customer_id IS DISTINCT FROM item.customer_id))
+     OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id)
+     OR (item.customer_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.customers c WHERE c.company_id=p_company_id AND c.id=item.customer_id))
+     OR (item.contract_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.customer_contracts c WHERE c.company_id=p_company_id AND c.id=item.contract_id))
+     OR (item.site_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.customer_sites s WHERE s.company_id=p_company_id AND s.id=item.site_id))
+     OR (item.metering_point_id IS NOT NULL AND NOT EXISTS (SELECT FROM public.metering_points m WHERE m.company_id=p_company_id AND m.id=item.metering_point_id))
+  THEN RAISE EXCEPTION 'company_email_scope' USING ERRCODE='42501'; END IF;
+
+  IF item.id IS NULL OR nullif(btrim(item.idempotency_key),'') IS NULL OR nullif(btrim(item.recipient_email),'') IS NULL
+     OR item.status IS NULL OR item.status NOT IN ('queued','failed','cancelled')
+     OR (item.status='queued') IS DISTINCT FROM (p_outbox IS NOT NULL)
+     OR (p_outbox IS NOT NULL AND (mail.status IS DISTINCT FROM 'queued' OR mail.id IS NULL
+         OR mail.to_email IS DISTINCT FROM lower(btrim(item.recipient_email))
+         OR mail.subject IS DISTINCT FROM btrim(item.subject)
+         OR mail.email_type IS DISTINCT FROM coalesce(item.event_key,item.template_key)))
+  THEN RAISE EXCEPTION 'company_email_intent' USING ERRCODE='22023'; END IF;
+
+  -- Varje lokalt omtag får egen version, även när statusen återgår till failed.
+  item.metadata := coalesce(item.metadata,'{}'::jsonb) ||
+    jsonb_build_object('company_email_revision',coalesce(mail.id,gen_random_uuid()));
+  IF p_expected_status IS NULL THEN
+    INSERT INTO public.communication_logs(id,company_id,customer_id,site_id,metering_point_id,event_key,template_key,
+      recipient_email,sender_email,reply_to_email,subject,sender_mode,from_name,domain_verified_at,template_version,
+      status,provider,created_by,error_message,customer_number,external_customer_id,contract_id,metadata,idempotency_key,failed_at)
+    VALUES(item.id,p_company_id,item.customer_id,item.site_id,item.metering_point_id,item.event_key,item.template_key,
+      item.recipient_email,item.sender_email,item.reply_to_email,item.subject,item.sender_mode,item.from_name,item.domain_verified_at,item.template_version,
+      item.status,'resend',item.created_by,item.error_message,item.customer_number,item.external_customer_id,item.contract_id,item.metadata,item.idempotency_key,item.failed_at)
+    ON CONFLICT (company_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+    RETURNING * INTO saved;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+  ELSE
+    SELECT * INTO previous FROM public.communication_logs l
+      WHERE l.company_id=p_company_id AND l.id=item.id AND l.idempotency_key=item.idempotency_key FOR UPDATE;
+    IF NOT FOUND OR previous.customer_id IS DISTINCT FROM item.customer_id
+       OR previous.event_key IS DISTINCT FROM item.event_key OR previous.template_key IS DISTINCT FROM item.template_key
+    THEN RAISE EXCEPTION 'company_email_scope' USING ERRCODE='42501'; END IF;
+    IF previous.status IS DISTINCT FROM p_expected_status OR previous.status NOT IN ('queued','failed','cancelled','blocked','skipped')
+       OR previous.metadata->>'company_email_revision' IS DISTINCT FROM p_log->>'expected_revision'
+       OR previous.failed_at IS DISTINCT FROM (p_log->>'expected_failed_at')::timestamptz
+       OR previous.provider_message_id IS NOT NULL OR previous.sent_at IS NOT NULL
+       OR previous.delivered_at IS NOT NULL OR previous.bounced_at IS NOT NULL OR previous.complained_at IS NOT NULL
+    THEN RETURN NULL; END IF;
+    -- Ett manuellt omtag kan samtidigt vara på väg att reservera en äldre rad.
+    PERFORM 1 FROM public.tenant_email_outbox o WHERE o.company_id=p_company_id AND o.communication_log_id=item.id
+      ORDER BY o.id FOR UPDATE;
+    IF EXISTS (SELECT FROM public.tenant_email_outbox o WHERE o.company_id=p_company_id AND o.communication_log_id=item.id
+       AND (o.status IN ('queued','processing','delivery_uncertain','sent') OR o.provider_message_id IS NOT NULL OR o.sent_at IS NOT NULL))
+    THEN RETURN NULL; END IF;
+
+    UPDATE public.communication_logs l SET
+      site_id=item.site_id,metering_point_id=item.metering_point_id,recipient_email=item.recipient_email,
+      sender_email=item.sender_email,reply_to_email=item.reply_to_email,subject=item.subject,sender_mode=item.sender_mode,
+      from_name=item.from_name,domain_verified_at=item.domain_verified_at,template_version=item.template_version,
+      status=item.status,provider='resend',created_by=item.created_by,error_message=item.error_message,
+      customer_number=item.customer_number,external_customer_id=item.external_customer_id,contract_id=item.contract_id,
+      metadata=item.metadata,failed_at=item.failed_at
+    WHERE l.company_id=p_company_id AND l.id=item.id AND l.idempotency_key=item.idempotency_key AND l.status=p_expected_status
+    RETURNING * INTO saved;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+  END IF;
+
+  IF p_outbox IS NOT NULL THEN
+    INSERT INTO public.tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,
+      reply_to_email,subject,html_body,text_body,max_attempts,next_attempt_at,branding_snapshot,attachments,provider_idempotency_key)
+    VALUES(mail.id,p_company_id,item.customer_id,saved.id,mail.email_type,mail.to_email,mail.from_email,
+      mail.reply_to_email,mail.subject,mail.html_body,mail.text_body,coalesce(mail.max_attempts,5),coalesce(mail.next_attempt_at,now()),
+      coalesce(mail.branding_snapshot,'{}'::jsonb),coalesce(mail.attachments,'[]'::jsonb),'tenant-email:'||p_company_id||':'||mail.id);
+  END IF;
+  RETURN to_jsonb(saved);
+END
+$$;
+
+--
 -- Name: gridex_queue_customer_contract_signature_command_v1(uuid, uuid, uuid, uuid, text, text, double precision, uuid, uuid, jsonb); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -172460,6 +172610,18 @@ CREATE FUNCTION public.gridex_register_customer_lifecycle_decision_v1(p_company_
 DECLARE v_hold jsonb; v_result jsonb;
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='lifecycle_decision_service_role_required'; END IF;
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
  IF p_decision_type='withdrawal' THEN PERFORM set_config('gridex.customer_asked_to_end',p_customer_id::text,true);
   -- Kundens ånger får aldrig stoppas. Ett bekräftat byte står kvar och får ett brådskande ärende.
   PERFORM set_config('gridex.keep_confirmed_switch',jsonb_build_object('customerId',p_customer_id,'reason',coalesce(nullif(btrim(p_reason),''),'Kunden har ångrat sig.'))::text,true);
@@ -172470,6 +172632,18 @@ BEGIN
  v_result:=public.gridex_register_customer_decision_before_new_business_v1(p_company_id,p_customer_id,p_actor_user_id,p_decision_type,p_scope_type,p_scope_id,p_received_at,p_reason);
  PERFORM set_config('gridex.customer_asked_to_end','',true);
  PERFORM set_config('gridex.keep_confirmed_switch','',true);
+  IF auth.role() IS DISTINCT FROM 'service_role'
+    OR NOT EXISTS (SELECT FROM public.companies c WHERE c.id=p_company_id
+      AND c.status IN ('active','onboarding') AND coalesce(c.is_active,true))
+    OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (
+      SELECT FROM public.company_memberships m
+      JOIN public.user_profiles u ON u.id=m.user_id AND u.user_status='active'
+      JOIN auth.users a ON a.id=u.id AND a.deleted_at IS NULL
+        AND (a.banned_until IS NULL OR a.banned_until<=clock_timestamp())
+      WHERE m.company_id=p_company_id AND m.user_id=p_actor_user_id AND m.status='active' AND m.is_active FOR SHARE OF m NOWAIT
+    )) THEN
+    RAISE EXCEPTION 'customer_lifecycle_actor_forbidden' USING ERRCODE='42501';
+  END IF;
  RETURN v_result;
 END $$;
 
@@ -331756,6 +331930,13 @@ GRANT ALL ON FUNCTION public.gridex_quality_lock_company_v1(p_company uuid) TO s
 
 REVOKE ALL ON FUNCTION public.gridex_queue_billing_export_run(p_company_id uuid, p_export_run_id uuid, p_actor_user_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_queue_billing_export_run(p_company_id uuid, p_export_run_id uuid, p_actor_user_id uuid) TO service_role;
+
+--
+-- Name: FUNCTION gridex_queue_company_email_v1(p_company_id uuid, p_log jsonb, p_outbox jsonb, p_expected_status text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_queue_company_email_v1(p_company_id uuid, p_log jsonb, p_outbox jsonb, p_expected_status text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_queue_company_email_v1(p_company_id uuid, p_log jsonb, p_outbox jsonb, p_expected_status text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_queue_customer_contract_signature_command_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_recipient_email text, p_channel text, p_expires_in_hours double precision, p_command_id uuid, p_expected_request_id uuid, p_mail jsonb); Type: ACL; Schema: public; Owner: -

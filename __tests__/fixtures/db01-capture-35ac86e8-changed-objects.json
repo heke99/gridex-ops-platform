@@ -3903,6 +3903,11 @@
   [
    "public",
    "ACL",
+   "FUNCTION gridex_queue_company_email_v1(p_company_id uuid, p_log jsonb, p_outbox jsonb, p_expected_status text)"
+  ],
+  [
+   "public",
+   "ACL",
    "FUNCTION gridex_read_e66_point_delivery_v1(p_company uuid, p_environment text, p_mailbox uuid, p_source uuid, p_actor uuid, p_lease uuid)"
   ],
   [
@@ -4719,6 +4724,11 @@
    "public",
    "FUNCTION",
    "gridex_queue_billing_export_run(uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_queue_company_email_v1(uuid, jsonb, jsonb, text)"
   ],
   [
    "public",
