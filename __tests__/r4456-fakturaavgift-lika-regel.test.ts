@@ -304,6 +304,38 @@ it('bedömer uttryckliga namn för sig även när en annan avgift eller en komme
   await checkFeeRows(rows)
 })
 
+it('håller ihop påminnelsen med fakturan den gäller och prövar nästa debitering för sig', async () => {
+  const reminders = ['Avgift för påminnelse om', 'Avgift för kravbrev om', 'Avgift för inkasso av']
+  const subjects = ['pappersfaktura', 'din pappersfaktura', 'den obetalda pappersfakturan', 'förfallna pappersfakturor', 'faktura', 'e-faktura']
+  const charges = ['Pappersfaktura', 'Fakturaavgift', 'Avgift per faktura', 'Tillägg för pappersfaktura']
+  const rows: Array<{ component: Record<string, unknown>; expected: boolean }> = []
+  for (const component_type of ['addon', 'fixed_monthly_fee']) {
+    for (const reminder of reminders) {
+      for (const subject of subjects) {
+        const words = [reminder, subject].join(' ').split(' ')
+        for (let split = 1; split <= words.length; split++) {
+          const customer_name = words.slice(0, split).join(' ')
+          const invoice_line_name = words.slice(split).join(' ')
+          rows.push(
+            { component: { component_type, customer_name, invoice_line_name }, expected: false },
+            { component: { component_type, name: invoice_line_name, metadata: { customer_name, invoice_line_name } }, expected: false },
+            { component: { component_type, name: [customer_name, invoice_line_name].join('\n') }, expected: false },
+          )
+        }
+      }
+      for (const invoice_line_name of charges) {
+        rows.push(
+          { component: { component_type, customer_name: 'Påminnelseavgift', invoice_line_name }, expected: true },
+          { component: { component_type, name: reminder, customer_name: 'pappersfakturan', invoice_line_name }, expected: true },
+          { component: { component_type, name: [reminder, 'pappersfaktura +', invoice_line_name].join(' ') }, expected: true },
+          { component: { component_type, name: invoice_line_name, customer_name: reminder, invoice_line_name: 'pappersfakturan' }, expected: true },
+        )
+      }
+    }
+  }
+  await checkFeeRows(rows)
+})
+
 it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
   const db = new PGlite(); await db.exec(feeDefinition())
   let s = 7; const r = (n: number) => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n }
