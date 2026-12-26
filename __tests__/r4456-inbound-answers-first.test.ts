@@ -11,6 +11,7 @@ const ports = vi.hoisted(() => ({
   poll: vi.fn(),
   recent: vi.fn(),
   originalMail: vi.fn(),
+  overdue: vi.fn(), customerWork: vi.fn(), updateJob: vi.fn(), jobEvent: vi.fn(),
   selected: [] as Array<{id: string; environment: string; company_id: string | null}>,
   history: [] as Array<Record<string, unknown>>,
 }))
@@ -63,8 +64,12 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
   listSplitPartEdielMessageIds: async () => [],
 }))
 vi.mock('@/lib/ediel/flows/inboundProcessing', () => ({ processInboundEdielMessage: ports.processMessage }))
-vi.mock('@/lib/inbound-mail/inboundOverdueMonitor', () => ({ createInboundOverdueTasks: async () => 0 }))
-vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: async () => null }))
+vi.mock('@/lib/inbound-mail/inboundOverdueMonitor', () => ({ createInboundOverdueTasks: ports.overdue }))
+vi.mock('@/lib/customer-operations/automation.part-1', async original => ({
+  ...await original<typeof import('@/lib/customer-operations/automation.part-1')>(), updateJob: ports.updateJob,
+}))
+vi.mock('@/lib/customer-operations/automation.part-2', () => ({ processInboundResponse: ports.customerWork }))
+vi.mock('@/lib/customers/customerOperationEvents', () => ({ emitCustomerOperationEvent: ports.jobEvent }))
 
 
 import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller'
@@ -76,6 +81,8 @@ let waiting: string[] = [], finished: string[][] = [], claimFailures = 0
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2027-04-01T06:00:00Z'), toFake: ['Date'] })
   ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; claimFailures = 0
+  ports.overdue.mockReset().mockResolvedValue(0)
+  for (const port of [ports.customerWork, ports.updateJob, ports.jobEvent]) port.mockReset()
   for (const port of [ports.poll, ports.recent, ports.originalMail, ports.insertFailure, ports.rpc, ports.qualify, ports.processMessage, ports.diagnosticMessageIds]) port.mockReset()
   ports.mailboxes.mockReset().mockResolvedValue([{ id: mailboxId, environment: 'production' }])
   // Väntelistan i minnet. Databasens egna regler prövas i r4456-inbound-answers-waiting.
@@ -97,7 +104,7 @@ beforeEach(() => {
     return { data: [], error: null }
   })
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
 
 /** En schemalagd körning. Bolag A har alltid fler E66-filer. Tiderna är vad en tur och ett svar tar. */
 async function round(fetched: string[], ms: { turn: number; answer: number }) {
@@ -112,9 +119,98 @@ async function round(fetched: string[], ms: { turn: number; answer: number }) {
     order.push(edielMessageId); at[edielMessageId] = Date.now() - start; vi.setSystemTime(Date.now() + ms.answer)
     return { id: edielMessageId, message_family: 'PRODAT', tenant_resolution_status: 'tenant_resolved', processing_status: 'processed' }
   })
-  await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
-  return { order, at, turns, lastTurn, used: Date.now() - start }
+  const result = await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
+  return { order, at, turns, lastTurn, used: Date.now() - start, result }
 }
+
+// Riktig arbetarkö med tre platser och sex sekunder per jobb. Samtidiga jobb delar samma klocka.
+function customerQueue(claimMs = 0, terminalizeMs = 0) {
+  vi.stubEnv('CUSTOMER_OPERATION_JOB_CONCURRENCY', '3')
+  vi.stubEnv('CUSTOMER_OPERATION_JOB_PROCESS_LIMIT', '20')
+  const start = Date.now(), claims: number[] = []
+  const pending = Array.from({ length: 20 }, (_, n) => id(800 + n))
+  const read = ports.rpc.getMockImplementation()!
+  const wait = async (ms: number) => {
+    const end = Date.now() + ms
+    await Promise.resolve()
+    vi.setSystemTime(Math.max(Date.now(), end))
+  }
+  let first = true
+  ports.rpc.mockImplementation(async (name, args) => {
+    if (name === 'gridex_prepare_e66_scheduler_v1') {
+      if (!first) return { data: { scopes: [], ownedSources: [] }, error: null }
+      first = false
+    }
+    if (name === 'gridex_terminalize_exhausted_customer_operation_jobs') {
+      await wait(terminalizeMs)
+      return { data: 0, error: null }
+    }
+    if (name === 'gridex_claim_customer_operation_jobs') {
+      const job = pending.shift()
+      if (!job) return { data: [], error: null }
+      claims.push(Date.now() - start)
+      await wait(claimMs)
+      return { data: [{ id: job, lock_token: job, company_id: A, customer_id: id(90), job_type: 'apply_inbound_grid_owner_response' }], error: null }
+    }
+    if (name === 'gridex_customer_processing_restricted_v1') return { data: false, error: null }
+    return read(name, args)
+  })
+  ports.customerWork.mockImplementation(async () => { await wait(6_000); return { status: 'completed' } })
+  return { pending, claims }
+}
+
+it('efter en lång E66-tur hinner hämtningen avslutas inom 300 s och femminutersjobbet tar kundkön', async () => {
+  const { pending, claims } = customerQueue()
+  const { lastTurn, used, result } = await round([id(7)], { turn: 45_000, answer: 219_000 })
+  expect(lastTurn).toBe(219_000)
+  expect(used).toBeLessThan(300_000)
+  expect(used).toBe(264_000)
+  expect(result.debug.customerOperationJobs).toBeNull()
+  expect(ports.overdue).toHaveBeenCalledOnce()
+  const calls = ports.rpc.mock.calls.map(([name]) => name)
+  expect(calls).toEqual(expect.arrayContaining([
+    'gridex_switch_t24_candidates_v1', 'gridex_z03l_deadline_candidates_v1',
+    'gridex_brp_loss_watch_candidates_v1', 'gridex_settle_rescission_notices_v1',
+  ]))
+  expect(calls).not.toContain('gridex_terminalize_exhausted_customer_operation_jobs')
+  expect(ports.history).toHaveLength(1)
+  expect(claims).toEqual([])
+  expect(pending).toHaveLength(20)
+  const { processCustomerOperationJobs } = await import('@/lib/customer-operations/automation')
+  const start = Date.now()
+  expect(await processCustomerOperationJobs({ workerId: 'customer-operations-cron:prov', limit: 20 })).toMatchObject({ claimed: 20, completed: 20, errors: [] })
+  expect(Date.now() - start).toBe(42_000)
+  expect(pending).toEqual([])
+})
+
+it('kundjobb som tas vid 199 s görs klara även om låsen bekräftas först vid 201 s', async () => {
+  const { pending, claims } = customerQueue(2_000)
+  const { used, result } = await round([id(7)], { turn: 1_000, answer: 198_000 })
+  expect(claims).toEqual([199_000, 199_000, 199_000])
+  expect(used).toBe(207_000)
+  expect(result.debug.customerOperationJobs).toMatchObject({ claimed: 3, completed: 3, errors: [] })
+  expect(ports.updateJob.mock.calls.map(([job, patch]) => [job.id, patch.status, patch.lock_token])).toEqual(
+    [800, 801, 802].map(n => [id(n), 'completed', null]))
+  expect(ports.jobEvent.mock.calls.map(([event]) => event.customerOperationJobId)).toEqual([id(800), id(801), id(802)])
+  expect(pending).toHaveLength(17)
+  expect(pending[0]).toBe(id(803))
+})
+
+it('om kontrollen av jobb utan försök kvar tar sista sekunden hämtas inga nya kundjobb', async () => {
+  const { pending, claims } = customerQueue(0, 1_000)
+  const { used } = await round([id(7)], { turn: 1_000, answer: 198_000 })
+  expect(used).toBe(200_000)
+  expect(claims).toEqual([])
+  expect(pending).toHaveLength(20)
+})
+
+it('om arbetaren laddas klart vid tidsgränsen lämnas även jobb utan försök kvar till nästa körning', async () => {
+  const { claims } = customerQueue()
+  const { processCustomerOperationJobs } = await import('@/lib/customer-operations/automation')
+  await processCustomerOperationJobs({ workerId: 'prov', claimUntil: Date.now() })
+  expect(ports.rpc.mock.calls.map(([name]) => name)).not.toContain('gridex_terminalize_exhausted_customer_operation_jobs')
+  expect(claims).toEqual([])
+})
 
 it('bolag B:s PRODAT besvaras direkt fast bolag A har en lång kö av E66', async () => {
   const { order, at, turns, lastTurn } = await round([id(3)], { turn: 20_000, answer: 1_000 })
