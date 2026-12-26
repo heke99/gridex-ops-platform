@@ -349,7 +349,7 @@ export function observeSupplyNotice(scope: ReviewScope & { role: 'DDQ' }, input:
         const change = day(input.plan)
         // Never reconstruct F216 from a calendar date. Stockholm midnight can
         // still be the preceding date on the fixed UTC+1 wire clock.
-        if (start === change || stockholmDatum(input.original.marketStartAt) === change) return held
+        if ((start === change) !== (stockholmDatum(input.original.marketStartAt) === change)) return held
         const f216Minute = prodatDate203(start < change ? input.plan.at : input.original.marketStartAt)
         if (!f216Minute) return held
         return start < change ? { ...watch, message: 'Z09B', validity: change, f216Minute }

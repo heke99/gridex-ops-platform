@@ -31,7 +31,7 @@ export const ARGUMENTS: Record<string, Value> = {
   p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'),
   p_snapshot_id: row('contract_price_snapshots'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
   p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
-  p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
+  p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
   p_user_id: row('company_memberships', 'user_id'), p_contact_user_id: row('company_memberships', 'user_id'), p_handlers: rows('company_memberships', 'user_id'),
 }
 

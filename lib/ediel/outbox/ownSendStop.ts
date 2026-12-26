@@ -7,20 +7,21 @@ import type { EdielMessageRow } from '@/lib/ediel/types'
 import { supabaseService } from '@/lib/supabase/service'
 
 export const OWN_SEND_CHECK_UNAVAILABLE = 'ediel_own_send_check_unavailable'
-const EXEMPTIONS: readonly unknown[] = ['brp_loss_restoration', 'late_z04_same_start', 'z04_supply_start']
+const EXEMPTIONS: readonly unknown[] = ['brp_loss_restoration', 'late_z04_same_start', 'z04_supply_start', 'z04_before_change']
 type Message = Pick<EdielMessageRow, 'id' | 'company_id' | 'direction' | 'message_family' | 'message_code' | 'raw_payload' | 'created_at'>
 
 /** Null: får sändas. deadline: fristen har gått ut. unavailable: frågan kunde inte besvaras och prövas igen. */
 export async function ownSendStop(message: Message, now: Date = new Date()): Promise<{ kind: 'deadline' | 'unavailable'; reason: string } | null> {
   const passed = ownSendDeadlinePassed(message, now)
-  if (!passed) return null
-  const deadline = { kind: 'deadline', reason: `${OWN_SEND_DEADLINE_PASSED}: ${passed}` } as const
-  if (!message.company_id || !isBalanceChangeNotice(message)) return deadline
+  const deadline = (text: string) => ({ kind: 'deadline', reason: `${OWN_SEND_DEADLINE_PASSED}: ${text}` }) as const
+  // Följer Z09B en ny leverans räknas fristen från det planerade bytet, inte från datumet i meddelandet. Därför frågas databasen alltid.
+  if (!message.company_id || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || !isBalanceChangeNotice(message)) return passed ? deadline(passed) : null
   const unavailable = { kind: 'unavailable', reason: OWN_SEND_CHECK_UNAVAILABLE } as const
   try {
     const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'ediel_brp_change_message_exemption_v1', args: { p_company_id: string; p_message_id: string }) => PromiseLike<{ data: unknown; error: unknown }>
     const { data, error } = await rpc('ediel_brp_change_message_exemption_v1', { p_company_id: message.company_id, p_message_id: message.id })
     if (error) return unavailable
-    return EXEMPTIONS.includes(data) ? null : deadline
+    if (data === 'plan_notice_passed') return deadline('Z04 kom i tid, men sista dagen att anmäla bytet av balansansvarig har passerat. En person behöver ta ställning.')
+    return !passed || EXEMPTIONS.includes(data) ? null : deadline(passed)
   } catch { return unavailable }
 }

@@ -40,6 +40,12 @@ describe('Z09B månadsstart med steg 3:s undantag', () => {
     expect(io.rpc).toHaveBeenCalledWith('ediel_brp_change_notice_exemption_v1', { p_company_id: company, p_event_id: event })
   })
 
+  it('säger till när sista dagen för det planerade bytet har passerat', async () => {
+    io.basis = { status: 'authorized', companyId: company, eventId: event, environment: 'test', effectiveAt: '2027-02-15T00:00:00+01:00' }
+    io.rpc.mockResolvedValue({ data: 'plan_notice_passed', error: null })
+    await expect(prepareAndQueueBrpChangeZ09(input)).resolves.toEqual({ status: 'held', missing: ['z09b_plan_notice_passed'] }); expect(io.route).not.toHaveBeenCalled()
+  })
+
   it('ett okänt svar från databasen är inget undantag', async () => {
     io.basis = { status: 'authorized', companyId: company, eventId: event, environment: 'test', effectiveAt: '2027-02-15T00:00:00+01:00' }
     io.rpc.mockResolvedValue({ data: 'annat', error: null })
