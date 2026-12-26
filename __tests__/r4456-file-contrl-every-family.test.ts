@@ -7,7 +7,7 @@ import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { createNativeRestStack } from './helpers/nativeRestStack'
-import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
+import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV, UNKNOWN } from './helpers/sharedAddressStack'
 
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer; at?: Date; box?: string }> }))
@@ -88,8 +88,8 @@ beforeAll(async () => {
       select id,'E66','inbound','metering_values','UTILTS:E66:'||guide_version||':r'||guide_revision,jsonb_build_object('family','UTILTS','messageCode','E66','guideVersion',guide_version,'guideRevision',guide_revision,'senderRole','grid_owner','receiverRole','supplier','canonicalDirection','inbound','source','canonical-db-rule-pack'),true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4';
     insert into ediel_runtime_capabilities(rule_pack_id,message_code,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
       select id,'E66','inbound',true,true,true,true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4'`)
-  // Schemaexporten saknar registren för rättelser och gallring. Utan dem kan uppgiften om ett saknat svar inte sparas.
-  await insertMigrationReferenceRows(stack.db(), ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  // Schemaexporten saknar registren för rättelser, gallring och svar vid fel mottagare.
+  await insertMigrationReferenceRows(stack.db(), ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_common_header.source_editions'])
   // Steget som köar svar på mätvärden gäller från det här datumet.
   await s.seed(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   // Svarsrutter för filer med UTILTS: ombudets, och bolagets eget för ett meddelande som är dess.
@@ -404,14 +404,17 @@ describe('samma mejl i två brevlådor', () => {
     expect(await state()).toEqual(before)
 
     if (outcome === '1') {
-      // Även ett verkligt låsfel som kvittensmotorn sparar som en händelse måste nå anroparen.
+      // Även när tiden inte räcker till en händelse måste låsfelet nå anroparen.
       expired = false
+      let stopped = 0
       const endpoint = vi.spyOn(await import('@/lib/ediel/ack/technicalSyntaxAuthority'), 'readEdielTechnicalSourceEndpoint').mockImplementationOnce(async () => {
+        stopped = stack.calls.length
         expired = true
         throw new Error('test_lock', { cause: { code: '55P03' } })
       })
       try { expect(await attempt(() => expired)).toEqual([expect.stringContaining('inbound_answer_interrupted')]) }
       finally { endpoint.mockRestore() }
+      expect(stack.calls).toHaveLength(stopped)
       expect((await state()).tasks).toEqual(before.tasks)
     }
     expect(await answers()).toEqual([])
@@ -420,6 +423,111 @@ describe('samma mejl i två brevlådor', () => {
     await s.runJob()
     expect(await answers()).toHaveLength(1)
     expect(await s.inbound()).toEqual(originals)
+  }, 240_000)
+
+  it('fel juridisk mottagare efter 200 s får behålla köad CONTRL och sitt väntande APERAK', async () => {
+    const source = mail(file([prodat('1', UNKNOWN)]))
+    inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
+    await s.runJob()
+    const originals = await s.inbound()
+    expect(originals).toMatchObject([{ company_id: null, message_family: 'PRODAT' }])
+    const responder = await import('@/lib/inbound-mail/answerSameMail')
+    const skip = vi.spyOn(responder, 'answerSameMail').mockResolvedValueOnce([])
+    let scope: Parameters<typeof responder.answerSameMail>[3]
+    try {
+      inbox.sources.push({ uid: ++uid, source, at: at(25) })
+      await s.runJob()
+      scope = skip.mock.calls[0][3]
+    } finally { skip.mockRestore() }
+    expect(scope?.mailboxId).toBeTruthy()
+    const pending = () => s.rows("select id,updated_at,match_payload from inbound_email_messages where match_payload->>'sameMailAnswerPending'='true'")
+    const queue = () => s.rows<{ id: string; family: string; status: string }>('select ediel_message_id id,message_family family,status from ediel_outbox order by message_family')
+    const copy = await pending(), blocked = await s.blocked()
+    expect(copy).toHaveLength(1)
+    expect(await queue()).toEqual([])
+
+    // Start vid 199 s. Den påbörjade åtgärden blir klar vid 201 s.
+    const attempt = async (expired: () => boolean, failure?: string) => {
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => expired() ? now + 2_000 : now)
+      try { expect(await responder.answerSameMail([], ACTOR, now + 1_000, scope)).toEqual(failure ? [expect.stringContaining(failure)] : []) }
+      finally { clock.mockRestore() }
+      expect(await pending()).toEqual(copy)
+      expect(await s.blocked()).toEqual(blocked)
+    }
+
+    const outbox = await import('@/lib/ediel/outbox/createOutboxItem')
+    const enqueue = outbox.createOutboxItem
+    let stop = 0
+    const lateContrl = vi.spyOn(outbox, 'createOutboxItem').mockImplementation(async input => {
+      const result = await enqueue(input)
+      if (input.message.message_family === 'CONTRL') stop = stack.calls.length
+      return result
+    })
+    try { await attempt(() => stop > 0) } finally { lateContrl.mockRestore() }
+    expect(stack.calls.slice(stop).map(call => call.path)).toEqual([])
+    const [contrl] = await queue()
+    expect(await queue()).toEqual([{ id: contrl.id, family: 'CONTRL', status: 'queued' }])
+    const notices = async () => (await s.cases()).filter(row => row.issue_type === 'ediel_wrong_recipient_notice')
+    expect(await notices()).toEqual([])
+
+    const decision = 'rpc/ediel_decide_prodat_wrong_recipient_v1', permission = 'rpc/gridex_actor_has_company_permission'
+    const steps = [decision, permission, 'rpc/ediel_read_prodat_common_header_rejection_v1', permission,
+      'rpc/ediel_read_outbound_ack_scope_replay_v2', 'rpc/ediel_require_technical_syntax_ack_basis_v2', permission,
+      'rpc/ediel_read_common_header_negative_ack_route_v1']
+    for (const [step, path] of steps.entries()) {
+      const start = stack.calls.length
+      const occurrence = steps.slice(0, step + 1).filter(name => name === path).length
+      await attempt(() => {
+        const calls = stack.calls.slice(start)
+        const index = calls.findIndex(call => call.path === decision)
+        return index >= 0 && calls.slice(index).filter(call => call.path === path).length >= occurrence
+      })
+      expect(stack.calls.at(-1)?.path).toBe(path)
+      expect(await queue()).toEqual([contrl])
+      expect(await notices()).toHaveLength(1)
+    }
+
+    const atomic = await import('@/lib/ediel/core/atomicAckPersistence')
+    const persist = atomic.persistAtomicOutboundAck
+    stop = 0
+    // Om lagringen misslyckades just när tiden tog slut får en ny läsning inte dölja felet.
+    const failedDraft = vi.spyOn(atomic, 'persistAtomicOutboundAck').mockImplementation(async (...args) => {
+      if (args[1].ackFamily !== 'APERAK') return persist(...args)
+      stop = stack.calls.length
+      throw new Error('test_aperak_persistence_failed')
+    })
+    try { await attempt(() => stop > 0, 'test_aperak_persistence_failed') } finally { failedDraft.mockRestore() }
+    expect(stack.calls).toHaveLength(stop)
+    stop = 0
+    const lateDraft = vi.spyOn(atomic, 'persistAtomicOutboundAck').mockImplementation(async (...args) => {
+      const result = await persist(...args)
+      if (args[1].ackFamily === 'APERAK') stop = stack.calls.length
+      return result
+    })
+    try { await attempt(() => stop > 0) } finally { lateDraft.mockRestore() }
+    expect(stop).toBeGreaterThan(0)
+    expect(stack.calls).toHaveLength(stop)
+    const drafts = await s.outbound()
+    expect(drafts).toMatchObject([{ id: contrl.id }, { message_family: 'APERAK', ack_outcome: 'negative' }])
+    expect(await queue()).toEqual([contrl])
+    // Ett verkligt köfel ska också lämna kopian kvar och synas för den som hämtar.
+    const failed = vi.spyOn(outbox, 'createOutboxItem').mockImplementation(async input => {
+      if (input.message.message_family === 'APERAK') throw new Error('test_aperak_queue_failed')
+      return enqueue(input)
+    })
+    try { expect((await s.runJob()).debug.autoProcessErrors).toContainEqual(expect.stringContaining('test_aperak_queue_failed')) }
+    finally { failed.mockRestore() }
+    expect(await pending()).toHaveLength(1)
+    expect(await queue()).toEqual([contrl])
+    for (let run = 0; run < 2; run++) {
+      expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+      expect(await pending()).toEqual([])
+      expect(await queue()).toEqual([{ id: drafts[1].id, family: 'APERAK', status: 'queued' }, contrl])
+      expect(await notices()).toHaveLength(1)
+      expect(await s.outbound()).toEqual(drafts)
+      expect(await s.inbound()).toEqual(originals)
+    }
   }, 240_000)
 
   // Körningarna är åtskilda: den ena brevlådan är läst och mejlet behandlat innan samma mejl kommer till den andra.
