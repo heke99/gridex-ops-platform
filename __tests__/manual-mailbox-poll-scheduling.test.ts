@@ -16,6 +16,8 @@ const io = vi.hoisted(() => ({
   beforeClaim: undefined as (() => void) | undefined,
   finishFailures: 0,
   generatorActive: false,
+  connectDelay: undefined as ((host: string) => Promise<void> | undefined) | undefined,
+  clients: [] as Array<{ emit(event: string, error: Error): boolean }>,
   ingest: vi.fn(),
   verify: vi.fn(),
 }))
@@ -61,10 +63,10 @@ vi.mock('@/lib/platform/schemaReadiness', () => ({ assertPlatformSchemaReady: as
 vi.mock('@/lib/email/manualOperationsMailbox', () => ({ resolveManualMailboxSecret: () => 'synthetic-password' }))
 vi.mock('@/lib/inbound-mail/manualSenderVerification', () => ({ verifyManualMailSender: io.verify }))
 vi.mock('@/lib/inbound-mail/manualInboundIngestion', () => ({ ingestManualInboundEmail: io.ingest }))
-vi.mock('imapflow', () => ({ ImapFlow: class {
-  constructor(private options: { host: string }) {}
+vi.mock('imapflow', async () => ({ ImapFlow: class extends (await import('node:events')).EventEmitter {
+  constructor(private options: { host: string }) { super(); io.clients.push(this) }
   get mailbox() { return { uidValidity: io.uidValidity, uidNext: Math.max(0, ...io.messages.map(message => Number(message.uid))) + 1 } }
-  async connect() { io.trace.push('connect'); io.connectedHosts.push(this.options.host) }
+  async connect() { io.trace.push('connect'); io.connectedHosts.push(this.options.host); await io.connectDelay?.(this.options.host) }
   async getMailboxLock() { return { release() { io.trace.push('release') } } }
   async logout() { io.trace.push('logout') }
   async search(query: { seen?: boolean; uid?: string }, options: unknown) {
@@ -125,7 +127,7 @@ beforeEach(() => {
     last_polled_at: null, poll_interval_minutes: 5, locked_at: null, metadata: {} }
   io.mailboxes = []; io.messages = []; io.trace = []; io.connectedHosts = []; io.generatorActive = false; io.elapsed = 0; io.uidValidity = BigInt(1)
   io.flagFailures = 0; io.fetchFailures = 0; io.afterUnseen = undefined
-  io.beforeClaim = undefined; io.finishFailures = 0
+  io.beforeClaim = undefined; io.connectDelay = undefined; io.clients = []; io.finishFailures = 0
   io.ingest.mockReset().mockResolvedValue({ resolutionStatus: 'matched' })
   io.verify.mockReset().mockResolvedValue({ status: 'unverified' })
 })
@@ -156,22 +158,43 @@ describe('manual inbox run budget', () => {
   })
 
   it('does not claim a later mailbox after the engine budget is spent', async () => {
-    io.mailboxes = [io.mailbox, { ...io.mailbox, id: 'mailbox-2', imap_host: 'second.example.test' }]
+    // 25.31: fem brevlådor hämtas samtidigt. Den sjätte får vänta när de fem första har tagit all tid.
+    io.mailboxes = [io.mailbox, ...[2, 3, 4, 5, 6].map(number => ({ ...io.mailbox, id: `mailbox-${number}`, imap_host: `host-${number}.example.test`, metadata: {} }))]
     io.messages = [message(1)]
     io.ingest.mockImplementation(async () => { io.elapsed += 150_000; return { resolutionStatus: 'matched' } })
-    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 1, fetched: 1 })
-    expect(io.connectedHosts).toEqual(['imap.example.test'])
-    expect(io.mailboxes[1].last_polled_at).toBeNull()
+    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 5 })
+    expect(io.connectedHosts).toEqual(['imap.example.test', ...[2, 3, 4, 5].map(number => `host-${number}.example.test`)])
+    expect(io.mailboxes[5].last_polled_at).toBeNull()
     expect(io.mailboxes.every(mailbox => mailbox.locked_at === null)).toBe(true)
+  })
+
+  // 25.31
+  it('hämtar från de andra brevlådorna medan en brevlåda inte svarar', async () => {
+    let answer = () => {}
+    io.mailboxes = [io.mailbox, ...[2, 3].map(number => ({ ...io.mailbox, id: `mailbox-${number}`, imap_host: `host-${number}.example.test`, metadata: {} }))]
+    io.messages = [message(1)]
+    io.connectDelay = host => host === 'imap.example.test' ? new Promise<void>(resolve => { answer = resolve }) : undefined
+    const run = runManualInboundMailEngine()
+    await vi.waitFor(() => expect(io.mailboxes.slice(1).every(mailbox => mailbox.last_polled_at !== null && mailbox.locked_by === null)).toBe(true))
+    expect(io.mailboxes[0].locked_by).not.toBeNull()
+    answer()
+    expect(await run).toMatchObject({ polled: 3, errors: [] })
+  })
+
+  it('ett avbrott i förbindelsen stoppar inte körningen', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    io.connectDelay = () => { expect(io.clients.at(-1)!.emit('error', new Error('synthetic socket failure'))).toBe(true); return undefined }
+    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 1, errors: [] })
   })
 
   it('polls the oldest mailbox first so one full budget cannot repeatedly starve it', async () => {
     io.mailbox.last_polled_at = '2026-10-18T12:00:00.000Z'
-    io.mailboxes = [io.mailbox, { ...io.mailbox, id: 'mailbox-2', imap_host: 'older.example.test', last_polled_at: null }]
+    const older = [2, 3, 4, 5, 6].map(number => ({ ...io.mailbox, id: `mailbox-${number}`, imap_host: `older-${number}.example.test`, last_polled_at: null, metadata: {} }))
+    io.mailboxes = [io.mailbox, ...older]
     io.messages = [message(1)]
     io.ingest.mockImplementation(async () => { io.elapsed += 150_000; return { resolutionStatus: 'matched' } })
-    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 1, fetched: 1 })
-    expect(io.connectedHosts).toEqual(['older.example.test'])
+    expect(await runManualInboundMailEngine()).toMatchObject({ polled: 5 })
+    expect(io.connectedHosts).toEqual(older.map(mailbox => mailbox.imap_host))
     expect(io.mailbox.last_polled_at).toBe('2026-10-18T12:00:00.000Z')
   })
 })

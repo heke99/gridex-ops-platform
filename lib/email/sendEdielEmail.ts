@@ -130,6 +130,11 @@ export async function sendEdielEmail(input: SendEdielEmailInput, entry?: EdielPr
     secure: config.secure,
     ...(config.secure ? {getSocket: connectImplicitSmtpTls(localIdentity?.ca)} : {}),
     requireTLS: true,
+    // Utan egna gränser väntar biblioteket upp till tio minuter, längre än körningen lever. Då hann
+    // utfallet aldrig sparas. Efter DATA räknas ett avbrott fortfarande som osäkert, aldrig som osänt.
+    connectionTimeout: 30_000,
+    greetingTimeout: 30_000,
+    socketTimeout: 120_000,
     auth: {
       user: config.user ?? '',
       pass: config.password,

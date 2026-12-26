@@ -223,3 +223,25 @@ describe('#10 preview deployments never send or fail real grid-owner rows', () =
     expect(outbox(db)).toMatchObject({ status: 'queued', attempts: 0 })
   })
 })
+
+describe('25.31 bilagor läses bara för brev som skickas', () => {
+  it('urvalet hämtar varken brev eller bilagor, och det låsta brevet skickas helt', async () => {
+    const db = seed()
+    const client = db.client as { from(table: string): { select(columns?: string): unknown; update(values: unknown): unknown } }
+    const reads: string[] = []
+    port.db = { client: { ...client, from: (table: string) => {
+      const query = client.from(table)
+      const select = query.select.bind(query)
+      const update = query.update.bind(query)
+      let claiming = false
+      query.update = values => { claiming = true; return update(values) }
+      // Svaret på låsningen är själva brevet. Allt annat som läses ur kön är urval.
+      query.select = columns => { if (table === 'manual_email_outbox' && !claiming) reads.push(columns ?? '*'); return select(columns) }
+      return query
+    } } }
+    expect(await processManualEmailOutbox()).toMatchObject({ sent: 1, errors: [] })
+    expect(reads.length).toBeGreaterThan(0)
+    for (const columns of reads) expect(columns).not.toMatch(/\*|attachments|body_/)
+    expect(port.sends[0]).toMatchObject({ subject: 'S', html: '<p>x</p>', attachments: [{ filename: 'fullmakt.pdf', content: PDF }] })
+  })
+})

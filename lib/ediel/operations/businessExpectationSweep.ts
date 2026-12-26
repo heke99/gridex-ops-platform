@@ -4,6 +4,18 @@ import { EDIEL_PROCESS_PROJECTION_LIMIT, readEdielProcessNextActions, type Ediel
 import {readEdielMeteringMethodExpectations,expireEdielMeteringMethodExpectations} from '@/lib/ediel/meteringMethodExpectations'
 import type {EdielBusinessExpectation} from '@/lib/ediel/businessExpectations'
 
+type Watch = 'business' | 'metering_method'
+/** Vilka bolag och miljöer som har något att bevaka, i en fråga. Utan den ställdes åtta frågor per bolag även när inget väntade. */
+async function watchedScopes(companyIds: string[]): Promise<Set<string>> {
+  if (companyIds.length === 0) return new Set()
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'gridex_ediel_expectation_scopes_v1', args: { p_company_ids: string[] }) =>
+    PromiseLike<{ data: Array<{ company_id: string; environment: string; watch: Watch }> | null; error: { message: string } | null }>
+  const { data, error } = await rpc('gridex_ediel_expectation_scopes_v1', { p_company_ids: companyIds })
+  if (error) throw error
+  if (!Array.isArray(data)) throw new Error('ediel_expectation_sweep_scopes_invalid')
+  return new Set(data.map(row => `${row.company_id}:${row.environment}:${row.watch}`))
+}
+
 /** Sweep only the automation actor's accepted memberships. Each operation
  * repeats authorization in the source-owner RPC; a clock never sends a message. */
 export async function sweepEdielBusinessExpectations(input: { actorUserId: string; limit?: number }) {
@@ -16,6 +28,7 @@ export async function sweepEdielBusinessExpectations(input: { actorUserId: strin
   const companies = [...new Set((memberships.data ?? []).flatMap(row => typeof row.company_id === 'string' ? [row.company_id] : []))]
   // Do not silently visit only an arbitrary prefix of a larger actor scope.
   if (companies.length > 200) throw new Error('ediel_expectation_sweep_scope_limit')
+  const watched = await watchedScopes(companies)
   const result = { scopes: 0, observed: 0, manualReview: 0, fulfilled: 0, rejected: 0,
     nextActions: [] as Array<{companyId:string;environment:'test'|'production';decision:EdielProcessNextAction}>,
     blocked: [] as Array<{ companyId: string; environment: 'test' | 'production'; operation: 'read' | 'expire' | 'project'; reason: string; sourceMessageIds?: string[] }> }
@@ -24,8 +37,9 @@ export async function sweepEdielBusinessExpectations(input: { actorUserId: strin
       const scope = { actorUserId: input.actorUserId, companyId, environment, limit }
       const observations=new Map<string,EdielBusinessExpectation>()
       let visited=false
-      for(const owner of [{read:readEdielBusinessExpectations,expire:expireEdielBusinessExpectations},
-        {read:readEdielMeteringMethodExpectations,expire:expireEdielMeteringMethodExpectations}]) {
+      for(const owner of [{watch:'business' as Watch,read:readEdielBusinessExpectations,expire:expireEdielBusinessExpectations},
+        {watch:'metering_method' as Watch,read:readEdielMeteringMethodExpectations,expire:expireEdielMeteringMethodExpectations}]) {
+       if(!watched.has(`${companyId}:${environment}:${owner.watch}`)) continue
        let operation: 'read' | 'expire' = 'read'
        try {
         // Each source owner reconciles its own committed responses and calendar.
