@@ -110,6 +110,7 @@ it('visar skilda val för egen faktura, medgivande, återkallelse och invändnin
   const fields = {companyId:company,customerId:'customer'}
   const html = renderToStaticMarkup(React.createElement(AgreementForm,{...fields,configuration:{settings:null,agreement:null,series:null}}))
   expect(html).toContain('own_invoice')
+  expect(renderToStaticMarkup(React.createElement(AgreementForm,{...fields,privateCustomer:true,configuration:{settings:null,agreement:null,series:null}}))).not.toContain('own_invoice')
   expect(html).toContain('revoked')
   expect(html).not.toContain('value="accepted"')
   expect(renderToStaticMarkup(React.createElement(ResponseForm,{...fields,documentId:'id'}))).toContain('objected')

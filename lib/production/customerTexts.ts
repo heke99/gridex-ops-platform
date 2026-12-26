@@ -10,7 +10,7 @@ export function customerDrafts({ companyName, settlement, selfBilling, contracts
     : `Vi drar av ersättningen på din elfaktura. Den står där som raden "Produktion" med minus framför. ` + (settlement.surplus === 'pay_out'
       ? `Är ersättningen större än fakturan betalar vi ut resten${minimum}.` : 'Är ersättningen större än fakturan sparar vi resten till nästa faktura.')
   const objection = selfBilling?.approvalMethod === 'silent' && selfBilling.objectionDays
-    ? `Stämmer något inte säger du till inom ${selfBilling.objectionDays} dagar från fakturadagen. ${selfBilling.objectionInstructions ?? ''}`.trim() : selfBilling?.approvalInstructions ?? '[Så godkänner du: fyll i bolagets villkor för självfakturering först]'
+    ? `Stämmer något inte säger du till inom ${selfBilling.objectionDays} dagar från den dag vi skickar fakturan till dig. ${selfBilling.objectionInstructions ?? ''}`.trim() : selfBilling?.approvalInstructions ?? '[Så godkänner du: fyll i bolagets villkor för självfakturering först]'
   const letter = (...parts: string[]) => ['Hej [kundens namn]!', ...parts, `Vänliga hälsningar\n${companyName}\n[bolagets kontaktuppgifter]`].join('\n\n')
   return [
     { key: 'started', title: 'Vi tar emot kundens el', when: 'När mottagningen är registrerad.', subject: 'Nu tar vi emot elen du producerar',

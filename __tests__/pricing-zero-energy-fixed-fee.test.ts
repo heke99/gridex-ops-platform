@@ -420,6 +420,35 @@ describe("elmarknadslagen 12 kap. 28 §: ingen fakturarad för faktura- eller pa
     expect(result.lines.map((line) => line.lineType)).toEqual(["fixed_monthly_fee"]);
   });
 
+  // r4456: 25.18c
+  it("keeps a monthly fee and a discount whatever they are called", async () => {
+    fixture.underlay.total_kwh = 100;
+    const discount = { componentType: "custom_addon", name: "Avdrag pappersfaktura", calculationType: "fixed_once", amount: -10, unit: "sek_invoice", vatApplicable: true };
+    fixture.priceComponents = [{ ...monthlyFee, name: "Månadsavgift inkl. fakturaavgift" }, discount];
+    const result = await preview();
+    expect(result.lines.filter((line) => line.lineType !== "base_price").map((line) => line.amountExVat)).toEqual([49, -10]);
+    expect(result.warnings).not.toContain(NOTICE);
+  });
+
+  it("leaves out an addition that only applies to paper invoices, whatever it is called", async () => {
+    fixture.priceComponents = [monthlyFee, { ...paperFee, name: "Utskick", metadata: { conditions: { invoice_delivery_methods: ["paper"] } } }];
+    const result = await preview();
+    expect(result.lines.map((line) => line.lineType)).toEqual(["fixed_monthly_fee"]);
+    expect(result.warnings).toContain(NOTICE);
+  });
+
+  it.each([["no other charge", []], ["a charge per kWh", [markup]]])("prices 0 kWh at 0 kr when the waived fee was the only cost, with %s", async (_name, others) => {
+    fixture.priceComponents = [invoiceFee, ...others];
+    fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };
+    const result = await preview(true);
+    expect(result).toMatchObject({ status: "success", errors: [], totalExVat: 0, vatAmount: 0, totalIncVat: 0 });
+    // The stored price needs at least one row, and no row is about the fee.
+    expect(result.lines.length).toBeGreaterThan(0);
+    expect(result.lines.map((line) => line.description).join()).not.toMatch(/avgift/i);
+    expect(result.warnings).toContain(NOTICE);
+    expect(fixture.storedResult.mock.calls[0][0]).toMatchObject({ status: "success", total_inc_vat: 0 });
+  });
+
   it("stores the notice with the pricing run", async () => {
     fixture.priceComponents = [monthlyFee, invoiceFee];
     fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };

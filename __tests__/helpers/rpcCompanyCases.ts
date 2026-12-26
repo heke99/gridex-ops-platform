@@ -109,6 +109,11 @@ const secondCustomer = `insert into public.customers(id,company_id,customer_numb
 const month = { billingMonth: '2026-12', customerId: null, meteringPointId: null }
 const kinds = "insert into gridex_contract_source_intake.kinds(kind,source_schema,source_table,purpose) values ('contract_requested_method','PROV','PROV','PROV') on conflict do nothing"
 const archive = `${both('public.company_memberships', "membership_role='owner'")}; update gridex_ediel_ack_replay.metering_archive_decisions d set enabled=true,user_id=m.user_id,membership_id=m.id,accepted_at=m.accepted_at from public.company_memberships m where m.company_id=d.company_id and m.user_id in ('${MEMBER.A}','${MEMBER.B}')`
+/** Ett bekräftat byte som inte har börjat, hos båda bolagen. */
+const confirmedAhead = both('public.supplier_switch_requests', "status='accepted',confirmed_start_date='2099-01-01'")
+const ending = (mode: string, endedBy: string): Case => ({ args: () => ({ p_mode: mode, p_ended_by: endedBy, p_switch_reason: 'Syntetiskt skäl för provet' }), prepare: () => confirmedAhead })
+const decision = (type: string, scope: string, table?: string): Case => ({ args: pick => ({ p_decision_type: type, p_scope_type: scope, p_scope_id: table ? pick(table) : null }), prepare: () => confirmedAhead })
+const transition = (patch: (pick: Pick) => Row): Case => ({ args: pick => ({ p_request_id: pick('supplier_switch_requests'), p_patch: patch(pick), p_event: { event_type: 'status_changed', message: 'PROV' } }) })
 const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
 
 /** Saldo och utbetalning för kundens produktion. Varje bokning har ett eget nytt begärans-id. */
@@ -129,6 +134,18 @@ const unbooked = `delete from gridex_production_settings.settled_invoices; delet
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_close_customer_lifecycle_v1: [{ args: () => ({ p_mode: 'terminate' }) }, { args: () => ({ p_mode: 'move_out', p_create_follow_up_task: true }) }],
+  gridex_confirmed_switch_ahead_v1: { prepare: () => confirmedAhead },
+  gridex_end_customer_keep_switch_v1: [ending('archive', 'company'), ending('terminate', 'customer'), ending('move_out', 'company')],
+  gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
+    decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
+  gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  gridex_transition_supplier_switch_v1: [transition(() => ({ status: 'submitted' })),
+    { ...transition(pick => ({ status: 'accepted', inbound_z04_message_id: pick('ediel_messages') })), prepare: () => message('PRODAT', 'Z04') }],
+  gridex_z03l_reception_v1: { args: pick => ({ p_request_id: pick('outbound_requests') }), prepare: () => `${message('PRODAT', 'Z03', 'outbound', "transaction_reference='PROV-LI',message_sent_at='2026-12-01T00:00:00Z'")};
+    ${both('public.outbound_requests', "message_code='Z03',request_type='supplier_switch',source_type='supplier_switch_request',sent_at='2026-12-01T00:00:00Z'")};
+    update public.outbound_requests r set source_id=s.id from public.supplier_switch_requests s where s.company_id=r.company_id;
+    update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id` },
   ediel_book_production_balance_v1: { args: () => ({ p_request_id: REQUEST, p_kind: 'correction', p_amount_ore: 100 }), prepare: () => credit },
   ediel_propose_production_payout_v1: { args: () => ({ p_request_id: REQUEST, p_reason: 'manual', p_amount_ore: 100 }), prepare: () => credit },
   ediel_production_customer_balance_v1: { prepare: () => credit },
@@ -296,6 +313,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_production_without_invoice_v1: { args: () => ({ p_billing_month: '2026-12', p_approve_sha256: null }), prepare: () => unbooked },
   ediel_production_month_report_v1: { args: () => ({ p_month: '2026-12' }) },
   // Uppgiften om specifikationen finns för fakturan i båda bolagen.
+  ediel_production_approved_payouts_v1: { args: () => ({ p_after_id: null, p_limit: 500 }), prepare: () => proposed },
   ediel_production_specifications_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_write: false }), prepare: () => specification },
   ediel_mark_production_specification_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_method: 'paper', p_email_log_id: null }), prepare: () => specification },
   gridex_read_portal_production_day_v1: statement,

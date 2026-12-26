@@ -20,11 +20,11 @@ export type Specification = {
   payouts: Array<{ amountOre: string; status: 'approved' | 'confirmed'; dueOn: string | null; accountLastDigits: string | null; completedAt: string | null }>
   method: string | null; email: string | null; recipient: string | null; street: string | null; postalCode: string | null; city: string | null
 }
-export type SpecificationList = { companyId: string; hiddenCustomers: number; rows: Specification[] }
+export type SpecificationList = { companyId: string; hiddenCustomers: number; total: number; rows: Specification[] }
 type Scope = { companyId: string; actorUserId: string }
 
-export async function readSpecifications(scope: Scope, itemId: string | null = null, write = false): Promise<SpecificationList> {
-  const value = await selfBillingRpc<SpecificationList>('ediel_production_specifications_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_item_id: itemId, p_write: write })
+export async function readSpecifications(scope: Scope, itemId: string | null = null, write = false, page = 1): Promise<SpecificationList> {
+  const value = await selfBillingRpc<SpecificationList>('ediel_production_specifications_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_item_id: itemId, p_write: write, p_page: page })
   if (value.companyId !== scope.companyId || !Array.isArray(value.rows) || value.rows.some(row => row.companyId !== scope.companyId || (itemId !== null && row.itemId !== itemId))) throw new Error('production_specification_scope_invalid')
   return value
 }
@@ -61,13 +61,34 @@ export function specificationErrorText(error: unknown): string {
 const mark = (scope: Scope, itemId: string, method: 'email' | 'paper', logId: string | null) =>
   selfBillingRpc<{ existing: boolean }>('ediel_mark_production_specification_v1', { p_company_id: scope.companyId, p_actor_user_id: scope.actorUserId, p_item_id: itemId, p_method: method, p_email_log_id: logId })
 
+/** Utskicket med e-post och markeringen för post går aldrig samtidigt för samma uppgift. */
+const alone = <T>(scope: Scope, itemId: string, run: () => Promise<T>) =>
+  withAutomationLock({ lockKey: `production-specification:${scope.companyId}:${itemId}`, companyId: scope.companyId, ttlSeconds: 600, metadata: { domain: 'production_specification', itemId }, run })
+/** Mejlet för det här försöket, om det redan ligger i bolagets utskick. */
+async function queuedMail(scope: Scope, row: Specification) {
+  const log = await findCommunicationLogByIdempotencyKey(scope.companyId, `production-specification:${row.itemId}:${row.tries}`)
+  if (!log) return { log: null, queued: false }
+  const { data, error } = await supabaseService.from('tenant_email_outbox').select('id').eq('company_id', scope.companyId).eq('communication_log_id', log.id).limit(1)
+  if (error) throw error
+  return { log, queued: Boolean(data?.length) }
+}
+
 export async function markSpecificationPosted(scope: Scope, itemId: string): Promise<string> {
-  return (await mark(scope, itemId, 'paper', null)).existing ? 'Uppgiften är redan klar.' : 'Uppgiften är klar. Specifikationen är markerad som skickad med post.'
+  return alone(scope, itemId, async () => {
+    const row = await openSpecification(scope, itemId, true)
+    if (!row) throw new Error('production_specification_not_found')
+    if (!row.done && !row.emailLogId) {
+      // Ett avbrott kan ha lagt mejlet i kön utan att uppgiften fick veta det.
+      const { log, queued } = await queuedMail(scope, row)
+      if (log && queued) { await mark(scope, itemId, 'email', log.id); throw new Error('production_specification_email_waiting') }
+    }
+    return (await mark(scope, itemId, 'paper', null)).existing ? 'Uppgiften är redan klar.' : 'Uppgiften är klar. Specifikationen är markerad som skickad med post.'
+  })
 }
 
 /** Ett mejl per försök. Den som trycker två gånger får samma svar och kunden ett mejl. */
 export async function sendSpecification(scope: Scope, itemId: string): Promise<{ sent: boolean; message: string }> {
-  return withAutomationLock({ lockKey: `production-specification:${scope.companyId}:${itemId}`, companyId: scope.companyId, ttlSeconds: 600, metadata: { domain: 'production_specification', itemId }, run: async () => {
+  return alone(scope, itemId, async () => {
     const row = await openSpecification(scope, itemId, true)
     if (!row) throw new Error('production_specification_not_found')
     if (row.done) return { sent: true, message: 'Uppgiften är redan klar.' }
@@ -76,12 +97,8 @@ export async function sendSpecification(scope: Scope, itemId: string): Promise<{
     if (!email) return { sent: false, message: row.paperOnly ? ERRORS.production_specification_paper_only : 'Kunden har ingen giltig e-postadress för faktura, eller har valt papper. Skriv ut specifikationen och skicka den med post.' }
     const queued = async (id: string) => { await mark(scope, itemId, 'email', id); return { sent: true, message: 'Specifikationen är lagd för utskick med e-post. Uppgiften stängs när den är skickad.' } }
     const idempotencyKey = `production-specification:${itemId}:${row.tries}`
-    const existing = await findCommunicationLogByIdempotencyKey(scope.companyId, idempotencyKey)
-    if (existing) {
-      const { data, error } = await supabaseService.from('tenant_email_outbox').select('id').eq('company_id', scope.companyId).eq('communication_log_id', existing.id).limit(1)
-      if (error) throw error
-      if (data?.length) return queued(existing.id)
-    }
+    const { log: existing, queued: inQueue } = await queuedMail(scope, row)
+    if (existing && inQueue) return queued(existing.id)
     const { subject, html, text } = await specificationDocument(row)
     let sender: Awaited<ReturnType<typeof getEffectiveSender>> | null = null
     try { sender = await getEffectiveSender(scope.companyId, { requireSendReady: true }) } catch (error) {
@@ -95,5 +112,5 @@ export async function sendSpecification(scope: Scope, itemId: string): Promise<{
     await enqueueTenantEmail({ companyId: scope.companyId, customerId: row.customerId, communicationLogId: log.id, to: email, from: sender.from, replyTo: sender.replyTo ?? null, subject, html, text,
       emailType: 'production_specification', brandingSnapshot: { sender_mode: sender.mode, sender_email: sender.senderEmail, from_name: sender.fromName ?? null } })
     return queued(log.id)
-  } })
+  })
 }

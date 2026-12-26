@@ -429,6 +429,11 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
   'approvedBy', gridex_production_settings.person_name_v1(p.approved_by), 'approvedAt', p.approved_at,
   'completedBy', gridex_production_settings.person_name_v1(p.completed_by), 'completedAt', p.completed_at, 'reference', p.reference)
 $$;
+CREATE FUNCTION gridex_production_settings.payout_row_v1(p gridex_production_settings.production_payouts) RETURNS jsonb
+LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
+ SELECT gridex_production_settings.payout_json_v1(p) || jsonb_build_object('name', (SELECT coalesce(nullif(btrim(c.full_name), ''), nullif(btrim(c.company_name), ''), nullif(btrim(c.name), ''), c.customer_number)
+  FROM public.customers c WHERE c.company_id = p.company_id AND c.id = p.customer_id))
+$$;
 CREATE FUNCTION gridex_production_settings.customer_money_json_v1(p_company_id uuid, p_customer_id uuid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  SELECT jsonb_build_object('companyId', p_company_id, 'customerId', c.id, 'customerNumber', c.customer_number,
@@ -451,10 +456,27 @@ BEGIN
  RETURN jsonb_build_object('companyId', p_company_id, 'hiddenCustomers', hidden,
   'customers', (SELECT coalesce(jsonb_agg(m ORDER BY m->>'name', m->>'customerId'), '[]') FROM (SELECT gridex_production_settings.customer_money_json_v1(p_company_id, c) m FROM unnest(allowed) c) x
     WHERE m->>'balanceOre' <> '0'),
-  'payouts', (SELECT coalesce(jsonb_agg(j ORDER BY open DESC, at DESC), '[]') FROM (SELECT gridex_production_settings.payout_json_v1(p)
-     || jsonb_build_object('name', gridex_production_settings.customer_money_json_v1(p_company_id, p.customer_id)->>'name') j, p.status IN ('proposed','approved') open, p.proposed_at at
-    FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.customer_id = ANY (allowed)
-    ORDER BY p.status IN ('proposed','approved') DESC, p.proposed_at DESC LIMIT 500) x));
+  -- Every payout that is not finished is here. Only the finished ones are limited, to the latest 500.
+  'payouts', (SELECT coalesce(jsonb_agg(gridex_production_settings.payout_row_v1(x.p) ORDER BY x.open DESC, (x.p).proposed_at DESC, (x.p).id), '[]') FROM (SELECT p, p.status IN ('proposed','approved') open,
+     row_number() OVER (PARTITION BY p.status IN ('proposed','approved') ORDER BY p.proposed_at DESC, p.id) n
+    FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.customer_id = ANY (allowed)) x WHERE x.open OR x.n <= 500),
+  'finishedPayouts', (SELECT count(*) FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.customer_id = ANY (allowed) AND p.status NOT IN ('proposed','approved')));
+END $$;
+-- The payment list, one page at a time. The totals are for the whole company, so the reader can check that no payout is missing.
+CREATE FUNCTION public.ediel_production_approved_payouts_v1(p_company_id uuid, p_actor_user_id uuid, p_after_id uuid DEFAULT NULL, p_limit integer DEFAULT 500) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
+DECLARE payout gridex_production_settings.production_payouts; list jsonb[] := '{}'; hidden integer := 0; hidden_ore numeric := 0; seen integer := 0; last_id uuid; total_count bigint; total_ore numeric;
+BEGIN
+ PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, NULL, false);
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN RAISE EXCEPTION 'production_payout_invalid' USING ERRCODE = '22023'; END IF;
+ SELECT count(*), coalesce(sum(p.amount_ore), 0) INTO total_count, total_ore FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.status = 'approved';
+ FOR payout IN SELECT * FROM gridex_production_settings.production_payouts p WHERE p.company_id = p_company_id AND p.status = 'approved' AND (p_after_id IS NULL OR p.id > p_after_id) ORDER BY p.id LIMIT p_limit LOOP
+  seen := seen + 1; last_id := payout.id;
+  IF (public.gridex_protected_customer_access_v1(p_company_id, p_actor_user_id, payout.customer_id, 'invoice') IN ('none','allowed')) IS TRUE THEN list := list || gridex_production_settings.payout_row_v1(payout);
+  ELSE hidden := hidden + 1; hidden_ore := hidden_ore + payout.amount_ore; END IF;
+ END LOOP;
+ RETURN jsonb_build_object('companyId', p_company_id, 'totalCount', total_count, 'totalOre', total_ore::text, 'rows', to_jsonb(list), 'hiddenCount', hidden, 'hiddenOre', hidden_ore::text,
+  'next', CASE WHEN seen = p_limit THEN last_id END);
 END $$;
 
 CREATE FUNCTION public.ediel_production_customer_balance_v1(p_company_id uuid, p_actor_user_id uuid, p_customer_id uuid) RETURNS jsonb
@@ -704,7 +726,7 @@ END $$;
 -- NY.65, PF.18, NY.64. The specification of the production on an invoice, with the self-billing invoice. A customer who can log in sees it in the portal, and has
 -- agreed to that. Everyone else gets it from a person: the invoice partner's own invoice does not carry it. The system makes one task and never sends anything on its own.
 -- A self-billing invoice without the customer's consent to electronic invoices goes on paper only.
-CREATE UNIQUE INDEX production_specification_task_once ON public.customer_operation_tasks (company_id, (metadata->>'itemId')) WHERE task_type = 'production_specification';
+CREATE UNIQUE INDEX production_specification_task_once ON public.customer_operation_tasks (company_id, (metadata->>'itemId')) WHERE task_type = 'production_specification' AND metadata->>'closedBy' IS DISTINCT FROM 'in_invoice';
 -- The day the customer got the self-billing invoice. The time to object starts here, never before.
 CREATE TABLE gridex_production_settings.self_billing_deliveries (
  company_id uuid NOT NULL,
@@ -792,9 +814,14 @@ LANGUAGE sql SET search_path TO pg_catalog AS $$
   WHERE d.company_id = p_company_id AND p_documents ? d.id::text ON CONFLICT (company_id, document_id) DO NOTHING
 $$;
 -- What a customer should get: an invoice with production, or a self-billing invoice that is not on any invoice that reached the customer.
+-- Each self-billing invoice is sent once. One that is sent, or on its way by e-mail, is not sent again with the invoice; what is left on that invoice is then sent by itself.
 CREATE FUNCTION gridex_production_settings.specification_items_v1(p_company_id uuid) RETURNS TABLE (item_id uuid, invoice_id uuid, customer_id uuid, billing_month text, documents jsonb, paper_only boolean, settled boolean)
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
- WITH offsets AS (
+ WITH handled AS MATERIALIZED (
+  SELECT s.document_id::text id FROM gridex_production_settings.self_billing_deliveries s WHERE s.company_id = p_company_id
+  UNION SELECT y FROM public.customer_operation_tasks t CROSS JOIN LATERAL jsonb_array_elements_text(t.metadata->'documentIds') y
+   WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'closedBy' IS NULL AND t.metadata->>'emailLogId' IS NOT NULL
+ ), found AS (
   SELECT o.*, i.status, i.id iid, coalesce(e.environment, g.environment) environment, s.delivery_status settled_status,
    coalesce((SELECT jsonb_agg(d->'id') FROM jsonb_array_elements(o.section->'parts') p, jsonb_array_elements(coalesce(p->'documents', '[]')) d), '[]') ids,
    coalesce((SELECT bool_or(d->'electronic' IS DISTINCT FROM 'true'::jsonb) FROM jsonb_array_elements(o.section->'parts') p, jsonb_array_elements(coalesce(p->'documents', '[]')) d), false) on_paper
@@ -803,9 +830,11 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
   LEFT JOIN gridex_invoice_groups.drafts g ON g.company_id = i.company_id AND g.invoice_id = i.id
   LEFT JOIN gridex_production_settings.settled_invoices s ON s.company_id = i.company_id AND s.invoice_id = i.id
   WHERE o.company_id = p_company_id AND o.frozen_at IS NOT NULL
+ ), offsets AS (
+  SELECT f.*, EXISTS (SELECT FROM handled h WHERE f.ids ? h.id) started FROM found f
  )
  SELECT o.iid, o.iid, o.customer_id, o.billing_month, o.ids, o.on_paper OR o.settled_status IS NOT NULL, o.settled_status IS NOT NULL FROM offsets o
-  WHERE o.status IN ('issued','sent','paid','overdue','credited') AND o.environment = 'production'
+  WHERE o.status IN ('issued','sent','paid','overdue','credited') AND o.environment = 'production' AND NOT o.started
    AND (jsonb_array_length(o.section->'parts') > 0 OR EXISTS (SELECT FROM jsonb_array_elements(o.notices) n WHERE n->>'periodMonth' IS NOT NULL))
    AND (o.on_paper OR NOT gridex_production_settings.portal_access_v1(p_company_id, o.customer_id))
    -- An invoice with nothing to pay carries the specification itself. It is sent by the company, by e-mail or by a person.
@@ -813,12 +842,13 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  UNION ALL
  SELECT d.id, NULL, d.customer_id, s.period_month, jsonb_build_array(d.id), d.document->'electronic' IS DISTINCT FROM 'true'::jsonb, false
   FROM gridex_production_settings.self_billing_documents d JOIN gridex_production_settings.compensation_statements s ON s.company_id = d.company_id AND s.id = d.statement_id
-  WHERE d.company_id = p_company_id AND NOT EXISTS (SELECT FROM offsets o WHERE o.ids ? d.id::text AND o.status NOT IN ('void','cancelled') AND (o.reversed_at IS NULL OR o.status IN ('issued','sent','paid','overdue','credited')))
+  WHERE d.company_id = p_company_id AND NOT EXISTS (SELECT FROM handled h WHERE h.id = d.id::text)
+   AND NOT EXISTS (SELECT FROM offsets o WHERE o.ids ? d.id::text AND NOT o.started AND o.status NOT IN ('void','cancelled') AND (o.reversed_at IS NULL OR o.status IN ('issued','sent','paid','overdue','credited')))
    AND (d.document->'electronic' IS DISTINCT FROM 'true'::jsonb OR NOT gridex_production_settings.portal_access_v1(p_company_id, d.customer_id))
 $$;
 CREATE FUNCTION public.ediel_run_production_specifications_v1(p_company_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
-DECLARE task record; created integer := 0; closed integer := 0; reason text; mail text; mailed_at timestamptz;
+DECLARE task record; created integer := 0; closed integer := 0; moved integer; reason text; mail text; mailed_at timestamptz;
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'production_settings_forbidden' USING ERRCODE = '42501'; END IF;
  IF NOT EXISTS (SELECT FROM public.companies c WHERE c.id = p_company_id) THEN RAISE EXCEPTION 'production_specification_not_found' USING ERRCODE = 'P0002'; END IF;
@@ -852,29 +882,42 @@ BEGIN
   JOIN public.tenant_email_outbox m ON m.company_id = s.company_id AND m.communication_log_id::text = s.delivery_reference AND m.status = 'sent'
   CROSS JOIN LATERAL jsonb_array_elements(o.section->'parts') p CROSS JOIN LATERAL jsonb_array_elements(coalesce(p->'documents', '[]')) d
   WHERE s.company_id = p_company_id AND s.delivery_status = 'queued' AND d->'electronic' = 'true'::jsonb;
+ -- The self-billing invoice had a task of its own. Now it is on an invoice, and the task for the invoice carries it. A person who is sending it right now keeps the task.
+ UPDATE public.customer_operation_tasks t SET status = 'completed', resolved_at = clock_timestamp(), updated_at = clock_timestamp(), metadata = t.metadata || '{"closedBy":"in_invoice"}'
+  WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'closedBy' IS NULL AND t.metadata->>'emailLogId' IS NULL AND t.metadata->>'invoiceId' IS NULL
+   AND NOT EXISTS (SELECT FROM public.automation_locks l WHERE l.lock_key = 'production-specification:'||p_company_id||':'||(t.metadata->>'itemId') AND l.expires_at > clock_timestamp())
+   AND EXISTS (SELECT FROM gridex_production_settings.specification_items_v1(p_company_id) x WHERE x.invoice_id IS NOT NULL AND x.documents ? (t.metadata->>'itemId'));
+ GET DIAGNOSTICS moved = ROW_COUNT; closed := closed + moved;
  INSERT INTO public.customer_operation_tasks(company_id, customer_id, task_type, priority, title, description, metadata)
  SELECT p_company_id, x.customer_id, 'production_specification', 'normal', 'Skicka specifikationen till kunden',
   CASE WHEN x.paper_only THEN 'Kunden ska ha specifikationen av sin elproduktion på papper.' ELSE 'Kunden kan inte logga in på Mina sidor och ser därför inte specifikationen av sin elproduktion.' END
    ||' Öppna Fakturering, Produktion och "Specifikationer att skicka". Tiden att invända börjar först när den är skickad.',
   jsonb_build_object('itemId', x.item_id, 'invoiceId', x.invoice_id, 'documentIds', x.documents, 'billingMonth', x.billing_month, 'paperOnly', x.paper_only, 'settled', x.settled, 'rule', 'NY.65')
  FROM gridex_production_settings.specification_items_v1(p_company_id) x
- WHERE NOT EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'itemId' = x.item_id::text)
-  AND (jsonb_array_length(x.documents) = 0 OR EXISTS (SELECT FROM jsonb_array_elements_text(x.documents) y WHERE NOT EXISTS (SELECT FROM gridex_production_settings.self_billing_deliveries s
-   WHERE s.company_id = p_company_id AND s.document_id = y::uuid)))
- ON CONFLICT (company_id, (metadata->>'itemId')) WHERE task_type = 'production_specification' DO NOTHING;
+ WHERE NOT EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'itemId' = x.item_id::text AND t.metadata->>'closedBy' IS DISTINCT FROM 'in_invoice')
+  AND NOT EXISTS (SELECT FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'closedBy' IS NULL
+   AND t.metadata->>'itemId' <> x.item_id::text AND x.documents ? (t.metadata->>'itemId'))
+ ON CONFLICT (company_id, (metadata->>'itemId')) WHERE task_type = 'production_specification' AND metadata->>'closedBy' IS DISTINCT FROM 'in_invoice' DO NOTHING;
  GET DIAGNOSTICS created = ROW_COUNT;
  RETURN jsonb_build_object('companyId', p_company_id, 'created', created, 'closed', closed);
 END $$;
 -- The open list, or one item whatever its state. A task that somebody closed by hand stays in the list until the customer has got the specification. A customer with protected identity is counted but not shown to a person without the permission.
-CREATE FUNCTION public.ediel_production_specifications_v1(p_company_id uuid, p_actor_user_id uuid, p_item_id uuid DEFAULT NULL, p_write boolean DEFAULT false) RETURNS jsonb
+CREATE FUNCTION public.ediel_production_specifications_v1(p_company_id uuid, p_actor_user_id uuid, p_item_id uuid DEFAULT NULL, p_write boolean DEFAULT false, p_page integer DEFAULT 1) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
-DECLARE task record; list jsonb := '[]'; hidden integer := 0;
+DECLARE task record; list jsonb := '[]'; hidden integer := 0; total bigint;
 BEGIN
  PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, NULL, coalesce(p_write, true));
+ IF p_page IS NULL OR p_page < 1 THEN RAISE EXCEPTION 'production_specification_invalid' USING ERRCODE = '22023'; END IF;
+ -- The one who is about to send waits for the job that may close the same task.
+ IF p_write AND p_item_id IS NOT NULL THEN
+  PERFORM t.id FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'itemId' = p_item_id::text FOR UPDATE;
+ END IF;
+ SELECT count(*) INTO total FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'closedBy' IS NULL;
  FOR task IN SELECT t.*, i.id AS invoice_id, i.invoice_number, i.invoice_export_item_id FROM public.customer_operation_tasks t
    LEFT JOIN public.customer_invoices i ON i.company_id = t.company_id AND i.id = (t.metadata->>'invoiceId')::uuid
    WHERE t.company_id = p_company_id AND t.task_type = 'production_specification'
-    AND CASE WHEN p_item_id IS NULL THEN t.metadata->>'closedBy' IS NULL ELSE t.metadata->>'itemId' = p_item_id::text END ORDER BY t.created_at, t.id LIMIT 500 LOOP
+    AND CASE WHEN p_item_id IS NULL THEN t.metadata->>'closedBy' IS NULL ELSE t.metadata->>'itemId' = p_item_id::text AND t.metadata->>'closedBy' IS DISTINCT FROM 'in_invoice' END
+   ORDER BY t.created_at, t.id LIMIT 100 OFFSET CASE WHEN p_item_id IS NULL THEN (p_page - 1)::bigint * 100 ELSE 0 END LOOP
   IF (public.gridex_protected_customer_access_v1(p_company_id, p_actor_user_id, task.customer_id, 'invoice') IN ('none','allowed')) IS NOT TRUE THEN hidden := hidden + 1; CONTINUE; END IF;
   list := list || (SELECT jsonb_build_object('companyId', p_company_id, 'itemId', task.metadata->>'itemId', 'invoiceId', task.invoice_id, 'exportItemId', task.invoice_export_item_id, 'customerId', c.id, 'customerNumber', c.customer_number,
     'name', coalesce(nullif(btrim(c.full_name), ''), nullif(btrim(c.company_name), ''), nullif(btrim(c.name), ''), c.customer_number), 'invoiceNumber', task.invoice_number, 'billingMonth', task.metadata->>'billingMonth',
@@ -890,7 +933,7 @@ BEGIN
     || coalesce(gridex_production_settings.specification_recipient_v1(p_company_id, task.invoice_id), jsonb_build_object('method', NULL, 'email', nullif(btrim(c.invoice_email), ''), 'recipient', NULL, 'street', NULL, 'postalCode', NULL, 'city', NULL))
    FROM public.customers c WHERE c.company_id = p_company_id AND c.id = task.customer_id);
  END LOOP;
- RETURN jsonb_build_object('companyId', p_company_id, 'hiddenCustomers', hidden, 'rows', list);
+ RETURN jsonb_build_object('companyId', p_company_id, 'hiddenCustomers', hidden, 'total', total, 'rows', list);
 END $$;
 -- E-mail: the message is in the company's own queue, and the task closes when it is sent. Paper: a person has printed and posted it, and the task closes at once.
 CREATE FUNCTION public.ediel_mark_production_specification_v1(p_company_id uuid, p_actor_user_id uuid, p_item_id uuid, p_method text, p_email_log_id uuid DEFAULT NULL) RETURNS jsonb
@@ -899,7 +942,7 @@ DECLARE task public.customer_operation_tasks;
 BEGIN
  PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, NULL, true);
  IF p_method IS NULL OR p_method NOT IN ('email','paper') OR (p_method = 'email') <> (p_email_log_id IS NOT NULL) THEN RAISE EXCEPTION 'production_specification_invalid' USING ERRCODE = '22023'; END IF;
- SELECT * INTO task FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'itemId' = p_item_id::text FOR UPDATE;
+ SELECT * INTO task FROM public.customer_operation_tasks t WHERE t.company_id = p_company_id AND t.task_type = 'production_specification' AND t.metadata->>'itemId' = p_item_id::text AND t.metadata->>'closedBy' IS DISTINCT FROM 'in_invoice' FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'production_specification_not_found' USING ERRCODE = 'P0002'; END IF;
  PERFORM gridex_production_settings.authorize_money_v1(p_company_id, p_actor_user_id, task.customer_id, true);
  IF task.metadata->>'closedBy' IS NOT NULL OR (p_method = 'email' AND task.metadata->>'emailLogId' = p_email_log_id::text) THEN
@@ -924,13 +967,13 @@ DECLARE routine regprocedure;
 BEGIN
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'gridex_production_settings'
   AND p.proname IN ('settings_writer_v1','settings_reader_v1','terms_by_writer_v1','insert_self_billing_settings_v1','person_name_v1','authorize_money_v1','available_balance_v1',
-   'customer_left_on_v1','payout_warnings_v1','require_payout_mandate_v1','payout_suggestion_v1','next_payout_day_v1','payout_json_v1','customer_money_json_v1','keep_customer_with_balance_v1','final_payout_text_v1','portal_access_v1','specification_recipient_v1','shown_self_billing_v1','shown_section_v1','record_deliveries_v1','specification_items_v1') LOOP
+   'customer_left_on_v1','payout_warnings_v1','require_payout_mandate_v1','payout_suggestion_v1','next_payout_day_v1','payout_json_v1','payout_row_v1','customer_money_json_v1','keep_customer_with_balance_v1','final_payout_text_v1','portal_access_v1','specification_recipient_v1','shown_self_billing_v1','shown_section_v1','record_deliveries_v1','specification_items_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated, service_role', routine);
  END LOOP;
  FOR routine IN SELECT p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public'
   AND p.proname IN ('ediel_save_self_billing_terms_v1','ediel_save_production_settlement_settings_v1','ediel_production_settlement_history_v1','ediel_book_production_balance_v1',
    'ediel_propose_production_payout_v1','ediel_propose_production_payouts_v1','ediel_approve_production_payout_v1','ediel_complete_production_payout_v1',
-   'ediel_production_payout_overview_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1','gridex_read_portal_production_day_v1','ediel_production_month_report_v1',
+   'ediel_production_payout_overview_v1','ediel_production_approved_payouts_v1','ediel_production_customer_balance_v1','gridex_read_portal_production_v1','gridex_read_portal_production_day_v1','ediel_production_month_report_v1',
    'ediel_production_retention_v1','ediel_run_production_final_payouts_v1','ediel_run_production_specifications_v1','ediel_production_specifications_v1','ediel_mark_production_specification_v1') LOOP
   EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', routine);
   EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role', routine);

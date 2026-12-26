@@ -1,19 +1,21 @@
 import Link from 'next/link'
 import { sendSpecificationAction } from '@/app/admin/billing/production/actions'
 import { specificationEmail, type SpecificationList } from '@/lib/production/specification'
+import PageLinks from './PageLinks'
 import SettingsForm from './SettingsForm'
 
 const card = 'space-y-4 rounded-3xl border border-slate-200 bg-white p-6 text-sm shadow-sm', title = 'text-lg font-black text-slate-950'
 const STATE = { queued: 'Mejlet är på väg.', failed: 'Mejlet gick inte fram. Försök igen eller skicka med post.', uncertain: 'Det är osäkert om mejlet kom fram. Skicka med post.' } as const
 
 /** Kunder utan inloggning till Mina sidor. En person skickar, aldrig systemet. */
-export default function SpecificationSection({ list, companyId, canWrite }: { list: SpecificationList | null; companyId: string; canWrite: boolean }) {
+export default function SpecificationSection({ list, companyId, canWrite, page = 1 }: { list: SpecificationList | null; companyId: string; canWrite: boolean; page?: number }) {
   return (
     <section id="specifikationer" className={card}>
       <h2 className={title}>Specifikationer att skicka</h2>
       {list ? <>
         <p>De här kunderna kan inte logga in på Mina sidor eller har inte godkänt elektronisk självfaktura. Skicka därför specifikationen av deras elproduktion för sig. Tiden att invända räknas från den dag du skickar den. Inget skickas av sig självt.</p>
-        {list.hiddenCustomers ? <p className="rounded-2xl bg-amber-50 p-4 text-amber-950">{list.hiddenCustomers} skyddade kunder visas inte för dig.</p> : null}
+        {list.hiddenCustomers ? <p className="rounded-2xl bg-amber-50 p-4 text-amber-950">{list.hiddenCustomers} skyddade kunder visas inte för dig på den här sidan.</p> : null}
+        <PageLinks page={page} total={list.total} name="specifikationer" anchor="specifikationer" />
         {list.rows.map(row => {
           const email = specificationEmail(row), waiting = row.emailLogId !== null
           return (
@@ -28,7 +30,7 @@ export default function SpecificationSection({ list, companyId, canWrite }: { li
             </article>
           )
         })}
-        {list.rows.length || list.hiddenCustomers ? null : <p>Det finns inget att skicka.</p>}
+        {list.total ? null : <p>Det finns inget att skicka.</p>}
       </> : <p role="alert">Listan kunde inte läsas, eller så saknar du behörighet till den.</p>}
     </section>
   )

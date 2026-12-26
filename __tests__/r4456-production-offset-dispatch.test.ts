@@ -41,9 +41,9 @@ beforeEach(async () => {
   await db.exec(`update public.companies set status='active',is_active=true,invoice_export_enabled=true,support_email='kundservice@example.com' where id in ('${id(1)}','${id(2)}')`)
 })
 
-type Way = { provider: 'nordfin' | 'capway_aptic' | 'file_export'; amount: number; delivery?: 'email' | 'paper'; email?: string | null; sender?: boolean; n?: number }
-async function invoice({ provider, amount, delivery, email = 'kund@example.com', sender = true, n = 1 }: Way) {
-  await vat(n); await agreement(n); await statement(n)
+type Way = { provider: 'nordfin' | 'capway_aptic' | 'file_export'; amount: number; delivery?: 'email' | 'paper'; email?: string | null; sender?: boolean; n?: number; electronic?: boolean }
+async function invoice({ provider, amount, delivery, email = 'kund@example.com', sender = true, n = 1, electronic = true }: Way) {
+  await vat(n); await agreement(n, electronic); await statement(n)
   await invoiceDraft({ n, amount, provider })
   await db.exec('set session_replication_role=replica')
   await db.query(`insert into public.pricing_preview_lines(company_id,pricing_run_id,line_type,description,quantity,unit,unit_price_ex_vat,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order)
@@ -92,6 +92,11 @@ describe('nothing to pay', () => {
     const document = await settledInvoiceDocument((await readSettledInvoice(id(1), invoiceId(1)))!)
     expect(document.html).toContain('Testvägen 2'); expect(document.html).toContain('Att betala: 0,00 kr')
     expect(await readSettledInvoice(id(2), invoiceId(1))).toBeNull()
+  })
+  it('by post, never by e-mail, when the customer has not accepted electronic self-billing', async () => {
+    await invoice({ provider: 'nordfin', amount: 40, delivery: 'email', electronic: false })
+    expect((await approveMonth('nordfin')).result).toMatchObject({ approved: 1, sent: 1, failed: 0 })
+    expect(await settled()).toMatchObject([{ delivery_status: 'task', delivery_method: 'paper' }]); expect(await tasks()).toBe(1); expect(await mails()).toEqual([])
   })
   it('without a working address or sender: a case, so that the customer is never left without', async () => {
     await invoice({ provider: 'nordfin', amount: 40, delivery: 'email', email: null })

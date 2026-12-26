@@ -9,6 +9,8 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { EARLIER_AGREEMENTS_SQL } from '@/scripts/helpers/native-fixture-company-identity'
 import { isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
+import { commercialComponentAsPriceComponent, type CommercialPriceComponent } from '@/lib/pricing/commercialModel'
+import { normalizePriceComponent } from '@/lib/pricing/snapshotComponents'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { CLIENT_A, CLIENT_B, OUTSIDER, REGISTRAR, begin, createNewBusinessDatabase, refusal, rollback, seed } from './helpers/newBusinessGateDatabase'
 import { importAgreement, prepareSigning, seedSignable, signOnline, signWebsite, type Signable } from './helpers/signableContractFixture'
@@ -24,7 +26,26 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   [{ label: 'Påminnelseavgift faktura' }, false], [{ label: 'Avgift för kravbrev' }, false], [{ component_code: 'reminder_fee', name: 'Avgift' }, false],
   [{ component_code: 'monthly_fee', name: 'Månadsavgift' }, false], [{ component_type: 'admin_fee', name: 'Administrationsavgift', unit: 'sek_invoice' }, false],
   [{ customer_name: 'Tillval', conditions: { invoice_delivery_methods: ['email', 'paper'] } }, false], [{}, false],
+  // Namnet avgör inte när koden eller typen är en annan känd avgift, eller när namnet säger månadsavgift.
+  [{ component_code: 'monthly_fee', name: 'Månadsavgift inkl. fakturaavgift' }, false], [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift, pappersfaktura ingår' }, false],
+  [{ component_code: 'extra_3', component_type: 'addon', customer_name: 'Månadsavgift inkl. fakturaavgift' }, false], [{ componentType: 'fixed_monthly_fee', name: 'Fast avgift, faktura per e-post ingår, ingen fakturaavgift' }, false],
+  [{ component_code: 'start_fee', name: 'Startavgift, pappersfaktura ingår' }, false], [{ component_code: 'variable_fee', name: 'Rörlig avgift inkl. fakturaavgift' }, false],
+  // Koden säger faktura också när typen är en annan, och en avgift som bara gäller på papper är en avgift för fakturan.
+  [{ component_code: 'paper_invoice', component_type: 'fixed_monthly_fee', name: 'Utskick' }, true], [{ component_code: 'extra_4', component_type: 'fixed_monthly_fee', customer_name: 'Månadsavgift', conditions: { invoice_delivery_methods: ['paper'] } }, true],
+  [{ component_type: 'admin_fee', name: 'Fakturaadministrationsavgift' }, true],
+  // Villkor och kundens namn ligger i metadata på frysta rader.
+  [{ name: 'Utskick', metadata: { component_code: 'extra_2', conditions: { invoice_delivery_methods: ['paper'] } } }, true], [{ name: 'Utskick', metadata: { customer_name: 'Pappersfaktura' } }, true],
+  [{ name: 'Utskick', metadata: { conditions: { invoice_delivery_methods: ['email', 'paper'] } } }, false], [{ name: 'Påminnelse', metadata: { conditions: { invoice_delivery_methods: ['paper'] } } }, false],
+  // En rabatt är ingen avgift.
+  [{ component_code: 'extra_5', component_type: 'discount', customer_name: 'Rabatt utan pappersfaktura' }, false], [{ calculation_type: 'discount_fixed', name: 'Rabatt på fakturaavgift' }, false],
+  [{ calculationType: 'discount_per_kwh', name: 'Fakturaavgift, avdrag' }, false],
 ]
+/** Tillägget som mallen sparar det, så att det går att göra om på samma sätt som i en offert och på en faktura. */
+const addon = (row: Record<string, unknown>) => ({
+  component_reference: 'extra_ref_1', component_code: 'extra_1', component_type: 'addon', customer_name: 'Tillval', invoice_line_name: null, amount: 39, unit: 'sek_invoice', ...row,
+}) as unknown as CommercialPriceComponent
+const remade = (row: Record<string, unknown>) => commercialComponentAsPriceComponent(addon(row), { selected: true, selectionSource: 'customer', eligible: true, siteCount: 1, invoiceDeliveryMethod: 'paper' })
+const frozen = (row: Record<string, unknown>) => normalizePriceComponent({ name: 'Rad', component_type: 'addon', calculation_type: 'fixed_once', amount: 39, unit: 'sek_invoice', ...row })
 const REFUSED = { code: '23514', message: 'consumer_contract_invoice_fee_not_allowed' }
 
 beforeAll(async () => {
@@ -71,6 +92,23 @@ describe('fakturaavgift på elavtal', () => {
   it.each(FEE_ROWS)('databasen och prismotorn läser raden lika: %j', async (row, isFee) => {
     expect(await value('select gridex_is_invoice_fee_component_v1($1::jsonb) as value', [JSON.stringify(row)])).toBe(isFee)
     expect(isInvoiceFeeComponent(row)).toBe(isFee)
+  })
+  it.each(FEE_ROWS.filter(([row]) => 'customer_name' in row || 'conditions' in row))('raden läses lika när den har gjorts om för offert och faktura: %j', async (row, isFee) => {
+    const sql = (value: unknown) => value === null ? null : db.query<{ value: boolean }>('select gridex_is_invoice_fee_component_v1($1::jsonb) as value', [JSON.stringify(value)]).then(read => read.rows[0].value)
+    const offered = remade({ ...row, invoice_line_name: 'Rad på fakturan' }), billed = frozen(row)
+    expect([isInvoiceFeeComponent(offered), await sql(offered)]).toEqual([isFee, isFee])
+    expect([isInvoiceFeeComponent(billed), await sql(billed)]).toEqual([isFee, isFee])
+  })
+  it('en äldre fryst rad utan villkor slås upp i avtalets mall, i samma bolag', async () => {
+    const rows = [{ name: 'Utskick', component_type: 'addon', amount: 39, metadata: { component_reference: 'extra_ref_1', component_code: 'extra_1' } }]
+    const version = '00000000-0000-4000-8000-000000009102'
+    const template = (company: string) => seed(db, `delete from price_components where price_plan_version_id='${version}';
+      insert into price_components(company_id,price_plan_version_id,component_type,name,calculation_type,amount,unit,component_reference,component_code,conditions)
+      values('${company}','${version}','addon','Utskick','per_invoice',39,'sek_invoice','extra_ref_1','extra_1','{"invoice_delivery_methods":["paper"]}')`)
+    await seed(db, `update customer_contracts set invoice_fee_sek=0,price_plan_version_id='${version}',price_snapshot='${JSON.stringify({ price_components: rows })}' where id='${a.contract}'`)
+    expect(await refused(a)).toBe(false)
+    await template(b.company); expect(await refused(a)).toBe(false)
+    await template(a.company); expect(await refused(a)).toBe(true)
   })
   it('länken, webben och inlagda papper från i dag nekas och inget blir tecknat', async () => {
     await fee(a, 19); await fee(b, 19)

@@ -576,7 +576,9 @@ export async function calculateOfferQuote(input: {
           selectedComponents: commercialSelection.components,
         })
       : frozenPriceComponents;
-  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: null, components: exactPriceComponents })) {
+  // Mallens egna tillägg har kvar villkoren, till exempel att avgiften bara gäller faktura på papper.
+  const templateAdditions = commercialModel?.components ?? exactSnapshot.commercial_components;
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: null, components: [...exactPriceComponents, ...(Array.isArray(templateAdditions) ? templateAdditions : [])] })) {
     throw new OfferQuoteError(OFFER_INVOICE_FEE_REFUSED_MESSAGE, "invoice_fee_not_allowed", 422, "offer_reference");
   }
   const snapshotSchema = canonicalSnapshotSchema(exactSnapshot);

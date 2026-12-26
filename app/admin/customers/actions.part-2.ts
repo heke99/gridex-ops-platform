@@ -24,7 +24,7 @@ import { getContractOfferById } from "@/lib/customer-contracts/db"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
-import { OFFER_INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule"
+import { OFFER_INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused, offerFeeRows } from "@/lib/customer-contracts/invoiceFeeRule"
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod"
 
 
@@ -828,7 +828,7 @@ export async function createCustomerGraph(
   const agreedChoice = resolveIntakeSigningChoice(params);
   if (offer && invoiceFeeRefused({
     energyDirection: offer.energy_direction, invoiceFeeSek: params.invoiceFeeSek ?? offer.invoice_fee_sek,
-    components: params.optionalFeeLines?.length ? params.optionalFeeLines : offer.optional_fee_lines, agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
+    components: offerFeeRows(params.optionalFeeLines?.length ? { ...offer, optional_fee_lines: params.optionalFeeLines } : offer), agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
   })) {
     throw createValidationErrorFromFieldErrors({ contractOfferId: OFFER_INVOICE_FEE_REFUSED_MESSAGE });
   }

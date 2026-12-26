@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { resolveInvoiceDeliveryFor } from '@/lib/billing/effectiveInvoiceDelivery';
 import { loadLockedUnderlayPricingWithCore } from '@/lib/pricing/underlayPricingAdapter';
+import { LOCKED_INVOICE_FEE_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule';
 import type { DispatchProvider } from '@/lib/billing/providers/registry';
 type DeliveryArguments = Parameters<typeof resolveInvoiceDeliveryFor>;
 type InvoiceAddress = {
@@ -315,6 +316,7 @@ vi.mock('@/lib/supabase/service', () => ({
         from: (table: string) => new ProjectionQuery(table),
         async rpc(name: string, args: DraftRpcArgs) {
             if (['gridex_acquire_automation_lock', 'gridex_release_automation_lock', 'gridex_billing_month_ready_v1'].includes(name)) return { data: true, error: null }
+            if (name === 'ediel_plan_production_offsets_v1') return { data: [], error: null }
             if (name !== 'gridex_create_invoice_review_draft_v1' && name !== 'gridex_create_capway_invoice_review_draft_v1')
                 throw new Error('Unexpected RPC');
             state.calls.push({
@@ -378,6 +380,8 @@ vi.mock('@/lib/billing/effectiveInvoiceDelivery', async (importOriginal) => {
         }
     };
 });
+const leaveBillingReview = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@/lib/billing/monthlyReview', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/billing/monthlyReview')>(), leaveBillingReview }));
 import { prepareInvoiceDraftsForReview } from '@/lib/billing/invoiceReviewPrepare';
 const run = (provider: DispatchProvider = 'file_export') => prepareInvoiceDraftsForReview({
     companyId: 'company-A',
@@ -1079,4 +1083,28 @@ it('skyddar fakturakörningen när en prisuppgift ger ett oväntat fel',async()=
     expect(result).toMatchObject({created:0,failed:1,errors:[{billingUnderlayId:'underlay-A'}]})
     expect(JSON.stringify(result.errors)).not.toMatch(/UNB\+|19000101|Provgränd/)
     expect(state.calls).toEqual([])
+})
+// r4456: 25.18c
+describe('ett låst pris med en fakturaavgift', () => {
+    const lockedWithFee = async (energyDirection = 'consumption') => {
+        const pricing = await loadLockedUnderlayPricingWithCore({ companyId: 'company-A', billingUnderlayId: 'underlay-A' })
+        vi.mocked(loadLockedUnderlayPricingWithCore).mockResolvedValueOnce({ ...pricing!, energyDirection: energyDirection as never,
+            lines: [{ componentType: 'custom_addon', componentLabel: 'Pappersfaktura', amountSekExVat: 39, metadata: {} }] as never })
+    }
+    it('ger ingen faktura utan ett tydligt fel', async () => {
+        await lockedWithFee()
+        expect(await run()).toMatchObject({ created: 0, failed: 1, errors: [{ billingUnderlayId: 'underlay-A', error: LOCKED_INVOICE_FEE_MESSAGE }] })
+        expect(state.calls).toEqual([])
+    })
+    it('blir ett ärende för kunden i den automatiska körningen', async () => {
+        await lockedWithFee()
+        await prepareInvoiceDraftsForReview({ companyId: 'company-A', billingMonth: '2026-11', environment: 'test', provider: 'file_export', actorUserId: 'actor-A',
+            customerId: 'customer-A', billingUnderlayId: 'underlay-A' }, { id: 'run-A', lockToken: 'token-A' })
+        expect(leaveBillingReview).toHaveBeenCalledExactlyOnceWith('company-A', expect.objectContaining({ customerId: 'customer-A' }), expect.stringContaining(LOCKED_INVOICE_FEE_MESSAGE), 'actor-A')
+        expect(state.calls).toEqual([])
+    })
+    it('berör inte produktion', async () => {
+        await lockedWithFee('production')
+        expect(await run()).toMatchObject({ created: 1, failed: 0 })
+    })
 })

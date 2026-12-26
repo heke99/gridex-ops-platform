@@ -264,7 +264,8 @@ CREATE FUNCTION gridex_production_settings.settlement_form_v1(p_company_id uuid,
 LANGUAGE sql STABLE SET search_path TO pg_catalog AS $$
  SELECT CASE
   WHEN a.choice = 'accepted' THEN 'self_billing'
-  WHEN a.choice = 'own_invoice' THEN 'hold_own_invoice'
+  -- A private customer never sends an invoice. Without accepted terms they get only the deduction.
+  WHEN a.choice = 'own_invoice' AND c.customer_type IS DISTINCT FROM 'private' THEN 'hold_own_invoice'
   WHEN jsonb_typeof(s.result->'lines') IS DISTINCT FROM 'array' OR s.result->'lines' = '[]'::jsonb
    OR EXISTS (SELECT FROM jsonb_array_elements(s.result->'lines') l WHERE l->>'vatStatus' IS DISTINCT FROM 'exempt'
     AND l->>'vatStatus' IS DISTINCT FROM 'taxable') THEN 'hold_vat_status'

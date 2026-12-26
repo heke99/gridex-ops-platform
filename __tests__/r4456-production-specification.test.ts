@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { agreement, db, id, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, groupDraft, invoiceDraft, invoiceId, itemId, openInvoiceGates, plan, refused } from './helpers/productionInvoice'
 
-const io = vi.hoisted(() => ({ sender: 'verified_domain' as string | null, mails: [] as Array<Record<string, string>>, breakAfterQueue: false, companies: [] as string[] }))
+const io = vi.hoisted(() => ({ sender: 'verified_domain' as string | null, mails: [] as Array<Record<string, string>>, breakAfterQueue: false, companies: [] as string[], held: 0 }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   rpc: async (name: string, args: Record<string, unknown>) => {
+    if (name === 'ediel_mark_production_specification_v1') { io.held = await value<number>(`select count(*)::int from public.automation_locks where lock_key=$1`, [`production-specification:${args.p_company_id}:${args.p_item_id}`]) }
     if (name === 'ediel_mark_production_specification_v1' && io.breakAfterQueue) { io.breakAfterQueue = false; return { data: null, error: { message: 'avbrott' } } }
     const keys = Object.keys(args)
     await db.exec('savepoint rpc')
@@ -95,6 +96,8 @@ describe('bilagan och knappen', () => {
   it('skickar inte igen efter ett avbrott, men ett nytt mejl efter ett misslyckat', async () => {
     await approved(); await sent(); await run(); io.breakAfterQueue = true
     await expect(sendSpecification(scope(), invoiceId(1))).rejects.toThrow('avbrott'); expect(await tasks()).toMatchObject([{ status: 'open' }])
+    // Mejlet ligger redan i kön, så det går inte att också markera brevet.
+    expect(await refused(() => markSpecificationPosted(scope(), invoiceId(1)))).toBe('production_specification_email_waiting')
     await sendSpecification(scope(), invoiceId(1)); expect(io.mails).toHaveLength(1)
     expect(await refused(() => markSpecificationPosted(scope(), invoiceId(1)))).toBe('production_specification_email_waiting')
     await outbox('failed'); await run(); expect((await readSpecifications(scope())).rows).toMatchObject([{ emailState: 'failed', emailLogId: null, tries: 1 }])
@@ -150,6 +153,35 @@ describe('självfaktura utan godkänd elektronisk faktura', () => {
     await approved(); await sent(); await run(); const row = (await openSpecification(scope(), invoiceId(1)))!
     const text = (await specificationDocument({ ...row, payouts: [{ amountOre: '24000', status: 'approved', dueOn: '2027-02-26', accountLastDigits: '4321', completedAt: null }] })).text
     expect(text).toContain('Utbetalas 2027-02-26: 240,00 kr till konto som slutar på 4321')
+  })
+})
+
+describe('en specifikation per självfaktura', () => {
+  const early = async (consent = false) => { await vat(1); await agreement(1, consent); const s = await statement(); await value('select public.ediel_issue_production_self_billing_v1($1,$2,$3,$4,$5)', [id(1), id(11), id(21), s, consent]); await run() }
+  const invoice = async () => { await invoiceDraft({ n: 1 }); await plan(1); await approveInvoice(1); await sent() }
+  it('fakturans uppgift tar över när självfakturan inte är skickad', async () => {
+    await early(); await invoice(); expect(await run()).toMatchObject({ created: 1, closed: 1 }); expect(await run()).toMatchObject({ created: 0, closed: 0 })
+    const { rows, total } = await readSpecifications(scope()); expect(total).toBe(1); expect(rows).toMatchObject([{ invoiceId: invoiceId(1), documents: [{ id: expect.any(String) }] }])
+    // Stoppas fakturan behövs självfakturans egen uppgift igen.
+    const old = rows[0].documents[0].id; expect(await refused(() => markSpecificationPosted(scope(), old))).toBe('production_specification_not_found')
+    await sent(1, 'void'); expect(await run()).toMatchObject({ created: 1, closed: 1 }); expect((await readSpecifications(scope())).rows).toMatchObject([{ itemId: old, invoiceId: null }])
+  })
+  it('ger ingen ny uppgift när självfakturan redan är skickad eller är på väg', async () => {
+    await early(); await markSpecificationPosted(scope(), (await readSpecifications(scope())).rows[0].itemId); await invoice(); expect(await run()).toMatchObject({ created: 0, closed: 0 }); expect(await tasks()).toHaveLength(1)
+  })
+  it('väntar med fakturans uppgift medan någon skickar eller mejlet är på väg', async () => {
+    await early(true); const [{ itemId: document }] = (await readSpecifications(scope())).rows; await invoice()
+    await raw(`insert into public.automation_locks(lock_key,company_id,lock_token,expires_at) values ($1,$2,gen_random_uuid(),now()+interval '5 minutes')`, [`production-specification:${id(1)}:${document}`, id(1)])
+    expect(await run()).toMatchObject({ created: 0, closed: 0 })
+    for (const attempt of [() => markSpecificationPosted(scope(), document), () => sendSpecification(scope(), document)]) await expect(attempt()).rejects.toMatchObject({ name: 'AutomationAlreadyRunningError' })
+    await raw('delete from public.automation_locks'); await raw(`update public.customers set invoice_email='kund@example.test' where id=$1`, [id(21)])
+    expect(await sendSpecification(scope(), document)).toMatchObject({ sent: true }); expect(io.held).toBe(1); expect(await run()).toMatchObject({ created: 0, closed: 0 })
+    await outbox('sent'); expect(await run()).toMatchObject({ created: 0, closed: 1 }); expect(io.mails).toHaveLength(1)
+  })
+  it('visar alla uppgifter sida för sida', async () => {
+    await raw(`insert into public.customer_operation_tasks(company_id,customer_id,task_type,priority,title,metadata) select $1,$2,'production_specification','normal','x',jsonb_build_object('itemId',gen_random_uuid(),'documentIds','[]'::jsonb,'billingMonth','2026-01') from generate_series(1,205)`, [id(1), id(21)])
+    const pages = await Promise.all([1, 2, 3].map(page => readSpecifications(scope(), null, false, page))); expect(pages.map(page => [page.total, page.rows.length])).toEqual([[205, 100], [205, 100], [205, 5]])
+    expect(new Set(pages.flatMap(page => page.rows.map(row => row.itemId))).size).toBe(205)
   })
 })
 

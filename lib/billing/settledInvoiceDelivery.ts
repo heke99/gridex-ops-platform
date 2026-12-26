@@ -47,7 +47,9 @@ export async function settledInvoiceDocument(settled: SettledInvoice) {
     !snapshot || !productionOffset || !billingMonth) throw new Error('settled_invoice_invalid')
   const row = buildInvoiceFileRow({ item: context.item, invoice: context.invoice, underlay: context.underlay, lines: context.lines, billingMonth, now: new Date(settled.settled_at),
     site: snapshot.site, meteringPoint: snapshot.metering_point, contract: snapshot.contract, legacyItem: snapshot.distribution, customer: snapshot.customer, productionOffset })
-  return { row, ...renderSettledInvoice(row, issuer(context.company), settled.issued_on) }
+  // En självfaktura utan kundens godkännande av elektronisk form får inte mejlas.
+  const paperOnly = productionOffset.section.parts.some(part => part.documents.some(document => !document.electronic))
+  return { row, paperOnly, ...renderSettledInvoice(row, issuer(context.company), settled.issued_on) }
 }
 
 async function deliver(settled: SettledInvoice, actorUserId: string | null): Promise<SettledInvoice['delivery_status']> {
@@ -57,10 +59,10 @@ async function deliver(settled: SettledInvoice, actorUserId: string | null): Pro
     if (error) throw error
     return status
   }
-  const { row, subject, html, text: body } = await settledInvoiceDocument(settled)
+  const { row, paperOnly, subject, html, text: body } = await settledInvoiceDocument(settled)
   const email = row.email && isInvoiceEmailAddress(row.email) ? row.email : null
   // Utan val gäller e-post när en faktura-e-post finns, som i fakturafilen.
-  const method = row.delivery_method ?? (email ? 'email' : 'paper')
+  const method = paperOnly ? 'paper' : row.delivery_method ?? (email ? 'email' : 'paper')
   if (method === 'paper') {
     const complete = row.street && row.postal_code && row.city
     return save('paper', 'task', complete ? 'Skriv ut fakturan och skicka den med post.' : 'Fakturaadressen är inte fullständig. Komplettera den, skriv ut fakturan och skicka den med post.')
