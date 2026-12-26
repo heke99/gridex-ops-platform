@@ -1,4 +1,5 @@
 // components/admin/customers/contracts/ContractForms.tsx
+import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
 import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
@@ -653,7 +654,7 @@ function CoreContractFields({
             type="date"
             readOnly
             defaultValue={
-              contract.signed_at ? contract.signed_at.slice(0, 10) : ""
+              contract.signed_at ? stockholmDayOf(contract.signed_at) : ""
             }
             className={inputClassName()}
           />
