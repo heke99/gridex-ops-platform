@@ -55,7 +55,7 @@ async function readE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim): Pro
  * cannot be stored now is set aside by the database and is not answered.
  * Each step is saved, so the work can stop after any of them when the time is up.
  */
-export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim, until: number, positiveRequested: boolean) {
+export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim, until: number, positiveRequested: boolean | ((decision: SavedDelivery) => boolean)) {
   const step = async () => {
     const { data, error } = await rpc('gridex_step_e66_point_delivery_v1', claim)
     if (error) throw new Error(`e66_point_delivery_step_failed:${error.message}`)
@@ -91,7 +91,8 @@ export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cla
   if (!evaluated || Date.now() >= until) return paused
   // Accepted IDEs without a requested reply stay unfinalized. They must
   // still be evaluated above, but must never take a rejected IDE's turn.
-  const unanswered = saved.transactions.filter(row => !row.finalized && (row.disposition !== 'accepted' || (row.stored && positiveRequested)))
+  const positive = typeof positiveRequested === 'function' ? positiveRequested(saved) : positiveRequested
+  const unanswered = saved.transactions.filter(row => !row.finalized && (row.disposition !== 'accepted' || (row.stored && positive)))
   // A single APERAK covers a header error. Its individual confirmations
   // can stop between IDEs and resume with the same APERAK in a later turn.
   const whole = saved.transactions.some(row => row.rejection?.scope === 'message')
@@ -120,7 +121,11 @@ export async function resumeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cl
     if (!message || message.company_id !== claim.p_company || message.environment !== claim.p_environment) {
       throw new Error('e66_point_delivery_scope_invalid')
     }
-    const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claim, until, sourceRequestsApplicationAcknowledgement(message))
+    // A fully accepted test file has a positive APERAK plan even without AB.
+    // Reconstruct that plan from the entire saved verdict, never just the remaining IDEs.
+    const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claim, until, saved =>
+      (message.environment === 'test' && saved.transactions.every(row => row.disposition === 'accepted')) ||
+      sourceRequestsApplicationAcknowledgement(message))
     let answered = 0
     // With every IDE set aside only CONTRL is due.
     for (const replies of batches.length ? batches : [[]]) {
@@ -131,11 +136,12 @@ export async function resumeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cl
       const codes = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection
         ? rejection.codes.map(code => ({ code, referenceQualifier: 'TN', referenceNumber: transactionId })) : [])
       const header = rejected.find(row => row.rejection.scope === 'message')?.rejection
+      const positive = replies.some(row => row.disposition === 'accepted')
       await createUtiltsRuntimeAcks({
         actorUserId: claim.p_actor, sourceMessage: message, pointCheckpoint: checkpoint, waitingReplyDeadline: until,
         ackPlan: {
           shouldSendContrl: true, contrlOutcome: 'positive',
-          shouldSendAperak: Boolean(header), aperakOutcome: header ? 'negative' : null,
+          shouldSendAperak: Boolean(header) || positive, aperakOutcome: header ? 'negative' : positive ? 'positive' : null,
           shouldSendUtiltsErr: codes.length > 0, utiltsErrCodes: [...new Set(codes.map(row => row.code))], utiltsErrDetails: codes,
           aperakApplicationErrors: errors, reason: 'Svar enligt det sparade beslutet.',
           ...(header && 'applicationErrors' in header ? { utiltsHeaderRejection: { applicationErrors: header.applicationErrors } } : {}),

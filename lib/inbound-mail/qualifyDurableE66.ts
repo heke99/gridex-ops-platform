@@ -46,7 +46,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed, contrlOnly = false): Promise<QualificationResult> {
+export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed, contrlOnly = false, mayStart?: () => boolean): Promise<QualificationResult> {
   const until = Date.now() + E66_FILE_TURN_MS
   // The local forward migration supplies these RPCs. Generated types remain
   // owned by the official generator for the final migration graph.
@@ -104,6 +104,13 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   let heldForRequestReview = false
   let heldForSg11FormatReview = false
   let pausedDelivery = false
+  // Before the first durable receipt there is no position to yield. Stop at
+  // the engine's last safe start, leave the claim for expiry and start fresh
+  // next run. An early run can use more than one turn to reach this receipt.
+  const mayContinuePointDelivery = () => {
+    if (!(mayStart?.() ?? Date.now() < until)) pausedDelivery = true
+    return !pausedDelivery
+  }
   let mixedResult: 'mixed_qualified' | 'mixed_prelinked_review' | null = null
   const mixedEnabled = scope.environment === 'test' &&
     process.env.GRIDEX_EDIEL_DURABLE_E66_MIXED === '1' &&
@@ -212,12 +219,14 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       },
     } : {}),
     ...(!mixedEnabled ? {
+      mayContinuePointDelivery,
       async commitDurableE66PointDelivery(command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string, positiveRequested: boolean) {
         if (command.p_actor_user_id !== scope.actorUserId || command.p_company_id !== scope.companyId ||
             command.p_environment !== scope.environment || command.p_source_message_id !== sourceId ||
             command.p_message_code !== 'E66' || !uuid.test(assessmentId) || command.p_transactions.length < 2) {
           throw new Error('e66_point_delivery_scope_invalid')
         }
+        if (!mayContinuePointDelivery()) return null
         const saved = await rpc('gridex_commit_e66_point_delivery_v1', {
           ...claimedSource, p_transactions: command.p_transactions, p_assessment: assessmentId,
         })

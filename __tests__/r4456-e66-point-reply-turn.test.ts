@@ -12,7 +12,7 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft:
 vi.mock('@/lib/ediel/utilts/transactionPersistence', async original => ({ ...await original<Record<string, unknown>>(), finalizeUtiltsTransactionAck: io.finalize }))
 vi.mock('@/lib/inbound-mail/readyE66PointDelivery', () => ({ readyE66PointDelivery: io.ready }))
 
-// Bara produktionsformatet. Alla lagringar, utkast och klockslag är lokala provdata.
+// Alla lagringar, utkast och klockslag är lokala provdata.
 const scope = { environment: 'production' as const, actorUserId: randomUUID(), companyId: randomUUID(), mailboxId: randomUUID() }
 const sourceId = randomUUID()
 const accepted = (count: number) => Array.from({ length: count }, (_, i) => ({
@@ -136,4 +136,51 @@ it('startar inget nytt lagringssteg efter 42 sekunder för beslutet', async () =
   stepMs = 0
   expect(await qualifyNextDurableE66(scope)).toEqual(done)
   expect(io.process).toHaveBeenCalledTimes(1)
+})
+
+it.each(['test', 'production'] as const)('BGM med NA efter tio behandlade serier i %s', async environment => {
+  for (const [i, row] of accepted(11).entries()) rows.set(row.transactionId, { ...row, finalized: i < 10 })
+  io.message.mockResolvedValue({ ...message(false), environment, raw_payload: "BGM+E66::260+PROV1+9+NA'" })
+  expect(await qualifyNextDurableE66({ ...scope, environment })).toEqual(done)
+  expect(io.finalize.mock.calls.map(([args]) => [args.transactionId, args.responseType]))
+    .toEqual(environment === 'test' ? [['TN10', 'positive_aperak']] : [])
+  expect(io.prepare.mock.calls.map(([args]) => args.ackFamily))
+    .toEqual(environment === 'test' ? ['CONTRL', 'APERAK'] : ['CONTRL'])
+})
+
+it('45 sekunder före beslutet vid 219 s lämnar hela filen till en tidig tur', async () => {
+  for (const row of accepted(999)) rows.set(row.transactionId, row)
+  const canStart = () => Date.now() < 220_000
+  io.process.mockImplementation(async ({ commitDurableE66PointDelivery }) => {
+    wait(45_000)
+    const turn = await commitDurableE66PointDelivery({
+      p_actor_user_id: scope.actorUserId, p_company_id: scope.companyId, p_environment: scope.environment,
+      p_source_message_id: sourceId, p_message_code: 'E66', p_transactions: [...rows.values()],
+    }, randomUUID(), true)
+    if (!turn) return { ackIds: [] }
+    expect(turn.replies.size).toBe(0)
+    await turn.finish()
+    return { ackIds: [], durableQualificationCommitted: true }
+  })
+  io.rpc.mockResolvedValueOnce({ data: claim() })
+  expect(await qualifyNextDurableE66(scope, undefined, false, canStart)).toEqual(progress)
+  expect(Date.now()).toBe(264_000)
+  expect(io.rpc.mock.calls.map(([name]) => name)).toEqual(['gridex_claim_e66_qualification_v1'])
+  expect(io.prepare).not.toHaveBeenCalled()
+
+  // Utan sparat beslut tar nästa körning ett nytt lås. Samma förarbete får nu plats.
+  vi.setSystemTime(0)
+  io.rpc.mockResolvedValueOnce({ data: claim() }).mockImplementationOnce(async name => {
+    expect(name).toBe('gridex_commit_e66_point_delivery_v1')
+    wait(42_000)
+    return { data: sourceId }
+  })
+  expect(await qualifyNextDurableE66(scope, undefined, false, canStart)).toEqual(progress)
+  expect(Date.now()).toBe(87_000)
+  expect(calls('gridex_commit_e66_point_delivery_v1')).toBe(1)
+  expect(calls('gridex_yield_e66_point_delivery_v1')).toBe(1)
+  expect(calls('gridex_step_e66_point_delivery_v1')).toBe(0)
+  expect(await qualifyNextDurableE66(scope, undefined, false, canStart)).toEqual(done)
+  expect(io.finalize).toHaveBeenCalledTimes(999)
+  expect(io.process).toHaveBeenCalledTimes(2)
 })

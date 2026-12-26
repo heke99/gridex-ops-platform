@@ -1,10 +1,13 @@
 // lib/ediel/matching.ts
 
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import type { GridOwnerDataRequestRow } from '@/lib/cis/types'
 import type { SupplierSwitchRequestRow } from '@/lib/operations/types'
 import { pointsWithOwnId } from '@/lib/ediel/prodat/productDirection'
+import { quotePostgrestValue } from '@/lib/ediel/matching/postgrestFilter'
+import type { Database } from '@/supabase/database.types'
 
 function stringOrNull(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -67,6 +70,99 @@ export async function matchMeteringPointIdByIdentifier(params: {
   const points = pointsWithOwnId((data ?? []) as Array<{ id: string }>, identifiers)
   if (params.requireUnique && points.length !== 1) return null
   return points[0]?.id ?? null
+}
+
+type E66Point = Pick<Database['public']['Tables']['metering_points']['Row'],
+  'id' | 'company_id' | 'meter_point_id' | 'metering_point_id' | 'site_facility_id' | 'ediel_reference' |
+  'product_direction' | 'measurement_type' | 'site_id' | 'grid_owner_id'>
+type E66Match = { meteringPointId: string; siteId: string | null; gridOwnerId: string | null; customerId: string | null }
+
+const pointKeys = ['meter_point_id', 'metering_point_id', 'ediel_reference'] as const
+function pointFilter(ids: string[]) {
+  const values = ids.map(quotePostgrestValue).join(',')
+  return pointKeys.map(column => column + '.in.(' + values + ')').join(',')
+}
+
+/** Leave room for select, the company and pagination in the URL. Measure the encoded
+ * filter, since an identifier can also contain punctuation and non-ASCII text. */
+function* pointGroups(ids: string[]) {
+  let group: string[] = []
+  const fits = (batch: string[]) => new URLSearchParams({ or: '(' + pointFilter(batch) + ')' }).toString().length <= 4096
+  for (const id of new Set(ids)) {
+    if (group.length && (group.length === 32 || !fits([...group, id]))) {
+      yield group
+      group = []
+    }
+    group.push(id)
+  }
+  if (group.length) yield group
+}
+
+async function readPointGroup(companyId: string, ids: string[], mayRead: () => boolean) {
+  const filter = pointFilter(ids)
+  if (new URLSearchParams({ or: '(' + filter + ')' }).toString().length > 4096) throw new Error('e66_point_filter_too_long')
+  const rows = new Map<string, E66Point>()
+  let total: number | null = null
+  do {
+    if (!mayRead()) return null
+    // Several points can carry the same reference. A truncated page can never prove uniqueness.
+    const { data, error, count } = await tenantSelect(companyId, 'metering_points',
+      'id,company_id,meter_point_id,metering_point_id,site_facility_id,ediel_reference,product_direction,measurement_type,site_id,grid_owner_id', { count: 'exact' })
+      .or(filter).order('id').range(rows.size, rows.size + 199)
+    if (error) throw error
+    if (!Array.isArray(data) || count === null || !Number.isSafeInteger(count) || count < 0 ||
+        (total !== null && count !== total) || (!data.length && count > 0)) throw new Error('e66_point_read_incomplete')
+    total = count
+    for (const row of data as E66Point[]) {
+      if (row.company_id !== companyId || !row.id || rows.has(row.id)) throw new Error('e66_point_read_invalid')
+      rows.set(row.id, row)
+    }
+    if (rows.size > total) throw new Error('e66_point_read_invalid')
+  } while (rows.size < total)
+  return [...rows.values()]
+}
+
+/** Multi-IDE E66, scoped to one company. A null result means the whole read must
+ * be repeated, never that a point was absent. Only unique matches are returned. */
+export async function matchE66Points(params: {
+  companyId: string; identifiers: string[]; onPointReadError: (point: string) => void; mayRead: () => boolean
+}): Promise<Map<string, E66Match> | null> {
+  const matches = new Map<string, E66Match>()
+  for (const group of pointGroups(params.identifiers)) {
+    let rows: E66Point[] | null
+    try {
+      rows = await readPointGroup(params.companyId, group, params.mayRead)
+    } catch (error) {
+      if (error && typeof error === 'object' && 'code' in error && error.code === '42501') throw error
+      for (const id of group) params.onPointReadError(id)
+      continue
+    }
+    if (!rows) return null
+    const unique = new Map<string, E66Point>()
+    for (const id of group) {
+      const own = rows.filter(row => pointKeys.some(key => row[key] === id))
+      const points = pointsWithOwnId(own, [id])
+      if (points.length === 1) unique.set(id, points[0])
+    }
+    const sites = uniqueStrings([...unique.values()].map(point => point.site_id))
+    const customers = new Map<string, string | null>()
+    if (sites.length) {
+      if (!params.mayRead()) return null
+      const { data, error, count } = await tenantSelect(params.companyId, 'customer_sites',
+        'id,company_id,customer_id', { count: 'exact' }).in('id', sites)
+      if (error) throw error
+      if (!data || data.length !== count) throw new Error('e66_site_read_incomplete')
+      for (const site of data as Array<{ id: string; company_id: string; customer_id: string | null }>) {
+        if (site.company_id !== params.companyId || !sites.includes(site.id) || customers.has(site.id)) throw new Error('e66_site_read_invalid')
+        customers.set(site.id, site.customer_id)
+      }
+    }
+    for (const [id, point] of unique) {
+      matches.set(id, { meteringPointId: point.id, siteId: point.site_id ?? null,
+        gridOwnerId: point.grid_owner_id ?? null, customerId: customers.get(point.site_id) ?? null })
+    }
+  }
+  return matches
 }
 
 export async function matchMeteringPointForEdielMessage(

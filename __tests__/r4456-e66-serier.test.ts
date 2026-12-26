@@ -586,6 +586,17 @@ it.each([
   await again(payload)
 }, 300000)
 
+it('elva giltiga serier med NA i testmiljön får ett positivt svar var även när filen återupptas', async () => {
+  const series = (await points(11)).map((point, index) => longer(wire(point.external, 3 + index), 1))
+  const payload = file(...series).replace("+9+AB'", "+9+NA'")
+  expect(payload).toContain("+9+NA'")
+  send(payload)
+  expect(await run()).toBe('[]')
+  await expectAnswers(payload, ...series.map(positive))
+  expect(await state(payload)).toMatchObject({ phase: 'points_complete', unqueued: 0, hours: 11 })
+  await again(payload)
+}, 300000)
+
 it('tolv serier: svaren skapas tio åt gången och ett per serie', async () => {
   const series = (await points(12)).map((point, index) => index % 2 ? wrong(wire(point.external, 3, 15)) : wire(point.external, 3, index ? 15 : 14))
   const payload = file(...series)

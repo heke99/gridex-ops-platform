@@ -41,7 +41,7 @@ export async function draftE66Contrls(input: {
       if (await prepareDurableE66TechnicalRejection(scope)) return null
       if (Date.now() >= until) return null
       const { reuse } = await draftDurableE66Contrl(message, actorUserId)
-      if (reuse) await prepareDurableE66TechnicalRejection({ ...scope, reuse })
+      if (reuse && Date.now() < until) await prepareDurableE66TechnicalRejection({ ...scope, reuse })
       return null
     } catch (cause) {
       return `e66-contrl ${sourceId}: ${failureReason(cause)}`

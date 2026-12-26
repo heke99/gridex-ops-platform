@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { draftE66Contrls } from '@/lib/inbound-mail/draftE66Contrls'
 import { draftWaitingE66Replies } from '@/lib/inbound-mail/draftWaitingE66Replies'
 
-const io = vi.hoisted(() => ({ rpc: vi.fn(), message: vi.fn(), contrl: vi.fn(), prepare: vi.fn(), finalize: vi.fn() }))
+const io = vi.hoisted(() => ({ rpc: vi.fn(), message: vi.fn(), contrl: vi.fn(), technical: vi.fn(), prepare: vi.fn(), finalize: vi.fn() }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: io.message }))
-vi.mock('@/lib/ediel/ack/durableE66TechnicalRejection', () => ({ prepareDurableE66TechnicalRejection: async () => false }))
+vi.mock('@/lib/ediel/ack/durableE66TechnicalRejection', () => ({ prepareDurableE66TechnicalRejection: io.technical }))
 vi.mock('@/lib/ediel/flows/durableE66Contrl', () => ({ draftDurableE66Contrl: io.contrl }))
 vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft: io.prepare }))
 vi.mock('@/lib/ediel/utilts/transactionPersistence', async original => ({ ...await original<Record<string, unknown>>(), finalizeUtiltsTransactionAck: io.finalize }))
@@ -17,6 +17,7 @@ const deadline = 265_000
 beforeEach(() => {
   vi.useFakeTimers({ now: 264_000, toFake: ['Date'] })
   vi.resetAllMocks()
+  io.technical.mockResolvedValue(null)
   io.message.mockImplementation(async id => ({
     id, environment: input.environment, company_id: input.companyId, direction: 'inbound', message_family: 'UTILTS', message_code: 'E66',
   }))
@@ -79,4 +80,20 @@ it('inga nya CONTRL påbörjas efter stopptiden och resten finns kvar nästa gå
   expect(await draftE66Contrls(input, deadline)).toEqual([])
   expect(waiting.size).toBe(0)
   expect(io.contrl).toHaveBeenCalledTimes(100)
+})
+
+it('väntar till nästa tur med negativ CONTRL om kontrollen av återanvänd referens tog sista tiden', async () => {
+  const sourceId = randomUUID()
+  io.rpc.mockResolvedValue({ data: [{ sourceId, companyId: input.companyId }] })
+  io.contrl.mockImplementationOnce(async () => {
+    vi.setSystemTime(deadline)
+    return { reuse: true }
+  }).mockResolvedValue({ reuse: true })
+  expect(await draftE66Contrls(input, deadline)).toEqual([])
+  expect(io.technical).toHaveBeenCalledTimes(1)
+  expect(io.technical.mock.calls[0][0].reuse).toBeUndefined()
+  vi.setSystemTime(0)
+  expect(await draftE66Contrls(input, deadline)).toEqual([])
+  expect(io.technical).toHaveBeenCalledTimes(3)
+  expect(io.technical).toHaveBeenLastCalledWith(expect.objectContaining({ sourceId, reuse: true }))
 })

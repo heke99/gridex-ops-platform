@@ -24,7 +24,7 @@ import type { GridOwnerDataRequestRow, MeteringValueRow, OutboundRequestRow } fr
 import type { EdielMessageRow } from '@/lib/ediel/types'
 
 
-import { findE66GridOwnerDataRequest, findMatchingGridOwnerDataRequest, matchMeteringPointForEdielMessage, matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint, type E66RequestReferenceIssue } from '@/lib/ediel/matching'
+import { findE66GridOwnerDataRequest, findMatchingGridOwnerDataRequest, matchE66Points, matchMeteringPointForEdielMessage, matchMeteringPointIdByIdentifier, matchSiteAndCustomerForMeteringPoint, type E66RequestReferenceIssue } from '@/lib/ediel/matching'
 import { utiltsTgtSelections, utiltsTgtReplyCase, getUtiltsAckTransactionTargets, shouldUseTransactionScopedPositiveAperak, type EdielAckScope, type EdielAperakApplicationError } from '@/lib/ediel/ack'
 import { ingestBoundUtiltsMetering, createBoundUtiltsBilling } from '@/lib/ediel/utilts/consumptionSinks'
 import { finalizeUtiltsTransactionAck, resolveUtiltsTransactionId, type UtiltsTransactionPersistenceResult } from '@/lib/ediel/utilts/transactionPersistence'
@@ -1026,11 +1026,16 @@ export async function createUtiltsRuntimeAcks(params: {
   return createdIds
 }
 
-export async function matchUtiltsTransactionsForTenant(params: {
+type TenantMatchInput = {
   onPointReadError?: (point: string) => void
+  mayReadPoints?: () => boolean
   message: EdielMessageRow
   facts: ReturnType<typeof runUtiltsRuntimeForMessage>['facts']
-}): Promise<UtiltsTransactionMatch[]> {
+}
+
+export function matchUtiltsTransactionsForTenant(params: TenantMatchInput & { mayReadPoints?: undefined }): Promise<UtiltsTransactionMatch[]>
+export function matchUtiltsTransactionsForTenant(params: TenantMatchInput): Promise<UtiltsTransactionMatch[] | null>
+export async function matchUtiltsTransactionsForTenant(params: TenantMatchInput): Promise<UtiltsTransactionMatch[] | null> {
   const companyId = stringOrNull(params.message.company_id)
   if (!companyId) return []
 
@@ -1042,6 +1047,14 @@ export async function matchUtiltsTransactionsForTenant(params: {
         gridAreaId: params.facts.gridAreaId,
       }]
 
+  const registry = params.onPointReadError && params.facts.messageCode === 'E66' && transactions.length > 1
+    ? await matchE66Points({
+        companyId, identifiers: transactions.flatMap(tx => stringOrNull(tx.meterPointId) ?? []),
+        mayRead: params.mayReadPoints ?? (() => true), onPointReadError: params.onPointReadError,
+      })
+    : undefined
+  if (registry === null) return null
+
   const matches: UtiltsTransactionMatch[] = []
   for (const [transactionIndex, transaction] of transactions.entries()) {
     const transactionReference = resolveUtiltsTransactionId(
@@ -1050,8 +1063,11 @@ export async function matchUtiltsTransactionsForTenant(params: {
     )
     const externalMeteringPointId = stringOrNull(transaction.meterPointId)
     const externalGridAreaId = stringOrNull(transaction.gridAreaId)
+    const registered = externalMeteringPointId ? registry?.get(externalMeteringPointId) : undefined
     let meteringPointId: string | null
-    if (!externalMeteringPointId) {
+    if (registry) {
+      meteringPointId = registered?.meteringPointId ?? null
+    } else if (!externalMeteringPointId) {
       meteringPointId = transactions.length === 1 ? stringOrNull(params.message.metering_point_id) : null
     } else {
       try {
@@ -1065,9 +1081,9 @@ export async function matchUtiltsTransactionsForTenant(params: {
         meteringPointId = null
       }
     }
-    const siteAndCustomer = meteringPointId
+    const siteAndCustomer = registered ?? (meteringPointId
       ? await matchSiteAndCustomerForMeteringPoint({ meteringPointId, companyId })
-      : null
+      : null)
 
     matches.push({
       transactionReference,

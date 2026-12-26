@@ -175,12 +175,14 @@ function matchedScopes(ast: CanonicalEdifactAst, matches: readonly UtiltsTransac
   return scopes.filter(scope => scopes.every(other => other.meteringPointId !== scope.meteringPointId || (other.objectId === scope.objectId && other.agency === scope.agency)))
 }
 
-async function boundedRead(query: SourceQuery): Promise<QueryResult | null> {
+async function boundedRead(query: SourceQuery, deadline: number): Promise<QueryResult | null> {
+  const remaining = deadline - Date.now()
+  if (remaining <= 0) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
       Promise.resolve(query),
-      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), READ_DEADLINE_MS) }),
+      new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), remaining) }),
     ])
   } catch { return null } finally { if (timer !== undefined) clearTimeout(timer) }
 }
@@ -209,20 +211,32 @@ export async function readReceivedStructuralSources(input: {
   } catch { return report('not_requested', 'incoming_source_scope_unavailable') }
   if (!sender || !receiver || scopes.length === 0) return report('not_requested', 'incoming_source_scope_unavailable')
   const meteringPointIds = [...new Set(scopes.map(scope => scope.meteringPointId))]
-  let result: QueryResult | null
-  try {
-    const select = tenantDb(message.company_id).from('ediel_messages').select(COLUMNS, { count: 'exact' }) as SourceQuery
-    result = await boundedRead(select.eq('environment', message.environment).eq('direction', 'inbound').eq('message_standard', 'edifact')
-      .eq('message_family', 'PRODAT').in('metering_point_id', meteringPointIds).lte('message_received_at', message.message_received_at).limit(MAX_ROWS + 1))
-  } catch { result = null }
-  if (!result || result.error || !Array.isArray(result.data)) return report('read_failed', 'source_read_failed')
-  const rows = result.data
-  // Validate the entire response boundary BEFORE returning any source ID.
-  if (rows.some(row => !record(row) || row.company_id !== message.company_id || row.environment !== message.environment || row.direction !== 'inbound'
-    || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || typeof row.metering_point_id !== 'string' || !meteringPointIds.includes(row.metering_point_id)
-    || !receipt(row.message_received_at) || !notAfter(receipt(row.message_received_at)!, cutoff))) return report('read_failed', 'source_read_failed')
-  if (!Number.isInteger(result.count) || result.count === null || result.count < 0 || result.count > MAX_ROWS || rows.length !== result.count
-    || rows.some(row => !exactId(row.id)) || new Set(rows.map(row => row.id)).size !== rows.length) return report('incomplete', 'source_query_incomplete')
+  // The URL contains all selected UUIDs. Bound each request but keep one
+  // deadline, one row budget and one verdict for the entire source inventory.
+  const deadline = Date.now() + READ_DEADLINE_MS
+  const rows: unknown[] = []
+  const groupSize = 32
+  for (let start = 0; start < meteringPointIds.length; start += groupSize) {
+    if (Date.now() >= deadline) return report('read_failed', 'source_read_failed')
+    const group = meteringPointIds.slice(start, start + groupSize)
+    let result: QueryResult | null
+    try {
+      const select = tenantDb(message.company_id).from('ediel_messages').select(COLUMNS, { count: 'exact' }) as SourceQuery
+      result = await boundedRead(select.eq('environment', message.environment).eq('direction', 'inbound').eq('message_standard', 'edifact')
+        .eq('message_family', 'PRODAT').in('metering_point_id', group).lte('message_received_at', message.message_received_at)
+        .limit(MAX_ROWS + 1 - rows.length), deadline)
+    } catch { result = null }
+    if (Date.now() >= deadline || !result || result.error || !Array.isArray(result.data)) return report('read_failed', 'source_read_failed')
+    // Validate the entire response boundary BEFORE returning any source ID.
+    if (result.data.some(row => !record(row) || row.company_id !== message.company_id || row.environment !== message.environment || row.direction !== 'inbound'
+      || row.message_standard !== 'edifact' || row.message_family !== 'PRODAT' || typeof row.metering_point_id !== 'string' || !group.includes(row.metering_point_id)
+      || !receipt(row.message_received_at) || !notAfter(receipt(row.message_received_at)!, cutoff))) return report('read_failed', 'source_read_failed')
+    if (!Number.isInteger(result.count) || result.count === null || result.count < 0 || result.count > MAX_ROWS - rows.length ||
+      result.data.length !== result.count) return report('incomplete', 'source_query_incomplete')
+    rows.push(...result.data)
+  }
+  if (rows.some(row => !record(row) || !exactId(row.id)) || new Set(rows.map(row => (row as Record<string, unknown>).id)).size !== rows.length)
+    return report('incomplete', 'source_query_incomplete')
   for (const row of rows as Record<string, unknown>[]) {
     const issue = contextIssue(row, cutoff)
     if (issue) return report('read_failed', issue)

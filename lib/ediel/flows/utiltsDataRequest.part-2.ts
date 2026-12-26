@@ -229,9 +229,10 @@ async function processInboundUtiltsMessageOnce(params: {
   ) => Promise<void>
   holdDurableE66PrelinkedMixed?: (assessmentId: string) => Promise<void>
   reviewDurableE66Points?: (missing: string[], readErrors: string[], ordinaryPoints: boolean) => Promise<boolean>
+  mayContinuePointDelivery?: () => boolean
   commitDurableE66PointDelivery?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string, positiveRequested: boolean,
-  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string>; until: number }>
+  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string>; until: number } | null>
   /** The file waits for a decision about the assignment or the energy sharing. */
   holdDurableE66ServiceDecision?: () => Promise<void>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
@@ -330,11 +331,17 @@ async function processInboundUtiltsMessageOnce(params: {
   // payload only; no validation, not counted, not sealed).
   const projection = projectUtiltsRuntimeFacts(message, { canonicalPolicy })
   const pointReadErrors: string[] = []
+  const pointDelivery = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' && projection.facts.transactions.length > 1
+  const pause = () => pointDelivery && params.mayContinuePointDelivery?.() === false
+  const deferred = { message, matchedDataRequest: null, ackIds: [] }
   const transactionMatches = await matchUtiltsTransactionsForTenant({
+    mayReadPoints: params.mayContinuePointDelivery,
     onPointReadError: params.reviewDurableE66Points ? point => pointReadErrors.push(point) : undefined,
     message,
     facts: projection.facts,
   })
+  // A partial registry read must not become a missing point or a national rejection.
+  if (!transactionMatches || pause()) return deferred
   // Each series of a file with several is decided, stored and answered on its own.
   const severalSeries = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' && transactionMatches.length > 1
   let ordinaryPoints = false
@@ -407,6 +414,7 @@ async function processInboundUtiltsMessageOnce(params: {
   }
 
   const finalRuntime = evaluate(runtimeSourceMessage)
+  if (pause()) return deferred
   // The source link is stored only after the SG11 hold decision and before effects.
   const deferLink = severalSeries && !answersSeveral && (ordinaryPoints || !canonicalLinks.requestReview)
   if (!classifyMixed && !deferLink) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
@@ -525,6 +533,7 @@ async function processInboundUtiltsMessageOnce(params: {
     }
     return prepareUtiltsConsumptionContracts({ message: runtimeSourceMessage, runtime, policy: canonicalPolicy,
       matches: transactionMatches, dataRequest, sentRequestPeriod: canonicalLinks.sentRequestPeriod, fallback, allowConsumption: true,
+      pointOwnersRead: pointDelivery && Boolean(params.reviewDurableE66Points) && projection.facts.messageCode === 'E66' && !pointReadErrors.length,
       requestedTransactions })
   }
   // Two positive IDEs are not a partially rejected delivery. Preserve the
@@ -589,7 +598,9 @@ async function processInboundUtiltsMessageOnce(params: {
     throw new Error(answersOwnRequest ? 'e66_request_several_points' : 'e66_point_delivery_unsupported')
   }
   if (deliverPoints && companyId && params.commitDurableE66PointDelivery) {
+    if (pause()) return deferred
     const contracts = await prepareCurrentContracts(answersSeveral ? new Set(canonicalLinks.requestedTransactions) : undefined)
+    if (pause()) return deferred
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
@@ -603,11 +614,13 @@ async function processInboundUtiltsMessageOnce(params: {
     })
     const positiveRequested = (ackPlan.shouldSendAperak && ackPlan.aperakOutcome === 'positive') ||
       sourceRequestsApplicationAcknowledgement(runtimeSourceMessage)
-    const { finish, checkpoint, replies, until } = await params.commitDurableE66PointDelivery({
+    const delivery = await params.commitDurableE66PointDelivery({
       ...command,
       p_transactions: withPointRejections(command.p_transactions, ackPlan,
         answersSeveral ? canonicalLinks.matchedDataRequest?.id ?? null : null, canonicalLinks.requestedTransactions ?? []),
     }, canonicalAssessmentId, positiveRequested)
+    if (!delivery) return deferred
+    const { finish, checkpoint, replies, until } = delivery
     const ackIds = await createUtiltsRuntimeAcks({
       actorUserId, sourceMessage: runtimeSourceMessage, testCaseCode: runtimeTestCaseCode,
       // With every IDE set aside only CONTRL is due, never a reply for the whole message.
