@@ -25,8 +25,8 @@ const stamped = (rawEmail?: string | null) => /^Received:/im.test((rawEmail ?? '
  * mejlet har en mottagningsstämpel. Raden som bär originalet står först: den som redan är behandlad, annars den i
  * brevlådan som svaren sänds från, annars den som sparades först. Innehållet behandlas aldrig en gång till.
  */
-async function copiesOfMail(id: string, environment: 'test' | 'production'): Promise<string[]> {
-  return (await readCopies(id, environment)).map(copy => copy.id)
+async function copiesOfMail(id: string, environment: 'test' | 'production', checkTime?: () => void): Promise<string[]> {
+  return (await readCopies(id, environment, checkTime)).map(copy => copy.id)
 }
 
 // Sidstorleken begränsar bara mängden data i ett anrop. Varje fråga sorterar på id som sista nyckel.
@@ -35,8 +35,8 @@ async function* pages<T>(size: number, read: (first: number, last: number) => Pr
     checkTime?.()
     const { data, error } = await read(first, first + size - 1)
     if (error) throw error
-    checkTime?.()
     if (!data) throw new Error('interchange_reception_unproven')
+    checkTime?.()
     yield data
     if (data.length < size) return
   }
@@ -108,6 +108,8 @@ export async function originalOfSameMail(id: string, environment: 'test' | 'prod
   return { ...first, answersFor: !first.inSendingMailbox && copies.some(copy => copy.id === id && copy.inSendingMailbox) }
 }
 
+// Bara detta avbrott får lämna kopian väntande utan att rapportera ett läsfel.
+export const SAME_MAIL_DEADLINE = Symbol('same_mail_deadline')
 export type SameMailScope = { mailboxId: string; companyId: string | null; environment: 'test' | 'production' }
 
 /** Schemakörningen hämtar väntande svar i sin svarsbrevlåda. Vid en manuell omkörning prövas bara valda mejl. */
@@ -133,6 +135,7 @@ const reusedReference = (): InboundServiceFinding[] => [Object.freeze({ defectId
   message: 'UNB/0020 har redan tagits emot från samma avsändare i samma miljö.', syntaxErrorCode: '26' })]
 
 export async function findInterchangeReferenceReuse(input: {
+  checkTime?: () => void
   requireOwnReception?: boolean
   requireSuccessfulRead?: boolean
   allowUnindexedSource?: boolean
@@ -149,7 +152,10 @@ export async function findInterchangeReferenceReuse(input: {
   if (!input.senderEdielId || !input.interchangeReference) return []
   const sender = input.senderEdielId
   const reference = input.interchangeReference
-  const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) => receivedMail(input.environment, columns)
+  const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) => {
+    input.checkTime?.()
+    return receivedMail(input.environment, columns)
+  }
   const receipts = () => mail('id,received_at,received_at_source')
     .eq('sender_ediel_id', sender).eq('interchange_reference', reference)
   const { data: sample, error } = await receipts().limit(3)
@@ -161,14 +167,14 @@ export async function findInterchangeReferenceReuse(input: {
   }
   if (data.some(row => row.id !== input.inboundEmailMessageId)) {
     // Samma mejl i två brevlådor är en överföring. Bara den först sparade raden prövas mot andra filer.
-    const [first, ...others] = await copiesOfMail(input.inboundEmailMessageId, input.environment)
+    const [first, ...others] = await copiesOfMail(input.inboundEmailMessageId, input.environment, input.checkTime)
     if (first !== input.inboundEmailMessageId) return reusedReference()
     if (others.length) {
       // Jämför övriga överföringar i mottagningsordning utan en obegränsad id-lista i frågans URL.
       const ignored = new Set(others)
       data = []
       for await (const page of pages(100, (start, end) => receipts()
-        .order('received_at', { nullsFirst: true }).order('id').range(start, end))) {
+        .order('received_at', { nullsFirst: true }).order('id').range(start, end), input.checkTime)) {
         data.push(...page.filter(row => !ignored.has(row.id)))
       }
       readAll = true
