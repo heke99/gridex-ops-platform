@@ -40,9 +40,10 @@ afterAll(async () => { await db?.close() })
 // Samma giltiga kund, anläggning och mätpunkt vid varje anrop. Bara handläggaren växlar.
 const decision = (scope: string, scopeId: string | null) =>
   `gridex_register_customer_lifecycle_decision_v1($1,$2,$3,'withdrawal','${scope}',${scopeId ? "'" + scopeId + "'" : 'null'},now(),'Prov')`
+const archive = "gridex_archive_customer_v1($1,$2,$3,'Prov')"
 const calls = [
   decision('customer', null), decision('site', site), decision('metering_point', meter),
-  "gridex_archive_customer_v1($1,$2,$3,'Prov')",
+  archive,
   "gridex_close_customer_lifecycle_v1($1,$2,$3,'terminate',current_date,'Prov','Prov',false)",
   "gridex_close_customer_lifecycle_v1($1,$2,$3,'move_out',current_date,'Prov','Prov',false)",
   "gridex_end_customer_on_request_v1($1,$2,$3,'customer','archive','Prov')",
@@ -65,6 +66,41 @@ it('behåller det delegerade kundavslutet i DB-05', async () => {
   expect((await run(command, delegated)).data).toMatchObject([{ result: { scope_type: 'customer',
     effect: { already_archived: false, closed_sites: 1, closed_metering_points: 1 } } }])
   expect((await run(command, outsider)).error?.code).toBe('42501')
+})
+
+const serviceCaller = `set local role service_role; set local request.jwt.claims='{"role":"service_role"}'`
+const act = (call: string, actor: string) => db.query('select public.' + call + ' as result', [company, customer, actor])
+
+it.each([
+  ...calls.map(call => ({ call, actor: delegated,
+    revoke: `update public.company_memberships set is_active=false where user_id='${delegated}' and company_id='${company}'` })),
+  { call: archive, actor: platform, revoke: `update public.admin_users set is_active=false where user_id='${platform}'` },
+])('prövar bolagsrätten igen efter ändrad mätpunkt för $actor vid $call', async ({ call, actor, revoke }) => {
+  // PGlite har en enda anslutning. Byt behörigheten efter skrivning på en
+  // följdrad, så att en prövning enbart vid kundlåset inte räcker.
+  await db.exec(`begin;
+    create function pg_temp.end_customer_access() returns trigger language plpgsql as $$
+    begin
+      ${revoke};
+      if not found then raise exception 'missing_test_actor'; end if;
+      return null;
+    end $$;
+    create trigger end_customer_access after update of status on public.metering_points
+      for each row when (new.id='${meter}' and new.status='closed') execute function pg_temp.end_customer_access();
+    ${serviceCaller};`)
+  try {
+    await expect(act(call, actor)).rejects.toMatchObject({ code: '42501', message: 'customer_lifecycle_actor_forbidden' })
+  } finally { await db.exec('rollback') }
+})
+
+it.each([member, platform])('tillåter flera beslut och en upprepad arkivering under samma transaktion för %s', async actor => {
+  await db.exec(`begin; ${serviceCaller}`)
+  try {
+    await act(decision('metering_point', meter), actor)
+    await act(decision('site', site), actor)
+    expect((await act(archive, actor)).rows).toMatchObject([{ result: { already_archived: false } }])
+    expect((await act(archive, actor)).rows).toMatchObject([{ result: { already_archived: true } }])
+  } finally { await db.exec('rollback') }
 })
 
 it('behåller kravet på switching.write när handläggaren vill behålla bytet', async () => {
