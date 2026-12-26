@@ -242,6 +242,26 @@ export const CASES: Record<string, Case | Case[]> = {
       insert into gridex_ediel_transport.same_file_requeues_v1(company_id,message_id,outbox_id,may_have_left,actor_user_id) select company_id,ediel_message_id,id,true,'${LOCK}' from public.ediel_outbox` },
   gridex_decide_contrl_after_resend_v1: { args: pick => ({ p_ack_message_id: pick('ediel_messages'), p_outcome: 'first_received', p_note: 'Provets besked' }),
     prepare: () => `insert into public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,status,payload) select company_id,id,'ediel_contrl_after_resend','Prov','open','{}' from public.ediel_messages` },
+  gridex_apply_negative_ack_to_latest_send_v1: {
+    args: pick => ({ p_outbound_request_id: pick('outbound_requests'), p_outbound_message_id: pick('ediel_messages'),
+      p_status: 'syntax_rejected', p_allowed_statuses: ['sent'], p_response_payload: {} }),
+    prepare: () => `${message('PRODAT', 'Z09', 'outbound', 'message_sent_at=now()')};
+      update public.outbound_requests set status='sent';
+      update public.ediel_messages m set outbound_request_id=r.id from public.outbound_requests r where r.company_id=m.company_id`,
+  },
+  // Skapa ett eget svar per bolag med utkorgsradens id så att provet kan byta svaret och originalet var för sig.
+  // De egna id:na når fram till kontrollen av ett föråldrat sändningsförsök.
+  gridex_apply_decided_contrl_v1: {
+    args: pick => ({ p_ack_message_id: pick('ediel_outbox'), p_source_message_id: pick('ediel_messages') }),
+    prepare: () => `${message('PRODAT', 'Z09', 'outbound', 'message_sent_at=now()')};
+      update public.ediel_outbox set environment='test',current_send_attempt_id=null;
+      insert into public.ediel_messages(id,company_id,direction,environment,message_family,message_code)
+        select id,company_id,'inbound','test','CONTRL','CONTRL' from public.ediel_outbox;
+      insert into public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,status,payload)
+        select company_id,id,'ediel_contrl_after_resend','Prov','resolved',
+          jsonb_build_object('originalMessageId',ediel_message_id,'outboxId',id,'sendAttemptId','${LOCK}',
+            'context','{}'::jsonb,'decision',jsonb_build_object('outcome','rejected')) from public.ediel_outbox`,
+  },
   ediel_requeue_bound_outbound_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
   ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
   ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),
