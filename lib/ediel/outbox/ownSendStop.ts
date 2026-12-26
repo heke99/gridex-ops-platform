@@ -14,7 +14,7 @@ type Message = Pick<EdielMessageRow, 'id' | 'company_id' | 'direction' | 'messag
 export async function ownSendStop(message: Message, now: Date = new Date()): Promise<{ kind: 'deadline' | 'unavailable'; reason: string } | null> {
   const passed = ownSendDeadlinePassed(message, now)
   const deadline = (text: string) => ({ kind: 'deadline', reason: `${OWN_SEND_DEADLINE_PASSED}: ${text}` }) as const
-  // Följer Z09B en ny leverans räknas fristen från det planerade bytet, inte från datumet i meddelandet. Därför frågas databasen alltid.
+  // Följer Z09B en ny leverans räknas fristen från det planerade bytet, och annars från datumet i meddelandet. Därför frågas databasen alltid.
   if (!message.company_id || message.direction !== 'outbound' || message.message_family !== 'PRODAT' || !isBalanceChangeNotice(message)) return passed ? deadline(passed) : null
   const unavailable = { kind: 'unavailable', reason: OWN_SEND_CHECK_UNAVAILABLE } as const
   try {

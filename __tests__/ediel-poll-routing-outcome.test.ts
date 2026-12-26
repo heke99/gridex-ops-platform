@@ -161,6 +161,7 @@ describe('durable E66 peak review in platform history', () => {
       if (name === 'gridex_drain_sealed_e66_request_v1') return { data: null, error: null }
       if (name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
       if (name === 'gridex_e66_without_contrl_v1') return { data: [], error: null }
+      if (name === 'gridex_e66_waiting_replies_v1') return { data: [], error: null }
       if (name === 'gridex_pending_e66_replies_v1') return { data: [], error: null }
       throw new Error(name)
     })
