@@ -27,6 +27,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
   await applyForwardMigration(db, '20270120673001_inbound_answers_waiting')
+  await applyForwardMigration(db, '20270120679001_answers_in_arrival_order')
 }, 240_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => seed(`delete from gridex_inbound_answers.waiting; delete from ediel_messages; delete from companies;
@@ -72,6 +73,12 @@ it('en avbruten körning låser inget för alltid, och ett meddelande som avbryt
   expect((await claim([])).sources).toEqual([])
   // Brevlådans omtag hämtar det igen.
   expect((await claim([1])).sources).toEqual([1])
+})
+
+it('filer från samma hämtning besvaras i den ordning de kom, oavsett id', async () => {
+  await put([{ n: 1, company: 1 }, { n: 2, company: 2 }, { n: 3, company: 1 }, { n: 4, company: 1 }])
+  await seed([[3, 1], [2, 2], [4, 3], [1, 4]].map(([n, minute]) => `update ediel_messages set message_received_at='2027-07-05T10:0${minute}:00Z' where id='${id(n)}'`).join(';'))
+  expect((await claim([1, 2, 3, 4])).sources).toEqual([3, 2, 4, 1])
 })
 
 it('miljö och riktning hålls isär, och bara tjänsten får använda listan', async () => {

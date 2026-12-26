@@ -2591,7 +2591,7 @@
     "app/api/cron/reconciliation/end-to-end/route.ts:76#if (!authorizeScheduledRequest({",
     "app/api/internal/customer-operations/cron/route.ts:31#function authorized(request: NextRequest) {",
     "app/api/internal/ediel/release-receipt/route.ts:13#function authorized(request: NextRequest): boolean {",
-    "app/api/internal/email/outbox/process/route.ts:29#const authorization = request.headers.get('authorization') ?",
+    "app/api/internal/email/outbox/process/route.ts:33#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/inbound-mail/cron/route.ts:12#function isAuthorized(request: NextRequest): boolean {",
     "app/api/internal/manual-email/outbox/process/route.ts:27#const authorization = request.headers.get('authorization') ?",
     "app/api/internal/manual-inbound/cron/route.ts:38#const authorization = request.headers.get('authorization') ?",

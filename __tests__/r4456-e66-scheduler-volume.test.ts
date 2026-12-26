@@ -1,14 +1,16 @@
 // r4456: 6.3, NY.54, TR.08
 // Fördelningen av mottagna E66 vid stor volym. Riktig databas, syntetiska rader utan verkligt innehåll.
+import { readFileSync } from 'node:fs'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
-import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { prepareServiceRole } from './helpers/pgliteServiceClient'
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {} }))
 
 const id = (prefix: string, n: number) => `${prefix}000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const MAILBOX = id('69', 1), ACTOR = id('99', 1)
+/** Databasbilden för samling 14, alltså före ändringarna som jämförs. Senare bilder innehåller dem redan. */
+const BEFORE = 'fe88a9102'
 let db: PGlite
 const seed = (sql: string) => db.exec(`set session_replication_role = replica; ${sql}; set session_replication_role = origin;`)
 type Plan = { scopes: { companyId: string; mailboxId: string }[]; ownedSources: string[] }
@@ -29,7 +31,7 @@ const files = (company: number, from: number, to: number, phase = 'qualification
     from gridex_ediel_inbound_receptions.receptions r where r.source_message_id between '${id('66', from)}' and '${id('66', to)}'`)
 
 beforeAll(async () => {
-  db = await createFullCanonicalDatabase()
+  db = await createFullCanonicalDatabase(BEFORE)
   await prepareServiceRole(db)
   await seed(`insert into companies(id,name,status) select ('10000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'Prov '||n,'active' from generate_series(1,20) n;
     insert into ediel_mailboxes(id,mailbox_name,email_address,environment,is_shared_platform_mailbox,poll_interval_minutes) values('${MAILBOX}','prov','prov@example.test','production',true,5)`)
@@ -45,7 +47,7 @@ it('ger samma svar som förut, och tar alla bolag med arbete', async () => {
   // Bolag 20 saknar behörighet och bolag 4 har bara färdiga filer. Den färdiga filen ägs ändå av stegen.
   expect(before.ownedSources).toEqual([1, 301, 305].map(n => id('66', n)))
   await expect(plan(100)).rejects.toThrow('e66_scheduler_scope_required')
-  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns']) await applyForwardMigration(db, name)
+  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns']) await db.exec(readFileSync(`supabase/migrations/${name}.sql`, 'utf8'))
   expect(await plan(12, sources)).toEqual(before)
   expect((await plan(2)).companies).toEqual([1, 2])
   expect((await plan(12, [], id('10', 3))).companies).toEqual([3])

@@ -35,7 +35,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await prepareServiceRole(db)
   await db.exec(readFileSync('supabase/migrations/20261223700300_ediel_rule_edition_z13s_repeat.sql', 'utf8'))
-  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns']) await applyForwardMigration(db, name)
+  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns', '20270120679001_answers_in_arrival_order']) await applyForwardMigration(db, name)
 }, 240_000)
 afterAll(async () => { await db?.close() })
 beforeEach(() => seed(`delete from ediel_smtp_throttle_waits; delete from ediel_outbox; delete from ediel_messages; delete from companies;
@@ -106,6 +106,14 @@ it('när brevlådan väntar hämtas inget, och den väntan räknas inte som bola
   expect(await claim()).toBeNull()
   await seed('delete from gridex_ediel_transport.mailbox_hold_v1')
   expect(await claim()).toBe(1)
+})
+
+it('den äldsta filens CONTRL går först också när svaren skapades i en annan ordning', async () => {
+  await put([{ n: 1, company: 2, family: 'CONTRL', code: 'CONTRL', source: 2 }, { n: 2, family: 'CONTRL', code: 'CONTRL', source: 3 }, { n: 3, family: 'CONTRL', code: 'CONTRL', source: 1 }])
+  await seed([[1, 1], [2, 2], [3, 1]].map(([file, own]) => `insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at)
+    values('${id(file + 200000)}','${company(own)}','production','inbound','edifact','PRODAT','Z03','received','prov','2027-07-05T09:5${file}:00Z')`).join(';'))
+  // Fil 1 och 3 hör till bolag 1. Bolagen turas sedan om.
+  expect(await drain()).toEqual([3, 1, 2])
 })
 
 it('bara servicerollen når de nya funktionerna', async () => {
