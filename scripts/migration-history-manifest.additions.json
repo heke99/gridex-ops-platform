@@ -947,7 +947,7 @@
     "20270120661031_once_fee_on_replacement_invoice.sql": "67bdb875a830e66dfa173282f5a0938417836cbb8a6e24fb317a8c771dfaddbe",
     "20270120662001_receipt_production_without_contract.sql": "20c493ea919b017a5798e7b0c4856e649d886187d9a65e8a19721e507ae5e64c",
     "20270120663001_ediel_outbox_turns.sql": "abf37cc4ba84a169b05cb962b2ae28d0067ed4c59c9f0d347087ad2dbc7f2a31",
-    "20270120663101_e66_large_files.sql": "4b1713a9f3388b6a269ef41c3fa0513687d61976bf37d86e21d0fd9e39c82054",
+    "20270120663101_e66_large_files.sql": "dc0c46d8d417d859aaf805f84984be21f5ba67be28d44bd84ed78da9c7fc3ed3",
     "20270120664001_invoice_file_handoff.sql": "d6b08bf2dd4abb7081bf45bbf77223b8d17f273921ca7d827ebcc20e3058f403",
     "20270120664101_production_credit_question_closed.sql": "8dfe43cb89578747818baf4e41a075a751a56ac2c2172cfedfca609573e01d3e",
     "20270120665001_ediel_requeue_keeps_origin.sql": "c894aae49fad713270b5018124aeffb2f171e5e5ccf2caa4924a9c0a498b0db9",
@@ -964,12 +964,13 @@
     "20270120672001_e66_service_company_series.sql": "5cca6c490557a5a2820f65c6157872ed0210ba1dc86e82e69db074e52b35acb9",
     "20270120672101_e66_older_file_after_decisions.sql": "0e7586e6c6a989465c6367d6ac6ff92de2f201f72477bbc857542dde882bd544",
     "20270120673001_inbound_answers_waiting.sql": "0ae0c32973ecb0a06c10b2e1298326a65b1b015aac02c7a2d2c75012688d2c5b",
-    "20270120673101_e66_checks_before_lock.sql": "f31f2e16cb76aea2406a0017149749bdb87478fd476d3488a2d58c7a1b7ccb52",
-    "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790",
+    "20270120673101_e66_checks_before_lock.sql": "4044b60fb8b8af0fc54378b85b505999a13e83c83ca7b187f8add3814319182f",
+    "20270120674001_invoice_group_prices_locked_together.sql": "3fb4819ca6e9806f988b89d449f8809ec46ab6a1ad3fcc317a7c1df83219da6e",
     "20270120675001_method_watch_after_resend.sql": "b214c7fedf0b0909502db7d961a13b6b2c15abf858b23c9c64b6e9bad437e584",
     "20270120676001_invoice_handoff_lock_order.sql": "58f89ef3a8e483dca58b3460b25fbef76ec622bd7a14faeea83b3ef9402fe2e7",
     "20270120676101_fee_billed_on_invoice.sql": "6fb44a4358ae15fe639221b7efcc8aeda0ef324e10a2bedcc80f75bdfe518c85",
     "20270120676201_stopped_delivery_is_not_last_in_line.sql": "5c3b9941587ee96a9b0a26c9144e3723584619658792b7ed02622c1e63489e55",
-    "20270120678001_e66_answers_per_series.sql": "5f05b9955ccafe72622830a76f0ecdad45aa17f5b64bde8b3d3408022beb3f97"
+    "20270120678001_e66_answers_per_series.sql": "5f05b9955ccafe72622830a76f0ecdad45aa17f5b64bde8b3d3408022beb3f97",
+    "20270120679001_answers_in_arrival_order.sql": "03901091662bc16b51869cf08f7cd873f8cafb0e0e329edce6e6627f11d03456"
   }
 }
