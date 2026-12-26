@@ -413,6 +413,11 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_decide_production_credit_v1: { args: () => ({ p_decision: 'own', p_reason: 'Kontrollerat' }), prepare: () => raisedCredit },
   gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
   gridex_approve_consolidated_invoice_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }), prepare: () => 'delete from gridex_billing_source.price_series_invoice_drafts' },
+  gridex_lock_invoice_group_pricing_v1: { args: pick => ({ p_billing_month: '2026-12', p_pricing_run_ids: [pick('pricing_runs')] }),
+    // Provraderna i båda bolagen är ett räknat underlag med samlingsfaktura för månaden.
+    prepare: () => `set local session_replication_role=replica; update public.customer_contracts set consolidated_invoice=true;
+      update public.billing_underlays set underlay_year=2026,underlay_month=12,energy_direction='consumption',settlement_type='invoice';
+      update public.pricing_runs set status='success'; set local session_replication_role=origin;` },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),
