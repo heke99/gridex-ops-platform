@@ -7,7 +7,7 @@ import type { PGlite } from '@electric-sql/pglite'
 export type Side = 'A' | 'B'
 export type Row = Record<string, unknown>
 export type RowOverrides = Record<string, (side: Side, graph: SeedGraph) => Row>
-type Column = { name: string; type: string; notnull: boolean; hasDefault: boolean; generated: boolean; enumFirst: string | null }
+type Column = { name: string; type: string; notnull: boolean; hasDefault: boolean; randomUuid: boolean; generated: boolean; enumFirst: string | null }
 type Table = { name: string; columns: Column[]; primary: string[] }
 type ForeignKey = { source: string; columns: string[]; target: string; targets: string[] }
 
@@ -43,9 +43,11 @@ export class SeedGraph {
 
 async function readTables(db: PGlite) {
   const tables = new Map<string, Table>()
-  const rows = (await db.query<{ rel: string; name: string; type: string; notnull: boolean; has_default: boolean; generated: boolean; enum_first: string | null; pk: boolean }>(`
+  const rows = (await db.query<{ rel: string; name: string; type: string; notnull: boolean; has_default: boolean; random_uuid: boolean; generated: boolean; enum_first: string | null; pk: boolean }>(`
     select n.nspname||'.'||c.relname as rel, a.attname as name, format_type(coalesce(nullif(t.typbasetype,0),a.atttypid),null) as type, a.attnotnull as notnull,
       a.atthasdef as has_default, (a.attgenerated<>'' or a.attidentity='a') as generated,
+      (a.atttypid = 'uuid'::regtype and exists (select from pg_attrdef d where d.adrelid=a.attrelid and d.adnum=a.attnum
+        and pg_get_expr(d.adbin,d.adrelid)='gen_random_uuid()')) as random_uuid,
       (select e.enumlabel from pg_enum e where e.enumtypid=a.atttypid order by e.enumsortorder limit 1) as enum_first,
       exists(select 1 from pg_constraint k where k.conrelid=c.oid and k.contype='p' and a.attnum=any(k.conkey)) as pk
     from pg_class c join pg_namespace n on n.oid=c.relnamespace join pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.attisdropped
@@ -53,7 +55,7 @@ async function readTables(db: PGlite) {
     where c.relkind='r' and (n.nspname='public' or n.nspname like 'gridex\\_%') order by c.oid,a.attnum`)).rows
   for (const row of rows) {
     const table = tables.get(row.rel) ?? { name: row.rel, columns: [], primary: [] }
-    table.columns.push({ name: row.name, type: row.type, notnull: row.notnull, hasDefault: row.has_default, generated: row.generated, enumFirst: row.enum_first })
+    table.columns.push({ name: row.name, type: row.type, notnull: row.notnull, hasDefault: row.has_default, randomUuid: row.random_uuid, generated: row.generated, enumFirst: row.enum_first })
     if (row.pk) table.primary.push(row.name)
     tables.set(row.rel, table)
   }
@@ -156,6 +158,9 @@ export async function seedTwoCompanyGraph(db: PGlite, overrides: RowOverrides): 
         if (column.generated || row[column.name] !== undefined) continue
         if (column.type === 'uuid' && NAMED[column.name] && (column.notnull || !LEAVE_EMPTY.test(column.name) && !column.hasDefault)) { row[column.name] = fixedId(side, `public.${NAMED[column.name]}`); continue }
         if (column.type === 'uuid' && USER_COLUMN.test(column.name) && (column.notnull || !LEAVE_EMPTY.test(column.name))) { row[column.name] = MEMBER[side]; continue }
+        // Även t.ex. operation_id måste bära rätt bolagsmarkör. Ett slumpat
+        // värde för A kan börja på b och förväxlas med data från B.
+        if (column.randomUuid) { row[column.name] = fixedId(side, `${name}.${column.name}`); continue }
         if (column.hasDefault || !column.notnull && !table.primary.includes(column.name)) {
           // Sådant som skulle röja bolag B om det kom ut hos A märks även när kolumnen är frivillig.
           if (!column.hasDefault && column.type === 'text' && /^(name|title|description|note|notes|email|first_name|last_name)$/.test(column.name)) row[column.name] = `${MARK[side]}-${column.name}`
