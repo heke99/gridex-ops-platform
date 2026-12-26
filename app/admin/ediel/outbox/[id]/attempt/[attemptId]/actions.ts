@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect, unstable_rethrow } from 'next/navigation'
 import { requeueEdielOutboundAction } from '@/app/admin/platform/go-live/edielGateActions'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { requeueRefusal, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { isRequeued, requeueRefusal, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
 import { CONTACT_CHANNELS, readResendContactForOutbox, readWithdrawalWatchForOutbox, recordWithdrawalFact, saveCounterpartyFact, WithdrawalFactError, type WithdrawalContact } from '@/lib/ediel/sla/withdrawalWatch'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { stockholmDateTimeInputToUtc } from '@/lib/time/stockholm'
@@ -72,7 +72,7 @@ export async function requeueAttemptAction(form: FormData): Promise<void> {
     const request = new FormData()
     request.set('company_id', companyId); request.set('outbox_id', outboxId); request.set('reason', text(form, 'reason'))
     try {
-      await requeueEdielOutboundAction(request)
+      outcome = await requeueEdielOutboundAction(request)
     } catch (error) {
       unstable_rethrow(error)
       outcome = requeueRefusal(error)
@@ -82,5 +82,5 @@ export async function requeueAttemptAction(form: FormData): Promise<void> {
   const path = `/admin/ediel/outbox/${outboxId}/attempt/${attemptId}`
   revalidatePath(path)
   revalidatePath('/admin/ediel/outbox')
-  redirect(`${path}?status=${outcome === 'requeued' ? 'ok' : 'error'}&message=${outcome}#omsandning`)
+  redirect(`${path}?status=${isRequeued(outcome) ? 'ok' : 'error'}&message=${outcome}#omsandning`)
 }

@@ -119,6 +119,8 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20261230100000_ediel_resend_requires_proof_of_loss')
+  await applyForwardMigration(io.db, '20270120656001_ediel_unsent_outbox_retry')
+  await applyForwardMigration(io.db, '20270120665001_ediel_requeue_keeps_origin')
   // Granskningsloggens egen trigger ska gälla även när kopieringens radtriggrar är avstängda.
   await io.db.exec('alter table audit_logs enable always trigger audit_logs_normalize_context_v1')
   await io.db.exec(`set session_replication_role = replica;

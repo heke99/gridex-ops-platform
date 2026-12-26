@@ -91,6 +91,7 @@ export const CROSS_COMPANY: Record<string, string> = {
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  gridex_ediel_resend_evidence_v1: 'Svarar bara för en rad med ett utgående meddelande. Provraden saknar det. Två bolag prövas i ediel-r4456-resend-proof-of-loss.',
   canonical_actor_is_platform_admin: 'Svarar bara om en person är plattformens administratör. En vanlig handläggare får nej, oavsett bolag.',
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
     'ediel_apply_permission_source_v1', 'ediel_permission_source_is_current_v1', 'ediel_create_assigned_prodat_header_negative_v1',
