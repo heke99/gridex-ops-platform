@@ -8,6 +8,7 @@ DECLARE
   other_c uuid := gen_random_uuid();
   customer uuid := gen_random_uuid();
   actor uuid := gen_random_uuid();
+  other_actor uuid := gen_random_uuid();
   site uuid := gen_random_uuid();
   mp uuid := gen_random_uuid();
   sw uuid;
@@ -18,6 +19,12 @@ BEGIN
   INSERT INTO auth.users(id,aud,role,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at,is_sso_user,is_anonymous)
   VALUES(actor,'authenticated','authenticated','lifecycle-actor@example.invalid',now(),'{}','{}',now(),now(),false,false);
   INSERT INTO public.companies(id,name,status) VALUES(c,'Lifecycle synthetic A','active'),(other_c,'Lifecycle synthetic B','active');
+  INSERT INTO auth.users(id,email,email_confirmed_at) VALUES
+    (other_actor,other_actor::text||'@example.invalid',now());
+  INSERT INTO public.user_profiles(id,user_status) VALUES(actor,'active'),(other_actor,'active')
+    ON CONFLICT(id) DO UPDATE SET user_status='active';
+  INSERT INTO public.company_memberships(company_id,user_id,membership_role,status,is_active,accepted_at)
+    VALUES(c,actor,'member','active',true,now()),(other_c,other_actor,'member','active',true,now());
   INSERT INTO public.customers(id,company_id,customer_number,name,customer_type)
   VALUES(customer,c,'LC-A','Lifecycle customer','private');
   INSERT INTO public.customer_sites(id,company_id,customer_id,site_name,site_type,status,country)
@@ -38,7 +45,13 @@ BEGIN
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
   BEGIN
-    PERFORM public.gridex_close_customer_lifecycle_v1(other_c, customer, actor, 'move_out', current_date, null, 'note', false);
+    PERFORM public.gridex_close_customer_lifecycle_v1(c, customer, other_actor, 'move_out', current_date, null, 'note', false);
+    RAISE EXCEPTION 'actor from another company accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+  -- A valid member of B cannot act on a customer belonging to A.
+  BEGIN
+    PERFORM public.gridex_close_customer_lifecycle_v1(other_c, customer, other_actor, 'move_out', current_date, null, 'note', false);
     RAISE EXCEPTION 'cross-tenant close allowed';
   EXCEPTION WHEN no_data_found THEN NULL; END;
 
