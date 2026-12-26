@@ -214,17 +214,24 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
   })
 
   it('ett stort meddelande läses före låsen: samma läsning, ny när texten ändras, och borta när anropet är klart', async () => {
-    const readers = ['gridex_utilts_binding.wire_tokens_v1(raw)', 'gridex_received_sources.wire_tokens_bounded_v1(raw,10000)', 'gridex_ack_authority.wire_v1(raw)', 'gridex_ediel_technical_ack.envelope(raw)', 'gridex_received_sources.normal_switch_wire_v1(raw)']
-    const read = (raw: string) => rows(`select ${readers.map((own, index) => `md5(${own}::text) r${index}`)} from (select $1::text raw)own`, [raw])
+    const readers = [
+      'gridex_utilts_binding.wire_tokens_v1(raw)', 'gridex_received_sources.wire_tokens_bounded_v1(raw,10000)',
+      'gridex_ack_authority.wire_v1(raw)', 'gridex_ediel_technical_ack.envelope(raw)',
+      'gridex_ediel_ack_guide.original_parties_v1(raw)', 'gridex_received_sources.normal_switch_wire_v1(raw)',
+    ]
+    const read = async (raw: string, db: Pick<PGlite, 'query'> = io.db) =>
+      (await db.query(`select ${readers.map((own, index) => `md5(${own}::text) r${index}`)} from (select $1::text raw)own`, [raw])).rows
     const wire = mailWire(clientA, { code: 'Z05', objects: many(200, { reason: 'Z22' }) }), changed = wire.replace(/-7'/, "-7X'")
     expect(wire.length).toBeGreaterThan(32_768)
     const plain = [await read(wire), await read(changed)]
     expect(plain[0]).not.toEqual(plain[1])
-    await io.db.exec('begin')
-    await rows('select gridex_utilts_binding.prepare_readings_v1($1,true)', [wire])
-    expect(await rows('select count(*)::int n from gridex_utilts_binding.prepared_readings')).toEqual([{ n: 5 }])
-    expect([await read(wire), await read(changed)]).toEqual(plain)
-    await io.db.exec('commit')
+    await io.db.transaction(async tx => {
+      await tx.query('select gridex_utilts_binding.prepare_readings_v1($1,true)', [wire])
+      const cached = await tx.query<{ reader: string }>(`select reader from gridex_utilts_binding.prepared_readings
+        where transaction_id=pg_current_xact_id() and content_sha256=sha256(convert_to($1,'UTF8'))`, [wire])
+      expect(cached.rows.map(row => row.reader).sort()).toEqual(readers.map(own => own.split('(')[0]).sort())
+      expect([await read(wire, tx), await read(changed, tx)]).toEqual(plain)
+    })
     expect(await rows('select count(*)::int n from gridex_utilts_binding.prepared_readings')).toEqual([{ n: 0 }])
     // En läsning från en annan transaktion används aldrig.
     await rows(`insert into gridex_utilts_binding.prepared_readings(transaction_id,reader,content_sha256,reading) select '3','gridex_utilts_binding.wire_tokens_v1',sha256(convert_to($1,'UTF8')),'[]'`, [wire])
@@ -232,11 +239,16 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
   }, T)
 
   it('varje anrop som låser meddelandena för alla bolag läser det stora meddelandet först', async () => {
+    // read_v1 delegerar hela läsningen till check_v1, som även anropas direkt när ett svar skapas.
+    const [{ body }] = await rows<{ body: string }>(`select prosrc body from pg_proc
+      where oid='gridex_ediel_ack_replay.read_v1(uuid,text,uuid,uuid,text,text,text)'::regprocedure`)
+    expect(body.replace(/\s+/g, '')).toBe('BEGINRETURNgridex_ediel_ack_replay.check_v1(c,env,source_id,actor,family,sequence_field,sequence_value,true);END')
     const order = await rows<{ f: string; ok: boolean }>(`select p.oid::regproc::text f,strpos(prosrc,'prepare_message_v1(') between 1 and least(nullif(strpos(prosrc,'LOCK TABLE'),0),nullif(strpos(prosrc,'lock_graph_v1('),0),nullif(strpos(prosrc,'PERFORM gridex_supply'),0),nullif(strpos(prosrc,'lock_current_graph_v2('),0),
-      nullif(strpos(prosrc,'read_business_original_v1('),0),nullif(strpos(prosrc,'lock_prodat_execution_actor_graph_v1('),0)) ok from pg_proc p where p.oid::regproc::text=any($1) order by 1`,
-    [['gridex_ediel_ack_replay.create_v1', 'gridex_ediel_ack_replay.create_scope_v2', 'gridex_ediel_ack_replay.read_v1', 'gridex_ediel_ack_replay.read_scope_v2', 'gridex_read_outbound_acks_for_source_v2',
-      'ediel_read_prodat_bilateral_source_capability_v1', 'gridex_received_sources.append_prodat_validation_v6', 'ediel_apply_supply_source_v1']])
-    expect(order).toHaveLength(8)
+      nullif(strpos(prosrc,'read_business_original_v1('),0),nullif(strpos(prosrc,'check_business_original_v1('),0),nullif(strpos(prosrc,'lock_prodat_execution_actor_graph_v1('),0)) ok from pg_proc p where p.oid::regproc::text=any($1) order by 1`,
+    [['gridex_ediel_ack_replay.create_v1', 'gridex_ediel_ack_replay.create_scope_v2', 'gridex_ediel_ack_replay.check_v1', 'gridex_ediel_ack_replay.read_scope_v2',
+      'gridex_read_outbound_acks_for_source_v2', 'gridex_read_outbound_acks_for_series_v1', 'ediel_read_prodat_bilateral_source_capability_v1',
+      'gridex_received_sources.append_prodat_validation_v6', 'ediel_apply_supply_source_v1']])
+    expect(order).toHaveLength(9)
     expect(order.filter(own => !own.ok)).toEqual([])
   }, T)
 
@@ -244,10 +256,23 @@ describe('den snabba läsningen ger samma svar som den gamla', () => {
     const open = await rows(`select p.oid::regprocedure::text f from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join unnest(array['anon','authenticated','service_role']) r
       where n.nspname like 'gridex%' and p.proname in('wire_tokens_by_split_v1','envelope_segments_v1','rejected_identity_scopes_v1','identity_omission_scopes_v1','identity_omission_from_segments_v1','supply_wire_from_segments_v1','supply_wires_for_scopes_v1',
        'normal_switch_scope_effect_read_v1','other_supply_scope_effect_read_v1','answer_groups_v1','objects_by_v1',
-       'prepared_reading_v1','prepare_readings_v1','prepare_message_v1','remember_reading_v1','readings_key_v1','object_names_v1','drop_prepared_reading_v1','prodat_installations_v1','prodat_answer_obstacle_v1') and has_function_privilege(r,p.oid,'execute')`)
+       'original_parties_v1','prepared_reading_v1','prepare_readings_v1','prepare_message_v1','remember_reading_v1','readings_key_v1','object_names_v1','drop_prepared_reading_v1','prodat_installations_v1','prodat_answer_obstacle_v1') and has_function_privilege(r,p.oid,'execute')`)
     expect(open).toEqual([])
     expect(await rows(`select r from unnest(array['anon','authenticated','service_role']) r where has_table_privilege(r,'gridex_utilts_binding.prepared_readings','select,insert,update,delete')`)).toEqual([])
-    expect(await rows(`select count(*)::int n from pg_proc where 'statement_timeout=120s'=any(proconfig)`)).toEqual([{ n: 10 }])
+    const extended = await rows<{ fn: string }>(`select oid::regprocedure::text fn from pg_proc where 'statement_timeout=120s'=any(proconfig)`)
+    expect(extended.map(row => row.fn).sort()).toEqual([
+      'ediel_apply_supply_source_v1(uuid,uuid,uuid)',
+      'ediel_create_assigned_prodat_header_negative_v1(uuid,text,uuid,uuid,uuid,text,text)',
+      'ediel_create_outbound_ack_atomic_v1(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)',
+      'ediel_create_outbound_ack_scope_atomic_v2(uuid,text,uuid,text,uuid,text,text,jsonb,jsonb)',
+      'ediel_read_outbound_ack_replay_v1(uuid,text,uuid,uuid,text,text,text)',
+      'ediel_read_prodat_application_objects_v1(uuid,uuid)',
+      'ediel_read_prodat_structural_final_response_v1(uuid,uuid,integer[])',
+      'ediel_record_supply_reception_v1(uuid,uuid,text,text,timestamp with time zone,boolean,boolean)',
+      'gridex_read_outbound_acks_for_series_v1(uuid,text,uuid,text,text[])',
+      'gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)',
+      'gridex_record_prodat_source_validation_v6(uuid,text,uuid,text,text,text,text,text,text,text)',
+    ])
   }, T)
 })
 
@@ -322,6 +347,12 @@ it('mäter tiden med kvittensens tabellås för en läsning av 999 anläggningar
 it.runIf(globalThis.process.env.GRIDEX_PRODAT_LARGE_WIRE === '1')('25.2 tar emot 999 anläggningar och bevarar sista LIN efter segment 8192', async () => {
   const { applyForwardMigration } = await import('./helpers/forwardMigration')
   const { inspectDurableReceivedSourceInventory } = await import('@/lib/ediel/utilts/receivedSourceInventory')
+  // Inventeringen omfattar alla original i bolaget. Ett tidigare gränsprov med 1000 anläggningar
+  // överskrider inventeringens bytegräns och skulle göra även de övriga originalen otillgängliga.
+  if ((await rows('select 1 from gridex_received_sources.sources where company_id=$1 limit 1', [clientA.id])).length) {
+    await io.db.close()
+    io.db = await startProdatMailStack()
+  }
   await applyForwardMigration(io.db, '20270120648001_received_discovery_segment_index')
   await io.db.exec('insert into gridex_received_sources.epoch(singleton) values(true) on conflict do nothing')
   const raw = mailWire(clientA, { code: 'Z05', reference: 'A', objects: many(999, { reason: 'Z22' }) })
