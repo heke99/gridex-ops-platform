@@ -1,10 +1,6 @@
 import { needsSeparatePeakReview, separatePeakReviewPair } from '@/lib/ediel/utilts/consumptionSinks'
-import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
-import { readExistingAckBeforeDraft } from '@/lib/ediel/core/ackDraftSource'
-import { technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
-import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
-import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
 import { createAckTimersForMessage } from '@/lib/ediel/sla/createAckTimers'
+import { preparePointDeliveryMembers, withPointRejections } from '@/lib/inbound-mail/preparePointDelivery'
 import { prepareMixedDurableE66 } from '@/lib/inbound-mail/prepareMixedDurableE66'
 import { E66_SG11_TIMESTAMP_REVIEW } from '@/lib/ediel/utilts/e66ObservationTimestampDiagnostic'
 import { MISSING_PEAK_REVIEW } from '@/lib/ediel/utilts/quantityPrecision'
@@ -19,6 +15,8 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 // Utgående E73 byggs bara i utiltsSupplierRequest (steg 11: kopiorna av
 // prepareAndQueueUtiltsE73/E66 som låg här är borttagna).
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
+import { e66Sg11ReviewEnabled, openE66SeveralSeriesCase } from '@/lib/inbound-mail/e66Steps'
+import { draftDurableE66Contrl, type DurableE66Contrl } from '@/lib/ediel/flows/durableE66Contrl'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
 import {readCanonicalPeriodicReasonAuthority,takeInitialUtiltsRuntime,readCanonicalUtiltsIssuerIdentityAuthority,type CanonicalRuntimeDecision} from '@/lib/ediel/core/runtimeDecision'
@@ -49,7 +47,7 @@ import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptio
 import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAfterStore'
 
 
-import type { UtiltsProcessResult } from './utiltsDataRequest.part-1'
+import type { InboundUtiltsCanonicalLinks, UtiltsProcessResult } from './utiltsDataRequest.part-1'
 import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, persistUtiltsSourceLink, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
 export type DurableE66RequestBasis = {
   requestId: string
@@ -237,7 +235,10 @@ async function processInboundUtiltsMessageOnce(params: {
   commitDurableE66Qualification?: (
     command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments> & { matchedRequestBasis?: DurableE66RequestBasis },
   ) => Promise<void>
-  tryDurableE66TechnicalRejection?: (message: EdielMessageRow) => Promise<string | null>
+  /** The emergency stop is on: only CONTRL is drafted. */
+  contrlOnly?: boolean
+  noteDurableE66RequestDeviation?: (reason: NonNullable<InboundUtiltsCanonicalLinks['requestDeviation']>) => Promise<void>
+  tryDurableE66TechnicalRejection?: (message: EdielMessageRow, reuse?: DurableE66Contrl['reuse']) => Promise<string | null>
   persistDurableE66RegistrationRejection?: (command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>) => Promise<unknown>
 }, finalDecision: FinalDecisionSink): Promise<UtiltsProcessResult> {
   const actorUserId = ensureActorUserId(params.actorUserId)
@@ -262,15 +263,21 @@ async function processInboundUtiltsMessageOnce(params: {
       canonicalPolicy: params.canonicalPolicy, canonicalDecision: params.canonicalDecision, expectedS07Source,
     })
   }
+  const technicallyRejected = (ackId: string): UtiltsProcessResult => ({
+    message, matchedDataRequest: null, ackIds: [ackId], internalReviewRequired: false,
+    outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
+  })
   const technicalAckId = await params.tryDurableE66TechnicalRejection?.(message)
-  if (technicalAckId) {
-    return {
-      message, matchedDataRequest: null, ackIds: [technicalAckId], internalReviewRequired: false,
-      outboundRequestId: null, ingestedMeterValueId: null, ingestedMeterValueIds: [], billingUnderlayId: null,
-    }
-  }
+  if (technicalAckId) return technicallyRejected(technicalAckId)
   await assertEdielTenantActor({companyId:message.company_id,actorUserId,permission:'metering.write'})
-
+  // CONTRL first: it is due also when the content is held, rejected or fails below.
+  let durableContrl: DurableE66Contrl | null = null
+  if (params.commitDurableE66Qualification && message.message_code === 'E66') {
+    durableContrl = await draftDurableE66Contrl(message, actorUserId)
+    const reusedAckId = durableContrl.reuse ? await params.tryDurableE66TechnicalRejection?.(message, durableContrl.reuse) : null
+    if (reusedAckId) return technicallyRejected(reusedAckId)
+    if (params.contrlOnly) return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+  }
 
   const runtimeTestCaseCode = await resolveUtiltsRuntimeTestCaseCode({
     sourceMessage: message,
@@ -306,7 +313,7 @@ async function processInboundUtiltsMessageOnce(params: {
   // invocation, except for an SG11 candidate the review does not hold (below).
   const evaluate = (source: EdielMessageRow, holdSg11FormatReview?: true) =>
     runUtiltsRuntimeForMessage(source, { canonicalPolicy, issuerIdentityAuthority, periodicReasonAuthority, ...(holdSg11FormatReview ? { holdSg11FormatReview } : {}) })
-  if (process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW === '1' && utiltsE66Sg11FormatReviewCandidate(message, canonicalPolicy)) {
+  if (e66Sg11ReviewEnabled() && utiltsE66Sg11FormatReviewCandidate(message, canonicalPolicy)) {
     const initialRuntime = takeInitialUtiltsRuntime({ decision: initialDecision, message, policy: canonicalPolicy })
     if (!initialRuntime || utiltsE66Sg11FormatReviewRequired(message, initialRuntime, canonicalPolicy)) {
       const reviewed = evaluate(message, true)
@@ -325,12 +332,13 @@ async function processInboundUtiltsMessageOnce(params: {
     message,
     facts: projection.facts,
   })
+  // Each series of a file with several is decided, stored and answered on its own.
+  const severalSeries = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' && transactionMatches.length > 1
   let ordinaryPoints = false
   if (params.reviewDurableE66Points && message.message_code === 'E66') {
     const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
       ? [t.externalMeteringPointId] : [])
-    ordinaryPoints = Boolean(params.commitDurableE66PointDelivery && !message.grid_owner_data_request_id &&
-      missing.length && !pointReadErrors.length && transactionMatches.some(t => t.matchStatus === 'matched'))
+    ordinaryPoints = severalSeries && missing.length > 0 && !pointReadErrors.length
     if (missing.length && await params.reviewDurableE66Points(missing, pointReadErrors, ordinaryPoints)) {
       return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
     }
@@ -349,17 +357,17 @@ async function processInboundUtiltsMessageOnce(params: {
     projection,
     persistSourceLink: false,
     ...(params.commitDurableE66PointDelivery ? { severalSeries: true } : {}),
+    ...(params.noteDurableE66RequestDeviation && !classifyMixed ? { receiveWithoutRequest: true } : {}),
   })
+  // The values are received and answered as usual, and the deviation is recorded internally.
+  const { requestDeviation } = canonicalLinks
+  if (requestDeviation) await params.noteDurableE66RequestDeviation?.(requestDeviation)
+  const linkedRequestId = requestDeviation ? null : message.grid_owner_data_request_id
 
-  // Several known points and no unknown one use the same stepwise path. A file
-  // that answers our own request is bound to it series by series. A file with one
-  // series, or one already linked to another request, keeps its existing owner.
+  // A file that answers our own request is bound to it series by series. A file
+  // with one series keeps its existing owner.
   const answersSeveral = Boolean(canonicalLinks.matchedDataRequest && canonicalLinks.requestedTransactions?.length &&
-    (!message.grid_owner_data_request_id || message.grid_owner_data_request_id === canonicalLinks.matchedDataRequest.id))
-  const knownPoints = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' &&
-    !canonicalLinks.requestReview &&
-    (answersSeveral || (!message.grid_owner_data_request_id && !canonicalLinks.matchedDataRequest)) &&
-    transactionMatches.length > 1 && transactionMatches.every(t => t.matchStatus === 'matched')
+    (!linkedRequestId || linkedRequestId === canonicalLinks.matchedDataRequest.id))
 
   const permissionProbeMessage: EdielMessageRow = {
     ...message,
@@ -367,9 +375,9 @@ async function processInboundUtiltsMessageOnce(params: {
     site_id: canonicalLinks.siteAndCustomer?.siteId ?? canonicalLinks.matchedDataRequest?.site_id ?? message.site_id,
     metering_point_id: canonicalLinks.meteringPointId ?? canonicalLinks.matchedDataRequest?.metering_point_id ?? message.metering_point_id,
     grid_owner_id: canonicalLinks.siteAndCustomer?.gridOwnerId ?? canonicalLinks.matchedDataRequest?.grid_owner_id ?? message.grid_owner_id,
-    grid_owner_data_request_id: classifyMixed ? message.grid_owner_data_request_id : canonicalLinks.requestReview
+    grid_owner_data_request_id: classifyMixed ? linkedRequestId : canonicalLinks.requestReview
       ? null
-      : canonicalLinks.matchedDataRequest?.id ?? message.grid_owner_data_request_id,
+      : canonicalLinks.matchedDataRequest?.id ?? linkedRequestId,
     parsed_payload: {
       ...(message.parsed_payload ?? {}),
       normalizedMeteringPayload: provisionalNormalizedPayload,
@@ -397,7 +405,8 @@ async function processInboundUtiltsMessageOnce(params: {
 
   const finalRuntime = evaluate(runtimeSourceMessage)
   // The source link is stored only after the SG11 hold decision and before effects.
-  if (!classifyMixed && !ordinaryPoints && (!knownPoints || answersSeveral)) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  const deferLink = severalSeries && !answersSeveral && (ordinaryPoints || !canonicalLinks.requestReview)
+  if (!classifyMixed && !deferLink) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
 
   const structuralQualification = await qualifyReceivedUtiltsStructure({
     message: runtimeSourceMessage, canonicalPolicy,issuerIdentityAuthority,periodicReasonAuthority,
@@ -475,51 +484,23 @@ async function processInboundUtiltsMessageOnce(params: {
   const persistRegistrationRejection = messageCode === 'E66' && !structuralDecisionRequired &&
     (rejectRegistration || rejectDeliveryEnd || rejectUnknownPoint) ? params.persistDurableE66RegistrationRejection : undefined
   const requestReview = canonicalLinks.requestReview
+  // The review keeps the CONTRL that was drafted first. Dispatch belongs to the
+  // transport step, as for durable syntax rejections.
   const preparePeakReviewAck = async (companyId: string) => {
     const positive = ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive'
-    const reply = { actorUserId, sourceMessage: message, ackFamily: 'CONTRL' as const, outcome: 'positive' as const }
-    const retained = positive ? await readExistingAckBeforeDraft({ ...reply, ackScope: 'interchange' }) : null
-    if (positive && !retained) {
-      const wire = tokenizeEdifact(message.raw_payload ?? '')
-      const unb = wire.segments.find(segment => segment.tag === 'UNB')
-      if (!unb || !message.inbound_email_message_id ||
-          segmentComposite(unb, 2, wire.una)[0] !== message.sender_ediel_id ||
-          segmentComposite(unb, 5, wire.una)[0] !== message.interchange_reference) {
-        throw new Error('e66_peak_review_interchange_scope_required')
-      }
-      const reuse = await findInterchangeReferenceReuse({
-        requireOwnReception: true, inboundEmailMessageId: message.inbound_email_message_id,
-        environment: message.environment, senderEdielId: message.sender_ediel_id,
-        interchangeReference: message.interchange_reference,
-      }).catch(cause => { throw new Error('e66_peak_review_interchange_unproven', { cause }) })
-      if (reuse.length) throw new Error('e66_peak_review_interchange_reused')
-      const captured = await captureOwnedE66TechnicalSyntax(message, actorUserId)
-      const evidence = technicalSyntaxAckQualification({
-        evidence: captured.evidence, companyId, environment: message.environment, sourceMessageId: message.id,
-      })
-      if (evidence?.syntaxDecision !== 'accepted' || evidence.sourceHash !== captured.hash) {
-        throw new Error('e66_peak_review_syntax_unqualified')
-      }
-    }
-    // Durable sources bypass the mail pipeline. Establish the clocks
-    // before releasing the claim, anchored to the original ingress.
+    if (positive && !durableContrl?.ack) throw new Error(durableContrl?.withheld === 'syntax'
+      ? 'e66_peak_review_syntax_unqualified' : `e66_peak_review_interchange_${durableContrl?.withheld ?? 'scope'}`)
     if (!message.message_received_at) throw new Error('e66_peak_review_ingress_required')
-    const timers = await createAckTimersForMessage({ actorUserId, message })
-    if (!timers || timers.anchorCertainty !== 'observed') throw new Error('e66_peak_review_ingress_required')
-    const ackIds: string[] = []
-    if (positive) {
-      // The qualification worker retains a technical original only. Dispatch
-      // belongs to the transport owner, as for durable syntax rejections.
-      const prepared = retained ? { kind: 'existing' as const, message: retained } : await prepareSourceAckDraft(reply)
-      const ack = prepared.kind === 'existing' ? prepared.message : await createCanonicalAckMessage({ ...reply, draft: prepared.draft })
-      if (!ack.id || ack.company_id !== companyId || ack.environment !== message.environment ||
-          ack.direction !== 'outbound' || ack.related_message_id !== message.id ||
-          ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'positive' || !ack.raw_payload) {
-        throw new Error('e66_peak_review_ack_unqualified')
-      }
-      ackIds.push(ack.id)
+    // The clocks are established before the claim is released, anchored to the original ingress.
+    if (!positive) await createAckTimersForMessage({ actorUserId, message })
+    const ack = positive ? durableContrl?.ack : null
+    if (!ack) return []
+    if (!ack.id || ack.company_id !== companyId || ack.environment !== message.environment ||
+        ack.direction !== 'outbound' || ack.related_message_id !== message.id ||
+        ack.message_family !== 'CONTRL' || ack.ack_outcome !== 'positive' || !ack.raw_payload) {
+      throw new Error('e66_peak_review_ack_unqualified')
     }
-    return ackIds
+    return [ack.id]
   }
   const prepareCurrentContracts = (requestedTransactions?: ReadonlySet<string>) => {
     const dataRequest = canonicalLinks.matchedDataRequest
@@ -576,42 +557,46 @@ async function processInboundUtiltsMessageOnce(params: {
   }
   // Without a verified link for each series a file with several needs a person.
   const answersOwnRequest = Boolean(params.commitDurableE66PointDelivery &&
-    (canonicalLinks.matchedDataRequest || message.grid_owner_data_request_id))
-  const deliveryMembers = ordinaryPoints || knownPoints ? prepareMixedDurableE66(runtime, structuralDecisionRequired) : null
-  const deliverKnownPoints = knownPoints && Boolean(deliveryMembers?.every(row => row.disposition === 'accepted'))
-  if (knownPoints && !deliverKnownPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
-  if ((ordinaryPoints || deliverKnownPoints) && params.commitDurableE66PointDelivery) {
-    const members = deliveryMembers
-    if (!companyId || requestReview || (canonicalLinks.matchedDataRequest && !answersSeveral) || !members ||
-        !members.some(row => row.disposition === 'accepted') ||
-        (!deliverKnownPoints && !members.some(row => row.disposition === 'processability_rejected')) ||
-        members.some(row => row.disposition !== 'accepted' && (
-          row.disposition !== 'processability_rejected' || row.issues.length !== 1 ||
-          row.issues[0].code !== 'UTILTS_E66_UNKNOWN_METERING_POINT' || row.issues[0].utiltsErrCode !== 'E10'
-        ))) {
-      const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
-        ? [t.externalMeteringPointId] : [])
-      if (await params.reviewDurableE66Points?.(missing, pointReadErrors, false)) {
-        return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
-      }
-      throw new Error(answersOwnRequest ? 'e66_request_several_points' : 'e66_point_delivery_unsupported')
+    (canonicalLinks.matchedDataRequest || linkedRequestId))
+  const deliveryMembers = severalSeries ? preparePointDeliveryMembers(runtime, ackPlan, structuralDecisionRequired) : null
+  // A rejection never depends on the request. An accepted series needs a certain link, or no reference at all.
+  const deliverPoints = Boolean(companyId && deliveryMembers && (deliveryMembers.every(row => row.disposition !== 'accepted') ||
+    (!requestReview && (answersSeveral || (!canonicalLinks.matchedDataRequest && !linkedRequestId)))))
+  if (deferLink && !ordinaryPoints && !deliverPoints) await persistUtiltsSourceLink({ actorUserId, message, links: canonicalLinks })
+  if (severalSeries && !deliverPoints && deliveryMembers && requestReview && params.holdDurableE66RequestReview) {
+    await params.holdDurableE66RequestReview(requestReview)
+    return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
+  }
+  if (ordinaryPoints && !deliverPoints) {
+    const missing = transactionMatches.flatMap(t => t.matchStatus === 'unmatched' && t.externalMeteringPointId
+      ? [t.externalMeteringPointId] : [])
+    if (await params.reviewDurableE66Points?.(missing, pointReadErrors, false)) {
+      return { message, matchedDataRequest: null, ackIds: [], internalReviewRequired: true }
     }
+    throw new Error(answersOwnRequest ? 'e66_request_several_points' : 'e66_point_delivery_unsupported')
+  }
+  if (deliverPoints && companyId && params.commitDurableE66PointDelivery) {
     const contracts = await prepareCurrentContracts(answersSeveral ? new Set(canonicalLinks.requestedTransactions) : undefined)
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
-    const { finish, checkpoint, replies } = await params.commitDurableE66PointDelivery(prepareUtiltsPersistenceRpcArguments({
+    const command = prepareUtiltsPersistenceRpcArguments({
       actorUserId, companyId, environment: message.environment, sourceMessageId: message.id, messageCode: 'E66',
       rawPayload: message.raw_payload ?? '', contracts,
       transactions: buildUtiltsTransactionPersistencePayload({
         messageCode: 'E66', transactions: runtime.facts.transactions, rawPayload: message.raw_payload,
         dispositions: transactionDispositions, matches: transactionMatches,
       }),
-    }), canonicalAssessmentId)
+    })
+    const { finish, checkpoint, replies } = await params.commitDurableE66PointDelivery({
+      ...command,
+      p_transactions: withPointRejections(command.p_transactions, ackPlan,
+        answersSeveral ? canonicalLinks.matchedDataRequest?.id ?? null : null, canonicalLinks.requestedTransactions ?? []),
+    }, canonicalAssessmentId)
     const ackIds = await createUtiltsRuntimeAcks({
       actorUserId, sourceMessage: runtimeSourceMessage, testCaseCode: runtimeTestCaseCode,
       // With every IDE set aside only CONTRL is due, never a reply for the whole message.
-      ackPlan: replies.size ? ackPlan : { ...ackPlan, shouldSendAperak: false, aperakOutcome: null, shouldSendUtiltsErr: false },
+      ackPlan: replies.size ? ackPlan : { ...ackPlan, shouldSendAperak: false, aperakOutcome: null, shouldSendUtiltsErr: false, utiltsHeaderRejection: undefined },
       transactionDispositions: transactionDispositions.filter(row => replies.has(row.transactionId ?? '')),
       pointCheckpoint: checkpoint,
     })
@@ -624,7 +609,7 @@ async function processInboundUtiltsMessageOnce(params: {
         !members.some(member => member.disposition !== 'accepted')) {
       throw new Error('e66_durable_mixed_qualification_scope_unsupported')
     }
-    if (message.grid_owner_data_request_id) {
+    if (linkedRequestId) {
       if (!params.holdDurableE66PrelinkedMixed) throw new Error('e66_prelinked_mixed_review_unavailable')
       await params.holdDurableE66PrelinkedMixed(canonicalAssessmentId)
       return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true}
@@ -665,7 +650,7 @@ async function processInboundUtiltsMessageOnce(params: {
       await params.holdDurableE66RequestReview(requestReview)
     } else {
       await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
-        message:'Kontrollera vilket E73 som E66-svaret gäller.',
+        message:'Kontrollera vilken begäran (E73) som E66-svaret gäller.',
         payload:{code:'e66_request_correlation_review',...requestReview}})
     }
     return {message,matchedDataRequest:null,ackIds:[],internalReviewRequired:true,
@@ -851,6 +836,9 @@ async function processInboundUtiltsMessageOnce(params: {
     // Consume before publishing a positive transaction ACK. An exception in a
     // sink leaves the source retryable, while the SQL binding and sink identity
     // keep a repeated attempt tied to the same accepted IDE and source bytes.
+    const acceptedNotStored = message.message_code === 'E66' && !structuralDecisionRequired && !consumeAcceptedGuideSiblings &&
+      transactionDispositions.some(item => item.disposition === 'accepted')
+    if (acceptedNotStored && message.company_id) await openE66SeveralSeriesCase(message.company_id, message.id, actorUserId)
     const partialMeterValues = consumeAcceptedGuideSiblings ? await maybeIngestMeteringValue({
       boundOutcomes: transactionPersistenceResults,
       actorUserId,
@@ -880,7 +868,10 @@ async function processInboundUtiltsMessageOnce(params: {
       actorUserId,
       sourceMessage: runtimeSourceMessage,
       ackPlan: ackPlan,
-      transactionDispositions,
+      // An accepted series that was not stored above gets no positive reply.
+      transactionDispositions: acceptedNotStored
+        ? transactionDispositions.map(item => item.disposition === 'accepted' ? { ...item, responseType: 'none' as const } : item)
+        : transactionDispositions,
       testCaseCode: runtimeTestCaseCode,
     }))
 

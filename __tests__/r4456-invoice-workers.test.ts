@@ -67,6 +67,9 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
+  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
   expect(await testOwners()).toEqual(previous)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
@@ -518,15 +521,21 @@ it.each(largeWire ? [principals[2]] : principals.slice(0, 3))(
     where w.company_id=$1 and w.phase='complete' group by 1,2 order by 1`,
         [c.id],
       ),
-    ).toEqual([{ message_family: 'APERAK', ack_outcome: 'positive', n: c.n === 3 ? 1 : 2 }])
+    ).toEqual([{ message_family: 'APERAK', ack_outcome: 'positive', n: c.n === 3 ? 1 : 2 },
+      // 25.12: varje fil får också sin CONTRL.
+      { message_family: 'CONTRL', ack_outcome: 'positive', n: c.n === 3 ? 1 : 2 }])
     if (c.n === 1)
       expect(
         await rows(
-          `select status from customer_operation_tasks where company_id=$1
-    and task_type='ediel_duplicate_response_held'`,
-          [c.id],
+          `select a.ack_outcome, a.raw_payload like '%UCI+%+4''%' as rejected, i.match_status, s.company_id
+    from ediel_messages a join ediel_messages s on s.id=a.related_message_id
+    left join inbound_email_messages i on i.id=s.inbound_email_message_id
+    where a.direction='outbound' and a.message_family='CONTRL' and s.raw_payload=$1 order by a.ack_outcome`,
+          [last],
         ),
-      ).toEqual([{ status: 'open' }])
+      // Teknisk Ediel-anvisning s. 13 och 25: samma referens en gång till avvisas, och den första filens svar står kvar.
+      ).toEqual([{ ack_outcome: 'negative', rejected: true, match_status: 'interchange_file_rejected', company_id: null },
+        { ack_outcome: 'positive', rejected: false, match_status: expect.any(String), company_id: c.id }])
     const monthly = () =>
       runMonthlyBillingAutomationForCompany({ companyId: c.id, actorUserId: c.actor, billingMonth: '2026-11' })
     const result = await monthly()

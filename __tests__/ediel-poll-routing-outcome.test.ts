@@ -159,6 +159,9 @@ describe('durable E66 peak review in platform history', () => {
     ports.rpc.mockImplementation(async name => {
       if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes, ownedSources: [heldId] }, error: null }
       if (name === 'gridex_drain_sealed_e66_request_v1') return { data: null, error: null }
+      if (name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
+      if (name === 'gridex_e66_without_contrl_v1') return { data: [], error: null }
+      if (name === 'gridex_pending_e66_replies_v1') return { data: [], error: null }
       throw new Error(name)
     })
   })

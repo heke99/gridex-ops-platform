@@ -76,6 +76,8 @@ beforeEach(() => {
         status: 200,
       })
     }
+    // 25.12: databasens prov av filen har egna prov. Här prövas behandlingen när filen inte hålls.
+    if (name === 'gridex_hold_e66_outside_steps_v1') return Promise.resolve({ data: false, error: null })
     return Promise.resolve({ data: null, error: { message: 'unavailable' } })
   })
   io.timers.mockResolvedValue({error:null})

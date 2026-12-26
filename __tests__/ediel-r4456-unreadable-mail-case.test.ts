@@ -2,6 +2,7 @@
 // Ett mejl som inte går att läsa och saknar känt bolag ska ge exakt ett synligt ärende, även när
 // posten hämtas av jobbet. Riktig jobbrutt, motor, processor, sidor, klienter, RLS och databas
 // (supabase/schema.sql i PGlite), och den riktiga veckokontrollen. Endast syntetiska uppgifter.
+import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
@@ -119,6 +120,7 @@ beforeAll(async () => {
   await stack.start(async db => {
     // Jobbet kör rensningen i 1.8b. Går att köra om när schema.sql har fångat migreringarna.
     for (const file of ['20261227200000_ediel_wrong_recipient_negative_aperak.sql', '20261227300000_ediel_wrong_recipient_erasure.sql', '20261231500000_ediel_wrong_recipient_log_redaction.sql', '20261231700000_ops_alarm_mail_wrong_recipient.sql']) await applyForwardMigration(db, file)
+    await applyE66Series(db)
     await db.exec(`set session_replication_role = replica;
 insert into public.companies(id, name, status, lifecycle_status, is_active) values ('${companyA}', 'Bolag Alfa', 'active', 'active', true);
 insert into auth.users(id, email_confirmed_at) select u::uuid, now() from unnest(array['${platform}','${member}','${actor}','${operator}']) u;

@@ -234,9 +234,10 @@ export async function findE66GridOwnerDataRequest(params: {
   if (params.hasAmbiguousReferences) return {request: null, issue: 'ambiguous_reference' as const}
   if (!params.reference) {
     if (!params.meteringPointId) return {request: null, issue: null}
-    const {data, error} = await pending.eq('metering_point_id', params.meteringPointId).in('status',['pending','sent']).limit(1)
+    const {data, error} = await pending.eq('metering_point_id', params.meteringPointId).in('status',['pending','sent']).limit(100)
     if (error) throw error
-    return {request: null, issue: data?.length ? 'missing_reference' as const : null}
+    const open = (data ?? []) as GridOwnerDataRequestRow[]
+    return {request: null, issue: open.length ? 'missing_reference' as const : null, open}
   }
 
   const match = await supabaseService.rpc('gridex_match_e66_to_sent_e73_reference_v1',{

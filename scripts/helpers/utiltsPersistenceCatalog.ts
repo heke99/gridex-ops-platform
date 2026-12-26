@@ -205,6 +205,28 @@ export function committedReplacedHourPatch(revision: string, signature: string) 
     return restored
   } }
 }
+// A file where only some series are accepted passes the owners. The migration declares the
+// predecessor hash and the exact replacement.
+export function committedSeriesOutcomePatch(revision: string, signature: string) {
+  const migration = '20270120654001_e66_series_outcomes.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.replaceAll(',public.ediel_messages,', ',ediel_messages,').split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, before, after] = blocks[1].match(/^'([0-9a-f]{32})',\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+  if (!guardHash || !before || !after) throw Error('native_e66_series_outcome_source_chain_conflict')
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  const [anchor, replacement] = [before, after].map(text => text.replaceAll("''", "'"))
+  const bound = (body: string) => {
+    expect(createHash('md5').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return body
+  }
+  return { apply: (body: string) => swap(bound(body), anchor, replacement), predecessor: (body: string) => bound(swap(body, replacement, anchor)) }
+}
 // A newer file for another period replaces the hour. The migration declares the predecessor hash
 // and every replacement in order.
 export function committedOtherPeriodMeterBody(revision: string, signature: string, baseBody: string) {

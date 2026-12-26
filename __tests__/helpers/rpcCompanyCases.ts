@@ -91,6 +91,12 @@ const qualification = `${e66.replace("phase='persistence'", "phase='qualificatio
   update gridex_e66_intake.work set payload_sha256=${HASH}; update public.ediel_messages m set inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.source_id=m.id;
   update gridex_ediel_inbound_receptions.receptions r set classification='first_reception',canonical_payload_hash=${HASH},received_payload_hash=${HASH},environment='test',source_message_id=w.source_id,inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.reception_id=r.id`
 /** En fil utan arbetslås som väntar på en nyare fil. */
+const receivedE66 = `${qualification}; update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null;
+  update gridex_e66_intake.reply_transport_start set started_at='2020-01-01'; update public.ediel_messages set message_received_at=now(),created_at=now()`
+const pendingReplies = `${receivedE66}; insert into public.ediel_messages select (jsonb_populate_record(m,jsonb_build_object('id',gen_random_uuid(),'direction','outbound',
+  'message_family','CONTRL','message_code','CONTRL','related_message_id',m.id,'status','draft'))).* from public.ediel_messages m join gridex_e66_intake.work w on w.source_id=m.id`
+// Raden är både filen och dess svar.
+const ownReply = `${receivedE66}; update public.ediel_messages set direction='outbound',related_message_id=id`
 const stuck = `${qualification}; update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null;
   update gridex_e66_intake.point_delivery_holds set resolved_at=now(); update gridex_e66_intake.point_deliveries set completed_at=now();
   insert into gridex_e66_intake.delivery_failures(source_id,reason,actor_id) select source_id,'e66_newer_file_pending','${MEMBER.A}' from gridex_e66_intake.work
@@ -161,6 +167,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_read_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_record_e66_failure_v1: { args: () => ({ p_reason: 'e66_prov_unsupported' }), prepare: () => qualification },
   gridex_finish_replaced_e66_v1: { prepare: () => qualification.replace("phase='qualification'", "phase='normalization'") },
+  gridex_note_e66_request_deviation_v1: { args: () => ({ p_reason: 'unknown_reference' }), prepare: () => qualification },
+  gridex_e66_without_contrl_v1: { prepare: () => receivedE66 }, gridex_set_e66_stop_v1: { args: () => ({ p_stopped: true }), prepare: () => `${receivedE66}; delete from gridex_e66_intake.stopped_sources` },
+  gridex_hold_e66_outside_steps_v1: { prepare: () => receivedE66 },
+  gridex_hold_e66_request_correlation_v1: { args: () => ({ p_hold: { reason: 'missing_reference' } }), prepare: () => qualification },
+  gridex_finish_e66_technical_rejection_v1: { args: pick => ({ p_ack: pick('ediel_messages') }), prepare: () => qualification },
+  gridex_e66_reply_may_queue_v1: { prepare: () => receivedE66 },
+  gridex_pending_e66_replies_v1: { prepare: () => pendingReplies },
+  gridex_record_e66_reply_transport_v1: { args: pick => ({ p_reply: pick('ediel_messages') }), prepare: () => ownReply },
   gridex_list_stuck_e66_v1: { actor: 'platform', prepare: () => stuck },
   gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },

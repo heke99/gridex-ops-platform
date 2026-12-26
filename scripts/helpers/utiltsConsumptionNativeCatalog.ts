@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -20,7 +20,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
   const tree = execFileSync('git', ['rev-parse', `${revision}^{tree}`], { encoding: 'utf8' }).trim()
   const {
     signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, pointDeliveryOwners, pointRequestPatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
+    laterCallers, pointDeliveryOwners, pointRequestPatches, seriesOutcomePatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
   } = createUtiltsPersistenceCatalogFixture()
   const catalog = sql<PersistenceCatalogReceipt>(`WITH RECURSIVE
    app_roots AS (SELECT oid,rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','authenticator')),
@@ -73,7 +73,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     'policies',(SELECT coalesce(jsonb_agg(jsonb_build_object('table',n.nspname||'.'||c.relname,'name',p.polname,'command',p.polcmd,'roles',p.polroles,
       'using',pg_get_expr(p.polqual,p.polrelid),'check',pg_get_expr(p.polwithcheck,p.polrelid)) ORDER BY n.nspname,c.relname,p.polname),'[]'::jsonb)
       FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' OR n.nspname LIKE 'gridex\\_%' ESCAPE '\\'),
-    'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 32_000_000)
+    'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 48_000_000)
   const actual = new Map(catalog.functions.map(fn => [fn.signature, fn]))
   const expected = persistenceCatalogOwners.map(([signature, migration, functionName, manifest]) => {
     const committed = committedPersistenceBody(revision, migration, functionName, manifest)
@@ -177,8 +177,9 @@ export function assertUtiltsConsumptionNativeCatalog() {
       : signature === mixedQualification ? committedPointDeliveryMixedBody(revision, body)
       : signature === scopedMetering ? committedOtherPeriodMeterBody(revision, signature,
         committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body) : body
-    expect(fn.source, signature).toBe(pointRequestPatches.includes(signature)
-      ? committedPointRequestPatch(revision, signature).apply(settled) : settled)
+    const requested = pointRequestPatches.includes(signature) ? committedPointRequestPatch(revision, signature).apply(settled) : settled
+    expect(fn.source, signature).toBe(seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).apply(requested) : requested)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
     if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(['search_path=pg_catalog'])
@@ -189,7 +190,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const [signature, migration] of pointDeliveryOwners) {
     const fn = actual.get(signature)!
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json')
-    expect(fn.source, signature).toBe(body)
+    expect(fn.source, signature).toBe(seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')
@@ -202,7 +203,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const fn = catalog.functions.find(row => row.signature === signature)!
     const patch = committedPointRequestPatch(revision, signature)
     const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
-      ? committedReplacedHourPatch(revision, signature).predecessor(fn.source) : fn.source
+      ? committedReplacedHourPatch(revision, signature).predecessor(fn.source) : seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).predecessor(fn.source) : fn.source
     expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(signature.startsWith('public.'))

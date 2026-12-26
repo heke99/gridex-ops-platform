@@ -277,6 +277,23 @@ function describeInterchangeFile(rawPayload: string): { messageCount: number; an
   } catch { return { messageCount: 0, answered: true } }
 }
 
+/** Avsändaren har redan använt filens UNB-referens. */
+function repeatsReference(service: Record<string, unknown>): boolean {
+  const { rejectingDefectIds } = objectValue(service.ombudContrl)
+  return Array.isArray(rejectingDefectIds) && rejectingDefectIds.includes('A-UNB-DUBBLETT')
+}
+
+/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. */
+async function isSameMailAgain(row: Record<string, unknown>, environment: EdielEnvironment): Promise<boolean> {
+  const messageId = text(row.internet_message_id), payload = text(row.raw_edifact_payload)
+  if (!messageId || !payload) return false
+  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: jämför bara mejlets tekniska identitet och dess egna bytes.
+  const { data, error } = await supabaseService.from('inbound_email_messages').select('id,internet_message_id,raw_edifact_payload')
+    .eq('environment', environment).eq('internet_message_id', messageId).neq('id', String(row.id)).limit(10)
+  if (error) throw error
+  return (data ?? []).some(other => other.internet_message_id === messageId && other.raw_edifact_payload === payload)
+}
+
 type FileOriginalQuery = { eq: (column: string, value: string) => { maybeSingle: () => PromiseLike<{ data: { raw_payload: string | null } | null; error: unknown }> } }
 /** Ett original med flera meddelanden är filen själv. Ett ensamt meddelande är ett original utan känt bolag. */
 async function isInterchangeFileOriginal(intake: { sourceMessageId: string }): Promise<boolean> {
@@ -657,7 +674,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // Bara en fil som ska delas prövas som fil. Test Center, återläst S/MIME och verifierade kvittenser delas inte.
   const file = splitParentId || recovery || verifiedAcknowledgement || trustedExistingCompanyId ? null : describeInterchangeFile(parsed.rawPayload)
   const severalMessages = file !== null && file.messageCount > 1
-  const observeAt = (planAt?: Date) => observeInterchangeService({
+  const observeAt = (planAt?: Date, wholeFile = severalMessages) => observeInterchangeService({
       planAt,
       planMailboxId: text(row.mailbox_id),
       // Recovery verifies the protected ACK separately. Its encrypted IMAP original
@@ -666,12 +683,25 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
         ? { id: row.id, sender: row.sender_ediel_id, reference: row.interchange_reference }
         : null,
       inboundEmailMessageId: input.inboundEmailMessageId, environment, parsed,
-      ...(severalMessages ? { file } : {}),
+      ...(wholeFile && file ? { file } : {}),
     })
 
-  const interchangeService = splitParentId
+  const observed: Record<string, unknown> = splitParentId
     ? { version: 1, splitParentId, findings: [], ombudContrl: { status: 'held', reason: 'split_child_parent_owns_interchange', sent: false } }
     : await observeAt(packagingReview || severalMessages ? new Date() : undefined)
+  // T 24-A-7 s. 13 och 25: en fil med en redan använd referens avvisas med negativ CONTRL. Den får ett eget
+  // tekniskt original och svar, precis som en fil med flera meddelanden, och rör aldrig det första originalet.
+  const reused = repeatsReference(observed)
+  // Samma mejl läst en gång till är ingen ny överföring (T 24-A-7 s. 43). Den första läsningen har filens enda svar.
+  if (file && reused && await isSameMailAgain(row, environment)) {
+    await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: text(row.company_id), status: 'processed',
+      matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false } })
+    return { status: 'processed', companyId: text(row.company_id), parseResultId: null }
+  }
+  // Bara brevlådans egen mottagningstid visar vilken fil som är den senaste.
+  const reusedReference = !severalMessages && file?.answered === true && reused && row.received_at_source === 'imap_internal_date' && parsed.messageFamily === 'UTILTS' && parsed.messageCode === 'E66'
+  const interchangeService = reusedReference ? await observeAt(new Date(), true) : observed
+  const wholeFile = severalMessages || reusedReference
 
   const receivedAt = text(row.received_at), receivedTime = receivedAt ? new Date(receivedAt) : null
   const received = receivedTime && Number.isFinite(receivedTime.getTime()) ? receivedTime : null
@@ -697,7 +727,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
       const version = text(row.updated_at)
       if (!version) throw new Error(reuseUnavailable ? 'inbound_reuse_source_changed' : 'inbound_packaging_source_changed')
       // Ärendet sparas före beslutet och säger vad filen är. Svaret köas först när planen är sparad.
-      const answer = file && severalMessages && !reuseUnavailable
+      const answer = file && wholeFile && !reuseUnavailable
         ? (reply: FileReply) => recordHeldFile(reply, 'interchange_file_content_held') : null
       await answer?.({ state: 'missing', code: 'pending' })
       await holdUnattributedPackaging({
@@ -744,7 +774,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   const fileOriginal = file && severalMessages && file.answered && filePassed && !protectedIntake
     ? await admitInterchangeFile({ inboundEmailMessageId: input.inboundEmailMessageId, actorUserId: text(input.actorUserId), environment, parsed, interchangeService })
     : { state: 'admitted' as const }
-  if (file && severalMessages && file.answered && (!filePassed || fileOriginal.state === 'already_received')) {
+  if (file && wholeFile && file.answered && (!filePassed || fileOriginal.state === 'already_received')) {
     const storedCompanyId = text(row.company_id)
     let companyId = storedCompanyId
     if (storedCompanyId) {

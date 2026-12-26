@@ -12,6 +12,7 @@ import { createNativeRestStack } from './helpers/nativeRestStack'
 import { applyPendingMigrations } from './helpers/pendingMigrations'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { ruleEditionBlock } from './helpers/smodeDb'
+import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
 
 const stack = createNativeRestStack()
@@ -157,6 +158,7 @@ insert into public.tenant_counterparty_relations(id, company_id, environment, co
     await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
     await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
     await applyForwardMigration(db, '20270120602000_ediel_prodat_receive_every_subtype')
+    await applyE66Series(db)
     // Så är Supabase uppsatt: rollerna får använda tilläggen (pgcrypto) i extensions.
     await db.exec('grant usage on schema extensions to anon, authenticated, service_role')
     await db.exec(`set session_replication_role = replica;
