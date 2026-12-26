@@ -6,7 +6,7 @@ import { productionInvoiceSummary } from '@/lib/production/invoiceSection'
 import { agreement, db, id, issue, read, save, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, ownInvoiceSeries, plan, refused } from './helpers/productionInvoice'
 
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 const type = (t: string, n = 1) => db.query('update public.customers set customer_type=$2 where id=$1', [id(n + 20), t])
 const invoice = async (n = 1, k = 0) => (await db.query<{ ex: number; vat: number; inc: number; pay: number | null; status: string }>(
   'select amount_ex_vat::float ex,vat_amount::float vat,amount_inc_vat::float inc,amount_to_pay::float pay,status from public.customer_invoices where id=$1', [invoiceId(n, k)])).rows[0]
@@ -207,6 +207,29 @@ describe('changes', () => {
     await db.exec('rollback to savepoint start_point')
     await creditNote('KR-000001', 100); expect(await balance()).toBe(0)
     expect(await value(`select gridex_invoice_groups.single_credit_receipt_v1(n,false)->>'remainingAmountIncVat' from gridex_invoice_groups.single_credit_notes n where original_invoice_id=$1`, [invoiceId(1)])).toBe('840.00')
+  })
+  // Rättelsen sänker ersättningen med 30 kr, så att fakturan på 500 kr blir 530 kr. Med mixed finns även ett sparat belopp på 10 kr.
+  const raised = async (saved = 0) => {
+    await db.exec("update public.customers set customer_type='private'"); await db.query(`update public.companies set status='active',is_active=true where id=$1`, [id(1)])
+    await vat(1); await agreement(1); await statement(); await invoiceDraft({ amount: 60 - saved }); await plan(); await approveInvoice()
+    await kwh(0.625); await statement(); await invoiceDraft({ k: 1, amount: 500, month: '2026-02' }); await plan(1, '2026-02')
+    expect(await offset(1, 1)).toMatchObject({ production_ore: -3000, carry_in_ore: saved * 100, amount_to_pay_ore: 53000 - saved * 100 })
+    await approveInvoice(1, 1)
+    await db.exec('set session_replication_role=replica')
+    await db.query(`insert into public.customer_invoice_lines(company_id,invoice_id,description,quantity,unit,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order) values ($1,$2,'El',100,'kWh',400,0.25,100,500,1)`, [id(1), invoiceId(1, 1)])
+    await db.query(`update public.customer_invoices set status='sent',invoice_number='F-2',issued_at=now() where id=$1`, [invoiceId(1, 1)])
+    await db.exec('set session_replication_role=origin')
+    expect(await balance()).toBe(0)
+  }
+  const creditAll = () => value<{ remainingAmountIncVat: string }>(`select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,'hel-kredit-1','Fel pris',null)`, [id(1), invoiceId(1, 1), id(11)])
+  it.each([[0, '30.00'], [10, '20.00']])('takes a raised amount once when the electricity is credited, with %s kr saved before', async (saved, left) => {
+    await raised(saved)
+    expect((await creditAll()).remainingAmountIncVat).toBe(left)
+    expect((await invoice(1, 1)).status).toBe('credited'); expect(await balance()).toBe(0)
+  })
+  it.each([[0, -3000], [10, -2000]])('puts the raise back on the balance when the partner credits everything, with %s kr saved before', async (saved, expected) => {
+    await raised(saved)
+    await db.query(`update public.customer_invoices set status='credited' where id=$1`, [invoiceId(1, 1)]); expect(await balance()).toBe(expected)
   })
   it('keeps the money used and leaves one urgent case when the partner has refused the invoice', async () => {
     await ready(); await partnerStatus('failed'); await partnerStatus('sent'); await partnerStatus('failed')

@@ -182,7 +182,7 @@ describe('dispatch hardening (source contract)', () => {
 
   it('a file provider is never sent through the API', () => {
     expect(dispatch).toContain("if (selected.provider !== 'capway_aptic') throw new InvoiceProviderConfigError('invoice_provider_file_export'")
-    expect(dispatch).toContain('if (approveOnly) continue')
+    expect(dispatch).toMatch(/if \(approveOnly\) \{[\s\S]*?\n {8}continue\n {6}\}\n {6}const result = await sendApprovedItem/)
   })
 
   it('the test center checks the tenant selection before approving anything', () => {

@@ -922,8 +922,8 @@
     "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661",
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
     "20270120655701_attestation_lock_order.sql": "58a5247ee806f49e19dddee8c16fed210302158720f9b5de6cd41fabe1f80adf",
-    "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
-    "20270120658001_production_offset_settlement.sql": "f3b89427d4314b003e8037472d7edd3d69856135466fe216f1e2906dde9485ba",
+    "20270120657001_production_invoice_offset.sql": "476f7ee8df47f3abc8d7bed951e542af4eeb757ca0bfee4d8a2e77e1766dc0d4",
+    "20270120658001_production_offset_settlement.sql": "5a884453dc215e52fc4fa5936686546a475cec0be3c1ee6b0957a458775b5945",
     "20270120660001_production_settings_balance_payouts.sql": "0bbe9a4ead2987c862d1dbfd5715d5d6a8178d494d0d6b0fed2eed5f63a3ca14"
   }
 }

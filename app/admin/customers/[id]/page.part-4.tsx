@@ -971,7 +971,7 @@ export async function CustomerAdminDetailPage({
               )}
               {billingRevisions ? <CustomerBillingProfileHistory revisions={billingRevisions} /> : null}
               {customerCompanyId ? <CustomerVatStatusSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={canEditCustomer} /> : null}
-              {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
+              {customerCompanyId && canReadBilling ? <SelfBillingSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} privateCustomer={customer.customer_type === 'private'} canWrite={access.permissions.includes("billing_underlay.write")} /> : null}
               {customerCompanyId && canReadBilling ? <ProductionBalanceSection customerId={id} companyId={customerCompanyId} actorUserId={access.userId} canWrite={access.permissions.includes("billing_underlay.export")} /> : null}
               {isPlatformAdmin ? (
                 <CustomerContractOfferEligibilityCard

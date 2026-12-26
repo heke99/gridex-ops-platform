@@ -111,6 +111,8 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
         fixture.tables.invoice_export_items.push(...sources.map(({ underlayId }) => ({ id: `item-${underlayId}`, company_id: companyId, billing_underlay_id: underlayId, status: 'draft' })))
         return Promise.resolve(json({ invoice_id: 'fixture-invoice', existing: false }))
       }
+      case 'ediel_plan_production_offsets_v1':
+        return Promise.resolve(json([]))
       default:
         throw new Error(`Unexpected fixture RPC ${name}`)
     }

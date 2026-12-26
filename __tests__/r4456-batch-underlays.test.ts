@@ -136,6 +136,7 @@ it.each(['utkastfel','äldre underlag'])('flera prisperioder hos en kund stoppar
   })))
   io.rpc.mockImplementation(async(name,args)=>{
     if(name==='gridex_billing_month_ready_v1') return {data:true}
+    if(name==='ediel_plan_production_offsets_v1') return {data:[]}
     if(name!=='gridex_prepare_test_price_series_by_underlays_v1') throw new Error(name)
     if(args.p_underlay_ids[0]===id(102)) fail()
     return {data:{invoiceId:args.p_underlay_ids[0],existing:false}}
@@ -199,6 +200,7 @@ it.each(['behörighet', 'kvitto', 'förbindelse', 'betalvillkor', 'ärendet sakn
   if(kind==='betalvillkor') io.capture.mockResolvedValueOnce(true).mockRejectedValue({code:'42501',message:detail})
   io.rpc.mockImplementation(async(name,args)=>{
     if(name==='gridex_billing_month_ready_v1') return {data:true}
+    if(name==='ediel_plan_production_offsets_v1') return {data:[]}
     if(name!=='gridex_prepare_test_price_series_by_underlays_v1') throw new Error(name)
     if(args.p_underlay_ids[0]===id(102)) {
       if(kind==='behörighet') return {error:{code:'42501',message:detail}}
@@ -233,6 +235,7 @@ it.each(['kundprofil','anläggning','samlingskvitto','enskilt kvitto','enskild b
   const writes:string[]=[]
   io.rpc.mockImplementation(async(name,args)=>{
     if(name==='gridex_billing_month_ready_v1')return {data:true}
+    if(name==='ediel_plan_production_offsets_v1') return {data:[]}
     if(name!==(grouped?'gridex_prepare_consolidated_invoice_v1':'gridex_create_invoice_review_draft_v1'))throw Error(name)
     const customer=grouped?args.p_customer_id:args.p_invoices[0].customer_id
     writes.push(customer)
