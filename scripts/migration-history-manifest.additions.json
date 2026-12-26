@@ -928,7 +928,7 @@
     "20270120655801_no_invoice_fee_for_any_customer.sql": "98a660f017cd0b624f63d2e744d2829607a030814e1e356a3c3777b77534bdb4",
     "20270120656001_ediel_unsent_outbox_retry.sql": "25b26121ee0b89a750588bce3ee969094cdec7ec0222a8739f7bd777e0b34941",
     "20270120656101_ediel_smtp_mailbox_hold.sql": "02594531b6c244b65e8ec17fc65876a3f5da0011f658ab2c51b82a5ecb5ec993",
-    "20270120656201_z09b_supply_start_notice_exemption.sql": "6c2a9675188b7053b5ae9cde3bddfb66953fb5c1eb62ecf5a227ec5d08f906d5",
+    "20270120656201_z09b_supply_start_notice_exemption.sql": "fb2821f3d460161f346b44ba6fd5cad0ae98f972cb65701d3b0268ff36915d58",
     "20270120657001_production_invoice_offset.sql": "476f7ee8df47f3abc8d7bed951e542af4eeb757ca0bfee4d8a2e77e1766dc0d4",
     "20270120658001_production_offset_settlement.sql": "5a884453dc215e52fc4fa5936686546a475cec0be3c1ee6b0957a458775b5945",
     "20270120659001_energy_sharing_end_held.sql": "412c38999e98ffcefce8aa63eb0f66ff51682f2bc004d9d5ef0ec670f9554573",

@@ -79,6 +79,14 @@ it('Z04 i juni med start 1 oktober stoppas den 15 september när inget byte är 
   // Ett byte som redan hade skett när Z04 kom är inte planerat.
   await running({ effective: '2027-06-01T00:00:00+01:00', written: '2027-04-10T09:00:00+02:00' }); expect(await at('2027-08-31T12:00:00+02:00')).toBe('z04_supply_start'); expect(await at('2027-09-15T12:00:00+02:00')).toBeNull()
 })
+it('ett byte vars egen Z09B inte är sänd i tid, eller är avvisad, räknas inte när leveransen börjar samma dag som Z09B gäller', async () => {
+  const OCTOBER = day('2027-10-15'), d = await delivery({ start: OCTOBER, received: AUGUST, effective: OCTOBER }), ask = () => exemption(d, { effective: OCTOBER, at: '2027-09-05T12:00:00+02:00' }), again = async () => { await db.exec('rollback to savepoint före') }
+  expect(await ask()).toBeNull(); await db.exec('savepoint före')
+  await running({ sent: null }); expect(await ask()).toBeNull(); await again()
+  await running({ sent: AUGUST }); expect(await ask()).toBeNull(); await again()
+  const rejected = await running(); await raw(`update public.ediel_messages set aperak_status='rejected' where id=$1`, [rejected.message.id]); expect(await ask()).toBeNull(); await again()
+  await running(); expect(await ask()).toBe('z04_supply_start')
+})
 it('en mottagningspliktig leverans (Z04D) stoppas inte, fast Z04 kom i tid', async () => {
   const d = await delivery({ reason: 'Z70' }); expect(await exemption(d)).toBe('z04_supply_start'); expect(await stop(d)).toBeNull()
   // Källan har inget första år för det.
