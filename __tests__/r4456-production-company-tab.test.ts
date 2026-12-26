@@ -151,12 +151,12 @@ describe('fliken Produktion', () => {
     expect(html).not.toContain('Främmande'); expect(html).not.toContain('75,01')
   })
   it('lämnar ut en betalningslista med bara godkända rader och inga formler', async () => {
-    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', totalIds: 'bc8bb960531551567b5e96b9899db248d028ad89fe529b02261a4ec85b2ef3ff', ids: [payout.id], rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }
     const csv = await (await exportPayouts()).text()
     expect(csv).toContain(`"'=Kund; Ett";123,45;2027-01-25;1234;Slutavräkning`); expect(csv.split('\r\n')).toHaveLength(2)
     // En rad som fattas ger ingen fil.
-    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 2, totalOre: '12345', rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }; expect((await exportPayouts()).status).toBe(409)
-    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', rows: [{ ...payout, status: 'proposed' }], hiddenCount: 0, hiddenOre: '0', next: null }; await expect(exportPayouts()).rejects.toThrow('production_balance_scope_invalid')
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 2, totalOre: '12345', totalIds: 'bc8bb960531551567b5e96b9899db248d028ad89fe529b02261a4ec85b2ef3ff', ids: [payout.id], rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }; expect((await exportPayouts()).status).toBe(409)
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', totalIds: 'bc8bb960531551567b5e96b9899db248d028ad89fe529b02261a4ec85b2ef3ff', ids: [payout.id], rows: [{ ...payout, status: 'proposed' }], hiddenCount: 0, hiddenOre: '0', next: null }; await expect(exportPayouts()).rejects.toThrow('production_balance_scope_invalid')
     io.denied = true
     await expect(exportPayouts()).rejects.toThrow('nekad')
   })
