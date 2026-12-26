@@ -804,7 +804,9 @@ export async function createEdielMessageEvent(
     .single()
 
   if (error?.code === '23505' && id && input.onceKey !== undefined) {
-    try { input.checkTime?.() } catch { throw error }
+    // Replaying the same event normally hits this key. A pause defers the
+    // scoped lookup to the next turn. Only a matching row proves success.
+    input.checkTime?.()
     const existing = await supabaseService.from('ediel_message_events').select('*')
       .eq('id', id).eq('company_id', scope).eq('ediel_message_id', input.edielMessageId)
       .eq('event_type', input.eventType).eq('event_status', input.eventStatus ?? 'info').maybeSingle()

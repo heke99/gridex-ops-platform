@@ -65,7 +65,15 @@ function query(table: string) {
     async limit(n: number) { step('sample'); return { data: copies.slice(0, n) } },
     async maybeSingle() {
       if (table === 'inbound_email_messages') { step('own'); return { data: copies[0] } }
-      if (table === 'ediel_message_events') { step('old event'); return { data: events.get(filters.id) } }
+      if (table === 'ediel_message_events') {
+        step('old event')
+        expect(filters).toEqual({
+          id: expect.any(String), company_id: companyId, ediel_message_id: sourceId, event_type: 'manual_note', event_status: 'info',
+        })
+        if (fault === 'old event') return { error: Error('event_read_failed') }
+        const event = events.get(filters.id)
+        return { data: event && Object.entries(filters).every(([key, value]) => event[key] === value) ? event : null }
+      }
       expect(table).toBe('ediel_messages')
       step(operations.at(-1) === 'timers' ? 'event scope' : 'source')
       return { data: message }
@@ -99,6 +107,7 @@ function query(table: string) {
       expect(table).toBe('ediel_message_events')
       expect(row).toEqual(expect.objectContaining({ company_id: companyId, ediel_message_id: sourceId, id: expect.any(String) }))
       step('event')
+      if (fault === 'event') return { error: Error('event_insert_failed') }
       const id = String(row.id)
       if (events.has(id)) return { error: { code: '23505' } }
       events.set(id, row)
@@ -182,12 +191,51 @@ it.each(['source', 'retained', 'sample', 'own', 'copies 0', 'copies 10', 'receip
 )
 it.each([
   ['page', 'copies 0', 'e66_peak_review_interchange_unproven'], ['timers', 'timers', 'timers_failed'],
+  ['event', 'event', 'event_insert_failed'],
   ['validation', 'validate', 'canonical_technical_ack_validation_required'], ['lock', 'save', 'lock_timeout'],
 ])('behåller det verkliga felet %s även om tiden tog slut samtidigt', async (failure, stop, reason) => {
   pause = stop
   fault = failure
   expect(await run()).toEqual(['e66-contrl ' + sourceId + ': ' + reason])
   expect(operations.filter(name => name === stop)).toHaveLength(1)
+  expect(saved).toBeNull()
+})
+
+it('två avbrott vid samma klockhändelse väntar med kvittensen tills händelsen kunnat verifieras', async () => {
+  for (let turn = 0; turn < 2; turn++) {
+    vi.setSystemTime(deadline - 1_000)
+    pause = 'event'
+    expect(await qualify()).toEqual({ state: 'progress', sourceId })
+    expect(operations.at(-1)).toBe('event')
+    expect(events.size).toBe(1)
+    expect(io.prepare).not.toHaveBeenCalled()
+    expect(io.note).not.toHaveBeenCalled()
+    expect(saved).toBeNull()
+  }
+  expect(operations.filter(name => name === 'event')).toHaveLength(2)
+  expect(operations).not.toContain('old event')
+  resume()
+  expect(await qualify()).toEqual({ state: 'stopped', sourceId })
+  expect(operations.filter(name => name === 'old event' || name === 'prepare' || name === 'save'))
+    .toEqual(['old event', 'prepare', 'save'])
+  expect(operations).not.toContain('failure')
+  expect(saved).toMatchObject({ ack_outcome: 'positive' })
+  expect(events.size).toBe(1)
+})
+it.each(['wrong scope', 'old event'])('registrerar kvarstående fel när händelsen kontrolleras igen (%s)', async failure => {
+  pause = 'event'
+  expect(await qualify()).toEqual({ state: 'progress', sourceId })
+  resume()
+  fault = failure
+  pause = 'old event'
+  if (failure === 'wrong scope') {
+    for (const event of events.values()) event.company_id = randomUUID()
+    await expect(qualify()).rejects.toMatchObject({ code: '23505' })
+  } else {
+    await expect(qualify()).rejects.toThrow('event_read_failed')
+  }
+  expect(operations.slice(-2)).toEqual(['old event', 'failure'])
+  expect(io.note).toHaveBeenCalledOnce()
   expect(saved).toBeNull()
 })
 
