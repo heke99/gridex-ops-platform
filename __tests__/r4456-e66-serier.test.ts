@@ -31,7 +31,7 @@ vi.mock('next/server', async (importOriginal) => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 // Klockan går framåt för varje mätvärde eller svar när provet begär det.
-const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0 }))
+const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0, start: 0 }))
 const wait = (ms: number) => { if (ms) vi.setSystemTime(new Date(Date.now() + ms)) }
 vi.mock('@/lib/billing/meterValueBillingMatcher', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/billing/meterValueBillingMatcher')>()
@@ -157,6 +157,8 @@ vi.mock('@/lib/inbound-mail/runDurableE66', async (importOriginal) => {
   return {
     ...actual,
     prepareDurableE66Work: async (input: Parameters<typeof actual.prepareDurableE66Work>[0]) => {
+      wait(slow.start)
+      slow.start = 0
       for (const id of input.sourceIds) {
         if (
           (await rows('select 1 from gridex_utilts_issuer.source_absence_grounds where source_message_id=$1', [id]))
@@ -218,7 +220,7 @@ beforeAll(async () => {
 }, 300000)
 beforeEach(async () => {
   await stack.db().exec('drop trigger if exists prov_avbrott on gridex_e66_metering_stage.mixed_effects')
-  Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
+  Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0, start: 0 })
   await parkAll()
   // Statistik som i en riktig databas; annars blir frågorna långsammare för varje prov.
   await stack.db().exec('analyze')
@@ -532,22 +534,32 @@ it('dubbelt så många timmar i serierna ger dubbelt arbete, inte fyrdubbelt', a
   for (const part of ['calls', 'bytes', 'reads'] as const) expect([part, long[part] / short[part] < 2.2]).toEqual([part, true])
 }, 900000)
 
-it('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om', async () => {
-  const series = (await points(10)).map((point, index) => wire(point.external, 3 + (index % 5), index ? 15 : 14)), payload = file(...series)
+it.each([
+  { hours: 24, count: 10, start: 0, turns: 10 },
+  { hours: 128, count: 2, start: 150_000, turns: 3 },
+])('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om ($hours timmar)', async ({ hours, count, start, turns }) => {
+  const series = (await points(count)).map((point, index) => hours === 24
+    ? wire(point.external, 3 + (index % 5), index ? 15 : 14)
+    : longer(wire(point.external, 3 + index), hours))
+  const payload = file(...series)
   const lock = () => rows(`select w.phase,w.lease_token,w.lease_until,(select count(*)::int from normalized_metering_values v where v.source_message_id=w.source_id
     and v.billing_gate_evaluated_at is not null) evaluated from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])
   send(payload)
-  // 32 värden åt gången tar 48 sekunder. Körningens 200 sekunder är slut efter fem gånger.
+  // Vid 1,5 s per värde ryms 14 påbörjade värden per 20-sekunderstur.
+  slow.start = start
   slow.value = 1_500
+  const started = Date.now(), evaluated = turns * 14
   expect(await run()).toBe('[]')
-  expect(await lock()).toEqual([{ phase: 'qualification', lease_token: null, lease_until: null, evaluated: 5 * 32 }])
+  expect(Date.now() - started).toBe(start + evaluated * slow.value)
+  expect(Date.now() - started).toBeLessThan(220_000)
+  expect(await lock()).toEqual([{ phase: 'qualification', lease_token: null, lease_until: null, evaluated }])
   expect(await answers(payload)).toEqual([contrl])
   // Punkterna saknar avtal. Det ärendet gäller faktureringen, inte filen.
   expect((await cases(payload)).filter(row => row.reason)).toEqual([])
   slow.value = 0
   slow.values = 0
   expect(await run()).toBe('[]')
-  expect(slow.values).toBe(240 - 5 * 32)
+  expect(slow.values).toBe(hours * count - evaluated)
   await expectAnswers(payload, ...series.map(positive))
   await again(payload)
 }, 300000)
