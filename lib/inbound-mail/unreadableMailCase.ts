@@ -296,6 +296,14 @@ export async function recordRejectedInterchangeCase(input: {
   if (inserted.error || inserted.data?.length !== 1) throw new UnreadableMailCaseError('interchange_file_case_not_saved', inserted.error)
 }
 
+/** Filens ärende väntar fortfarande på en person. */
+export async function hasOpenFileCase(mailId: string): Promise<boolean> {
+  const { data, error } = await (unattributedDb().from('ediel_unresolved_items').select('id') as ScopedQuery)
+    .eq('extracted_identifiers->responseRisk->>eventKey', mailId).in('status', OPEN_STATUSES)
+  if (error) throw new UnreadableMailCaseError('interchange_file_case_read_failed', error)
+  return Boolean(data?.length)
+}
+
 /** Granskningen gäller hela filen. Avslutas den av en operatör är även filens ärende avgjort. */
 export const concludedFileReview = (matchStatus: unknown): boolean =>
   typeof matchStatus === 'string' && [INTERCHANGE_FILE_REJECTED, 'utilts_packaging_review', 'multiple_messages_partial_review'].includes(matchStatus)

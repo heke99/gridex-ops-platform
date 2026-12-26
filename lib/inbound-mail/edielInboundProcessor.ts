@@ -43,10 +43,11 @@ import { decideInboundEnvironmentGate, decideTestSystemGate, inboundEnvironmentG
 import { applyInboundServiceCheckModes, checkInboundInterchangeService } from '@/lib/ediel/core/inboundServiceChecks'
 import { checkInterchangeFile, planOmbudContrl, type InterchangeFileCheck } from '@/lib/ediel/ack/ombudContrl'
 import { answeredFileIdentity, HeldPackagingContrlError, queueHeldFileContrl } from '@/lib/ediel/ack/heldPackagingContrl'
-import { conflictingFileReason, heldContentReason, missingFileReplyReason, rejectedFileReason, type FileReply } from './interchangeFileCase'
+import { conflictingFileReason, missingFileReplyReason, rejectedFileReason, type FileReply } from './interchangeFileCase'
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
+import { recordHeldFileCase } from './heldFileCase'
 import { persistProdatParse } from './duplicateContrlPlan'
-import { findInterchangeReferenceReuse, isSameMailAgain } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { findInterchangeReferenceReuse, originalOfSameMail } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { parseInterchange, splitInterchangePerMessage, splitMessageSegments } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
@@ -253,7 +254,7 @@ async function observeInterchangeService(input: {
   }
 }
 
-export type InboundProcessingOutcome = { status: string; companyId: string | null; parseResultId: string | null; /** Originalet kom från testsystemet och ger aldrig en affärseffekt. */ testSystem?: true; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }
+export type InboundProcessingOutcome = { status: string; companyId: string | null; parseResultId: string | null; /** Originalet kom från testsystemet och ger aldrig en affärseffekt. */ testSystem?: true; /** Samma mejl är redan behandlat. Bara filens svar kan återstå (answerSameMail). */ sameMailAgain?: true; ackOriginal?: { edielMessageId: string; mailboxId: string; environment: string } }
 
 /**
  * Steg 8: ett original per UNH. A received interchange with several UNH–UNT
@@ -270,7 +271,7 @@ export function splitReceivedInterchange(parsed: ParsedEdifactEnvelope): ParsedE
 }
 
 /** Antalet meddelanden i filen, och om något av dem ska besvaras med en CONTRL (en CONTRL besvaras aldrig). */
-function describeInterchangeFile(rawPayload: string): { messageCount: number; answered: boolean } {
+export function describeInterchangeFile(rawPayload: string): { messageCount: number; answered: boolean } {
   try {
     const { messages } = parseInterchange(rawPayload)
     return { messageCount: messages.length, answered: messages.some(message => message.family !== 'CONTRL') }
@@ -682,10 +683,11 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // tekniskt original och svar, precis som en fil med flera meddelanden, och rör aldrig det första originalet.
   const reused = repeatsReference(observed)
   // Samma mejl läst en gång till är ingen ny överföring (T 24-A-7 s. 43). Den första läsningen har filens enda svar.
-  if (file && reused && await isSameMailAgain(String(row.id), environment)) {
+  // Kan bara den här brevlådan svara köar körningen svaret från originalet (answerSameMail). Här behandlas inget.
+  if (file && reused && await originalOfSameMail(String(row.id), environment)) {
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: text(row.company_id), status: 'processed',
       matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false } })
-    return { status: 'processed', companyId: text(row.company_id), parseResultId: null }
+    return { status: 'processed', companyId: text(row.company_id), parseResultId: null, sameMailAgain: true }
   }
   // Bara brevlådans egen mottagningstid visar vilken fil som är den senaste.
   const reusedReference = !severalMessages && file?.answered === true && reused && row.received_at_source === 'imap_internal_date'
@@ -695,15 +697,8 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   const receivedAt = text(row.received_at), receivedTime = receivedAt ? new Date(receivedAt) : null
   const received = receivedTime && Number.isFinite(receivedTime.getTime()) ? receivedTime : null
   const fileDueAt = received ? addEdielAckDeadline(received).toISOString() : null
-  /** Ärendet för en hållen fil utan bolag. En felfri fil med UTILTS har ett innehåll att avgöra, en avvisad fil ett fel. */
-  const recordHeldFile = async (reply: FileReply, cause?: 'interchange_file_content_held'): Promise<string> => {
-    const check = interchangeService.fileCheck as InterchangeFileCheck, count = file?.messageCount ?? 0, at = received ?? new Date()
-    const content = cause !== undefined && objectValue(interchangeService.ombudContrl).outcome === 'positive'
-    const reason = content ? heldContentReason(count, reply, at) : rejectedFileReason(count, check, reply, at)
-    await recordRejectedInterchangeCase({ mailId: input.inboundEmailMessageId, companyId: null, storedCompanyId: null, mailboxId: text(row.mailbox_id),
-      environment, reason, receivedAt, dueAt: content || reply.state !== 'queued' ? fileDueAt : null, ...(content ? { cause } : {}) })
-    return reason
-  }
+  const recordHeldFile = (reply: FileReply, cause?: 'interchange_file_content_held') => recordHeldFileCase({ mailId: input.inboundEmailMessageId,
+    mailboxId: text(row.mailbox_id), environment, receivedAt, messageCount: file?.messageCount ?? 0, interchangeService, reply, cause })
 
   // B.Q3 / PROV.A14. Keep the technical result on the physical mail.
   // A packaging conflict cannot authorize a child, a tenant or a business effect.

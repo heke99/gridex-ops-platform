@@ -15,7 +15,8 @@ async function recordAnswerReviewBeforeWait(actorUserId: string, message: EdielM
   } catch { /* The processing itself refuses the actor, and makes the task again when it ends. */ }
 }
 
-export type InboundProcessing = { actorUserId: string; edielMessageId: string; polledE66RequestScope?: PolledE66RequestScope };
+export type InboundProcessing = { actorUserId: string; edielMessageId: string; polledE66RequestScope?: PolledE66RequestScope;
+  /** Samma mejl kom till brevlådan som kan svara. Bara överföringen besvaras; innehållet är redan behandlat. */ answerOnly?: true };
 
 /** Reads one message, processes it when it is its turn and then records the task for what has no answer. */
 export async function withAnswerReview(input: InboundProcessing, work: (params: InboundProcessing & { message: EdielMessageRow | null }) => Promise<EdielMessageRow>): Promise<EdielMessageRow> {

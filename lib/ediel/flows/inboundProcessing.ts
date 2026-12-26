@@ -1019,7 +1019,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     : null;
 
   // NY.54: en fils original bär bara filens CONTRL. Kvittenserna i filen behandlas på sina egna delar.
-  if(!protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
+  if(!params.answerOnly && !protectedIntake && message.direction==='inbound' && ['CONTRL','APERAK','UTILTS_ERR'].includes(message.message_family)){
     // A protected old own receipt is read before current route/guide/runtime
     // loaders and public projection writes. Legacy summaries stay unknown.
     const committed=await readCommittedInboundAck({actorUserId,message});
@@ -1128,6 +1128,8 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
     }
   }
+  // Ett original utan bolag har inget innehåll att behandla. Dess negativa APERAK väntar på samma väg som CONTRL.
+  if(params.answerOnly&&!protectedIntake)return message;
 
   if(interchangeReuse.length&&!selectedSyntax.ok){
     await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
