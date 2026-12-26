@@ -66,7 +66,19 @@ Mejlhämtningen startar varje jämn minut och utkorgen minuten efter. En fil som
 
 **Ordning.** Kvittenser går före egna affärsmeddelanden. CONTRL går före APERAK och UTILTS-ERR för samma fil. Bolagen turas om, oavsett hur mycket vart och ett har i kön. Egna affärsmeddelanden från ett bolag till samma motpart går alltid i den ordning de skapades. Väntar ett av dem så väntar de senare till samma motpart.
 
-**E66.** Varje varv behandlar en fil per bolag. Varven fortsätter tills inget är kvar eller tills 200 sekunder har gått.
+**E66.** Varje varv behandlar en fil per bolag. Varven fortsätter tills inget är kvar eller tills 200 sekunder har gått. Ett bolag kan alltså få många filer klara i samma körning.
+
+**Stora filer.** En fil arbetar högst omkring 20 sekunder per varv när den väl är sparad. Sedan lämnar den plats åt nästa fil och fortsätter i nästa varv eller nästa körning. Inget görs om. Sparandet av hela filen sker i ett steg och får ta högst 120 sekunder. Tar det längre tid sparas inget, och filen blir ett ärende med svarstiden. Högst 1 MB och 999 serier läses, som i UTILTS-anvisningen 25-A-5 avsnitt 3.6.20.
+
+Uppmätt lokalt i PostgreSQL 17 på en hårt belastad dator, med 24 timvärden per serie. Det är inte uppmätt i drift.
+
+| Serier i filen | Arbetstid | Körningar | Spara filen |
+| --- | --- | --- | --- |
+| 60 | 6 minuter | 2 | 8–18 sekunder |
+| 100 | 17–18 minuter | 5 | 23–24 sekunder |
+| 200 | 45 minuter | 13 | 88 sekunder |
+
+En fil som arbetar längre än två minuter per körning gör att nästa hämtning börjar först fyra minuter efter den förra. Omkring 120 serier med timvärden för ett dygn hinner då besvaras inom 30 minuter. Det är beräknat ur mätningen för 100 serier, ungefär 2 900 värden. Med kvartsvärden för ett dygn motsvarar det omkring 30 serier. Större filer besvaras senare. Över omkring 230 serier med timvärden räcker inte tiden för att spara filen, och den blir ett ärende. Det är uppskattat ur samma mätning och gäller den uppmätta datorn.
 
 **Uppskattad kapacitet.** Antalet databasanrop är uppmätt i prov med syntetiska filer. Tiderna bygger på antagandet 10 ms per anrop och ungefär en sekund hos e-postservern. De är inte uppmätta i drift.
 

@@ -456,13 +456,14 @@ it.each([
 
 // r4456 25.17: en fil lämnar plats efter sin tid och fortsätter där den slutade, utan fel och utan att vänta på att låset löper ut.
 it('stor fil delar tiden med nästa fil och blir klar i samma körning', async () => {
-  const series = (await points(3)).map((point, index) => wire(point.external, 3 + index, index ? 15 : 14)), big = file(...series), small = single()
+  const all = (await points(6)).map((point, index) => wire(point.external, 3 + index, index % 4 ? 15 : 14))
+  const series = all.slice(0, 4), few = all.slice(4), big = file(...series), small = file(...few)
   send(big)
   send(small)
-  slow.value = 1_500
+  slow.value = 1_000
   expect(await run()).toBe('[]')
   await expectAnswers(big, ...series.map(positive))
-  await expectAnswers(small, positive(small))
+  await expectAnswers(small, ...few.map(positive))
   const [order] = await rows<{ first: boolean }>(`select (select min(a.created_at) from ediel_messages a join ediel_messages m on m.id=a.related_message_id
       where m.raw_payload=$2 and a.message_family='APERAK')<(select min(a.created_at) from ediel_messages a join ediel_messages m on m.id=a.related_message_id
       where m.raw_payload=$1 and a.message_family='APERAK') first`, [big, small])
@@ -471,19 +472,21 @@ it('stor fil delar tiden med nästa fil och blir klar i samma körning', async (
 }, 300000)
 
 it('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om', async () => {
-  const [a, b] = await points(2), series = [wire(a.external), wire(b.external, 5, 15)], payload = file(...series)
+  const series = (await points(10)).map((point, index) => wire(point.external, 3 + (index % 5), index ? 15 : 14)), payload = file(...series)
   const lock = () => rows(`select w.phase,w.lease_token,w.lease_until,(select count(*)::int from normalized_metering_values v where v.source_message_id=w.source_id
     and v.billing_gate_evaluated_at is not null) evaluated from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])
   send(payload)
-  slow.value = 1_000
+  // 32 värden åt gången tar 48 sekunder. Körningens 200 sekunder är slut efter fem gånger.
+  slow.value = 1_500
   expect(await run()).toBe('[]')
-  expect(await lock()).toEqual([{ phase: 'qualification', lease_token: null, lease_until: null, evaluated: 32 }])
+  expect(await lock()).toEqual([{ phase: 'qualification', lease_token: null, lease_until: null, evaluated: 5 * 32 }])
   expect(await answers(payload)).toEqual([contrl])
-  expect(await cases(payload)).toEqual([])
+  // Punkterna saknar avtal. Det ärendet gäller faktureringen, inte filen.
+  expect((await cases(payload)).filter(row => row.reason)).toEqual([])
   slow.value = 0
   slow.values = 0
   expect(await run()).toBe('[]')
-  expect(slow.values).toBe(48 - 32)
+  expect(slow.values).toBe(240 - 5 * 32)
   await expectAnswers(payload, ...series.map(positive))
   await again(payload)
 }, 300000)
