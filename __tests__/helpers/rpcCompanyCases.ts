@@ -242,6 +242,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_finish_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_registration_rejection_v1: { prepare: () => qualification }, gridex_review_e66_points_v1: { prepare: () => qualification },
   gridex_commit_e66_point_delivery_v1: { args: pick => ({ p_assessment: pick('gridex_received_sources.validation_assessments') }), prepare: () => qualification },
   gridex_read_e66_point_delivery_v1: { prepare: () => qualification },
+  gridex_commit_e66_matched_qualification_v1: { args: () => ({ p_transactions: [{ transactionId: 'PROV' }] }), prepare: () => qualification },
   gridex_record_e66_failure_v1: { args: () => ({ p_reason: 'e66_prov_unsupported' }), prepare: () => qualification },
   gridex_finish_replaced_e66_v1: { prepare: () => qualification.replace("phase='qualification'", "phase='normalization'") },
   gridex_note_e66_request_deviation_v1: { args: () => ({ p_reason: 'unknown_reference' }), prepare: () => qualification },
