@@ -67,7 +67,9 @@ it('visar båda formulären och skickar mottagningsvillkor med dag, målgrupp oc
   vi.stubGlobal('React', React)
   try {
     const html = renderToStaticMarkup(React.createElement(ProductionSettingsSection, { companyId: a, settings }))
-    for (const field of ['notice_scope', 'notified_on', 'self_billing_terms']) expect(html.split(`name="${field}"`)).toHaveLength(3)
+    for (const field of ['notice_scope', 'notified_on']) expect(html.split(`name="${field}"`)).toHaveLength(3)
+    // Texten för självfakturering har ett eget formulär och skrivs bara där.
+    expect(html).not.toContain('name="self_billing_terms"')
   } finally { vi.unstubAllGlobals() }
   const form = new FormData()
   for (const [key, value] of Object.entries({ company_id: a, kind: 'receipt_terms', notice_scope: 'consumer',

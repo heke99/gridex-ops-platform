@@ -1,22 +1,10 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { protectedCustomerAccess, RESTRICTED_CUSTOMER_MESSAGE } from '@/lib/customers/protectedIdentity'
-import { assertUserCanOperateCompany } from '@/lib/tenant/scope'
 import { positiveInteger, selfBillingRpc, selfBillingError, type Document } from '@/lib/production/selfBilling'
 import type { CustomerActionState } from './customer-action-state'
-import { CustomerActionError, getActorUserId, runCustomerCardAction } from './profile-actions.part-1'
-
-const text = (form: FormData,key: string) => String(form.get(key) ?? '').trim()
-
-async function customerScope(form: FormData) {
-  const actorUserId = await getActorUserId(), customerId = text(form,'customer_id'), expected = text(form,'expected_company_id')
-  if (!customerId || !expected) throw new CustomerActionError('self_billing_scope','Kund eller bolag saknas.')
-  const companyId = await assertUserCanOperateCompany(actorUserId,expected)
-  if (expected !== companyId || await protectedCustomerAccess({companyId,actorUserId,customerId}) === 'denied')
-    throw new CustomerActionError('customer_restricted',RESTRICTED_CUSTOMER_MESSAGE)
-  return {p_company_id:companyId,p_actor_user_id:actorUserId,p_customer_id:customerId}
-}
+import { CustomerActionError, runCustomerCardAction } from './profile-actions.part-1'
+import { customerScope, formText as text } from './productionCustomerScope'
 
 export async function recordSelfBillingAgreementAction(_previous: CustomerActionState, form: FormData): Promise<CustomerActionState> {
   return runCustomerCardAction(async () => {

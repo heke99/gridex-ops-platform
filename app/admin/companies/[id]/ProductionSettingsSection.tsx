@@ -1,6 +1,6 @@
-import { MANDATE_STEPS, SHUTDOWN_COUNTS, missingFlowText, type ProductionSettings, type TermKind } from '@/lib/production/companySettings'
+import { SHUTDOWN_COUNTS, missingFlowText, type ProductionSettings, type TermKind } from '@/lib/production/companySettings'
 import { productionGapText, type ProductionGap } from '@/lib/production/supplyStartRequirements'
-import PriceModelFields from './PriceModelFields'
+import TermsFields from '@/components/admin/production/company/TermsFields'
 import { saveProductionTermsAction, setProductionOfferAction } from './production-actions'
 
 const field = 'w-full rounded-2xl border border-slate-300 px-4 py-3 text-sm'
@@ -25,43 +25,7 @@ function TermsForm({ companyId, kind, title, settings }: { companyId: string; ki
       <form action={saveProductionTermsAction} className="mt-4 grid gap-4">
         <input type="hidden" name="company_id" value={companyId} />
         <input type="hidden" name="kind" value={kind} />
-        <label className="grid gap-1"><span className={label}>Villkor</span><textarea name="terms_text" rows={5} defaultValue={current?.terms_text ?? ''} className={field} /></label>
-        <PriceModelFields current={current?.price_model ?? null} />
-        <label className="grid gap-1"><span className={label}>Villkor för självfakturering</span><textarea name="self_billing_terms" rows={3} defaultValue={current?.self_billing_terms ?? ''} className={field} /></label>
-        {kind === 'production_contract' ? (
-          <>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="origin_guarantees" value="yes" defaultChecked={current?.origin_guarantees_included ?? false} /> Ursprungsgarantier ingår</label>
-            <label className="grid gap-1"><span className={label}>Villkor för ursprungsgarantier (krävs om de ingår)</span><textarea name="origin_guarantees_terms" rows={2} defaultValue={current?.origin_guarantees_terms ?? ''} className={field} /></label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="agent" value="yes" defaultChecked={Boolean(current?.mandate)} /> Gridex är ombud för bolaget</label>
-            <fieldset className="rounded-2xl border border-slate-200 p-4">
-              <legend className="px-1 text-xs font-bold text-slate-700">Ombudets uppdrag (gäller när Gridex är ombud)</legend>
-              <p className="text-sm text-slate-700">Kryssa för de steg som ingår. Ange vem som ansvarar för de övriga.</p>
-              {MANDATE_STEPS.map(([step, name]) => (
-                <div key={step} className="mt-3 grid gap-2 md:grid-cols-2">
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" name={`mandate_${step}`} value="included" defaultChecked={current?.mandate?.[step]?.included ?? false} /> {name}</label>
-                  <input name={`responsible_${step}`} aria-label={`Ansvarig för: ${name}`} placeholder="Ansvarig om steget inte ingår" defaultValue={current?.mandate?.[step]?.responsible ?? ''} className={field} />
-                </div>
-              ))}
-            </fieldset>
-          </>
-        ) : null}
-        <fieldset className="grid gap-3 rounded-2xl border border-slate-200 p-4">
-          <legend className="px-1 text-xs font-bold text-slate-700">Besked om nya villkor</legend>
-          {current?.notified_on && <p className="text-sm">För den sparade versionen fick kunderna besked {current.notified_on}.</p>}
-          <label className="grid gap-1"><span className={label}>Vilka berörs av den nya versionen?</span>
-            <select name="notice_scope" required defaultValue="" className={field}>
-              <option value="" disabled>Välj vilka som berörs</option>
-              <option value="none">Inga pågående tillsvidareavtal ändras</option>
-              <option value="business">Endast företag med tillsvidareavtal</option>
-              <option value="consumer">Även konsumenter med tillsvidareavtal</option>
-            </select>
-          </label>
-          <label className="grid gap-1"><span className={label}>Dag då alla berörda fick besked</span>
-            <input type="date" name="notified_on" max={settings.today} className={field} />
-          </label>
-          <p className="text-sm text-slate-700">Lämna dagen tom om inga pågående tillsvidareavtal ändras. Annars måste kunderna få besked minst två veckor i förväg. För konsumenter krävs minst två månader.</p>
-        </fieldset>
-        <label className="grid gap-1"><span className={label}>Gäller från</span><input type="date" name="valid_from" required defaultValue={settings.today} className={field} /></label>
+        <TermsFields kind={kind} current={current} today={settings.today} mandateEditable />
         <div><button className={button}>Spara ny version</button></div>
       </form>
     </details>

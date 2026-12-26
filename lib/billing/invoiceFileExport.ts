@@ -10,6 +10,8 @@ import { renderNordfinInvoiceXml, type NordfinRenderOptions } from '@/lib/billin
 import { roundInvoiceMoney } from '@/lib/pricing/exactInvoiceDecimal'
 import { InvoiceProviderConfigError, isFileProvider, loadNordfinClientId, requireTenantInvoiceProvider, rpcError, type FileProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { buildXlsxWorkbook } from '@/lib/billing/xlsx'
+import { hasProductionOffset, readProductionOffsets, type ProductionOffset } from '@/lib/production/invoiceOffset'
+import { productionDocumentParts, productionInvoiceLines, productionSelfInvoiceNumbers, type ProductionDocumentPart } from '@/lib/production/invoiceSection'
 import { resolveContractStartDate } from '@/lib/customer-contracts/operationalDates'
 import { holdRestrictedInvoiceExports, readActiveInvoiceExportHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import { assertOutboundAllowed } from '@/lib/platform/outboundFreeze'
@@ -67,6 +69,26 @@ export type InvoiceFileRow = {
   electricity?: InvoiceFileElectricity | null
   /** Nordfin client id, fixed when the file is created. */
   nordfin_client_id?: string | null
+  /** Bara när fakturan har ett avdrag för produktion. Elens belopp ovan är oförändrade. */
+  production?: InvoiceFileProduction
+}
+
+export type InvoiceFileProduction = {
+  amount_to_pay: number
+  production_amount: number
+  production_fee: number
+  carried_in: number
+  carried_out: number
+  self_invoice_numbers: string[]
+  lines: InvoiceFileRow['lines']
+  parts: ProductionDocumentPart[]
+}
+const fromOre = (ore: string) => Number(BigInt(ore)) / 100
+export function invoiceFileProduction(offset: ProductionOffset): InvoiceFileProduction {
+  if (!offset.frozenAt || offset.reversedAt) throw staleSelection()
+  return { amount_to_pay: fromOre(offset.amountToPayOre), production_amount: fromOre(offset.productionOre), production_fee: fromOre(offset.feeOre),
+    carried_in: fromOre(offset.carryInOre), carried_out: fromOre(offset.carryOutOre), self_invoice_numbers: productionSelfInvoiceNumbers(offset),
+    lines: productionInvoiceLines(offset), parts: productionDocumentParts(offset) }
 }
 
 export type InvoiceFileFacility = {
@@ -215,6 +237,7 @@ export function buildInvoiceFileRow(input: {
   paymentDays?: number | null
   /** Due date recorded at send (gridex_freeze_invoice_due_date_v1); it may skip the 28th only for a documented deviation. */
   recordedDueDate?: string | null
+  productionOffset?: ProductionOffset
 }): InvoiceFileRow {
   const itemId = text(input.item.id)
   if (!itemId) throw new Error('Fakturaposten saknar ID.')
@@ -287,6 +310,7 @@ export function buildInvoiceFileRow(input: {
       })),
     electricity: buildElectricity({ ...input, invoiceDate }),
     nordfin_client_id: input.nordfinClientId ?? null,
+    ...(input.productionOffset ? { production: invoiceFileProduction(input.productionOffset) } : {}),
   }
 }
 
@@ -849,8 +873,10 @@ async function prepareInvoiceFileRows(
       companyId: input.companyId, invoiceId, sendDate: invoiceDates(now).invoiceDate,
       paymentDays: snapshotPaymentDays(snapshot) ?? INVOICE_FILE_PAYMENT_DAYS, consumer: isConsumerInvoiceCustomer(frozen.customer),
     })
+    const productionOffset = hasProductionOffset(context.invoice) ? (await readProductionOffsets(input.companyId, [invoiceId])).get(invoiceId) : undefined
     const row = buildInvoiceFileRow({
       ...frozen,
+      productionOffset,
       recordedDueDate,
       provider: selected.provider,
       qualifiedLegacyDeliveryMethod,
@@ -1075,6 +1101,15 @@ const CSV_COLUMNS: Array<[keyof InvoiceFileRow, string]> = [
   ['invoice_export_item_id', 'Gridex-ID'],
 ]
 
+const PRODUCTION_COLUMNS: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+  ['Produktion', row => row.production ? -row.production.production_amount : null],
+  ['Produktionsavgift', row => row.production?.production_fee],
+  ['Sparat från tidigare', row => row.production ? -row.production.carried_in || 0 : null],
+  ['Sparat till nästa faktura', row => row.production?.carried_out],
+  ['Självfakturanummer', row => row.production?.self_invoice_numbers.join(', ')],
+  ['Att betala', row => row.production?.amount_to_pay ?? row.amount_inc_vat],
+]
+
 function csvCell(value: unknown) {
   if (value === null || value === undefined) return ''
   const raw = String(value)
@@ -1113,12 +1148,17 @@ export function renderInvoiceFile(
       }, null, 2),
     }
   }
-  const columns: Array<[keyof InvoiceFileRow, string]> = neutral
+  const baseColumns: Array<[keyof InvoiceFileRow, string]> = neutral
     ? [...CSV_COLUMNS, ['invoice_reference', 'Fakturareferens']]
     : CSV_COLUMNS
+  // Kolumnerna finns bara i en fil där någon faktura har ett avdrag. Inget krav på en faktura utan något att betala.
+  const columns: Array<[string, (row: InvoiceFileRow) => unknown]> = [
+    ...baseColumns.map(([key, label]): [string, (row: InvoiceFileRow) => unknown] => [label, row => key === 'due_date' && row.production?.amount_to_pay === 0 ? null : row[key]]),
+    ...(file.rows.some(row => row.production) ? PRODUCTION_COLUMNS : []),
+  ]
   if (format === 'xlsx') {
-    const headers = columns.map(([, label]) => label)
-    const rows = file.rows.map((row) => Object.fromEntries(columns.map(([key, label]) => [label, row[key] as unknown])))
+    const headers = columns.map(([label]) => label)
+    const rows = file.rows.map((row) => Object.fromEntries(columns.map(([label, read]) => [label, read(row)])))
     return {
       fileName: `${base}.xlsx`,
       contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1126,8 +1166,8 @@ export function renderInvoiceFile(
     }
   }
   const lines = [
-    columns.map(([, label]) => csvCell(label)).join(';'),
-    ...file.rows.map((row) => columns.map(([key]) => csvCell(row[key])).join(';')),
+    columns.map(([label]) => csvCell(label)).join(';'),
+    ...file.rows.map((row) => columns.map(([, read]) => csvCell(read(row))).join(';')),
   ]
   return {
     fileName: `${base}.csv`,

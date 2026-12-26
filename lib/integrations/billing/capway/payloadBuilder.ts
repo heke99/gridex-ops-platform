@@ -1,4 +1,6 @@
 import type { CapwayConnectionConfig, CapwayFinancingMode, CapwayInvoiceDebtRow, CapwayPutInvoice } from '@/lib/integrations/billing/capway/types'
+import { productionInvoiceLines, productionPartnerLines } from '@/lib/production/invoiceSection'
+import type { ProductionOffset } from '@/lib/production/invoiceOffset'
 import { purchasableValue } from '@/lib/integrations/billing/capway/statusMapper'
 
 function moneyValue(value: unknown): number {
@@ -114,7 +116,14 @@ export function buildCapwayInvoicePayload(input: {
   invoiceDate?: string | null
   dueDate?: string | null
   paymentConditionDays?: number | null
+  productionOffset?: ProductionOffset
 }): CapwayPutInvoice {
+  const offset = input.productionOffset
+  if (offset && (!offset.frozenAt || offset.reversedAt || BigInt(offset.amountToPayOre) <= BigInt(0))) {
+    throw new Error('Capway-export blockerad: fakturan har inget att betala eller ett avdrag som inte är godkänt.')
+  }
+  const production = offset ? productionPartnerLines(productionInvoiceLines(offset)) : []
+  const pricingLines: Record<string, unknown>[] = offset ? [...input.pricingLines, ...production] : input.pricingLines
   const financingMode = input.financingMode ?? input.config.defaultFinancingMode
   const invoiceDate = input.invoiceDate ?? new Date().toISOString()
   // Caller derives customer-type-specific terms before dueDate. Do not silently
@@ -130,7 +139,7 @@ export function buildCapwayInvoicePayload(input: {
     throw new Error('Capway-export blockerad: fakturan saknar giltigt elområde SE1–SE4.')
   }
 
-  const describedLines = input.pricingLines.filter((line) => {
+  const describedLines = pricingLines.filter((line) => {
     if (stringValue(line.description)) return true
     if ([line.amount_ex_vat, line.vat_amount, line.amount_inc_vat].some((amount) => moneyValue(amount) !== 0)) {
       throw new Error('Capway-export blockerad: fakturarad med belopp saknar beskrivning.')
@@ -167,7 +176,9 @@ export function buildCapwayInvoicePayload(input: {
   }), { principalOre: 0, vatOre: 0 })
   const subtotalOre = checkedOre(totals.principalOre + totals.vatOre)
   // Preserve the existing zero-total fallback to the sum of the rows.
-  const totalOre = amountInOre(input.pricingRun.total_inc_vat) || subtotalOre
+  const productionOre = checkedOre(production.reduce((sum, line) => sum + amountInOre(line.amount_inc_vat), 0))
+  const totalOre = offset ? checkedOre(amountInOre(input.pricingRun.total_inc_vat) + productionOre) : amountInOre(input.pricingRun.total_inc_vat) || subtotalOre
+  if (offset && totalOre !== Number(offset.amountToPayOre)) throw new Error('Capway-export blockerad: summan stämmer inte med det kunden ska betala.')
   const principal = totals.principalOre / 100
   const vat = totals.vatOre / 100
   const rounding = checkedOre(totalOre - subtotalOre) / 100
@@ -218,7 +229,8 @@ export function buildCapwayInvoicePayload(input: {
     },
     debts: [
       {
-        debtPrincipalType: principal < 0 ? 2 : 1,
+        // Med avdrag kan beloppet före moms bli negativt fast kunden ska betala. Då avgör summan.
+        debtPrincipalType: (offset ? totalOre : principal) < 0 ? 2 : 1,
         description: `Elhandel ${String(input.pricingRun.billing_period_start ?? '').slice(0, 7)} · Elområde: ${priceArea}`,
         originalReferenceNumber: externalReference,
         ledgerReference: externalReference,

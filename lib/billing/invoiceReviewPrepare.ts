@@ -1,4 +1,5 @@
 import { isUuid } from '@/lib/validation/uuid'
+import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { isSharedBillingFailure } from './monthlyReview'
 import { withBillingLease } from "./monthLease"
 import { withAutomationLock } from '@/lib/automation/locks'
@@ -731,6 +732,21 @@ type PreparationInput = {
   failedCustomerIds?: readonly string[]
 }
 
+/** Kundens produktion läggs på utkastet under samma lås. Ett fel här stoppar beredningen, så att ingen faktura går ut utan avdraget. */
+async function planProductionOffsets(input: PreparationInput, lockToken: string) {
+  if (!productionOffsetEnabled()) return null
+  const { data, error } = await supabaseService.rpc('ediel_plan_production_offsets_v1' as never, {
+    p_company_id: input.companyId, p_billing_month: input.billingMonth, p_actor_user_id: input.actorUserId ?? null,
+    p_lock_token: lockToken, p_customer_id: text(input.customerId),
+  } as never)
+  if (error && productionFunctionMissing(error, 'ediel_plan_production_offsets_v1')) return null
+  if (error) throw error
+  const rows = data as unknown as Array<{ customerId?: string; status?: string }> | null
+  if (!Array.isArray(rows) || rows.some(row => !text(row?.customerId) || !text(row?.status))) throw new Error('production_offset_receipt_invalid')
+  const count = (status: string) => rows.filter(row => row.status === status).length
+  return { planned: count('planned'), failed: count('failed'), waiting: count('waiting'), withoutInvoice: count('without_invoice') }
+}
+
 export async function prepareInvoiceDraftsForReview(input: PreparationInput, run?: { id: string; lockToken: string }) {
   await requireCompanyOperationalForWrites(input.companyId)
   const { billingMonth } = monthParts(input.billingMonth)
@@ -741,7 +757,9 @@ export async function prepareInvoiceDraftsForReview(input: PreparationInput, run
     } as never)
     if (error) throw error
     if (data !== true) throw new MonthIncompleteError()
-    return prepareLockedMonth({ ...input, billingMonth }, Boolean(run))
+    const result = await prepareLockedMonth({ ...input, billingMonth }, Boolean(run))
+    const production = await planProductionOffsets({ ...input, billingMonth }, lockToken)
+    return production ? { ...result, blocked: result.blocked + production.failed, production } : result
   }
   // The monthly owner already holds this lease. Every other caller takes
   // the same lease before reading the last run and keeps it through writes.
