@@ -43925,6 +43925,26 @@ CREATE FUNCTION gridex_invoice_file_archive.handed_off_v1(p_company uuid, p_file
 $$;
 
 --
+-- Name: keep_partner_order_tg_v1(); Type: FUNCTION; Schema: gridex_invoice_file_archive; Owner: -
+--
+
+CREATE FUNCTION gridex_invoice_file_archive.keep_partner_order_tg_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+ WITH pending AS (
+  SELECT w.id, w.next_attempt_at, max(w.next_attempt_at) OVER (PARTITION BY w.webhook_subscription_id) AS last_at
+  FROM public.domain_events d JOIN public.webhook_deliveries w ON w.company_id = d.company_id AND w.domain_event_id = d.id
+  WHERE d.company_id = NEW.company_id AND d.aggregate_type = 'invoice' AND d.aggregate_id = NEW.invoice_reference
+   AND d.event_type = 'invoice.updated' AND d.source = 'partner_api_resource_trigger_v2' AND w.status = 'queued' AND w.attempts = 0
+ )
+ UPDATE public.webhook_deliveries w SET next_attempt_at = p.last_at + interval '1 second', updated_at = now()
+ FROM pending p WHERE w.id = p.id AND p.last_at > now() AND p.next_attempt_at <= now();
+ RETURN NULL;
+END $$;
+
+--
 -- Name: invoice_export_files; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -68715,7 +68735,28 @@ CREATE FUNCTION gridex_unattributed_intake.close_wrong_recipient_cases_v1(p_sour
        AND a.message_family = 'APERAK' AND a.ack_outcome = 'negative' AND a.message_sent_at IS NOT NULL)
      AND u.company_id IS NULL AND u.status IN ('open', 'manual_review') AND u.issue_type NOT IN ('ediel_wrong_recipient_notice', 'ediel_wrong_recipient_mail_kept')
      AND (u.source_message_id = p_source OR u.extracted_identifiers #>> '{responseRisk,eventKey}' = b.inbound_email_message_id::text
-       OR u.extracted_identifiers #>> '{responseRisk,eventKey}' IN (SELECT x::text FROM gridex_unattributed_intake.wrong_recipient_copies_v1(p_source) x))
+       OR u.extracted_identifiers #>> '{responseRisk,eventKey}' IN (SELECT x::text FROM gridex_unattributed_intake.wrong_recipient_copies_v1(p_source) x)
+       OR u.extracted_identifiers #>> '{responseRisk,eventKey}' IN (SELECT r.mail_id::text FROM gridex_unattributed_intake.wrong_recipient_resent_v1(p_source) r))
+$$;
+
+--
+-- Name: close_wrong_recipient_resent_case_v1(); Type: FUNCTION; Schema: gridex_unattributed_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_unattributed_intake.close_wrong_recipient_resent_case_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  -- Ett fel här får aldrig rulla tillbaka uppgiften om att svaret är sänt. Då står ärendet kvar öppet.
+  BEGIN
+    PERFORM gridex_unattributed_intake.close_wrong_recipient_cases_v1(b.source_message_id)
+      FROM gridex_unattributed_intake.technical_births x JOIN gridex_unattributed_intake.technical_births b
+        ON b.payload_hash = x.payload_hash AND b.environment = x.environment AND b.source_message_id <> x.source_message_id
+     WHERE x.source_message_id = NEW.related_message_id;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'ediel_wrong_recipient_case_not_closed: %', SQLSTATE; END;
+  RETURN NULL;
+END
 $$;
 
 --
@@ -69987,7 +70028,7 @@ CREATE FUNCTION gridex_unattributed_intake.wrong_recipient_copies_v1(p_source uu
     JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
     JOIN public.inbound_email_messages o ON o.id = b.inbound_email_message_id
     JOIN public.inbound_email_messages i ON i.company_id IS NULL AND i.id <> o.id AND i.environment = o.environment AND i.interchange_reference = o.interchange_reference
-      AND i.match_payload #> '{tenant,shared,legalReceiverUnknown}' = 'true'::jsonb AND encode(sha256(convert_to(i.raw_edifact_payload, 'UTF8')), 'hex') = b.payload_hash
+      AND (i.match_payload #> '{tenant,shared,legalReceiverUnknown}' = 'true'::jsonb OR i.match_status = 'same_mail_again') AND encode(sha256(convert_to(i.raw_edifact_payload, 'UTF8')), 'hex') = b.payload_hash
    WHERE s.source_message_id = p_source AND s.status = 'ready' AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
      AND NOT EXISTS (SELECT FROM gridex_unattributed_intake.technical_births x WHERE x.inbound_email_message_id = i.id)
      AND NOT EXISTS (SELECT FROM public.ediel_messages m WHERE m.inbound_email_message_id = i.id)
@@ -70019,6 +70060,14 @@ CREATE FUNCTION gridex_unattributed_intake.wrong_recipient_erasure_due_v1(p_mail
        AND NOT EXISTS (SELECT FROM public.ediel_messages o WHERE o.inbound_email_message_id = x.mail_id AND o.id <> x.id AND o.direction = 'inbound')
     UNION ALL
     SELECT copy, x.id, true, x.payload_hash, x.ack_id, x.ack_sent_at, x.receiver FROM answered x CROSS JOIN LATERAL gridex_unattributed_intake.wrong_recipient_copies_v1(x.id) copy
+    UNION ALL
+    -- Samma utväxling i ett nytt mejl har ett eget original. Det töms när dess negativa CONTRL också är sänd.
+    SELECT r.mail_id, r.source_id, false, x.payload_hash, r.contrl_id, r.contrl_sent_at, x.receiver
+      FROM answered x CROSS JOIN LATERAL gridex_unattributed_intake.wrong_recipient_resent_v1(x.id) r
+      JOIN public.ediel_messages m ON m.id = r.source_id AND m.raw_payload IS NOT NULL
+     WHERE NOT EXISTS (SELECT FROM public.ediel_messages o WHERE o.related_message_id = m.id AND o.direction = 'outbound' AND o.status <> 'cancelled' AND o.message_sent_at IS NULL)
+       AND NOT EXISTS (SELECT FROM public.ediel_messages o JOIN public.ediel_outbox q ON q.ediel_message_id = o.id WHERE o.related_message_id = m.id AND o.direction = 'outbound' AND q.status NOT IN ('sent', 'superseded'))
+       AND NOT EXISTS (SELECT FROM public.ediel_messages o WHERE o.inbound_email_message_id = r.mail_id AND o.id <> m.id AND o.direction = 'inbound')
   )
   SELECT q.mail_id, q.id, q.is_copy, q.payload_hash, q.ack_id, q.ack_sent_at, gridex_unattributed_intake.own_party_v1(q.receiver) IS NOT FALSE
     FROM mails q
@@ -70037,6 +70086,26 @@ CREATE FUNCTION gridex_unattributed_intake.wrong_recipient_kept_case_v1(p_mail u
     LANGUAGE sql IMMUTABLE
     SET search_path TO 'pg_catalog'
     AS $$ SELECT overlay(overlay(md5('ediel_wrong_recipient_mail_kept:' || p_mail::text) PLACING '5' FROM 13) PLACING 'a' FROM 17)::uuid $$;
+
+--
+-- Name: wrong_recipient_resent_v1(uuid); Type: FUNCTION; Schema: gridex_unattributed_intake; Owner: -
+--
+
+CREATE FUNCTION gridex_unattributed_intake.wrong_recipient_resent_v1(p_source uuid) RETURNS TABLE(mail_id uuid, source_id uuid, contrl_id uuid, contrl_sent_at timestamp with time zone)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+  SELECT DISTINCT ON (m.id) i.id, m.id, c.id, c.message_sent_at
+    FROM gridex_ediel_common_header.sources s
+    JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
+    JOIN gridex_unattributed_intake.technical_births x ON x.payload_hash = b.payload_hash AND x.environment = b.environment AND x.source_message_id <> b.source_message_id
+    JOIN public.ediel_messages m ON m.id = x.source_message_id AND m.company_id IS NULL AND m.direction = 'inbound'
+    JOIN public.inbound_email_messages i ON i.id = x.inbound_email_message_id AND i.company_id IS NULL AND i.match_status = 'interchange_file_rejected'
+    JOIN public.ediel_messages c ON c.related_message_id = m.id AND c.company_id = s.company_id AND c.direction = 'outbound' AND c.message_family = 'CONTRL'
+      AND c.ack_outcome = 'negative' AND c.message_sent_at IS NOT NULL
+   WHERE s.source_message_id = p_source AND s.status = 'ready' AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
+   ORDER BY m.id, c.message_sent_at, c.id
+$$;
 
 --
 -- Name: require_history_needs_v1(uuid, jsonb, jsonb); Type: FUNCTION; Schema: gridex_underlay_generation; Owner: -
@@ -87327,7 +87396,7 @@ BEGIN
       UPDATE public.inbound_email_attachments SET raw_text = NULL WHERE inbound_email_message_id = due.mail_id;
       UPDATE public.inbound_ediel_parse_results SET raw_payload = NULL, parsed_payload = '{}'::jsonb, validation_report = '{}'::jsonb WHERE inbound_email_message_id = due.mail_id;
       UPDATE public.inbound_email_messages SET raw_email = NULL, raw_edifact_payload = NULL, body_text = NULL, body_html = NULL, error_message = NULL, match_status = 'wrong_recipient_erased',
-        match_payload = jsonb_build_object('sourceMessageId', due.source_id, 'authorizesBusinessEffect', false), updated_at = now() WHERE id = due.mail_id;
+        match_payload = jsonb_build_object('sourceMessageId', due.source_id, 'payloadSha256', due.payload_hash, 'authorizesBusinessEffect', false), updated_at = now() WHERE id = due.mail_id;
       IF due.is_copy THEN
         -- Kopian har inget eget original och därför inga rader om innehållet i ändringsloggen.
         INSERT INTO public.ediel_message_events (ediel_message_id, company_id, event_type, event_status, message, payload)
@@ -96553,7 +96622,10 @@ BEGIN
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('mailId', x.id, 'uid', x.imap_uid, 'sha256', x.raw_mailbox_bytes_sha256, 'removed', x.removed)), '[]'::jsonb)
     FROM (SELECT i.id, i.imap_uid, i.raw_mailbox_bytes_sha256, e.mailbox_removed_at IS NOT NULL removed
         FROM gridex_unattributed_intake.wrong_recipient_erasures e JOIN public.inbound_email_messages i ON i.id = e.inbound_email_message_id
-        JOIN gridex_ediel_common_header.sources s ON s.source_message_id = e.source_message_id
+        -- Ett omsänt original har ingen egen prövning av mottagaren. Prövningen av det första mejlet med samma innehåll gäller.
+        JOIN LATERAL (SELECT s.evidence FROM gridex_ediel_common_header.sources s JOIN gridex_unattributed_intake.technical_births b ON b.source_message_id = s.source_message_id
+          WHERE s.source_message_id = e.source_message_id OR b.payload_hash = e.payload_sha256 AND s.status = 'ready' AND s.evidence ->> 'basis' = 'legal_receiver_unknown'
+          ORDER BY s.source_message_id = e.source_message_id DESC, s.source_message_id LIMIT 1) s ON true
        WHERE (i.mailbox_id, i.imap_account_scope, i.imap_folder, i.imap_uid_validity) = (p_mailbox, p_scope, p_folder, p_validity)
          AND i.raw_mailbox_bytes_sha256 IS NOT NULL
          AND ((e.mailbox_removed_at IS NULL AND EXISTS (SELECT FROM public.ediel_wrong_recipient_erasure_settings WHERE enabled)
@@ -144328,6 +144400,17 @@ begin
   values(p_company_id,v_month,'pricing_preview','locked',p_actor_user_id,now())
   on conflict(company_id,billing_month,lock_scope) do update set status='locked',locked_by=excluded.locked_by,locked_at=excluded.locked_at;
 
+  if exists (
+    select 1 from public.pricing_preview_lines l
+    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only')
+    group by coalesce(nullif(l.metadata->>'component_key',''),l.line_type||':'||encode(digest(lower(l.description),'sha256'),'hex')),
+      case when l.metadata->>'lifecycle'='event_only' then coalesce(nullif(l.metadata->>'billing_event_id',''),nullif(l.metadata->>'event',''),'event') else 'contract' end
+    having count(*)>1
+  ) then
+    raise exception 'once_fee_duplicate_key' using errcode='23514',
+      detail='Två avgifter i beräkningen har samma kod och får bara tas ut en gång var.',hint='Ge avgifterna olika koder i avtalets pris och räkna om.';
+  end if;
+
   insert into public.contract_charge_ledger(
     company_id,customer_contract_id,component_key,event_key,pricing_run_id,amount_ex_vat,metadata
   )
@@ -144354,13 +144437,14 @@ begin
   -- Kvittensen ovan flyttas bara när den gamla beräkningen inte längre står fast. Står den kvar är avgiften redan uttagen.
   if exists (
     select 1 from public.pricing_preview_lines l
-    join public.contract_charge_ledger charged on charged.customer_contract_id=v_underlay.contract_id and charged.event_key='contract'
+    join public.contract_charge_ledger charged on charged.customer_contract_id=v_underlay.contract_id
+      and charged.event_key=case when l.metadata->>'lifecycle'='event_only' then coalesce(nullif(l.metadata->>'billing_event_id',''),nullif(l.metadata->>'event',''),'event') else 'contract' end
       and charged.component_key=coalesce(nullif(l.metadata->>'component_key',''),l.line_type||':'||encode(digest(lower(l.description),'sha256'),'hex'))
-    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time')
+    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only')
       and (charged.company_id<>p_company_id or charged.pricing_run_id is distinct from v_run.id)
   ) then
     raise exception 'once_fee_already_charged' using errcode='23514',
-      detail='Engångsavgiften är redan låst på en annan beräkning för samma avtal.',hint='Räkna om priset och lås det igen.';
+      detail='Avgiften är redan låst på en annan beräkning för samma avtal.',hint='Räkna om priset och lås det igen.';
   end if;
 
   update public.pricing_runs set status='locked',locked_at=now() where id=v_run.id;
@@ -185186,7 +185270,9 @@ BEGIN
  PERFORM 1 FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.id = ANY(invoices) ORDER BY i.id FOR UPDATE;
  events := ARRAY(SELECT e.id FROM public.domain_events e WHERE e.company_id = p_company_id AND e.event_type = 'invoice.sent' AND e.idempotency_key IN (SELECT 'invoice-sent:' || x || ':handoff:' || h.id FROM unnest(ids) x));
  PERFORM 1 FROM public.event_outbox o WHERE o.company_id = p_company_id AND o.domain_event_id = ANY(events) ORDER BY o.id FOR UPDATE;
- partner_events := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(h.before_state->'partner_events', '[]')) x);
+ partner_events := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(h.before_state->'partner_events', '[]')) x)
+  || ARRAY(SELECT d.id FROM public.customer_invoices i JOIN public.domain_events d ON d.company_id = i.company_id AND d.aggregate_type = 'invoice' AND d.aggregate_id = i.invoice_reference
+   WHERE i.company_id = p_company_id AND i.id = ANY(invoices) AND d.event_type = 'invoice.updated' AND d.source = 'partner_api_resource_trigger_v2' AND d.created_at > h.confirmed_at);
  PERFORM 1 FROM public.webhook_deliveries w WHERE w.company_id = p_company_id AND w.domain_event_id = ANY(partner_events) ORDER BY w.id FOR UPDATE;
  IF h.confirmed_at <= now() - gridex_invoice_file_archive.undo_window_v1()
   OR EXISTS (SELECT FROM public.webhook_deliveries w WHERE w.company_id = p_company_id AND w.domain_event_id = ANY(partner_events) AND (w.status <> 'queued' OR w.attempts <> 0))
@@ -256608,6 +256694,12 @@ CREATE TRIGGER customer_invoices_customer_chain_v1 BEFORE INSERT OR UPDATE OF co
 CREATE TRIGGER customer_invoices_partner_api_events_v2 AFTER INSERT OR UPDATE OF status, due_date, paid_at, amount_inc_vat ON public.customer_invoices FOR EACH ROW WHEN (((new.status IS DISTINCT FROM 'void'::text) AND (current_setting('app.gridex_invoice_file_handoff'::text, true) IS DISTINCT FROM 'quiet'::text))) EXECUTE FUNCTION private.gridex_partner_invoice_event_v2();
 
 --
+-- Name: customer_invoices customer_invoices_partner_api_order_v1; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER customer_invoices_partner_api_order_v1 AFTER UPDATE OF status, due_date, paid_at, amount_inc_vat ON public.customer_invoices FOR EACH ROW WHEN (((new.invoice_export_item_id IS NOT NULL) AND (current_setting('app.gridex_invoice_file_handoff'::text, true) IS DISTINCT FROM 'quiet'::text))) EXECUTE FUNCTION gridex_invoice_file_archive.keep_partner_order_tg_v1();
+
+--
 -- Name: customer_invoices customer_invoices_portfolio_evidence_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -257982,6 +258074,12 @@ CREATE TRIGGER gridex_close_unattributed_ediel_original_notice AFTER UPDATE OF c
 --
 
 CREATE TRIGGER gridex_close_wrong_recipient_case AFTER UPDATE OF message_sent_at ON public.ediel_messages FOR EACH ROW WHEN (((old.message_sent_at IS NULL) AND (new.message_sent_at IS NOT NULL) AND (new.direction = 'outbound'::text) AND (new.message_family = 'APERAK'::text) AND (new.related_message_id IS NOT NULL))) EXECUTE FUNCTION gridex_unattributed_intake.close_wrong_recipient_case_v1();
+
+--
+-- Name: ediel_messages gridex_close_wrong_recipient_resent_case; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER gridex_close_wrong_recipient_resent_case AFTER UPDATE OF message_sent_at ON public.ediel_messages FOR EACH ROW WHEN (((old.message_sent_at IS NULL) AND (new.message_sent_at IS NOT NULL) AND (new.direction = 'outbound'::text) AND (new.message_family = 'CONTRL'::text) AND (new.ack_outcome = 'negative'::text) AND (new.related_message_id IS NOT NULL))) EXECUTE FUNCTION gridex_unattributed_intake.close_wrong_recipient_resent_case_v1();
 
 --
 -- Name: companies gridex_companies_customer_data_purge_system_actor; Type: TRIGGER; Schema: public; Owner: -
@@ -312243,6 +312341,12 @@ REVOKE ALL ON FUNCTION gridex_invoice_file_archive.deny_mutation() FROM PUBLIC;
 REVOKE ALL ON FUNCTION gridex_invoice_file_archive.handed_off_v1(p_company uuid, p_file uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION keep_partner_order_tg_v1(); Type: ACL; Schema: gridex_invoice_file_archive; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_invoice_file_archive.keep_partner_order_tg_v1() FROM PUBLIC;
+
+--
 -- Name: TABLE invoice_export_files; Type: ACL; Schema: public; Owner: -
 --
 
@@ -316439,6 +316543,12 @@ REVOKE ALL ON FUNCTION gridex_unattributed_intake.close_wrong_recipient_case_v1(
 REVOKE ALL ON FUNCTION gridex_unattributed_intake.close_wrong_recipient_cases_v1(p_source uuid) FROM PUBLIC;
 
 --
+-- Name: FUNCTION close_wrong_recipient_resent_case_v1(); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_unattributed_intake.close_wrong_recipient_resent_case_v1() FROM PUBLIC;
+
+--
 -- Name: FUNCTION complete_birth_v1(); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
 --
 
@@ -316716,6 +316826,12 @@ REVOKE ALL ON FUNCTION gridex_unattributed_intake.wrong_recipient_erasure_due_v1
 --
 
 REVOKE ALL ON FUNCTION gridex_unattributed_intake.wrong_recipient_kept_case_v1(p_mail uuid) FROM PUBLIC;
+
+--
+-- Name: FUNCTION wrong_recipient_resent_v1(p_source uuid); Type: ACL; Schema: gridex_unattributed_intake; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_unattributed_intake.wrong_recipient_resent_v1(p_source uuid) FROM PUBLIC;
 
 --
 -- Name: FUNCTION require_history_needs_v1(p_company_id uuid, p_scope jsonb, p_results jsonb); Type: ACL; Schema: gridex_underlay_generation; Owner: -

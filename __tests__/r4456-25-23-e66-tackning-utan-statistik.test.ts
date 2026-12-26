@@ -1,10 +1,12 @@
 // r4456: 25.23
 // Frågan om vilka timmar ett svar täcker ska ge samma svar som förut och vara linjär i antalet timmar även utan statistik. Alla uppgifter är påhittade.
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
-import { applyForwardMigration } from './helpers/forwardMigration'
+import { isCaptured } from './helpers/forwardMigration'
 
+const FILE = '20270120661021_e66_coverage_without_statistics.sql', MIGRATION = readFileSync(`supabase/migrations/${FILE}`, 'utf8')
 const HOURS = 240
 const NAME = 'gridex_utilts_binding.e66_protected_request_coverage_v1'
 const id = (kind: string, n: number | string = 1) => `md5('${kind}'||${n})::uuid`
@@ -78,11 +80,20 @@ afterAll(() => db?.close())
 
 describe('vilka timmar ett svar på vår begäran täcker', () => {
   it('ger samma svar som förut och läser varje timme ett fåtal gånger utan statistik', async () => {
+    const source = async () => (await db.query<{ ddl: string }>(`select pg_get_functiondef('${NAME}(uuid,uuid,text,tstzrange)'::regprocedure) ddl`)).rows[0].ddl
+    const captured = isCaptured(FILE) ? await source() : null
+    if (captured) {
+      // schema.sql har redan ändringen. Filens egna textbyten görs baklänges, och filen ska sedan ge exakt samma text igen.
+      const swaps = [...MIGRATION.matchAll(/\$o\$([\s\S]*?)\$o\$,\$n\$([\s\S]*?)\$n\$/g)].reverse()
+      await db.exec(swaps.reduce((text, [, old, next]) => text.replaceAll(next, () => old), captured))
+      expect(await source()).not.toBe(captured)
+    }
     const before = await answers(), slow = await largestStep()
     expect(new Set(Object.values(before).map(value => value[0])).size).toBeGreaterThan(9)
     expect(before['oförändrat'][0]).toBe('{["2026-10-01 01:00:00+00","2026-10-11 01:00:00+00")}')
     expect(slow).toBeGreaterThan(HOURS * HOURS / 4)
-    await applyForwardMigration(db, '20270120661021_e66_coverage_without_statistics')
+    await db.exec(MIGRATION)
+    if (captured) expect(await source()).toBe(captured)
     expect(await answers()).toEqual(before)
     expect(await largestStep()).toBeLessThan(HOURS * 10)
   }, 120_000)
