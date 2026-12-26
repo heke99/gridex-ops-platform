@@ -26,6 +26,8 @@ export async function prepareUtiltsConsumptionContracts(input: {
   runtime: UtiltsRuntimeResult
   policy: CanonicalEdielPolicy
   matches: readonly UtiltsTransactionMatch[]
+  /** All IDEs were just read with their site and customer in the same tenant. */
+  pointOwnersRead?: boolean
   dataRequest: GridOwnerDataRequestRow | null
   sentRequestPeriod?: SentE73Period | null
   fallback: { customerId: string | null; siteId: string | null; meteringPointId: string | null; gridOwnerId: string | null }
@@ -145,11 +147,15 @@ export async function prepareUtiltsConsumptionContracts(input: {
           (match.meteringPointId && match.matchStatus !== 'matched'))) consumptionConflict('identity_unsupported')
       // The first pass requires one tenant-local point. A second lookup must
       // never resolve an ambiguous identifier by selecting the first row.
-      const point = match?.meteringPointId ?? await matchMeteringPointIdByIdentifier({
+      // A completed group lookup includes missing customers. Keep that result
+      // instead of reading the same point and site again for every IDE.
+      const complete = e66 && input.pointOwnersRead
+      const point = match?.meteringPointId ?? (complete ? null : await matchMeteringPointIdByIdentifier({
         companyId, identifiers: [identity.point], requireUnique: e66,
-      })
-      let owner = point ? match?.customerId && (!e66 || match.meteringPointId) ? match :
-        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point }) : null
+      }))
+      const ownerRead = complete || (match?.customerId && (!e66 || match.meteringPointId))
+      let owner = !point ? null : ownerRead ? match :
+        await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point })
       if (e66 && point && request && input.sentRequestPeriod && owner?.customerId !== request.customer_id) {
         owner = await historicalRequestOwner(companyId, point, owner?.gridOwnerId ?? null,
           request, input.sentRequestPeriod) ?? owner
