@@ -575,7 +575,7 @@ END $function$;
 ALTER TABLE gridex_e66_metering_stage.mixed_chunk_receipts DROP CONSTRAINT mixed_chunk_receipts_requested_limit_check;
 ALTER TABLE gridex_e66_metering_stage.mixed_chunk_receipts ADD CONSTRAINT mixed_chunk_receipts_requested_limit_check CHECK (requested_limit BETWEEN 1 AND 32);
 DO $checks$ DECLARE v record; body text; BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ediel_duplicate_responses.read_business_original_v1(uuid,text,uuid,uuid,text,uuid,text)'::regprocedure)<>'2e338d95354ad73f0011f2a3499f8b8a' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ediel_ack_replay.create_v1(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)'::regprocedure)<>'b1d29b8a43e0b6da91f29a5b1dce63d7' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])'::regprocedure)<>'40ba2440adbe593006b2cbf74f7fa0db' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_utilts_binding.record_metering_application_v1(public.metering_values,jsonb,integer,uuid)'::regprocedure)<>'9d24ef2e1d05e2f508f0c85f57699579' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.meter_source_probe_v1(uuid,uuid,text,integer)'::regprocedure)<>'8deb5c34a08ba6711f7c18d4dbdecc32' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)'::regprocedure)<>'28b958a259e722ae1a1831ff43373a60' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)'::regprocedure)<>'39fc2b45f56c4188cf237e78fdd1e24a' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.gridex_ingest_metering_value_atomic(jsonb)'::regprocedure)<>'69b495ec354b3d36239333a631321112' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)'::regprocedure)<>'40cf7e1c3a3ce9c7f45c32989008376f' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)'::regprocedure)<>'8a588a7e2769a2cb9e345c4bae00f13c' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)'::regprocedure)<>'752a2622a1c52ded6ce10ec9c045e874' THEN RAISE EXCEPTION 'answer_checks_predecessor_changed'; END IF;
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ediel_duplicate_responses.read_business_original_v1(uuid,text,uuid,uuid,text,uuid,text)'::regprocedure)<>'2e338d95354ad73f0011f2a3499f8b8a' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ediel_ack_replay.create_v1(uuid,text,uuid,text,uuid,text,text,text,text,jsonb,jsonb)'::regprocedure)<>'b1d29b8a43e0b6da91f29a5b1dce63d7' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])'::regprocedure)<>'40ba2440adbe593006b2cbf74f7fa0db' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_utilts_binding.record_metering_application_v1(public.metering_values,jsonb,integer,uuid)'::regprocedure)<>'9d24ef2e1d05e2f508f0c85f57699579' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.meter_source_probe_v1(uuid,uuid,text,integer)'::regprocedure)<>'8deb5c34a08ba6711f7c18d4dbdecc32' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)'::regprocedure)<>'28b958a259e722ae1a1831ff43373a60' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_utilts_binding.validate_contract_v1(jsonb)'::regprocedure)<>'9cd926768481754ae937df7bc034d219' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_utilts_binding.validate_contract_base_v1(jsonb)'::regprocedure)<>'42b8e218328af1884f5fcb34e4479182' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)'::regprocedure)<>'39fc2b45f56c4188cf237e78fdd1e24a' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.gridex_ingest_metering_value_atomic(jsonb)'::regprocedure)<>'69b495ec354b3d36239333a631321112' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)'::regprocedure)<>'40cf7e1c3a3ce9c7f45c32989008376f' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)'::regprocedure)<>'8a588a7e2769a2cb9e345c4bae00f13c' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)'::regprocedure)<>'752a2622a1c52ded6ce10ec9c045e874' THEN RAISE EXCEPTION 'answer_checks_predecessor_changed'; END IF;
   FOR v IN SELECT own,array_agg(ARRAY[times::text,old_text,new_text] ORDER BY n) AS changes FROM (VALUES
     (0,'gridex_ediel_duplicate_responses.read_business_original_v1(uuid,text,uuid,uuid,text,uuid,text)',1,
       $o$read_business_original_v1(c uuid, env text, source_id uuid, actor uuid, family text, ack_id uuid, phase text)$o$,
@@ -762,38 +762,61 @@ BEGIN$o$),
      p_company,p_environment,p_source,p_transaction,target_ordinal,saved.id,
      owned_contract#>>ARRAY['observations',target_ordinal::text,'sourceLineReference'],
      CASE WHEN owned_contract->>'transactionId'=p_transaction AND owned_contract->>'environment'=p_environment THEN contract_hash END)$o$),
-    (43,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (43,'gridex_utilts_binding.validate_contract_v1(jsonb)',1,
+      $o$DECLARE o jsonb; observations jsonb:='[]'; projected jsonb;$o$,
+      $o$DECLARE o jsonb; items jsonb[]:='{}'; observations jsonb; projected jsonb;$o$),
+    (44,'gridex_utilts_binding.validate_contract_v1(jsonb)',1,
+      $o$observations:=observations||jsonb_build_array(o||jsonb_build_object('quantity',(o->>'quantity')::numeric));
+ END LOOP;$o$,
+      $o$items:=array_append(items,o||jsonb_build_object('quantity',(o->>'quantity')::numeric));
+ END LOOP;
+ observations:=to_jsonb(items);$o$),
+    (45,'gridex_utilts_binding.validate_contract_base_v1(jsonb)',1,
+      $o$n integer:=0; seen jsonb:='[]'; contribution$o$,
+      $o$n integer:=0; contribution$o$),
+    (46,'gridex_utilts_binding.validate_contract_base_v1(jsonb)',1,
+      $o$<0 OR seen @> jsonb_build_array(o->'sourceOrdinal')
+$o$,
+      $o$<0
+$o$),
+    (47,'gridex_utilts_binding.validate_contract_base_v1(jsonb)',1,
+      $o$  seen:=seen||jsonb_build_array(o->'sourceOrdinal'); n:=n+1;
+ END LOOP;$o$,
+      $o$  n:=n+1;
+ END LOOP;
+ IF EXISTS(SELECT FROM jsonb_array_elements(c->'observations') AS x(entry) GROUP BY (x.entry->>'sourceOrdinal')::numeric HAVING count(*)>1) THEN RETURN false; END IF;$o$),
+    (48,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$  item integer;
 $o$,
       $o$  item integer;
   part integer;
 $o$),
-    (44,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (49,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$  total:=jsonb_array_length(c.contract->'observations');$o$,
       $o$  total:=jsonb_array_length(c.contract->'observations');
   -- Varje steg läser seriens hela avtal. En lång serie tar därför större steg.
   part:=CASE WHEN total>100 THEN 32 ELSE 8 END;$o$),
-    (45,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (50,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$cursor_before,8)$o$,
       $o$cursor_before,part)$o$),
-    (46,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',2,
+    (51,'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)',2,
       $o$least(cursor_before+8,total)$o$,
       $o$least(cursor_before+part,total)$o$),
-    (47,'gridex_billing_source.bases_v1(uuid,uuid[],boolean,boolean)',1,
+    (52,'gridex_billing_source.bases_v1(uuid,uuid[],boolean,boolean)',1,
       $o$IF n.raw_payload->'consumptionContract' IS DISTINCT FROM c OR$o$,
       $o$IF n.raw_payload->'consumptionContract' IS DISTINCT FROM c AND NOT gridex_utilts_binding.value_payload_matches_v1(n.raw_payload,c,contract_hash) OR$o$),
-    (48,'public.gridex_ingest_metering_value_atomic(jsonb)',1,
+    (53,'public.gridex_ingest_metering_value_atomic(jsonb)',1,
       $o$k.contract=v_raw->'consumptionContract'$o$,
       $o$(k.contract=v_raw->'consumptionContract' or gridex_utilts_binding.value_payload_matches_v1(v_raw,k.contract,k.contract_hash))$o$),
-    (49,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (54,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$current_mixed_application_v1(p_company uuid, p_environment text, p_source uuid, p_transaction text, p_ordinal integer, p_metering_id uuid, p_contract jsonb)$o$,
       $o$current_application_of_v1(p_company uuid, p_environment text, p_source uuid, p_transaction text, p_ordinal integer, p_metering_id uuid, p_line_reference text, p_contract_hash bytea)$o$),
-    (50,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (55,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$ LANGUAGE sql
 $o$,
       $o$ LANGUAGE plpgsql
 $o$),
-    (51,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (56,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$AS $function$
  SELECT n.id
  FROM$o$,
@@ -802,29 +825,29 @@ DECLARE result uuid;
 BEGIN
  SELECT n.id INTO result
  FROM$o$),
-    (52,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (57,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$ AND p_contract->>'transactionId'=p_transaction AND p_contract->>'environment'=p_environment
 $o$,
       $o$$o$),
-    (53,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (58,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$p_contract->'observations'->p_ordinal->>'sourceLineReference'$o$,
       $o$p_line_reference$o$),
-    (54,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (59,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$r.contract_hash=sha256(convert_to(p_contract::text,'UTF8'))$o$,
       $o$r.contract_hash=p_contract_hash$o$),
-    (55,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
+    (60,'gridex_e66_metering_stage.current_mixed_application_v1(uuid,text,uuid,text,integer,uuid,jsonb)',1,
       $o$AND n.revision_status='current'
 $function$$o$,
       $o$AND n.revision_status='current';
  RETURN result;
 END
 $function$$o$),
-    (56,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (61,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$ LANGUAGE sql
 $o$,
       $o$ LANGUAGE plpgsql
 $o$),
-    (57,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (62,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$AS $function$
  SELECT EXISTS(
    SELECT FROM gridex_e66_intake.work w$o$,
@@ -833,7 +856,7 @@ DECLARE own record;v_hash bytea;v_known bytea;
 BEGIN
  FOR own IN
    SELECT a.source_id,a.transaction_id,a.contract_hash,c.contract,n.ordered_effects,d.completed_at IS NOT NULL AS completed FROM gridex_e66_intake.work w$o$),
-    (58,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (63,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$=jsonb_array_length(n.ordered_effects)
      AND NOT EXISTS(SELECT FROM jsonb_array_elements(n.ordered_effects) WITH ORDINALITY AS e(item,ord)$o$,
       $o$=jsonb_array_length(n.ordered_effects)
@@ -843,22 +866,22 @@ BEGIN
    v_known:=CASE WHEN own.contract->>'transactionId'=p_ide AND own.contract->>'environment'=p_environment THEN v_hash END;
    IF NOT EXISTS(SELECT FROM jsonb_array_elements(own.ordered_effects) WITH ORDINALITY AS e(item,ord)
        LEFT JOIN jsonb_array_elements(own.contract->'observations') WITH ORDINALITY AS o(observation,place) ON o.place=e.ord$o$),
-    (59,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (64,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$=(a.source_id,a.transaction_id,ord::int-1,a.contract_hash))$o$,
       $o$=(own.source_id,own.transaction_id,ord::int-1,own.contract_hash))$o$),
-    (60,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (65,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$current_mixed_application_v1(p_company$o$,
       $o$current_application_of_v1(p_company$o$),
-    (61,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (66,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$p_ide,ord::int-1,(item->>'meteringId')::uuid,c.contract) IS$o$,
       $o$p_ide,ord::int-1,(item->>'meteringId')::uuid,o.observation->>'sourceLineReference',v_known) IS$o$),
-    (62,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (67,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$AND NOT (d.completed_at IS NOT NULL AND EXISTS($o$,
       $o$AND NOT (own.completed AND EXISTS($o$),
-    (63,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (68,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$r.contract_hash=sha256(convert_to(c.contract::text,'UTF8'))$o$,
       $o$r.contract_hash=v_hash$o$),
-    (64,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
+    (69,'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)',1,
       $o$m.replaced_by_value_id IS NOT NULL)))
  )
 $function$$o$,
@@ -867,7 +890,7 @@ $function$$o$,
  RETURN false;
 END
 $function$$o$),
-    (65,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (70,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$ effects jsonb;
 BEGIN
 $o$,
@@ -875,17 +898,17 @@ $o$,
  known_hash bytea;
 BEGIN
 $o$),
-    (66,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (71,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$ SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,$o$,
       $o$ known_hash:=CASE WHEN owned_contract->>'transactionId'=p_transaction AND owned_contract->>'environment'=p_environment THEN sha256(convert_to(owned_contract::text,'UTF8')) END;
  SELECT jsonb_agg(jsonb_build_object('ordinal',e.ordinal,$o$),
-    (67,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (72,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$ FROM gridex_e66_metering_stage.mixed_effects e
  WHERE$o$,
       $o$ FROM gridex_e66_metering_stage.mixed_effects e
  LEFT JOIN jsonb_array_elements(owned_contract->'observations') WITH ORDINALITY AS o(observation,place) ON o.place=e.ordinal+1
  WHERE$o$),
-    (68,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
+    (73,'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',1,
       $o$current_mixed_application_v1(
      p_company,p_environment,p_source,p_transaction,e.ordinal,e.metering_id,owned_contract$o$,
       $o$current_application_of_v1(

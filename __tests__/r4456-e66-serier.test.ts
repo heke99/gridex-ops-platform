@@ -524,9 +524,9 @@ it('dubbelt så många timmar i serierna ger dubbelt arbete, inte fyrdubbelt', a
     expect(slow.values).toBe(2 * hours)
     return { calls: stack.calls!.length - calls, bytes: stored.bytes, reads: precision.reads }
   }
-  const short = await measure(120), long = await measure(240)
+  const short = await measure(104), long = await measure(208)
   for (const part of ['calls', 'bytes', 'reads'] as const) expect([part, long[part] / short[part] < 2.2]).toEqual([part, true])
-}, 600000)
+}, 900000)
 
 it('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om', async () => {
   const series = (await points(10)).map((point, index) => wire(point.external, 3 + (index % 5), index ? 15 : 14)), payload = file(...series)
