@@ -20,6 +20,8 @@ export type E66PointDeliveryRpc = (
 /** A file with more work than this gives the next file a turn, and continues where it stopped. */
 export const E66_FILE_TURN_MS = 20_000
 const REPLIES_PER_BATCH = 10
+/** Every reply proves all values of its series. A series with a whole month gets a smaller batch, so the time is checked often. */
+const VALUES_PER_BATCH = 2_000
 
 /** finished: every series is answered. set_aside: a series waits. paused: the time was up and the file is free for its next turn. */
 type E66TurnEnd = 'finished' | 'set_aside' | 'paused'
@@ -77,12 +79,13 @@ export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cla
   if (!saved) throw new Error('e66_point_delivery_receipt_invalid')
   if (!paused) {
     paused = !await readyE66PointDelivery(claim.p_company, claim.p_source,
-      saved.transactions.filter(row => row.stored).map(row => row.transactionId), checkpoint, until)
+      saved.transactions.filter(row => row.stored).map(row => row.transactionId), checkpoint, until, saved.observations / saved.transactions.length)
   }
   // One negative APERAK for the whole message answers every series at once.
   const whole = saved.transactions.some(row => row.rejection?.scope === 'message')
   const unanswered = paused ? [] : saved.transactions.filter(row => !row.finalized && (row.stored || row.disposition !== 'accepted'))
-  const size = whole ? Math.max(1, unanswered.length) : REPLIES_PER_BATCH
+  const size = whole ? Math.max(1, unanswered.length)
+    : Math.max(1, Math.min(REPLIES_PER_BATCH, Math.floor(VALUES_PER_BATCH * saved.transactions.length / Math.max(1, saved.observations))))
   const batches = Array.from({ length: Math.ceil(unanswered.length / size) }, (_, index) => unanswered.slice(index * size, (index + 1) * size))
   return {
     checkpoint,

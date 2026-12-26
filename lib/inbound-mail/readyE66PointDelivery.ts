@@ -10,13 +10,13 @@ import { tenantSelect } from '@/lib/supabase/tenantQuery'
 // that a newer file has replaced are evaluated with that file. False when the
 // time is up and values remain.
 export async function readyE66PointDelivery(
-  companyId: string, sourceId: string, storedTransactions: readonly string[], checkpoint: () => Promise<void>, until: number,
+  companyId: string, sourceId: string, storedTransactions: readonly string[], checkpoint: () => Promise<void>, until: number, valuesPerSeries = 0,
 ): Promise<boolean> {
   if (!storedTransactions.length) return true
-  // From 32 values the database reads the whole series at once.
-  const size = 32
-  // A few series at a time: every read checks the whole decision of each series that it meets.
-  const [near, rest] = [storedTransactions.slice(0, 4), storedTransactions.slice(4)]
+  // From 32 values the database reads the whole series at once. Every read checks the whole decision of each series
+  // that it meets: take a few short series at a time, but a series with a whole month alone and in larger parts.
+  const long = valuesPerSeries > 100, size = long ? 128 : 32, together = long ? 1 : 4
+  const [near, rest] = [storedTransactions.slice(0, together), storedTransactions.slice(together)]
   let after = '00000000-0000-0000-0000-000000000000'
   for (;;) {
     const { data, error } = await tenantSelect(companyId, 'normalized_metering_values', 'id,source_metering_value_id,metering_point_id,period_start,period_end').eq('source_message_id', sourceId).eq('revision_status', 'current')
@@ -52,5 +52,5 @@ export async function readyE66PointDelivery(
     if (Date.now() >= until) return false
     if (values.length < size) break
   }
-  return readyE66PointDelivery(companyId, sourceId, rest, checkpoint, until)
+  return readyE66PointDelivery(companyId, sourceId, rest, checkpoint, until, valuesPerSeries)
 }

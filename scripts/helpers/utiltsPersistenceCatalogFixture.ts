@@ -1,3 +1,5 @@
+import { valueMetering } from './utiltsSeriesStepCatalog'
+
 // Discovery omits only confirmed SQL comments; literals still carry late-bound names.
 export function nativeCatalogDiscoverySource(source: string): string {
   const view = source.split(''), word = /[A-Za-z0-9_$\u0080-\uFFFF]/
@@ -97,7 +99,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const separateEnergy = 'gridex_e66_intake.apply_separate_energy_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)'
   const separateWriter = 'apply_separate_energy_v1'
   const durableOwners = [ownedPersistence, ownedMetering]
-  const privateE66Owners = [...durableOwners, scopedMetering, mixedQualification, separateEnergy]
+  const privateE66Owners = [...durableOwners, scopedMetering, valueMetering, mixedQualification, separateEnergy]
   // Each new callsite is paired with the committed migration that defines it.
   const actorCheck = 'require_execution_actor_v1'
   // Takes the received original. Only storing and answering that original may use it.
@@ -105,6 +107,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const writer = 'persist_owned_utilts_v1'
   const meter = 'consume_owned_e66_meter_v1'
   const scopedMeter = 'consume_owned_e66_meter_scoped_v1'
+  const valueMeter = 'consume_e66_value_v1'
   const mixedWriter = 'commit_mixed_qualification_v1'
   const mixedQualificationMigration = '20261124152310_qualify_mixed_e66_per_ide.sql'
   const mixedMeteringMigration = '20261124152320_normalize_mixed_e66_per_ide.sql'
@@ -119,8 +122,8 @@ export function createUtiltsPersistenceCatalogFixture() {
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
     [mixedQualification, mixedQualificationMigration, writer],
-    [scopedMetering, mixedMeteringMigration, responseActorCheck],
-    ['gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)', mixedMeteringMigration, scopedMeter],
+    [scopedMetering, mixedMeteringMigration, valueMeter],
+    ['gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)', mixedMeteringMigration, valueMeter],
     ['public.gridex_commit_mixed_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', mixedQualificationMigration, mixedWriter],
     ['gridex_e66_intake.mixed_billing_admission_v1(uuid,uuid,uuid)', '20261124152402_prepare_mixed_e66_billing_in_test.sql', actorCheck],
     ['gridex_e66_intake.mixed_billing_admission_v2(uuid,uuid,uuid,uuid)', '20261125100112_restore_legacy_mixed_e66_correction_replacement.sql', actorCheck],
@@ -203,6 +206,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   // Keep actor checks and persistence calls explicit for every reviewed E66 caller.
   const reviewedE66Calls = new Map<string, string[]>([
     [publicEntry, [responseActorCheck, writer]],
+    [valueMetering, [responseActorCheck]],
     [ownedPersistence, ['persist_consumption_before_actor_v1', responseActorCheck]],
     ['gridex_e66_intake.require_dispatch_scope(uuid,text,uuid,uuid)', [responseActorCheck]],
     ['gridex_e66_request_retry.require_terminal_lease(uuid,text,uuid,uuid,uuid,uuid)', [actorCheck]],
@@ -219,12 +223,32 @@ export function createUtiltsPersistenceCatalogFixture() {
   return {
     signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
     laterCallers, pointDeliveryOwners, pointRequestPatches, seriesOutcomePatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
-    durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
+    durableProducerNames: [writer, meter, scopedMeter, valueMeter, mixedWriter, separateWriter],
   }
 }
 
 // Reviewed predecessor of every owner that these migrations patch in place: the migration's own guard and the SHA-256 of that body.
 export const reviewedPredecessors: Record<string, Record<string, readonly [guard: string, sha256: string]>> = {
+  '20270120678001_e66_answers_per_series.sql': {
+    'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)':
+      ['aa5c7da7e4954b8f16c888080a303bd8', 'e40982657d6471bfdfb9ae4ab8e79fc33db647dc08e382f7f14a2cbea5bd9f40'],
+    'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)':
+      ['c1dc47fd11b75d744835c693fa0e16f1', '3f5fe3cff704ae545dcf1f798e3302a241eee747f6ad8f92eb31094fbb9ab36f'],
+    'gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])':
+      ['40ba2440adbe593006b2cbf74f7fa0db', '9db0d1097be976d7e335d3f781376e3215760ef5f29705eaabd21932164fdb87'],
+    'gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)':
+      ['28b958a259e722ae1a1831ff43373a60', 'b22272f2675c8444b337cbf181fb14752e225c2b9d134a49a36d3cbe62bd085a'],
+    'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)':
+      ['752a2622a1c52ded6ce10ec9c045e874', '951050f4a265b96d7ac233d0f28f57b0f188779776e477edbbe0d497feea7db5'],
+    'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)':
+      ['39fc2b45f56c4188cf237e78fdd1e24a', '73f77ac8c22a456f9b069f5364b011ba758c9263154e5e6ac4c4e8938b230cc5'],
+    'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)':
+      ['8a588a7e2769a2cb9e345c4bae00f13c', 'a6de51e856c95a1e21040856ef6c7fb9a09c7912ae2b2270eb6d05a04dd3dc03'],
+    'public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)':
+      ['4f97bf63d2a5cbcd6c3c48f19f44dd24', '8ad2da8ef9ec1a3551f915e980b6432bed6dd00cd2e7efdfd536e7d29e01a809'],
+    'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)':
+      ['4c0350f5ad5c144effb6dd11fb0d7bbd', '63a7586cbf9c4905fd5d91499251649d64031cab931c3b7feec038c7c541f677'],
+  },
   '20270120673101_e66_checks_before_lock.sql': {
     'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)':
       ['f1c31b38a2198df7e7b18e9c02f014eb', '5fcbb1a4b673986a4831d5bb83016392f341e678ed88ffeac93f55113a139692'],

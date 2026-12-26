@@ -6,6 +6,7 @@ import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
   committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedSeriesChecks, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
+import { committedSeriesAnswers, seriesAnswersPredecessor, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
 export function assertUtiltsConsumptionNativeCatalog() {
@@ -155,7 +156,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const owner of installedOwners) {
     const fn = actual.get(owner.signature)
     expect(fn, owner.signature).toBeDefined()
-    expect(fn!.source, owner.signature).toBe(owner.body)
+    expect(fn!.source, owner.signature).toBe(committedSeriesAnswers(revision, owner.signature, owner.body, fn))
     expect(fn!.kind, owner.signature).toBe('f')
     expect(fn!.language, owner.signature).toBe('plpgsql')
     expect(fn!.securityDefiner, owner.signature).toBe(owner.signature !== 'public.gridex_persist_utilts_transactions_v1(uuid,text,uuid,text,jsonb)')
@@ -183,7 +184,15 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature, seriesOutcomePatches.includes(signature)
       ? committedSeriesOutcomePatch(revision, signature).apply(requested) : requested))
     const checks = committedSeriesChecks(revision, signature)
-    expect(fn.source, signature).toBe(checks.apply(installed.body))
+    if (signature === scopedMetering) {
+      const value = actual.get(valueMetering)!
+      expect(value.source, valueMetering).toBe(committedValueMeteringBody(revision, signature, checks.apply(installed.body), value))
+      expect(value.owner, valueMetering).toBe(fn.owner)
+      expect(value.securityDefiner, valueMetering).toBe(false)
+      expect(value.config, valueMetering).toEqual(fn.config)
+      expect(value.acl, valueMetering).toEqual([{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }])
+    }
+    expect(fn.source, signature).toBe(committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
     if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(checks.config(installed.config))
@@ -198,7 +207,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature,
       seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body))
     const checks = committedSeriesChecks(revision, signature)
-    expect(fn.source, signature).toBe(checks.apply(installed.body))
+    expect(fn.source, signature).toBe(committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')
@@ -211,9 +220,10 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const signature of pointRequestPatches) {
     const fn = catalog.functions.find(row => row.signature === signature)!
     const patch = committedPointRequestPatch(revision, signature)
+    const source = seriesAnswersPredecessor(revision, signature, fn.source)
     const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
-      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(fn.source)) : seriesOutcomePatches.includes(signature)
-      ? committedSeriesOutcomePatch(revision, signature).predecessor(fn.source) : fn.source
+      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(source)) : seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).predecessor(source) : source
     expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(signature.startsWith('public.'))
