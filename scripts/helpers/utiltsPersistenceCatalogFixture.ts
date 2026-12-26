@@ -249,6 +249,10 @@ export const reviewedPredecessors: Record<string, Record<string, readonly [guard
     'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)':
       ['4c0350f5ad5c144effb6dd11fb0d7bbd', '63a7586cbf9c4905fd5d91499251649d64031cab931c3b7feec038c7c541f677'],
   },
+  '20270120676401_e66_product_not_assigned.sql': {
+    'gridex_e66_intake.require_point_rejection_v1(uuid,uuid,jsonb,jsonb)':
+      ['7f5befa2727ac0498e94710a52c9de0d', '4f9448812a858b3242afcfba588c3995aa340c4a2d0f3e42d261b80a504dffd5'],
+  },
   '20270120673101_e66_checks_before_lock.sql': {
     'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)':
       ['f1c31b38a2198df7e7b18e9c02f014eb', '5fcbb1a4b673986a4831d5bb83016392f341e678ed88ffeac93f55113a139692'],
