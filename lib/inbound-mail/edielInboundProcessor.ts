@@ -684,9 +684,13 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   const reused = repeatsReference(observed)
   // Samma mejl läst en gång till är ingen ny överföring (T 24-A-7 s. 43). Den första läsningen har filens enda svar.
   // Kan bara den här brevlådan svara köar körningen svaret från originalet (answerSameMail). Här behandlas inget.
-  if (file && reused && await originalOfSameMail(String(row.id), environment)) {
+  const original = file && reused ? await originalOfSameMail(String(row.id), environment) : null
+  if (original) {
+    // Spara svarsskyldigheten i samma skrivning som gör att IMAP får arkivera kopian.
+    const sameMailAnswerPending = original.answersFor && file?.answered === true && row.imap_uid != null && row.received_at_source === 'imap_internal_date'
+      && (original.originals.length > 0 || original.matchStatus === INTERCHANGE_FILE_REJECTED || original.matchStatus === 'utilts_packaging_review')
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: text(row.company_id), status: 'processed',
-      matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false } })
+      matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false, sameMailAnswerPending } })
     return { status: 'processed', companyId: text(row.company_id), parseResultId: null, sameMailAgain: true }
   }
   // Bara brevlådans egen mottagningstid visar vilken fil som är den senaste.

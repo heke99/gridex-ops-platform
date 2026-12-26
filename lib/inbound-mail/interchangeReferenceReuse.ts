@@ -76,12 +76,23 @@ export async function originalOfSameMail(id: string, environment: 'test' | 'prod
   return { ...first, answersFor: !first.inSendingMailbox && copies.some(copy => copy.id === id && copy.inSendingMailbox) }
 }
 
-/** De av mejlen som är sparade som samma mejl som ett annat. */
-export async function listSameMail(ids: string[]): Promise<{ id: string; environment: 'test' | 'production' }[]> {
-  const read = await Promise.all((['test', 'production'] as const).map(async environment => {
-    const { data, error } = await receivedMail(environment, 'id').in('id', ids).eq('processing_status', 'processed').eq('match_status', 'same_mail_again')
+export type SameMailScope = { mailboxId: string; companyId: string | null; environment: 'test' | 'production' }
+
+/** Schemakörningen hämtar väntande svar i sin svarsbrevlåda. Vid en manuell omkörning prövas bara valda mejl. */
+export async function listSameMail(ids: string[], scope?: SameMailScope) {
+  const pending = (environment: SameMailScope['environment']) => receivedMail(environment, 'id,company_id,mailbox_id,updated_at,match_payload')
+    .eq('processing_status', 'processed').eq('match_status', 'same_mail_again').eq('match_payload->>sameMailAnswerPending', 'true')
+  const environments = scope ? [scope.environment] : ['test', 'production'] as const
+  const read = await Promise.all(environments.map(async environment => {
+    let query = pending(environment)
+    if (scope) {
+      query = query.eq('mailbox_id', scope.mailboxId)
+      query = scope.companyId ? query.eq('company_id', scope.companyId) : query.is('company_id', null)
+      query = query.order('updated_at').order('id').limit(400)
+    } else query = query.in('id', ids)
+    const { data, error } = await query
     if (error) throw error
-    return data.map(({ id }) => ({ id, environment }))
+    return data.map(row => ({ ...row, environment }))
   }))
   return read.flat()
 }
