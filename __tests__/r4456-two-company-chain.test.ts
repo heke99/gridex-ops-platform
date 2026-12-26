@@ -285,6 +285,11 @@ it('spärren: produktion utan mottagningsplikt eller avtal, och fel bolag, nekas
       await decide(c.id, `update normalized_metering_values set direction='consumption' where id='${value.id}'`),
       await decide(c.id, `update customer_supply_periods set market_end_at='2026-11-28 00:00+01',status='ended' ${period}`)]).toEqual(['godkänd', 'billing_source_value_missing', 'billing_gate_supply_contract_scope_mismatch', 'billing_gate_supply_contract_scope_mismatch',
       'billing_gate_qualified_final_source_required', 'billing_gate_supply_contract_scope_mismatch'])
+    // Med ett godkänt underlag återstår bara riktningen: samma kvart släpps in som produktion och nekas som förbrukning.
+    const approved = `create or replace function gridex_billing_source.basis_v1(p_company uuid,p_value uuid) returns jsonb language sql set search_path to 'pg_catalog'
+      as $$ select '{"qualified":true,"qualityEstablished":true,"quality":null}'::jsonb $$`
+    expect([await decide(c.id, approved), await decide(c.id, `${approved}; update normalized_metering_values set direction='consumption' where id='${value.id}'`)])
+      .toEqual(['godkänd', 'billing_gate_supply_contract_scope_mismatch'])
   }
 })
 
