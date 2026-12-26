@@ -14,8 +14,9 @@ export default function TaskGuide({ task, access }: { task: CustomerOperationTas
   const valid = typeof due === 'string' && Number.isFinite(Date.parse(due))
   const dedicatedOwner = ['ediel_actor_test_watch', 'ediel_response_risk'].includes(task.task_type)
   // Databasen anger om en ny sändning av samma innehåll kan hjälpa. Utkorgens åtgärder är plattformens.
+  const rowId = task.metadata?.outboxId
   const outboxId = task.task_type === 'ediel_outbox_unsent' && access.isPlatformAdmin && task.metadata?.requeue === true
-    && ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status) && isUuid(task.metadata.outboxId) ? task.metadata.outboxId : null
+    && ['open', 'in_progress', 'blocked', 'action_required'].includes(task.status) && typeof rowId === 'string' && isUuid(rowId) ? rowId : null
   return <div className="mt-2 space-y-1 text-xs text-slate-800">
     <p>{taskResponsibility(task.task_type)}{dedicatedOwner ? '' : task.assigned_to === access.userId
       ? ' · tilldelad dig' : task.assigned_to ? ' · tilldelad en annan användare' : ' · ingen person tilldelad'}</p>

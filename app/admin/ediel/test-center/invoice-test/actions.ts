@@ -323,7 +323,9 @@ export async function sendInvoiceTestToProviderAction(formData: FormData) {
     workspaceRedirect({
       status: result.status === 'sent' ? 'success' : 'error',
       message: result.status === 'sent'
-        ? `Testfakturan skapades hos Capway/Aptic TEST. Provider-ID: ${result.invoiceGuid ?? 'saknas'}.`
+        ? 'invoiceGuid' in result
+          ? `Testfakturan skapades hos Capway/Aptic TEST. Provider-ID: ${result.invoiceGuid ?? 'saknas'}.`
+          : 'Testfakturan är på 0 kr och skickas inte till Capway/Aptic TEST. Den är klar i systemet.'
         : `Capway/Aptic TEST returnerade ${result.status}. ${'error' in result ? result.error ?? '' : ''}`,
       companyId,
       customerId,

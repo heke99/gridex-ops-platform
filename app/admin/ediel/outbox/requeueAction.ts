@@ -17,7 +17,7 @@ export async function requeueOutboxRowAction(_previous: RequeueOutcome | null, f
   const outboxId = form.get('outboxId'), reason = form.get('reason')
   const { companyId } = await getOperationalCompanyScope(operator.userId)
   let outcome: RequeueCode = 'requeued'
-  if (!isUuid(outboxId)) outcome = 'ediel_requeue_outbox_not_found'
+  if (typeof outboxId !== 'string' || !isUuid(outboxId)) outcome = 'ediel_requeue_outbox_not_found'
   else if (!companyId || operator.companyId !== companyId) outcome = 'ediel_requeue_wrong_company'
   else {
     const request = new FormData()

@@ -364,8 +364,13 @@ describe('bound ACK SMTP From is the original receiving address',()=>{
       .rejects.toThrow('ediel_original_mailbox_smtp_custody_required')
   })
   it('holds a failed proof of mailbox registration while preserving ordinary SMTP fallback',async()=>{
-    io.mailboxError=true
+    const registered=io.mailboxes
+    io.mailboxes=[]
     await expect(resolveTransportSmtpFrom(queued(),smtp)).rejects.toThrow('ediel_original_mailbox_smtp_custody_required')
+    // En läsning som inte svarade säger inget om brevlådan: raden sänds inte, men får försökas igen.
+    io.mailboxes=registered
+    io.mailboxError=true
+    await expect(resolveTransportSmtpFrom(queued(),smtp)).rejects.toThrow('mailbox lookup unavailable')
     await expect(resolveTransportSmtpFrom(queued('PRODAT',app,'Z03'),smtp))
       .resolves.toEqual({from:address,source:'configured_default'})
   })

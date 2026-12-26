@@ -79,7 +79,7 @@ BEGIN
     UPDATE public.ediel_unresolved_items i SET reason = details, updated_at = clock_timestamp()
       WHERE i.id = b.case_id AND i.status IN ('open', 'manual_review') AND i.reason IS DISTINCT FROM details;
   END IF;
-  UPDATE gridex_ediel_transport.mailbox_hold_v1 SET failures = b.failures, not_before = b.not_before, case_id = b.case_id, last_error = error_text, updated_at = clock_timestamp();
+  UPDATE gridex_ediel_transport.mailbox_hold_v1 SET failures = b.failures, not_before = b.not_before, case_id = b.case_id, last_error = error_text, updated_at = clock_timestamp() WHERE singleton;
   RETURN b.not_before;
 END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_transport.hold_mailbox_v1(text, boolean, text) FROM PUBLIC, anon, authenticated, service_role;
@@ -91,7 +91,7 @@ CREATE FUNCTION gridex_ediel_transport.mailbox_works_tg_v1() RETURNS trigger
     AS $$
 DECLARE closed uuid;
 BEGIN
-  DELETE FROM gridex_ediel_transport.mailbox_hold_v1 RETURNING case_id INTO closed;
+  DELETE FROM gridex_ediel_transport.mailbox_hold_v1 WHERE singleton RETURNING case_id INTO closed;
   IF closed IS NOT NULL THEN
     UPDATE public.ediel_unresolved_items i SET status = 'resolved', resolution_status = 'mailbox_works', resolved_at = clock_timestamp(), updated_at = clock_timestamp()
       WHERE i.id = closed AND i.status IN ('open', 'manual_review');
