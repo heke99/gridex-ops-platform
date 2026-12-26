@@ -26,6 +26,8 @@ export type InvoiceReviewRow = {
   periodEnd: string | null
   totalKwh: number | null
   amountIncVat: number | null
+  /** Bara när fakturan har ett avdrag för produktion. */
+  amountToPay?: number | null
   priceArea: string | null
   contractType: string | null
   contractName: string | null
@@ -302,7 +304,7 @@ export async function listInvoiceReviewRows(input: {
   const itemIds = activeItems.map((row) => text(row.id)).filter((value): value is string => Boolean(value))
   const invoices = await loadByIds({
     table: 'customer_invoices',
-    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,partner_invoice_reference',
+    select: 'id,invoice_export_item_id,status,total_kwh,consumption_kwh,amount_inc_vat,amount_to_pay,partner_invoice_reference',
     companyId: input.companyId,
     column: 'invoice_export_item_id',
     ids: itemIds,
@@ -354,6 +356,7 @@ export async function listInvoiceReviewRows(input: {
       periodEnd: text(underlay.billing_period_end),
       totalKwh: num(item?.total_kwh) ?? num(invoice?.total_kwh) ?? num(invoice?.consumption_kwh) ?? num(underlay.total_kwh),
       amountIncVat: num(invoice?.amount_inc_vat) ?? num(item?.amount_inc_vat),
+      ...(invoice?.amount_to_pay != null ? { amountToPay: num(invoice.amount_to_pay) } : {}),
       priceArea: text(underlay.price_area) ?? text(contract?.price_area_used),
       contractType: text(contract?.contract_type),
       contractName: text(contract?.contract_name),

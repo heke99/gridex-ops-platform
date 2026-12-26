@@ -74,6 +74,12 @@ export async function POST(request: Request, { params }: Props) {
       return NextResponse.json({ error: 'Fakturan måste vara bekräftat skickad innan den kan köpas.', code: 'invoice_purchase_invoice_not_sent' }, { status: 409 })
     }
 
+    const mirror = await supabaseService.from('customer_invoices').select('amount_to_pay').eq('company_id', companyId).eq('invoice_export_item_id', id).maybeSingle()
+    if (mirror.error) throw mirror.error
+    if (mirror.data?.amount_to_pay != null && Number(mirror.data.amount_to_pay) <= 0) {
+      return NextResponse.json({ error: 'Fakturan har inget att betala och kan inte köpas.', code: 'invoice_purchase_nothing_to_pay' }, { status: 409 })
+    }
+
     const providerStatus = item.provider_status ?? null
     if (providerStatus === 'cancelled') {
       return NextResponse.json({ error: 'Fakturan är annullerad hos fakturapartnern.', code: 'invoice_purchase_provider_cancelled' }, { status: 409 })

@@ -5,6 +5,7 @@ import { vi } from 'vitest'
 import { createNativeRestStack } from './nativeRestStack'
 import { loadRetentionCatalogs } from './registeredSupplyBasisFixture'
 import { applyForwardMigration } from './forwardMigration'
+import { applyProductionOffset } from './productionOffsetMigrations'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { addProductionConstraints } from './r443ProductionForm'
 import { A, B, C, ADMIN } from './alarmMailDatabase'
@@ -105,6 +106,7 @@ async function start(time: Date) {
     }
     if (existsSync(`supabase/migrations/${recipient}.sql`)) await applyForwardMigration(db, recipient)
     await applyForwardMigration(db, '20270120571001_last_resort_area_retry')
+    await applyProductionOffset(db)
     await db.exec(
       readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8').split(
         'create or replace function private.gridex_normalize_fixed_area_snapshot_v1',

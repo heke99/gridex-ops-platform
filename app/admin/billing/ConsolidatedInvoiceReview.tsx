@@ -48,6 +48,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
               <span>{consolidatedInvoiceStatuses[row.status]}</span>
             </header>
             {priceSeries ? <p>Två eller flera prisperioder på samma anläggning (TEST)</p> : null}
+            {row.amountToPay === undefined ? null : <p className="font-semibold">Att betala efter produktion: {money.format(row.amountToPay)}{row.amountToPay === 0 ? '. Reglerad med produktion.' : ''}</p>}
             {row.invoiceNumber ? <p>Fakturanummer {row.invoiceNumber}</p> : null}
             <div className="overflow-auto">
               <table className="min-w-full text-left">
