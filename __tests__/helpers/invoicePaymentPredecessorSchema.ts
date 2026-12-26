@@ -61,7 +61,9 @@ const LATER_INSERTIONS = ['20270120667001_locked_invoice_fee_stops_issue', '2027
 
 function withoutLaterInsertions(body: string, root: string): string {
   for (const migration of LATER_INSERTIONS) {
-    for (const [, inserted] of readFileSync(`${root}/${migration}`, 'utf8').matchAll(/\$new\$([\s\S]*?)\$new\$/g)) {
+    // Longest first: one inserted line is also the end of the same line with deeper indentation.
+    const texts = [...readFileSync(`${root}/${migration}`, 'utf8').matchAll(/\$new\$([\s\S]*?)\$new\$/g)].map(match => match[1])
+    for (const inserted of texts.sort((a, b) => b.length - a.length)) {
       if (inserted.endsWith('\n') && body.split(inserted).length === 2) body = body.replace(inserted, () => '')
     }
   }
