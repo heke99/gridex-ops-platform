@@ -456,3 +456,23 @@ describe("elmarknadslagen 12 kap. 28 §: ingen fakturarad för faktura- eller pa
     expect(fixture.storedResult.mock.calls[0][0]).toMatchObject({ status: "success", warnings: expect.arrayContaining([NOTICE]) });
   });
 });
+
+// r4456: 25.30
+describe("25.30: two once-only fees with the same code", () => {
+  const fee = (name: string, key: string, amount = 100) => ({
+    componentType: "start_fee", name, calculationType: "fixed_once", amount, unit: "sek_once", vatApplicable: true,
+    metadata: { lifecycle: "once_per_contract", component_key: key },
+  });
+  it("stop the price with a text that names both", async () => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee"), fee("Startavgift enligt avtal", "start_fee")];
+    const result = await preview();
+    expect(result.status).not.toBe("success");
+    expect(result.errors).toEqual([expect.stringContaining("Avgifterna Startavgift och Startavgift enligt avtal har samma kod")]);
+  });
+  it("do not stop it when the codes differ or the fee is not charged in the period", async () => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee"), fee("Administrativ avgift", "administration_fee")];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: 249 });
+    fixture.priceComponents = [monthlyFee, ...["Startavgift", "Startavgift enligt avtal"].map((name) => ({ ...fee(name, "start_fee"), lifecycle: "once_per_contract" }))];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: 49 });
+  });
+});

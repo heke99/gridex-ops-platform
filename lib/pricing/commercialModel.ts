@@ -394,6 +394,9 @@ const storedComponentSchema = z
 
 /** En mall som sparas. Livscykeln måste stämma med enheten, och avgiften måste följa hela månader. */
 export const commercialComponentSchema = storedComponentSchema.superRefine((component, context) => {
+  // Referensen är nyckeln när en engångsavgift kvitteras. De vanliga avgifterna och övriga avgifter i mallen har redan de här.
+  if ((isReservedStandardComponentCode(component.component_reference) && !isReservedStandardComponentCode(component.component_code)) || /^optional_(fee_)?\d+$/.test(component.component_reference))
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ["component_reference"], message: `${component.customer_name}: Referensen ${component.component_reference} används redan av en annan avgift. Välj en annan referens.` });
   if (!lifecycleFitsUnit(component.unit, component.lifecycle))
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["lifecycle"], message: `${component.customer_name}: ${LIFECYCLE_UNIT_MESSAGE}` });
   if (component.valid_from && !isFirstDayOfMonth(component.valid_from))

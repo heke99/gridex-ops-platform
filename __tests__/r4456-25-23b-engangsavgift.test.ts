@@ -98,6 +98,10 @@ describe('engångsavgiften', () => {
     // Själva elpriset och de vanliga avgifterna får inte falla bort tyst. De stoppar raden med en text som namnger avgiften.
     await expect(billed({ ...MONTHLY, amount: 49, valid_to: '2026-11-15' }, '2026-11', false)).rejects.toMatchObject({ name: 'PricePeriodBoundaryError', message: expect.stringContaining('Månadsavgift slutar mitt i fakturaperioden (2026-11-15)') })
   })
+  it('25.30: en ny mall nekar en referens som en annan avgift redan har', () => {
+    const issue = (reference: string, code = 'koppling') => commercialComponentSchema.safeParse(component(code, 'sek_once', 'once_per_contract', 199, { component_reference: reference })).error?.issues.map(row => row.path[0])
+    expect(['start_fee', 'optional_1', 'optional_fee_2', 'optional_extra', 'koppling_ref'].map(reference => issue(reference))).toEqual([['component_reference'], ['component_reference'], ['component_reference'], undefined, undefined])
+  })
   it('en ny mall nekar datum mitt i månaden', () => {
     const issues = (dates: Record<string, unknown>) => commercialComponentSchema.safeParse(component('klimat', 'sek_month', 'recurring', 29, dates)).error?.issues.map(issue => issue.path[0])
     expect([issues({ valid_to: '2027-02-28' }), issues({ valid_from: '2026-11-01', valid_to: '2028-02-29' }), issues({ valid_to: '2028-02-28' }), issues({ valid_from: '2026-11-02' })]).toEqual([undefined, undefined, ['valid_to'], ['valid_from']])

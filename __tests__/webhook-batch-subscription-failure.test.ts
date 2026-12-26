@@ -90,3 +90,12 @@ describe('Webhook missing-secret subscription projection is secondary to deliver
     expect(m.transport).not.toHaveBeenCalled()
   })
 })
+
+// r4456: 25.30
+it('25.30: delivers in the order the events were due, whatever order the claim returns them in', async () => {
+  const [later, earlier] = ['paid', 'sent'].map((status, i) => ({ ...m.deliveries[1], id: `delivery_${status}`, next_attempt_at: `2026-01-01T00:15:0${1 - i}Z`,
+    payload: { ...m.deliveries[1].payload as object, data: { status } } }))
+  m.deliveries = [later, earlier]
+  await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 2 })
+  expect(m.transport.mock.calls.map(([call]) => JSON.parse(call.body).data.status)).toEqual(['sent', 'paid'])
+})

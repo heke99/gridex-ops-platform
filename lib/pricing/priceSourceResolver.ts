@@ -257,8 +257,13 @@ function billingEvents(underlay: BillingUnderlayInput): Set<string> {
   return result;
 }
 
+/** Avgifter som kvitteras i contract_charge_ledger: en gång per avtal, eller en gång per händelse. */
 const isOnceComponent = (component: PriceComponent): boolean =>
-  ["once_per_contract", "one_time"].includes(stringValue(component.metadata?.lifecycle) ?? "");
+  ["once_per_contract", "one_time", "event_only"].includes(stringValue(component.metadata?.lifecycle) ?? "");
+/** Samma nyckel som gridex_lock_pricing_run skriver. */
+const chargeKey = (key: string, event: string) => JSON.stringify([key, event]);
+const componentChargeKey = (component: PriceComponent) => chargeKey(componentKey(component), component.metadata?.lifecycle === "event_only"
+  ? stringValue(component.metadata.billing_event_id) ?? stringValue(component.metadata.event) ?? "event" : "contract");
 
 /**
  * Prisberäkningar som inte längre står fast: priset är släppt, eller så är fakturan krediterad och underlaget ersatt.
@@ -300,22 +305,22 @@ async function filterComponentsForBillingLifecycle(input: {
     const keys = Array.from(new Set(onceComponents.map(componentKey)));
     const { data, error } = await supabaseService
       .from("contract_charge_ledger")
-      .select("component_key,pricing_run_id")
+      .select("component_key,event_key,pricing_run_id")
       .eq("company_id", input.companyId)
       .eq("customer_contract_id", input.underlay.contractId)
       .in("component_key", keys);
     if (error && !databaseShapeError(error)) throw error;
-    const charges = (data ?? []) as Array<{ component_key?: string | null; pricing_run_id?: string | null }>;
+    const charges = (data ?? []) as Array<{ component_key?: string | null; event_key?: string | null; pricing_run_id?: string | null }>;
     const released = await releasedPricingRuns(input.companyId, charges.flatMap((row) => row.pricing_run_id ? [row.pricing_run_id] : []));
     for (const row of charges) {
-      if (row.component_key && !(row.pricing_run_id && released.has(row.pricing_run_id))) alreadyCharged.add(row.component_key);
+      if (row.component_key && !(row.pricing_run_id && released.has(row.pricing_run_id))) alreadyCharged.add(chargeKey(row.component_key, row.event_key ?? "contract"));
     }
   }
 
   return input.components.filter((component) => {
     if (!componentRunsInPeriod(component, input.underlay)) return false;
     const lifecycle = stringValue(component.metadata?.lifecycle);
-    if (isOnceComponent(component) && alreadyCharged.has(componentKey(component))) return false;
+    if (isOnceComponent(component) && alreadyCharged.has(componentChargeKey(component))) return false;
     if (lifecycle === "event_only") {
       const event = stringValue(component.metadata?.event);
       return Boolean(event && events.has(event));
