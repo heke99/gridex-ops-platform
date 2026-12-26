@@ -54,7 +54,7 @@ export async function normalizeNextDurableE66(
   const sourceId = claim.sourceId
   onClaim?.(sourceId, claim.leaseToken)
   const lease = { ...nativeScope, p_source: sourceId, p_lease: claim.leaseToken }
-  if (claim.replaced === true) return { state: await finishReplacedE66(lease), sourceId }
+  if (claim.replaced === true) return { state: await finishReplacedE66(lease, Date.now() + limits.budgetMs - (performance.now() - started)), sourceId }
   const loaded = await rpc('gridex_read_e66_work_progress_v1', lease)
   if (loaded.error) throw new Error(`e66_normalization_progress_failed:${loaded.error.message}`)
   const progress = asRecord(loaded.data)

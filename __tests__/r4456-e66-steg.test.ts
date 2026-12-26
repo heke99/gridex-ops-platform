@@ -941,6 +941,43 @@ it.each([
     join gridex_e66_intake.qualified q using(source_id) where x.source_id=$1`, [await sourceOf(older)])).toEqual([{ same: true, hours: kwh === 3 ? 24 - done : 24 }])
 }, 300000)
 
+it('25.17: en stor ersatt fil som inte hinner klart i en körning blir klar i nästa', async () => {
+  const a = single()
+  used++
+  const twoDays = () => file(wire(a.external, 3, a.day, 3))
+  const older = twoDays()
+  const resume = await interruptWhen('gridex_e66_metering_stage.effects', 'insert', 'new.ordinal=40')
+  send(older)
+  await run(3)
+  await resume()
+  expect(await status(older)).toMatchObject({ phase: 'normalization' })
+  await parkAll()
+  later()
+  const newer = newerRef(twoDays())
+  send(newer)
+  await run(5)
+  await parkAll()
+  const left = async () => (await rows<{ n: number }>(`select count(*)::int n from normalized_metering_values
+    where source_message_id=$1 and revision_status='current' and billing_gate_evaluated_at is null`, [await sourceOf(older)]))[0].n
+  expect(await left()).toBe(40)
+  await release(older)
+  Object.assign(slow, { values: 0, value: 1_000 })
+  try {
+    expect(await run()).toBe('[]')
+    // Tiden är slut efter den första omgången. Resten är kvar och är inget fel.
+    expect(slow.values).toBe(32)
+    expect(await left()).toBe(8)
+    expect(await allCases(older)).toEqual([])
+  } finally { Object.assign(slow, { values: 0, value: 0 }) }
+  // Nästa körning. Den förra körningens tid har löpt ut av sig själv, utan att något annat ändras.
+  later()
+  await run(2)
+  expect(slow.values).toBeGreaterThanOrEqual(8)
+  expect(await left()).toBe(0)
+  for (let i = 0; i < 2; i++) { await release(newer); await run(3); await release(older); await run(2) }
+  for (const payload of [older, newer]) expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
+}, 300000)
+
 it('25.9: den äldre filen ersätts när alla värden är lagrade men inte prövade', async () => {
   const a = single()
   const older = dayFile(a)
