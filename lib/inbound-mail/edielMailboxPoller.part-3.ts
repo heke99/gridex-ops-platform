@@ -238,9 +238,12 @@ export async function runInboundEdielMailEngine(
     // CONTRL has the shortest time limit and depends only on the syntax. Every
     // received file gets it before any file is decided or stored.
     const { queueDraftedE66Replies } = await import("@/lib/inbound-mail/queueDraftedE66Replies");
+    // Arbete får starta i 200 + 20 s. En sista lagring kan ta 45 s (20270120673101).
+    // Starta därefter inga fler köningar så att 35 s av körningens 300 s återstår för avslut.
+    const e66WorkUntil = engineStarted + E66_ROUNDS_BUDGET_MS + E66_FIRST_ROUND_EXTRA_MS;
     const queueReplies = async (contrlOnly: boolean) => {
       try {
-        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly));
+        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly, e66WorkUntil + 45_000));
       } catch (error) {
         autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
       }
@@ -267,7 +270,7 @@ export async function runInboundEdielMailEngine(
         let worked = false;
         const errors = await durableRuntime.runDurableE66Scope(scope, state => {
           qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
-        }, stopped, () => { worked = true; }, () => Date.now() < engineStarted + E66_ROUNDS_BUDGET_MS + E66_FIRST_ROUND_EXTRA_MS);
+        }, stopped, () => { worked = true; }, () => Date.now() < e66WorkUntil);
         return { worked, errors };
       },
       // A run can hold more files than one batch of CONTRL.
