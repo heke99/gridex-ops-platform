@@ -36,6 +36,7 @@ type WebhookSubscriptionRow = {
 
 type WebhookDeliveryRow = {
   next_attempt_at?: string | null
+  manual_status?: string | null
   /** An earlier delivery about the same invoice to the same subscription (20270120670311). */
   waits_for?: string | null
   id: string
@@ -657,19 +658,30 @@ async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
 
 type EarlierDelivery = { status: string; next_attempt_at: string | null; waits_for: string | null }
 const stoppedOrDelivered = new Set(['sent', 'dead_letter', 'skipped', 'delivery_uncertain'])
+const pendingDeliveryStates = ['queued', 'failed', 'processing', 'blocked_tenant_state']
+
+function invoiceDeliveries(delivery: WebhookDeliveryRow, invoice: string) {
+  return supabaseService.from('webhook_deliveries')
+    .select('id,status,next_attempt_at,waits_for,domain_events!inner(id)')
+    .eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+    .eq('domain_events.company_id', delivery.company_id).eq('domain_events.aggregate_type', 'invoice')
+    .eq('domain_events.aggregate_id', invoice)
+}
 
 /** A customer restriction can be lifted after this read, re-queuing the earlier delivery.
  * The four pending states must match keep_partner_order_tg_v1 (20270120676201). */
 async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
-  let id = delivery.waits_for
-  if (!id) return null
+  const first = delivery.waits_for
+  if (!first) return null
+  let id = first
   const aggregate = publicationRecord(delivery.payload?.aggregate)
   const invoice = aggregate?.type === 'invoice' && typeof aggregate.reference === 'string' ? aggregate.reference : null
   const seen = new Set([delivery.id])
   const previous = new Map<string, EarlierDelivery>()
   const retry = (earlier = 0) => new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+  const waitFor = (row: EarlierDelivery) => retry(row.status === 'processing' ? 0 : Date.parse(row.next_attempt_at ?? '') || 0)
   let after: string | undefined
-  // query-loop-budget: bounded-chain max=50 (normally one read)
+  // query-loop-budget: bounded-chain max=50 (including the final resend check)
   for (let reads = 0; id && reads < 50; reads++) {
     if (reads === 0 || !invoice) {
       const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at,waits_for')
@@ -683,11 +695,7 @@ async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
     } else {
       // An ignored delivery may itself have waited for an earlier event. Read the invoice in pages
       // and follow only its actual links. Never shorten the chain: a manual resend reuses the same id.
-      const query = supabaseService.from('webhook_deliveries')
-        .select('id,status,next_attempt_at,waits_for,domain_events!inner(id)')
-        .eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
-        .eq('domain_events.company_id', delivery.company_id).eq('domain_events.aggregate_type', 'invoice')
-        .eq('domain_events.aggregate_id', invoice).order('id').limit(500)
+      const query = invoiceDeliveries(delivery, invoice).order('id').limit(500)
       if (after) query.gt('id', after)
       const { data, error } = await query
       if (error) throw error
@@ -700,11 +708,20 @@ async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
       if (!row) break
       if (seen.has(id)) return retry()
       seen.add(id)
-      if (['queued', 'failed', 'processing', 'blocked_tenant_state'].includes(row.status)) {
-        return retry(row.status === 'processing' ? 0 : Date.parse(row.next_attempt_at ?? '') || 0)
-      }
+      if (pendingDeliveryStates.includes(row.status)) return waitFor(row)
       if (!stoppedOrDelivered.has(row.status)) return retry()
-      if (row.waits_for === null) return null
+      if (row.waits_for === null) {
+        if (!invoice || delivery.manual_status === 'resend_requested') return null
+        // A live waiter prevents any new link to its predecessor (20270120676201).
+        // This uninterrupted waiter must therefore follow a reactivated sibling.
+        // Two manual resends have no such order and must not wait on one another.
+        if (reads + 1 >= 50) return retry()
+        const { data, error } = await invoiceDeliveries(delivery, invoice)
+          .eq('waits_for', first).eq('manual_status', 'resend_requested').in('status', pendingDeliveryStates).limit(1)
+        if (error) throw error
+        if (!data) return retry()
+        return data[0] ? waitFor(data[0]) : null
+      }
       if (!row.waits_for) return retry()
       id = row.waits_for
     }
