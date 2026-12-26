@@ -4,7 +4,7 @@ import { normalizeNextDurableE66 } from '@/lib/inbound-mail/normalizeDurableE66'
 import { qualifyNextDurableE66 } from '@/lib/inbound-mail/qualifyDurableE66'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
 import { readyNextDurableE66 } from '@/lib/inbound-mail/readyDurableE66'
-import { failureReason, withE66FailureRecord } from '@/lib/inbound-mail/recordE66Failure'
+import { failureReason, isLockWait, withE66FailureRecord } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 
 type SchedulerInput = {
@@ -125,7 +125,7 @@ type QualificationReviewState = Extract<Awaited<ReturnType<typeof qualifyNextDur
 export type QualificationReviewCounts = Partial<Record<QualificationReviewState, number>>
 
 export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void, stopped = false,
-  onWork?: () => void) {
+  onWork?: () => void, mayStart: () => boolean = () => true) {
   const stages = {
     readiness: () => withE66FailureRecord(scope, onClaim =>
       readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
@@ -146,12 +146,14 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
   const errors: string[] = []
   // With the emergency stop on, a file only gets its CONTRL.
   for (const [phase, run] of Object.entries(stopped ? { qualification: stages.qualification } : stages)) {
+    // Every stage continues from what is saved, so a stage without time left waits for the next run.
+    if (!mayStart()) break
     try {
       const outcome = await run()
       if (outcome.state !== 'idle') onWork?.()
       if (outcome.state === 'retry_required') errors.push(`${phase}: database_lock_contended`)
     } catch (error) {
-      errors.push(`${phase}: ${error instanceof Error ? error.message : failureReason(error)}`)
+      errors.push(`${phase}: ${isLockWait(error) ? 'database_lock_contended' : error instanceof Error ? error.message : failureReason(error)}`)
     }
   }
   return errors

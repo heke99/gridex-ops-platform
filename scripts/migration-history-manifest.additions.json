@@ -952,6 +952,8 @@
     "20270120664101_production_credit_question_closed.sql": "8dfe43cb89578747818baf4e41a075a751a56ac2c2172cfedfca609573e01d3e",
     "20270120665001_ediel_requeue_keeps_origin.sql": "c894aae49fad713270b5018124aeffb2f171e5e5ccf2caa4924a9c0a498b0db9",
     "20270120667001_locked_invoice_fee_stops_issue.sql": "ec8633e524f8b581918d7b37185620a275cdb2b00e963efaf1712e0a4c990731",
-    "20270120668001_once_fee_locked_on_one_run.sql": "e2982fe5496fb9fbc7a43a7931ac4134009e5925ccfef291f9820e1f6ca4c63b"
+    "20270120668001_once_fee_locked_on_one_run.sql": "e2982fe5496fb9fbc7a43a7931ac4134009e5925ccfef291f9820e1f6ca4c63b",
+    "20270120673001_inbound_answers_waiting.sql": "0ae0c32973ecb0a06c10b2e1298326a65b1b015aac02c7a2d2c75012688d2c5b",
+    "20270120673101_e66_checks_before_lock.sql": "f31f2e16cb76aea2406a0017149749bdb87478fd476d3488a2d58c7a1b7ccb52"
   }
 }

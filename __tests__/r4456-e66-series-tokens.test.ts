@@ -91,6 +91,41 @@ it('fel i filen ger samma utfall: segment som saknas, är dubbla eller hör till
   expect(outcomes.size).toBeGreaterThan(5)
 }, 300_000)
 
+it('färdiga läsningar före låset är samma serier, och gäller bara exakt den prövade filen och serien', async () => {
+  const hash = (text: string) => row<string>("select encode(sha256(convert_to($1,'UTF8')),'hex') r", [text])
+  const LARGE = 40
+  expect(Buffer.byteLength(wire(LARGE))).toBeGreaterThan(32_768)
+  // En dubbel IDE och en serie som saknar egna värden finns med.
+  const broken = recountEdifactUnt(wire(LARGE).replace(`IDE+24+${reference(5)}'`, `IDE+24+${reference(4)}'`).replace("UNT+1+1'", "IDE+24+TOM'UNT+1+1'"))
+  for (const raw of [wire(LARGE), broken]) {
+    const source = '00000000-0000-4000-8000-000000000071'
+    await db.exec(`set session_replication_role=replica; delete from ediel_messages where id='${source}'`)
+    await db.query(`insert into ediel_messages(id,environment,direction,message_standard,message_family,message_code,status,raw_payload)
+      values($1,'test','inbound','edifact','UTILTS','E66','received',$2)`, [source, raw])
+    await db.exec('set session_replication_role=origin')
+    const rawHash = await hash(raw)
+    await db.transaction(async tx => {
+      const one = async <T>(sql: string, params: unknown[]) => (await tx.query<{ r: T }>(sql, params)).rows[0].r
+      await tx.query('select gridex_utilts_binding.prepare_series_checks_v1($1,$2)', [source, JSON.stringify([{ transactionId: reference(2), disposition: 'accepted' }])])
+      for (const own of [...Array.from({ length: LARGE }, (_, n) => reference(n)), 'TOM']) {
+        const sql = (reader: string) => `select ${reader} r`
+        const ready = await one<Token[]>(sql('gridex_utilts_binding.series_of_v1($1,$2,$3)'), [raw, rawHash, own])
+        const whole = await one<Token[]>(sql('gridex_utilts_binding.series_tokens_v1(gridex_utilts_binding.wire_tokens_v1($1),$2)'), [raw, own])
+        // Finns serien inte i filen läses hela filen, och kontrollen avgör själv.
+        if (raw === broken && own === reference(5)) expect(ready.length).toBeGreaterThan(500)
+        else expect(ready).toEqual(whole)
+      }
+      // Ett ofullständigt beslut lämnar inget godkänt utfall.
+      expect(await one('select count(*)::int r from gridex_utilts_binding.prepared_readings where reader=$1', ['gridex_utilts_binding.stored_contract_tokens_v1'])).toBe(0)
+      await tx.query(`select gridex_utilts_binding.remember_reading_v1('gridex_utilts_binding.stored_contract_tokens_v1',gridex_utilts_binding.readings_key_v1('a',$1,'c','d'),'true')`, [rawHash])
+      const known = (...key: string[]) => one('select gridex_utilts_binding.series_checked_v1($1,$2,$3,$4) r', key)
+      expect(await known('a', rawHash, 'c', 'd')).toBe(true)
+      for (const other of [['b', rawHash, 'c', 'd'], ['a', 'x', 'c', 'd'], ['a', rawHash, 'x', 'd'], ['a', rawHash, 'c', 'x']]) expect(await known(...other)).toBe(false)
+    })
+    expect(await row('select count(*)::int r from gridex_utilts_binding.prepared_readings', [])).toBe(0)
+  }
+}, 120_000)
+
 // UTILTS 25-A-5 avsnitt 3.6.20: högst 1 MB och 999 serier i en överföring.
 it('en fil med 999 serier läses, men inte en fil över 1 MB', () => {
   const largest = recountEdifactUnt(wire(MAX_SERIES))
