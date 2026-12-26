@@ -941,6 +941,6 @@
     "20270120661001_supplier_switch_own_references.sql": "49ccab937501d47c0fc5ae94511d31227c3527ea46cafe64ddaefa37aa1c8ca8",
     "20270120661011_poa_dates_swedish_day.sql": "ad97ce7b26c5477c8846916b17fa608b71e021878fe179b4f4a0cd2e5bd2716b",
     "20270120661021_e66_coverage_without_statistics.sql": "c5866a4ff911fb9f053fcbfe87863195491f96e34b080a2fe56dee3e587a856c",
-    "20270120665001_ediel_requeue_keeps_origin.sql": "cad1ab61bb668e0733768e6bb341f190f414d451131777eaa22683bd874587e5"
+    "20270120665001_ediel_requeue_keeps_origin.sql": "c894aae49fad713270b5018124aeffb2f171e5e5ccf2caa4924a9c0a498b0db9"
   }
 }

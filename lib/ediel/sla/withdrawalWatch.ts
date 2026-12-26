@@ -29,6 +29,8 @@ export type WithdrawalContact = {
   confirmation: string
   /** Motpartens uppgivna mottagningstid. Krävs när utfallet är received. */
   reportedReceivedAt?: string
+  /** Motparten har godkänt att filen sänds om. Krävs för UTILTS. */
+  resendAgreed?: boolean
 }
 type Recorded<T> = T & { recordedAt: string; recordedBy: string }
 export type WithdrawalWatch = {
