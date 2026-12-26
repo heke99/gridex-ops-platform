@@ -283,6 +283,8 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
        result.error.message === 'invoice_group_source_busy')) {
     return 'retry-approval' as const
   }
+  // Ett samtidigt stopp av underlaget kan få databasen att avbryta den här attesten. Inget är sparat och den kan göras om.
+  if (result.error?.code === '40P01') return 'retry-approval' as const
   if (result.error?.code === '23514' && result.error.message === 'invoice_file_contract_case_hold') {
     throw new Error('Ett aktivt kundärende blockerar fakturering för det valda avtalet.')
   }
