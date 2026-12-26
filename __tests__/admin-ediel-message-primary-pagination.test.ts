@@ -85,6 +85,13 @@ vi.mock('@/lib/supabase/service', async () => {
       expect(url.pathname).toBe('/rest/v1/ediel_messages')
       expect(request.method).toBe('GET')
       const query = url.searchParams
+      // 25.31: listan läser aldrig råtext eller hela det tolkade innehållet, och uppgifterna för äldre rader bara inom bolaget.
+      expect(query.get('select')).not.toMatch(/\*|raw_payload|parsed_payload(?!->)/)
+      if (query.get('id')?.startsWith('in.')) {
+        expect(query.get('company_id')).toBe('eq.' + selected.companyId)
+        return Response.json(records.filter(row => row.company_id === selected.companyId && query.get('id')!.includes(row.id))
+          .map(row => ({ id: row.id, runtime_messageVersion: null, metering_messageVersion: 'E5SE1B', runtime_transactionReference: `TR-${row.id}` })))
+      }
       selected.queries.push(query)
       let rows = records.filter(row => ['company_id','message_family','direction','status'].every(column => {
         const filter = query.get(column)
@@ -210,5 +217,11 @@ describe('Ediel message center lists primary messages before loading their ackno
     await expect(render()).rejects.toThrow('Platform access denied')
     expect(selected.queries).toEqual([])
     expect(selected.ackLookups).toEqual([])
+  })
+
+  it('visar version och referens för äldre meddelanden som bara har dem i det tolkade innehållet', async () => {
+    const html = await render()
+    expect(html).toContain('E5SE1B')
+    expect(html).toContain(`TR-${id(202)}`)
   })
 })

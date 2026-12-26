@@ -79,6 +79,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   gridex_claim_inbound_answers_v1: 'Mottagningen hämtar väntande meddelanden för alla bolag i miljön och får bara deras id. Bolaget prövas när varje meddelande besvaras. Bara service_role har körrätt.',
   gridex_finish_inbound_answers_v1: 'Tar bara bort det som den egna körningen håller och svarar med ett antal. Bara service_role har körrätt.',
+  gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',

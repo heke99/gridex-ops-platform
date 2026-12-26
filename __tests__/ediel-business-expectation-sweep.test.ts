@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { sweepEdielBusinessExpectations } from '@/lib/ediel/operations/businessExpectationSweep'
-const io = vi.hoisted(() => ({ from: vi.fn(), read: vi.fn(), expire: vi.fn(), methodRead:vi.fn(),methodExpire:vi.fn(), readSources:vi.fn() }))
+const io = vi.hoisted(() => ({ from: vi.fn(), read: vi.fn(), expire: vi.fn(), methodRead:vi.fn(),methodExpire:vi.fn(), readSources:vi.fn(), scopes:vi.fn() }))
 vi.mock('@/lib/supabase/tenantDb', () => ({ tenantDb: (companyId: string) => {
   expect(companyId).toEqual('own-company')
   return { from: () => ({ select: () => ({ in: io.readSources }) }) }
 } }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from } }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: io.from, rpc: io.scopes } }))
 vi.mock('@/lib/ediel/businessExpectations', () => ({ readEdielBusinessExpectations: io.read, expireEdielBusinessExpectations: io.expire }))
 vi.mock('@/lib/ediel/meteringMethodExpectations',()=>({readEdielMeteringMethodExpectations:io.methodRead,expireEdielMeteringMethodExpectations:io.methodExpire}))
 function memberships(rows: Array<{ company_id: string | null }>) {
@@ -14,7 +14,9 @@ function memberships(rows: Array<{ company_id: string | null }>) {
   query.limit.mockResolvedValue({ data: rows, error: null }); io.from.mockReturnValue(query)
   return query
 }
-beforeEach(() => { vi.clearAllMocks(); memberships([{ company_id: 'own-company' }]);io.read.mockResolvedValue([]);io.expire.mockResolvedValue([]);io.methodRead.mockResolvedValue([]);io.methodExpire.mockResolvedValue([]) })
+beforeEach(() => { vi.clearAllMocks(); memberships([{ company_id: 'own-company' }]);io.read.mockResolvedValue([]);io.expire.mockResolvedValue([]);io.methodRead.mockResolvedValue([]);io.methodExpire.mockResolvedValue([])
+  io.scopes.mockImplementation(async (_name: string, args: { p_company_ids: string[] }) => ({ error: null, data: args.p_company_ids.flatMap(company_id =>
+    ['test', 'production'].flatMap(environment => ['business', 'metering_method'].map(watch => ({ company_id, environment, watch })))) })) })
 describe('business watch automation scopes', () => {
   it('uses accepted active own membership and separate explicit environment/actor scope', async () => {
     const query = memberships([{ company_id: 'own-company' }, { company_id: 'own-company' }, { company_id: null }])
@@ -23,6 +25,19 @@ describe('business watch automation scopes', () => {
     expect(query.eq).toHaveBeenCalledWith('user_id', 'actual-actor');expect(query.eq).toHaveBeenCalledWith('status', 'active');expect(query.eq).toHaveBeenCalledWith('is_active', true);expect(query.not).toHaveBeenCalledWith('accepted_at', 'is', null)
     expect(io.read).toHaveBeenNthCalledWith(1, { companyId: 'own-company', environment: 'test', actorUserId: 'actual-actor', limit: 100 })
     expect(io.expire).toHaveBeenNthCalledWith(2, { companyId: 'own-company', environment: 'production', actorUserId: 'actual-actor', limit: 100 })
+  })
+  // 25.31
+  it('frågar bara de bolag och miljöer som har något att bevaka, och aldrig andra än sina egna', async () => {
+    io.scopes.mockResolvedValue({ error: null, data: [{ company_id: 'own-company', environment: 'production', watch: 'metering_method' }] })
+    expect(await sweepEdielBusinessExpectations({ actorUserId: 'actual-actor' })).toMatchObject({ blocked: [] })
+    expect(io.scopes).toHaveBeenCalledWith('gridex_ediel_expectation_scopes_v1', { p_company_ids: ['own-company'] })
+    expect(io.read).not.toHaveBeenCalled(); expect(io.expire).not.toHaveBeenCalled()
+    expect(io.methodRead.mock.calls.map(([scope]) => scope.environment)).toEqual(['production'])
+    expect(io.methodExpire.mock.calls.map(([scope]) => scope.environment)).toEqual(['production'])
+  })
+  it('hoppar inte över något när frågan misslyckas', async () => {
+    io.scopes.mockResolvedValue({ data: null, error: { message: 'unavailable' } })
+    await expect(sweepEdielBusinessExpectations({ actorUserId: 'actual-actor' })).rejects.toMatchObject({ message: 'unavailable' })
   })
   it('cannot expire a scope whose current actor cannot read; other scopes continue', async () => {
     io.read.mockRejectedValueOnce(new Error('ediel_expectation_actor_not_authorized'))
