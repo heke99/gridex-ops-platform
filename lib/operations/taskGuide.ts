@@ -21,6 +21,7 @@ const labels: Readonly<Record<string, string>> = {
   energy_sharing_end_review: 'Avslut av energidelning behöver kontrolleras',
   energy_sharing_request_unanswered: 'Svar om energidelning saknas',
   energy_sharing_request_again: 'Energidelning måste begäras på nytt',
+  energy_sharing_end_not_sent: 'Avslut av energidelning skickades inte',
   energy_sharing_end_unanswered: 'Bekräftelse på avslutad energidelning saknas',
   customer_data_review: 'Kontroll av kunduppgifter',
   inbound_ediel_mail_review: 'Uppföljning av Ediel-meddelande',

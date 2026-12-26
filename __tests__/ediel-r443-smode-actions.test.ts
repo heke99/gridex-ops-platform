@@ -88,6 +88,7 @@ const actions = await import('@/app/admin/ediel/energy-sharing/s-mode-actions')
 
 const BEFORE = '2027-03-31T21:59:59Z'
 const MIDNIGHT = '2027-03-31T22:00:00Z'
+const SEND_OPEN = '2027-03-31T23:00:00Z' // 1 april 00:00 i UTC+1: då får Z13S och Z18S lämnas
 const AFTER = '2027-04-10T08:00:00Z'
 const OK = 'REDIRECT:/admin/ediel/energy-sharing?ok=1'
 const ERR = (code: string) => `REDIRECT:/admin/ediel/energy-sharing?error=${code}`
@@ -201,7 +202,7 @@ describe('serveråtgärderna för egna S-begäranden', { timeout: 30_000 }, () =
     expect(await hand('request', String(entry.id), message, BEFORE))
       .toBe('ediel_smode_before_effective_date')
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
-    expect(await hand('request', String(entry.id), message, MIDNIGHT)).toBe('sent')
+    expect(await hand('request', String(entry.id), message, SEND_OPEN)).toBe('sent')
     expect(await hand('request', String(entry.id), message, AFTER)).toBe('existing')
     expect(await rows(db, 'ediel_outbox')).toEqual([expect.objectContaining({ company_id: companyA, ediel_message_id: message, status: 'queued' })])
     expect(await request(entry.id)).toMatchObject({ status: 'sent', outbox_message_id: message })
@@ -248,6 +249,17 @@ describe('serveråtgärderna för egna S-begäranden', { timeout: 30_000 }, () =
     io.assignment = null
     expect(await act(actions.createSModeRequestAction, { assignment_id: 'u-2' })).toBe(ERR('energy_sharing_assignment_not_found'))
     expect(asked).toHaveLength(4)
+    vi.restoreAllMocks()
+  })
+  it('ett andra tryck säger att den redan är lämnad, inte att något sparades', async () => {
+    const send = await import('@/lib/ediel/energySharing/sModeRequest')
+    vi.spyOn(send, 'defaultSModeRequestDeps').mockResolvedValue({} as never)
+    vi.spyOn(send, 'sendSModeRequest').mockResolvedValueOnce({ result: 'sent' } as never).mockResolvedValue({ result: 'existing' } as never)
+    vi.spyOn(send, 'sendSModeEnd').mockResolvedValue({ result: 'existing' } as never)
+    const already = OK.replace('ok=1', 'ok=already_handed')
+    expect(await act(actions.handOffSModeRequestAction, { request_id: 'r-1' })).toBe(OK)
+    expect(await act(actions.handOffSModeRequestAction, { request_id: 'r-1' })).toBe(already)
+    expect(await act(actions.handOffSModeEndAction, { relation_id: 't-1', reason: 'B79' })).toBe(already)
     vi.restoreAllMocks()
   })
 })

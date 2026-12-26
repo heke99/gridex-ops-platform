@@ -37,9 +37,9 @@ async function scope() {
   return { actorUserId: access.userId, companyId, rpc }
 }
 
-function done(error: string | null): never {
+function done(error: string | null, ok = '1'): never {
   revalidatePath(PATH)
-  redirect(error ? `${PATH}?error=${encodeURIComponent(error)}` : `${PATH}?ok=1`)
+  redirect(error ? `${PATH}?error=${encodeURIComponent(error)}` : `${PATH}?ok=${ok}`)
 }
 
 export async function recordSModeActivationAction(formData: FormData) {
@@ -90,17 +90,19 @@ export async function decideSModeInboundAction(formData: FormData) {
 /** Handläggare med energidelningsbehörighet i det valda bolaget; bolaget kommer aldrig från formuläret. */
 const text = (formData: FormData, key: string) => String(formData.get(key) ?? '').trim()
 
-async function run(command: (actor: { actorUserId: string, companyId: string }) => Promise<unknown>) {
+/** Åtgärden kan ange ett eget besked, till exempel att begäran redan är lämnad. */
+async function run(command: (actor: { actorUserId: string, companyId: string }) => Promise<string | void>) {
   const access = await requireAdminActionAccess({ allOf: [ENERGY_SHARING_PERMISSION] })
   const companyId = await requireOperationalCompanyId(access.userId)
   let error: string | null = null
+  let ok = '1'
   try {
     if (access.companyId !== companyId) throw new Error('ediel_smode_scope_mismatch')
-    await command({ actorUserId: access.userId, companyId })
+    ok = await command({ actorUserId: access.userId, companyId }) ?? ok
   } catch (caught) {
     error = sModeActionErrorCode(caught)
   }
-  done(error)
+  done(error, ok)
 }
 
 // A replay for a closed decision is harmless. Only an open second round needs a new reference.
@@ -136,6 +138,7 @@ export async function decideSModeRepeatHoldAction(formData: FormData) {
   })
 }
 
+const handed = (sent: { result: string }) => sent.result === 'existing' ? 'already_handed' : undefined
 const requestDeps = async () => defaultSModeRequestDeps(await defaultSModeOutboxDeps())
 
 /** D43.1: ny begäran (Z13S) från ett uppdrag som är kopplat till delningen. Miljön är uppdragets egen. */
@@ -157,7 +160,8 @@ export async function createSModeRequestAction(formData: FormData) {
  */
 export async function handOffSModeRequestAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
-    await sendSModeRequest(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData), requestId: text(formData, 'request_id') })
+    const sent = await sendSModeRequest(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData), requestId: text(formData, 'request_id') })
+    return handed(sent)
   })
 }
 
@@ -172,7 +176,8 @@ export async function withdrawSModeRequestAction(formData: FormData) {
 /** D43.5: avslutar ett godkänt tillstånd (Z18S) och lämnar avslutet till utkorgen. En person väljer orsaken. */
 export async function handOffSModeEndAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
-    await sendSModeEnd(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+    const sent = await sendSModeEnd(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
       relationId: text(formData, 'relation_id'), reason: text(formData, 'reason') || null })
+    return handed(sent)
   })
 }

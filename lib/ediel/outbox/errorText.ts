@@ -90,6 +90,9 @@ export function outboxErrorText(lastError: unknown, blocked = false): string | n
   if (isReviewDenialReason(lastError)) return lastError
   if (typeof lastError !== 'string') return null
   if (lastError.includes('ediel_permission_termination_date_not_today')) return 'Uppsägningen skickades inte: den bär ett tidigare datum. Begär uppsägningen igen, så skapas en ny med dagens datum.'
+  if (lastError.includes('ediel_smode_end_date_not_today')) return 'Avslutet av energidelningen skickades inte: det bär ett tidigare datum. Lämna avslutet på nytt på sidan för energidelning, så skapas ett nytt med dagens datum.'
+  if (lastError.includes('ediel_smode_end_not_pending')) return 'Avslutet skickades inte. Energidelningen är redan avslutad.'
+  if (/ediel_smode_(?:message|end)_replaced/.test(lastError)) return 'Meddelandet är ersatt av ett nyare och skickas aldrig.'
   if (lastError.includes('ediel_permission_correction_date_not_today')) return 'Rättelsen skickades inte: den bär ett tidigare datum. Gör om rättelsen med dagens datum.'
   if (lastError === 'Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.') return lastError
   if (lastError.startsWith('ediel_own_send_deadline_passed: ')) return lastError.slice(lastError.indexOf(': ') + 2)

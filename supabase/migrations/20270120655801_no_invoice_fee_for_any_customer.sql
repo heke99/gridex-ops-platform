@@ -33,7 +33,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
    lower(concat_ws(' ',p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
     p_row#>>'{metadata,customer_name}',p_row#>>'{metadata,invoice_line_name}')) AS names,
    'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift' AS fee,
-   coalesce(p_row->'conditions',p_row#>'{metadata,conditions}') AS conditions
+   coalesce(nullif(p_row->'conditions','null'::jsonb),p_row#>'{metadata,conditions}') AS conditions
  )
  SELECT CASE
   WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%') OR coalesce(p_row->>'calculation_type',p_row->>'calculationType','') LIKE 'discount%' THEN false

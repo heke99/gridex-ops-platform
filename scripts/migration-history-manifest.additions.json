@@ -923,7 +923,7 @@
     "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661",
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
     "20270120655701_attestation_lock_order.sql": "9d5c51c17461513cc87251b64d7f644c57c7016b701b77d4669826e07d148fbb",
-    "20270120655801_no_invoice_fee_for_any_customer.sql": "44126004fd8005b8c231186581aaa80d1b44870abdd0c9b33f745e7432cbbbb1",
+    "20270120655801_no_invoice_fee_for_any_customer.sql": "5a70b54f58d4efbbb43e07b34bc93a461e02738b2230613f7ac8b6fbd368caad",
     "20270120656001_ediel_unsent_outbox_retry.sql": "25b26121ee0b89a750588bce3ee969094cdec7ec0222a8739f7bd777e0b34941",
     "20270120656101_ediel_smtp_mailbox_hold.sql": "4119495e702c7409670fcd13ad8c9343269c7ea1d9e3ad57e8396645ab3e1dee",
     "20270120657001_production_invoice_offset.sql": "476f7ee8df47f3abc8d7bed951e542af4eeb757ca0bfee4d8a2e77e1766dc0d4",
@@ -933,6 +933,7 @@
     "20270120659201_sharing_metering_values.sql": "57d05358928ab7fad067f0f1ff0a960da725fb5518d927e87a8fdfb1dc4b37b3",
     "20270120659301_sharing_manual_requests.sql": "0b61fc5cd506040ba8c76cb7b10da297fb4074124053adf08394db5370c788fc",
     "20270120659401_sharing_send_profiles.sql": "501cadbb17c13b7292d5ba714ef1e385e2028e28341d556d04346f85912867c3",
+    "20270120659501_sharing_send_day.sql": "71b01a597e0e98f1bdcfd82cf6988ffe41cf71d3ae802906dc8acd388a082dbd",
     "20270120660001_production_settings_balance_payouts.sql": "fd35203c09c7b8f07ae2585a9c187c01e226ed6d4a38a4f994318b2d903f3023"
   }
 }

@@ -102,6 +102,19 @@ const smodeDecision = (decision: string): Case => ({ args: pick => ({ p_request_
 /** En avslagen tidigare begäran hos samma motpart i båda bolagen. */
 const prior = both('public.ediel_energy_sharing_s_requests', "environment='test',counterpart='PROV',status='denied',request_points=array['735999000000000101'],sent_at='2026-12-01T00:00:00Z',decided_at='2026-12-02T00:00:00Z',outbox_item_id=gen_random_uuid(),outbox_message_id=gen_random_uuid(),handed_off_at='2026-12-01T00:00:00Z',reserved_at='2026-12-01T00:00:00Z',hold_reason=null,hold_until=null,measurement_method='Z04',product='8716867000030',direction='E17',frequency='D',requested_start='202705010000',fixed_end=null,reference='PROV',queue_key='smode-z13s-'||repeat('a',64),retro_decision=null,retro_decision_ref=null,retro_decided_by=null,retro_decided_at=null,repeat_decision=null,repeat_decision_ref=null,repeat_decided_by=null,repeat_decided_at=null")
 const priorRow = (pick: Pick) => ({ company_id: COMPANY.A, environment: 'test', counterpart: 'PROV', customer_id: pick('customers'), request_points: ['735999000000000101'] })
+/** En begäran och ett tillstånd i bolagets eget läge: klar att lämna, eller lämnad med bolagets eget meddelande. */
+const sharingRequest = (status: 'ready' | 'sent') => `${smode}; ${both('public.ediel_energy_sharing_s_requests r', `environment='test',status='${status}',measurement_method='Z04',product='8716867000030',direction='E17',frequency='D',requested_start='202705010000',fixed_end=null,reference='PROV',queue_key='smode-z13s-'||repeat('a',64),hold_reason=null,hold_until=null,retro_decision=null,retro_decision_ref=null,retro_decided_by=null,retro_decided_at=null,repeat_decision=null,repeat_decision_ref=null,repeat_decided_by=null,repeat_decided_at=null,decided_at=null,` + (status === 'sent'
+  ? "outbox_message_id=(select m.id from public.ediel_messages m where m.company_id=r.company_id order by m.id limit 1),outbox_item_id=gen_random_uuid(),reserved_at='2027-05-02Z',handed_off_at='2027-05-02Z',sent_at='2027-05-02Z'"
+  : 'outbox_message_id=null,outbox_item_id=null,reserved_at=null,handed_off_at=null,sent_at=null'))}`
+const sharingCase = (table: string, key: string, status: 'ready' | 'sent' = 'ready'): Case => ({ args: pick => ({ [key]: pick(table) }), prepare: () => sharingRequest(status) })
+const assignment = both('public.ediel_service_assignments', `environment='test',mode='V',field_sets='{PROV}',object_ids='{PROV}',product_ids='{PROV}',beneficiary_company_id=case company_id when '${COMPANY.A}'::uuid then '${COMPANY.B}'::uuid else '${COMPANY.A}'::uuid end`)
+const sharingAssignment = `${smode}; ${assignment}`
+const relationEnd = (end: string) => `${sharingRequest('ready')}; ${both('public.ediel_energy_sharing_s_relations', `environment='test',permission_ref='PROV',metering_point_id='735999000000000101',grid_area='TES',relation_start='202705010000',decision_time='202705010000',${end},end_confirmed_at=null,end_outbox_message_id=null,end_outbox_item_id=null,end_handed_off_at=null`)};
+  delete from public.customer_protected_identities`
+const sharingEnd = relationEnd('end_source=null,end_at=null,end_time=null,end_reason=null,end_reference=null,end_queue_key=null,end_requested_at=null')
+/** Ett eget avslut som väntar på att lämnas, och bolagets eget förberedda Z18. */
+const sharingEndPending = `${relationEnd("end_source='Z18S',end_at=greatest(start_at,'2027-05-03T00:00:00+02'),end_time='202705030000',end_reason='B80',end_reference='PROV',end_queue_key='smode-z18s-'||repeat('a',64),end_requested_at='2027-05-03T00:00:00+02'")};
+  ${message('PRODAT', 'Z18', 'outbound', "status='prepared'")}`
 const smodeRequest: Case = { args: pick => ({ p_request_id: pick('ediel_energy_sharing_s_requests') }), prepare: () => smode }
 /** En andra kund i bolag A, för funktioner som tar två olika kunder. */
 const SECOND = 'a2222222-2222-4222-8222-222222222222'
@@ -217,6 +230,12 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_ediel_smode_decide_repeat_hold_v1: smodeDecision('release'),
   gridex_ediel_smode_decide_retroactive_v1: smodeDecision('approved'),
   gridex_ediel_smode_outbox_claim_v1: smodeRequest,
+  gridex_energy_sharing_z13s_draft_v1: { args: pick => ({ p_assignment_id: pick('ediel_service_assignments') }), prepare: () => sharingAssignment },
+  gridex_energy_sharing_z13s_handoff_v1: sharingCase('ediel_energy_sharing_s_requests', 'p_request_id'),
+  gridex_energy_sharing_z13s_withdraw_v1: sharingCase('ediel_energy_sharing_s_requests', 'p_request_id'),
+  gridex_energy_sharing_z13s_message_source_v1: sharingCase('ediel_messages', 'p_message_id', 'sent'),
+  gridex_ediel_smode_z18s_outbox_claim_v1: { args: pick => ({ p_relation_id: pick('ediel_energy_sharing_s_relations'), p_message_id: pick('ediel_messages') }), prepare: () => sharingEndPending },
+  gridex_energy_sharing_z18s_draft_v1: { args: pick => ({ p_relation_id: pick('ediel_energy_sharing_s_relations'), p_reason: 'B80' }), prepare: () => sharingEnd },
   gridex_ediel_smode_duplicate_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior.replace("status='denied'", "status='sent'").replace("decided_at='2026-12-02T00:00:00Z'", 'decided_at=null') },
   gridex_ediel_smode_repeat_hold_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior },
   gridex_require_outbound_reply_basis_v1: { args: pick => ({ m: { id: null, company_id: COMPANY.A, related_message_id: pick('ediel_messages'), direction: 'outbound', message_family: 'APERAK', environment: 'test' } }) },

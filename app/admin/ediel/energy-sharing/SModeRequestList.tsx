@@ -145,7 +145,7 @@ export function SModeRequestList({ requests, ends, active, failed }: { requests:
           {ends.map(row => (
             <li key={row.id} className="space-y-2 py-2">
               <p className="font-medium">Avslut (Z18S) av tillstånd {row.permission_ref} · orsak {row.end_reason ?? '–'} · slut {day(row.end_time)} · {place(row.environment)}</p>
-              <p className="text-sm">Avslutet har inte lämnats till utkorgen. Slutdagen blir den dag du lämnar det.</p>
+              <p className="text-sm">Avslutet har inte skickats. Slutdagen blir den dag du lämnar det.</p>
               <HandOff action={handOffSModeEndAction} idName="relation_id" id={row.id} environment={row.environment} />
             </li>
           ))}
