@@ -257,6 +257,53 @@ it('låter inte ett undantag för en annan avgift dölja en fakturaavgift', asyn
   await checkFeeRows(rows)
 })
 
+it('bedömer uttryckliga namn för sig även när en annan avgift eller en kommentar nämner påminnelser', async () => {
+  const other = [
+    'Månadsavgift inklusive påminnelser', 'Påminnelseavgift', 'Avgift för kravbrev',
+    'Inkassoavgift', 'Dröjsmålsränta', 'Late payment fee',
+  ]
+  const invoices: Array<[string, boolean]> = [
+    ['Fakturaavgift', true], ['Pappersavgift', true], ['Avgift per faktura', true],
+    ['Tillägg för pappersfaktura', true], ['Fakturaavgift ingår inte', true],
+    ['Fakturaavgift ingår', false], ['Pappersfaktura 0 kr', false], ['Månadsavgift utan fakturaavgift', false],
+  ]
+  const rows: Array<{ component: Record<string, unknown>; expected: boolean }> = []
+  for (const component_type of ['addon', 'fixed_monthly_fee']) {
+    for (const comment of other) {
+      rows.push({ component: { component_type, name: comment }, expected: false })
+      for (const [invoice, expected] of invoices) {
+        for (const [customer_name, invoice_line_name] of [[comment, invoice], [invoice, comment]]) {
+          rows.push(
+            { component: { component_type, customer_name, invoice_line_name }, expected },
+            { component: { component_type, name: invoice_line_name, metadata: { customer_name, invoice_line_name } }, expected },
+          )
+          for (const delimiter of [' + ', '; ', '\n', ' \r\n ']) {
+            rows.push({ component: { component_type, name: [customer_name, invoice_line_name].join(delimiter) }, expected })
+          }
+        }
+      }
+    }
+    for (const name of [
+      'Fakturaavgift (ej påminnelseavgift)', 'Pappersfaktura (inte inkassoavgift)', 'Tillägg för faktura utan kravavgift',
+      'Fakturaavgift (ej påminnelseavgift) ingår inte', 'Fakturaavgift inklusive påminnelser',
+      '(Ej påminnelseavgift) Fakturaavgift', 'Fakturaavgift (ej påminnelseavgift) inklusive moms',
+    ]) rows.push({ component: { component_type, name }, expected: true })
+    for (const name of [
+      'Påminnelseavgift faktura', 'Påminnelseavgift (ej fakturaavgift)', 'Fakturapåminnelseavgift',
+      'Avgift för påminnelse om faktura', 'Avgift för kravbrev om faktura', 'Avgift för inkasso av faktura',
+      'Avgift för fakturapåminnelse', 'Fakturaavgift (ej påminnelseavgift) ingår', 'Pappersavgift (ej kravavgift) 0 kr',
+      'Påminnelseavgift (ej\nfakturaavgift)', 'Påminnelseavgift, inte\nFakturaavgift', 'Avgift för faktura vid påminnelse',
+    ]) rows.push({ component: { component_type, name }, expected: false })
+    rows.push(
+      { component: { component_type, name: 'Påminnelseavgift', customer_name: 'Avgift för', invoice_line_name: 'faktura' }, expected: true },
+      { component: { component_type, name: 'Er faktura', customer_name: 'Avgift', invoice_line_name: 'Kravavgift' }, expected: true },
+      { component: { component_type, customer_name: 'Avgift för påminnelse om', invoice_line_name: 'faktura' }, expected: false },
+      { component: { component_type, name: 'Påminnelse', metadata: { conditions: { invoice_delivery_methods: ['paper'] } } }, expected: false },
+    )
+  }
+  await checkFeeRows(rows)
+})
+
 it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
   const db = new PGlite(); await db.exec(feeDefinition())
   let s = 7; const r = (n: number) => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n }
