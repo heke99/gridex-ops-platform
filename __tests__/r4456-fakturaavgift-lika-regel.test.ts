@@ -10,6 +10,11 @@ function feeDefinition() {
 
 it('prövar avgiftens ändamål även när prisraden har flera namn', async () => {
   const cases: Array<[Record<string, unknown>, boolean]> = [
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Pappersavgift' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift', metadata: { invoice_line_name: 'Fakturaavgift' } }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Pappersfaktura ingår' }, false],
+    [{ name: 'Månadsavgift', customer_name: 'Månadsavgift utan pappersavgift' }, false],
     [{ component_code: 'extra_1', name: 'Avgift per faktura' }, true],
     [{ component_type: 'fixed_monthly_fee', name: 'Pappersavgift' }, true],
     [{ component_type: 'fixed_monthly_fee', name: 'Er faktura', customer_name: 'Avgift' }, true],

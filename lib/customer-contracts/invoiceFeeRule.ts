@@ -63,9 +63,9 @@ export function isInvoiceFeeComponent(value: unknown): boolean {
   // Ett tillägg som bara gäller den som får sin faktura på papper är en avgift för pappersfaktura, vad det än heter.
   const methods = fields(row.conditions ?? metadata.conditions).invoice_delivery_methods
   if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText) || DELIVERY_FEE_WORDS.test(names) || PAPER_MONTHLY_WORDS.test(names)) return true
-  if (MONTHLY_FEE_WORDS.test(names)) return false
   const separateNames = lines.join('\n')
   if (EXPLICIT_FEE_WORDS.test(separateNames)) return true
+  if (MONTHLY_FEE_WORDS.test(names)) return false
   if (codes.some(code => OTHER_FEE_CODES.includes(code))) return false
   return FEE_WORDS.test(separateNames) || SPLIT_FEE_WORDS.test(separateNames)
 }
