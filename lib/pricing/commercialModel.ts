@@ -699,6 +699,43 @@ function calculationType(
   return "fixed_once";
 }
 
+/**
+ * Raden som sparas i mall, offert och avtal. Databasen och fakturan läser fälten med understreck
+ * (normalizePriceComponent). Rader som bara har prismotorns fältnamn togs varken med i priset, i avtalstexten eller på
+ * fakturan. Sådana äldre rader ändras inte och tas inte ut, eftersom kunden aldrig såg dem i sitt pris.
+ * En vanlig avgift har redan en egen rad i mallen och får ingen till.
+ */
+function withStoredFields(component: PriceComponent): PriceComponent {
+  if (isReservedStandardComponentCode(component.componentCode)) return component;
+  return {
+    ...component,
+    ...{
+      component_reference: component.componentReference,
+      component_code: component.componentCode,
+      component_type: component.componentType,
+      calculation_type: component.calculationType,
+      calculation_base: component.calculationBase,
+      vat_applicable: component.vatApplicable,
+      invoice_line_visible: component.invoiceLineVisible,
+      periodization_mode: component.periodizationMode,
+      valid_from: component.validFrom,
+      valid_to: component.validTo,
+      selection_policy: component.selectionPolicy,
+      calculation_inclusion: component.calculationInclusion,
+      selection_source: component.selectionSource,
+      periodization_rule: component.periodizationRule,
+      invoice_delivery_method: component.invoiceDeliveryMethod,
+    },
+  };
+}
+
+/** Gäller tillägget alla kunder, oavsett elområde, kundtyp, faktureringssätt och liknande? */
+export function isUnconditionalComponent(component: CommercialPriceComponent): boolean {
+  return Object.values(component.conditions).every((value) =>
+    Array.isArray(value) ? value.length === 0 : value === null,
+  );
+}
+
 export function commercialComponentAsPriceComponent(
   component: CommercialPriceComponent,
   input: {
@@ -714,7 +751,7 @@ export function commercialComponentAsPriceComponent(
     invoiceDeliveryMethod: InvoiceDeliveryMethod;
   },
 ): PriceComponent {
-  return {
+  return withStoredFields({
     componentReference: component.component_reference,
     componentCode: component.component_code,
     componentType: component.component_type,
@@ -768,7 +805,7 @@ export function commercialComponentAsPriceComponent(
       customer_name: component.customer_name,
       conditions: component.conditions,
     },
-  };
+  });
 }
 
 export class CommercialSelectionError extends Error {

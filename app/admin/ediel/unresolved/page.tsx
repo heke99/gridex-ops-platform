@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { closeWrongRecipientContrl } from './manualActions'
 import ManualResponses from './ManualResponses'
 import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
-import { listStuckE66, stuckE66Notice } from '@/lib/ediel/operations/stuckE66'
+import { countOldE66Replies, listStuckE66, stuckE66Notice } from '@/lib/ediel/operations/stuckE66'
 import StuckE66 from './StuckE66'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
@@ -130,7 +130,9 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
   const selected = isPlatformAdmin && context.companyId && context.companyId === companyScope.companyId ? context.companyId : null
   const responsePage = typeof query?.responses === 'string' && /^[1-9]\d{0,6}$/.test(query.responses) ? Number(query.responses) : 1
   const responses = selected ? await listManualResponses(selected,responsePage).catch(() => null) : null
-  const stuck = selected ? await listStuckE66(selected).catch(() => null) : null
+  const [stuck, oldReplies] = selected ? await Promise.all([
+    listStuckE66(selected).catch(() => null), countOldE66Replies(selected).catch(() => null),
+  ]) : [null, 0]
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
 
   // Utan valt bolag innehåller listan även raderna i avsnitten ovanför. Visa varje ärende en gång.
@@ -182,7 +184,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
         <UnattributedNotices items={notices} />
         <UnattributedCases cases={cases} />
         {selected ? <ManualResponses items={responses} companyId={selected} /> : <p>Välj ett bolag för att granska stoppade svar.</p>}
-        {selected ? <StuckE66 items={stuck} companyId={selected} notice={stuckE66Notice(query?.e66)} /> : null}
+        {selected ? <StuckE66 items={stuck} oldReplies={oldReplies} companyId={selected} notice={stuckE66Notice(query?.e66)} /> : null}
         <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
 
         <section className="space-y-4">

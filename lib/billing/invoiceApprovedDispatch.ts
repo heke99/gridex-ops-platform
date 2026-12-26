@@ -4,11 +4,12 @@ import {
   buildInvoiceApprovalSnapshot, INVOICE_FILE_DEFAULT_PAYMENT_DAYS, invoiceApprovalSnapshotSha256,
   frozenInvoicePaymentDays, readApprovedInvoiceSnapshot, snapshotPaymentDays, type InvoicePaymentTerms,
 } from '@/lib/billing/invoiceApprovalSnapshot'
+import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
 import { requireInvoiceSourceCopiesAvailable } from '@/lib/ediel/retention/financeCopyRetention'
 import { InvoiceProviderConfigError, isFileProvider, loadTenantInvoiceProviderSelection, requireTenantInvoiceProvider, type DispatchProvider, type InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
-import { tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 import { createHash } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { assertOutboundAllowed, OutboundFrozenError } from '@/lib/platform/outboundFreeze'
@@ -115,11 +116,13 @@ export async function loadItemContext(companyId: string, itemId: string, shared?
     supabaseService.from('customer_invoices').select('*').eq('company_id', companyId).eq('invoice_export_item_id', itemId).single(),
   ])
   for (const result of [run, pricingRun, lines, customer, underlay, company, invoice]) if (result.error) throw result.error
+  // En låst rad som enligt mallen bara gäller faktura på papper stoppas i assertItemStillReady.
+  const checked = await checkLockedAdditions({ companyId, underlay: underlay.data as Row, lines: (lines.data ?? []) as Row[] })
   return {
     item,
     run: run.data as Row,
     pricingRun: pricingRun.data as Row,
-    lines: (lines.data ?? []) as Row[],
+    lines: checked.lines,
     customer: customer.data as Row,
     underlay: underlay.data as Row,
     company: (company.data as Row | null) ?? null,
@@ -428,11 +431,12 @@ async function settleApprovedItem(input: { companyId: string; itemId: string; ac
 /** Fakturan har avdrag för produktion och är inte mottagen. Avdraget står kvar; bolaget måste agera direkt. Databasen gör samma sak när fakturan blir 'failed'. */
 async function flagRefusedProductionInvoice(input: { companyId: string; itemId: string; actorUserId: string }) {
   try {
-    const invoice = await supabaseService.from('customer_invoices').select('id,customer_id,amount_to_pay').eq('company_id', input.companyId).eq('invoice_export_item_id', input.itemId).maybeSingle()
+    const invoice = await tenantSelect(input.companyId, 'customer_invoices', 'id,customer_id,amount_to_pay').eq('invoice_export_item_id', input.itemId)
+      .maybeSingle<{ id: string; customer_id: string; amount_to_pay: number | string | null }>()
     if (invoice.error) throw invoice.error
     if (!invoice.data || !hasProductionOffset(invoice.data as Row)) return
     const task = { company_id: input.companyId, customer_id: String(invoice.data.customer_id), task_type: 'production_invoice_refused' }
-    const open = await supabaseService.from('customer_operation_tasks').select('id').eq('company_id', task.company_id).eq('customer_id', task.customer_id).eq('task_type', task.task_type).eq('metadata->>invoiceId', String(invoice.data.id))
+    const open = await tenantSelect(task.company_id, 'customer_operation_tasks', 'id').eq('customer_id', task.customer_id).eq('task_type', task.task_type).eq('metadata->>invoiceId', String(invoice.data.id))
       .in('status', ['open', 'in_progress', 'blocked', 'action_required']).limit(1)
     if (open.error) throw open.error
     if (open.data?.length) return

@@ -200,7 +200,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart görs inte automatiskt. Mätvärden begärs bara när bolaget har ett gällande aktiveringsbevis och ärendet är kopplat till ett uppdrag. Ligger starten framåt sänds begäran automatiskt på startdagen. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
-      {params.ok ? <p role="status">Sparat.</p> : null}
+      {params.ok ? <p role="status">{params.ok === 'already_handed' ? 'Den är redan lämnad till utkorgen. Inget nytt skapades.' : 'Sparat.'}</p> : null}
       {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
       <SModeInboundList rows={(inboundData ?? []) as SModeInboundRow[]} failed={Boolean(inboundError)} />
       <SModeRequestList requests={requests} ends={(endData ?? []) as SModeEndRow[]} active={(activeData ?? []) as SModeActiveRow[]}

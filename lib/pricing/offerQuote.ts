@@ -723,6 +723,13 @@ export async function calculateOfferQuote(input: {
   // monthlyConsumptionKwh is annualConsumptionKwh / 12, so the exact annual
   // factor is 12; scaling the float ratio could drift (OPS-1811C-08).
   const annualFactor = invoiceDecimal(12);
+  // En avgift som tas ut en gång räknas en gång i årskostnaden, inte tolv.
+  const singleLines = preview.lines.filter((line) =>
+    ["once_per_contract", "once_per_site", "one_time", "annual"].includes(String(line.metadata?.lifecycle ?? "")));
+  const annual = (total: number, amount: (line: (typeof preview.lines)[number]) => number) => {
+    const single = singleLines.reduce((sum, line) => sum + amount(line), 0);
+    return scaleInvoiceMoney(scaleInvoiceMoney(total - single, annualFactor) + single, invoiceDecimal(1));
+  };
   const usedSpotFallback = sourceValues.spotSource?.is_indicative === true;
   const usedPortfolioEstimate = sourceValues.portfolioSource?.non_binding === true;
   const priceAssumptions = needsMarketSources ? [
@@ -803,9 +810,9 @@ export async function calculateOfferQuote(input: {
       monthly_ex_vat: preview.totalExVat,
       monthly_vat: preview.vatAmount,
       monthly_inc_vat: preview.totalIncVat,
-      annual_ex_vat: scaleInvoiceMoney(preview.totalExVat, annualFactor),
-      annual_vat: scaleInvoiceMoney(preview.vatAmount, annualFactor),
-      annual_inc_vat: scaleInvoiceMoney(preview.totalIncVat, annualFactor),
+      annual_ex_vat: annual(preview.totalExVat, (line) => line.amountExVat),
+      annual_vat: annual(preview.vatAmount, (line) => line.vatAmount),
+      annual_inc_vat: annual(preview.totalIncVat, (line) => line.amountIncVat),
     },
     lines: preview.lines.map((line) => ({
       component_code:

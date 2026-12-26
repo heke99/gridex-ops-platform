@@ -15,7 +15,10 @@ vi.mock('@/lib/ediel/core/kernel', () => ({ resolveCanonicalOutboundContext: por
 import { recordSModeResponse, type SModeOutboxDeps } from '@/lib/ediel/energySharing/sMode'
 import { loadSModeReportingContext, type SModeRoute } from '@/lib/ediel/energySharing/sModeReporting'
 import { createSModeRequest, sendSModeEnd, sendSModeRequest, withdrawSModeRequest, type SModeRequestDeps } from '@/lib/ediel/energySharing/sModeRequest'
+import { outboxErrorText } from '@/lib/ediel/outbox/errorText'
+import { canRequeueFailedRow } from '@/lib/ediel/outbox/requeueReadiness'
 import type { EdielMessageRow } from '@/lib/ediel/types'
+import { operationTaskLabel } from '@/lib/operations/taskGuide'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { seedProdatRegistry } from './helpers/prodat27Registry'
@@ -26,7 +29,8 @@ type Tenant = { company: string, actor: string, provider: string, profile: strin
 const tenant = (n: number, ediel: string): Tenant => ({ company: uid(n), actor: uid(n + 1), provider: uid(n + 2), profile: uid(n + 3), ediel })
 const A = tenant(10, '12345'), B = tenant(20, '67890'), DSO = uid(31), READER = uid(33), CLERK = uid(34)
 const DSO_EDIEL = '54321', PRODUCT = '8716867000030'
-const LAST = '2027-03-31T21:59:59.999Z', FIRST = '2027-03-31T22:00:00Z', NOON = '2027-04-01T10:00:00Z'
+// Begäran får göras från midnatt svensk tid, men lämnas och sändas först en timme senare (normaltid).
+const LAST = '2027-03-31T21:59:59.999Z', FIRST = '2027-03-31T22:00:00Z', SEND_CLOSED = '2027-03-31T22:59:59.999Z', SEND_OPEN = '2027-03-31T23:00:00Z', NOON = '2027-04-01T10:00:00Z'
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 
 vi.setConfig({ testTimeout: 120_000 })
@@ -85,8 +89,8 @@ const deps: SModeRequestDeps = {
   findMessage: async (company, code, operation) => (await query<EdielMessageRow>(`select * from ediel_messages where company_id=$1 and message_code=$2 and source_operation_id=$3 and direction='outbound' and status in ('draft','prepared','queued') order by created_at limit 1`, [company, code, operation]))[0] ?? null,
   finalize: async ({ draft, reportingContext }) => {
     checks.push(reportingContext ?? null)
-    return (await query<EdielMessageRow>(`insert into ediel_messages(company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id,source_operation_id,transaction_reference,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,communication_route_id,route_profile_id,process_type,message_version,message_standard,transport_type,receiver_email,mailbox)
-      values($1,$2,'outbound','PRODAT',$3,$4,'prepared',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'edifact',$16,$17,$18) returning *`, [draft.companyId, draft.environment, draft.messageCode, draft.rawPayload, draft.customerId, draft.sourceOperationId, draft.transactionReference,
+    return (await query<EdielMessageRow>(`insert into ediel_messages(company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id,source_operation_id,transaction_reference,parsed_payload,sender_ediel_id,receiver_ediel_id,application_reference,communication_route_id,route_profile_id,process_type,message_version,message_standard,transport_type,receiver_email,mailbox,rule_profile_version_id,rule_pack_checksum)
+      values($1,$2,'outbound','PRODAT',$3,$4,'prepared',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'edifact',$16,$17,$18,gen_random_uuid(),'prov') returning *`, [draft.companyId, draft.environment, draft.messageCode, draft.rawPayload, draft.customerId, draft.sourceOperationId, draft.transactionReference,
       draft.parsedPayload, draft.senderEdielId, draft.receiverEdielId, draft.applicationReference, draft.communicationRouteId, draft.routeProfileId, draft.processType, draft.messageVersion, draft.transportType, draft.receiverEmail, draft.mailbox]))[0]
   },
   markQueued: async (_actor, id) => seed(`update ediel_messages set status='queued' where id=$1`, [id]),
@@ -157,7 +161,10 @@ beforeAll(async () => {
       $$ select jsonb_build_object('status', case when current_setting('test.assessment', true) = 'held' then 'held' else 'authorized' end) $$;`)
   // Schemafilen har inga rader. Regelutgåvan är den som gäller i drift.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
-  await applyForwardMigration(db, '20270120659301_sharing_manual_requests')
+  for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120659001_energy_sharing_end_held', '20270120659101_sharing_watch_tasks',
+    '20270120659301_sharing_manual_requests', '20270120659501_sharing_send_day']) await applyForwardMigration(db, name)
+  await db.exec(`insert into gridex_correction_process.epochs(table_name) values ('customer_operation_tasks') on conflict do nothing`)
+  await db.exec(`insert into gridex_ediel_retention.process_class_catalog values('correction_process_fact_body','facts','fixture') on conflict do nothing`)
   await seedProdatRegistry(db)
   await seed(`insert into gridex_correction_process.epochs(table_name) values('metering_points') on conflict do nothing`)
   await seed(`insert into permissions(key,name,is_active) values('metering.write','metering.write',true),('ediel.send','ediel.send',true),('ediel.energy_sharing.manage','x',true) on conflict do nothing`)
@@ -413,6 +420,186 @@ describe('D43.5, NY.43: eget avslut (Z18S)', () => {
     expect(await relation('RATT-2')).toMatchObject({ end_time: '202705210000', end_reason: 'B80' })
     expect(segments((await messages(m)).at(-1)!)).toContain('DTM+164:202705210000:203')
   })
+})
+
+describe('NY.43, D26: Z13S och Z18S prövas igen när de sänds', () => {
+  const end = (id: string, reason: string | null, t = A) => sendSModeEnd(deps, { ...actor(t), relationId: id, reason })
+  const failure = async (work: Promise<unknown>) => { try { await work; return null } catch (error) { return (error as Error).message } }
+  /** Samma kontroll som transporten gör när försöket förbereds och när det börjar. */
+  const leaves = (message: { id: string, company_id?: string | null }) => failure(query('select public.gridex_energy_sharing_require_send_v1($1,$2)', [message.company_id, message.id]))
+  const stored = async (id: string) => (await query<EdielMessageRow>('select * from ediel_messages where id=$1', [id]))[0]
+  const row = async (id: string) => (await query<Record<string, string>>('select * from ediel_outbox where ediel_message_id=$1', [id]))[0]
+  const ends = async (m: Sharing) => (await messages(m)).filter(message => message.message_code === 'Z18')
+  const tasks = (m: Sharing) => query<Record<string, unknown>>('select company_id,task_type,status from customer_operation_tasks where customer_id=$1 or metadata->>\'edielMessageId\'=any(select id::text from ediel_messages where customer_id=$1) order by created_at', [m.customer])
+  const fail = (id: string, error: string) => query(`update ediel_outbox set status='failed',last_error=$2 where ediel_message_id=$1`, [id, error])
+  const watch = async () => { const own = await rpc('gridex_energy_sharing_watch_tasks_v1', { p_environment: 'test' }); expect(own.error).toBeNull(); return own.data }
+
+  async function approvedBy(t: Tenant, permission: string) {
+    at(NOON)
+    const m = await sharing({ tenant: t })
+    await handOff(m, (await create(m)).request.id)
+    at('2027-04-05T09:00:00Z')
+    expect(await approve(m, permission, '2027-04-05T09:00:00Z')).toMatchObject({ data: { result: 'approved' } })
+    return { m, id: (await relation(permission)).id! }
+  }
+  async function queuedOverMidnight(t: Tenant, permission: string) {
+    const own = await approvedBy(t, permission)
+    at('2027-05-20T21:50:00Z')
+    expect(await end(own.id, 'B80', t)).toMatchObject({ result: 'sent' })
+    const [message] = await ends(own.m)
+    expect(await leaves(message)).toBeNull()
+    return { ...own, message }
+  }
+
+  it('Z13S och Z18S lämnas och sänds inte före kl. 00 normaltid den 1 april, men en sekund senare går det', async () => {
+    const m = await sharing()
+    at(FIRST)
+    const { request } = await create(m)
+    at(SEND_CLOSED)
+    await expect(handOff(m, request.id)).rejects.toThrow('ediel_smode_before_effective_date')
+    // Databasen säger samma sak på egen hand.
+    const own = { p_company_id: A.company, p_actor_user_id: A.actor, p_environment: 'test' }
+    for (const [name, args] of [['gridex_energy_sharing_z13s_handoff_v1', { p_request_id: request.id }], ['gridex_energy_sharing_z18s_draft_v1', { p_relation_id: randomUUID(), p_reason: 'B80' }],
+      ['gridex_ediel_smode_outbox_claim_v1', { p_request_id: request.id, p_message_id: randomUUID() }], ['gridex_ediel_smode_z18s_outbox_claim_v1', { p_relation_id: randomUUID(), p_message_id: randomUUID() }]] as const) {
+      expect((await rpc(name, { ...own, ...args })).error?.message, name).toBe('ediel_smode_before_effective_date')
+    }
+    expect(await messages(m)).toEqual([])
+    at(SEND_OPEN)
+    expect(await handOff(m, request.id)).toMatchObject({ result: 'sent' })
+    const [message] = await messages(m)
+    expect(await leaves(message)).toBeNull()
+    at(SEND_CLOSED)
+    expect(await leaves(message)).toBe('ediel_smode_before_effective_date')
+  })
+
+  it('ett avslut från i går sänds inte, ger en uppgift och kan lämnas på nytt med dagens datum', async () => {
+    const { m, id, message: old } = await queuedOverMidnight(A, 'NATT-1'), other = await queuedOverMidnight(B, 'NATT-2')
+    const before = await relation('NATT-1')
+    at('2027-05-20T22:00:00Z')
+    expect(await leaves(old)).toBe('ediel_smode_end_date_not_today')
+    await fail(old.id, 'P0001: ediel_smode_end_date_not_today')
+    expect(await tasks(m)).toEqual([{ company_id: A.company, task_type: 'energy_sharing_end_not_sent', status: 'open' }])
+    // Samma fel igen ger ingen andra uppgift. Bevakningen påstår inte att nätägaren låter bli att svara.
+    await query(`update ediel_outbox set status='queued' where ediel_message_id=$1`, [old.id])
+    await fail(old.id, 'P0001: ediel_smode_end_date_not_today')
+    await watch()
+    expect(await tasks(m)).toHaveLength(1)
+    expect(await tasks(other.m)).toEqual([])
+    // Avslutet väntar åter på att lämnas.
+    expect(await relation('NATT-1')).toMatchObject({ end_handed_off_at: null, end_confirmed_at: null })
+    await expect(end(id, null, B)).rejects.toThrow('ediel_smode_relation_not_found')
+    at('2027-05-21T08:00:00Z')
+    expect(await end(id, null)).toMatchObject({ result: 'sent' })
+    const [first, fresh, ...more] = await ends(m), after = await relation('NATT-1')
+    expect(more).toEqual([])
+    expect(first).toMatchObject({ id: old.id, status: 'cancelled', processing_status: 'cancelled', failure_reason: 'ediel_smode_end_replaced' })
+    expect(await row(old.id)).toMatchObject({ status: 'superseded', last_error: 'ediel_smode_end_replaced' })
+    expect(after).toMatchObject({ end_time: '202705210000', end_reason: 'B80', end_outbox_message_id: fresh.id })
+    expect(after.end_reference).not.toBe(before.end_reference)
+    expect(segments(fresh)).toEqual(expect.arrayContaining(['DTM+164:202705210000:203', `RFF+LI:${after.end_reference}`]))
+    expect(await leaves(fresh)).toBeNull()
+    expect(await leaves(old)).toBe('ediel_smode_message_replaced')
+    expect(await tasks(m)).toEqual([{ company_id: A.company, task_type: 'energy_sharing_end_not_sent', status: 'done' }])
+    expect(await query('select company_id,event_type,created_by from ediel_message_events where ediel_message_id=$1', [old.id])).toEqual([{ company_id: A.company, event_type: 'cancelled', created_by: A.actor }])
+    expect(await end(id, null)).toMatchObject({ result: 'existing' })
+    // Bolag B:s avslut är orört.
+    expect(await stored(other.message.id)).toMatchObject({ status: 'queued' })
+    expect(await relation('NATT-2')).toMatchObject({ end_time: '202705200000', end_outbox_message_id: other.message.id })
+  })
+
+  it('utan att kön har hunnit misslyckas ger ett nytt tryck nästa dag också ett nytt avslut, och det går att göra dag efter dag', async () => {
+    const { m, id } = await queuedOverMidnight(A, 'NATT-3')
+    for (const day of ['21', '22']) { at(`2027-05-${day}T08:00:00Z`); expect(await end(id, 'B80')).toMatchObject({ result: 'sent' }) }
+    const own = await ends(m)
+    expect(own.map(message => message.status)).toEqual(['cancelled', 'cancelled', 'queued'])
+    expect(segments(own[2])).toContain('DTM+164:202705220000:203')
+  })
+
+  it.each([
+    ['skickat', `update ediel_messages set message_sent_at=now(),status='sent' where id=$1`],
+    ['osäkert', `update ediel_outbox set status='delivery_uncertain' where ediel_message_id=$1`],
+  ])('ett avslut som är %s ersätts inte dagen efter', async (name, change) => {
+    const { m, id, message } = await queuedOverMidnight(A, `KVAR-${name}`)
+    await seed(change, [message.id])
+    at('2027-05-21T08:00:00Z')
+    expect(await end(id, null)).toMatchObject({ result: 'existing' })
+    expect(await ends(m)).toHaveLength(1)
+    expect(await relation(`KVAR-${name}`)).toMatchObject({ end_time: '202705200000', end_outbox_message_id: message.id })
+    // Nu saknas svaret på riktigt.
+    await watch()
+    expect(await tasks(m)).toMatchObject([{ task_type: 'energy_sharing_end_unanswered' }])
+  })
+
+  it('ett avslut som har köats om prövas mot samma dag, och ersätts tillsammans med originalet', async () => {
+    const { m, id, message } = await queuedOverMidnight(A, 'KOPIA')
+    const copy = randomUUID()
+    await seed(`insert into ediel_messages(id,company_id,environment,direction,message_family,message_code,raw_payload,status,customer_id,parsed_payload,requeue_of_message_id)
+      select $2,company_id,environment,direction,message_family,message_code,raw_payload,'queued',customer_id,parsed_payload,id from ediel_messages where id=$1`, [message.id, copy])
+    const requeued = { id: copy, company_id: A.company }
+    expect(await leaves(requeued)).toBeNull()
+    at('2027-05-21T08:00:00Z')
+    expect(await leaves(requeued)).toBe('ediel_smode_end_date_not_today')
+    await end(id, null)
+    expect((await stored(copy)).status).toBe('cancelled')
+    expect(await leaves(requeued)).toBe('ediel_smode_message_replaced')
+    expect((await ends(m)).filter(own => own.status === 'queued')).toHaveLength(1)
+  })
+
+  it('ett avslut som nätägaren redan har bekräftat sänds inte och ger inget ärende', async () => {
+    const { m, id, message } = await queuedOverMidnight(A, 'KLAR')
+    const [request] = await requests(m), fields = { 207: DSO_EDIEL, 208: A.ediel, 209: m.point, 223: 'S19', 226: 'NAT-1', 260: 'TES', 322: 'A75', 324: 'B80', 325: 'KLAR', 327: '202705210000' }
+    expect(await rpc('gridex_ediel_smode_record_response_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_environment: 'test', p_profile: 'Z15S', p_source_reference: 'slut-klar', p_fields: fields })).toMatchObject({ data: { result: 'ended' }, error: null })
+    expect(request.status).toBe('approved')
+    expect(await relation('KLAR')).toMatchObject({ end_source: 'Z15S', end_outbox_message_id: message.id })
+    expect(await leaves(message)).toBe('ediel_smode_end_not_pending')
+    await fail(message.id, 'ediel_smode_end_not_pending')
+    expect(await tasks(m)).toEqual([])
+    await expect(end(id, null)).rejects.toThrow('ediel_smode_relation_already_ending')
+  })
+
+  it('två samtidiga tryck: ett meddelande sänds, det överblivna annulleras och svaret är att den redan är lämnad', async () => {
+    const racing = () => {
+      let waiting = 0, open!: () => void
+      const both = new Promise<void>(done => { open = done })
+      return { ...deps, findMessage: async (...a: Parameters<SModeRequestDeps['findMessage']>) => { const found = await deps.findMessage(...a); if (++waiting === 2) open(); await both; return found } }
+    }
+    const m = await sharing(), { request } = await create(m)
+    let twice = racing()
+    expect((await Promise.all([1, 2].map(() => sendSModeRequest(twice, { ...actor(A), requestId: request.id })))).map(own => own.result).sort()).toEqual(['existing', 'sent'])
+    expect((await messages(m)).map(message => message.status).sort()).toEqual(['cancelled', 'queued'])
+    expect(await queue(m)).toHaveLength(1)
+    const { m: ending, id } = await approvedBy(A, 'DUBBEL')
+    at('2027-05-20T10:00:00Z')
+    await rpc('gridex_energy_sharing_z18s_draft_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_environment: 'test', p_relation_id: id, p_reason: 'B79' })
+    twice = racing()
+    const results = await Promise.all([1, 2].map(() => sendSModeEnd(twice, { ...actor(A), relationId: id, reason: 'B79' })))
+    expect(results.map(own => own.result).sort()).toEqual(['existing', 'sent'])
+    const own = await ends(ending)
+    expect(own.map(message => message.status).sort()).toEqual(['cancelled', 'queued'])
+    expect((await relation('DUBBEL')).end_outbox_message_id).toBe(own.find(message => message.status === 'queued')!.id)
+  })
+
+  it('ett meddelande som inte hör till samma begäran annulleras aldrig', async () => {
+    const m = await sharing(), n = await sharing(), b = await sharing({ tenant: B })
+    const first = await create(m), second = await create(n), foreign = await create(b)
+    await handOff(m, first.request.id)
+    const stop = async () => { throw new Error('avbrott') }
+    for (const [own, request, t] of [[n, second, A], [b, foreign, B]] as const) {
+      await expect(sendSModeRequest({ ...deps, outbox: { ...outbox, loadMessage: stop } }, { ...actor(t), requestId: request.request.id })).rejects.toThrow('avbrott')
+      const [left] = await messages(own)
+      expect((await rpc('gridex_ediel_smode_outbox_claim_v1', { p_company_id: A.company, p_actor_user_id: A.actor, p_environment: 'test', p_request_id: first.request.id, p_message_id: left.id })).error?.message).toBe('ediel_smode_outbox_message_conflict')
+      expect((await stored(left.id)).status).toBe('prepared')
+    }
+  })
+})
+
+it('utkorgen förklarar felet och erbjuder inte att samma avslut skickas igen', () => {
+  for (const [code, text] of [['ediel_smode_end_date_not_today', 'Lämna avslutet på nytt'], ['ediel_smode_end_not_pending', 'redan avslutad'], ['ediel_smode_message_replaced', 'ersatt av ett nyare'], ['ediel_smode_end_replaced', 'ersatt av ett nyare']]) {
+    expect(outboxErrorText(`P0001: ${code}`)).toContain(text)
+  }
+  for (const code of ['ediel_smode_end_date_not_today', 'ediel_smode_end_not_pending', 'ediel_smode_message_replaced']) expect(canRequeueFailedRow({ id: 'a', status: 'failed', last_error: code }, new Set())).toBe(false)
+  expect(canRequeueFailedRow({ id: 'a', status: 'failed', last_error: 'smtp' }, new Set())).toBe(true)
+  expect(operationTaskLabel('energy_sharing_end_not_sent')).toBe('Avslut av energidelning skickades inte')
 })
 
 it('bara tjänsterollen når de nya funktionerna, och de inre når ingen utifrån', async () => {

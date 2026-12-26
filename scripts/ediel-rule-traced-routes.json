@@ -3,6 +3,7 @@
   "routes": [
     "/admin/billing",
     "/admin/billing/export-center/[id]/download",
+    "/admin/billing/production",
     "/admin/companies",
     "/admin/companies/[id]",
     "/admin/companies/[id]/users",

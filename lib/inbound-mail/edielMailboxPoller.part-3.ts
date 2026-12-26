@@ -59,7 +59,8 @@ export async function runInboundEdielMailEngine(
   const businessRuntimeAllowed = decideInboundEnvironmentGate(environment, {
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects,
   }) === null;
-  const durableScope = input.resumeDurableE66 && businessRuntimeAllowed && environment && input.actorUserId
+  // Every production run with an actor uses the steps, also one that a person starts.
+  const durableScope = (input.resumeDurableE66 ?? environment === 'production') && businessRuntimeAllowed && environment && input.actorUserId
     ? { environment, actorUserId: input.actorUserId } : null;
   const requestRetryScope = input.resumeDurableE66RequestRetry && businessRuntimeAllowed && environment && input.actorUserId
     ? { environment, actorUserId: input.actorUserId } : null;
@@ -207,6 +208,18 @@ export async function runInboundEdielMailEngine(
   }
   let legacyEdielMessageIds = edielMessageIds;
   if (durableRuntime && durableScope) {
+    const { e66StepsStopped, reportE66Stop } = await import("@/lib/inbound-mail/e66Steps");
+    const stopped = e66StepsStopped();
+    const e66Scope = {
+      environment: durableScope.environment,
+      actorUserId: durableScope.actorUserId,
+      companyId: input.companyId ?? null,
+      mailboxIds: configuredMailboxes.map((mailbox) => mailbox.id),
+    };
+    // A missing case must not hold up the replies of the other files.
+    await reportE66Stop(e66Scope).catch((error: unknown) => {
+      autoProcessErrors.push(`e66-stop: ${error instanceof Error ? error.message : "failed"}`);
+    });
     const work = await durableRuntime.prepareDurableE66Work({
       ...durableScope,
       companyId: input.companyId ?? null,
@@ -214,11 +227,31 @@ export async function runInboundEdielMailEngine(
       sourceIds: edielMessageIds,
     });
     legacyEdielMessageIds = edielMessageIds.filter((id) => !work.ownedSources.has(id));
+    // CONTRL has the shortest time limit and depends only on the syntax. Every
+    // received file gets it before any file is decided or stored.
+    const { queueDraftedE66Replies } = await import("@/lib/inbound-mail/queueDraftedE66Replies");
+    const queueReplies = async (contrlOnly: boolean) => {
+      try {
+        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly));
+      } catch (error) {
+        autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
+      }
+    };
+    try {
+      const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
+      autoProcessErrors.push(...await draftE66Contrls(e66Scope));
+    } catch (error) {
+      autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
+    }
+    await queueReplies(true);
     const durableErrors = await mapWithConcurrency(work.scopes, 2, async (scope) =>
       durableRuntime.runDurableE66Scope(scope, state => {
         qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
-      }));
+      }, stopped));
     autoProcessErrors.push(...durableErrors.flat());
+    // The qualification only drafts replies. They are queued here, also for a
+    // file that has no other work left.
+    await queueReplies(stopped);
   }
   if (legacyEdielMessageIds.length > 0) {
     try {

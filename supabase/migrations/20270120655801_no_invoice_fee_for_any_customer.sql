@@ -33,13 +33,15 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
    lower(concat_ws(' ',p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
     p_row#>>'{metadata,customer_name}',p_row#>>'{metadata,invoice_line_name}')) AS names,
    'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift' AS fee,
-   coalesce(p_row->'conditions',p_row#>'{metadata,conditions}') AS conditions
+   coalesce(nullif(p_row->'conditions','null'::jsonb),p_row#>'{metadata,conditions}') AS conditions
  )
  SELECT CASE
   WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%') OR coalesce(p_row->>'calculation_type',p_row->>'calculationType','') LIKE 'discount%' THEN false
   WHEN EXISTS (SELECT FROM codes WHERE code IN ('invoice_fee','invoice_administration_fee')) THEN true
   WHEN concat(codes,' ',names) ~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)' THEN false
   WHEN coalesce(conditions->'invoice_delivery_methods'='["paper"]'::jsonb,false) OR codes ~ fee THEN true
+  -- En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är en vanlig månadsavgift.
+  WHEN names ~ 'm[åa]nadsavgift( för (att få )?(en )?| ?[:(–-] ?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?!\S*,? ?(ingår|inkl|utan))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
   WHEN names ~ 'månadsavgift|manadsavgift' OR EXISTS (SELECT FROM codes WHERE code IN ('monthly_fee','fixed_monthly_fee','start_fee','break_fee',
    'variable_fee','spot_markup','fixed_markup','markup_ore_per_kwh','fixed_price','green_energy_fee','green_fee','elcertificate_fee','balancing_fee','environmental_fee')) THEN false
   ELSE names ~ fee END FROM words

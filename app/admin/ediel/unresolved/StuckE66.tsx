@@ -3,14 +3,18 @@ import type { listStuckE66 } from '@/lib/ediel/operations/stuckE66'
 import { formatAdminDateTime } from '@/lib/ui/format'
 import { decideStuckE66Action } from './actions'
 
-export default function StuckE66({ items, companyId, notice }: {
+export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
   items: Awaited<ReturnType<typeof listStuckE66>> | null; companyId: string; notice: { text: string; ok: boolean } | null
+  /** Null: the count could not be read. */
+  oldReplies?: number | null
 }) {
-  if (items?.length === 0 && !notice) return null
+  if (items?.length === 0 && !notice && oldReplies === 0) return null
   return <section id="stannade" aria-labelledby="stannade-rubrik" className="space-y-3 rounded-2xl border bg-white p-4">
     <h2 id="stannade-rubrik" className="font-bold">Stannade mätvärdesfiler i valt bolag</h2>
     {notice ? <p role={notice.ok ? 'status' : 'alert'} className="font-semibold">{notice.text}</p> : null}
     {items === null ? <p role="alert">Stannade mätvärdesfiler kunde inte läsas.</p> : null}
+    {oldReplies === null ? <p role="alert">Äldre svar på mätvärdesfiler kunde inte räknas.</p> : null}
+    {oldReplies ? <p>{oldReplies} svar på äldre mätvärdesfiler är inte skickade. De skickas inte automatiskt.</p> : null}
     {items?.map(item => <article key={item.sourceId + (item.transactionId ?? '')} className="space-y-2 border-t pt-3">
       <h3 className="font-medium">Mätpunkt {item.externalPoint ?? 'saknas'}{item.environment === 'production' ? '' : ' · Test'}</h3>
       <p>{item.label}</p>

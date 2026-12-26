@@ -2,6 +2,7 @@ import { isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
 import type { PriceComponent } from "@/lib/pricing/types";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
 type Row = Record<string, unknown>;
 const isObject = (value: unknown): value is Row => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -13,6 +14,51 @@ function templateReference(component: PriceComponent): string | null {
   if ([component.componentCode, metadata.component_code, component.componentType].some(isReservedStandardComponentCode)) return null;
   const stated = metadata.component_reference ?? (component.componentReference === metadata.component_key ? null : component.componentReference);
   return typeof stated === "string" && stated.trim() ? stated.trim() : null;
+}
+
+/** Säger att ett tillägg ska kontrolleras av en person innan fakturan godkänns. */
+export const additionReviewMessage = (names: string[]): string =>
+  `Kontrollera om tillägget är en avgift för faktura på papper. Den får inte tas ut. Mallens villkor saknas för: ${names.join(", ")}.`;
+
+/**
+ * Samma kontroll för ett pris som redan är låst. Priset ändras inte. En rad som enligt mallen bara gäller faktura på papper
+ * får med mallens villkor, så att spärren för låst fakturaavgift stoppar den. Finns villkoren ingenstans säger svaret till.
+ */
+export async function checkLockedAdditions<Line extends Row>(input: { companyId: string; underlay: Row; lines: Line[] }): Promise<{ lines: Line[]; warnings: string[] }> {
+  const unchanged = { lines: input.lines, warnings: [] };
+  if (input.underlay.energy_direction === "production") return unchanged;
+  const components = input.lines.map((line) => {
+    const metadata = isObject(line.metadata) ? line.metadata : {};
+    return {
+      componentType: String(line.line_type ?? line.componentType ?? ""),
+      name: String(line.description ?? line.componentLabel ?? ""),
+      calculationType: String(metadata.calculation_type ?? ""),
+      amount: Number(line.amount_ex_vat ?? line.amountSekExVat ?? 0),
+      metadata,
+    } satisfies PriceComponent;
+  });
+  if (!components.some(templateReference)) return unchanged;
+  const contractId = input.underlay.customer_contract_id ?? input.underlay.contract_id;
+  let contract: Row = {};
+  if (typeof contractId === "string") {
+    const { data, error } = await tenantSelect(input.companyId, "customer_contracts", "price_snapshot,price_plan_version_id").eq("id", contractId)
+      .maybeSingle<{ price_snapshot: unknown; price_plan_version_id: string | null }>();
+    if (error) throw error;
+    contract = isObject(data) ? data : {};
+  }
+  const version = input.underlay.price_plan_version_id ?? contract.price_plan_version_id;
+  const known = await withTemplateConditions({
+    companyId: input.companyId,
+    pricePlanVersionId: typeof version === "string" ? version : null,
+    snapshot: isObject(contract.price_snapshot) ? contract.price_snapshot : {},
+    components,
+  });
+  return {
+    lines: input.lines.map((line, index) => isInvoiceFeeComponent(known.components[index]) && !isInvoiceFeeComponent(components[index])
+      ? { ...line, metadata: known.components[index].metadata }
+      : line),
+    warnings: known.unknown.length > 0 ? [additionReviewMessage(known.unknown)] : [],
+  };
 }
 
 /**

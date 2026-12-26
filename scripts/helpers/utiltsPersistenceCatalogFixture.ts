@@ -112,6 +112,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const pointDeliveryMigration = '20270120646001_e66_point_delivery.sql'
   const pointRequestMigration = '20270120652001_e66_request_point_delivery.sql'
   const stuckDeliveryMigration = '20270120653001_e66_stuck_delivery_decisions.sql'
+  const seriesOutcomeMigration = '20270120654001_e66_series_outcomes.sql'
   const otherPeriodMigration = '20270120653101_e66_newer_file_other_period.sql'
   const laterCallers = [
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
@@ -130,15 +131,15 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['public.gridex_commit_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120601000_e66_unknown_point.sql', writer, 'migration-history-manifest.additions.json'],
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
-    ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', pointRequestMigration, mixedWriter, 'migration-history-manifest.additions.json'],
+    ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', seriesOutcomeMigration, mixedWriter, 'migration-history-manifest.additions.json'],
     ['public.gridex_finish_replaced_e66_v1(uuid,text,uuid,uuid,uuid,uuid)', otherPeriodMigration, meter, 'migration-history-manifest.additions.json'],
   ] as const
   // The stepwise point delivery reaches the producers only through the reviewed callers above.
   // Text, owner, search_path and EXECUTE are still bound for every function of the chain.
   const pointDeliveryOwners = [
     ['public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
-    ['public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', pointDeliveryMigration],
-    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', stuckDeliveryMigration],
+    ['public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', seriesOutcomeMigration],
+    ['public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)', seriesOutcomeMigration],
     ['public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)', stuckDeliveryMigration],
     ['gridex_e66_intake.record_point_replaced_hour_v1(uuid,text,uuid,text,integer,jsonb,uuid)', stuckDeliveryMigration],
     ['gridex_e66_intake.hold_point_delivery_v1(gridex_e66_intake.work,text,uuid,text,uuid)', stuckDeliveryMigration],
@@ -159,6 +160,21 @@ export function createUtiltsPersistenceCatalogFixture() {
     ['gridex_e66_intake.open_delivery_case_v1(gridex_e66_intake.work,text)', stuckDeliveryMigration],
     ['gridex_e66_intake.resolve_delivery_failure_v1(gridex_e66_intake.work)', stuckDeliveryMigration],
     ['gridex_e66_intake.close_reply_failure_v1()', stuckDeliveryMigration],
+    ['gridex_e66_intake.point_rejection_v1(uuid,text)', seriesOutcomeMigration],
+    ['gridex_e66_intake.require_point_rejection_v1(uuid,uuid,jsonb,jsonb)', seriesOutcomeMigration],
+    ['gridex_e66_intake.report_rejected_reply_series_v1(gridex_e66_intake.work)', seriesOutcomeMigration],
+    ['gridex_e66_intake.reply_transport_covers_v1(ediel_messages)', seriesOutcomeMigration],
+    ['gridex_e66_intake.reply_transport_drafts_v1(text)', seriesOutcomeMigration],
+    ['public.gridex_finish_e66_technical_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,uuid)', seriesOutcomeMigration],
+    ['public.gridex_pending_e66_replies_v1(text,uuid[],uuid,uuid,integer)', seriesOutcomeMigration],
+    ['public.gridex_e66_without_contrl_v1(text,uuid[],uuid,uuid,integer)', seriesOutcomeMigration],
+    ['public.gridex_note_e66_request_deviation_v1(uuid,text,uuid,uuid,uuid,uuid,text)', seriesOutcomeMigration],
+    ['public.gridex_record_e66_reply_transport_v1(uuid,uuid,uuid,text)', seriesOutcomeMigration],
+    ['public.gridex_e66_reply_may_queue_v1(uuid,uuid)', seriesOutcomeMigration],
+    ['public.gridex_count_old_e66_reply_drafts_v1(uuid)', seriesOutcomeMigration],
+    ['public.gridex_hold_e66_outside_steps_v1(uuid,uuid,uuid)', seriesOutcomeMigration],
+    ['gridex_e66_intake.point_rejection_answered_v1(uuid,text,ediel_ack_transaction_results,ediel_messages)', seriesOutcomeMigration],
+    ['public.gridex_set_e66_stop_v1(text,uuid[],uuid,uuid,boolean)', seriesOutcomeMigration],
   ] as const
   // Existing owners that the same migration patches in place, with exact replacements.
   const pointRequestPatches = [
@@ -167,6 +183,8 @@ export function createUtiltsPersistenceCatalogFixture() {
     'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)',
     'public.gridex_sync_current_e66_request_v1(uuid,uuid,uuid,uuid,uuid[],jsonb)',
   ]
+  // Owners that the series outcomes patch in place, after the patches above.
+  const seriesOutcomePatches: string[] = [mixedQualification, 'gridex_e66_intake.bind_point_request_v1(gridex_e66_intake.work,ediel_messages,uuid,jsonb)']
   const serviceEntries = new Set<string>([publicEntry, ...[...laterCallers, ...pointDeliveryOwners]
     .map(([signature]) => signature).filter(signature => signature.startsWith('public.'))])
   const baselineOwners = new Set<string>(signatures)
@@ -191,7 +209,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   ])
   return {
     signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, pointDeliveryOwners, pointRequestPatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
+    laterCallers, pointDeliveryOwners, pointRequestPatches, seriesOutcomePatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
     durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }
 }

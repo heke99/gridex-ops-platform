@@ -1,27 +1,33 @@
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from "@/lib/customer-contracts/invoiceFeeRule";
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from "@/lib/pricing/engine";
-import { supabaseService } from "@/lib/supabase/service";
+import { checkLockedAdditions } from "@/lib/pricing/templateConditions";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
-export type LockFreshPreviewResult = { ok: true; pricingRunId: string } | { ok: false; message: string };
+export type LockFreshPreviewResult = { ok: true; pricingRunId: string; warnings?: string[] } | { ok: false; message: string };
 
 /**
  * Räknar om underlaget innan priset låses, så att en äldre sparad beräkning inte låser en avgift som inte får tas ut.
- * Ett pris som redan är låst ändras inte. Har det en fakturaavgift säger svaret det.
+ * Ett pris som redan är låst ändras inte. Har det en fakturaavgift, eller ett tillägg som behöver kontrolleras, säger svaret det.
  */
 export async function lockFreshPricingPreview(input: {
   companyId: string;
   pricingRunId: string;
   actorUserId?: string | null;
 }): Promise<LockFreshPreviewResult> {
-  const { data: run, error } = await supabaseService.from("pricing_runs").select("id,billing_underlay_id,status,energy_direction")
-    .eq("company_id", input.companyId).eq("id", input.pricingRunId).maybeSingle();
+  const { data: run, error } = await tenantSelect(input.companyId, "pricing_runs", "id,billing_underlay_id,status,energy_direction").eq("id", input.pricingRunId)
+    .maybeSingle<{ id: string; billing_underlay_id: string | null; status: string; energy_direction: string | null }>();
   if (error) throw error;
   if (!run?.billing_underlay_id) return { ok: false, message: "Prisberäkningen hittades inte." };
   if (run.status === "locked") {
-    const lines = await supabaseService.from("pricing_preview_lines").select("line_type,description,amount_ex_vat,metadata")
-      .eq("company_id", input.companyId).eq("pricing_run_id", run.id);
+    const lines = await tenantSelect(input.companyId, "pricing_preview_lines", "line_type,description,amount_ex_vat,metadata").eq("pricing_run_id", run.id);
     if (lines.error) throw lines.error;
-    return run.energy_direction !== "production" && lockedLinesHaveInvoiceFee(lines.data) ? { ok: false, message: LOCKED_INVOICE_FEE_MESSAGE } : { ok: true, pricingRunId: String(run.id) };
+    if (run.energy_direction === "production") return { ok: true, pricingRunId: String(run.id) };
+    const underlay = await tenantSelect(input.companyId, "billing_underlays", "energy_direction,customer_contract_id,contract_id,price_plan_version_id")
+      .eq("id", run.billing_underlay_id).maybeSingle<Record<string, unknown>>();
+    if (underlay.error) throw underlay.error;
+    const checked = await checkLockedAdditions({ companyId: input.companyId, underlay: underlay.data ?? {}, lines: (lines.data ?? []) as Record<string, unknown>[] });
+    if (lockedLinesHaveInvoiceFee(checked.lines)) return { ok: false, message: LOCKED_INVOICE_FEE_MESSAGE };
+    return { ok: true, pricingRunId: String(run.id), ...(checked.warnings.length > 0 ? { warnings: checked.warnings } : {}) };
   }
   const fresh = await calculatePricingPreviewForUnderlay({ companyId: input.companyId, billingUnderlayId: String(run.billing_underlay_id), persist: true });
   if (fresh.status !== "success" || !fresh.pricingRunId) {

@@ -2,15 +2,11 @@ import { createHash } from 'node:crypto'
 import { captureEdielTechnicalSyntaxAckEvidence, readEdielTechnicalSourceEndpoint, recordEdielTechnicalSyntaxDecision, technicalSyntaxAckQualification } from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
 import { createCanonicalAckMessage } from '@/lib/ediel/core/kernel'
-import { segmentComposite, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
-import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServiceChecks'
+import { withActiveInboundServiceRejections, type InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
 import { inboundServiceModesForSource } from '@/lib/ediel/core/savedSyntaxDecision'
 import { validateEdifactSyntax } from '@/lib/ediel/core/syntaxValidator'
 import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import type { EdielMessageRow } from '@/lib/ediel/types'
-
-/** The trailer count (TR.31) and leading zeros in a numeric field (TR.37). The database proves the same reasons. */
-const DURABLE_REJECTION_REASONS = ['unt_count_mismatch', 'unt_count_leading_zero', 'unz_count_leading_zero', 'numeric_field_leading_zero']
 
 /** Native transport authority over the retained bytes confers no business authority. */
 export async function captureOwnedE66TechnicalSyntax(
@@ -36,12 +32,18 @@ export async function captureOwnedE66TechnicalSyntax(
   return { evidence, hash }
 }
 
+/**
+ * T 24-A-7 p. 13 and 25: any syntax error, and an interchange reference that the
+ * sender has already used, gives a negative CONTRL. Null when the syntax is
+ * accepted or cannot be decided.
+ */
 export async function prepareDurableE66TechnicalRejection(input: {
   message: EdielMessageRow
   actorUserId: string
   companyId: string
   environment: 'test' | 'production'
   sourceId: string
+  reuse?: readonly InboundServiceFinding[]
 }): Promise<string | null> {
   const { message, actorUserId, companyId, environment, sourceId } = input
   if (message.id !== sourceId || message.company_id !== companyId || message.environment !== environment ||
@@ -51,18 +53,9 @@ export async function prepareDurableE66TechnicalRejection(input: {
   }
   const syntax = withActiveInboundServiceRejections(validateEdifactSyntax({
     ...message, status: 'received', syntax_check_status: 'not_checked', validation_report: {}, failure_reason: null,
-  }), message.raw_payload, await inboundServiceModesForSource(message))
+  }), message.raw_payload, await inboundServiceModesForSource(message), input.reuse)
   if (syntax.ok || syntax.grammarQualification === 'unavailable') return null
   const reasonCodes = syntax.issues.filter(issue => issue.severity === 'error').map(issue => issue.code)
-  if (!reasonCodes.some(code => DURABLE_REJECTION_REASONS.includes(code))) return null
-  const wire = tokenizeEdifact(message.raw_payload)
-  const headings = wire.segments.filter(segment => segment.tag === 'UNH')
-  const trailers = wire.segments.filter(segment => segment.tag === 'UNT')
-  if (headings.length !== 1 || trailers.length !== 1 ||
-      segmentComposite(headings[0], 2, wire.una)[0] !== 'UTILTS') return null
-  const count = segmentComposite(trailers[0], 1, wire.una)[0]
-  if (!/^[0-9]{1,6}$/.test(count ?? '')) return null
-
   const captured = await captureOwnedE66TechnicalSyntax(message, actorUserId, {
     syntaxDecision: 'rejected', reasonCodes,
   })

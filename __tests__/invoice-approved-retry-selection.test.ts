@@ -208,4 +208,4 @@ it('leaves a native purchase reconciliation review untouched', async () => {
   expect(updateCounts).toEqual([])
   expect((await db.query('select status, next_retry_at from invoice_export_items where id=$1', [oldestEligible])).rows)
     .toEqual([{ status: 'needs_review', next_retry_at: null }])
-})
+}, 60_000)

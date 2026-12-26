@@ -18,7 +18,7 @@ export async function POST(request: Request) {
 
     const locked = await lockFreshPricingPreview({ companyId, pricingRunId, actorUserId: access.guard.userId })
     if (!locked.ok) return NextResponse.json({ error: locked.message }, { status: 409 })
-    return NextResponse.json({ data: { status: 'locked', pricing_run_id: locked.pricingRunId } })
+    return NextResponse.json({ data: { status: 'locked', pricing_run_id: locked.pricingRunId, ...(locked.warnings ? { warnings: locked.warnings } : {}) } })
   } catch (error) {
     return internalApiError({ context: 'pricing_preview_lock_failed', error, code: 'pricing_preview_lock_failed', message: 'Prispreview kunde inte låsas.' })
   }

@@ -81,19 +81,27 @@ Inloggning, e-posttjänst, domänkontroll, certifikatuppslag och portalresultat 
 
 ### Fortsatt prov med lokal PostgreSQL
 
-Provet körs på GitHub i flödet **New principal native**, med båda varianterna av `R4456_SIMULATED_ISSUER`. Flödet blir rött om något prov saknas, hoppas över eller misslyckas. Bara där skickas Z03, tas Z04 emot, slutförs bytet, tas första leveransdygnets E66 emot och öppnas fakturaunderlaget.
+Provet körs på GitHub i flödet **New principal native**, med de tre varianterna av `R4456_SIMULATED_ISSUER`. Flödet blir rött om något prov saknas, hoppas över eller misslyckas. Bara där skickas Z03, tas Z04 emot, slutförs bytet, tas första leveransdygnets E66 emot och öppnas fakturaunderlaget eller hålls filen.
 
 Lokalt behövs PostgreSQL 17 med `initdb`, `pg_ctl` och `postgres` i PATH, en C-kompilator och drivrutinen `pg` i en separat mapp. Kör som vanlig användare. Skriptet skapar en tom instans i en egen mapp direkt under `/tmp`, läser in schemat och alla senare migreringar och tar bort allt vid avslut. Instansen har bara en lokal socket. Ingen extern databas används.
 
 Bara databasprocessens klocka går att ställa fram. Den läser antalet sekunder ur filen `seconds` i mappen, 0 till 31 622 400, och fortsätter sedan att gå. Datorns klocka ändras inte.
 
 ```sh
-for issuer in 0 1; do
+for issuer in 0 1 2; do
   PG_MODULES="$deps/node_modules" R4456_SIMULATED_ISSUER=$issuer bash scripts/r4456-new-principal-native.sh
 done
 ```
 
-Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.
+Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. De tre varianterna skiljer sig i hur nätföretaget bakom mätvärdena styrks:
+
+| `R4456_SIMULATED_ISSUER` | Avsändare | Resultat |
+| --- | --- | --- |
+| `0` | Brevet kommer från nätföretagets registrerade adress. Inget är registrerat i förväg. | Brevets egna kontroller styrker avsändaren. Alla 96 värden sparas och blir ett fakturautkast. |
+| `1` | Samma brev, och en syntetisk extern utfärdare har dokumenterat nätföretagets historik. | Samma resultat. Provet visar inte att en handläggare kan registrera historiken i gränssnittet. |
+| `2` | Samma mätvärden från en okänd adress. | Filen hålls och får ett granskningsärende. Inga värden sparas, inget underlag skapas och inget fakturautkast skrivs. |
+
+Samtliga transportsteg körs lokalt.
 
 ## Godkänn för produktion utan bilaga
 

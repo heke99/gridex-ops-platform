@@ -602,6 +602,15 @@ export async function maybeCreateBillingUnderlay(params: {
   return createBoundUtiltsBilling({ ...params, existingBillingUnderlayId: stringOrNull(ensureJson(params.dataRequest.response_payload).billingUnderlayId) })
 }
 
+async function e66ReplyMayQueue(source: EdielMessageRow): Promise<boolean> {
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
+    name: 'gridex_e66_reply_may_queue_v1', args: { p_company: string | null; p_source: string },
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+  const { data, error } = await rpc('gridex_e66_reply_may_queue_v1', { p_company: source.company_id ?? null, p_source: source.id })
+  if (error) throw new Error(`e66_reply_age_unavailable:${error.message}`)
+  return data === true
+}
+
 export async function createAckIfMissing(params: {
   actorUserId: string
   sourceMessage: EdielMessageRow
@@ -626,6 +635,8 @@ export async function createAckIfMissing(params: {
   // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
   // branch; every other existing original is returned untouched.
   if(prepared.kind==='existing'&&prepared.queueRepair!==true)return prepared.message
+  // An E66 reply drafted before the transport step existed is never sent by a rerun.
+  if(prepared.kind==='existing'&&code==='E66'&&!await e66ReplyMayQueue(source))return prepared.message
 
   const ackMessage = prepared.kind==='existing' ? prepared.message : await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
@@ -772,6 +783,21 @@ export function sourceRequestsApplicationAcknowledgement(sourceMessage: EdielMes
   return String(bgm?.elements[4] ?? '').trim().toUpperCase() === 'AB'
 }
 
+/** The national errors that the reply for one series carries. An error without a reference applies to every series. */
+export function utiltsSeriesReplyErrors(
+  ackPlan: Pick<ReturnType<typeof runUtiltsRuntimeForMessage>['ackPlan'], 'utiltsErrDetails' | 'aperakApplicationErrors'>,
+  transactionReference: string,
+) {
+  const own = (item: { referenceNumber?: string | null; lineItemReference?: string | null }) => {
+    const reference = physicalUtiltsReference(item.referenceNumber ?? item.lineItemReference)
+    return reference === null || reference === transactionReference
+  }
+  return {
+    codes: ackPlan.utiltsErrDetails.filter(own).map(detail => detail.code),
+    applicationErrors: ackPlan.aperakApplicationErrors.filter(own),
+  }
+}
+
 export async function createUtiltsRuntimeAcks(params: {
   pointCheckpoint?: () => Promise<void>
   actorUserId: string
@@ -837,12 +863,7 @@ export async function createUtiltsRuntimeAcks(params: {
       if (disposition.disposition === 'processability_rejected') {
         // Match disposition attribution: unreferenced functional issues apply to
         // every transaction, so keep those codes on each transaction-scoped ERR.
-        const codes = params.ackPlan.utiltsErrDetails
-          .filter((detail) => {
-            const reference = physicalUtiltsReference(detail.referenceNumber ?? detail.lineItemReference)
-            return reference === null || reference === transactionReference
-          })
-          .map((detail) => detail.code)
+        const { codes } = utiltsSeriesReplyErrors(params.ackPlan, transactionReference)
         const utiltsErr = await createAckIfMissing({
           actorUserId: params.actorUserId,
           sourceMessage: params.sourceMessage,
@@ -865,10 +886,7 @@ export async function createUtiltsRuntimeAcks(params: {
       }
 
       if (disposition.disposition === 'guide_rejected') {
-        const applicationErrors = params.ackPlan.aperakApplicationErrors.filter((item) => {
-          const reference = physicalUtiltsReference(item.referenceNumber ?? item.lineItemReference)
-          return reference === null || reference === transactionReference
-        })
+        const { applicationErrors } = utiltsSeriesReplyErrors(params.ackPlan, transactionReference)
         const aperak = await createAckIfMissing({
           actorUserId: params.actorUserId,
           sourceMessage: params.sourceMessage,
@@ -1161,6 +1179,8 @@ export type InboundUtiltsCanonicalLinks = {
   sentRequestPeriod: SentE73Period | null
   /** The IDEs of a file with several series that answer the matched request. */
   requestedTransactions?: string[]
+  /** The file could not be tied to a request. It is read as an ordinary delivery, and the reason is recorded. */
+  requestDeviation?: E66RequestReferenceIssue
 }
 
 /** Read-only canonical business links for one received UTILTS source. Writes
@@ -1173,6 +1193,8 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
   /** The caller stores each series on its own, so one of several points may be the requested one. */
   severalSeries?: boolean
+  /** The caller records the deviation itself, and no request is bound. */
+  receiveWithoutRequest?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const {message} = params
   const provisionalRuntime = params.projection ? utiltsMatchingFacts(params.projection) : undefined
@@ -1224,7 +1246,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
   const matchedDataRequest = issue || periodMatch?.disjoint ? null : requestCandidate
   const sourcePeriods = issue && provisionalRuntime ? readE66DeliveryPeriods(provisionalRuntime) : null
   const sourcePeriod = sourcePeriods?.length===1 ? sourcePeriods[0] : null
-  const requestReview: E66RequestCorrelationReview | null = issue ? {
+  const requestReview: E66RequestCorrelationReview | null = issue && !params.receiveWithoutRequest ? {
     reason:issue,requestReference:reference,pointReference:physicalMatches[0]?.externalMeteringPointId ?? null,
     periodFrom:sourcePeriod?.start ?? null,periodUntil:sourcePeriod?.end ?? null,
   } : null
@@ -1238,6 +1260,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
     ...(severalSeries && matchedDataRequest && periodMatch?.sentPeriod && requestFacts
       ? {requestedTransactions: transactionsWithin(requestFacts, periodMatch.sentPeriod)} : {}),
+    ...(issue && params.receiveWithoutRequest ? {requestDeviation: issue} : {}),
   }
 }
 
@@ -1268,10 +1291,12 @@ export async function linkInboundUtiltsMessageCanonically(params: {
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
   persistSourceLink?: boolean
   severalSeries?: boolean
+  receiveWithoutRequest?: boolean
 }): Promise<InboundUtiltsCanonicalLinks> {
   const links = await readInboundUtiltsCanonicalLinks({
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
     projection: params.projection, ...(params.severalSeries ? { severalSeries: true } : {}),
+    ...(params.receiveWithoutRequest ? { receiveWithoutRequest: true } : {}),
   })
   if (params.persistSourceLink !== false && !manualS07(params.message, params.projection?.facts.messageCode)) await persistUtiltsSourceLink({actorUserId: params.actorUserId, message: params.message, links})
   return links

@@ -29,10 +29,13 @@ const OTHER_FEE_WORDS = /påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|coll
 const OTHER_FEE_CODES = ['monthly_fee', 'fixed_monthly_fee', 'start_fee', 'break_fee', 'variable_fee', 'spot_markup', 'fixed_markup', 'markup_ore_per_kwh',
   'fixed_price', 'green_energy_fee', 'green_fee', 'elcertificate_fee', 'balancing_fee', 'environmental_fee']
 const MONTHLY_FEE_WORDS = /månadsavgift|manadsavgift/
+// En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är däremot en vanlig månadsavgift.
+const PAPER_MONTHLY_WORDS = /m[åa]nadsavgift( för (att få )?(en )?| ?[:(–-] ?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?!\S*,? ?(ingår|inkl|utan))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift/
 
 /**
  * Är priskomponenten en avgift för fakturan, på papper eller elektroniskt? Läser både sparade rader och prismotorns.
- * Koden och villkoren går före namnet: en månadsavgift som nämner fakturan i sitt namn är fortfarande en månadsavgift.
+ * Koden och villkoren går före namnet: en månadsavgift som nämner fakturan i sitt namn är fortfarande en månadsavgift,
+ * utom när namnet säger att det är pappersfakturan som månadsavgiften gäller.
  */
 export function isInvoiceFeeComponent(value: unknown): boolean {
   const row = fields(value), metadata = fields(row.metadata)
@@ -45,7 +48,7 @@ export function isInvoiceFeeComponent(value: unknown): boolean {
   if (OTHER_FEE_WORDS.test(`${codeText} ${names}`)) return false
   // Ett tillägg som bara gäller den som får sin faktura på papper är en avgift för pappersfaktura, vad det än heter.
   const methods = fields(row.conditions ?? metadata.conditions).invoice_delivery_methods
-  if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText)) return true
+  if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText) || PAPER_MONTHLY_WORDS.test(names)) return true
   if (codes.some(code => OTHER_FEE_CODES.includes(code)) || MONTHLY_FEE_WORDS.test(names)) return false
   return FEE_WORDS.test(names)
 }

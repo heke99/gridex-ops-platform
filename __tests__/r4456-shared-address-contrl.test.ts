@@ -3,6 +3,7 @@
 // meddelande hör bara till sitt eget bolag. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds.
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, ADDRESS as OWN, AGENT, B, file, ID_A, ID_B, id, MEMBER_A, MEMBER_AGENT, MEMBER_B, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV, UNKNOWN } from './helpers/sharedAddressStack'
 
@@ -41,7 +42,10 @@ async function expectOneContrl(outcome: '1' | '4' = '1', reference = 'FIL1', own
 
 beforeAll(async () => {
   for (const [key, value] of Object.entries(SMTP_ENV)) vi.stubEnv(key, value)
-  await stack.start(prepareSharedAddress)
+  await stack.start(async db => {
+    await prepareSharedAddress(db)
+    await applyE66Series(db)
+  })
 }, 600_000)
 afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
 beforeEach(async () => { await s.clear() }, 60_000)

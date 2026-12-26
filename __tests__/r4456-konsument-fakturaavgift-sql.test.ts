@@ -36,6 +36,11 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   // Villkor och kundens namn ligger i metadata på frysta rader.
   [{ name: 'Utskick', metadata: { component_code: 'extra_2', conditions: { invoice_delivery_methods: ['paper'] } } }, true], [{ name: 'Utskick', metadata: { customer_name: 'Pappersfaktura' } }, true],
   [{ name: 'Utskick', metadata: { conditions: { invoice_delivery_methods: ['email', 'paper'] } } }, false], [{ name: 'Påminnelse', metadata: { conditions: { invoice_delivery_methods: ['paper'] } } }, false],
+  // En månadsavgift för själva pappersfakturan är en avgift för fakturan. En månadsavgift där fakturan ingår är det inte.
+  [{ component_code: 'extra_6', component_type: 'addon', customer_name: 'Månadsavgift för pappersfaktura' }, true], [{ component_code: 'monthly_fee', name: 'Månadsavgift för pappersfaktura' }, true],
+  [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift pappersfaktura' }, true], [{ label: 'Månadsavgift för faktura på papper' }, true], [{ label: 'Pappersfaktura, månadsavgift' }, true],
+  [{ component_code: 'monthly_fee', name: 'Månadsavgift (pappersfaktura ingår)' }, false], [{ component_code: 'monthly_fee', name: 'Månadsavgift för elavtalet, pappersfaktura ingår' }, false],
+  [{ component_code: 'monthly_fee', name: 'Månadsavgift inkl. pappersfaktura' }, false], [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift för elhandel' }, false],
   // En rabatt är ingen avgift.
   [{ component_code: 'extra_5', component_type: 'discount', customer_name: 'Rabatt utan pappersfaktura' }, false], [{ calculation_type: 'discount_fixed', name: 'Rabatt på fakturaavgift' }, false],
   [{ calculationType: 'discount_per_kwh', name: 'Fakturaavgift, avdrag' }, false],

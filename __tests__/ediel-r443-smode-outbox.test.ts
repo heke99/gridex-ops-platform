@@ -57,6 +57,7 @@ const sMode = await import('@/lib/ediel/energySharing/sMode')
 
 const BEFORE = '2027-03-31T21:59:59Z' // 23:59:59 CEST 31 mars
 const MIDNIGHT = '2027-03-31T22:00:00Z' // 00:00 CEST 1 april
+const SEND_OPEN = '2027-03-31T23:00:00Z' // 1 april 00:00 i UTC+1: då får Z13S och Z18S lämnas
 const AFTER = '2027-04-02T08:00:00Z'
 // Önskad start efter alla provtider, så att reservationens nya F302-prövning inte håller posten.
 const START = '202705010000'
@@ -119,7 +120,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(await request(entry.id)).toMatchObject({ status: 'ready', outbox_message_id: null })
   })
 
-  it.each([MIDNIGHT, AFTER])('den riktiga förmågespärren godkänner S19 vid %s med bolagets eget bevis', async now => {
+  it.each([SEND_OPEN, AFTER])('den riktiga förmågespärren godkänner S19 vid %s med bolagets eget bevis', async now => {
     const entry = await ready('H-2')
     const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     const gate = vi.fn(resolveCanonicalEdielPolicy)
@@ -182,7 +183,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
   })
 
-  it.each([MIDNIGHT, AFTER])('godkänd spärr vid %s ger en utkorgsrad per köpost; omkörning är idempotent', async now => {
+  it.each([SEND_OPEN, AFTER])('godkänd spärr vid %s ger en utkorgsrad per köpost; omkörning är idempotent', async now => {
     const entry = await ready('H-4')
     const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
     const first = await handOff(now, String(entry.id), message, approvingGate)
@@ -196,7 +197,7 @@ describe('överlämning köpost → Ediel-utkorg', { timeout: 30_000 }, () => {
     expect(await rows(db, 'ediel_outbox')).toHaveLength(1)
   })
 
-  it.each([MIDNIGHT, AFTER])('R21: samtidig överlämning av två köposter till samma motpart och kund vid %s ger en utkorgsrad', async now => {
+  it.each([SEND_OPEN, AFTER])('R21: samtidig överlämning av två köposter till samma motpart och kund vid %s ger en utkorgsrad', async now => {
     const entries = [await ready('K-1'), await ready('K-2')]
     const messages = [await preparedMessage(db, companyA, {}, { requestId: String(entries[0].id) }), await preparedMessage(db, companyA, {}, { requestId: String(entries[1].id) })]
     const results = await Promise.all(entries.map((entry, i) => handOff(now, String(entry.id), messages[i], approvingGate)))

@@ -6,6 +6,19 @@ import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceCheck
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
 
+// service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: UNB/0020 på ombudsnivå. Läs endast teknisk identitet och mottagningstid med tidskälla.
+const receivedMail = <Columns extends string>(environment: 'test' | 'production', columns: Columns) => supabaseService.from('inbound_email_messages').select(columns)
+  .eq('environment', environment)
+
+/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. */
+export async function isSameMailAgain(mail: { id: string; messageId: string | null; payload: string | null }, environment: 'test' | 'production'): Promise<boolean> {
+  if (!mail.messageId || !mail.payload) return false
+  const { data, error } = await receivedMail(environment, 'id,internet_message_id,raw_edifact_payload')
+    .eq('internet_message_id', mail.messageId).neq('id', mail.id).limit(10)
+  if (error) throw error
+  return (data ?? []).some(other => other.internet_message_id === mail.messageId && other.raw_edifact_payload === mail.payload)
+}
+
 export async function findInterchangeReferenceReuse(input: {
   requireOwnReception?: boolean
   requireSuccessfulRead?: boolean
@@ -23,10 +36,7 @@ export async function findInterchangeReferenceReuse(input: {
   if (!input.senderEdielId || !input.interchangeReference) return []
   const sender = input.senderEdielId
   const reference = input.interchangeReference
-  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: UNB/0020 på ombudsnivå. Läs endast teknisk identitet och mottagningstid med tidskälla.
-  const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) =>
-    supabaseService.from('inbound_email_messages').select(columns)
-      .eq('environment', input.environment)
+  const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) => receivedMail(input.environment, columns)
   const receipts = () => mail('id,received_at,received_at_source')
     .eq('sender_ediel_id', sender)
     .eq('interchange_reference', reference)

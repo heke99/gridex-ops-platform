@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { normalizeCapwayFinanceStatus, normalizeCapwayInvoiceStatus } from '@/lib/integrations/billing/capway/statusMapper'
 import { emitDomainEvent } from '@/lib/events/domainEvents'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
@@ -328,8 +329,7 @@ async function processSingleEvent(event: JsonRecord, token: string): Promise<Pro
     ?? number(payload.amountIncVat)
     ?? number(payload.total_amount)
   // Med avdrag för produktion är det beloppet att betala som finns hos partnern.
-  const net = payloadAmount === null ? null : await supabaseService.from('customer_invoices').select('amount_to_pay')
-    .eq('company_id', companyId).eq('invoice_export_item_id', itemId).maybeSingle()
+  const net = payloadAmount === null ? null : await tenantSelect(companyId, 'customer_invoices', 'amount_to_pay').eq('invoice_export_item_id', itemId).maybeSingle<{ amount_to_pay: number | string | null }>()
   if (net?.error) throw net.error
   const expectedAmount = number(net?.data?.amount_to_pay) ?? number(item.amount_inc_vat)
   const payloadCurrency = text(payload.currency)
