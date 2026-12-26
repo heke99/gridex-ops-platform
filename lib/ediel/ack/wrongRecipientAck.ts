@@ -76,14 +76,17 @@ async function persistWrongRecipientAck(input: WrongRecipientInput & { draft: Cr
 }
 
 /** Skapar högst ett svar per original. Säker att köra om: samma beslut och samma svar återanvänds. */
-export async function queueWrongRecipientAck(input: WrongRecipientInput): Promise<{ status: 'queued'; ackMessageId: string } | { status: 'held'; reason: string }> {
+export async function queueWrongRecipientAck(input: WrongRecipientInput): Promise<{ status: 'queued'; ackMessageId: string } | { status: 'held' | 'not_applicable'; reason: string }> {
   const { actorUserId, sourceMessage, companyId, checkTime } = input
   checkTime?.()
   const { data, error } = await (supabaseService.rpc as unknown as Rpc).call(supabaseService, 'ediel_decide_prodat_wrong_recipient_v1',
     { p_source_message_id: sourceMessage.id, p_actor_user_id: actorUserId })
   if (error) throw error
-  const decision = (data ?? {}) as Decision
-  if (decision.status !== 'decided') return { status: 'held', reason: String(decision.reason ?? 'wrong_recipient_undecided') }
+  const decision = data && typeof data === 'object' && !Array.isArray(data) ? data as Decision : null
+  if ((decision?.status === 'not_applicable' || decision?.status === 'held') && typeof decision.reason === 'string' && decision.reason.trim()) {
+    return { status: decision.status, reason: decision.reason }
+  }
+  if (decision?.status !== 'decided') throw new Error('wrong_recipient_decision_unavailable')
   if (decision.companyId !== companyId || !sourceMessage.raw_payload) throw new Error('wrong_recipient_scope_mismatch')
 
   checkTime?.()
@@ -143,7 +146,7 @@ export async function answerWrongRecipient(input: WrongRecipientInput): Promise<
   let reason: string
   try {
     const result = await queueWrongRecipientAck(input)
-    if (result.status === 'queued') return
+    if (result.status !== 'held') return
     reason = result.reason
   } catch (error) {
     // Svar på en kopia har en egen väntelista. Ett avbrott eller köfel måste nå den även om CONTRL redan köats.

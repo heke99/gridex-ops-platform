@@ -425,7 +425,7 @@ describe('samma mejl i två brevlådor', () => {
     expect(await s.inbound()).toEqual(originals)
   }, 240_000)
 
-  it('ett fel efter att CONTRL lagts i utkorgen lämnar kopian kvar för APERAK', async () => {
+  it.each(['decided', 'held', 'not_applicable'] as const)('ett fel efter att CONTRL lagts i utkorgen lämnar kopian kvar för APERAK, beslut %s', async status => {
     const source = mail(file([prodat('1', UNKNOWN)]))
     inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
     await s.runJob()
@@ -444,13 +444,42 @@ describe('samma mejl i två brevlådor', () => {
     expect(await answers()).toEqual([uci('1')])
     const [contrl, ...others] = await s.outbound()
     expect(others).toEqual([])
-    for (let run = 0; run < 2; run++) {
-      expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
-      expect(await pending()).toEqual([])
-      expect(await s.outbound()).toMatchObject([contrl, { message_family: 'APERAK', ack_outcome: 'negative' }])
-      expect(await s.rows('select message_family,status from ediel_outbox order by message_family')).toEqual([
-        { message_family: 'APERAK', status: 'queued' }, { message_family: 'CONTRL', status: 'queued' },
-      ])
+    const originals = await s.inbound(), effects = await business()
+    // Ett äldre original kan ha en teknisk svarsadress utan något mottagningskvitto.
+    if (status === 'not_applicable') await s.seed(`delete from gridex_unattributed_intake.physical_claims where protected_source_id='${contrl.related_message_id}';
+      delete from gridex_unattributed_intake.technical_births where source_message_id='${contrl.related_message_id}'`)
+    // Mottagaren har hunnit bli vår innan beslutet fattades.
+    if (status === 'held') await s.seed(`insert into tenant_actor_identifiers(company_id,environment,actor_id,identifier_type,identifier_value,valid_from)
+      values ('${B}','production','${id(955)}','EdielId','${UNKNOWN}',now())`)
+    const local = globalThis.fetch, decisions: string[] = []
+    let missing = false
+    const intake = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+      if (status === 'decided' && !missing && path.endsWith('/rpc/ediel_read_unattributed_technical_intake_v1')) {
+        missing = true
+        return Response.json(null)
+      }
+      const result = await local(input, init)
+      if (path.endsWith('/rpc/ediel_decide_prodat_wrong_recipient_v1')) decisions.push((await result.clone().json()).status)
+      return result
+    })
+    try {
+      for (let run = 0; run < 2; run++) {
+        expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0, debug: { autoProcessErrors: [] } })
+        expect(missing).toBe(status === 'decided')
+        expect(decisions).toEqual([status])
+        expect(await pending()).toEqual([])
+        expect(await s.outbound()).toMatchObject(status === 'decided' ? [contrl, { message_family: 'APERAK', ack_outcome: 'negative' }] : [contrl])
+        expect(await s.rows('select message_family,status from ediel_outbox order by message_family')).toEqual([
+          ...(status === 'decided' ? [{ message_family: 'APERAK', status: 'queued' }] : []), { message_family: 'CONTRL', status: 'queued' },
+        ])
+        expect((await s.blocked()).map(row => row.reason)).toEqual(status === 'held' ? ['own_party'] : [])
+        expect(await s.inbound()).toEqual(originals)
+        expect(await business()).toEqual(effects)
+      }
+    } finally {
+      intake.mockRestore()
+      if (status === 'held') await s.seed(`delete from tenant_actor_identifiers where actor_id='${id(955)}'`)
     }
   }, 240_000)
 
@@ -502,18 +531,22 @@ describe('samma mejl i två brevlådor', () => {
 
     // En tidigare CONTRL räcker inte för att kvittera kopian om syntaxsteget stannar före APERAK.
     const local = globalThis.fetch
-    for (const [rpc, status, reason] of [
+    for (const [rpc, status, reason, response] of [
       ['ediel_record_technical_syntax_facet_v2', 503, 'ediel_technical_syntax_owner_required'],
       ['ediel_capture_technical_syntax_ack_basis_v2', 503, 'ediel_technical_ack_basis_required'],
       ['ediel_read_technical_source_endpoint_v2', 503, 'ediel_technical_endpoint_unqualified'],
       ['ediel_read_technical_source_endpoint_v2', 200, 'same_mail_technical_ack_unavailable'],
+      ['ediel_decide_prodat_wrong_recipient_v1', 200, 'wrong_recipient_decision_unavailable'],
+      ['ediel_decide_prodat_wrong_recipient_v1', 200, 'wrong_recipient_decision_unavailable', { status: 'unknown' }],
+      ['ediel_decide_prodat_wrong_recipient_v1', 200, 'wrong_recipient_decision_unavailable', { status: 'held' }],
+      ['ediel_decide_prodat_wrong_recipient_v1', 200, 'wrong_recipient_scope_mismatch', { status: 'decided', companyId: B }],
     ] as const) {
       let interrupted = false
       const outage = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
         const path = new URL(input instanceof Request ? input.url : String(input)).pathname
         if (interrupted || !path.endsWith('/rpc/' + rpc)) return local(input, init)
         interrupted = true
-        return Response.json(status === 200 ? null : { message: 'Service Unavailable' }, { status })
+        return Response.json(status === 200 ? response ?? null : { message: 'Service Unavailable' }, { status })
       })
       try {
         const job = await s.runJob()
