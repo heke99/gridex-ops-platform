@@ -1,7 +1,6 @@
 // r4456: NY.03, TR-05, TF-15
 // Ett affärsmeddelande som är bundet till sitt underlag köas om som samma fil. Databasen är riktig, uppgifterna påhittade.
-import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
@@ -21,6 +20,7 @@ vi.mock('@/lib/supabase/service', () => {
 vi.mock('@/lib/ediel/core/outboundOwnerWitness', () => ({ prepareEdielOutboundOwnerWitness: async () => ({ witnessId: '00000000-0000-4000-8000-000000000040' }) }))
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
 import { decideContrlAfterResend, readContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend'
 import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { isRequeued, requeueRefusal, requeueText } from '@/lib/ediel/outbox/requeueReadiness'
@@ -82,11 +82,7 @@ beforeAll(async () => {
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20270120656001_ediel_unsent_outbox_retry')
   await applyForwardMigration(io.db, '20270120656201_z09b_supply_start_notice_exemption')
-  // Den första bilden med 679001 togs före rättningen av kvittenslarmet.
-  const schema = createHash('sha256').update(readFileSync('supabase/schema.sql')).digest('hex')
-  if (schema === 'e4d9a55934e09931543624b18049804837e7afe069fa4fa9db494f90c6541a5a') {
-    await io.db.exec(readFileSync(`supabase/migrations/${DECISION}`, 'utf8'))
-  }
+  if (isCaptured(MIGRATION + '.sql')) await applyForwardMigration(io.db, DECISION)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   for (const n of [1, 2]) {
     await seed(`insert into companies(id,name,status) values($1,$2,'active')`, [company(n), `Bolag ${n}`])
@@ -112,7 +108,7 @@ it('före ändringen kan en Z09B inte köas om', async () => {
   } finally {
     io.before = false
     await applyForwardMigration(io.db, MIGRATION)
-    await applyForwardMigration(io.db, DECISION)
+    if (!isCaptured(MIGRATION + '.sql')) await applyForwardMigration(io.db, DECISION)
     await applyForwardMigration(io.db, '20270120675001_method_watch_after_resend')
   }
 }, 180_000)
@@ -225,7 +221,7 @@ describe('nekande CONTRL efter en ny sändning', () => {
     const mail = randomUUID(), raw = `UNB+UNOC:3+54321:ZZ+4000:ZZ+270121:0800+${answerRef}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${ref}+${overdue?.sender ?? '4000'}:ZZ+${overdue?.receiver ?? '54321'}:ZZ+4'${ucm}UNT+${ucm ? 4 : 3}+1'UNZ+1+${answerRef}'`
     await seed(`insert into inbound_email_messages(id,company_id,environment) values($1,$2,'production')`, [mail, company(n)]).catch(() => undefined)
     await seed(`insert into customers(id,company_id) values($1,$2) on conflict do nothing`, [id(200 + n), company(n)]).catch(() => undefined)
-    const receive = () => applyCanonicalInboundAckStatusUpdate({ companyId: company(n), environment: 'production', parsed: parseEdifactPayload(raw), inboundEmailMessageId: mail, meteringPointMatch: { status: 'unmatched', entityType: null, entityId: null } as never,
+    const receive = (inboundEmailMessageId = mail) => applyCanonicalInboundAckStatusUpdate({ companyId: company(n), environment: 'production', parsed: parseEdifactPayload(raw), inboundEmailMessageId, meteringPointMatch: { status: 'unmatched', entityType: null, entityId: null } as never,
       outboundMatch: (overdue
         ? { status: 'matched', entityType: 'outbound_request', entityId: m.request, correlatedOutboundMessageId: m.message, candidates: [{ id: m.request, customer_id: m.scope }] }
         : { status: 'matched', entityType: 'ediel_message', entityId: m.message, candidates: [{ id: m.message, customer_id: null }] }) as never })
@@ -272,12 +268,15 @@ describe('nekande CONTRL efter en ny sändning', () => {
     const { m, decide, ack, receive } = await overdueDecision()
     // Avbrott direkt efter beslutet. En vanlig omläsning får fortfarande inte passera larmet.
     await rows(`select gridex_decide_contrl_after_resend_v1($1,$2,$3,'rejected','Besked per telefon')`, [company(m.n), ack, actor(m.n)])
-    expect(await receive()).toMatchObject({ matchStatus: 'ack_exact_replay' })
+    expect(await receive()).toMatchObject({ matchStatus: 'negative_contrl_after_resend' })
     expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
     expect(await state(m)).toMatchObject([open])
     expect(await decide()).toBe('contrl_rejected')
     expect(await request(m)).toMatchObject([{ status: 'syntax_rejected' }])
     expect(await state(m)).toMatchObject([{ contrl_status: 'rejected', ack_outcome: 'negative' }])
+    expect(await rows(`select a.message_received_at is not null and a.message_received_at=r.failed_at and a.message_received_at=m.failed_at ok
+      from ediel_messages m join outbound_requests r on m.outbound_request_id=r.id join ediel_messages a on a.id=m.related_message_id
+      where m.id=$1 and a.id=$2`, [m.message, ack])).toEqual([{ ok: true }])
     // Ett omtag kan också slutföra avvisningen om bara begäran hann uppdateras.
     await seed('update ediel_messages set contrl_status=null,ack_outcome=null,related_message_id=null where id=$1', [m.message])
     expect(await decide()).toBe('contrl_rejected')
@@ -328,6 +327,34 @@ describe('nekande CONTRL efter en ny sändning', () => {
     const before = await state(m)
     expect(await decideContrlAfterResend({ companyId: company(1), actorUserId: actor(1), ackMessageId: got.inboundEdielMessageId!, outcome: 'rejected', note: 'Besked per telefon' })).toBe('ediel_contrl_decision_failed')
     expect(await state(m)).toEqual(before)
+    await receive()
+    expect(await state(m)).toEqual(before)
+    await receive(randomUUID())
+    expect(await state(m)).toEqual(before)
+  })
+  it('ett nytt försök gör även ett direktträffat mejlbesked inaktuellt', async () => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    await seed('update ediel_outbox set current_send_attempt_id=gen_random_uuid() where id=$1', [m.outbox])
+    expect(await decideContrlAfterResend({ companyId: company(1), actorUserId: actor(1), ackMessageId: got.inboundEdielMessageId!, outcome: 'rejected', note: 'Besked per telefon' })).toBe('ediel_contrl_decision_failed')
+    await receive()
+    expect(await state(m)).toMatchObject([open])
+  })
+  it('en avslutad omkö får inte göra ett tidigare beslut verkningslöst vid omläsning', async () => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    expect(await decideContrlAfterResend({ companyId: company(1), actorUserId: actor(1), ackMessageId: got.inboundEdielMessageId!, outcome: 'first_received', note: 'Besked per telefon' })).toBe('contrl_first_received')
+    await seed('update gridex_ediel_transport.same_file_requeues_v1 set stopped_at=now() where message_id=$1', [m.message])
+    await receive()
+    expect(await state(m)).toMatchObject([open])
+    await receive(randomUUID())
+    expect(await state(m)).toMatchObject([open])
+  })
+  it.each(['samma mejl', 'nytt mejl'])('ett sparat beslut får inte skrivas över vid omläsning med %s', async mode => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    const otherAck = randomUUID()
+    await seed(`update ediel_messages set ack_outcome='negative',contrl_status='rejected',related_message_id=$2 where id=$1`, [m.message, otherAck])
+    expect(await decideContrlAfterResend({ companyId: company(1), actorUserId: actor(1), ackMessageId: got.inboundEdielMessageId!, outcome: 'rejected', note: 'Besked per telefon' })).toBe('ediel_contrl_decision_failed')
+    await receive(mode === 'nytt mejl' ? randomUUID() : undefined)
+    expect(await rows('select related_message_id from ediel_messages where id=$1', [m.message])).toEqual([{ related_message_id: otherAck }])
   })
   it('ett mejlbesked kan inte slutföra två avvisningar för samma fil', async () => {
     const { m, receive } = await rejectedTwice(), got = await receive(), second = randomUUID()
@@ -347,8 +374,15 @@ describe('nekande CONTRL efter en ny sändning', () => {
   it('på den lagrade kvittensvägen krävs failed och just den inkommande kvittensens länk till filen', async () => {
     const { m, receive } = await rejectedTwice(), got = await receive()
     const c = company(m.n), ack = got.inboundEdielMessageId!
+    await seed('update ediel_messages set outbound_request_id=null where id=$1', [m.message])
     await seed(`update ediel_manual_review_items set payload=jsonb_set(payload,'{context}','{}') where ediel_message_id=$1`, [ack])
     await rows(`select gridex_decide_contrl_after_resend_v1($1,$2,$3,'rejected','Besked per telefon')`, [c, ack, actor(m.n)])
+    const hold = (decidedContrlMessageId?: string) => holdContrlAfterResend({
+      companyId: c, ackMessageId: ack, messageId: m.message, outboundRequestId: null, context: {}, decidedContrlMessageId,
+    })
+    expect(await hold()).toBe(true)
+    expect(await hold(randomUUID())).toBe(true)
+    expect(await hold(m.message)).toBe(false)
     const unfinished = async () => (await readContrlAfterResend({ companyId: c, outboxId: m.outbox }))[0].unfinished
     // Den lagrade kvittensvägen länkar svaret till originalet och sätter failed på originalet.
     expect(await unfinished()).toBe(true)

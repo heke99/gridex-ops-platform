@@ -14,7 +14,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { SWITCH_AWAITING_CONFIRMATION, switchAckRejectionReason } from '@/lib/operations/types'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend'
+import { hasContrlAfterResend, holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
@@ -81,7 +81,8 @@ type ExistingAckDisposition =
   | { status: 'exact_replay'; id: string; receivedAt: string | null }
   | { status: 'identity_conflict'; id: null }
 
-type InboundAckPersistence = { status: 'persisted'; id: string; receivedAt: string; replay: boolean } | ExistingAckDisposition
+type InboundAckPersistence = { status: 'persisted'; id: string; receivedAt: string; replay: boolean }
+  | { status: 'held_after_resend'; id: string } | ExistingAckDisposition
 
 function priorAckDisposition(
   prior: ExistingInboundAck,
@@ -167,6 +168,9 @@ async function persistInboundAck(input: {
   const environment = input.environment === 'test' || input.environment === 'production' ? input.environment : null
   if (existing) {
     const disposition = priorAckDisposition(existing, input.parsed, environment, input.inboundEmailMessageId)
+    // En ny matchning av samma mejl får inte flytta kvittensens länk från det bedömda originalet.
+    if (disposition?.status !== 'identity_conflict' && classification.family === 'CONTRL' && classification.outcome === 'negative'
+        && await hasContrlAfterResend(input.companyId, existing.id)) return { status: 'held_after_resend', id: existing.id }
     if (disposition) return disposition
   }
 
@@ -345,8 +349,10 @@ async function updateOutboundAck(input: {
   const outbound = candidate(input.outboundMatch)
 
   const correlatedSendId = input.outboundMatch.correlatedOutboundMessageId ?? null
-  if (input.outboundMatch.entityType === 'outbound_request') {
-    outboundRequestId = input.outboundMatch.entityId
+  if (input.decidedContrl && (!negativeReplay || !correlatedSendId || classification.family !== 'CONTRL')) return 'stale_replay'
+  const decidedMessage = input.decidedContrl && input.outboundMatch.entityType === 'ediel_message'
+  if (input.outboundMatch.entityType === 'outbound_request' || decidedMessage) {
+    if (!decidedMessage) outboundRequestId = input.outboundMatch.entityId
     if (!negative) {
       // A negative technical/application outcome recorded on the request's outbound originals is final for ACK processing even when
       // the request row itself was not moved: a later positive receipt is an outcome conflict, never a flip to positive.
@@ -361,7 +367,8 @@ async function updateOutboundAck(input: {
       // still its latest original (and, for replays, still before this outcome).
       const { data, error } = await latestSendGuardDb.rpc('gridex_apply_negative_ack_to_latest_send_v1', {
         p_company_id: input.companyId,
-        p_outbound_request_id: outboundRequestId,
+        // Vid ett manuellt beslut är detta det sparade målets id. En direktträff har filen själv som mål.
+        p_outbound_request_id: input.outboundMatch.entityId,
         p_outbound_message_id: correlatedSendId,
         p_status: classification.family === 'CONTRL' ? 'syntax_rejected' : 'application_rejected',
         p_allowed_statuses: negativeReplay
@@ -380,12 +387,13 @@ async function updateOutboundAck(input: {
       if (data === 'superseded_send') return 'superseded_send'
       if (data === 'status_mismatch' && negativeReplay) return 'stale_replay'
       if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
+      if (decidedMessage) return 'applied'
     } else if (correlatedSendId) {
       // Atomic counterpart for a positive ACK: a superseded send never moves the request;
       // business responses and rejections keep their existing late-ACK/conflict handling.
       const { data, error } = await latestSendGuardDb.rpc('gridex_apply_positive_ack_to_latest_send_v1', {
         p_company_id: input.companyId,
-        p_outbound_request_id: outboundRequestId,
+        p_outbound_request_id: input.outboundMatch.entityId,
         p_outbound_message_id: correlatedSendId,
         p_status: classification.family === 'CONTRL' ? 'syntax_accepted' : 'application_accepted',
         p_response_payload: {
@@ -487,7 +495,8 @@ async function updateOutboundAck(input: {
     return 'applied'
   }
 
-  if (outboundRequestId || input.outboundMatch.entityType === 'ediel_message') {
+  // Ett manuellt beslut skrev redan filen under samma lås som försöket och eventuell begäran.
+  if (!input.decidedContrl && (outboundRequestId || input.outboundMatch.entityType === 'ediel_message')) {
     const outboundMessages = supabaseService.from('ediel_messages').update({
       ...columns,
       related_message_id: input.inboundEdielMessageId,
@@ -497,21 +506,8 @@ async function updateOutboundAck(input: {
         ? ['id', correlatedSendId] as const
         : [outboundRequestId ? 'outbound_request_id' : 'id', outboundRequestId ?? input.outboundMatch.entityId] as const))
     // A negative replay never overwrites an outbound message that has since moved on.
-    if (input.decidedContrl) {
-      // Ett omtag får slutföra just det sparade beslutet. Noll träffar är ingen avvisning.
-      const { data, error } = await outboundMessages
-        .is('acknowledged_at', null)
-        .or(`ack_outcome.is.null,and(ack_outcome.eq.negative,related_message_id.eq.${input.inboundEdielMessageId})`)
-        .or(`contrl_status.is.null,contrl_status.in.(pending,not_required,sent),and(contrl_status.eq.rejected,related_message_id.eq.${input.inboundEdielMessageId})`)
-        .or('aperak_status.is.null,aperak_status.in.(pending,not_required,sent)')
-        .or('utilts_err_status.is.null,utilts_err_status.in.(pending,not_required,sent)')
-        .select('id').maybeSingle()
-      if (error) throw error
-      if (data?.id !== correlatedSendId) return 'outcome_conflict'
-    } else {
-      const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
-      if (error) throw error
-    }
+    const { error } = await (negativeReplay ? outboundMessages.or('ack_outcome.is.null,ack_outcome.eq.negative') : outboundMessages)
+    if (error) throw error
   }
 
   if (!negative || input.outboundMatch.entityType !== 'outbound_request') return 'applied'
@@ -690,6 +686,9 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     return { status: 'manual_review', matchStatus: 'ack_identity_conflict', inboundEdielMessageId: null }
   }
 
+  if (persistence?.status === 'held_after_resend') {
+    return { status: 'manual_review', matchStatus: 'negative_contrl_after_resend', inboundEdielMessageId }
+  }
   if (persistence?.status === 'exact_replay') {
     // The original e-mail may have persisted the inbound ACK and failed before the
     // outbound update; a replay re-applies the same idempotent outbound transition.
