@@ -30,7 +30,9 @@ const OTHER_FEE_CODES = ['monthly_fee', 'fixed_monthly_fee', 'start_fee', 'break
   'fixed_price', 'green_energy_fee', 'green_fee', 'elcertificate_fee', 'balancing_fee', 'environmental_fee']
 const MONTHLY_FEE_WORDS = /månadsavgift|manadsavgift/
 // En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är däremot en vanlig månadsavgift.
-const PAPER_MONTHLY_WORDS = /m[åa]nadsavgift( för (att få )?(en )?| ?[:(–-] ?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår|inkl|utan|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift/
+// "Inkl." och "utan" räknas bara när de gäller fakturan: "(inkl. moms)" och "(utan moms)" säger inget om den, och "ingår ej" är en avgift.
+// Står fakturan i en egen sats efter månadsavgiften, "Månadsavgift (pappersfaktura ingår ej)", gäller avgiften elavtalet.
+const PAPER_MONTHLY_WORDS = /m[åa]nadsavgift( för (att få )?(en )?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift/
 
 /**
  * Är priskomponenten en avgift för fakturan, på papper eller elektroniskt? Läser både sparade rader och prismotorns.

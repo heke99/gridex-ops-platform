@@ -96,3 +96,21 @@ export function componentRunsInPeriod(component: Dated & { metadata?: Record<str
   const campaignEnd = addMonthsIso(startsOn, duration);
   return !campaignEnd || Date.parse(period.periodStart) < Date.parse(campaignEnd);
 }
+
+/**
+ * Äldre erbjudanden sparade mallens sista säljdag som slutdatum på priset. Dagen säger när avtalet slutar säljas, inte när
+ * kundens pris slutar gälla. Offertens årskostnad och fakturan läser därför raden utan den dagen. Ett tillägg från mallen
+ * har en egen valpolicy och ett eget slutdatum, och det behålls.
+ */
+export function withoutLastSaleDay<Row extends Dated & { selectionPolicy?: string | null }>(
+  rows: Row[], lastSaleDay: string | null | undefined, periodEnd: string,
+): { rows: Row[]; warning: string | null } {
+  const day = lastSaleDay?.slice(0, 10);
+  const carries = (row: Row) => Boolean(day) && !row.selectionPolicy && row.validTo?.slice(0, 10) === day;
+  if (!day || !rows.some(carries)) return { rows, warning: null };
+  return {
+    rows: rows.map((row) => carries(row) ? { ...row, validTo: null } : row),
+    warning: boundaryTimestamp(day, true)! < Date.parse(periodEnd)
+      ? `Erbjudandets sista säljdag är ${day}. Dagen står också som slutdatum på priset, men priset slutar inte gälla då. Det räknas därför även efter den dagen.` : null,
+  };
+}

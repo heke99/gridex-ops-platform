@@ -325,7 +325,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const [period, effects] = companyId && archivedFile && isVersionedExport
     ? await Promise.all([
         loadInvoiceFilePeriodReconciliation(companyId, archivedFile).catch(() => null),
-        handoffPending ? Promise.resolve(null) : loadInvoiceFileEffects(companyId, archivedFile.id, archivedFile.row_count).catch(() => null),
+        handoffPending ? Promise.resolve(null) : loadInvoiceFileEffects(companyId, archivedFile.id, archivedFile.row_count, archivedFile.environment).catch(() => null),
       ])
     : [null, null]
   const legacyLockNotice = companyId && user && archivedFile && isLegacyArchive && archivedFile.billing_month === selectedMonth
@@ -538,7 +538,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             <p className="mt-1" role={period.retryingAfterFailure ? 'alert' : undefined}>
               {period.retryingAfterFailure
                 ? 'Senaste avstämningen kunde inte slutföras. Den väntar på ett nytt försök.'
-                : period.awaitingHandoff ? 'Månadslåsningen väntar på att någon bekräftar att filen är lämnad.' : RECONCILIATION_LABELS[period.status]}
+                : period.awaitingHandoff ? 'Månadslåsningen väntar på att någon bekräftar att filen är lämnad.'
+                : period.awaitingUndo ? 'Månadslåsningen väntar tills ingen fil i månaden går att ångra längre.' : RECONCILIATION_LABELS[period.status]}
             </p>
           </section>
         ) : isVersionedExport || legacyLockNotice ? (
@@ -557,7 +558,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                 ? 'Äldre exportstatus kunde inte uppdateras. Den väntar på ett nytt försök.'
                 : EXPORT_EFFECTS_LABELS[effects.status]}
             </p>
-            <p className="mt-1">Sparade fakturahändelser {effects.eventCount} av {effects.expectedEventCount}.</p>
+            <p className="mt-1">{effects.expectedEventCount ? `Sparade fakturahändelser ${effects.eventCount} av ${effects.expectedEventCount}.` : 'Testfil: inga händelser skickas till bolagets system.'}</p>
             {effects.missingFanoutCount > 0 ? (
               <p role="alert" className="mt-1">
                 Köpost saknas för {effects.missingFanoutCount} {effects.missingFanoutCount === 1 ? 'fakturahändelse' : 'fakturahändelser'}.
