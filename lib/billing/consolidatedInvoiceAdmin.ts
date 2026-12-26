@@ -48,7 +48,7 @@ type Review = {
   currency: string
   totalAmount: number
   amountToPay?: number
-  /** Utkastets låsta pris har en avgift för fakturan, så det kan bara makuleras. */
+  /** Utkastets låsta pris har en avgift för fakturan, så det kan inte utfärdas. */
   invoiceFeeLocked?: boolean
   sources: ReviewSource[]
 }
@@ -127,7 +127,8 @@ export async function readConsolidatedInvoiceReviewsForAdmin(selection: ReviewSe
   }))
 }
 
-async function consolidatedInvoiceActionInput(input: { invoiceId: string; reviewHash: string }) {
+/** Inloggad person med ändringsbehörighet i det valda bolaget. Bolaget kommer aldrig från formuläret. */
+export async function requireInvoiceActionScope() {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Du måste vara inloggad.')
@@ -138,6 +139,11 @@ async function consolidatedInvoiceActionInput(input: { invoiceId: string; review
     throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
   }
   await requireCompanyOperationalForWrites(companyId)
+  return { user, companyId }
+}
+
+async function consolidatedInvoiceActionInput(input: { invoiceId: string; reviewHash: string }) {
+  const { user, companyId } = await requireInvoiceActionScope()
   const invoiceId = input.invoiceId.toLowerCase()
   const reviewHash = input.reviewHash
   if (!uuid.test(invoiceId) ||
@@ -202,7 +208,6 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
 const voidErrors: Record<string, string> = {
   invoice_group_void_forbidden: 'Du saknar behörighet att makulera fakturautkast i valt bolag.',
   invoice_group_void_input_invalid: 'Ange en motivering på 5 till 1000 tecken.',
-  invoice_group_void_not_needed: 'Utkastet har ingen låst fakturaavgift och makuleras inte här.',
   invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
   invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
   invoice_group_not_reviewable: 'Fakturan är redan utfärdad eller skickad och kan inte makuleras.',
@@ -212,7 +217,7 @@ const voidErrors: Record<string, string> = {
   protected_customer_handler_required: 'Kundens uppgifter är begränsade. Åtgärden kräver en handläggare med särskild behörighet.',
 }
 
-/** Makulerar ett outfärdat utkast vars låsta pris har en avgift för fakturan. Databasen prövar allt och släpper underlagen. */
+/** Makulerar ett outfärdat utkast, med eller utan låst fakturaavgift. Databasen prövar allt och släpper underlagen och priset. */
 export async function voidInvoiceFeeGroupDraftForAdmin(input: { invoiceId: string; reviewHash: string; reason: string }) {
   const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
   const { data, error } = await supabaseService.rpc('gridex_void_invoice_fee_group_draft_v1' as never, {

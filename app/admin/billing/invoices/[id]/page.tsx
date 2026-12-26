@@ -17,11 +17,13 @@ import { hasProductionOffset, readProductionOffsets } from '@/lib/production/inv
 import { readInvoiceCreditTotals } from '@/lib/customer-portal/invoiceCreditTotals'
 import { CREDIT_UNREADABLE_LABEL, isCreditUnreadable, isPartlyCreditedInvoice } from '@/lib/customer-portal/format'
 import { readSettledInvoice } from '@/lib/billing/settledInvoiceDelivery'
+import { INVOICE_DRAFT_VOID_MESSAGES } from '@/lib/billing/invoiceDraftVoidMessages'
 import InvoiceCorrectionPreparationPanel from './InvoiceCorrectionPreparationPanel'
+import VoidInvoiceDraftPanel from './VoidInvoiceDraftPanel'
 
 export const dynamic = 'force-dynamic'
 
-type Props = { params: Promise<{ id: string }> }
+type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ draft_void?: string | string[] }> }
 type Row = Record<string, unknown>
 
 function text(value: unknown): string | null {
@@ -75,7 +77,7 @@ function invoicePathLabel(path: { provider: string | null; environment: string |
   return `${provider} · ${environment}`
 }
 
-export default async function InvoiceReviewDetailPage({ params }: Props) {
+export default async function InvoiceReviewDetailPage({ params, searchParams }: Props) {
   const admin = await requirePermissionServer('billing_underlay.read')
   const isPlatformAdmin = isPlatformAdminContext(admin)
   const { id } = await params
@@ -132,6 +134,18 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
     }
   }
 
+  // Bara ett utkast som inte har lämnat systemet. Databasen prövar samma sak igen.
+  let voidable: string | null = null
+  if (invoiceId && invoice.status === 'draft' && detail.item.status === 'pending' && !fileExport && !reservation && !detail.reservationReadFailed && user?.id === admin.userId) {
+    try {
+      if (await canPresentOperationalAction(['billing_underlay.export'], companyId)) voidable = invoiceId
+    } catch (error) {
+      unstable_rethrow(error)
+    }
+  }
+  const voidCode = (await searchParams)?.draft_void
+  const voidError = typeof voidCode === 'string' && Object.hasOwn(INVOICE_DRAFT_VOID_MESSAGES, voidCode) ? INVOICE_DRAFT_VOID_MESSAGES[voidCode] : null
+
   return (
     <div className="min-h-screen bg-slate-50/60">
       <AdminHeader
@@ -148,6 +162,8 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             {credited ? (isCreditUnreadable(credited) ? CREDIT_UNREADABLE_LABEL : partlyCredited ? 'Delvis krediterad' : 'Krediterad') : reservation ? 'Tidigare reservation' : awaitingProjection ? 'Faktura förbereds' : fileExport ? fileExport.label : detail.lifecycleStage === 'dispatched' ? 'Skickad' : approvalStatus === 'approved' ? 'Godkänd' : 'Väntar på granskning'}
           </span>
         </div>
+
+        {voidError ? <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{voidError}</p> : null}
 
         {detail.priceWarnings.length > 0 ? (
           <p id="price-warning" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -346,6 +362,7 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
             </dl>
           </div>
         </section>
+        {voidable ? <VoidInvoiceDraftPanel invoiceId={voidable} itemId={id} billingMonth={billingMonth} /> : null}
       </main>
     </div>
   )

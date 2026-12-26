@@ -427,6 +427,10 @@ export const CASES: Record<string, Case | Case[]> = {
     prepare: () => `set local session_replication_role=replica; update public.customer_contracts set consolidated_invoice=true;
       update public.billing_underlays set underlay_year=2026,underlay_month=12,energy_direction='consumption',settlement_type='invoice';
       update public.pricing_runs set status='success'; set local session_replication_role=origin;` },
+  // Uppgiften gäller underlaget i båda bolagen. Egna id når kontrollen av rättelsen, andras stannar på att de saknas.
+  gridex_release_corrected_underlay_v1: { args: () => ({ p_action: 'void_draft' }), prepare: () => `update public.customer_operation_tasks t set task_type='billing_underlay_correction_review',status='open',
+    customer_id=u.customer_id,metering_point_id=u.metering_point_id,metadata=jsonb_build_object('billingUnderlayId',u.id) from public.billing_underlays u where u.company_id=t.company_id` },
+  gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),

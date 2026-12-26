@@ -39,6 +39,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
       <h2 id="invoice-group-heading" className="font-semibold text-slate-950">{visible.some(row => row.reviewType) ? 'Samlingsfakturor och prisperioder' : 'Samlingsfakturor'}</h2>
       {visible.map(row => {
         const priceSeries = row.reviewType === 'test_price_series'
+        const feeLocked = row.invoiceFeeLocked || feeLockedInvoiceId === row.invoiceId
         const showCorrection = canPrepareCorrection && !priceSeries && row.invoiceNumber?.trim() &&
           ['issued', 'sent', 'paid', 'overdue'].includes(row.status)
         const money = new Intl.NumberFormat('sv-SE', { style: 'currency', currency: row.currency })
@@ -95,7 +96,7 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 </form>
               </div>
             ) : null}
-            {(row.invoiceFeeLocked || feeLockedInvoiceId === row.invoiceId) && !priceSeries && canApprove && ['pending_review', 'approved', 'cancelled'].includes(row.status) ? (
+            {feeLocked && !priceSeries && canApprove && ['pending_review', 'approved', 'cancelled'].includes(row.status) ? (
               <form action={voidInvoiceFeeGroupDraftAction} className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
                 <p>{row.status === 'cancelled' ? 'Utkastet är avbrutet och har en låst avgift för fakturan. Priset är fortfarande låst, så månaden kan inte räknas om. Makulera utkastet,' : 'Utkastet har en låst avgift för fakturan och kan inte utfärdas. Makulera det,'} beräkna månadens underlag på nytt och förbered fakturorna igen. Utkastet sparas som makulerat. Ett avdrag för produktion släpps och räknas in i nästa faktura.</p>
                 <input type="hidden" name="billing_month" value={row.billingMonth} />
@@ -106,6 +107,21 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 </label>
                 <button className="rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white">Makulera utkastet och släpp priset</button>
               </form>
+            ) : null}
+            {!feeLocked && !priceSeries && canApprove && ['pending_review', 'approved', 'cancelled'].includes(row.status) ? (
+              <details className="rounded-lg border border-slate-200 p-3" open={row.status === 'cancelled'}>
+                <summary className="cursor-pointer font-semibold">Makulera utkastet</summary>
+                <form action={voidInvoiceFeeGroupDraftAction} className="mt-2 space-y-2">
+                  <p>{row.status === 'cancelled' ? 'Utkastet är avbrutet men håller fortfarande månaden. Makulera det, ' : 'Utkastet är inte utfärdat. Makulera det om månaden ska räknas om, '}beräkna månadens underlag på nytt och förbered fakturorna igen. Utkastet sparas som makulerat och de låsta priserna släpps. Ett avdrag för produktion räknas in i nästa faktura.</p>
+                  <input type="hidden" name="billing_month" value={row.billingMonth} />
+                  <input type="hidden" name="invoice_id" value={row.invoiceId} />
+                  <input type="hidden" name="review_hash" value={row.reviewHash} />
+                  <label className="block">Motivering
+                    <input name="reason" required minLength={5} maxLength={1000} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2" />
+                  </label>
+                  <button className="rounded-lg border border-slate-300 px-3 py-2 font-semibold">Makulera</button>
+                </form>
+              </details>
             ) : null}
             {row.status === 'pending_review' && canApprove ? (
               <form action={approveReview}>
