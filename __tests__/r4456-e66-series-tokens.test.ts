@@ -93,7 +93,7 @@ it('fel i filen ger samma utfall: segment som saknas, är dubbla eller hör till
 
 it('färdiga läsningar före låset är samma serier, och gäller bara exakt den prövade filen och serien', async () => {
   const hash = (text: string) => row<string>("select encode(sha256(convert_to($1,'UTF8')),'hex') r", [text])
-  const LARGE = 40
+  const LARGE = 50
   expect(Buffer.byteLength(wire(LARGE))).toBeGreaterThan(32_768)
   // En dubbel IDE och en serie som saknar egna värden finns med.
   const broken = recountEdifactUnt(wire(LARGE).replace(`IDE+24+${reference(5)}'`, `IDE+24+${reference(4)}'`).replace("UNT+1+1'", "IDE+24+TOM'UNT+1+1'"))
