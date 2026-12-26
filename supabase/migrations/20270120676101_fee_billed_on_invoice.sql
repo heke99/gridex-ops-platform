@@ -34,7 +34,8 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   SELECT coalesce((SELECT string_agg(code,' ' ORDER BY n) FROM codes WHERE code<>''),'') AS codes,
    -- Behåll gränsen mellan två namn men ta bort tomma fält.
    coalesce(string_agg(label,chr(10) ORDER BY n),'') AS raw_names,
-   'pappersfaktur[a-zåäö]*|pappers[ _\n-]?avgift|paper[ _\n-]?invoice|invoice[ _\n-]?(administration[ _\n-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _\n-]?)?avgift|((avgift|tillägg|kostnad|porto)\s(för|per)|utskick\sav)\s((?!(e-?)?fakturer(as|ad|at|ade|ades|ats)(?![a-zåäö])|(\s(på|med|utan)\s((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens|elektronisk)\s)*(e-|[a-zåäö]*)|\s(i|till|vid|via)\sslut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|(avgift|tillägg|kostnad|porto)\sför\s([a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]*[ \n]på[ \n][a-zåäö \n]*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|avi(serings)?[ _\n-]?avgift' AS fee,
+   -- Avsluta varje fras vid första fakturaordet även om den sträcker sig över flera fält.
+   'pappersfaktur[a-zåäö]*|pappers[ _\n-]?avgift|paper[ _\n-]?invoice|invoice[ _\n-]?(administration[ _\n-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _\n-]?)?avgift|((avgift|tillägg|kostnad|porto)\s(för|per)|utskick\sav)\s((?!faktur|(\s(på|med|utan)\s((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens|elektronisk)\s)*(e-|[a-zåäö]*)|\s(i|till|vid|via)\sslut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|(avgift|tillägg|kostnad|porto)\sför\s((?![a-zåäö]*faktur)[a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]*[ \n]på[ \n]((?!faktur)[a-zåäö \n])*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|avi(serings)?[ _\n-]?avgift' AS fee,
    '((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska)[ \n])*(e-?)?faktur[a-zåäö]*([ _-]?|\n(?!avgift\sför\s))(administrations?[ _\n-]?)?avgift' AS split_fee,
    '(avgift|tillägg|kostnad|porto)\sför\s(att\s(e-?)?faktureras(?![a-zåäö])|(betalning|att\sbetala)\s(på|med)\s((en|din|er|vår|elektronisk)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))' AS delivery_fee,
    '(^|\n)(?<![:(–-]\s)(extra\s|administrations|m[åa]nads)?' AS fee_start,
@@ -44,7 +45,7 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  ), charges AS (
   -- Avgränsa bara det som uttryckligen ingår. Moms och övriga namn på raden bevaras.
   SELECT words.*, regexp_replace(raw_names,
-   '(?<![a-zåäö])(inkl(\.|usive|uderar|uderas|uderad|uderat|uderade)?|utan|ingen|inga)\s((en|din|er|varje|extra|elektronisk)\s)*(' || fee || '|' || delivery_fee || '|' || split_fee || '|(e-?)?faktur[a-zåäö]+)', '#', 'g') AS lines
+   '(?<![a-zåäö])(inkl(\.|usive|uderar|uderas|uderad|uderat|uderade)?|utan|ingen|inga)\s((en|den|din|er|vår|dina|era|våra|varje|extra|elektronisk|elektroniska)\s)*(' || fee || '|' || delivery_fee || '|(e-?)?faktur[a-zåäö]+)', '#', 'g') AS lines
   FROM words
  )
  SELECT CASE
