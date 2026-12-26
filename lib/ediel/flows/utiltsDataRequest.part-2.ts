@@ -46,6 +46,7 @@ import { findActiveMeteringPermissionForUtiltsMessage } from '@/lib/onboarding/i
 
 import { validateUtiltsPersistenceResults, buildUtiltsTransactionPersistencePayload, persistUtiltsTransactionResults, storedUtiltsConsumptionVersionState, prepareUtiltsPersistenceRpcArguments, resolveUtiltsTransactionId, storedUtiltsConsumption } from '@/lib/ediel/utilts/transactionPersistence'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
+import { E66SupplyRead } from '@/lib/ediel/utilts/e66SupplyPeriod'
 import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAfterStore'
 
 
@@ -339,6 +340,12 @@ async function processInboundUtiltsMessageOnce(params: {
   const pointDelivery = Boolean(params.commitDurableE66PointDelivery) && message.message_code === 'E66' && projection.facts.transactions.length > 1
   const pause = () => pointDelivery && params.mayContinuePointDelivery?.() === false
   const deferred = { message, matchedDataRequest: null, ackIds: [] }
+  const supplyPaused = Symbol('e66_supply_paused')
+  const supply = pointDelivery ? new E66SupplyRead(() => { if (pause()) throw supplyPaused }) : undefined
+  const interrupted = (cause: unknown) => {
+    if (cause === supplyPaused) return null
+    throw cause
+  }
   const transactionMatches = await matchUtiltsTransactionsForTenant({
     mayReadPoints: params.mayContinuePointDelivery,
     onPointReadError: params.reviewDurableE66Points ? point => pointReadErrors.push(point) : undefined,
@@ -368,12 +375,14 @@ async function processInboundUtiltsMessageOnce(params: {
   const canonicalLinks = await linkInboundUtiltsMessageCanonically({
     actorUserId,
     message,
+    supply,
     transactionMatches,
     projection,
     persistSourceLink: false,
     ...(params.commitDurableE66PointDelivery ? { severalSeries: true } : {}),
     ...(params.noteDurableE66RequestDeviation && !classifyMixed ? { receiveWithoutRequest: true } : {}),
-  })
+  }).catch(interrupted)
+  if (!canonicalLinks || pause()) return deferred
   // The values are received and answered as usual, and the deviation is recorded internally.
   const { requestDeviation } = canonicalLinks
   if (requestDeviation) await params.noteDurableE66RequestDeviation?.(requestDeviation)
@@ -539,7 +548,7 @@ async function processInboundUtiltsMessageOnce(params: {
     return prepareUtiltsConsumptionContracts({ message: runtimeSourceMessage, runtime, policy: canonicalPolicy,
       matches: transactionMatches, dataRequest, sentRequestPeriod: canonicalLinks.sentRequestPeriod, fallback, allowConsumption: true,
       pointOwnersRead: pointDelivery && Boolean(params.reviewDurableE66Points) && projection.facts.messageCode === 'E66' && !pointReadErrors.length,
-      requestedTransactions })
+      requestedTransactions, supply }).catch(interrupted)
   }
   // Two positive IDEs are not a partially rejected delivery. Preserve the
   // entire source for AV10 review until its independent effects are resolved.
@@ -552,6 +561,7 @@ async function processInboundUtiltsMessageOnce(params: {
       transactionDispositions.length === 2 && transactionDispositions.every(tx =>
         tx.disposition === 'accepted' && tx.responseType === 'positive_aperak' && !tx.issueCodes.length)) {
     const prepared = await prepareCurrentContracts()
+    if (!prepared || pause()) return deferred
     const pair = separatePeakReviewPair(message.raw_payload, prepared)
     if (pair) {
       // The queue owns the physical IDEs and the independent energy observation.
@@ -605,7 +615,7 @@ async function processInboundUtiltsMessageOnce(params: {
   if (deliverPoints && companyId && params.commitDurableE66PointDelivery) {
     if (pause()) return deferred
     const contracts = await prepareCurrentContracts(answersSeveral ? new Set(canonicalLinks.requestedTransactions) : undefined)
-    if (pause()) return deferred
+    if (!contracts || pause()) return deferred
     if (ackPlan.shouldSendContrl && ackPlan.contrlOutcome === 'positive') {
       await captureOwnedE66TechnicalSyntax(message, actorUserId)
     }
@@ -725,6 +735,7 @@ async function processInboundUtiltsMessageOnce(params: {
   if (companyId && messageCode && transactionDispositions.length > 0) {
     const dataRequest = canonicalLinks.matchedDataRequest
     const contracts = await prepareCurrentContracts()
+    if (!contracts || pause()) return deferred
     const command: Parameters<typeof persistUtiltsTransactionResults>[0] = {
       actorUserId,
       companyId,
