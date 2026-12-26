@@ -200,6 +200,7 @@ async function createAckBlockedEvent(params: {
 }
 
 type CreateAckInput = {
+  answerOnly?: true;
   checkTime?: () => void;
   heldReply?:HeldProdatReply;
   actorUserId: string;
@@ -236,8 +237,11 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
       try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
         payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
           messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
-      catch(error){await createAckBlockedEvent({error,checkTime:params.checkTime,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
-        reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
+      catch(error){
+        if(!params.answerOnly)await createAckBlockedEvent({error,checkTime:params.checkTime,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+          reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});
+        throw error;
+      }
       return ack;
     }
     params.onProtectedExisting?.();
@@ -271,6 +275,8 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
         messageCode: params.sourceMessage.message_code,
       },
     }).catch(async (error) => {
+      // Vid svar på en kopia loggar det tekniska steget felet och lämnar kopian kvar för omförsök.
+      if (params.answerOnly) throw error;
       await createAckBlockedEvent({ error,
         checkTime: params.checkTime,
         actorUserId: params.actorUserId,
@@ -1129,7 +1135,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
         const capturedSyntax=await captureEdielTechnicalSyntaxAckEvidence(endpoint.companyId,message.id,{actorUserId,phase:'prepare'});
         let protectedExistingTechnicalAck=false;
         checkTime?.();
-        const technicalAck=await createAckIfMissing({checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',outcome:syntax.ok?'positive':'negative',
+        const technicalAck=await createAckIfMissing({answerOnly:params.answerOnly,checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',outcome:syntax.ok?'positive':'negative',
           onCreated:id=>{createdTechnicalAckId=id;},
           onProtectedExisting:()=>{protectedExistingTechnicalAck=true;}});
         const qualifiedSyntax=technicalSyntaxAckQualification({evidence:capturedSyntax,companyId:endpoint.companyId,
@@ -1151,16 +1157,17 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       if(securityRefusal)throw securityRefusal;
       await createAckBlockedEvent({error,checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
+      // En äldre CONTRL kan redan ligga i utkorgen. Kopian måste få försöka igen även när felet inte är ett lås eller tidsavbrott.
+      if(params.answerOnly) {
+        if(isInterruption(error))return message; // watchAnswers rapporterar avbrottet.
+        throw error;
+      }
     }
   }
   // Ett original utan bolag har inget innehåll att behandla. Dess negativa APERAK väntar på samma väg som CONTRL.
   if(params.answerOnly&&!protectedIntake)return message;
-  // Köningen av CONTRL kan ha tagit den sista tiden. Låt watchAnswers först rapportera ett eventuellt låsfel.
-  try { checkTime?.(); }
-  catch(error) {
-    if(error===SAME_MAIL_DEADLINE)return message;
-    throw error;
-  }
+  // Köningen av CONTRL kan ha tagit den sista tiden.
+  checkTime?.();
 
   if(interchangeReuse.length&&!selectedSyntax.ok){
     await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
@@ -1184,14 +1191,20 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
 
   if(protectedIntake) {
     checkTime?.();
+    const file = isInterchangeFile(message.raw_payload);
     await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
-      message:isInterchangeFile(message.raw_payload)?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
+      message:file?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
         :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
     // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
-    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload)) {
+    if(message.message_family==='PRODAT'&&!file) {
       checkTime?.();
-      await answerWrongRecipient({checkTime,actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+      if(acceptedTechnicalAcknowledgementCompanyId) {
+        await answerWrongRecipient({checkTime,actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+      } else if(params.answerOnly&&selectedSyntax.ok) {
+        // Ett senare uppslag av adressens ägare i utkorgskontrollen kan inte ersätta ett uteblivet svar här.
+        throw new Error('same_mail_technical_ack_unavailable');
+      }
     }
     return message;
   }
