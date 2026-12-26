@@ -1,5 +1,3 @@
-import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE } from '@/lib/pricing/lockRefusal'
-
 export const invoiceGroupPreparationMessages = {
   price_timeline_invoice_review_required: 'Avtalets prisversioner har ändrats. Läs om prisunderlaget före attest.',
   invoice_group_prepare_failed: 'Samlingsfakturan kunde inte beredas. Kontrollera valda underlag.',
@@ -13,7 +11,7 @@ export const invoiceGroupPreparationMessages = {
   invoice_group_site_mismatch: 'Kund, anläggning och mätpunkt stämmer inte för alla underlag.',
   invoice_group_price_not_locked: 'Priset kunde inte räknas och låsas för en vald anläggning. Samlingsfakturan skapas inte. Kontrollera underlagets pris och förbered fakturorna igen.',
   once_fee_already_charged: 'En engångsavgift har redan tagits ut i en annan beräkning. Inget nytt pris har låsts. Förbered fakturorna igen.',
-  once_fee_duplicate_key: DUPLICATE_ONCE_FEE_LOCK_MESSAGE,
+  once_fee_duplicate_key: 'Två avgifter i avtalet har samma kod och får bara tas ut en gång var. Inget nytt pris har låsts. Rätta avtalets pris och förbered fakturorna igen.',
   invoice_group_price_money_receipt_required: 'En vald anläggning saknar ett låst priskvitto för den nya momsregeln. Beräkna om underlaget och lås priset igen före attest.',
   invoice_group_calculation_changed: 'Det låsta fakturaunderlaget har ändrats. Läs om och granska samlingsfakturan igen.',
   invoice_group_delivery_missing: 'Bekräftad fakturamottagare eller leveransväg saknas på en vald anläggning.',
