@@ -39,7 +39,7 @@ export async function sweepEdielBusinessExpectations(input: { actorUserId: strin
       let visited=false
       for(const owner of [{watch:'business' as Watch,read:readEdielBusinessExpectations,expire:expireEdielBusinessExpectations},
         {watch:'metering_method' as Watch,read:readEdielMeteringMethodExpectations,expire:expireEdielMeteringMethodExpectations}]) {
-       if(!watched.has(`${companyId}:${environment}:${owner.watch}`)) continue
+       if(!watched.has(`${companyId}:${environment}:${owner.watch}`)) { visited = true; continue } // Kontrollerad: inget väntar.
        let operation: 'read' | 'expire' = 'read'
        try {
         // Each source owner reconciles its own committed responses and calendar.
