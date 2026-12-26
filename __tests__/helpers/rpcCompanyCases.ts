@@ -180,6 +180,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_read_invoice_file_handoffs_v1: { args: pick => ({ p_file_ids: [pick('public.invoice_export_files')] }), prepare: () => handoffDone },
   gridex_confirm_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffFile },
   gridex_reconcile_invoice_export_period_v1: { args: handoffArgs },
+  gridex_read_invoice_export_effects_v1: { args: handoffArgs, prepare: () => `${handoffDone}; insert into gridex_invoice_file_archive.legacy_projection_jobs(company_id,file_id) select h.company_id,h.file_id from gridex_invoice_file_archive.handoffs h` },
   gridex_lock_pricing_run: { args: pick => ({ p_pricing_run_id: pick('pricing_runs') }) },
   gridex_undo_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffDone },
   gridex_close_customer_lifecycle_v1: [{ args: () => ({ p_mode: 'terminate' }) }, { args: () => ({ p_mode: 'move_out', p_create_follow_up_task: true }) }],
