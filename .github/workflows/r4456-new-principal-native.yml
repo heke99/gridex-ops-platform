@@ -50,7 +50,8 @@ jobs:
         # 0: only the checks of the received mail identify the grid company.
         # 1: a synthetic external issuer has also documented the history.
         # Both must reach the invoice underlay.
-        issuer: [0, 1]
+        # 2: the same meter values from an unknown address. Nothing may be stored or billed.
+        issuer: [0, 1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

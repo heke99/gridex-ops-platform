@@ -6,7 +6,7 @@ import { protectedCustomerAccess } from '@/lib/customers/protectedIdentity'
 import { createCommunicationLog, findCommunicationLogByIdempotencyKey } from '@/lib/email/communicationLogs'
 import { getEffectiveSender } from '@/lib/email/companyEmailSettings'
 import { enqueueTenantEmail } from '@/lib/email/emailOutbox'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getCompanyById } from '@/lib/tenant/governance'
 import { readProductionOffsets } from './invoiceOffset'
 import { selfBillingRpc, type Document } from './selfBilling'
@@ -68,7 +68,7 @@ const alone = <T>(scope: Scope, itemId: string, run: () => Promise<T>) =>
 async function queuedMail(scope: Scope, row: Specification) {
   const log = await findCommunicationLogByIdempotencyKey(scope.companyId, `production-specification:${row.itemId}:${row.tries}`)
   if (!log) return { log: null, queued: false }
-  const { data, error } = await supabaseService.from('tenant_email_outbox').select('id').eq('company_id', scope.companyId).eq('communication_log_id', log.id).limit(1)
+  const { data, error } = await tenantSelect(scope.companyId, 'tenant_email_outbox', 'id').eq('communication_log_id', log.id).limit(1)
   if (error) throw error
   return { log, queued: Boolean(data?.length) }
 }

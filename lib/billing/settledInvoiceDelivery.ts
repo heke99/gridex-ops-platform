@@ -10,6 +10,7 @@ import { getEffectiveSender } from '@/lib/email/companyEmailSettings'
 import { enqueueTenantEmail } from '@/lib/email/emailOutbox'
 import { selfBillingRpc } from '@/lib/production/selfBilling'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 
 type Row = Record<string, unknown>
@@ -71,7 +72,7 @@ async function deliver(settled: SettledInvoice, actorUserId: string | null): Pro
   const idempotencyKey = `settled-invoice:${settled.invoice_id}`
   const existing = await findCommunicationLogByIdempotencyKey(settled.company_id, idempotencyKey)
   if (existing) {
-    const queued = await supabaseService.from('tenant_email_outbox').select('id').eq('company_id', settled.company_id).eq('communication_log_id', existing.id).limit(1)
+    const queued = await tenantSelect(settled.company_id, 'tenant_email_outbox', 'id').eq('communication_log_id', existing.id).limit(1)
     if (queued.error) throw queued.error
     if (queued.data?.length) return save('email', 'queued', existing.id)
   }
@@ -108,7 +109,7 @@ export async function settleInvoiceWithNothingToPay(input: { companyId: string; 
     p_company_id: input.companyId, p_export_item_id: input.itemId, p_actor_user_id: input.actorUserId } as never)
   if (error?.message === 'production_zero_invoice_series_missing') {
     const message = 'Fakturan har inget att betala och skickas av bolaget själv. Lägg in bolagets nummerserie för fakturor under Fakturering och försök igen.'
-    const item = await supabaseService.from('invoice_export_items').select('customer_id').eq('company_id', input.companyId).eq('id', input.itemId).single()
+    const item = await tenantSelect(input.companyId, 'invoice_export_items', 'customer_id').eq('id', input.itemId).single<{ customer_id: string | null }>()
     if (item.error) throw item.error
     await leaveBillingReview(input.companyId, { customerId: String(item.data.customer_id), meteringPointId: null }, message, input.actorUserId)
     throw new Error(message)

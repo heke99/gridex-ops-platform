@@ -21,6 +21,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { isCompanyPrefixedStorageObject, normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { buildPortalDatabasePage, decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
@@ -1056,10 +1057,10 @@ async function getInvoices(request: NextRequest, customerReference: string, site
 /** Bara fakturor med avdrag för produktion. */
 async function readAmountsToPay(companyId: string, ids: string[]) {
   if (ids.length === 0) return new Map<string, number>()
-  const { data, error } = await supabaseService.from('customer_invoices').select('id,amount_to_pay')
-    .eq('company_id', companyId).in('id', ids)
+  const { data, error } = await tenantSelect(companyId, 'customer_invoices', 'id,amount_to_pay').in('id', ids)
   if (error) throw error
-  return new Map((data ?? []).filter(row => row.amount_to_pay != null).map(row => [String(row.id), Number(row.amount_to_pay)]))
+  const rows = (data ?? []) as Array<{ id: string; amount_to_pay: number | string | null }>
+  return new Map(rows.filter(row => row.amount_to_pay != null).map(row => [String(row.id), Number(row.amount_to_pay)]))
 }
 
 async function resolveInvoice(companyId: string, invoiceReference: string) {

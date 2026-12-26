@@ -13,7 +13,7 @@ import { computeOutboundAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/ref
 import type { CreateEdielMessageInput, EdielMessageRow } from '@/lib/ediel/types'
 import type { SharingProof, SharingTransaction } from './profileReview'
 import {
-  handOffSModeEndToOutbox, handOffSModeRequestToOutbox, loadEdielCapabilityActivation, prepareSModeEnd, prepareSModeRequest, sModeEffectiveAt, type SModeOutboxDeps,
+  handOffSModeEndToOutbox, handOffSModeRequestToOutbox, loadEdielCapabilityActivation, prepareSModeEnd, prepareSModeRequest, sModeEffectiveAt, sModeSendOpenAt, type SModeOutboxDeps,
 } from './sMode'
 import { renderSModeProdat, type SModeRenderCustomer } from './sModeRender'
 import { buildSModeReportingContext, sModeRouteProfileId, type SModeRequestSource, type SModeRoute } from './sModeReporting'
@@ -46,9 +46,9 @@ async function rpc<T>(deps: SModeRequestDeps, name: string, args: Record<string,
 function authorized<T extends { status: string }>(value: T | Held): asserts value is Exclude<T, Held> {
   if (value.status === 'held') throw new Error((value as Held).missing[0] ?? 'energy_sharing_request_changed')
 }
-function begin(deps: SModeRequestDeps) {
+function begin(deps: SModeRequestDeps, open = sModeEffectiveAt) {
   const now = deps.outbox.now()
-  if (!sModeEffectiveAt(now)) throw new Error('ediel_smode_before_effective_date')
+  if (!open(now)) throw new Error('ediel_smode_before_effective_date')
   return now
 }
 const args = (actor: SModeActor) => ({ p_company_id: actor.companyId, p_actor_user_id: actor.actorUserId, p_environment: actor.environment })
@@ -132,7 +132,7 @@ async function store(deps: SModeRequestDeps, actor: SModeActor, found: SModeRout
 
 /** Lämnar en klar begäran till utkorgen. Två tryck ger ett meddelande. */
 export async function sendSModeRequest(deps: SModeRequestDeps, actor: SModeActor & { requestId: string }) {
-  const now = begin(deps)
+  const now = begin(deps, sModeSendOpenAt)
   const source = await rpc<SModeRequestSource | Held | { status: 'existing' }>(deps, 'gridex_energy_sharing_z13s_handoff_v1', { ...args(actor), p_request_id: actor.requestId })
   if (source.status === 'existing') return { result: 'existing' as const }
   authorized(source)
@@ -153,7 +153,7 @@ export async function sendSModeRequest(deps: SModeRequestDeps, actor: SModeActor
 
 /** Avslutar ett godkänt tillstånd och lämnar avslutet till utkorgen. Utan orsak fortsätter ett avslut som redan är sparat. */
 export async function sendSModeEnd(deps: SModeRequestDeps, actor: SModeActor & { relationId: string, reason: string | null }) {
-  const now = begin(deps)
+  const now = begin(deps, sModeSendOpenAt)
   const draft = await rpc<EndDraft>(deps, 'gridex_energy_sharing_z18s_draft_v1', { ...args(actor), p_relation_id: actor.relationId, p_reason: actor.reason })
   const { fields, relation } = draft, customer = renderCustomer(draft.customer)
   const found = await route(deps, actor, fields)

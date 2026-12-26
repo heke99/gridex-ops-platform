@@ -1,3 +1,4 @@
+import { checkLockedAdditions } from '@/lib/pricing/templateConditions'
 import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { isReplacedUnderlay } from '@/lib/billing/underlayPeriodOverlap'
 import { readBillingRows } from '@/lib/pricing/adminData'
@@ -434,6 +435,7 @@ export async function getInvoiceReviewDetail(input: {
     if (result.error) throw result.error
     priceSnapshot = (result.data as Row | null) ?? null
   }
+  const priceCheck = await checkLockedAdditions({ companyId: input.companyId, underlay: underlayRow, lines: (pricingLines.data ?? []) as Row[] })
   return {
     item,
     underlay: underlayRow,
@@ -446,6 +448,7 @@ export async function getInvoiceReviewDetail(input: {
     ...reservationResult,
     pricingRun: pricingRun.data as Row,
     pricingLines: (pricingLines.data ?? []) as Row[],
+    priceWarnings: priceCheck.warnings,
     priceSnapshot,
     approval,
   }

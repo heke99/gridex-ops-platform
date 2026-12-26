@@ -108,6 +108,19 @@ const smodeDecision = (decision: string): Case => ({ args: pick => ({ p_request_
 /** En avslagen tidigare begäran hos samma motpart i båda bolagen. */
 const prior = both('public.ediel_energy_sharing_s_requests', "environment='test',counterpart='PROV',status='denied',request_points=array['735999000000000101'],sent_at='2026-12-01T00:00:00Z',decided_at='2026-12-02T00:00:00Z',outbox_item_id=gen_random_uuid(),outbox_message_id=gen_random_uuid(),handed_off_at='2026-12-01T00:00:00Z',reserved_at='2026-12-01T00:00:00Z',hold_reason=null,hold_until=null,measurement_method='Z04',product='8716867000030',direction='E17',frequency='D',requested_start='202705010000',fixed_end=null,reference='PROV',queue_key='smode-z13s-'||repeat('a',64),retro_decision=null,retro_decision_ref=null,retro_decided_by=null,retro_decided_at=null,repeat_decision=null,repeat_decision_ref=null,repeat_decided_by=null,repeat_decided_at=null")
 const priorRow = (pick: Pick) => ({ company_id: COMPANY.A, environment: 'test', counterpart: 'PROV', customer_id: pick('customers'), request_points: ['735999000000000101'] })
+/** En begäran och ett tillstånd i bolagets eget läge: klar att lämna, eller lämnad med bolagets eget meddelande. */
+const sharingRequest = (status: 'ready' | 'sent') => `${smode}; ${both('public.ediel_energy_sharing_s_requests r', `environment='test',status='${status}',measurement_method='Z04',product='8716867000030',direction='E17',frequency='D',requested_start='202705010000',fixed_end=null,reference='PROV',queue_key='smode-z13s-'||repeat('a',64),hold_reason=null,hold_until=null,retro_decision=null,retro_decision_ref=null,retro_decided_by=null,retro_decided_at=null,repeat_decision=null,repeat_decision_ref=null,repeat_decided_by=null,repeat_decided_at=null,decided_at=null,` + (status === 'sent'
+  ? "outbox_message_id=(select m.id from public.ediel_messages m where m.company_id=r.company_id order by m.id limit 1),outbox_item_id=gen_random_uuid(),reserved_at='2027-05-02Z',handed_off_at='2027-05-02Z',sent_at='2027-05-02Z'"
+  : 'outbox_message_id=null,outbox_item_id=null,reserved_at=null,handed_off_at=null,sent_at=null'))}`
+const sharingCase = (table: string, key: string, status: 'ready' | 'sent' = 'ready'): Case => ({ args: pick => ({ [key]: pick(table) }), prepare: () => sharingRequest(status) })
+const assignment = both('public.ediel_service_assignments', `environment='test',mode='V',field_sets='{PROV}',object_ids='{PROV}',product_ids='{PROV}',beneficiary_company_id=case company_id when '${COMPANY.A}'::uuid then '${COMPANY.B}'::uuid else '${COMPANY.A}'::uuid end`)
+const sharingAssignment = `${smode}; ${assignment}`
+const relationEnd = (end: string) => `${sharingRequest('ready')}; ${both('public.ediel_energy_sharing_s_relations', `environment='test',permission_ref='PROV',metering_point_id='735999000000000101',grid_area='TES',relation_start='202705010000',decision_time='202705010000',${end},end_confirmed_at=null,end_outbox_message_id=null,end_outbox_item_id=null,end_handed_off_at=null`)};
+  delete from public.customer_protected_identities`
+const sharingEnd = relationEnd('end_source=null,end_at=null,end_time=null,end_reason=null,end_reference=null,end_queue_key=null,end_requested_at=null')
+/** Ett eget avslut som väntar på att lämnas, och bolagets eget förberedda Z18. */
+const sharingEndPending = `${relationEnd("end_source='Z18S',end_at=greatest(start_at,'2027-05-03T00:00:00+02'),end_time='202705030000',end_reason='B80',end_reference='PROV',end_queue_key='smode-z18s-'||repeat('a',64),end_requested_at='2027-05-03T00:00:00+02'")};
+  ${message('PRODAT', 'Z18', 'outbound', "status='prepared'")}`
 const smodeRequest: Case = { args: pick => ({ p_request_id: pick('ediel_energy_sharing_s_requests') }), prepare: () => smode }
 /** En andra kund i bolag A, för funktioner som tar två olika kunder. */
 const SECOND = 'a2222222-2222-4222-8222-222222222222'
@@ -120,6 +133,7 @@ const confirmedAhead = both('public.supplier_switch_requests', "status='accepted
 const ending = (mode: string, endedBy: string): Case => ({ args: () => ({ p_mode: mode, p_ended_by: endedBy, p_switch_reason: 'Syntetiskt skäl för provet' }), prepare: () => confirmedAhead })
 const decision = (type: string, scope: string, table?: string): Case => ({ args: pick => ({ p_decision_type: type, p_scope_type: scope, p_scope_id: table ? pick(table) : null }), prepare: () => confirmedAhead })
 const transition = (patch: (pick: Pick) => Row): Case => ({ args: pick => ({ p_request_id: pick('supplier_switch_requests'), p_patch: patch(pick), p_event: { event_type: 'status_changed', message: 'PROV' } }) })
+const newSwitch = (pick: Pick) => ({ customer_id: pick('customers'), site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), status: 'draft', request_type: 'switch', incoming_supplier_name: 'PROV' })
 const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
 
 /** Saldo och utbetalning för kundens produktion. Varje bokning har ett eget nytt begärans-id. */
@@ -146,8 +160,18 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
   gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  gridex_commit_customer_application_provisioning: { args: pick => ({ p_customer_application_id: pick('website_customer_applications'), p_customer_site_id: pick('customer_sites'), p_metering_point_id: pick('metering_points'),
+    p_power_of_attorney_id: pick('powers_of_attorney'), p_operation_id: '60000000-0000-4000-8000-000000000001', p_state: 'pending_review' }),
+    prepare: () => both('public.powers_of_attorney', "status='signed',revoked_at=null,valid_from=null,valid_to=null") },
+  gridex_create_supplier_switch_v1: [{ args: pick => ({ p_request: { ...newSwitch(pick), power_of_attorney_id: pick('powers_of_attorney') }, p_event: {} }) },
+    { args: pick => ({ p_request: { ...newSwitch(pick), authorization_document_id: pick('customer_authorization_documents'), customer_contract_id: pick('customer_contracts') }, p_event: {} }) },
+    { args: pick => ({ p_request: { ...newSwitch(pick), operation_id: pick('customer_operation_jobs', 'operation_id'), lifecycle_block_id: pick('customer_lifecycle_decisions') }, p_event: {} }) }],
   gridex_transition_supplier_switch_v1: [transition(() => ({ status: 'submitted' })),
-    { ...transition(pick => ({ status: 'accepted', inbound_z04_message_id: pick('ediel_messages') })), prepare: () => message('PRODAT', 'Z04') }],
+    { ...transition(pick => ({ status: 'accepted', inbound_z04_message_id: pick('ediel_messages') })), prepare: () => message('PRODAT', 'Z04') },
+    transition(pick => ({ power_of_attorney_id: pick('powers_of_attorney') })), transition(pick => ({ authorization_document_id: pick('customer_authorization_documents') })),
+    transition(pick => ({ operation_id: pick('customer_operation_jobs', 'operation_id') })),
+    ...[['customer_lifecycle_decision', 'customer_lifecycle_decisions'], ['customer_operation_task', 'customer_operation_tasks'], ['customer_case', 'customer_cases']]
+      .map(([source, table]) => transition(pick => ({ lifecycle_block_source: source, lifecycle_block_id: pick(table) })))],
   gridex_z03l_reception_v1: { args: pick => ({ p_request_id: pick('outbound_requests') }), prepare: () => `${message('PRODAT', 'Z03', 'outbound', "transaction_reference='PROV-LI',message_sent_at='2026-12-01T00:00:00Z'")};
     ${both('public.outbound_requests', "message_code='Z03',request_type='supplier_switch',source_type='supplier_switch_request',sent_at='2026-12-01T00:00:00Z'")};
     update public.outbound_requests r set source_id=s.id from public.supplier_switch_requests s where s.company_id=r.company_id;
@@ -231,6 +255,12 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_ediel_smode_decide_repeat_hold_v1: smodeDecision('release'),
   gridex_ediel_smode_decide_retroactive_v1: smodeDecision('approved'),
   gridex_ediel_smode_outbox_claim_v1: smodeRequest,
+  gridex_energy_sharing_z13s_draft_v1: { args: pick => ({ p_assignment_id: pick('ediel_service_assignments') }), prepare: () => sharingAssignment },
+  gridex_energy_sharing_z13s_handoff_v1: sharingCase('ediel_energy_sharing_s_requests', 'p_request_id'),
+  gridex_energy_sharing_z13s_withdraw_v1: sharingCase('ediel_energy_sharing_s_requests', 'p_request_id'),
+  gridex_energy_sharing_z13s_message_source_v1: sharingCase('ediel_messages', 'p_message_id', 'sent'),
+  gridex_ediel_smode_z18s_outbox_claim_v1: { args: pick => ({ p_relation_id: pick('ediel_energy_sharing_s_relations'), p_message_id: pick('ediel_messages') }), prepare: () => sharingEndPending },
+  gridex_energy_sharing_z18s_draft_v1: { args: pick => ({ p_relation_id: pick('ediel_energy_sharing_s_relations'), p_reason: 'B80' }), prepare: () => sharingEnd },
   gridex_ediel_smode_duplicate_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior.replace("status='denied'", "status='sent'").replace("decided_at='2026-12-02T00:00:00Z'", 'decided_at=null') },
   gridex_ediel_smode_repeat_hold_v1: { args: pick => ({ p_row: priorRow(pick) }), prepare: () => prior },
   gridex_require_outbound_reply_basis_v1: { args: pick => ({ m: { id: null, company_id: COMPANY.A, related_message_id: pick('ediel_messages'), direction: 'outbound', message_family: 'APERAK', environment: 'test' } }) },

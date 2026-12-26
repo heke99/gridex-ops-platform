@@ -1,6 +1,7 @@
 import { updateMeterValueBillingReadiness } from '@/lib/billing/meterValueBillingMatcher'
 import { loadQualifiedBillingValues } from '@/lib/billing/sourceBasis'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 // A delivery may have several accepted IDEs. Evaluate each observation using
 // the ordinary meter-value matcher and its guarded, company-scoped writer.
@@ -14,12 +15,11 @@ export async function readyE66PointDelivery(
   const size = 16
   let after = '00000000-0000-0000-0000-000000000000'
   for (;;) {
-    const { data: values, error } = await supabaseService.from('normalized_metering_values')
-      .select('id,source_metering_value_id,metering_point_id,period_start,period_end,billing_gate_evaluated_at')
-      .eq('company_id', companyId).eq('source_message_id', sourceId).eq('revision_status', 'current')
+    const { data, error } = await tenantSelect(companyId, 'normalized_metering_values', 'id,source_metering_value_id,metering_point_id,period_start,period_end,billing_gate_evaluated_at').eq('source_message_id', sourceId).eq('revision_status', 'current')
       .in('source_transaction_reference', [...storedTransactions]).gt('id', after).order('id').limit(size)
     if (error) throw error
-    if (!values) throw new Error('e66_point_delivery_values_required')
+    if (!data) throw new Error('e66_point_delivery_values_required')
+    const values = data as Array<{ id: string; source_metering_value_id: string | null; metering_point_id: string; period_start: string; period_end: string; billing_gate_evaluated_at: string | null }>
     if (!values.length) return
     after = values[values.length - 1].id
     const pending = values.filter(row => !row.billing_gate_evaluated_at)

@@ -3,6 +3,7 @@ import { readInvoiceReviewPages } from '@/lib/billing/invoiceReviewPages'
 import { instantMicros } from '@/lib/billing/underlayIntervals'
 import type { DispatchProvider, InvoiceProviderEnvironment } from '@/lib/billing/providers/registry'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 /**
  * OPS-1811-08: the monthly approval is a command over the exact selection the
@@ -172,8 +173,7 @@ export async function readInvoiceApprovalSelection(input: {
   for (let offset = 0; offset < itemIds.length; offset += 200) {
     const chunk = itemIds.slice(offset, offset + 200)
     const invoices = await readInvoiceReviewPages(afterId => {
-      const query = supabaseService.from('customer_invoices').select('id,invoice_export_item_id,calculation_snapshot_sha256,amount_inc_vat,amount_to_pay')
-        .eq('company_id', input.companyId).in('invoice_export_item_id', chunk)
+      const query = tenantSelect(input.companyId, 'customer_invoices', 'id,invoice_export_item_id,calculation_snapshot_sha256,amount_inc_vat,amount_to_pay').in('invoice_export_item_id', chunk)
         .order('id', { ascending: true }).limit(200)
       return afterId === null ? query : query.gt('id', afterId)
     }, 'invoice_batch_invoice_cursor_not_advanced')
