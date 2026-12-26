@@ -239,21 +239,38 @@ export async function runInboundEdielMailEngine(
         autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
       }
     };
-    try {
-      const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
-      autoProcessErrors.push(...await draftE66Contrls(e66Scope));
-    } catch (error) {
-      autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
-    }
+    const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
+    const draftContrls = async () => {
+      try {
+        autoProcessErrors.push(...await draftE66Contrls(e66Scope));
+      } catch (error) {
+        autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
+      }
+    };
+    await draftContrls();
     await queueReplies(true);
-    const durableErrors = await mapWithConcurrency(work.scopes, 2, async (scope) =>
-      durableRuntime.runDurableE66Scope(scope, state => {
-        qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
-      }, stopped));
-    autoProcessErrors.push(...durableErrors.flat());
-    // The qualification only drafts replies. They are queued here, also for a
-    // file that has no other work left.
-    await queueReplies(stopped);
+    // One file per company and round, until nothing is left or the time is up.
+    // The qualification only drafts replies. They are queued after each round,
+    // also for a file that has no other work left.
+    const { runE66Rounds, E66_ROUNDS_BUDGET_MS } = await import("@/lib/inbound-mail/durableE66Rounds");
+    const { errors: durableErrors } = await runE66Rounds({
+      first: work.scopes,
+      next: async () => stopped || !scheduled ? [] : (await durableRuntime.prepareDurableE66Work({
+        ...durableScope, companyId: input.companyId ?? null, mailboxIds: e66Scope.mailboxIds, sourceIds: edielMessageIds,
+      })).scopes,
+      run: async (scope) => {
+        let worked = false;
+        const errors = await durableRuntime.runDurableE66Scope(scope, state => {
+          qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
+        }, stopped, () => { worked = true; });
+        return { worked, errors };
+      },
+      // A run can hold more files than one batch of CONTRL.
+      queueReplies: async () => { await draftContrls(); await queueReplies(stopped); },
+      until: engineStarted + E66_ROUNDS_BUDGET_MS,
+      concurrency: 4,
+    });
+    autoProcessErrors.push(...durableErrors);
   }
   if (legacyEdielMessageIds.length > 0) {
     try {

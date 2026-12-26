@@ -78,6 +78,9 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  await applyForwardMigration(stack.db(), '20270120656001_ediel_unsent_outbox_retry')
+  await applyForwardMigration(stack.db(), '20270120656101_ediel_smtp_mailbox_hold')
+  await applyForwardMigration(stack.db(), '20270120663001_ediel_outbox_turns')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
   for (const c of productionForm.checks.filter((row) =>

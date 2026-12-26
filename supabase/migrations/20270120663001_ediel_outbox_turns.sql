@@ -177,7 +177,7 @@ AS $function$
             ORDER BY o.priority, o.created_at, o.id LIMIT 1) f
           WHERE (p_environment IS NULL OR e.environment = p_environment) AND (p_company_id IS NULL OR c.id = p_company_id)
           ORDER BY array_position(turns, c.id) NULLS FIRST, gridex_ediel_outbox_claim.last_turn_v1(e.environment, c.id) NULLS FIRST,
-            f.priority, f.created_at, f.id
+            f.priority, (SELECT t.target_at FROM gridex_ediel_outbox_claim.contrl_target_v1(ARRAY[f.id]) t) NULLS LAST, f.created_at, f.id
         LOOP
           next_id := gridex_ediel_outbox_claim.next_v1(queue.environment, queue.company_id, is_receipt, tried, stale_threshold);
           EXIT find WHEN next_id IS NOT NULL;
@@ -197,6 +197,7 @@ AS $function$
 -- 5. Schemat avgör hur ofta de gemensamma brevlådorna läses. Med fem minuter i raden hoppades varannan körning över.
 UPDATE public.ediel_mailboxes SET poll_interval_minutes = 1, updated_at = now()
   WHERE (is_shared_platform_mailbox IS TRUE OR metadata ->> 'scope' = 'platform_shared') AND company_id IS NULL AND poll_interval_minutes > 1;
+
 -- 6. Fördelningen av mottagna E66 provade tidigare varje fil, även färdiga och även de som aldrig delas upp per serie.
 --    Med 10 000 filer tog en läsning över en minut. Nu läses äldsta väntande fil per bolag, och alla bolag med arbete får en tur.
 DO $$ BEGIN

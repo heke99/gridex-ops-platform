@@ -68,13 +68,16 @@ export async function prepareDurableE66Work(input: SchedulerInput) {
     args: { p_environment: SchedulerInput['environment']; p_mailboxes: string[]; p_company: string | null;
       p_actor: string; p_sources: string[]; p_limit: number },
   ) => Outcome
-  const result = await rpc('gridex_prepare_e66_scheduler_v1', {
+  const schedule = (limit: number) => rpc('gridex_prepare_e66_scheduler_v1', {
     p_environment: input.environment, p_mailboxes: input.mailboxIds, p_company: input.companyId,
-    p_actor: input.actorUserId, p_sources: input.sourceIds, p_limit: 4,
+    p_actor: input.actorUserId, p_sources: input.sourceIds, p_limit: limit,
   })
+  let result = await schedule(100)
+  // Until 20270120663001 is applied the database takes at most 12 companies at a time.
+  if (result.error?.message === 'e66_scheduler_scope_required') result = await schedule(12)
   if (result.error) throw new Error(`e66_schedule_read_failed:${result.error.message}`)
   const receipt = asRecord(result.data)
-  if (!Array.isArray(receipt.scopes) || receipt.scopes.length > 4 || !Array.isArray(receipt.ownedSources)) {
+  if (!Array.isArray(receipt.scopes) || receipt.scopes.length > 100 || !Array.isArray(receipt.ownedSources)) {
     throw new Error('e66_schedule_read_invalid')
   }
   const knownMailboxes = new Set(input.mailboxIds)
@@ -121,7 +124,8 @@ async function finishSealedE66Request(scope: DurableE66Scope) {
 type QualificationReviewState = Extract<Awaited<ReturnType<typeof qualifyNextDurableE66>>['state'], `${string}_review`>
 export type QualificationReviewCounts = Partial<Record<QualificationReviewState, number>>
 
-export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void, stopped = false) {
+export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (state: QualificationReviewState) => void, stopped = false,
+  onWork?: () => void) {
   const stages = {
     readiness: () => withE66FailureRecord(scope, onClaim =>
       readyNextDurableE66(scope, { maxValues: 16, budgetMs: 12_000 }, onClaim)),
@@ -144,6 +148,7 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
   for (const [phase, run] of Object.entries(stopped ? { qualification: stages.qualification } : stages)) {
     try {
       const outcome = await run()
+      if (outcome.state !== 'idle') onWork?.()
       if (outcome.state === 'retry_required') errors.push(`${phase}: database_lock_contended`)
     } catch (error) {
       errors.push(`${phase}: ${error instanceof Error ? error.message : failureReason(error)}`)

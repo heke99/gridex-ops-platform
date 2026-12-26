@@ -57,3 +57,22 @@ Provet `r4456-cron-restart.test.ts` läser schemat och anropar varje jobb fyra g
 - Varje bolag har två olika öppna datakvalitetsfel efter alla körningar. Inga dubbla uppgifter skapas.
 
 Provets adresser, prisdata och områdesdata är syntetiska. Hämtning av riktiga filer, postlådor, certifikat och externa leveranser ingår inte. Vissa köer är tomma. Gallringsjobben körs med provinställningar. Självprovet för aktivering saknar leveranskvittot från ett verkligt bygge och ger därför inget klartecken.
+
+## Kvittenser vid stor volym
+
+Mejlhämtningen startar varje jämn minut och utkorgen minuten efter. En fil som kommer mellan två hämtningar får normalt sin CONTRL inom tre minuter.
+
+**Två körningar samtidigt.** En hämtning håller brevlådan och förlänger sin tid medan den läser. Dör den släpps brevlådan efter två minuter. En sorteringsuppgift som en död körning höll tas om efter sex minuter. Ingen körning lever längre än fem minuter, så två körningar arbetar aldrig med samma uppgift. Ett svar läggs i kön en gång per fil. Varje meddelande i utkorgen tas av en körning, och en rad från en död körning prövas igen efter tio minuter.
+
+**Ordning.** Kvittenser går före egna affärsmeddelanden. CONTRL går före APERAK och UTILTS-ERR för samma fil. Bolagen turas om, oavsett hur mycket vart och ett har i kön. Egna affärsmeddelanden från ett bolag till samma motpart går alltid i den ordning de skapades. Väntar ett av dem så väntar de senare till samma motpart.
+
+**E66.** Varje varv behandlar en fil per bolag. Varven fortsätter tills inget är kvar eller tills 200 sekunder har gått.
+
+**Uppskattad kapacitet.** Antalet databasanrop är uppmätt i prov med syntetiska filer. Tiderna bygger på antagandet 10 ms per anrop och ungefär en sekund hos e-postservern. De är inte uppmätta i drift.
+
+| Del | Uppmätt | Uppskattat per timme |
+| --- | --- | --- |
+| Hämta, sortera och besvara | omkring 160 anrop per fil | 3 000 filer |
+| Sända | omkring 48 anrop per meddelande, fyra åt gången | 8 000 meddelanden |
+
+Kommer 10 000 filer samma morgon tar mottagningen då drygt tre timmar. Omkring 1 500 filer hinner få svar inom 30 minuter. Flaskhalsen är att filerna hämtas och sorteras en i taget från en gemensam brevlåda. Sändningen har marginal, om e-postleverantören tillåter fyra samtidiga anslutningar. Antalet ändras med `EDIEL_OUTBOX_LANES` (1–20).
