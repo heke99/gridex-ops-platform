@@ -6,6 +6,8 @@ import { withActiveInboundServiceRejections } from '@/lib/ediel/core/inboundServ
 import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
 const io=vi.hoisted(()=>({from:vi.fn()}))
 vi.mock('@/lib/supabase/service',()=>({supabaseService:io}))
+// Brevet har varken Message-ID eller kontrollsumma, så det kan inte visas vara en kopia av ett annat.
+const alone=(id:string)=>({data:{id,internet_message_id:null,raw_edifact_payload:null,raw_email:null,raw_mailbox_bytes_sha256:null},error:null})
 function raw(li = false) {
   return EdifactEnvelopeCodec.encode({ createdAt:new Date('2026-10-01T08:00:00Z'), sender: '90001', senderQualifier: 'ZZ', senderSubAddress: 'S', receiver: '90002', receiverQualifier: 'ZZ', receiverSubAddress: 'R', applicationReference: '23-DDQ-PRODAT', acknowledgementRequest: true, interchangeReference: 'ORIGINAL', environment: 'test', messages: [{ messageReference: 'M', messageTypeToken: 'PRODAT:D:97A:UN:E2SE6A', businessSegments: ['BGM+Z03+DOC+9+AB', 'DTM+137:202610010900:203', 'DTM+ZZZ:1:805', 'NAD+FR+54321:160:SVK+++++++SE', 'NAD+DO+12345:160:SVK+++++++SE', 'LIN+1++735123456789012345:::9', 'CCI++Z13', 'CAV+Z22', ...(li ? ['RFF+LI:ORIGINAL-LI'] : [])] }] })
 }
@@ -20,7 +22,7 @@ it('A09 S2 an already retained later duplicate cannot invalidate the first synta
   io.from.mockImplementation(table=>{
     expect(table).toBe('inbound_email_messages')
     const filters:Record<string,string>={}
-    return {select(){return this},order(){return this},eq(k:string,v:string){filters[k]=v;return this},async limit(n:number){
+    return {select(){return this},order(){return this},eq(k:string,v:string){filters[k]=v;return this},async maybeSingle(){return alone(filters.id)},async limit(n:number){
       expect(filters).toEqual({environment:'test',sender_ediel_id:'90001',interchange_reference:'ORIGINAL'})
       return {data:data.slice(0,n).map(({id,received_at,received_at_source})=>({id,received_at,received_at_source})),error:null}
     }}
@@ -50,6 +52,7 @@ function directory(rows: {id:string; received_at:string; received_at_source:stri
     return {select(){return this}, order(k:string){expect(k).toBe('received_at');ordered=true;return this},
       or(expression:string){expect(expression).toBe('received_at_source.is.null,received_at_source.neq.imap_internal_date');uncertain=true;return this},
       eq(k:string,v:string){filters[k]=v;return this},
+      async maybeSingle(){return alone(filters.id)},
       async limit(n:number){
         expect(filters).toMatchObject({environment:'production',sender_ediel_id:'90001',interchange_reference:'ORIGINAL'})
         const selected=rows.filter(r=>(!filters.id||r.id===filters.id)&&(!uncertain||r.received_at_source!=='imap_internal_date'))
@@ -64,6 +67,12 @@ it('A09 uses physical instants at PostgreSQL precision and verifies the owner be
   expect(await check('one')).toEqual([])
   expect(await check('four')).toMatchObject([{defectId:'A-UNB-DUBBLETT'}])
   await expect(check('other')).rejects.toThrow('interchange_reception_unproven')
+})
+it('A09 rejects a later file even when the two earlier files share one instant', async()=>{
+  const first={...original,received_at:'2026-10-01T08:00:00Z'}
+  directory([first,{...first,id:'two'},{...first,id:'three',received_at:'2026-10-01T08:00:01Z'}])
+  expect(await check('three')).toMatchObject([{defectId:'A-UNB-DUBBLETT'}])
+  for(const id of ['one','two']) await expect(check(id)).rejects.toThrow('interchange_reception_unproven')
 })
 it.each([{received_at:'2026-10-01T08:00:00.000001Z'}, {received_at:'bad'}, {received_at_source:'poll_observed_at'}, {received_at_source:null}])(
   'A09 holds ambiguous arrival clocks %s', async change=>{

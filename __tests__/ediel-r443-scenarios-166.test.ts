@@ -82,12 +82,13 @@ it('A09 records two receipts and holds same-wire business processing while retai
   expect(() => requireFirstReception(first)).not.toThrow()
   expect(() => requireFirstReception(second)).toThrow(InboundReceptionHeldError)
   const eq = vi.fn().mockReturnThis()
-  io.from.mockReturnValue({ select: vi.fn().mockReturnThis(), eq, limit: async () => ({
+  io.from.mockReturnValue({ select: vi.fn().mockReturnThis(), eq, maybeSingle: async () => ({ data: null, error: null }), limit: async () => ({
     data: [first, second].map(r => ({ id: r.inboundEmailMessageId })), error: null,
   }) })
   const reuse = await findInterchangeReferenceReuse({ environment: 'test', inboundEmailMessageId: second.inboundEmailMessageId,
     senderEdielId: '91100', interchangeReference: 'REF1' })
-  expect(eq.mock.calls).toEqual([['environment', 'test'], ['sender_ediel_id', '91100'], ['interchange_reference', 'REF1']])
+  expect(eq.mock.calls).toEqual([['environment', 'test'], ['sender_ediel_id', '91100'], ['interchange_reference', 'REF1'],
+    ['environment', 'test'], ['id', second.inboundEmailMessageId]])
   expect(reuse.map(r => r.defectId)).toEqual(['A-UNB-DUBBLETT'])
   assertUci(raw, '4', reuse)
 })

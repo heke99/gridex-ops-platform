@@ -10,14 +10,45 @@ import { supabaseService } from '@/lib/supabase/service'
 const receivedMail = <Columns extends string>(environment: 'test' | 'production', columns: Columns) => supabaseService.from('inbound_email_messages').select(columns)
   .eq('environment', environment)
 
-/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. */
-export async function isSameMailAgain(mail: { id: string; messageId: string | null; payload: string | null }, environment: 'test' | 'production'): Promise<boolean> {
-  if (!mail.messageId || !mail.payload) return false
-  const { data, error } = await receivedMail(environment, 'id,internet_message_id,raw_edifact_payload')
-    .eq('internet_message_id', mail.messageId).neq('id', mail.id).limit(10)
+type SameMail = { id: string; ediel_mailboxes: { email_address: string | null } | null; internet_message_id: string | null; raw_edifact_payload: string | null; raw_email?: string | null; raw_mailbox_bytes_sha256: string | null }
+const SAME_MAIL = 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256'
+/** Mottagande servrar stämplar varje leverans med en egen tid. Bara då visar lika bytes att det är samma leverans. */
+const stamped = (rawEmail?: string | null) => /^Received:/im.test((rawEmail ?? '').split(/\r?\n\r?\n/, 1)[0])
+
+/**
+ * Samma mejl som har sparats flera gånger: brevlådan är läst igen, eller mejlet kom till två brevlådor.
+ * Mejlet känns igen på Message-ID och innehåll. Saknas Message-ID krävs att varje byte är lika och att
+ * mejlet har en mottagningsstämpel. Raden som ska besvaras står först: den i
+ * brevlådan som svaren sänds från, eftersom ingen annan brevlåda kan svara, annars den som sparades först.
+ */
+async function copiesOfMail(id: string, environment: 'test' | 'production'): Promise<string[]> {
+  const read = await receivedMail(environment, `${SAME_MAIL},raw_email`).eq('id', id).maybeSingle()
+  if (read.error) throw read.error
+  const own = read.data as unknown as SameMail | null
+  if (!own) return [id]
+  const byId = own.internet_message_id && own.raw_edifact_payload
+  if (!byId && (own.internet_message_id || !own.raw_mailbox_bytes_sha256 || !stamped(own.raw_email))) return [id]
+  const { data, error } = await (byId
+    ? receivedMail(environment, SAME_MAIL).eq('internet_message_id', own.internet_message_id!)
+    : receivedMail(environment, SAME_MAIL).eq('raw_mailbox_bytes_sha256', own.raw_mailbox_bytes_sha256!))
+    .order('created_at', { ascending: true }).order('imap_uid', { ascending: true, nullsFirst: true }).order('id', { ascending: true }).limit(10)
   if (error) throw error
-  return (data ?? []).some(other => other.internet_message_id === mail.messageId && other.raw_edifact_payload === mail.payload)
+  const copies = ((data ?? []) as unknown as SameMail[]).filter(row => byId
+    ? row.internet_message_id === own.internet_message_id && row.raw_edifact_payload === own.raw_edifact_payload
+    : !row.internet_message_id && row.raw_mailbox_bytes_sha256 === own.raw_mailbox_bytes_sha256)
+  if (!copies.some(row => row.id === id)) return [id]
+  const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase()
+  const answers = (row: SameMail) => Number(Boolean(from) && row.ediel_mailboxes?.email_address?.trim().toLowerCase() === from)
+  return copies.sort((a, b) => answers(b) - answers(a)).map(row => row.id)
 }
+
+/** Samma mejl är redan sparat en gång. Den raden har mejlets enda svar. */
+export async function isSameMailAgain(id: string, environment: 'test' | 'production'): Promise<boolean> {
+  return (await copiesOfMail(id, environment))[0] !== id
+}
+
+const reusedReference = (): InboundServiceFinding[] => [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',
+  message: 'UNB/0020 har redan tagits emot från samma avsändare i samma miljö.', syntaxErrorCode: '26' })]
 
 export async function findInterchangeReferenceReuse(input: {
   requireOwnReception?: boolean
@@ -37,14 +68,28 @@ export async function findInterchangeReferenceReuse(input: {
   const sender = input.senderEdielId
   const reference = input.interchangeReference
   const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) => receivedMail(input.environment, columns)
-  const receipts = () => mail('id,received_at,received_at_source')
-    .eq('sender_ediel_id', sender)
-    .eq('interchange_reference', reference)
-  const { data, error } = await receipts().limit(3)
+  const copies: string[] = []
+  const receipts = () => {
+    const query = mail('id,received_at,received_at_source')
+      .eq('sender_ediel_id', sender)
+      .eq('interchange_reference', reference)
+    return copies.length ? query.not('id', 'in', `(${copies.join(',')})`) : query
+  }
+  let { data, error } = await receipts().limit(3)
   const strict = input.requireSuccessfulRead || requireOwn
   if (error || !Array.isArray(data) || data.some(row => typeof row?.id !== 'string' || !row.id.trim())) {
     if (strict) throw new Error('interchange_reception_unproven')
     return []
+  }
+  if (data.some(row => row.id !== input.inboundEmailMessageId)) {
+    // Samma mejl i två brevlådor är en överföring. Bara den först sparade raden prövas mot andra filer.
+    const [first, ...others] = await copiesOfMail(input.inboundEmailMessageId, input.environment)
+    if (first !== input.inboundEmailMessageId) return reusedReference()
+    if (others.length) {
+      copies.push(...others)
+      ;({ data, error } = await receipts().limit(3))
+      if (error || !Array.isArray(data)) throw new Error('interchange_reception_unproven')
+    }
   }
   if (!data.some(row => row.id === input.inboundEmailMessageId) && strict && !requireOwn && !input.allowUnindexedSource) {
     // A linked IMAP original must still exist in the same scope in S2.
@@ -88,10 +133,10 @@ export async function findInterchangeReferenceReuse(input: {
     }
     const [a, b] = candidates
     const t1 = instant(a), t2 = instant(b), at = instant(own)
-    if (a.id === b.id || t1 === t2) throw new Error('interchange_reception_unproven')
+    // Two earlier files at the same instant hide which of them was first, but not that this one is later than both.
+    if (a.id === b.id || (t1 === t2 && [a.id, b.id].includes(own.id))) throw new Error('interchange_reception_unproven')
     if ((t1 < t2 ? a : b).id === own.id) return []
     if (at <= (t1 < t2 ? t1 : t2)) throw new Error('interchange_reception_unproven')
   }
-  return earlier ? [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',
-    message: 'UNB/0020 har redan tagits emot från samma avsändare i samma miljö.', syntaxErrorCode: '26' })] : []
+  return earlier ? reusedReference() : []
 }

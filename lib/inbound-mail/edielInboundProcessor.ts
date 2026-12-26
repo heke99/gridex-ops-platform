@@ -682,7 +682,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // tekniskt original och svar, precis som en fil med flera meddelanden, och rör aldrig det första originalet.
   const reused = repeatsReference(observed)
   // Samma mejl läst en gång till är ingen ny överföring (T 24-A-7 s. 43). Den första läsningen har filens enda svar.
-  if (file && reused && await isSameMailAgain({ id: String(row.id), messageId: text(row.internet_message_id), payload: text(row.raw_edifact_payload) }, environment)) {
+  if (file && reused && await isSameMailAgain(String(row.id), environment)) {
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: text(row.company_id), status: 'processed',
       matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false } })
     return { status: 'processed', companyId: text(row.company_id), parseResultId: null }

@@ -91,13 +91,22 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
     port.from.mockImplementation((table: string) => {
       expect(table).toBe('inbound_email_messages')
       const filters = new Map<string,string>()
+      const excluded: string[] = []
+      let columns = '', ordered = ''
+      const read = async (count: number) => (await db.query<Record<string, unknown>>(`select ${columns.replace('ediel_mailboxes(email_address)', 'null as ediel_mailboxes').replace('received_at,', 'to_jsonb(received_at) as received_at,')} from public.inbound_email_messages
+        where ${[...filters.keys()].map((key, i) => `${key}::text=$${i + 1}`).join(' and ')} ${ordered && `order by ${ordered}`} limit ${count}`, [...filters.values()])).rows
       return {
-        select(columns: string) { expect(columns).toBe('id,received_at,received_at_source'); return this },
+        select(selected: string) {
+          expect(['id,received_at,received_at_source', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,raw_email']).toContain(selected)
+          columns = selected
+          return this
+        },
+        order(key: string) { ordered += (ordered && ',') + key; return this },
+        not(key: string, operator: string, value: string) { expect([key, operator]).toEqual(['id', 'in']); excluded.push(...value.slice(1, -1).split(',')); return this },
+        async maybeSingle() { return { data: (await read(2))[0] ?? null, error: null } },
         eq(key: string, value: string) { filters.set(key,value); return this },
         async limit(count: number) {
-          const rows = await db.query('select id,to_jsonb(received_at) as received_at,received_at_source from public.inbound_email_messages where environment=$1 and sender_ediel_id=$2 and interchange_reference=$3 limit $4',
-            [filters.get('environment'), filters.get('sender_ediel_id'), filters.get('interchange_reference'), count])
-          return { data:rows.rows, error:null }
+          return { data: (await read(100)).filter(row => !excluded.includes(String(row.id))).slice(0, count), error: null }
         },
       }
     })

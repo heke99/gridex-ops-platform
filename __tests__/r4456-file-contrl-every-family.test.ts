@@ -9,7 +9,7 @@ import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
 const stack = createNativeRestStack()
-const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
+const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer; at?: Date; box?: string }> }))
 const delivery = vi.hoisted(() => vi.fn(async () => { throw new Error('external_delivery_forbidden') }))
 vi.mock('nodemailer', () => ({ default: { createTransport: () => ({ sendMail: delivery }) } }))
 vi.mock('server-only', () => ({}))
@@ -21,7 +21,9 @@ vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async importOriginal => 
   const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
   return { ...actual, pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
     const stored: string[] = []
-    for (const { uid, source } of inbox.sources.splice(0)) stored.push((await actual.storeMailboxFetchMessage({ mailbox: box, message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source },
+    const mine = inbox.sources.filter(letter => (letter.box ?? null) === (box.mailbox_name === 'Reserv' ? box.id : null))
+    inbox.sources = inbox.sources.filter(letter => !mine.includes(letter))
+    for (const { uid, source, at } of mine) stored.push((await actual.storeMailboxFetchMessage({ mailbox: box, message: { uid, internalDate: at ?? new Date(Date.now() - 60_000 + uid * 1000), source },
       transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 } })).id)
     return { mailboxId: box.id, mailboxName: box.mailbox_name, companyId: box.company_id, environment: box.environment, outcome: 'complete', fetched: stored.length, stored: stored.length, deduped: 0, errors: [], inboundEmailMessageIds: stored, dedupedInboundEmailMessageIds: [] }
   } }
@@ -254,6 +256,56 @@ describe('ett ensamt meddelande med en redan använd referens', () => {
     await s.runJob()
     expect(await s.outbound()).toEqual([])
   }, 180_000)
+})
+
+// Teknisk Ediel-anvisning s. 43: samma mejl är ingen ny överföring, även när det ligger i två brevlådor.
+describe('samma mejl i två brevlådor', () => {
+  const OTHER_BOX = id(951), start = Date.now() - 120_000, at = (seconds: number) => new Date(start + seconds * 1000)
+  const mail = (payload: string, headers: string[] = ['Message-ID: <samma-mejl@example.invalid>']) => Buffer.from(['From: avsandare@example.invalid', 'To: ediel@example.invalid', 'Subject: Prov', ...headers,
+    'Content-Type: text/plain; charset=utf-8', '', payload].join('\r\n'))
+  let uid = 900
+  const twice = (source: Buffer, first: Date, second: Date, box?: string) => inbox.sources.push({ uid: ++uid, source, at: first }, { uid: ++uid, source, at: second, box })
+  const again2 = async () => { const before = await answers(); await again(); expect(await answers()).toEqual(before) }
+  beforeEach(() => s.seed(`insert into ediel_mailboxes select (jsonb_populate_record(b,'{"id":"${OTHER_BOX}","mailbox_name":"Reserv","email_address":"reserv@example.invalid","username":"reserv@example.invalid"}')).* from ediel_mailboxes b where b.is_active and b.id<>'${OTHER_BOX}' on conflict do nothing`))
+  afterAll(() => s.seed(`delete from ediel_mailboxes where id='${OTHER_BOX}'`))
+  const families = [['PRODAT', () => file([prodat('1', ID_A)])], ['UTILTS S04', () => utiltsFile([e66('1', ID_A).replace('BGM+E66', 'BGM+S04')])], 
+    ['APERAK', () => file([aperak('1', ID_A)])], ['flera meddelanden', () => file([prodat('1', ID_A), prodat('2', ID_B)])]] as const
+  const times = [['samma mottagningstid', 0], ['den andra senare', 7], ['den andra tidigare', -7]] as const
+  it.each(families.flatMap(([name, build]) => times.map(([time, seconds]) => [name, time, build, seconds] as const)))('%s, %s: ett svar, en gång', async (name, _time, build, seconds) => {
+    // Ett ensamt APERAK utan känt original får ett ärende i stället för en CONTRL, här som för ett enda mejl.
+    const expected = name === 'APERAK' ? [] : [uci('1')[1]]
+    twice(mail(build()), at(10), at(10 + seconds), OTHER_BOX)
+    await s.runJob()
+    expect((await answers()).map(row => row[1])).toEqual(expected)
+    if (name === 'APERAK') expect(await open()).toHaveLength(1)
+    expect((await files()).filter(row => row.match_status === 'same_mail_again')).toHaveLength(1)
+    expect((await files()).filter(row => ['interchange_file_rejected', 'interchange_reuse_review'].includes(row.match_status))).toEqual([])
+    await again2()
+  }, 240_000)
+
+  it('en annan fil med samma referens får negativ CONTRL, också när den första filen ligger i två brevlådor', async () => {
+    twice(mail(file([prodat('1', ID_A)])), at(10), at(10), OTHER_BOX)
+    await s.runJob()
+    inbox.sources.push({ uid: ++uid, source: mail(file([prodat('2', ID_A)]), ['Message-ID: <annat-mejl@example.invalid>']), at: at(20) })
+    await s.runJob()
+    expect((await answers()).map(row => row[1])).toEqual([uci('1')[1], uci('4')[1]])
+    await again2()
+  }, 240_000)
+
+  it('utan Message-ID känns mejlet igen när varje byte är lika och mejlservern har stämplat det', async () => {
+    twice(mail(file([prodat('1', ID_A)]), ['Received: from a.example.invalid by b.example.invalid; Tue, 22 Dec 2026 09:00:00 +0100']), at(10), at(17), OTHER_BOX)
+    await s.runJob()
+    expect((await answers()).map(row => row[1])).toEqual([uci('1')[1]])
+    await again2()
+  }, 240_000)
+
+  it.each([['utan stämpel', [[], []]], ['med olika stämplar', [['Received: from a by b; Tue, 22 Dec 2026 09:00:00 +0100'], ['Received: from a by b; Tue, 22 Dec 2026 09:00:07 +0100']]]] as const)
+  ('utan Message-ID och %s går det inte att visa att mejlet är detsamma', async (_name, [one, two]) => {
+    const payload = file([prodat('1', ID_A)])
+    inbox.sources.push({ uid: ++uid, source: mail(payload, [...one]), at: at(10) }, { uid: ++uid, source: mail(payload, [...two]), at: at(17) })
+    await s.runJob()
+    expect((await answers()).map(row => row[1]).sort()).toEqual([uci('1')[1], uci('4')[1]])
+  }, 240_000)
 })
 
 describe('filer med kvittenser', () => {
