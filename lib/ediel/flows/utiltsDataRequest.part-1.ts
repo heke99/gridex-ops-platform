@@ -1156,6 +1156,8 @@ export type InboundUtiltsCanonicalLinks = {
   siteAndCustomer: Awaited<ReturnType<typeof matchSiteAndCustomerForMeteringPoint>>
   matchedDataRequest: GridOwnerDataRequestRow | null
   requestReview: E66RequestCorrelationReview | null
+  /** The file refers to no request, but one is open for the point. The values are stored and a person is told. */
+  openRequestNotReferenced?: boolean
   sentRequestPeriod: SentE73Period | null
   /** The IDEs of a file with several series that answer the matched request. */
   requestedTransactions?: string[]
@@ -1232,6 +1234,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     siteAndCustomer,
     matchedDataRequest,
     requestReview,
+    ...(e66 && 'openRequest' in e66 && e66.openRequest ? { openRequestNotReferenced: true } : {}),
     sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
     ...(severalSeries && matchedDataRequest && periodMatch?.sentPeriod && requestFacts
       ? {requestedTransactions: transactionsWithin(requestFacts, periodMatch.sentPeriod)} : {}),

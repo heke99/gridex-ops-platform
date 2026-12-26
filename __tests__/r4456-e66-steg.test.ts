@@ -81,6 +81,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -201,6 +202,9 @@ beforeEach(async () => {
   // Provdatabasen samlar aldrig egen statistik, som en riktig databas gör. Utan den blir frågorna långsammare för varje prov som har
   // lagt till mätvärden: ett prov tog 11 minuter i stället för 14 sekunder.
   await stack.db().exec('analyze')
+  // Ett tidigare provs begäran får inte synas i nästa.
+  await stack.db().exec(`set session_replication_role=replica; update grid_owner_data_requests set status='cancelled' where company_id='${c.id}' and status in ('pending','sent');
+    set session_replication_role=origin`)
   vi.setSystemTime(new Date(Date.now() + 60_000))
 })
 // Ett prov som stannar får inte ta kön från nästa.
@@ -491,17 +495,14 @@ it.each([
   send(older)
   expect(await run(4)).toBe('[]')
   expect(await state(older)).toMatchObject(complete([APERAK, CONTRL, ERR]))
-  const before = await values(a.id)
   later()
   const newer = file(newerRef(wire(a.external, 5, 14, newerNext)), wire(unknown, 5))
   send(newer)
   expect(await run(3)).toBe('[]')
-  // Ingen timme är ersatt eller ändrad. Punkten väntar på en handläggare.
-  expect(await state(newer)).toMatchObject({ phase: 'qualification', hours: 0, replies: [CONTRL, ERR] })
-  expect(await held(a.external)).toEqual([{ status: 'open' }])
-  expect(await replaced(older)).toEqual([{ n: 0, hours: 0 }])
-  expect(await replaced(newer)).toEqual([{ n: 0, hours: 0 }])
-  expect(await values(a.id)).toEqual(before)
+  // U avsnitt 5.2 (s. 107) och 3.6.14: registreringstiden avgör vilket värde som är nyast, och svaret är positivt.
+  expect(await state(newer)).toMatchObject(complete([APERAK, CONTRL, ERR]))
+  expect(await held(a.external)).toEqual([])
+  expect(await values(a.id)).toEqual([{ customer_id: account.customer, hours: 48, kwh: 24 * 5 + 24 * (olderNext ?? newerNext ?? 0) }])
 }, 300000)
 
 const addActor = async (member: boolean) => {
@@ -823,10 +824,14 @@ const interruptWhen = async (table: string, event: string, when: string) => {
 }
 // En egen punkt med riktig leverans. Varje prov använder en egen dag.
 let extra: Awaited<ReturnType<typeof chain.switchIn>>
+// Punkten för proven som använder hela november, så att ingen dag delas med andra prov.
+let answers: typeof extra
 beforeAll(async () => {
   vi.setSystemTime(new Date('2026-12-11T10:00:00+01:00'))
   extra = await chain.switchIn(c, 'unplanned')
   await chain.activate(extra)
+  answers = await chain.switchIn(c, 'extra')
+  await chain.activate(answers)
 }, 300000)
 let used = 16
 type Day = Point & { day: number }
@@ -1258,16 +1263,16 @@ flows('ett dygn ersätter en del av en lagrad period', 7, async (f, read) => {
   await inOrder(read, [await f(1, 1), 240])
 })
 
-const novemberFile = (day: number, value: number, next?: number) => unique(hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: extra.pointId, external: extra.point,
-  customerId: extra.customer, siteId: extra.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, day, () => String(value), true, false, next).raw)
+const novemberFile = (day: number, value: number, next?: number) => unique(hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: answers.pointId, external: answers.point,
+  customerId: answers.customer, siteId: answers.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, day, () => String(value), true, false, next).raw)
 const novemberDays = (day: number) => rows(`select n.customer_id,date_part('day',n.period_start at time zone 'Europe/Stockholm')::int as day,count(*)::int hours,sum(n.quantity_kwh)::int kwh
   from normalized_metering_values n where n.metering_point_id=$1 and n.revision_status='current' and n.period_start>=$2::timestamptz and n.period_start<$2::timestamptz+interval '2 days'
-  group by 1,2 order by 2`, [extra.pointId, `2026-11-${day}T00:00+01:00`])
+  group by 1,2 order by 2`, [answers.pointId, `2026-11-${day}T00:00+01:00`])
 const finished = async (payload: string) => {
   for (let i = 0; i < 10 && !/complete$/.test(String((await status(payload))?.phase)); i++) expect(await run()).toBe('[]')
   // Svaret skapas i körningen efter den som gör filen klar.
   expect(await run(2)).toBe('[]')
-  expect(await openCases(payload)).toEqual([])
+  expect((await openCases(payload)).filter(item => item.reason !== 'e66_open_request_not_referenced')).toEqual([])
 }
 
 it('25.9b: en serie, en äldre fil för två dygn ersätter aldrig det nyare dygnet, och det andra dygnet lagras', async () => {
@@ -1280,7 +1285,7 @@ it('25.9b: en serie, en äldre fil för två dygn ersätter aldrig det nyare dyg
   await finished(older)
   expect(await status(older)).toMatchObject({ phase: 'complete', replies: [APERAK] })
   expect(await novemberDays(27)).toEqual([
-    { customer_id: extra.customer, day: 27, hours: 24, kwh: 24 * 9 }, { customer_id: extra.customer, day: 28, hours: 24, kwh: 24 * 4 }])
+    { customer_id: answers.customer, day: 27, hours: 24, kwh: 24 * 9 }, { customer_id: answers.customer, day: 28, hours: 24, kwh: 24 * 4 }])
   expect(await rows(`select count(*)::int n from normalized_metering_values where source_message_id=$1 and billing_gate_evaluated_at is null`, [await sourceOf(older)])).toEqual([{ n: 0 }])
   expect(await rows(`select jsonb_array_length(replaced_hours) n from gridex_e66_intake.replaced_deliveries where source_id=$1`, [await sourceOf(older)])).toEqual([{ n: 24 }])
 }, 300000)
@@ -1387,4 +1392,147 @@ it('25.9b: uppslaget av en lagrad timme använder indexet och läser inte bolage
   expect(await plan()).toMatch(/Index Scan using metering_values_current_dedupe_idx[^]*Index Cond: [^\n]*company_id[^\n]*canonical_dedupe_key/)
   // Utan indexet finns bara läsning av fler rader.
   expect(await plan('drop index metering_values_current_dedupe_idx;')).not.toMatch(/Index Cond: [^\n]*canonical_dedupe_key/)
+}, 300000)
+
+// 25.9c: en fil som ingen begärde har redan gett timmarna. Sedan kommer svaret på vår egen begäran, eller tvärtom.
+type Asked = { point: Point; day: number; days: number; owner: { customer: string; site: string }; send: (values: (hour: number) => number, reference?: string) => Promise<string>; hours: () => Promise<unknown[]> }
+const asked = async (several: boolean, novemberDay: number): Promise<Asked> => {
+  const point = several ? await register(newId()) : { external: answers.point, id: answers.pointId }
+  const owner = several ? { customer: account.customer, site: account.site } : { customer: answers.customer, site: answers.site }
+  const dayWire = (external: string, of: (hour: number) => number, date: number) => hourlyDayWire({ companyId: c.id, actorUserId: c.actor, pointId: point.id, external, customerId: owner.customer,
+    siteId: owner.site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK }, 2026, 11, date, hour => String(of(hour)), true).raw
+  return { point, day: novemberDay, days: several ? 2 : 1, owner,
+    send: async (of, reference) => {
+      const wires = [dayWire(point.external, of, novemberDay), ...(several ? [dayWire(point.external, () => 1, novemberDay + 1)] : [])]
+      return unique(reference ? reply(reference, ...wires) : file(...wires))
+    },
+    hours: () => rows(`select count(*)::int hours,sum(n.quantity_kwh)::int kwh from normalized_metering_values n where n.metering_point_id=$1 and n.revision_status='current'
+      and n.period_start>=$2::timestamptz and n.period_start<$2::timestamptz+interval '1 day'`, [point.id, `2026-11-${novemberDay}T00:00+01:00`]) }
+}
+const compact = (day: number) => new Date(Date.UTC(2026, 10, day)).toISOString().slice(0, 10).replaceAll('-', '')
+const askFor = (x: Asked) => ownRequest(x.point, compact(x.day), compact(x.day + x.days), 'meter_values', c, x.owner)
+const deliver = async (payload: string) => { send(payload); await finished(payload) }
+const answered = { status: 'received', received: true, coverage: 'complete', missing: 0 }
+const changed = (hour: number) => hour === 7 ? 9 : 3
+const ways = [['en serie', false], ['flera serier', true]] as const
+
+it.each(ways)('25.9c: %s: ett nyare svar rättar en timme, de andra timmarna är lika och begäran blir klar', async (_name, several) => {
+  const x = await asked(several, 14)
+  await deliver(await x.send(() => 3))
+  later()
+  const request = await askFor(x), answer = await x.send(changed, request.reference)
+  await deliver(answer)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+  expect(await status(answer)).toMatchObject({ replies: expect.arrayContaining([APERAK]) })
+  expect(await requestState(request.id)).toMatchObject(answered)
+}, 300000)
+
+it.each(ways)('25.9c: %s: svaret upprepar samma värden med samma tid, inget ändras och begäran blir klar', async (_name, several) => {
+  const x = await asked(several, 15)
+  const request = await askFor(x), first = await x.send(() => 3), answer = await x.send(() => 3, request.reference)
+  await deliver(first)
+  const before = await rows('select id from metering_values where metering_point_id=$1 order by id', [x.point.id])
+  // Filen nämner inte begäran, men lagras. En person ser frågan tills svaret har kommit.
+  expect((await openCases(first)).map(item => item.reason)).toEqual(['e66_open_request_not_referenced'])
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  await deliver(answer)
+  expect(await openCases(first)).toEqual([])
+  expect(await rows('select id from metering_values where metering_point_id=$1 order by id', [x.point.id])).toEqual(before)
+  expect(await requestState(request.id)).toMatchObject(answered)
+}, 300000)
+
+it.each(ways)('25.9c: %s: samma tid och ett annat värde avgör inget: värdet står kvar och ett ärende öppnas', async (_name, several) => {
+  const x = await asked(several, 29)
+  const request = await askFor(x), first = await x.send(() => 3), answer = await x.send(changed, request.reference)
+  await deliver(first)
+  send(answer)
+  await run(5)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  // Flödet med en serie anger felet som orsak, flera serier anger det som skäl.
+  expect((await openCases(answer)).map(item => several ? item.reason : item.cause)).toEqual(['utilts_consumption_correction_not_newer'])
+  // Handläggaren ser när svaret till nätägaren ska ha gått (U 5.2: 30 minuter).
+  expect(await rows(`select reason from ediel_unresolved_items where source_message_id=$1 and status<>'resolved'`, [await sourceOf(answer)]))
+    .toEqual([{ reason: expect.stringMatching(/^Filen har ett annat värde än det lagrade .* Svaret på filen ska sändas (senast 20\d\d-\d\d-\d\d kl\. \d\d\.\d\d|inom 30 minuter från att den kom)\.$/) }])
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+}, 300000)
+
+it.each(ways)('25.9c: %s: ett äldre svar skriver inte över, och en person ser att begäran inte är besvarad', async (_name, several) => {
+  const x = await asked(several, 30)
+  const request = await askFor(x), answer = await x.send(changed, request.reference)
+  later()
+  const newer = await x.send(() => 3)
+  await deliver(newer)
+  send(answer)
+  await run(6)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect((await openCases(newer)).map(item => item.reason)).toEqual(['e66_open_request_not_referenced'])
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+}, 300000)
+
+it.each(ways)('25.9c: %s: en senare fil som ingen begärde bekräftar eller rättar svaret', async (_name, several) => {
+  const x = await asked(several, 16)
+  const request = await askFor(x)
+  await deliver(await x.send(() => 3, request.reference))
+  expect(await requestState(request.id)).toMatchObject(answered)
+  later()
+  await deliver(await x.send(() => 3))
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  later()
+  await deliver(await x.send(changed))
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+  expect(await requestState(request.id)).toMatchObject(answered)
+}, 300000)
+
+it('25.9c: svaret ändrar en fakturerad timme: rättelsevägen gäller den, inte de fakturerade timmar som är lika', async () => {
+  const x = await asked(true, 17)
+  await deliver(await x.send(() => 3))
+  const billed = await rows<{ id: string; starts: string; ends: string }>(`select id,period_start starts,period_end ends from normalized_metering_values
+    where metering_point_id=$1 order by period_start offset 6 limit 2`, [x.point.id])
+  const underlay = randomUUID()
+  await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    await tx.query(`insert into billing_underlays(id,company_id,customer_id,metering_point_id,status,energy_direction,billing_period_start,billing_period_end)
+      values ($1,$2,$3,$4,'exported','consumption','2026-11-01','2026-11-30')`, [underlay, c.id, account.customer, x.point.id])
+    for (const hour of billed) await tx.query(`insert into billing_underlay_items(id,company_id,billing_underlay_id,metering_point_id,source_normalized_metering_value_id,period_start,period_end,quantity,unit)
+      values (gen_random_uuid(),$1,$2,$3,$4,$5,$6,3,'kWh')`, [c.id, underlay, x.point.id, hour.id, hour.starts, hour.ends])
+    await tx.query(`insert into gridex_billing_source.underlay_bindings(underlay_id,company_id,source_basis,source_basis_hash,exact_total_kwh) values ($1,$2,'{}',$3,6)`, [underlay, c.id, 'a'.repeat(64)])
+  })
+  later()
+  const request = await askFor(x)
+  await deliver(await x.send(changed, request.reference))
+  expect(await requestState(request.id)).toMatchObject(answered)
+  expect(await rows(`select j.previous_normalized_value_id previous,n.quantity_kwh::int kwh from gridex_billing_source.correction_journal j
+    join normalized_metering_values n on n.id=j.new_normalized_value_id where j.underlay_id=$1`, [underlay])).toEqual([{ previous: billed[1].id, kwh: 9 }])
+}, 300000)
+
+it('25.9c: frågorna som körs för varje timme slår upp raderna i index', async () => {
+  const x = await asked(true, 18)
+  await deliver(await x.send(() => 3))
+  const [found] = await rows<{ value: string; series: string }>(`select r.value_id value,k.series_id series from gridex_utilts_binding.metering_application_receipts r
+    join gridex_utilts_binding.contracts k on (k.company_id,k.source_message_id,k.transaction_id)=(r.company_id,r.source_message_id,r.transaction_id)
+    join metering_values m on m.id=r.value_id where m.metering_point_id=$1 limit 1`, [x.point.id])
+  const plan = async (sql: string, prepare = '') => stack.db().transaction(async tx => {
+    // Tabellerna är små i provet. Frågan är om villkoret kan slås upp i ett index alls.
+    await tx.exec(`set local enable_seqscan=off; ${prepare}`)
+    const result = await tx.query<{ 'QUERY PLAN': string }>('explain ' + sql)
+    await tx.rollback()
+    return result.rows.map(row => row['QUERY PLAN']).join('\n')
+  })
+  const receipts = `select 1 from gridex_utilts_binding.metering_application_receipts r where (r.company_id,r.environment,r.value_id)=('${c.id}','test','${found.value}')`
+  expect(await plan(receipts)).toMatch(/metering_application_receipts_value_idx[^]*Index Cond: [^\n]*value_id/)
+  expect(await plan(receipts, 'drop index gridex_utilts_binding.metering_application_receipts_value_idx;')).not.toMatch(/Index Cond: [^\n]*value_id/)
+  // Versionerna av samma serie och de filer som har lämnat samma värde. Villkoren tas ur funktionerna.
+  const bodies = await rows<{ name: string; body: string }>(`select proname name,prosrc body from pg_proc where proname in ('consume_owned_e66_meter_scoped_v1','meter_source_probe_v1')`)
+  const conditions = bodies.flatMap(({ body }) => [...body.matchAll(/WHERE (h\.company_id=p_company_id AND coalesce\([^]*?)\s+AND jsonb_build_array\(h\./g)].map(match => match[1]))
+  expect(conditions).toHaveLength(3)
+  for (const condition of conditions) {
+    const sql = `select h.* from meter_reading_series h where ${condition.replaceAll(/(?:sc046_own|series_row)\.(\w+)/g, (_all, column: string) =>
+      `(select own.${column} from meter_reading_series own where own.id='${found.series}')`).replaceAll('p_company_id', `'${c.id}'`)}`
+    expect(await plan(sql, 'drop index meter_reading_series_company_period_idx;')).toMatch(/meter_reading_series_versions_idx[^]*Index Cond: [^\n]*external_metering_point_id[^\n]*period_start/)
+  }
+  const stated = bodies.flatMap(({ body }) => [...body.matchAll(/AND h\.id=ANY\(ARRAY\((SELECT sc046_old\.id UNION ALL [^]*?v_result\.id\))\)\)/g)].map(match => match[1]))
+  expect(stated).toHaveLength(1)
+  expect(await plan(`select 1 from meter_reading_series h where h.company_id='${c.id}' and h.id=any(array(${stated[0]
+    .replaceAll('sc046_old.id', `'${found.series}'::uuid`).replaceAll('v_result.id', `'${found.value}'::uuid`).replaceAll('p_company_id', `'${c.id}'::uuid`)}))`, 'drop index meter_reading_series_company_period_idx; drop index meter_reading_series_versions_idx;'))
+    .toMatch(/meter_reading_series_pkey[^]*Index Cond: \(id = ANY/)
 }, 300000)
