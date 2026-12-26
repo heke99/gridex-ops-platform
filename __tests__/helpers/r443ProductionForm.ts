@@ -21,6 +21,9 @@ const requeuePart = (from: string, to: string) => {
 /** Mejlsteget frågar databasen om en nekande CONTRL ska vänta efter en ny sändning. Frågan kommer oförändrad ur 665001. */
 export const CONTRL_HOLD = [
   'create schema if not exists gridex_ediel_transport;',
+  // Tabellens främmande nycklar kräver bolagstabellen och en unik nyckel på meddelandet, som provets avgränsade schema saknar.
+  'create table if not exists public.companies(id uuid primary key);',
+  'create unique index if not exists same_file_requeues_target on public.ediel_messages(id);',
   requeuePart('CREATE TABLE gridex_ediel_transport.same_file_requeues_v1', '-- Motparten saknar filen, och e-postservern'),
   requeuePart('CREATE FUNCTION public.gridex_hold_contrl_after_resend_v1', '-- Den fysiska CONTRL-filen avgör.'),
 ].join('\n')
