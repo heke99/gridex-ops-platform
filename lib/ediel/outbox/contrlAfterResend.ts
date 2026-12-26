@@ -25,17 +25,6 @@ function readCase(row: unknown): ContrlAfterResend | null {
   return { ackMessageId, originalMessageId, outboxId, sendAttemptId: text(data.sendAttemptId), context: record(data.context), decision: outcome ? { outcome, note: text(decision.note) ?? '' } : null, unfinished: false }
 }
 
-/** true: svaret väntar på ett beslut, eller är avgjort som att den första filen togs emot. Då avvisas inget. */
-export async function holdContrlAfterResend(input: {
-  companyId: string; ackMessageId: string; messageId: string | null; outboundRequestId: string | null; context: Record<string, unknown>
-}): Promise<boolean> {
-  const { data, error } = await rpc('gridex_hold_contrl_after_resend_v1', {
-    p_company_id: input.companyId, p_ack_message_id: input.ackMessageId, p_message_id: input.messageId, p_outbound_request_id: input.outboundRequestId, p_context: input.context,
-  })
-  if (error) throw new Error('ediel_contrl_after_resend_check_required', { cause: error })
-  return data === 'open' || data === 'first_received'
-}
-
 /** De nekande svar som väntar eller är avgjorda för en rad i utkorgen, nyast först. */
 export async function readContrlAfterResend(input: { companyId: string; outboxId: string }): Promise<ContrlAfterResend[]> {
   const { data, error } = await tenantSelect(input.companyId, 'ediel_manual_review_items', 'ediel_message_id,payload')

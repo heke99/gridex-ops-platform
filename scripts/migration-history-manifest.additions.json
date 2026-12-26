@@ -963,6 +963,7 @@
     "20270120671001_faster_background_fetching.sql": "41172f1bbc21d79b3b6102bd3f14684141da289dae1e0bfeb7c655f74e74d6b1",
     "20270120673001_inbound_answers_waiting.sql": "0ae0c32973ecb0a06c10b2e1298326a65b1b015aac02c7a2d2c75012688d2c5b",
     "20270120673101_e66_checks_before_lock.sql": "f31f2e16cb76aea2406a0017149749bdb87478fd476d3488a2d58c7a1b7ccb52",
-    "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790"
+    "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790",
+    "20270120675001_method_watch_after_resend.sql": "b214c7fedf0b0909502db7d961a13b6b2c15abf858b23c9c64b6e9bad437e584"
   }
 }

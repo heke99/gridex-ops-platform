@@ -1,4 +1,4 @@
-// r4456: NY.03, TR-05
+// r4456: NY.03, TR-05, TF-15
 // Ett affärsmeddelande som är bundet till sitt underlag köas om som samma fil. Databasen är riktig, uppgifterna påhittade.
 import { randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
@@ -104,6 +104,7 @@ it('före ändringen kan en Z09B inte köas om', async () => {
   } finally {
     io.before = false
     await applyForwardMigration(io.db, MIGRATION)
+    await applyForwardMigration(io.db, '20270120675001_method_watch_after_resend')
   }
 }, 180_000)
 
@@ -267,6 +268,59 @@ it.each([
     values($1,$2,$3,'production',$5,'{"kind":"worker"}',jsonb_build_object('originalHash',${hash},'to','motpart@example.invalid','businessExpectationPlan',$6::jsonb),clock_timestamp(),clock_timestamp(),'{"accepted":["motpart@example.invalid"],"rejected":[]}','accepted')`, [next, m.message, company(1), m.raw, actor(1), JSON.stringify(plan)])
   await call()
   expect(await rows(`select e.status,e.metadata->>'transportAttemptId' attempt,case when $3::text is null then e.due_at=a.observed_at+interval '1 hour' else e.due_at at time zone 'Europe/Stockholm'=$3::date+(a.observed_at at time zone 'Europe/Stockholm')::time end due,(e.metadata->>'anchorAt')::timestamptz=a.observed_at anchor from ediel_business_expectations e join gridex_ediel_transport.attempts a on a.id=$2 where e.id=$1`, [expectation, next, day])).toEqual([{ status: 'pending', attempt: next, due: true, anchor: true }])
+})
+
+// TF-15: den senare av sändningsdag + 40 och giltighetsdatum.
+describe.each([[1, 2], [2, 1]])('bevakningen av ny mätmetod i bolag %i', (n, other) => {
+  const act = (action: string, c = n, message?: string) => rows<{ r: Array<{ id: string }> }>(`select gridex_method_expectations.mutate_before_requested_method_original_v1(jsonb_build_object('companyId',$1::text,'environment','production','actorUserId',$2::text,'action',$3::text,'messageId',$4::text)) r`,
+    [company(c), actor(c), action, message ?? null])
+  const day = (offset: string) => `((clock_timestamp() at time zone 'Europe/Stockholm')::date${offset})`
+  /** Första sändningen är 41 dagar gammal, så dess förfallodag är i går. */
+  async function watched(validity: string) {
+    const m = await z09b(n), first = await attempt(m, 'accepted'), expectation = randomUUID(), sent = `(clock_timestamp()-interval '41 days')`
+    await seed(`update gridex_ediel_transport.attempts set entered_at=${sent},observed_at=${sent} where id=$1`, [first])
+    await seed(`insert into gridex_method_expectations.editions(source_version,input_manifest,projection) values('e45cd05f20d28bb1f2affa1a1be84c0d5584ca06e010ea60ae184be7b9bc8b78','{}','{"offset":40}') on conflict do nothing`)
+    await seed(`insert into ediel_business_expectations(id,company_id,environment,source_message_id,source_operation_id,expected_family,expected_code,due_at,status,metadata) select $1,$2,'production',$3,'prov','PRODAT','Z06',now(),'pending',
+      jsonb_build_object('dueDay',${day('-1')},'actualAcceptedAt',observed_at,'validityDay',${validity}) from gridex_ediel_transport.attempts where id=$4`, [expectation, company(n), m.message, first])
+    await seed(`insert into gridex_method_expectations.bindings(expectation_id,company_id,environment,source_message_id,event_id,source_payload_hash,source_version,original_basis,plan,accepted_basis,accepted_at,validity_day,due_day)
+      select $1,$2,'production',$3,$5,encode(sha256(convert_to($6::text,'UTF8')),'hex'),'e45cd05f20d28bb1f2affa1a1be84c0d5584ca06e010ea60ae184be7b9bc8b78','{}','{}','{}',observed_at,${validity},${day('-1')} from gridex_ediel_transport.attempts where id=$4`,
+    [expectation, company(n), m.message, first, m.event, m.raw])
+    const resend = async () => {
+      await contact(m); await requeue(m)
+      await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
+        values(gen_random_uuid(),$1,$2,'production',$3,'{"kind":"worker"}',jsonb_build_object('originalHash',encode(sha256(convert_to($4::text,'UTF8')),'hex'),'to','motpart@example.invalid'),clock_timestamp(),clock_timestamp(),'{"accepted":["motpart@example.invalid"],"rejected":[]}','accepted')`, [m.message, company(n), actor(n), m.raw])
+    }
+    const watch = async () => (await rows(`select status,metadata->>'dueDay'=${day('+40')}::text forty,metadata->>'dueDay'=${day('-1')}::text yesterday,(metadata->>'dueDay')::date=(metadata->>'validityDay')::date validity,
+      due_at=((metadata->>'dueDay')::date+1)::timestamp at time zone 'Europe/Stockholm' due,metadata ? 'expiredAt' expired from ediel_business_expectations where id=$1`, [expectation]))[0]
+    return { m, expectation, resend, watch }
+  }
+  it('räknar 40 dagar från den nya sändningen, även när den gamla dagen redan har larmat', async () => {
+    const w = await watched(day('-10'))
+    await act('register', n, w.m.message)
+    expect(await w.watch()).toMatchObject({ status: 'pending', yesterday: true })
+    await act('expire')
+    expect(await w.watch()).toMatchObject({ status: 'manual_review', expired: true })
+    const old = await rows('select * from gridex_method_expectations.bindings where expectation_id=$1', [w.expectation])
+    await w.resend(); await act('register', n, w.m.message)
+    const next = { status: 'pending', forty: true, yesterday: false, validity: false, due: true, expired: false }
+    expect(await w.watch()).toEqual(next)
+    // Varken en ny läsning eller förfallokörningen ändrar dagen, och kopplingen till den första sändningen står kvar.
+    await act('register', n, w.m.message); await act('expire')
+    expect(await w.watch()).toEqual(next)
+    expect(await rows('select * from gridex_method_expectations.bindings where expectation_id=$1', [w.expectation])).toEqual(old)
+  })
+  it('behåller giltighetsdatumet när det är senare än 40 dagar', async () => {
+    const w = await watched(day('+90'))
+    await w.resend(); await act('register', n, w.m.message)
+    expect(await w.watch()).toMatchObject({ status: 'pending', validity: true, forty: false, due: true })
+  })
+  it('det andra bolaget når inte bevakningen', async () => {
+    const w = await watched(day('-10')), before = await w.watch()
+    await w.resend()
+    await expect(act('register', other, w.m.message)).rejects.toThrow()
+    await act('expire', other)
+    expect(await w.watch()).toEqual(before)
+  })
 })
 
 it('ett svar från motparten stoppar alltid', async () => {
