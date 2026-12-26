@@ -406,4 +406,5 @@ ALTER FUNCTION public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid
 ALTER FUNCTION public.gridex_read_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid) SET lock_timeout TO '15s';
 ALTER FUNCTION public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid) SET lock_timeout TO '15s';
 
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

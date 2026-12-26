@@ -79,9 +79,10 @@ Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
 
 const s = sharedAddress(stack, inbox, request => POST(request as NextRequest))
 type Row = { id: string; company_id: string; message: string; status: string; last_error: string | null; attempts: number; wait: number | null; reference: string }
+/** Raderna i filernas ordning. Svaren skapas samtidigt, så skapandet säger inget om vilken fil som kom först. */
 const queue = () => s.rows<Row>(`select o.id,o.company_id,o.ediel_message_id message,o.status,o.last_error,o.attempts,m.interchange_reference reference,
   round(extract(epoch from w.not_before-clock_timestamp())/60)::int wait from ediel_outbox o join ediel_messages m on m.id=o.ediel_message_id
-  left join ediel_smtp_throttle_waits w on w.outbox_id=o.id order by o.priority,o.queued_at,o.id`)
+  left join ediel_messages i on i.id=m.related_message_id left join ediel_smtp_throttle_waits w on w.outbox_id=o.id order by i.interchange_reference,o.queued_at,o.id`)
 const cases = () => s.rows(`select company_id,status,priority from customer_operation_tasks where task_type='ediel_outbox_unsent' order by company_id`)
 const alarms = () => s.rows(`select company_id,status,severity from ediel_drift_alarms where alarm_kind='outbox_unsent' order by company_id`)
 const mailbox = () => s.rows<{ status: string; severity: string; company_id: string | null; reason: string }>(`select status,severity,company_id,reason from ediel_unresolved_items where issue_type='ediel_smtp_mailbox_down' order by created_at`)
@@ -117,6 +118,7 @@ beforeAll(async () => {
     await applyForwardMigration(db, '20270120656201_z09b_supply_start_notice_exemption')
     await applyForwardMigration(db, '20270120663001_ediel_outbox_turns')
     await applyForwardMigration(db, '20270120665001_ediel_requeue_keeps_origin')
+    await applyForwardMigration(db, '20270120679001_answers_in_arrival_order')
     // PGlite saknar omvandlingen till LATIN1. Provets filer är ren ASCII, så bytena är desamma i UTF8.
     await db.exec(`do $$ declare f record; begin for f in select oid from pg_proc where prosrc ~ 'convert_(to|from)' and prosrc ~ '''LATIN1''' loop
       execute regexp_replace(pg_get_functiondef(f.oid), '''LATIN1''', '''UTF8''', 'g'); end loop; end $$`)

@@ -54,9 +54,9 @@ BEGIN
   ($old$    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);$old$,
    $new$    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id),
   (SELECT to_jsonb(o) FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);$new$),
-  ($old$ DELETE FROM gridex_invoice_groups.approvals a$old$,
+  ($old$ DELETE FROM gridex_invoice_groups.approvals a WHERE a.company_id = p_company_id AND a.invoice_id = p_invoice_id;$old$,
    $new$ DELETE FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.outcome = 'cancelled';
- DELETE FROM gridex_invoice_groups.approvals a$new$)
+ DELETE FROM gridex_invoice_groups.approvals a WHERE a.company_id = p_company_id AND a.invoice_id = p_invoice_id;$new$)
  ) c(anchor, replacement) LOOP
   IF cardinality(string_to_array(body, change.anchor)) IS DISTINCT FROM 2 THEN
    RAISE EXCEPTION 'invoice_group_void_source_changed' USING ERRCODE = '55000', DETAIL = change.anchor;
