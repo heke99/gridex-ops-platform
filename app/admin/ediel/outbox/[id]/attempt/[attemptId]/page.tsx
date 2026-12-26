@@ -6,7 +6,8 @@ import { readRequeueReadiness, requeueFeedback, requeueText, type RequeueReadine
 import { requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { formatAdminDateTime } from '@/lib/ui/format'
-import { recordWithdrawalFactAction, requeueAttemptAction } from './actions'
+import { contrlDecisionFeedback, readContrlAfterResend, type ContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
+import { decideContrlAfterResendAction, recordWithdrawalFactAction, requeueAttemptAction } from './actions'
 
 const dispositions = {
   not_recorded: 'Ingen matchande post i transportjournalen.',
@@ -25,7 +26,7 @@ const CHANNELS: Record<WithdrawalContact['channel'], string> = { phone: 'Telefon
 
 function contactText(contact: WithdrawalContact | null) {
   if (!contact) return 'Inte registrerad'
-  return [formatAdminDateTime(contact.contactedAt), CHANNELS[contact.channel], contact.counterpartyContact, OUTCOMES[contact.outcome], contact.confirmation, contact.reference].filter(Boolean).join(' · ')
+  return [formatAdminDateTime(contact.contactedAt), CHANNELS[contact.channel], contact.counterpartyContact, OUTCOMES[contact.outcome], contact.confirmation, contact.resendAgreed ? 'Ny sändning godkänd' : null, contact.reference].filter(Boolean).join(' · ')
 }
 
 function OffsetChoice({ id }: { id: string }) {
@@ -48,6 +49,7 @@ function ContactForm({ outboxId, attemptId }: { outboxId: string; attemptId: str
       {Object.entries(OUTCOMES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
     <label htmlFor="reportedReceivedAt">Uppgiven mottagningstid, om meddelandet är mottaget<input id="reportedReceivedAt" name="reportedReceivedAt" type="datetime-local" className={FIELD} /></label>
     <label htmlFor="confirmation" className="md:col-span-2">Vad motparten bekräftade<textarea id="confirmation" name="confirmation" required minLength={3} maxLength={500} rows={2} className={FIELD} /></label>
+    <label className="flex items-start gap-2 md:col-span-2"><input type="checkbox" name="resendAgreed" value="yes" className="mt-1" />Motparten har godkänt att filen sänds igen. Det krävs för UTILTS.</label>
     <OffsetChoice id="contact-offset" />
     <button type="submit" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white">Spara kontakt</button>
   </form>
@@ -71,6 +73,27 @@ function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeu
       <label htmlFor="requeue-reason">Varför meddelandet köas om<input id="requeue-reason" name="reason" required minLength={3} maxLength={500} className={FIELD} /></label>
       <button type="submit" aria-describedby="requeue-state" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white disabled:cursor-not-allowed">Köa om</button>
     </fieldset></form>
+  </section>
+}
+
+/** NY.03: den första filen kan ha tagits emot. Inget räknas som avvisat förrän en person har avgjort svaret. */
+function ContrlSection({ cases, outboxId, attemptId, feedback, ok }: { cases: ContrlAfterResend[]; outboxId: string; attemptId: string; feedback: string | null; ok: boolean }) {
+  if (cases.length === 0) return null
+  return <section aria-labelledby="nekande-svar" className="max-w-3xl space-y-3">
+    <h2 id="nekande-svar" className="text-lg font-semibold">Nekande CONTRL efter ny sändning</h2>
+    {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
+    <p className="text-sm">Samma fil har sänts två gånger. Den första kan ha tagits emot ändå, och då avvisar mottagaren den andra som en dubblett. Kontakta motparten innan du svarar. Tills dess räknas inget som avvisat.</p>
+    {cases.map(({ ackMessageId, decision, unfinished }) => <form key={ackMessageId} action={decideContrlAfterResendAction} className="grid gap-3 rounded border p-4 text-sm">
+      <Link href={`/admin/messages/${ackMessageId}`} prefetch={false} className="w-fit underline">Öppna svaret</Link>
+      <input type="hidden" name="outboxId" value={outboxId} /><input type="hidden" name="attemptId" value={attemptId} /><input type="hidden" name="ackMessageId" value={ackMessageId} />
+      {decision ? <><p><span className="font-semibold">Avgjort: </span>{decision.outcome === 'first_received' ? 'Den första filen togs emot' : 'Motparten avvisar meddelandet'} · {decision.note}</p>
+        {unfinished ? <><p role="alert">Avvisningen är inte genomförd än.</p><input type="hidden" name="decision" value="rejected" /><input type="hidden" name="note" value={decision.note} />
+          <button type="submit" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white">Slutför avvisningen</button></> : null}</> : <>
+        <label htmlFor={`decision-${ackMessageId}`}>Motpartens besked<select id={`decision-${ackMessageId}`} name="decision" required defaultValue="" className={FIELD}><option value="" disabled>Välj besked</option>
+          <option value="first_received">Den första filen togs emot</option><option value="rejected">Meddelandet avvisas</option></select></label>
+        <label htmlFor={`note-${ackMessageId}`}>Vad motparten sa<input id={`note-${ackMessageId}`} name="note" required minLength={3} maxLength={500} className={FIELD} /></label>
+        <button type="submit" className="w-fit rounded bg-slate-950 px-4 py-2 font-semibold text-white">Avgör svaret</button></>}
+    </form>)}
   </section>
 }
 
@@ -124,7 +147,8 @@ export default async function EdielOutboxAttemptPage({ params, searchParams }: {
     ? await readRequeueReadiness({ companyId, outboxId: route.id, actorUserId: operator.userId }) : { denied: true as const }
   const query = await searchParams
   const message = typeof query?.message === 'string' ? query.message : null
-  const requeueAnswer = requeueFeedback(message)
+  const requeueAnswer = requeueFeedback(message), contrlAnswer = contrlDecisionFeedback(message)
+  const contrlCases = companyId && operator.companyId === companyId ? await readContrlAfterResend({ companyId, outboxId: route.id }) : []
   if (!Object.hasOwn(dispositions, attempt.journalStatus)) throw new Error('ediel_outbox_reconciliation_attempt_invalid')
   const state = dispositions[attempt.journalStatus as keyof typeof dispositions]
   return <main className="space-y-3 p-6">
@@ -137,8 +161,9 @@ export default async function EdielOutboxAttemptPage({ params, searchParams }: {
       {attempt.enteredAt ? <><dt>Transportinträde</dt><dd>{attempt.enteredAt}</dd></> : null}
       {attempt.observedAt ? <><dt>Observerat utfall</dt><dd>{attempt.observedAt}</dd></> : null}
     </dl>
+    <ContrlSection cases={contrlCases} outboxId={route.id} attemptId={attempt.attemptId} feedback={contrlAnswer} ok={query?.status === 'ok'} />
     <WithdrawalSection watch={found?.watch ?? null} resend={resend?.attemptId === attempt.attemptId ? resend : null} outboxId={route.id} attemptId={attempt.attemptId}
-      feedback={requeueAnswer ? null : withdrawalFeedback(message)} ok={query?.status === 'ok'} />
+      feedback={requeueAnswer || contrlAnswer ? null : withdrawalFeedback(message)} ok={query?.status === 'ok'} />
     {requeue || requeueAnswer ? <RequeueSection requeue={requeue} outboxId={route.id} attemptId={attempt.attemptId} feedback={requeueAnswer} ok={query?.status === 'ok'} /> : null}
   </main>
 }

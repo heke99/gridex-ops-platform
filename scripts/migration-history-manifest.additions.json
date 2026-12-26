@@ -927,7 +927,7 @@
     "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661",
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
     "20270120655701_attestation_lock_order.sql": "9d5c51c17461513cc87251b64d7f644c57c7016b701b77d4669826e07d148fbb",
-    "20270120655801_no_invoice_fee_for_any_customer.sql": "e5a9fd98874e81ae20ef7465b1478c76391351a6ba72deb690f29078dd7390a9",
+    "20270120655801_no_invoice_fee_for_any_customer.sql": "987599908eb6dbffff5096504b6176352b0d695b87f7b8fbdee81a465c3410f4",
     "20270120656001_ediel_unsent_outbox_retry.sql": "25b26121ee0b89a750588bce3ee969094cdec7ec0222a8739f7bd777e0b34941",
     "20270120656101_ediel_smtp_mailbox_hold.sql": "02594531b6c244b65e8ec17fc65876a3f5da0011f658ab2c51b82a5ecb5ec993",
     "20270120656201_z09b_supply_start_notice_exemption.sql": "fb2821f3d460161f346b44ba6fd5cad0ae98f972cb65701d3b0268ff36915d58",
@@ -948,9 +948,10 @@
     "20270120662001_receipt_production_without_contract.sql": "20c493ea919b017a5798e7b0c4856e649d886187d9a65e8a19721e507ae5e64c",
     "20270120663001_ediel_outbox_turns.sql": "abf37cc4ba84a169b05cb962b2ae28d0067ed4c59c9f0d347087ad2dbc7f2a31",
     "20270120663101_e66_large_files.sql": "4b1713a9f3388b6a269ef41c3fa0513687d61976bf37d86e21d0fd9e39c82054",
-    "20270120664001_invoice_file_handoff.sql": "39bc915535ef105266b6a9ad1aebb9cd87c1cc3f20a0abdbc00db86b319c0c25",
+    "20270120664001_invoice_file_handoff.sql": "d6b08bf2dd4abb7081bf45bbf77223b8d17f273921ca7d827ebcc20e3058f403",
     "20270120664101_production_credit_question_closed.sql": "8dfe43cb89578747818baf4e41a075a751a56ac2c2172cfedfca609573e01d3e",
-    "20270120665001_ediel_requeue_keeps_origin.sql": "cad1ab61bb668e0733768e6bb341f190f414d451131777eaa22683bd874587e5",
-    "20270120667001_locked_invoice_fee_stops_issue.sql": "ec8633e524f8b581918d7b37185620a275cdb2b00e963efaf1712e0a4c990731"
+    "20270120665001_ediel_requeue_keeps_origin.sql": "c894aae49fad713270b5018124aeffb2f171e5e5ccf2caa4924a9c0a498b0db9",
+    "20270120667001_locked_invoice_fee_stops_issue.sql": "ec8633e524f8b581918d7b37185620a275cdb2b00e963efaf1712e0a4c990731",
+    "20270120668001_once_fee_locked_on_one_run.sql": "e2982fe5496fb9fbc7a43a7931ac4134009e5925ccfef291f9820e1f6ca4c63b"
   }
 }

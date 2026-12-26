@@ -23,6 +23,7 @@ import {
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
 import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
+import { ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { ensureSpotPricesForBillingMonth } from "@/lib/pricing/spot/spotImportScheduler";
 import { assertBillingPeriodOpen } from "@/lib/billing/invoiceReadiness";
 import {
@@ -209,6 +210,13 @@ function normalizePricingSnapshot(
   return underlaySnapshot;
 }
 
+/** Bara ett avtal från webben sparar erbjudandets sista säljdag här. För andra avtal är samma fält avtalets eget slutdatum. */
+function offerLastSaleDay(snapshot: Record<string, unknown> | null): string | null {
+  const stored = isObject(snapshot?.snapshot_json) ? snapshot.snapshot_json : {};
+  if (![snapshot?.source, stored.source].includes("website_customer_applications")) return null;
+  return stringValue(snapshot?.valid_to) ?? stringValue(stored.valid_to);
+}
+
 function underlayToInput(
   companyId: string,
   underlay: Record<string, unknown>,
@@ -281,6 +289,7 @@ function underlayToInput(
     periodEndInstant: intervalPeriod.end,
     activeFrom: contractStart,
     activeTo: stringValue(contract?.ends_at),
+    offerLastSaleDay: offerLastSaleDay(snapshot),
     siteCount: 1,
     invoiceCreated: true,
     isFirstContractPeriod: firstContractPeriod,
@@ -806,6 +815,7 @@ export async function lockPricingPreview(input: {
     p_pricing_run_id: input.pricingRunId,
     p_actor_user_id: input.actorUserId ?? null,
   });
+  if (error?.message?.includes("once_fee_already_charged")) throw new PricingLockRefusedError(ONCE_FEE_ALREADY_CHARGED_MESSAGE);
   if (error) throw error;
   return data;
 }

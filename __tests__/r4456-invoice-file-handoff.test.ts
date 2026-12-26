@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PORTAL_PUBLISHED_INVOICE_STATUSES } from '@/lib/customer-portal/format'
+import { readMigration } from './helpers/canonicalPgliteSchema'
 import { agreement, db, id, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, balance, invoiceDraft, invoiceId, itemId, openInvoiceGates, plan, refused } from './helpers/productionInvoice'
+import { invoiceFileHandoffMessage } from '@/lib/billing/invoiceFileHandoff'
 import InvoiceFileHandoffControl from '@/app/admin/billing/InvoiceFileHandoffControl'
 
 vi.mock('@/app/admin/billing/invoice-files/handoffActions', () => ({ changeInvoiceFileHandoffAction: async () => undefined }))
@@ -26,16 +28,27 @@ async function approved(n = 1, provider = 'file_export', lines: Array<[string, n
   await db.exec('set session_replication_role=origin')
   await plan(n); await approveInvoice(n)
 }
+/** Ytterligare en godkänd faktura i samma bolag och månad, utan produktion. */
+async function another(n = 1, k = 1, environment: 'test' | 'production' = 'production', ex = 400) {
+  await invoiceDraft({ n, k, provider: 'file_export', amount: 500, environment })
+  await db.exec('set session_replication_role=replica')
+  await db.query(`update public.companies set status='active',is_active=true,is_paused=false,invoice_export_enabled=true where id=$1`, [id(n)])
+  await db.query('update public.customer_invoices set invoice_number=$2 where id=$1', [invoiceId(n, k), `F-${n}-${k}`])
+  await db.query(`insert into public.pricing_preview_lines(company_id,pricing_run_id,line_type,description,quantity,unit,unit_price_ex_vat,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order)
+    select e.company_id,e.pricing_run_id,'energy','Elhandel',1,'st',$2::numeric,$2::numeric,0.25,$2::numeric*0.25,$2::numeric*1.25,0 from public.invoice_export_items e where e.id=$1`, [itemId(n, k), ex])
+  await db.exec('set session_replication_role=origin')
+  await approveInvoice(n, k)
+}
 const dates = { invoice_date: '2026-02-05', due_date: '2026-03-07' }
 /** Samma två skrivningar som filskapandet gör: filen och kvittot. */
-async function file(n = 1, provider = 'file_export') {
+async function file(n = 1, provider = 'file_export', k = 0, environment = 'production') {
   const { approval, row } = (await db.query<{ approval: Record<string, string>; row: Record<string, unknown> }>(`select e.metadata->'approval' approval,jsonb_build_object('invoice_export_item_id',e.id,
     'invoice_number',i.invoice_number,'invoice_reference',i.invoice_reference,'amount_inc_vat',i.amount_inc_vat,'nordfin_client_id','KUND1',
     'production',case when i.amount_to_pay is not null then jsonb_build_object('amount_to_pay',i.amount_to_pay) end,'customer_name',i.metadata#>'{approval,customer_identity,name}','customer_number',i.metadata#>'{approval,customer_identity,number}') row
-    from public.invoice_export_items e join public.customer_invoices i on i.invoice_export_item_id=e.id where e.id=$1`, [itemId(n)])).rows[0]
-  const selection = JSON.stringify([{ itemId: itemId(n), reviewHash: approval.review_hash, approvedAt: approval.approved_at, approvedBy: approval.approved_by }])
-  const fileId = await value<string>(`select gridex_invoice_file_archive.create_file($1,'2026-01','production',$2,$3::jsonb,$4,null,null,$5,$6::jsonb)`,
-    [id(n), id(n + 10), JSON.stringify([{ ...row, ...dates }]), 'f'.repeat(64), provider, selection])
+    from public.invoice_export_items e join public.customer_invoices i on i.invoice_export_item_id=e.id where e.id=$1`, [itemId(n, k)])).rows[0]
+  const selection = JSON.stringify([{ itemId: itemId(n, k), reviewHash: approval.review_hash, approvedAt: approval.approved_at, approvedBy: approval.approved_by }])
+  const fileId = await value<string>(`select gridex_invoice_file_archive.create_file($1,'2026-01',$7,$2,$3::jsonb,$4,null,null,$5,$6::jsonb)`,
+    [id(n), id(n + 10), JSON.stringify([{ ...row, ...dates }]), String(k || 'f').repeat(64), provider, selection, environment])
   await db.query(`insert into gridex_invoice_file_archive.receipts values ($1,$2,gen_random_uuid(),$3,'2026-02-05T10:00:00.000Z',$4::jsonb,'[]')`, [id(n), id(n + 10), fileId, selection])
   return fileId
 }
@@ -44,15 +57,124 @@ type Handoff = { existing: boolean; fetched: boolean; confirmable: boolean; conf
 const confirm = (fileId: string, n = 1, actor = id(n + 10)) => value<Handoff>('select public.gridex_confirm_invoice_file_handoff_v1($1,$2,$3)', [id(n), fileId, actor])
 const undo = (fileId: string, n = 1, actor = id(n + 10)) => value<Handoff>('select public.gridex_undo_invoice_file_handoff_v1($1,$2,$3)', [id(n), fileId, actor])
 const handed = async (n = 1, provider = 'file_export') => { await approved(n, provider); const f = await file(n, provider); await fetch(f, n); await confirm(f, n); return f }
-const state = async (n = 1) => (await db.query<Record<string, unknown>>(`select i.status,i.issued_at::date::text issued,i.due_date::text due,e.status item,e.provider_status provider,e.export_file_id is not null file,
+const state = async (n = 1, k = 0) => (await db.query<Record<string, unknown>>(`select i.status,i.issued_at::date::text issued,i.due_date::text due,e.status item,e.provider_status provider,e.export_file_id is not null file,
   (select r.status from public.invoice_export_runs r where r.id=e.export_run_id) run,(select invoice_export_locked_at is not null from public.billing_underlays u where u.id=e.billing_underlay_id) locked,
   (select count(*)::int from public.domain_events d where d.company_id=i.company_id and d.event_type='invoice.sent') events,
   (select array_agg(o.status order by o.created_at) from public.event_outbox o where o.company_id=i.company_id and o.payload->>'event_type'='invoice.sent') outbox
-  from public.customer_invoices i join public.invoice_export_items e on e.id=i.invoice_export_item_id where i.id=$1`, [invoiceId(n)])).rows[0]
+  from public.customer_invoices i join public.invoice_export_items e on e.id=i.invoice_export_item_id where i.id=$1`, [invoiceId(n, k)])).rows[0]
 const lines = async (n = 1) => (await db.query<{ d: string; inc: number }>('select description d,amount_inc_vat::float inc from public.customer_invoice_lines where company_id=$1 and invoice_id=$2 order by sort_order', [id(n), invoiceId(n)])).rows
 const creditAll = (n = 1, amount: string | null = null) => value<{ remainingAmountIncVat: string }>(`select public.gridex_issue_single_invoice_credit_v1($1,$2,$3,'hel-kredit-1','Fel pris',$4::jsonb)`, [id(n), invoiceId(n), id(n + 10), amount])
 const age = (fileId: string) => db.query(`update gridex_invoice_file_archive.handoffs set confirmed_at=now()-interval '16 minutes' where file_id=$1`, [fileId])
 const due = async (kind: 'period' | 'legacy') => (await db.query<{ file_id: string }>(`select file_id from public.${kind === 'period' ? 'gridex_list_due_invoice_export_period_reconciliations_v1' : 'gridex_list_due_invoice_export_legacy_projections_v1'}(50)`)).rows.map(r => r.file_id)
+
+const reconcile = (fileId: string, n = 1) => value<{ status: string; reason: string | null; currentPeriodStatus: string }>('select public.gridex_reconcile_invoice_export_period_v1($1,$2)', [id(n), fileId])
+const tasks = async () => (await db.query<Record<string, unknown>>(`select company_id,customer_id,status,description,metadata->>'invoiceId' invoice from public.customer_operation_tasks where task_type='invoice_lines_mismatch' order by created_at`)).rows
+/** De riktiga funktionerna bakom fakturans händelse till en partner. Schemabilden har bara tomma stubbar. */
+async function partner(n = 1) {
+  const body = (source: string, name: string) => source.slice(source.indexOf(`create or replace function private.${name}(`)).split('$function$;')[0] + '$function$;'
+  await db.exec(body(readMigration('20261202060600_domain_events_public_event_id.sql'), 'gridex_emit_partner_resource_event_v2'))
+  await db.exec(body(readMigration('20260816170000_partner_api_v1_canonical_surface_events.sql'), 'gridex_partner_invoice_event_v2'))
+  await db.exec('set session_replication_role=replica')
+  await db.query(`update public.companies set external_tenant_reference='tenant_'||md5($1::uuid::text)||'0000' where id=$1`, [id(n)])
+  await db.query(`update public.customers set customer_reference='customer_'||id::text,metadata=coalesce(metadata,'{}')||'{"source_channel":"partner_api"}' where company_id=$1`, [id(n)])
+  await db.query(`insert into public.webhook_subscriptions(company_id,name,endpoint_url,event_types) values ($1,'Partner','https://example.test/hook',array['invoice.updated'])`, [id(n)])
+  await db.exec('set session_replication_role=origin')
+}
+const deliveries = async (n = 1) => (await db.query<{ status: string; wait: number; invoice: string }>(`select status,round(extract(epoch from next_attempt_at-now())/60)::int wait,payload#>>'{data,status}' invoice
+  from public.webhook_deliveries where company_id=$1 and event_type='invoice.updated' order by created_at,id`, [id(n)])).rows
+
+describe('two files in the same month', () => {
+  const two = async () => {
+    await approved(); await another()
+    const a = await file(), b = await file(1, 'file_export', 1)
+    for (const f of [a, b]) { await fetch(f); await confirm(f) }
+    await age(a)
+    return [a, b]
+  }
+  it('the month waits while any of them can be undone, and undo leaves it open', async () => {
+    const [a, b] = await two()
+    expect(await due('period')).toEqual([])
+    expect(await reconcile(a)).toMatchObject({ status: 'pending', reason: 'awaiting_undo_window', currentPeriodStatus: 'open' })
+    await undo(b)
+    expect(await state(1, 1)).toMatchObject({ status: 'draft', item: 'pending' })
+    expect(await reconcile(a)).toMatchObject({ currentPeriodStatus: 'open' })
+    expect(await value(`select count(*)::int from public.billing_period_locks where company_id=$1 and status<>'open'`, [id(1)])).toBe(0)
+  })
+  it('the month is locked when neither can be undone', async () => {
+    const [a, b] = await two()
+    await age(b)
+    expect((await due('period')).sort()).toEqual([a, b].sort())
+    expect(await reconcile(a)).toMatchObject({ status: 'locked', currentPeriodStatus: 'exported' })
+    expect(await reconcile(b)).toMatchObject({ status: 'already_locked' })
+  })
+  it('undo is refused when the month is locked, also by hand', async () => {
+    const [, b] = await two(), before = await state(1, 1)
+    await db.exec('savepoint start_point')
+    await value(`select public.gridex_set_billing_period_lock_v1($1,'2026-01',true,'locked',$2,'Låst för hand','{}')`, [id(1), id(11)])
+    expect(await refused(() => undo(b))).toBe('invoice_file_handoff_month_locked')
+    await db.exec('rollback to savepoint start_point')
+    await db.query(`insert into public.price_period_locks(company_id,billing_month,lock_scope,status) values ($1,'2026-01','invoice_export','locked')`, [id(1)])
+    expect(await refused(() => undo(b))).toBe('invoice_file_handoff_month_locked')
+    expect(await state(1, 1)).toEqual(before)
+  })
+  it('no other automatic lock closes the month in the meantime, and another company is not held', async () => {
+    const [a, b] = await two()
+    const auto = (n: number) => value(`select public.gridex_set_billing_period_lock_v1($1,'2026-01',true,'exported',$2,'Avstämd','{"locked_by_flow":"invoice_export"}')`, [id(n), id(n + 10)])
+    expect(await refused(() => auto(1))).toBe('billing_period_lock_waits_for_invoice_file_undo')
+    expect(await refused(() => auto(2))).toBe('no error')
+    expect(await refused(() => undo(b))).toBe('no error')
+    expect(await refused(() => undo(a))).toBe('invoice_file_handoff_undo_closed')
+  })
+})
+
+describe('a file in the test environment', () => {
+  it('changes the invoice but tells nobody, and can be undone', async () => {
+    await another(1, 1, 'test'); const f = await file(1, 'file_export', 1, 'test'); await partner()
+    const told = async () => (await db.query(`select id,event_type from public.domain_events where company_id=$1 order by id`, [id(1)])).rows, before = await told()
+    await fetch(f); await confirm(f)
+    expect(await state(1, 1)).toMatchObject({ status: 'sent', item: 'sent', events: 0, outbox: null })
+    expect(await deliveries()).toEqual([])
+    expect(await told()).toEqual(before)
+    expect(await value('select public.gridex_read_invoice_export_effects_v1($1,$2)', [id(1), f])).toMatchObject({ expectedEventCount: 0, eventCount: 0, missingFanoutCount: 0 })
+    await undo(f)
+    expect(await state(1, 1)).toMatchObject({ status: 'draft', item: 'pending', events: 0 })
+    await confirm(f); await age(f)
+    expect(await due('legacy')).toEqual((await value<string>('select status from gridex_invoice_file_archive.legacy_projection_jobs where file_id=$1', [f])) === 'pending' ? [f] : [])
+  })
+})
+
+describe('the event to a partner', () => {
+  it('waits as long as the undo time, only in its own company', async () => {
+    await approved(); await approved(2)
+    const f = await file(), other = await file(2); await partner(); await partner(2)
+    expect(await deliveries()).toEqual([])
+    await fetch(f); await confirm(f)
+    expect(await deliveries()).toEqual([{ status: 'queued', wait: 15, invoice: 'sent' }])
+    expect(await deliveries(2)).toEqual([])
+    await fetch(other, 2); await confirm(other, 2)
+    await undo(f)
+    expect(await deliveries()).toEqual([{ status: 'skipped', wait: 15, invoice: 'sent' }])
+    expect(await deliveries(2)).toEqual([{ status: 'queued', wait: 15, invoice: 'sent' }])
+  })
+  it('that has been delivered closes undo, and later changes go out at once', async () => {
+    await approved(); const f = await file(); await partner(); await fetch(f); await confirm(f)
+    await db.exec('savepoint start_point')
+    await db.query(`update public.webhook_deliveries set status='sent',attempts=1 where company_id=$1`, [id(1)])
+    expect(await refused(() => undo(f))).toBe('invoice_file_handoff_undo_closed')
+    await db.exec('rollback to savepoint start_point')
+    await db.query(`update public.customer_invoices set status='paid',paid_at=now(),updated_at=now()+interval '1 second' where id=$1`, [invoiceId(1)])
+    expect(await deliveries()).toContainEqual({ status: 'queued', wait: 0, invoice: 'paid' })
+  })
+})
+
+describe('the order of locks', () => {
+  it('is company, item, invoice in both the credit and undo', async () => {
+    const order = async (name: string, marks: string[]) => { const body = await value<string>('select prosrc from pg_proc where proname=$1', [name]); return marks.map(mark => body.indexOf(mark)) }
+    const credit = await order('gridex_issue_single_invoice_credit_v1', ['FROM public.companies c WHERE c.id = p_company_id FOR SHARE', 'FROM public.invoice_export_items e WHERE', 'SELECT * INTO invoice FROM public.customer_invoices'])
+    const back = await order('gridex_undo_invoice_file_handoff_v1', ['lock_handoff_v1', 'FROM public.invoice_export_items e WHERE', 'FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.id = ANY(invoices) ORDER BY'])
+    for (const found of [credit, back]) { expect(Math.min(...found)).toBeGreaterThanOrEqual(0); expect(found).toEqual([...found].sort((x, y) => x - y)) }
+  })
+})
 
 describe('the lines of the invoice', () => {
   it.each(PROVIDERS)('are written once at approval from the locked price, for %s', async provider => {
@@ -65,6 +187,16 @@ describe('the lines of the invoice', () => {
   it('are not written when they do not add up to the invoice', async () => {
     await approved(1, 'file_export', [['Elhandel', 700]])
     expect(await lines()).toEqual([])
+    expect(await tasks()).toEqual([{ company_id: id(1), customer_id: id(21), status: 'open', invoice: invoiceId(1), description: expect.stringMatching(/875,00 kr\. Fakturan är på 1000,00 kr/) }])
+    // Samma fråga en gång, och den stängs när raderna finns.
+    await db.query(`update public.pricing_preview_lines set amount_ex_vat=800,vat_amount=200,amount_inc_vat=1000 where company_id=$1`, [id(1)])
+    const f = await file(); await fetch(f); await confirm(f)
+    expect(await lines()).toHaveLength(1)
+    expect(await tasks()).toEqual([expect.objectContaining({ status: 'completed' })])
+  })
+  it('make no task when they add up', async () => {
+    await approved(); await approved(2)
+    expect(await tasks()).toEqual([])
   })
   it('are added at the confirmation for an invoice approved earlier', async () => {
     await approved(); await db.query('delete from public.customer_invoice_lines where invoice_id=$1', [invoiceId(1)])
@@ -122,6 +254,13 @@ describe('the confirmation that the file has been handed over', () => {
     expect(await confirm(f)).toMatchObject({ existing: true })
     expect(await state()).toEqual(before)
     expect(await value('select count(*)::int from gridex_invoice_file_archive.handoffs')).toBe(1)
+  })
+  it('says so when the file has no receipt', async () => {
+    await approved(); const f = await file(); await fetch(f)
+    await db.exec('set session_replication_role=replica'); await db.query('delete from gridex_invoice_file_archive.receipts where file_id=$1', [f]); await db.exec('set session_replication_role=origin')
+    expect(await refused(() => confirm(f))).toBe('invoice_file_receipt_missing')
+    expect(await state()).toMatchObject({ status: 'draft' })
+    for (const code of ['invoice_file_receipt_missing', 'invoice_file_handoff_month_locked']) expect(invoiceFileHandoffMessage(code)).not.toBe(invoiceFileHandoffMessage('okänd'))
   })
   it('needs a fetched file, the permission and the own company', async () => {
     await approved(); const f = await file()

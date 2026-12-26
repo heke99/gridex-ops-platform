@@ -1,3 +1,4 @@
+import { isRequeueAnswered, isRequeuedRow, REQUEUE_ANSWERED, settleEdielRequeue } from '@/lib/ediel/outbox/requeueSettlement'
 import { reviewDenial } from './reviewDenial'
 import { cancelledOutboundProdat, isCancelledProdatTransport, CANCELLED_PRODAT_TRANSPORT } from '@/lib/ediel/transport/cancelledProdat'
 import type { Database } from '@/supabase/database.types'
@@ -229,6 +230,12 @@ export async function sendOutboxItem(params: {
     if (message.company_id !== companyId || message.environment !== environment || !['test','production'].includes(String(environment))) {
       throw new Error('ediel_outbox_message_scope_mismatch')
     }
+    // NY.03: en omköad rad sänds inte om motparten har svarat under tiden. Andra rader prövas som förut.
+    const requeue = isRequeuedRow(item.payload)
+      ? await settleEdielRequeue({ companyId, outboxId: params.outboxItemId, sendAttemptId, workerId }) : 'none'
+    if (requeue === 'not_owned') throw new Error('ediel_outbox_claim_lost_before_status_update')
+    if (requeue === 'stopped') return { status: 'blocked', messageId: null, error: REQUEUE_ANSWERED }
+    const confirmedMissing = requeue === 'pending'
     const established = await readAcceptedEdielTransportProjection({ companyId, environment: message.environment,
       actorUserId: params.actorUserId, messageId: message.id })
 
@@ -259,7 +266,8 @@ export async function sendOutboxItem(params: {
       return { status: 'sent', messageId: providerMessageId, delivery: 'repaired_projection' }
     }
     const cancelledProdat = cancelledOutboundProdat(message)
-    if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))
+    // Motparten har bekräftat att filen saknas. Då är den tidigare sändningen inget hinder.
+    if ((!confirmedMissing && ['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status)))
       || (cancelledProdat && message.message_sent_at)) {
       await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
         payload: { status: 'blocked', last_error: 'ediel_historical_transport_receipt_unavailable', locked_at: null,
@@ -398,6 +406,7 @@ export async function sendOutboxItem(params: {
     const result = await sendEdielMessageViaSmtp(message, {
       actorUserId: params.actorUserId,
       smtpMimeMode: params.smtpMimeMode ?? null,
+      confirmedMissing,
       dispatchOwner: { kind: 'worker', outboxId: params.outboxItemId, sendAttemptId, workerId },
     })
     providerAccepted = true
@@ -447,6 +456,11 @@ export async function sendOutboxItem(params: {
     // transaction; the server did not take the message, so a later attempt is safe.
     if (!providerAccepted && error instanceof SmtpTransientRefusalWaitError) {
       return { status: 'blocked', messageId: null, error: error.code }
+    }
+    // Svaret kom efter den första kontrollen. Försöket är inte påbörjat, och raden avslutas utan fel eller ärende.
+    if (!providerAccepted && isRequeueAnswered(error)
+      && await settleEdielRequeue({ companyId, outboxId: params.outboxItemId, sendAttemptId, workerId }) === 'stopped') {
+      return { status: 'blocked', messageId: null, error: REQUEUE_ANSWERED }
     }
     // NY.68: spärren för nya affärer sa nej före SMTP. Raden stannar med läsbar orsak och sänds inte om av sig själv.
     const newBusinessRefusal = providerAccepted ? null : edielNewBusinessRefusal(error)

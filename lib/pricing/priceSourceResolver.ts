@@ -1,9 +1,10 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
-import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps } from "@/lib/pricing/componentPeriods";
+import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps, withoutLastSaleDay } from "@/lib/pricing/componentPeriods";
 import { isDiscountRow, normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { additionReviewMessage, withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
 import {
@@ -266,17 +267,17 @@ const isOnceComponent = (component: PriceComponent): boolean =>
  */
 async function releasedPricingRuns(companyId: string, runIds: string[]): Promise<Set<string>> {
   if (runIds.length === 0) return new Set();
-  const { data: runs, error } = await supabaseService
-    .from("pricing_runs").select("id,status,billing_underlay_id").eq("company_id", companyId).in("id", [...new Set(runIds)]);
+  const { data: runs, error } = await tenantSelect(companyId, "pricing_runs", "id,status,billing_underlay_id")
+    .in("id", [...new Set(runIds)]);
   if (error) throw error;
-  const rows = (runs ?? []) as Array<{ id: string; status: string | null; billing_underlay_id: string | null }>;
+  const rows = (runs ?? []) as unknown as Array<{ id: string; status: string | null; billing_underlay_id: string | null }>;
   const underlayIds = [...new Set(rows.flatMap((row) => row.billing_underlay_id ? [row.billing_underlay_id] : []))];
   const replaced = new Set<string>();
   if (underlayIds.length > 0) {
-    const { data: underlays, error: underlayError } = await supabaseService
-      .from("billing_underlays").select("id,billing_block_reason").eq("company_id", companyId).in("id", underlayIds);
+    const { data: underlays, error: underlayError } = await tenantSelect(companyId, "billing_underlays", "id,billing_block_reason")
+      .in("id", underlayIds);
     if (underlayError) throw underlayError;
-    for (const row of (underlays ?? []) as Array<{ id: string; billing_block_reason: string | null }>)
+    for (const row of (underlays ?? []) as unknown as Array<{ id: string; billing_block_reason: string | null }>)
       if (row.billing_block_reason === "billing_underlay_replaced") replaced.add(row.id);
   }
   return new Set(rows.filter((row) => row.status !== "locked" || (row.billing_underlay_id && replaced.has(row.billing_underlay_id))).map((row) => row.id));
@@ -816,8 +817,12 @@ export async function resolvePricingConfiguration(input: {
       : [];
 
   const exact = input.rounding === "invoice_decimal_v1";
-  const normalizedSnapshotBase = snapshotBase
-    .map((row) => (isObject(row) ? normalizeBaseComponent(row, input.underlay, exact) : null))
+  const { offerLastSaleDay, periodEnd } = input.underlay;
+  // Dagen tas bort före läsningen, eftersom elområdet bara läses på rader som gäller i perioden.
+  const datedBase = withoutLastSaleDay(
+    snapshotBase.filter(isObject).map((row) => ({ row, validTo: stringValue(row.valid_to) ?? stringValue(row.validTo) })), offerLastSaleDay, periodEnd);
+  const normalizedSnapshotBase = datedBase.rows
+    .map(({ row, validTo }) => normalizeBaseComponent(validTo === null ? { ...row, valid_to: null, validTo: null } : row, input.underlay, exact))
     .filter((row): row is BasePriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     normalizedSnapshotBase,
@@ -831,7 +836,7 @@ export async function resolvePricingConfiguration(input: {
     input.underlay,
   );
 
-  const priceComponents = snapshotComponents
+  const datedComponents = withoutLastSaleDay(snapshotComponents
     .map((row) => {
       if (!isObject(row)) return null;
       const component = normalizePriceComponent(row);
@@ -839,7 +844,10 @@ export async function resolvePricingConfiguration(input: {
       const rawAmount = numberValue(row.amount) === null ? row.value_amount : row.amount;
       return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
     })
-    .filter((row): row is PriceComponent => Boolean(row));
+    .filter((row): row is PriceComponent => Boolean(row)), offerLastSaleDay, periodEnd);
+  const priceComponents = datedComponents.rows;
+  const lastSaleDayWarning = datedBase.warning ?? datedComponents.warning;
+  if (lastSaleDayWarning) warnings.push(lastSaleDayWarning);
   // Kunden såg aldrig de här tilläggen i priset eller avtalstexten, så de tas inte ut (se withStoredFields).
   const unseen = snapshotComponents.filter(isObject).filter((row) =>
     !normalizePriceComponent(row) && typeof row.componentType === "string" && row.selected === true && row.eligible !== false &&

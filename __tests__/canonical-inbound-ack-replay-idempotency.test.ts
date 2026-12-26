@@ -20,6 +20,8 @@ vi.mock('@/lib/supabase/service', () => ({
     // Test double of gridex_apply_negative_ack_to_latest_send_v1; its SQL is proven
     // in ack-negative-latest-send-guard-sql.test.ts and the native run.
     rpc: async (name: string, params: Row) => {
+      // Filen har bara sänts en gång. Ny sändning av samma fil prövas i r4456-requeue-bound-message.
+      if (name === 'gridex_hold_contrl_after_resend_v1') return { data: null, error: null }
       db.rpcCalls.push({ name, ...params })
       const positive = name === 'gridex_apply_positive_ack_to_latest_send_v1'
       if (!positive && name !== 'gridex_apply_negative_ack_to_latest_send_v1') return { data: null, error: { message: 'unknown rpc' } }

@@ -1,7 +1,7 @@
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
-import { componentRunsInPeriod } from "@/lib/pricing/componentPeriods";
+import { componentRunsInPeriod, withoutLastSaleDay } from "@/lib/pricing/componentPeriods";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
@@ -615,6 +615,7 @@ export async function calculateOfferQuote(input: {
     periodStart,
     periodEnd,
     activeFrom: startDate,
+    offerLastSaleDay: offer.valid_to,
     siteCount,
     invoiceCreated: true,
     pricingSnapshot,
@@ -737,11 +738,15 @@ export async function calculateOfferQuote(input: {
   const comingComponents = exactPriceComponents
     .map((row) => normalizePriceComponent({ ...row }))
     .filter((component): component is PriceComponent => Boolean(component?.validFrom && Date.parse(component.validFrom) >= Date.parse(periodEnd)));
-  // Mallens sista säljdag är inte avgiftens slutdatum.
-  const yearComponents = [...config.priceComponents, ...comingComponents].map((component) =>
-    offer.valid_to && component.validTo?.slice(0, 10) === offer.valid_to.slice(0, 10) ? { ...component, validTo: null } : component);
+  // Mallens sista säljdag är inte prisets slutdatum. Prismotorn läser fakturan likadant.
+  const [startYear, startMonth] = billingMonth.split("-").map(Number);
+  const yearEnd = new Date(Date.UTC(startYear, startMonth + 11, 1)).toISOString().slice(0, 10);
+  const yearComponents = [...config.priceComponents, ...withoutLastSaleDay(comingComponents, offer.valid_to, yearEnd).rows];
+  const lastSaleDayWarning = withoutLastSaleDay(
+    [...exactBaseComponents, ...exactPriceComponents].map((row) => ({ validTo: textValue(row.valid_to) ?? textValue(row.validTo), selectionPolicy: textValue(row.selection_policy) ?? textValue(row.selectionPolicy) })),
+    offer.valid_to, yearEnd).warning;
+  const quoteWarnings = [...new Set([...preview.warnings, ...(lastSaleDayWarning ? [lastSaleDayWarning] : [])])];
   const yearMonths = [preview, ...Array.from({ length: 11 }, (_, index) => {
-    const [startYear, startMonth] = billingMonth.split("-").map(Number);
     const period = monthPeriod(new Date(Date.UTC(startYear, startMonth + index, 1)).toISOString().slice(0, 10));
     const month: BillingUnderlayInput = {
       ...underlay, periodStart: period.periodStart, periodEnd: period.periodEnd,
@@ -876,7 +881,7 @@ export async function calculateOfferQuote(input: {
     market_data_timestamp: marketDataTimestamp,
     is_binding: settlement.energy_price_locked_at_signup,
     market_sources: marketSources,
-    warnings: preview.warnings,
+    warnings: quoteWarnings,
     assumptions,
     pricing_snapshot_schema_version: snapshotSchema,
     snapshot_schema: snapshotSchema,

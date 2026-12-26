@@ -7,7 +7,7 @@ import { readResendEvidence } from '@/lib/ediel/sla/withdrawalWatch'
 const TEXT = {
   requeued: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.',
   requeued_same: 'Meddelandet är köat igen. Det är samma fil med samma referens, eftersom den inte kom fram.',
-  ediel_requeue_accepted_by_server: 'E-postservern har tagit emot filen, och den är bunden till sitt underlag. Den kan därför inte köas om här. Lämna ärendet till den som ansvarar för Ediel.',
+  ediel_requeue_agreement_required: 'En UTILTS-fil får sändas om bara efter överenskommelse. Registrera en kontakt där motparten både saknar filen och har godkänt att den sänds igen.',
   ediel_requeue_contact_required: 'Registrera först en kontakt med motparten, tagen efter det senaste sändningsförsöket.',
   contact_received: 'Motparten har tagit emot meddelandet. Det ska inte sändas om.',
   contact_unknown: 'Motparten har inte bekräftat att meddelandet saknas.',
