@@ -287,6 +287,9 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_e66_waiting_replies_v1: { prepare: () => waitingE66 },
   gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
+  // Arbetaren har låst bolagets egen brevlåda. Ett annat bolags brevlåda ska nekas som en okänd.
+  ediel_wrong_recipient_mail_due_v1: { args: pick => ({ p_mailbox: pick('ediel_mailboxes'), p_worker: 'PROV', p_claimed_at: '2027-01-02T10:00:00Z' }),
+    prepare: () => `update public.ediel_mailboxes set locked_by='PROV',locked_at='2027-01-02T10:00:00Z' where company_id='${COMPANY.A}'` },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
   gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
   gridex_persist_utilts_consumption_v1: { args: () => ({ p_message_code: 'E31', p_raw_payload: 'PROV' }), prepare: () => message('UTILTS', 'E31', 'inbound', "raw_payload='PROV'") },

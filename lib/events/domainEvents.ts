@@ -278,7 +278,8 @@ export async function processDomainEventWebhookFanout(input: {
         fanout = await enqueueWebhookDeliveriesForEventDetailed(event, { subscriptionIds: [target], force: true, strict: true })
         if (fanout.matched === 0) throw new Error('webhook_test_subscription_not_available')
       } else {
-        fanout = await enqueueWebhookDeliveriesForEventDetailed(event, { strict: true })
+        // The delivery keeps the time the event was due, so an event that waited goes before later ones.
+        fanout = await enqueueWebhookDeliveriesForEventDetailed(event, { strict: true, dueAt: candidate.available_at })
       }
       const committed = await finalizeWebhookFanoutJob(receipt, {
         status: 'sent',
