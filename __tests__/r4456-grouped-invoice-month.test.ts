@@ -288,6 +288,22 @@ describe('en enskild faktura', () => {
     expect(await value('select public.gridex_queue_billing_export_run($1,$2,$3)', [id(1), run, id(11)])).toMatchObject({ queued: 0, blocked: 1 })
     expect(await rows('select id from public.partner_exports where billing_underlay_id=$1', [underlay])).toEqual([])
   })
+  it('visar även vid upprepad makulering att en annan export håller kvar priset', async () => {
+    const { invoice, underlay } = await one()
+    const otherRun = id(6789)
+    await outside(`insert into public.billing_export_runs(id, company_id, period_month, rows_total)
+      values ($1,$2,$3,1)`, [otherRun, id(1), MONTH])
+    await outside(`insert into public.billing_export_run_items(company_id, billing_export_run_id, billing_underlay_id, contract_id, customer_id, status, readiness_status)
+      values ($1,$2,$3,$4,$5,'ready','ready')`, [id(1), otherRun, underlay, site(1, 1).contract, id(21)])
+    const before = await lockedRuns()
+    expect(before).toHaveLength(1)
+    expect(await drop(invoice)).toBe('voided_still_held')
+    expect(await drop(invoice)).toBe('voided_still_held')
+    expect(await lockedRuns()).toEqual(before)
+    expect(await rows('select status from public.billing_export_run_items where company_id=$1 and billing_underlay_id=$2 order by status', [id(1), underlay]))
+      .toEqual([{ status: 'blocked' }, { status: 'ready' }])
+    expect(await value(`select count(*)::int from public.audit_logs where company_id=$1 and action='customer_invoice.draft_voided'`, [id(1)])).toBe(1)
+  })
   it('nekar den tidigare prisberäkningen även när samma anrop görs om efter makuleringen', async () => {
     const client = port.client as ReturnType<typeof pgliteServiceClient>
     const calls = vi.spyOn(client, 'rpc')
