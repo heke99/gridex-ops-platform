@@ -655,29 +655,61 @@ async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
   }
 }
 
-/**
- * When a delivery has to wait for an earlier one about the same invoice, the time to look again. Null when it may go.
- * Every other status is final: delivered, given up, stopped, or held for a person.
- */
+type EarlierDelivery = { status: string; next_attempt_at: string | null; waits_for: string | null }
+const stoppedOrDelivered = new Set(['sent', 'dead_letter', 'skipped', 'delivery_uncertain'])
+
+/** A customer restriction can be lifted after this read, re-queuing the earlier delivery.
+ * The four pending states must match keep_partner_order_tg_v1 (20270120676201). */
 async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
-  const seen = new Set<string>()
-  // A stopped delivery passes the question on: the one it waited for may still be on its way.
+  let id = delivery.waits_for
+  if (!id) return null
+  const aggregate = publicationRecord(delivery.payload?.aggregate)
+  const invoice = aggregate?.type === 'invoice' && typeof aggregate.reference === 'string' ? aggregate.reference : null
+  const seen = new Set([delivery.id])
+  const previous = new Map<string, EarlierDelivery>()
+  const retry = (earlier = 0) => new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+  let after: string | undefined
   // query-loop-budget: bounded-chain max=50 (normally one read)
-  for (let id = delivery.waits_for; id && !seen.has(id) && seen.size < 50;) {
-    seen.add(id)
-    const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at,waits_for')
-      .eq('id', id).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
-      .maybeSingle<{ status: string; next_attempt_at: string | null; waits_for: string | null }>()
-    if (error) throw error
-    if (!data) return null
-    if (['queued', 'failed', 'processing'].includes(data.status)) {
-      // After the earlier one, and never due at once: a held row must not take the place of other deliveries in every run.
-      const earlier = data.status === 'processing' ? 0 : Date.parse(data.next_attempt_at ?? '') || 0
-      return new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+  for (let reads = 0; id && reads < 50; reads++) {
+    if (reads === 0 || !invoice) {
+      const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at,waits_for')
+        .eq('id', id).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+        .maybeSingle<EarlierDelivery>()
+      if (error) throw error
+      if (!data) return retry()
+      // For a longer chain check this id again in the invoice snapshot, including any manual resend.
+      if (invoice && data.waits_for && stoppedOrDelivered.has(data.status)) continue
+      previous.set(id, data)
+    } else {
+      // An ignored delivery may itself have waited for an earlier event. Read the invoice in pages
+      // and follow only its actual links. Never shorten the chain: a manual resend reuses the same id.
+      const query = supabaseService.from('webhook_deliveries')
+        .select('id,status,next_attempt_at,waits_for,domain_events!inner(id)')
+        .eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+        .eq('domain_events.company_id', delivery.company_id).eq('domain_events.aggregate_type', 'invoice')
+        .eq('domain_events.aggregate_id', invoice).order('id').limit(500)
+      if (after) query.gt('id', after)
+      const { data, error } = await query
+      if (error) throw error
+      if (!data?.length) return retry()
+      for (const row of data) previous.set(row.id, row)
+      after = data[data.length - 1].id
     }
-    id = data.waits_for
+    while (id) {
+      const row = previous.get(id)
+      if (!row) break
+      if (seen.has(id)) return retry()
+      seen.add(id)
+      if (['queued', 'failed', 'processing', 'blocked_tenant_state'].includes(row.status)) {
+        return retry(row.status === 'processing' ? 0 : Date.parse(row.next_attempt_at ?? '') || 0)
+      }
+      if (!stoppedOrDelivered.has(row.status)) return retry()
+      if (row.waits_for === null) return null
+      if (!row.waits_for) return retry()
+      id = row.waits_for
+    }
   }
-  return null
+  return retry()
 }
 
 async function claimDueDeliveries(limit: number) {
