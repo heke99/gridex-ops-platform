@@ -633,8 +633,10 @@ export async function calculatePricingPreviewForUnderlay(input: {
     ), invoiceDecimal(0));
 
   // Elmarknadslagen 12 kap. 28 §: ingen fakturarad för faktura- eller pappersfakturaavgift. Avtalet ändras inte.
-  const billableComponents = config.priceComponents.filter((priced) => !isInvoiceFeeComponent(priced));
-  if (!energyComponentsOnly && hasInvoiceFeeComponent(config.priceComponents)) warnings.push(INVOICE_FEE_WAIVED_NOTICE);
+  // En rad med minus är en rabatt eller kredit och tas aldrig bort.
+  const billableComponents = config.priceComponents.filter((priced) => priced.amount < 0 || !isInvoiceFeeComponent(priced));
+  const feeWaived = !energyComponentsOnly && hasInvoiceFeeComponent(config.priceComponents);
+  if (feeWaived) warnings.push(INVOICE_FEE_WAIVED_NOTICE);
 
   const component = calculatePriceComponents({
     underlay,
@@ -666,7 +668,10 @@ export async function calculatePricingPreviewForUnderlay(input: {
         ? `Preliminär – uppskattad förbrukning ${periodLabel} – ${line.description}`
         : line.description,
   }));
-  const calculatedLines = labelledLines;
+  // 0 kWh där den avgift som inte tas ut var den enda kostnaden är en faktura på 0 kr, inget fel. Priset behöver minst en rad.
+  const calculatedLines = zeroEnergy && feeWaived && labelledLines.length === 0
+    ? [{ lineType: "base_price", description: "Elförbrukning", quantity: 0, unit: "kWh", unitPriceExVat: 0, amountExVat: 0, vatRate: 0, vatAmount: 0, amountIncVat: 0, sortOrder: 0, metadata: {} }]
+    : labelledLines;
   let result = finalizePricingPreview({
     billingUnderlayId: input.billingUnderlayId,
     lines:
@@ -678,7 +683,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
     vatRate: config.vatRate,
     rounding,
   });
-  if (zeroEnergy && !result.lines.some((line) => line.amountExVat !== 0)) {
+  if (zeroEnergy && !feeWaived && !result.lines.some((line) => line.amountExVat !== 0)) {
     result = { ...result, status: "failed", errors: [...result.errors, zeroEnergyMessage] };
   }
 

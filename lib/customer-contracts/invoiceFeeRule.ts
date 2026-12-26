@@ -25,18 +25,29 @@ const FEE_CODES = ['invoice_fee', 'invoice_administration_fee']
 const FEE_WORDS = /pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift/
 const OTHER_FEE_WORDS = /påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)/
 
-/** Är priskomponenten en avgift för fakturan, på papper eller elektroniskt? Läser både sparade rader och prismotorns. */
+// Andra kända avgifter. Administrationsavgiften är inte med: vad den avser framgår bara av namnet.
+const OTHER_FEE_CODES = ['monthly_fee', 'fixed_monthly_fee', 'start_fee', 'break_fee', 'variable_fee', 'spot_markup', 'fixed_markup', 'markup_ore_per_kwh',
+  'fixed_price', 'green_energy_fee', 'green_fee', 'elcertificate_fee', 'balancing_fee', 'environmental_fee']
+const MONTHLY_FEE_WORDS = /månadsavgift|manadsavgift/
+
+/**
+ * Är priskomponenten en avgift för fakturan, på papper eller elektroniskt? Läser både sparade rader och prismotorns.
+ * Koden och villkoren går före namnet: en månadsavgift som nämner fakturan i sitt namn är fortfarande en månadsavgift.
+ */
 export function isInvoiceFeeComponent(value: unknown): boolean {
   const row = fields(value), metadata = fields(row.metadata)
-  const codes = [row.component_code, row.componentCode, row.component_type, row.componentType, metadata.component_code, metadata.component_key]
-    .filter((code): code is string => typeof code === 'string').map(code => code.trim().toLowerCase())
+  const texts = (values: unknown[]) => values.filter((item): item is string => typeof item === 'string').map(item => item.trim().toLowerCase())
+  const codes = texts([row.component_code, row.componentCode, row.component_type, row.componentType, metadata.component_code, metadata.component_key])
+  if (codes.some(code => code.includes('discount')) || /^discount/.test(String(row.calculation_type ?? row.calculationType ?? ''))) return false
   if (codes.some(code => FEE_CODES.includes(code))) return true
-  const names = [row.name, row.label, row.customer_name, row.invoice_line_name].filter((name): name is string => typeof name === 'string').map(name => name.toLowerCase())
-  const text = [...codes, ...names].join(' ')
-  if (OTHER_FEE_WORDS.test(text)) return false
+  const codeText = codes.join(' ')
+  const names = texts([row.name, row.label, row.customer_name, row.invoice_line_name, metadata.customer_name, metadata.invoice_line_name]).join(' ')
+  if (OTHER_FEE_WORDS.test(`${codeText} ${names}`)) return false
   // Ett tillägg som bara gäller den som får sin faktura på papper är en avgift för pappersfaktura, vad det än heter.
-  const methods = fields(row.conditions).invoice_delivery_methods
-  return FEE_WORDS.test(text) || (Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper')
+  const methods = fields(row.conditions ?? metadata.conditions).invoice_delivery_methods
+  if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText)) return true
+  if (codes.some(code => OTHER_FEE_CODES.includes(code)) || MONTHLY_FEE_WORDS.test(names)) return false
+  return FEE_WORDS.test(names)
 }
 
 /** Beloppet för den högsta avgiften för fakturan bland raderna. Rader som inte är valda i avtalet räknas inte. */
@@ -48,11 +59,25 @@ export const invoiceFeeAmount = (rows: unknown): number => (Array.isArray(rows) 
 }, 0)
 export const hasInvoiceFeeComponent = (rows: unknown): boolean => invoiceFeeAmount(rows) > 0
 
-type Offer = { energy_direction?: string | null; invoice_fee_sek?: number | string | null; optional_fee_lines?: unknown }
-/** Mallen gäller uttag och har en fakturaavgift. */
-export const offerHasInvoiceFee = (offer: Offer): boolean =>
-  offer.energy_direction !== 'production'
-    && (Number(offer.invoice_fee_sek ?? 0) > 0 || hasInvoiceFeeComponent(offer.optional_fee_lines))
+/** Finns avgiften bland raderna i ett låst pris? Läser både sparade rader och prismotorns. En krediterad avgift räknas inte. */
+export const lockedLinesHaveInvoiceFee = (lines: unknown): boolean => hasInvoiceFeeComponent((Array.isArray(lines) ? lines : []).map(value => {
+  const line = fields(value)
+  return { component_type: line.line_type ?? line.componentType, name: line.description ?? line.componentLabel, amount: line.amount_ex_vat ?? line.amountSekExVat, metadata: line.metadata }
+}))
+export const LOCKED_INVOICE_FEE_MESSAGE =
+  'Priset är låst med en avgift för fakturan, och den får inte tas ut (12 kap. 28 § elmarknadslagen). Fakturan stoppas. Rätta underlaget så att priset räknas om utan avgiften.'
+
+type Offer = { energy_direction?: string | null; invoice_fee_sek?: number | string | null; optional_fee_lines?: unknown; commercial_snapshot?: unknown }
+const rows = (value: unknown): unknown[] => Array.isArray(value) ? value : []
+/** Mallens övriga avgifter och dess egna tillägg med sina villkor. */
+export const offerFeeRows = (offer: Pick<Offer, 'optional_fee_lines' | 'commercial_snapshot'>): unknown[] => {
+  const snapshot = fields(offer.commercial_snapshot)
+  return [...rows(offer.optional_fee_lines), ...rows(snapshot.commercial_components), ...rows(snapshot.price_components)]
+}
+/** Den högsta fakturaavgiften i en mall för uttag, annars 0. */
+export const offerInvoiceFee = (offer: Offer): number =>
+  offer.energy_direction === 'production' ? 0 : Math.max(Number(offer.invoice_fee_sek ?? 0), invoiceFeeAmount(offerFeeRows(offer)))
+export const offerHasInvoiceFee = (offer: Offer): boolean => offerInvoiceFee(offer) > 0
 
 /** Öppnar mallen med fakturaavgiften satt till 0 kr och allt annat oförändrat. Sparandet skapar versionen. */
 export const zeroInvoiceFeeVersionHref = (companyId: string, offerId: string): string =>

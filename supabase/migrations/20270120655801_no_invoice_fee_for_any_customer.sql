@@ -22,19 +22,27 @@ BEGIN
  END LOOP;
 END $check$;
 
--- Samma mönster finns i isInvoiceFeeComponent. Ändra båda.
+-- Samma regel finns i isInvoiceFeeComponent. Ändra båda. Koden och villkoren går före namnet, och en rabatt är ingen avgift.
 CREATE FUNCTION public.gridex_is_invoice_fee_component_v1(p_row jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  WITH codes AS (
   SELECT lower(btrim(code)) AS code FROM unnest(ARRAY[p_row->>'component_code',p_row->>'componentCode',p_row->>'component_type',
    p_row->>'componentType',p_row#>>'{metadata,component_code}',p_row#>>'{metadata,component_key}']) code WHERE code IS NOT NULL
  ), words AS (
-  SELECT lower(concat_ws(' ',(SELECT string_agg(code,' ') FROM codes),p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name')) AS text
+  SELECT coalesce((SELECT string_agg(code,' ') FROM codes),'') AS codes,
+   lower(concat_ws(' ',p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
+    p_row#>>'{metadata,customer_name}',p_row#>>'{metadata,invoice_line_name}')) AS names,
+   'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift' AS fee,
+   coalesce(p_row->'conditions',p_row#>'{metadata,conditions}') AS conditions
  )
- SELECT EXISTS (SELECT FROM codes WHERE code IN ('invoice_fee','invoice_administration_fee'))
-  OR (SELECT text !~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)'
-   AND (text ~ 'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift'
-    OR coalesce(p_row#>'{conditions,invoice_delivery_methods}'='["paper"]'::jsonb,false)) FROM words)
+ SELECT CASE
+  WHEN EXISTS (SELECT FROM codes WHERE code LIKE '%discount%') OR coalesce(p_row->>'calculation_type',p_row->>'calculationType','') LIKE 'discount%' THEN false
+  WHEN EXISTS (SELECT FROM codes WHERE code IN ('invoice_fee','invoice_administration_fee')) THEN true
+  WHEN concat(codes,' ',names) ~ 'påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)' THEN false
+  WHEN coalesce(conditions->'invoice_delivery_methods'='["paper"]'::jsonb,false) OR codes ~ fee THEN true
+  WHEN names ~ 'månadsavgift|manadsavgift' OR EXISTS (SELECT FROM codes WHERE code IN ('monthly_fee','fixed_monthly_fee','start_fee','break_fee',
+   'variable_fee','spot_markup','fixed_markup','markup_ore_per_kwh','fixed_price','green_energy_fee','green_fee','elcertificate_fee','balancing_fee','environmental_fee')) THEN false
+  ELSE names ~ fee END FROM words
 $$;
 REVOKE ALL ON FUNCTION public.gridex_is_invoice_fee_component_v1(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
@@ -60,8 +68,13 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
    WHERE jsonb_typeof(c)='object' AND coalesce(nullif(c->>'status',''),'active')='active'
     -- En rad som inte är vald i avtalet är ingen avgift.
     AND coalesce(c->>'selected','true')<>'false' AND coalesce(c->>'eligible','true')<>'false'
-    AND coalesce(c->>'calculation_inclusion','included')<>'excluded'
-    AND public.gridex_is_invoice_fee_component_v1(c)
+    AND coalesce(c->>'calculation_inclusion',c->>'calculationInclusion','included')<>'excluded'
+    -- En fryst rad från före 25.18c saknar villkoren. De finns i avtalets prisversion.
+    AND public.gridex_is_invoice_fee_component_v1(CASE WHEN jsonb_typeof(coalesce(c->'conditions',c#>'{metadata,conditions}'))='object' THEN c
+     ELSE c||coalesce((SELECT jsonb_build_object('conditions',t.conditions) FROM public.price_components t
+      WHERE t.company_id=p_contract.company_id AND t.price_plan_version_id=p_contract.price_plan_version_id
+       AND t.component_reference=coalesce(c->>'component_reference',c->>'componentReference',c#>>'{metadata,component_reference}')
+      ORDER BY t.id LIMIT 1),'{}'::jsonb) END)
  )
  SELECT greatest(coalesce(p_contract.invoice_fee_sek,0),
   coalesce((SELECT max(amount::numeric) FROM stated WHERE amount ~ '^[0-9]{1,12}([.][0-9]{1,12})?$'),0))

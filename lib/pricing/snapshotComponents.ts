@@ -194,6 +194,11 @@ export function normalizePriceComponent(
             | "paper"
             | "direct_debit")
         : undefined,
-    metadata: isObject(row.metadata) ? row.metadata : {},
+    metadata: {
+      ...metadata,
+      // Villkoren och kundens namn avgör om raden är en avgift för fakturan (invoiceFeeRule).
+      ...(isObject(row.conditions) ? { conditions: row.conditions } : {}),
+      ...(stringValue(row.customer_name) ? { customer_name: stringValue(row.customer_name) } : {}),
+    },
   };
 }

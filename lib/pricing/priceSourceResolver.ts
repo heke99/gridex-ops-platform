@@ -1,5 +1,6 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
+import { withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
@@ -1142,13 +1143,22 @@ export async function resolvePricingConfiguration(input: {
   }
 
   if (hasFrozenPriceSnapshot) {
+    const billed = await filterComponentsForBillingLifecycle({
+      companyId: input.companyId,
+      underlay: input.underlay,
+      components: priceComponents,
+    });
+    const known = await withTemplateConditions({
+      companyId: input.companyId,
+      pricePlanVersionId: input.underlay.pricePlanVersionId,
+      snapshot,
+      components: billed,
+    });
+    if (known.unknown.length > 0)
+      warnings.push(`Kontrollera om tillägget är en avgift för faktura på papper. Den får inte tas ut. Mallens villkor saknas för: ${known.unknown.join(", ")}.`);
     return {
       baseComponents,
-      priceComponents: await filterComponentsForBillingLifecycle({
-        companyId: input.companyId,
-        underlay: input.underlay,
-        components: priceComponents,
-      }),
+      priceComponents: known.components,
       vatRate: normalizedVatRate(
         snapshot.vat_rate,
         normalizedVatRate(input.contract?.vat_rate),
