@@ -4,6 +4,7 @@ import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps, withoutLastSa
 import { isDiscountRow, normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { additionReviewMessage, withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
 import {
@@ -266,17 +267,17 @@ const isOnceComponent = (component: PriceComponent): boolean =>
  */
 async function releasedPricingRuns(companyId: string, runIds: string[]): Promise<Set<string>> {
   if (runIds.length === 0) return new Set();
-  const { data: runs, error } = await supabaseService
-    .from("pricing_runs").select("id,status,billing_underlay_id").eq("company_id", companyId).in("id", [...new Set(runIds)]);
+  const { data: runs, error } = await tenantSelect(companyId, "pricing_runs", "id,status,billing_underlay_id")
+    .in("id", [...new Set(runIds)]);
   if (error) throw error;
-  const rows = (runs ?? []) as Array<{ id: string; status: string | null; billing_underlay_id: string | null }>;
+  const rows = (runs ?? []) as unknown as Array<{ id: string; status: string | null; billing_underlay_id: string | null }>;
   const underlayIds = [...new Set(rows.flatMap((row) => row.billing_underlay_id ? [row.billing_underlay_id] : []))];
   const replaced = new Set<string>();
   if (underlayIds.length > 0) {
-    const { data: underlays, error: underlayError } = await supabaseService
-      .from("billing_underlays").select("id,billing_block_reason").eq("company_id", companyId).in("id", underlayIds);
+    const { data: underlays, error: underlayError } = await tenantSelect(companyId, "billing_underlays", "id,billing_block_reason")
+      .in("id", underlayIds);
     if (underlayError) throw underlayError;
-    for (const row of (underlays ?? []) as Array<{ id: string; billing_block_reason: string | null }>)
+    for (const row of (underlays ?? []) as unknown as Array<{ id: string; billing_block_reason: string | null }>)
       if (row.billing_block_reason === "billing_underlay_replaced") replaced.add(row.id);
   }
   return new Set(rows.filter((row) => row.status !== "locked" || (row.billing_underlay_id && replaced.has(row.billing_underlay_id))).map((row) => row.id));
