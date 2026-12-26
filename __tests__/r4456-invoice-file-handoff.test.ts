@@ -10,7 +10,7 @@ import { invoiceFileHandoffMessage } from '@/lib/billing/invoiceFileHandoff'
 import InvoiceFileHandoffControl from '@/app/admin/billing/InvoiceFileHandoffControl'
 
 vi.mock('@/app/admin/billing/invoice-files/handoffActions', () => ({ changeInvoiceFileHandoffAction: async () => undefined }))
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff', '20270120670101_partner_invoice_event_order'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff', '20270120670101_partner_invoice_event_order', '20270120676001_invoice_handoff_lock_order'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 beforeEach(async () => { await openInvoiceGates(); await db.exec("update public.customers set customer_type='private'") })
 
 const PROVIDERS = ['file_export', 'nordfin'] as const
@@ -128,6 +128,13 @@ describe('two files in the same month', () => {
     expect(await refused(() => undo(b))).toBe('no error')
     expect(await refused(() => undo(a))).toBe('invoice_file_handoff_undo_closed')
   })
+})
+
+// The month lock holds the items in SHARE mode and then needs the company row. Two sessions are proven on PostgreSQL 17.
+it('confirm and undo take the tables before the company row', async () => {
+  const body = await value<string>(`select prosrc from pg_proc where oid='gridex_invoice_file_archive.lock_handoff_v1(uuid,uuid,uuid)'::regprocedure`)
+  const [tables, company] = [body.indexOf('LOCK TABLE public.customer_invoices, public.invoice_export_items'), body.indexOf('FROM public.companies')]
+  expect(tables).toBeGreaterThan(0); expect(company).toBeGreaterThan(tables)
 })
 
 describe('a file in the test environment', () => {
