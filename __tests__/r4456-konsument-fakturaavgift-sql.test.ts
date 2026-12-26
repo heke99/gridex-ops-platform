@@ -129,7 +129,7 @@ describe('fakturaavgift på elavtal', () => {
     expect([isInvoiceFeeComponent(offered), await sql(offered)]).toEqual([isFee, isFee])
     expect([isInvoiceFeeComponent(billed), await sql(billed)]).toEqual([isFee, isFee])
   })
-  it('databasen och prismotorn läser 12 000 slumpade namn lika', async () => {
+  describe('databasen och prismotorn läser 12 000 slumpade namn lika', () => {
     // Fast frö, så att ett fel går att köra om.
     let state = 2523
     const pick = <T>(items: readonly T[]): T => { state = (state * 1103515245 + 12345) % 2147483648; return items[state % items.length] }
@@ -138,9 +138,15 @@ describe('fakturaavgift på elavtal', () => {
     const tail = ['ingår', 'ingår ej', 'ingår inte', 'ingår i priset', 'inkl', 'inkl.', 'inkl. moms', 'inklusive moms', 'inkluderad', 'inkluderad inte', 'inkluderas', 'utan moms', 'utan kostnad', 'utan extra avgift', 'gratis', 'kostnadsfri', '0 kr', '0,00 kr', '0,50 kr', '10 kr', 'moms ingår', '']
     const end = ['', ')', '), inkl. moms', ', 49 kr', ' månadsavgift', ' inkl. moms']
     const names = Array.from({ length: 12000 }, () => pick(first) + pick(link) + pick(paper) + pick(gap) + pick(tail) + pick(end))
-    const read = await db.query<{ name: string; fee: boolean }>(`select name, gridex_is_invoice_fee_component_v1(jsonb_build_object('name', name)) as fee from unnest($1::text[]) with ordinality t(name, pos) order by pos`, [names])
-    expect(read.rows.filter(row => row.fee !== isInvoiceFeeComponent({ name: row.name }))).toEqual([])
-    expect(new Set(read.rows.map(row => row.fee)).size).toBe(2)
+    // Dela först efter lottningen så att alla delar följer samma talföljd.
+    it.each(Array.from({ length: 12 }, (_, i) => i + 1))('del %i av 12', async part => {
+      const batch = names.slice((part - 1) * 1000, part * 1000)
+      const read = await db.query<{ name: string; fee: boolean }>(`select name, gridex_is_invoice_fee_component_v1(jsonb_build_object('name', name)) as fee from unnest($1::text[]) with ordinality t(name, pos) order by pos`, [batch])
+      expect(read.rows).toHaveLength(1000)
+      expect(read.rows.map(row => row.name)).toEqual(batch)
+      expect(read.rows.filter(row => row.fee !== isInvoiceFeeComponent({ name: row.name }))).toEqual([])
+      expect(new Set(read.rows.map(row => row.fee)).size).toBe(2)
+    })
   })
   it('en äldre fryst rad utan villkor slås upp i avtalets mall, i samma bolag', async () => {
     const rows = [{ name: 'Utskick', component_type: 'addon', amount: 39, metadata: { component_reference: 'extra_ref_1', component_code: 'extra_1' } }]
