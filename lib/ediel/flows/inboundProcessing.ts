@@ -4,7 +4,7 @@ import {hasReceivedZ04HStructuralFieldRejection} from '@/lib/ediel/prodat/receiv
 import {hasReceivedZ05RejectedIdentityRejection} from '@/lib/ediel/prodat/receivedZ05RejectedIdentityRejection'
 import {hasReceivedZ04HRequiredFieldRejection} from '@/lib/ediel/prodat/receivedZ04HRequiredFieldRejection'
 import {hasReceivedZ04HRegisterRejection} from '@/lib/ediel/prodat/receivedZ04HRegisterRejection';
-import { listBusinessAckMessagesForSource } from '@/lib/ediel/inbound/businessAckMessages';
+import { canonicalResponsePlanFromMessage, readCanonicalAckSnapshot, responsePlanItemFor } from '@/lib/ediel/flows/inboundAckPlan';
 import {createReceivedSourceOwnerSession, type SourceOwnerSession} from '@/lib/ediel/sources/receivedSourceOwnerSession'
 import type {SourceSwitchCommitObserver} from './sourceSwitchCommit'
 import { recordReceivedSourceValidation } from '@/lib/ediel/core/receivedSourceValidationLedger';
@@ -90,7 +90,6 @@ import {
   hasReceivedCanonicalProdatPartialOwner,
   readReceivedCanonicalProdatApplicationObjects,
   type CanonicalRuntimeDecision,
-  type CanonicalResponsePlanItem,
 } from "@/lib/ediel/core/runtimeDecision";
 import { buildSafeMasterdataProposal } from "@/lib/ediel/operationalVerification";
 import { holdInboundSModeTransactions } from "@/lib/ediel/energySharing/sModeInbound";
@@ -301,25 +300,6 @@ async function acknowledgeCommittedReceivedErr(actorUserId:string,message:EdielM
     relatedTransactionReference:scope.relatedTransactionReference}),repairRetainedAck:async()=>undefined});
 }
 
-async function readCanonicalAckSnapshot(source: EdielMessageRow, actorUserId: string) {
-  const ackMessages = await listBusinessAckMessagesForSource({
-    companyId: source.company_id, sourceMessageId: source.id, actorUserId, environment: source.environment,
-  });
-
-  return {
-    // Incoming sources own generated originals, not an aggregate incoming-ACK
-    // result. Public status caches cannot turn their existence into acceptance.
-    canonicalAckState: ackMessages.length > 0 ? 'ack_originals_qualified' : 'ack_status_unproven',
-    ackMessages: ackMessages.map((row) => ({
-      id: row.id,
-      family: row.message_family,
-      code: row.message_code,
-      status: row.status,
-      outcome: row.ack_outcome,
-    })),
-  };
-}
-
 function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
   const parsed = message.parsed_payload ?? {};
   const report = message.validation_report ?? {};
@@ -335,42 +315,9 @@ function isActorTestingInboundCandidate(message: EdielMessageRow): boolean {
   );
 }
 
-function canonicalResponsePlanFromMessage(
-  message: EdielMessageRow,
-): CanonicalResponsePlanItem[] {
-  const report = message.validation_report ?? {};
-  const direct = report.responsePlan;
-  const nested = (
-    report.canonicalRuntime as { responsePlan?: unknown } | undefined
-  )?.responsePlan;
-  const candidate = Array.isArray(direct)
-    ? direct
-    : Array.isArray(nested)
-      ? nested
-      : [];
-  return candidate.filter((item): item is CanonicalResponsePlanItem => {
-    if (!item || typeof item !== "object") return false;
-    const family = (item as { family?: unknown }).family;
-    return (
-      family === "CONTRL" || family === "APERAK" || family === "UTILTS_ERR"
-    );
-  });
-}
-
 function prodatInternalReview(message: EdielMessageRow): boolean {
   const disposition = message.validation_report?.prodatProcessingDisposition as {kind?: unknown} | undefined;
   return message.message_family === "PRODAT" && disposition?.kind === "internal_review";
-}
-
-function responsePlanItemFor(
-  message: EdielMessageRow,
-  family: "CONTRL" | "APERAK" | "UTILTS_ERR",
-): CanonicalResponsePlanItem | null {
-  return (
-    canonicalResponsePlanFromMessage(message).find(
-      (item) => item.family === family,
-    ) ?? null
-  );
 }
 
 async function applyCanonicalRuntimeDecision(params: {
