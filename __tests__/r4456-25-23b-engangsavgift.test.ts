@@ -2,6 +2,7 @@
 // månaden stoppar inte fakturan. Prismotorn och offerten är de verkliga; bara mallen, databasen och sparandet är utbytta.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IntegrationApiClient } from '@/lib/integrations/apiAuth'
+import { buildCanonicalContractSnapshot } from '@/lib/pricing/contractSnapshot'
 import { commercialComponentSchema, commercialModelFromSnapshot, COMPONENT_LIFECYCLES, COMPONENT_UNITS } from '@/lib/pricing/commercialModel'
 import { calculateOfferQuote } from '@/lib/pricing/offerQuote'
 import { calculatePriceComponents } from '@/lib/pricing/priceComponentCalculator'
@@ -38,6 +39,7 @@ function snapshot(commercial: unknown[], rows: unknown[]) {
     price_components: [{ component_code: 'invoice_fee', component_type: 'invoice_fee', name: 'Fakturaavgift', amount: 0, calculation_type: 'per_invoice', unit: 'sek_invoice', status: 'active' }, ...rows],
   }
 }
+let warnings: string[] = []
 async function quote(annualKwh: number, commercial: unknown[], rows: unknown[], offer: Record<string, unknown> = {}, startDate = '2026-10-01') {
   io.offer.mockResolvedValue({
     id: 'offer', company_id: 'company-1', price_plan_id: 'plan', price_plan_version_id: null, campaign_version_id: null, product_code: 'el', public_name: 'Fast', public_description: null, contract_type: 'fixed',
@@ -45,7 +47,9 @@ async function quote(annualKwh: number, commercial: unknown[], rows: unknown[], 
     fixed_price_ore_per_kwh: 100, green_fee_mode: null, green_fee_value: null, terms_version: null, valid_from: null, valid_to: null, sort_order: 1, metadata: {}, price_areas: ['SE3'],
     pricing_snapshot: snapshot(commercial, rows), ...offer,
   } as unknown as PublicContractOffer)
-  return (await calculateOfferQuote({ client, offerReference: 'offer_ref', priceArea: 'SE3', annualConsumptionKwh: annualKwh, startDate, customerType: 'private' })).estimate as Record<string, number>
+  const result = await calculateOfferQuote({ client, offerReference: 'offer_ref', priceArea: 'SE3', annualConsumptionKwh: annualKwh, startDate, customerType: 'private' })
+  warnings = result.warnings
+  return result.estimate as Record<string, number>
 }
 
 describe('engångsavgiften', () => {
@@ -115,5 +119,38 @@ describe('årskostnaden i offerten', () => {
     const rows = [{ ...MONTHLY, amount: 50, valid_to: '2026-12-31' }, { ...MONTHLY, component_code: 'monthly_fee_2', name: 'Ny månadsavgift', amount: 60, valid_from: '2027-01-01' }]
     expect(await quote(12, [], rows)).toMatchObject({ annual_ex_vat: 12 + 3 * 50 + 9 * 60 })
     expect(await quote(12, [], [rows[0]], { valid_to: '2026-12-31' })).toMatchObject({ annual_ex_vat: 612 })
+  })
+})
+
+describe('25.23c: mallens sista säljdag i ett äldre erbjudande utan sparat grundpris', () => {
+  const LAST_DAY = '2026-12-31', WARNING = expect.stringMatching(/^Erbjudandets sista säljdag är 2026-12-31\. .*priset slutar inte gälla då/)
+  const invoice = async (month: string, more: Record<string, unknown> = {}, lastSaleDay: string | null = LAST_DAY) => {
+    const snapshot = buildCanonicalContractSnapshot({ contractType: 'fixed', billingModel: 'fixed', productCode: 'el', fixedPriceOrePerKwh: 100, monthlyFeeSek: 50, validFrom: '2026-10-01', validTo: LAST_DAY } as never)
+    const underlay = { companyId: 'company-1', customerId: null, meteringPointId: null, pricePlanVersionId: null, billingUnderlayId: 'underlag', priceArea: 'SE3', quantityKwh: 1, periodStart: `${month}-01`,
+      periodEnd: new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1)).toISOString().slice(0, 10), activeFrom: '2026-10-01', offerLastSaleDay: lastSaleDay,
+      pricingSnapshot: { snapshot_schema: 'x', base_price_components: snapshot.basePriceComponents, price_components: snapshot.priceComponents, ...more } } as unknown as BillingUnderlayInput
+    const config = await resolvePricingConfiguration({ companyId: 'company-1', underlay, contract: null })
+    return { base: config.baseComponents.map(row => row.fixedPriceSekPerKwh), components: config.priceComponents.map(row => row.amount), warnings: config.warnings }
+  }
+  it('offerten och fakturan räknar båda vidare efter dagen, med samma varning', async () => {
+    const estimate = await quote(12, [], [], { valid_to: LAST_DAY, monthly_fee_sek: 50, pricing_snapshot: { vat_rate: 0.25, price_components: [...snapshot([], []).price_components, { ...MONTHLY, amount: 50, valid_to: LAST_DAY }] } })
+    expect(estimate).toMatchObject({ annual_ex_vat: 12 * 51 })
+    expect(warnings).toEqual([WARNING])
+    expect(await invoice('2026-12')).toEqual({ base: [1], components: [50], warnings: [] })
+    expect(await invoice('2027-01')).toEqual({ base: [1], components: [50], warnings: [WARNING] })
+  })
+  it('elområdet läses på raden efter dagen, så att bara kundens område faktureras', async () => {
+    const area = (price_area: string, price: number) => ({ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: price, price_area, valid_to: LAST_DAY })
+    expect(await invoice('2027-01', { base_price_components: [area('SE1', 0.5), area('SE3', 1)] })).toMatchObject({ base: [1] })
+  })
+  it('utan sista säljdag, eller med ett annat datum, gäller radens eget slutdatum', async () => {
+    await expect(invoice('2027-01', {}, null)).rejects.toThrow('saknar en giltig baskomponent')
+    await expect(invoice('2027-01', {}, '2026-11-30')).rejects.toThrow('saknar en giltig baskomponent')
+  })
+  it('ett tillägg från mallen med eget slutdatum slutar på dagen i både offert och faktura', async () => {
+    const addition = component('klimat', 'sek_month', 'recurring', 29, { valid_to: LAST_DAY })
+    expect(await quote(12, [addition], [], { valid_to: LAST_DAY })).toMatchObject({ annual_ex_vat: 12 + 3 * 29 })
+    const frozenAddition = { component_code: 'klimat', component_reference: 'klimat_ref', component_type: 'addon', name: 'Klimat', amount: 29, unit: 'sek_month', calculation_type: 'fixed_monthly', selection_policy: 'mandatory', selected: true, lifecycle: 'recurring', valid_to: LAST_DAY, metadata: { conditions: {} } }
+    expect([(await invoice('2026-12', { price_components: [frozenAddition] })).components, (await invoice('2027-01', { price_components: [frozenAddition] })).components]).toEqual([[29], []])
   })
 })

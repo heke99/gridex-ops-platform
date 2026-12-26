@@ -14,6 +14,8 @@ const MESSAGES: Record<string, string> = {
   invoice_file_handoff_not_possible: 'Filen är stoppad eller av äldre typ och kan inte bekräftas.',
   invoice_file_handoff_only_groups: 'Filen innehåller bara samlingsfakturor. De utfärdas var för sig.',
   invoice_file_handoff_undo_closed: 'Bekräftelsen kan inte ångras längre. Tiden har gått ut eller så har något annat redan hänt med en faktura i filen.',
+  invoice_file_handoff_month_locked: 'Månaden är låst. Bekräftelsen kan därför inte ångras. Lås upp månaden först om den ska ändras.',
+  invoice_file_receipt_missing: 'Filens kvitto saknas i arkivet. Det går därför inte att bekräfta här att filen är lämnad, och fakturorna är oförändrade.',
   invoice_file_items_changed: 'Fakturorna i filen har ändrats. Ladda om sidan och kontrollera dem.',
   invoice_file_dates_missing: 'Filen saknar utfärdandedag och förfallodag för en faktura. Den kan därför inte räknas som skickad.',
   invoice_file_handoff_company_not_operational: 'Bolaget är inte aktivt. Filen kan inte bekräftas eller ångras nu.',

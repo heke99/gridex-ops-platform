@@ -1,6 +1,6 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
-import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps } from "@/lib/pricing/componentPeriods";
+import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps, withoutLastSaleDay } from "@/lib/pricing/componentPeriods";
 import { isDiscountRow, normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { additionReviewMessage, withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
@@ -816,8 +816,12 @@ export async function resolvePricingConfiguration(input: {
       : [];
 
   const exact = input.rounding === "invoice_decimal_v1";
-  const normalizedSnapshotBase = snapshotBase
-    .map((row) => (isObject(row) ? normalizeBaseComponent(row, input.underlay, exact) : null))
+  const { offerLastSaleDay, periodEnd } = input.underlay;
+  // Dagen tas bort före läsningen, eftersom elområdet bara läses på rader som gäller i perioden.
+  const datedBase = withoutLastSaleDay(
+    snapshotBase.filter(isObject).map((row) => ({ row, validTo: stringValue(row.valid_to) ?? stringValue(row.validTo) })), offerLastSaleDay, periodEnd);
+  const normalizedSnapshotBase = datedBase.rows
+    .map(({ row, validTo }) => normalizeBaseComponent(validTo === null ? { ...row, valid_to: null, validTo: null } : row, input.underlay, exact))
     .filter((row): row is BasePriceComponent => Boolean(row));
   assertNoMidPeriodBoundaries(
     normalizedSnapshotBase,
@@ -831,7 +835,7 @@ export async function resolvePricingConfiguration(input: {
     input.underlay,
   );
 
-  const priceComponents = snapshotComponents
+  const datedComponents = withoutLastSaleDay(snapshotComponents
     .map((row) => {
       if (!isObject(row)) return null;
       const component = normalizePriceComponent(row);
@@ -839,7 +843,10 @@ export async function resolvePricingConfiguration(input: {
       const rawAmount = numberValue(row.amount) === null ? row.value_amount : row.amount;
       return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
     })
-    .filter((row): row is PriceComponent => Boolean(row));
+    .filter((row): row is PriceComponent => Boolean(row)), offerLastSaleDay, periodEnd);
+  const priceComponents = datedComponents.rows;
+  const lastSaleDayWarning = datedBase.warning ?? datedComponents.warning;
+  if (lastSaleDayWarning) warnings.push(lastSaleDayWarning);
   // Kunden såg aldrig de här tilläggen i priset eller avtalstexten, så de tas inte ut (se withStoredFields).
   const unseen = snapshotComponents.filter(isObject).filter((row) =>
     !normalizePriceComponent(row) && typeof row.componentType === "string" && row.selected === true && row.eligible !== false &&
