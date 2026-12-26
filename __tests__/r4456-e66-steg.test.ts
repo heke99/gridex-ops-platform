@@ -860,7 +860,9 @@ let used = 16
 type Day = Point & { day: number }
 const single = (): Day => ({ external: extra.point, id: extra.pointId, day: ++used })
 const dayFile = (point: Day, kwh = 3) => file(wire(point.external, kwh, point.day))
-const bounds = (point: Day) => [point.id, `2026-11-${point.day}T00:00+01:00`, `2026-11-${point.day + 1}T00:00+01:00`]
+// Dygnet efter den 30 november är den 1 december.
+const midnight = (day: number) => new Date(Date.UTC(2026, 10, day) - 3_600_000).toISOString()
+const bounds = (point: Day) => [point.id, midnight(point.day), midnight(point.day + 1)]
 const stored = (point: Day) => rows(`select n.customer_id,count(*)::int hours,sum(n.quantity_kwh)::int kwh from normalized_metering_values n
   join metering_values v on (v.id,v.company_id,v.customer_id)=(n.source_metering_value_id,n.company_id,n.customer_id) and v.is_current
   where n.revision_status='current' and n.metering_point_id=$1 and n.period_start>=$2 and n.period_end<=$3 group by 1`, bounds(point))

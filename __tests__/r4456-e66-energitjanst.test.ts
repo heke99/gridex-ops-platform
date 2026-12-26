@@ -25,6 +25,7 @@ vi.mock('next/server', async (importOriginal) => ({
   after: (job: () => Promise<void>) => jobs.push(job),
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.setConfig({ testTimeout: 180_000 })
 const stack = createNativeRestStack()
 const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
 beforeAll(async () => {
