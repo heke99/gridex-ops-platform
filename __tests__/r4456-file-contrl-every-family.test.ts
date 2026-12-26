@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
@@ -87,6 +88,10 @@ beforeAll(async () => {
       select id,'E66','inbound','metering_values','UTILTS:E66:'||guide_version||':r'||guide_revision,jsonb_build_object('family','UTILTS','messageCode','E66','guideVersion',guide_version,'guideRevision',guide_revision,'senderRole','grid_owner','receiverRole','supplier','canonicalDirection','inbound','source','canonical-db-rule-pack'),true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4';
     insert into ediel_runtime_capabilities(rule_pack_id,message_code,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
       select id,'E66','inbound',true,true,true,true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4'`)
+  // Schemaexporten saknar registren för rättelser och gallring. Utan dem kan uppgiften om ett saknat svar inte sparas.
+  await insertMigrationReferenceRows(stack.db(), ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  // Steget som köar svar på mätvärden gäller från det här datumet.
+  await s.seed(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   // Svarsrutter för filer med UTILTS: ombudets, och bolagets eget för ett meddelande som är dess.
   for (const [key, n] of [[AGENT, 110], [A, 111]] as const) await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(n)}','${key}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
     insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
@@ -294,7 +299,6 @@ describe('samma mejl i två brevlådor', () => {
     mails: (await s.mails()).map(row => [row.processing_status, row.split_parent_id ? 'del' : 'fil', row.match_status === 'same_mail_again']) })
   const apart: Array<[name: string, contrl: '1' | '4' | null, build: () => string]> = [
     ['PRODAT', '1', () => file([prodat('1', ID_A)])], ['UTILTS S04', '1', () => utiltsFile([e66('1', ID_A).replace('BGM+E66', 'BGM+S04')])],
-    // Kön för mätvärden körs inte här. Den svarar på bolagets E66 från samma original.
     ['UTILTS E66', '1', () => utiltsFile([e66('1', ID_A)])], ['APERAK', null, () => file([aperak('1', ID_A)])],
     ['flera meddelanden', '1', () => file([prodat('1', ID_A), prodat('2', ID_B)])], ['fil med UTILTS', '1', () => file([prodat('1', ID_A), e66('2', ID_B)])],
     ['felaktig fil', '4', () => file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))])]]
@@ -313,7 +317,9 @@ describe('samma mejl i två brevlådor', () => {
     expect(both.contrl).toEqual(expected.contrl)
     // Inget nytt original och inget nytt ärende: innehållet är redan behandlat.
     expect({ originals: both.originals, cases: both.cases, business: both.business }).toEqual({ originals: first.originals, cases: first.cases, business: first.business })
-    await again()
+    // Mätvärdesfilen prövas om när spärren efter det första försöket har gått ut.
+    await s.seed(`update gridex_e66_intake.work set lease_until=now()-interval '1 hour',ready_at=now()-interval '1 hour' where lease_until is not null`)
+    await s.runJob(); await again()
     expect(await summary()).toEqual(expected)
   }, 480_000)
 
