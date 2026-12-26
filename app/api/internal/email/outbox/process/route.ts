@@ -74,7 +74,9 @@ async function drainOutbox(companyId: string | null, limit: number, drain: boole
       last = await processTenantEmailOutbox({ companyId, limit })
     } catch (error) {
       // De tidigare partierna är skickade och ska synas i körningsloggen.
-      total.errors.push({ id: 'next_batch', error: error instanceof Error ? error.message : 'email_outbox_next_batch_failed' })
+      const traceId = randomUUID()
+      console.error('[tenant-email-outbox-cron] Next batch failed', { traceId, error })
+      total.errors.push({ id: 'next_batch', error: `email_outbox_next_batch_failed trace_id=${traceId}` })
       break
     }
     for (const key of ['scanned', 'claimed', 'sent', 'retried', 'failed', 'skipped'] as const) total[key] += last[key]
