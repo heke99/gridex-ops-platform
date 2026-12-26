@@ -115994,6 +115994,16 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_apply_decided_contrl_v1: {
+        Args: {
+          p_ack_message_id: string
+          p_actor_user_id: string
+          p_company_id: string
+          p_environment: string
+          p_source_message_id: string
+        }
+        Returns: Json
+      }
       gridex_apply_ediel_outbound_provider_status_v1: {
         Args: {
           p_ack_message_id: string
