@@ -1,4 +1,4 @@
-// r4456: SK.09, 25.28b. Samlingsfakturan från oräknade underlag till utfärdad faktura, med tjänstens egen kod mot riktig SQL.
+// r4456: SK.09, 25.28b, 25.28c. Samlingsfakturan från oräknade underlag till utfärdad faktura, med tjänstens egen kod mot riktig SQL.
 import type { PGlite } from '@electric-sql/pglite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
@@ -24,7 +24,7 @@ vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ rec
 vi.setConfig({ testTimeout: 120_000 })
 setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer',
   '20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit',
-  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together'], ['billing_underlay.export', 'billing_underlay.write'])
+  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together', '20270120676301_void_any_unsent_invoice_draft'], ['billing_underlay.export', 'billing_underlay.write'])
 
 function nested(): PGlite {
   let queue: Promise<unknown> = Promise.resolve()
@@ -202,6 +202,90 @@ describe('ett utkast med låst fakturaavgift', () => {
     act(2)
     await expect(voidDraft(review)).rejects.toThrow('finns inte i valt bolag')
     expect((await charges())).toHaveLength(2)
+  })
+})
+
+const recalculateMonth = async () => (await import('@/lib/pricing/engine')).calculatePricingPreviewForBillingMonth({ companyId: id(1), billingMonth: MONTH, persist: true })
+const LOCKED_TEXT = 'Priset är redan låst och räknas inte om.'
+
+describe('ett utkast utan låst avgift', () => {
+  it.each([false, true])('samlingsfakturan makuleras, räknas om och blir en enda ny faktura (avbrutet först: %s)', async cancelled => {
+    await twoSites(); await vat(1); await agreement(1); await statement(); await prepare()
+    let [review] = await reviews()
+    if (cancelled) {
+      await value(`select public.gridex_finish_consolidated_invoice_v1($1,$2,$3,$4,'cancelled','Fel uppgift')`, [id(1), review.invoiceId, id(11), review.reviewHash])
+      review = (await reviews())[0]
+      // Utan makulering kommer inget nytt utkast för månaden.
+      expect((await prepare()).created).toBe(0)
+      expect((await invoices()).filter(row => row.status !== 'void')).toHaveLength(1)
+    }
+    const drop = async () => (await admin()).voidInvoiceFeeGroupDraftForAdmin({ ...review, reason: 'Fel uppgift på fakturan' })
+    act(2); await expect(drop()).rejects.toThrow('finns inte i valt bolag'); act(1)
+    await drop(); await drop()
+    expect(await lockedRuns()).toEqual([])
+    const month = await recalculateMonth()
+    expect(month).toMatchObject({ priced: 2, failed: 0 })
+    for (const row of month.results) expect(row.warnings).not.toContain(LOCKED_TEXT)
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0, production: { planned: 1 } })
+    expect(await prepare()).toMatchObject({ created: 0, failed: 0 })
+    await approveAndIssue()
+    const all = await invoices()
+    expect(all).toHaveLength(2)
+    expect(all).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'void', number: null }), expect.objectContaining({ status: 'issued', inc: 750, pay: 690, number: 'F1-0001' })]))
+    expect(await charges()).toHaveLength(2)
+    expect(await value<number>(`select count(*)::int from public.audit_logs where company_id=$1 and action='invoice_group.draft_voided'`, [id(1)])).toBe(1)
+    await expect(drop()).resolves.toBeUndefined()
+    expect(await invoices()).toEqual(all)
+  })
+})
+
+describe('en enskild faktura', () => {
+  const one = async (n = 1) => {
+    await addPlace(n, 1); await outside('update public.customer_contracts set consolidated_invoice=false where company_id=$1', [id(n)])
+    const underlay = await addUnderlay(n, 1, 100)
+    const prepared = await prepare(n)
+    expect(prepared, JSON.stringify(prepared)).toMatchObject({ created: 1, failed: 0 })
+    return { underlay, invoice: (await invoices(n))[0].id }
+  }
+  const drop = async (invoiceId: string, reason = 'Fel uppgift på fakturan') => (await import('@/lib/billing/invoiceDraftVoid')).voidInvoiceDraftForAdmin({ invoiceId, reason })
+  it.each([false, true])('makuleras, räknas om och blir ett enda nytt utkast (låst avgift: %s)', async fee => {
+    const { underlay, invoice } = await one()
+    if (fee) await outside(LOCKED_FEE, [id(1), underlay])
+    expect(await prepare()).toMatchObject({ created: 0, alreadyPrepared: 1 })
+    expect(await drop(invoice)).toBe('voided'); expect(await drop(invoice)).toBe('voided')
+    expect(await lockedRuns()).toEqual([])
+    const month = await recalculateMonth()
+    expect(month).toMatchObject({ priced: 1, failed: 0, results: [{ totalExVat: 250, warnings: expect.not.arrayContaining([LOCKED_TEXT]) }] })
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0 })
+    expect(await prepare()).toMatchObject({ created: 0, alreadyPrepared: 1 })
+    const all = await invoices()
+    expect(all).toHaveLength(2)
+    expect(all).toEqual(expect.arrayContaining([expect.objectContaining({ id: invoice, status: 'void' }), expect.objectContaining({ status: 'draft', ex: 250, vat: 62.5, inc: 312.5 })]))
+    expect(await charges()).toHaveLength(1)
+    expect(await rows(`select status from public.invoice_export_items where company_id=$1 and status<>'cancelled'`, [id(1)])).toEqual([{ status: 'pending' }])
+    expect(await value<number>(`select count(*)::int from public.audit_logs where company_id=$1 and action='customer_invoice.draft_voided' and actor_user_id=$2`, [id(1), id(11)])).toBe(1)
+    // Det makulerade utkastet kan aldrig bli en faktura igen.
+    expect(await refused(() => db.query(`update public.customer_invoices set status='draft' where id=$1`, [invoice]))).toBe('void_invoice_is_final')
+  })
+  it('makuleras inte av ett annat bolag, utan skäl, i en låst period eller när den kan ha skickats', async () => {
+    const { invoice } = await one(1); await one(2)
+    const before = [await invoices(), await runs(), await invoices(2), await runs(2)]
+    act(2); expect(await drop(invoice)).toBe('invoice_draft_void_not_found'); act(1)
+    expect(await drop(invoice, 'nej')).toBe('invoice_draft_void_input_invalid')
+    const attempt = async (sql: string, code: string) => {
+      await db.exec('savepoint refusal'); await outside(sql, [invoice])
+      expect(await drop(invoice)).toBe(code)
+      await db.exec('rollback to savepoint refusal')
+    }
+    await attempt(`update public.invoice_export_items set attempt_count=1 where id=(select invoice_export_item_id from public.customer_invoices where id=$1)`, 'corrected_draft_already_sent')
+    await attempt(`update public.invoice_export_items set provider_delivery_uncertain=true where id=(select invoice_export_item_id from public.customer_invoices where id=$1)`, 'corrected_draft_already_sent')
+    await attempt(`update public.customer_invoices set status='issued',issued_at=now(),invoice_number='X1' where id=$1`, 'invoice_draft_void_not_draft')
+    await attempt(`insert into public.billing_period_locks(company_id,billing_year,billing_month,status) select company_id,2026,1,'locked' from public.customer_invoices where id=$1`, 'invoice_group_issue_period_locked')
+    expect([await invoices(), await runs(), await invoices(2), await runs(2)]).toEqual(before)
+  })
+  it('är stängd för alla utom tjänsten', async () => {
+    for (const role of ['anon', 'authenticated', 'service_role'])
+      expect(await value<boolean>(`select has_function_privilege($1,'public.gridex_void_invoice_draft_v1(uuid,uuid,uuid,text)','execute')`, [role])).toBe(role === 'service_role')
   })
 })
 

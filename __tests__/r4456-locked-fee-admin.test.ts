@@ -57,6 +57,16 @@ it('erbjuder makulering bara för det stoppade utkastet och den som får atteste
   expect(await show(null, true, { status: 'cancelled' })).not.toContain(text)
   expect(await show(null, true, { status: 'issued', invoiceNumber: 'F1-0001', invoiceFeeLocked: true })).not.toContain(text)
 })
+it('erbjuder makulering av ett utkast utan låst avgift, även när det är avbrutet, men inte av en utfärdad faktura', async () => {
+  const text = 'Makulera utkastet</summary>'
+  const pending = await show(null)
+  expect(pending).toContain(text); expect(pending).toContain('Attestera samlingsfaktura')
+  const cancelled = await show(null, true, { status: 'cancelled' })
+  expect(cancelled).toContain(text); expect(cancelled).toContain('håller fortfarande månaden')
+  expect(await show(null, false)).not.toContain(text)
+  expect(await show(invoiceId)).not.toContain(text)
+  expect(await show(null, true, { status: 'issued', invoiceNumber: 'F1-0001' })).not.toContain(text)
+})
 it('makulerar i det egna bolaget med personens motivering', async () => {
   port.rpc.mockResolvedValue({ data: { invoiceId } })
   await expect(voidInvoiceFeeGroupDraftAction(form({ reason: 'Avgiften ska bort' }))).rejects.toThrow(`/admin/billing?fee_draft_voided=1&month=${month}`)

@@ -14,6 +14,7 @@ import {
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
@@ -368,9 +369,11 @@ export async function processManualEmailOutbox(input?: {
   const workerId = `manual-email:${randomUUID()}`
   await recoverStaleManualSendingRows(companyFilter)
 
+  // 25.31: urvalet hämtar inte brev och bilagor. Tio gånger fler rader läses än de som skickas, för rättvisan
+  // mellan bolagen, och bilagorna gjorde det till tiotals megabyte. Hela raden kommer med låset nedan.
   let query = supabaseService
     .from('manual_email_outbox')
-    .select('*')
+    .select('id,company_id,request_id,attempts,recipient_resolution,queued_at')
     .eq('status', 'queued')
     .eq('external_delivery', true)
     .lte('next_attempt_at', new Date().toISOString())
@@ -385,7 +388,8 @@ export async function processManualEmailOutbox(input?: {
   const provider = getEmailProvider()
   const environment = resolveManualMailboxEnvironment()
 
-  for (const row of rows) {
+  for (const queued of rows) {
+    let row = queued
     const id = String(row.id)
     const companyId = clean(row.company_id)
     if (!companyId) {
@@ -426,7 +430,7 @@ export async function processManualEmailOutbox(input?: {
       .eq('id', id)
       .eq('status', 'queued')
       .eq('external_delivery', true)
-      .select('id')
+      .select('*')
       .maybeSingle()
     if (claim.error) {
       const attempts = Number(row.attempts ?? 0) + 1
@@ -436,6 +440,14 @@ export async function processManualEmailOutbox(input?: {
         // 'sending'; writing 'queued' again would re-fire it forever. 'failed'
         // is terminal and allowed by the guard.
         const errorCode = isCheckViolation(claim.error) ? 'outbox_guard_rejected' : 'send_failed'
+        const stored = await tenantSelect(companyId, 'manual_email_outbox', 'attachments').eq('id', id).maybeSingle()
+        if (stored.error || !stored.data) {
+          // Utan bilagornas uppgifter går de inte att gallra. Raden ligger kvar i kön och prövas igen.
+          result.skipped += 1
+          result.errors.push(`failure-update ${id}: ${stored.error?.message ?? 'row_no_longer_queued'}`)
+          continue
+        }
+        row = { ...row, attachments: (stored.data as unknown as JsonRecord).attachments }
         const failed = await markClaimedRowFailed({ companyId, id, workerId: null, row, attempts, errorCode, message })
         if (failed.error) result.errors.push(`failure-update ${id}: ${failed.error.message}`)
         else if (!failed.data) result.errors.push(`failure-update ${id}: row_no_longer_queued`)
@@ -464,6 +476,7 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
     result.claimed += 1
+    row = claim.data as JsonRecord
 
     try {
       let toEmail = clean(row.to_email)

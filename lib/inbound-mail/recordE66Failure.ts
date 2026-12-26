@@ -4,6 +4,12 @@ import { supabaseService } from '@/lib/supabase/service'
 /** Tells the caller which source and lease the step has taken. */
 export type E66Claimed = (sourceId: string, leaseToken: string) => void
 
+/** The database gave up waiting for a lock that another save holds. Nothing is wrong with the file, and nothing was saved. */
+export function isLockWait(error: unknown) {
+  const { code, message } = (typeof error === 'object' && error !== null ? error : {}) as { code?: unknown; message?: unknown }
+  return code === '55P03' || /canceling statement due to lock timeout|could not obtain lock/.test(String(message))
+}
+
 /** The most specific database code in the error, never its free text. */
 export function failureReason(error: unknown) {
   // The database client also throws plain objects with a message.
@@ -15,13 +21,14 @@ export function failureReason(error: unknown) {
 /**
  * Run one durable E66 step. A failure is counted on the claimed source, and
  * the database opens a case when it lasts. The caller still gets the error.
+ * A wait for a lock is not counted: the file is taken again when its claim ends.
  */
 export async function withE66FailureRecord<T>(scope: DurableE66Scope, step: (onClaim: E66Claimed) => Promise<T>): Promise<T> {
   const claim: { sourceId?: string; leaseToken?: string } = {}
   try {
     return await step((sourceId, leaseToken) => { Object.assign(claim, { sourceId, leaseToken }) })
   } catch (error) {
-    if (claim.sourceId && claim.leaseToken) {
+    if (claim.sourceId && claim.leaseToken && !isLockWait(error)) {
       try {
         const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
           name: 'gridex_record_e66_failure_v1',

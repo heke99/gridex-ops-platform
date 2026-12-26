@@ -36,7 +36,7 @@ export const UNDERLAY_DECISION_MESSAGES: Readonly<Record<string, string>> = {
   corrected_draft_already_sent: 'Fakturan kan ha lämnat systemet och kan inte makuleras. Avgör om den står fast eller är krediterad när den är utfärdad.',
   corrected_draft_link_missing: 'Utkastet är inte kopplat till sin fakturarad. Det går därför inte att se om fakturan har skickats, och den makuleras inte. Kontakta supporten.',
   corrected_draft_in_file: 'Fakturan ligger i en fakturafil. Öppna filen under Fakturering, så stoppas den. Makulera sedan utkastet.',
-  corrected_draft_in_group: 'Utkastet är en samlingsfaktura eller prisserie och kan inte makuleras här.',
+  corrected_draft_in_group: 'Utkastet är en samlingsfaktura eller prisserie. En samlingsfaktura makuleras under Fakturering.',
   corrected_draft_restricted: 'Fakturan är spärrad för granskning (GDPR art. 18). Släpp spärren under Fakturering först.',
   corrected_export_confirmation_required: 'Kontrollera med fakturapartnern att raden inte har tagits emot och bekräfta det i rutan.',
   corrected_export_delivered: 'Fakturapartnern har tagit emot raden. Exporten kan inte avbrytas.',

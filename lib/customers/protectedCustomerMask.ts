@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { cache } from 'react'
 import { getSupabaseServiceEnv } from '@/lib/env/supabaseServer'
 import { CUSTOMER_OWNED_TABLES } from '@/lib/customers/protectedCustomerTables'
+import { fetchWithDeadline } from '@/lib/supabase/requestDeadline'
 
 // R19 / G2-SKYDDAD-ID. The one place that hides a protected customer from people who read.
 // Both database clients send every request through protectedCustomerFetch. While a page is
@@ -135,7 +136,7 @@ export function maskProtectedCustomers<T>(value: T, restricted: ReadonlySet<stri
 /** The register and its links, read past the mask. One answer, so no page of rows can be missed. */
 async function readRestrictedCustomers(): Promise<ProtectedLinks> {
   const { url, serviceRoleKey } = getSupabaseServiceEnv()
-  const response = await fetch(new URL('/rest/v1/rpc/gridex_protected_customer_links_v1', url), { method: 'POST', body: '{}',
+  const response = await fetchWithDeadline(new URL('/rest/v1/rpc/gridex_protected_customer_links_v1', url), { method: 'POST', body: '{}',
     headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, 'content-type': 'application/json' } })
   if (!response.ok) throw new Error('protected_customer_scope_unavailable')
   const answer = await response.json() as Record<string, string[]> | null
@@ -169,7 +170,7 @@ async function undecidedRows(table: string, ids: string[]): Promise<ReadonlySet<
       .rpc('gridex_protected_customer_hidden_rows_v1', args)
     if (!error && Array.isArray(data)) return new Set(data.map(String))
   } catch { /* No signed-in reader: asked below as nobody, who has no permission. */ }
-  const response = await fetch(new URL('/rest/v1/rpc/gridex_protected_customer_hidden_rows_v1', url), { method: 'POST', body: JSON.stringify(args),
+  const response = await fetchWithDeadline(new URL('/rest/v1/rpc/gridex_protected_customer_hidden_rows_v1', url), { method: 'POST', body: JSON.stringify(args),
     headers: { apikey: serviceRoleKey, authorization: `Bearer ${serviceRoleKey}`, 'content-type': 'application/json' } })
   const hidden = response.ok ? await response.json() as unknown : null
   if (!Array.isArray(hidden)) throw new Error('protected_customer_scope_unavailable')
@@ -198,16 +199,17 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
   // A masked value that comes back in a form is refused everywhere, so it never replaces the real one.
   if (typeof init?.body === 'string' && init.body.includes(MASKED_VALUE)) throw new Error('protected_customer_masked_value_not_saved')
   const scope = currentScope()
+  const send = (target: RequestInfo | URL) => fetchWithDeadline(target, init, { keepShared: scope?.page === true })
   const url = scope && !scope.ownData ? new URL(input instanceof Request ? input.url : String(input)) : null
   const resource = url ? /\/rest\/v1\/(rpc\/)?([a-z0-9_]+)$/i.exec(url.pathname) : null
-  if (!scope || !url || !resource) return fetch(input, init)
+  if (!scope || !url || !resource) return send(input)
   const isFunction = Boolean(resource[1]), table = resource[2]
-  if (table === 'customer_protected_identities' || (isFunction ? REGISTER_FUNCTION : NEVER_CUSTOMERS).test(table)) return fetch(input, init)
+  if (table === 'customer_protected_identities' || (isFunction ? REGISTER_FUNCTION : NEVER_CUSTOMERS).test(table)) return send(input)
 
   const all = await (scope.restricted ??= readRestrictedCustomers())
   const links = new Set<string>(), restricted = new Set<string>()
   for (const [id, customer] of all) if (!scope.opened.has(customer)) { links.add(id); restricted.add(customer) }
-  if (restricted.size === 0) return fetch(input, init)
+  if (restricted.size === 0) return send(input)
 
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
   const undecided = !isFunction && UNDECIDED.has(table)
@@ -230,7 +232,7 @@ export async function protectedCustomerFetch(input: RequestInfo | URL, init?: Re
       else url.searchParams.append('or', `(customer_id.is.null,customer_id.${others})`)
     }
   }
-  const response = await fetch(input instanceof Request ? new Request(url, input) : url, init)
+  const response = await send(input instanceof Request ? new Request(url, input) : url)
   if (!response.ok || method === 'HEAD' || !/json/.test(response.headers.get('content-type') ?? '')) return response
   const text = await response.text()
   const headers = new Headers(response.headers)

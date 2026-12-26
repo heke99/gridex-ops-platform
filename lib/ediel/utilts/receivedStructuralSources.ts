@@ -13,8 +13,8 @@ const MAX_ROWS = 100
 const MAX_WIRE_BYTES = 256 * 1024
 const MAX_TOTAL_BYTES = 1024 * 1024
 const MAX_WIRE_SEGMENTS = 512
-// 31 days of four segments per quarter plus envelope and structural headers.
-const MAX_MONTHLY_E66_SEGMENTS = 16_384
+// UTILTS 25-A-5 section 3.6.20: a transmission holds at most 1 MB and 999 series. The size bounds the segments.
+const MAX_E66_WIRE_BYTES = 1024 * 1024
 const MAX_TOTAL_SEGMENTS = 4096
 const READ_DEADLINE_MS = 2000
 const COLUMNS = 'id,company_id,environment,direction,message_standard,message_family,message_code,metering_point_id,message_received_at,raw_payload,immutable_payload_hash,received_prodat_context:execution_context_snapshot->receivedProdatContext'
@@ -106,16 +106,21 @@ function contextIssue(row: Record<string, unknown>, cutoff: Receipt): string | n
   return null
 }
 
+let lastLargeE66: { raw: string; ast: CanonicalEdifactAst | null } | null = null
+
 /** One supported physical envelope, not a whole-message grammar certificate. */
-export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL' | 'APERAK', allowMonthlyE66 = false): CanonicalEdifactAst | null {
-  if (Buffer.byteLength(raw, 'utf8') > MAX_WIRE_BYTES) throw new InspectionBudgetExceeded()
+export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL' | 'APERAK', allowLargeE66 = false): CanonicalEdifactAst | null {
+  // Every series of a file is read by itself. Keep the last large file.
+  if (allowLargeE66 && family === 'UTILTS' && lastLargeE66?.raw === raw) return lastLargeE66.ast
+  const bytes = Buffer.byteLength(raw, 'utf8')
+  if (bytes > (allowLargeE66 && family === 'UTILTS' ? MAX_E66_WIRE_BYTES : MAX_WIRE_BYTES)) throw new InspectionBudgetExceeded()
   const tokens = tokenizeEdifact(raw)
-  if (tokens.segments.length > MAX_WIRE_SEGMENTS) {
+  const large = bytes > MAX_WIRE_BYTES || tokens.segments.length > MAX_WIRE_SEGMENTS
+  if (large) {
     const bgm = tokens.segments.filter(segment => segment.tag === 'BGM')
-    const monthlyE66 = allowMonthlyE66 && family === 'UTILTS' && bgm.length === 1
+    const largeE66 = allowLargeE66 && family === 'UTILTS' && bgm.length === 1
       && segmentComposite(bgm[0], 1, tokens.una)[0] === 'E66'
-      && tokens.segments.length <= MAX_MONTHLY_E66_SEGMENTS
-    if (!monthlyE66) throw new InspectionBudgetExceeded()
+    if (!largeE66) throw new InspectionBudgetExceeded()
   }
   const index = (tag: string) => tokens.segments.filter(segment => segment.tag === tag)
   const unb = index('UNB'), unh = index('UNH'), unt = index('UNT'), unz = index('UNZ')
@@ -129,7 +134,9 @@ export function singleMessage(raw: string, family: 'UTILTS' | 'PRODAT' | 'CONTRL
   if (!scalar(unb[0], 5) || scalar(unb[0], 5) !== scalar(unz[0], 2)) return null
   if (segmentComposite(unh[0], 2, tokens.una)[0] !== family) return null
   const ast = parseCanonicalEdifactAst(raw)
-  return ast.messages.length === 1 && ast.messages[0].family === family ? ast : null
+  const single = ast.messages.length === 1 && ast.messages[0].family === family ? ast : null
+  if (large) lastLargeE66 = { raw, ast: single }
+  return single
 }
 export function legalParty(ast: CanonicalEdifactAst, role: string, boundary: 'IDE' | 'LIN', codes: readonly [string, string]): string | null {
   const segments = ast.messages[0].segments

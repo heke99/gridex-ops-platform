@@ -28,7 +28,7 @@ export const ARGUMENTS: Record<string, Value> = {
   p_task: row('customer_operation_tasks'), p_task_id: row('customer_operation_tasks'), p_item: row('ediel_unresolved_items'), p_review_id: row('ediel_rule_reviews'),
   p_underlay_id: row('billing_underlays'), p_underlay_ids: rows('billing_underlays'), p_billing_underlay_id: row('billing_underlays'),
   p_run_id: row('billing_automation_runs'), p_retry_id: row('billing_automation_runs'), p_invoice_id: row('customer_invoices'), p_original_invoice_id: row('customer_invoices'),
-  p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'),
+  p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'), p_sources: rows('ediel_messages'), p_done: rows('ediel_messages'),
   p_snapshot_id: row('contract_price_snapshots'), p_pricing_run_id: row('pricing_runs'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
   p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
   p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
@@ -286,6 +286,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_reject_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_code: 'E10' }), prepare: () => stuck },
   gridex_e66_waiting_replies_v1: { prepare: () => waitingE66 },
   gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
+  gridex_yield_e66_point_delivery_v1: { prepare: () => `${qualification}; update gridex_e66_intake.point_deliveries set source_sha256=${HASH},completed_at=null,completed_by=null` },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
   // Arbetaren har låst bolagets egen brevlåda. Ett annat bolags brevlåda ska nekas som en okänd.
   ediel_wrong_recipient_mail_due_v1: { args: pick => ({ p_mailbox: pick('ediel_mailboxes'), p_worker: 'PROV', p_claimed_at: '2027-01-02T10:00:00Z' }),
@@ -418,6 +419,7 @@ export const CASES: Record<string, Case | Case[]> = {
     prepare: () => `set local session_replication_role=replica; update public.customer_contracts set consolidated_invoice=true;
       update public.billing_underlays set underlay_year=2026,underlay_month=12,energy_direction='consumption',settlement_type='invoice';
       update public.pricing_runs set status='success'; set local session_replication_role=origin;` },
+  gridex_void_invoice_draft_v1: { prepare: () => invoiceItem },
   gridex_void_invoice_fee_group_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }) },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },
   gridex_prepare_mixed_invoice_month_file_v1: { args: pick => ({ p_billing_month: '2026-12', p_intent_id: '60000000-0000-4000-8000-000000000002', p_selection: [{ kind: 'group', invoiceId: pick('customer_invoices'), reviewHash: 'a'.repeat(64) }] }),

@@ -11,6 +11,8 @@ import { watchBrpLossDeadlines } from "@/lib/ediel/brpLoss"
 import { watchGridTerminationNotices } from "@/lib/customer-contracts/terminationGridNotice"
 
 
+import { E66_FIRST_ROUND_EXTRA_MS, E66_ROUNDS_BUDGET_MS, runE66Rounds } from "@/lib/inbound-mail/durableE66Rounds"
+import { claimInboundAnswers, finishInboundAnswers } from "@/lib/inbound-mail/inboundAnswerQueue"
 import type { InboundEngineRunResult } from './edielMailboxPoller.part-1'
 import { decideInboundEnvironmentGate } from "@/lib/ediel/inbound/environmentGate"
 import { tenantDb } from "@/lib/supabase/tenantDb"
@@ -19,6 +21,9 @@ import type { Database } from "@/supabase/database.types"
 import { listEdielMessageEvents, listEdielTestRunMessages, listEdielMessagesByIds } from "@/lib/ediel/db"
 import { isPlatformSharedMailbox, NO_ACTIVE_EDIEL_MAILBOX_ERROR, edielMailboxLeaseMs, envInt, listConfiguredEdielMailboxes, mailboxDebugItem, normalizeEnvironment, nowIso, selectDueEdielMailboxes } from './edielMailboxPoller.part-1'
 import { ensureDiagnosticEdielMessagesForInboundEmails, listEdielMessageIdsForInboundEmails, listRecentParsedInboundEmailIds, listSplitPartEdielMessageIds, logInboundPollRun, mapWithConcurrency, pollEdielMailbox, processQueuedInboundProcessingJobs } from './edielMailboxPoller.part-2'
+
+/** Messages other than E66 files are answered until this time. The rest of the run is left for the E66 files. */
+const OTHER_ANSWERS_UNTIL_MS = 150_000
 
 export async function runInboundEdielMailEngine(
   input: {
@@ -96,7 +101,7 @@ export async function runInboundEdielMailEngine(
       console.warn("[wrong-recipient-erasure] Innehållet kunde inte tas bort", error instanceof Error ? error.message : (error as { code?: string } | null)?.code);
     });
   }
-  // Schemakörningen får 300 sekunder. Hämtningen får de första 90 och inget nytt svar påbörjas efter 200.
+  // Schemakörningen får 300 sekunder. Hämtningen får de första 90, övriga meddelanden besvaras före E66-filerna och inget nytt påbörjas efter 200.
   const scheduled = input.includeSeenRecent !== true && input.continueUnreadRun !== true;
   const results = await mapWithConcurrency(
     mailboxes,
@@ -107,7 +112,7 @@ export async function runInboundEdielMailEngine(
       workerId,
       maxMessages:
         input.messageLimitPerMailbox ??
-        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", scheduled ? 100 : 25),
+        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", scheduled ? 200 : 25),
       ...(scheduled ? { fetchUntil: engineStarted + 90_000 } : {}),
       markSeen,
       includeSeenRecent: input.includeSeenRecent,
@@ -128,9 +133,11 @@ export async function runInboundEdielMailEngine(
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
   });
   const queueResult = await processQueue();
-  // Hämtningen kan ge fler mejl än en omgång klarar. En full första omgång följs av en till om tiden räcker.
-  if (scheduled && input.processLimit === undefined && queueResult.processed + queueResult.failed >= 50 && Date.now() < engineStarted + 130_000) {
+  // Hämtningen kan ge fler mejl än en omgång klarar. En full omgång följs av en till så länge tiden räcker.
+  let jobs = queueResult.processed + queueResult.failed;
+  while (scheduled && input.processLimit === undefined && jobs >= 50 && Date.now() < engineStarted + 130_000) {
     const more = await processQueue();
+    jobs = more.processed + more.failed;
     queueResult.processed += more.processed;
     queueResult.failed += more.failed;
     queueResult.recoveredAckOriginals = [...(queueResult.recoveredAckOriginals ?? []), ...(more.recoveredAckOriginals ?? [])];
@@ -207,6 +214,7 @@ export async function runInboundEdielMailEngine(
     }
   }
   let legacyEdielMessageIds = edielMessageIds;
+  let runRounds: (() => Promise<unknown>) | null = null;
   if (durableRuntime && durableScope) {
     const { e66StepsStopped, reportE66Stop } = await import("@/lib/inbound-mail/e66Steps");
     const stopped = e66StepsStopped();
@@ -237,40 +245,63 @@ export async function runInboundEdielMailEngine(
         autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
       }
     };
-    try {
-      const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
-      autoProcessErrors.push(...await draftE66Contrls(e66Scope));
-    } catch (error) {
-      autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
-    }
-    await queueReplies(true);
-    const durableErrors = await mapWithConcurrency(work.scopes, 2, async (scope) =>
-      durableRuntime.runDurableE66Scope(scope, state => {
-        qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
-      }, stopped));
-    autoProcessErrors.push(...durableErrors.flat());
-    // A series that waits for a person still gets its reply within the time limit.
-    if (!stopped) {
+    const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
+    const draftContrls = async () => {
       try {
-        const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
-        autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope));
+        autoProcessErrors.push(...await draftE66Contrls(e66Scope));
       } catch (error) {
-        autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
+        autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
       }
-    }
-    // The qualification only drafts replies. They are queued here, also for a
-    // file that has no other work left.
-    await queueReplies(stopped);
+    };
+    await draftContrls();
+    await queueReplies(true);
+    // One file per company and round, until nothing is left or the time is up.
+    // The qualification only drafts replies. They are queued after each round,
+    // also for a file that has no other work left.
+    runRounds = async () => autoProcessErrors.push(...(await runE66Rounds({
+      first: work.scopes,
+      next: async () => stopped || !scheduled ? [] : (await durableRuntime.prepareDurableE66Work({
+        ...durableScope, companyId: input.companyId ?? null, mailboxIds: e66Scope.mailboxIds, sourceIds: edielMessageIds,
+      })).scopes,
+      run: async (scope) => {
+        let worked = false;
+        const errors = await durableRuntime.runDurableE66Scope(scope, state => {
+          qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
+        }, stopped, () => { worked = true; }, () => Date.now() < engineStarted + E66_ROUNDS_BUDGET_MS + E66_FIRST_ROUND_EXTRA_MS);
+        return { worked, errors };
+      },
+      // A run can hold more files than one batch of CONTRL.
+      queueReplies: async () => {
+        // A series that waits for a person still gets its reply within the time limit.
+        if (!stopped) {
+          try {
+            const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
+            autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope));
+          } catch (error) {
+            autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
+          }
+        }
+        await draftContrls();
+        await queueReplies(stopped);
+      },
+      until: engineStarted + E66_ROUNDS_BUDGET_MS,
+      concurrency: 4,
+    })).errors);
   }
-  if (legacyEdielMessageIds.length > 0) {
+  // Every other message has a CONTRL within the same short time limit as the E66 files, whose CONTRL is already
+  // queued. So the others come before the work on the E66 files, for all companies, and still leave time for it.
+  const answers = scheduled && durableScope && !input.companyId && !input.mailboxId
+    ? await claimInboundAnswers(durableScope.environment, legacyEdielMessageIds) : { sources: legacyEdielMessageIds, token: null };
+  const answersUntil = Math.max(engineStarted + OTHER_ANSWERS_UNTIL_MS, Math.min(Date.now() + 40_000, engineStarted + E66_ROUNDS_BUDGET_MS));
+  if (answers.sources.length > 0) {
     try {
       const { E66RequestDeferred } = await import("@/lib/inbound-mail/e66RequestRetry");
       const { processInboundEdielMessage } =
         await import("@/lib/ediel/flows/inboundProcessing");
       const { isInterruption } = await import("@/lib/ediel/core/interruptedAnswers");
       const processOne = async (edielMessageId: string) => {
-          // Brevet är sparat och oläst. Nästa körning hämtar det igen och svarar.
-          if (scheduled && Date.now() >= engineStarted + 200_000) return { edielMessageId, status: "postponed" as const };
+          // Meddelandet är sparat och står först i nästa körning.
+          if (scheduled && Date.now() >= answersUntil) return { edielMessageId, status: "postponed" as const };
           try {
             const message = await processInboundEdielMessage({
               actorUserId: input.actorUserId ?? "system",
@@ -288,13 +319,14 @@ export async function runInboundEdielMailEngine(
           }
       };
       const processing = await mapWithConcurrency(
-        legacyEdielMessageIds,
+        answers.sources,
         envInt("EDIEL_INBOUND_MESSAGE_CONCURRENCY", 4),
         processOne,
       );
       // An answer that was stopped by a time limit or a lock is made in a second run, one message at a time.
       for (const [index, item] of processing.entries())
         if ("interrupted" in item && item.interrupted) processing[index] = await processOne(item.edielMessageId);
+      await finishInboundAnswers(answers.token, processing.filter((item) => item.status !== "postponed").map((item) => item.edielMessageId));
       let postponedAnswers = 0;
       for (const item of processing) {
         if (item.status === "failed") autoProcessErrors.push(`${item.edielMessageId}: ${item.error}`);
@@ -311,6 +343,7 @@ export async function runInboundEdielMailEngine(
       );
     }
   }
+  if (runRounds) await runRounds();
   let customerOperationJobs: { claimed: number; completed: number; needsReview: number; failed: number; errors: string[] } | null = null;
   try {
     const { processCustomerOperationJobs } = await import("@/lib/customer-operations/automation");

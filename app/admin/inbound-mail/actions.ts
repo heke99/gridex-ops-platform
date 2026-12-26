@@ -195,7 +195,7 @@ export async function saveSharedMailboxProfileAction(formData: FormData) {
     username,
     secret_reference: secretReference,
     is_active: true,
-    poll_interval_minutes: 5,
+    poll_interval_minutes: 1,
     last_error: null,
     metadata: {
       ...existingMetadata,

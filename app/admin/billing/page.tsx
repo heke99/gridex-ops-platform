@@ -1,3 +1,4 @@
+import { INVOICE_DRAFT_VOIDED, INVOICE_DRAFT_VOID_MESSAGES } from '@/lib/billing/invoiceDraftVoidMessages'
 import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
 import { readMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { monthIncompleteMessage } from '@/lib/billing/monthIncomplete'
@@ -42,6 +43,7 @@ type PageProps = {
     group_error?: string | string[]
     fee_invoice?: string | string[]
     fee_draft_voided?: string | string[]
+    draft_void?: string | string[]
     approved?: string
     approval_busy?: string | string[]
     approval_price_review?: string | string[]
@@ -369,6 +371,9 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
+        {companyId && canExport && typeof params.draft_void === 'string' && INVOICE_DRAFT_VOIDED.includes(params.draft_void) ? (
+          <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{INVOICE_DRAFT_VOID_MESSAGES[params.draft_void]}</p>
+        ) : null}
         {companyId && canExport && params.fee_draft_voided === '1' ? (
           <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             Utkastet är makulerat och priset är släppt. Beräkna månadens underlag på nytt och förbered sedan fakturorna igen.

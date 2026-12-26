@@ -283,6 +283,23 @@ export function committedWaitingReplyBody(revision: string, signature: string, b
     return body.replace(anchor, () => after.replaceAll("''", "'"))
   }, baseBody)
 }
+// Large files are read once per step. The migration declares the predecessor hash and the exact
+// replacement, and gives the two public steps a longer statement time. Every other function is unchanged.
+export const largeFileMigration = '20270120663101_e66_large_files.sql'
+export function committedLargeFileStep(revision: string, signature: string, baseBody: string, baseConfig = ['search_path=pg_catalog']) {
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${largeFileMigration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), largeFileMigration).toBe(manifest.files[largeFileMigration])
+  const time = source.includes(`ALTER FUNCTION ${signature} SET statement_timeout TO '120s';`)
+  const config = time ? [...baseConfig, 'statement_timeout=120s'] : baseConfig
+  const block = source.split(`('${signature}',`)[1]
+  if (!block) return { body: baseBody, config }
+  const [, hash, before, after] = block.match(/^'([0-9a-f]{32})',\s*\$o\$([\s\S]+?)\$o\$,\s*\$n\$([\s\S]+?)\$n\$\)/) ?? []
+  if (!hash) throw Error('native_e66_large_file_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${largeFileMigration}:${signature}:predecessor`).toBe(hash)
+  expect(baseBody.split(before), `${largeFileMigration}:${signature}:anchor`).toHaveLength(2)
+  return { body: baseBody.replace(before, () => after), config }
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

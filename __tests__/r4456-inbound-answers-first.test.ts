@@ -1,0 +1,145 @@
+// r4456: 6.3, NY.54, TR.08
+// PRODAT, APERAK och övriga UTILTS besvaras före arbetet med E66-filerna, för alla bolag. Det som tiden inte
+// räcker till står först i nästa körning. PRODAT 27-A s. 15 och UTILTS 25-A-5 s. 101.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const ports = vi.hoisted(() => ({
+  insertFailure: vi.fn(),
+  rpc: vi.fn(), qualify: vi.fn(), mailboxes: vi.fn(),
+  processMessage: vi.fn(),
+  diagnosticMessageIds: vi.fn(),
+  poll: vi.fn(),
+  recent: vi.fn(),
+  originalMail: vi.fn(),
+  selected: [] as Array<{id: string; environment: string; company_id: string | null}>,
+  history: [] as Array<Record<string, unknown>>,
+}))
+
+vi.mock('@/lib/inbound-mail/readyDurableE66', () => ({ readyNextDurableE66: async () => ({ state: 'idle' }) }))
+vi.mock('@/lib/inbound-mail/normalizeDurableE66', () => ({ normalizeNextDurableE66: async () => ({ state: 'idle' }) }))
+vi.mock('@/lib/inbound-mail/draftDurableE66Aperak', () => ({ draftNextDurableE66Aperak: async () => ({ state: 'idle' }) }))
+vi.mock('@/lib/inbound-mail/runMixedDurableE66', () => ({ runNextMixedDurableE66: async () => ({ state: 'idle' }) }))
+vi.mock('@/lib/inbound-mail/qualifyDurableE66', () => ({ qualifyNextDurableE66: ports.qualify }))
+vi.mock('@/lib/supabase/service', () => ({
+  supabaseService: {
+    rpc: ports.rpc,
+    from(table: string) {
+      if (table === 'inbound_email_messages' && ports.originalMail.getMockImplementation()) return ports.originalMail()
+      if (table === 'inbound_ediel_parse_results' && ports.recent.getMockImplementation()) return ports.recent()
+      const query = {
+        select: () => query,
+        eq: () => query,
+        not: () => query,
+        lte: () => query,
+        is: () => query,
+        or: () => query,
+        order: () => query,
+        limit: () => query,
+        then: (resolve: (read: { data: unknown[]; count: number; error: null }) => unknown) =>
+          Promise.resolve({ data: table === 'ediel_inbound_poll_runs' ? ports.history : [], count: 0, error: null }).then(resolve),
+        insert: async (row: Record<string, unknown>) => {
+          expect(table).toBe('ediel_inbound_poll_runs')
+          if (ports.insertFailure()) return { error: { message: "sensitive-details" } }
+          ports.history.push({ ...row, id: 'synthetic-run' })
+          return { error: null }
+        },
+      }
+      return query
+    },
+  },
+}))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-1', async original => ({
+  ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-1')>(),
+  listConfiguredEdielMailboxes: ports.mailboxes,
+  selectDueEdielMailboxes: () => ({ selected: ports.selected, due: ports.selected, skippedLocked: [], skippedNotDue: [] }),
+}))
+vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async original => ({
+  ...await original<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>(),
+  processQueuedInboundProcessingJobs: async () => ({ processed: 0, failed: 0 }),
+  pollEdielMailbox: ports.poll,
+  ensureDiagnosticEdielMessagesForInboundEmails: ports.diagnosticMessageIds,
+  listSplitPartEdielMessageIds: async () => [],
+}))
+vi.mock('@/lib/ediel/flows/inboundProcessing', () => ({ processInboundEdielMessage: ports.processMessage }))
+vi.mock('@/lib/inbound-mail/inboundOverdueMonitor', () => ({ createInboundOverdueTasks: async () => 0 }))
+vi.mock('@/lib/customer-operations/automation', () => ({ processCustomerOperationJobs: async () => null }))
+
+
+import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller'
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const A = id(5), mailboxId = id(6), actorUserId = id(1), E66 = id(2)
+let waiting: string[] = [], finished: string[][] = [], broken = false
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse('2027-04-01T06:00:00Z'), toFake: ['Date'] })
+  ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; broken = false
+  for (const port of [ports.poll, ports.recent, ports.originalMail, ports.insertFailure, ports.rpc, ports.qualify, ports.processMessage, ports.diagnosticMessageIds]) port.mockReset()
+  ports.mailboxes.mockReset().mockResolvedValue([{ id: mailboxId, environment: 'production' }])
+  // Väntelistan i minnet. Databasens egna regler prövas i r4456-inbound-answers-waiting.
+  ports.rpc.mockImplementation(async (name: string, args: { p_sources?: string[]; p_done?: string[] }) => {
+    if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes: [{ companyId: A, mailboxId }], ownedSources: [] }, error: null }
+    if (name === 'gridex_drain_sealed_e66_request_v1' || name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
+    if (name === 'gridex_claim_inbound_answers_v1') {
+      if (broken) return { data: null, error: { message: 'canceling statement due to statement timeout' } }
+      waiting = [...new Set([...waiting, ...args.p_sources!])]
+      return { data: { token: id(77), sources: [...waiting] }, error: null }
+    }
+    if (name === 'gridex_finish_inbound_answers_v1') {
+      finished.push(args.p_done!); waiting = waiting.filter(own => !args.p_done!.includes(own))
+      return { data: waiting.length, error: null }
+    }
+    return { data: [], error: null }
+  })
+})
+afterEach(() => { vi.useRealTimers() })
+
+/** En schemalagd körning. Bolag A har alltid fler E66-filer. Tiderna är vad en tur och ett svar tar. */
+async function round(fetched: string[], ms: { turn: number; answer: number }) {
+  const start = Date.now(), order: string[] = [], at: Record<string, number> = {}
+  let turns = 0, lastTurn = 0
+  ports.diagnosticMessageIds.mockResolvedValue(fetched)
+  ports.qualify.mockImplementation(async () => {
+    turns += 1; lastTurn = Date.now() - start; order.push('E66'); vi.setSystemTime(Date.now() + ms.turn)
+    return { state: 'qualified', sourceId: E66 }
+  })
+  ports.processMessage.mockImplementation(async ({ edielMessageId }: { edielMessageId: string }) => {
+    order.push(edielMessageId); at[edielMessageId] = Date.now() - start; vi.setSystemTime(Date.now() + ms.answer)
+    return { id: edielMessageId, message_family: 'PRODAT', tenant_resolution_status: 'tenant_resolved', processing_status: 'processed' }
+  })
+  await runInboundEdielMailEngine({ actorUserId, environment: 'production', allowMissingMailboxConfig: true, createDiagnosticMessagesForUnresolved: true, resumeDurableE66: true })
+  return { order, at, turns, lastTurn, used: Date.now() - start }
+}
+
+it('bolag B:s PRODAT besvaras direkt fast bolag A har en lång kö av E66', async () => {
+  const { order, at, turns, lastTurn } = await round([id(3)], { turn: 20_000, answer: 1_000 })
+  expect(order[0]).toBe(id(3))
+  expect(at[id(3)]).toBeLessThan(5_000)
+  // Resten av körningen går till E66, och ingen tur börjar så sent att den inte hinner klart före 300 sekunder.
+  expect(turns).toBeGreaterThan(5)
+  expect(lastTurn).toBeLessThan(220_000)
+  expect(finished).toEqual([[id(3)]])
+})
+
+it('det som tiden inte räcker till står först i nästa körning, och E66 får sin tid i varje körning', async () => {
+  const many = Array.from({ length: 30 }, (_, n) => id(100 + n))
+  const first = await round(many, { turn: 20_000, answer: 10_000 })
+  const answered = first.order.filter(own => own !== 'E66')
+  expect(answered).toEqual(many.slice(0, answered.length))
+  expect(answered.length).toBeGreaterThan(10)
+  expect(answered.length).toBeLessThan(30)
+  expect(first.turns).toBeGreaterThan(0)
+  expect(first.used).toBeLessThan(300_000)
+  expect(waiting).toEqual(many.slice(answered.length))
+  // Nästa körning hämtar inget av dem ur brevlådan. De kommer ändå, och före det nya.
+  const second = await round([id(900)], { turn: 20_000, answer: 1_000 })
+  expect(second.order.slice(0, 31 - answered.length)).toEqual([...many.slice(answered.length), id(900)])
+  expect(waiting).toEqual([])
+})
+
+it('väntelistan kan inte läsas: de hämtade meddelandena besvaras ändå', async () => {
+  broken = true
+  const { order } = await round([id(3)], { turn: 20_000, answer: 1_000 })
+  expect(order[0]).toBe(id(3))
+  expect(finished).toEqual([])
+})

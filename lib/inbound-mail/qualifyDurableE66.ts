@@ -1,4 +1,4 @@
-import { resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
+import { E66_FILE_TURN_MS, resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
 import { e66Sg11ReviewEnabled } from '@/lib/inbound-mail/e66Steps'
 import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
@@ -20,7 +20,7 @@ type PeakReview = 'missing_peak_review' | 'peak_energy_review'
 type QualificationResult =
   | { state: 'idle' }
   | { state: 'separate_energy_review'; sourceId: string; meterValueId: string }
-  | { state: 'qualified' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected' | 'stopped'; sourceId: string }
+  | { state: 'qualified' | 'progress' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected' | 'stopped'; sourceId: string }
 
 type NativeScope = {
   p_company: string
@@ -39,12 +39,14 @@ type Outcome = PromiseLike<{ data: unknown; error: { message: string } | null }>
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const sha256 = /^[0-9a-f]{64}$/
+const turnState = { finished: 'qualified', set_aside: 'request_review', paused: 'progress' } as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E66Claimed, contrlOnly = false): Promise<QualificationResult> {
+  const until = Date.now() + E66_FILE_TURN_MS
   // The local forward migration supplies these RPCs. Generated types remain
   // owned by the official generator for the final migration graph.
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as {
@@ -57,7 +59,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     (name: 'gridex_hold_prelinked_mixed_e66_v1', args: Omit<NativeCommit,'p_transactions'> & {p_assessment:string}): Outcome
     (name: 'gridex_commit_e66_matched_qualification_v1', args: NativeCommit & {p_reply: DurableE66RequestBasis}): Outcome
     (name: 'gridex_commit_e66_point_delivery_v1', args: NativeCommit & { p_assessment: string }): Outcome
-    (name: 'gridex_read_e66_point_delivery_v1' | 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
+    (name: 'gridex_read_e66_point_delivery_v1' | 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1' | 'gridex_yield_e66_point_delivery_v1', args: Omit<NativeCommit, 'p_transactions'>): Outcome
     (name: 'gridex_review_e66_points_v1', args: Omit<NativeCommit,'p_transactions'> & {
       p_missing: string[]; p_read_errors: string[]; p_hold_mixed: boolean
     }): Outcome
@@ -90,7 +92,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   // delivery therefore continues from its saved decision.
   if (claim.data.openPointDelivery === true) {
     if (contrlOnly) return { state: 'stopped', sourceId }
-    return { state: await resumeE66PointDelivery(rpc, claimedSource) ? 'qualified' : 'request_review', sourceId }
+    return { state: turnState[await resumeE66PointDelivery(rpc, claimedSource, until)], sourceId }
   }
   let technicalAckId: string | null = null
   let rejectedRegistration = false
@@ -101,6 +103,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   let heldForIssuerReview = false
   let heldForRequestReview = false
   let heldForSg11FormatReview = false
+  let pausedDelivery = false
   let mixedResult: 'mixed_qualified' | 'mixed_prelinked_review' | null = null
   const mixedEnabled = scope.environment === 'test' &&
     process.env.GRIDEX_EDIEL_DURABLE_E66_MIXED === '1' &&
@@ -219,10 +222,15 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
         })
         if (saved.error) throw new Error(`e66_point_delivery_failed:${saved.error.message}`)
         if (saved.data !== sourceId) throw new Error('e66_point_delivery_receipt_invalid')
-        const { checkpoint, finish, replies } = await storeE66PointDelivery(rpc, claimedSource)
+        const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claimedSource, until)
         return {
-          checkpoint, replies: new Set(replies.map(row => row.transactionId)),
-          finish: async () => { if (!await finish()) heldForRequestReview = true },
+          // More series than one batch are answered on the file's next turn, from the saved decision.
+          checkpoint, replies: new Set((batches[0] ?? []).map(row => row.transactionId)),
+          finish: async () => {
+            const end = await finish(1)
+            if (end === 'set_aside') heldForRequestReview = true
+            pausedDelivery = end === 'paused'
+          },
         }
       },
     } : {}),
@@ -299,6 +307,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     return { state: 'technical_rejected', sourceId }
   }
   if (contrlOnly) return { state: 'stopped', sourceId }
+  if (pausedDelivery) return { state: 'progress', sourceId }
   if (heldForRequestReview) return { state: 'request_review', sourceId }
   if (rejectedRegistration) {
     const finished = await rpc(rejectedUnknownPoint ? 'gridex_finish_e66_e10_rejection_v1' : rejectedDeliveryEnd ? 'gridex_finish_e66_e50_rejection_v1' : 'gridex_finish_e66_registration_rejection_v1',claimedSource)
