@@ -112,6 +112,10 @@ it('känner igen samma avgift i ett eller två fält vid månadsdebitering och i
 
 it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar fakturatexten', async () => {
   const charged = [
+    'Månadsavgift för betalning på faktura', 'Månadsavgift för betalning på e-faktura',
+    'Månadsavgift för betalning på pappersfaktura', 'Månadsavgift för varje fakturering',
+    'Tillägg för betalning på faktura', 'Tillägg för betalning på e-faktura', 'Tillägg för att betala på pappersfaktura',
+    'Kostnad för pappersfaktura', 'Porto för pappersfaktura', 'Utskick av pappersfaktura',
     'Administrationsavgift för pappersfaktura', 'Extra fakturaavgift', 'Tillägg för pappersfaktura',
     'Avgift för betalning på pappersfaktura', 'Avgift för att betala på pappersfaktura',
     'Fakturaavgift ingår inte', 'Pappersavgift ingår ej', 'Avgift för faktura ingår ej',
@@ -121,6 +125,8 @@ it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar faktur
     'Tillägg för e-faktura',
   ]
   const other = [
+    'Månadsavgift – pappersfaktura är inte inkluderad', 'Månadsavgift för kund med e-faktura',
+    'Månadsavgift för avtal utan faktura på papper', 'Månadsavgift för fakturerad period',
     'Månadsavgift inkl. fakturaavgift', 'Månadsavgift inkl. pappersfaktura', 'Månadsavgift utan pappersavgift',
     'Månadsavgift utan fakturaavgift', 'Avgift för flytt på nästa faktura', 'Avgift för avläsning vid slutfaktura',
     'Avgift för flytt på fakturan', 'Pappersfaktura ingår', 'Fakturaavgift utan extra kostnad', 'Pappersavgift 0 kr',
@@ -151,7 +157,10 @@ it('behåller betydelsen vid varje ordgräns och när prismotorn upprepar faktur
       [JSON.stringify(rows.map(row => row.component))],
     )
     expect(dbRows).toHaveLength(rows.length)
-    const errors = rows.filter(({ component, expected }, i) => isInvoiceFeeComponent(component) !== expected || dbRows[i].fee !== expected)
+    const errors = rows.filter(({ component, expected }, i) => {
+      const refused = invoiceFeeRefused({ invoiceFeeSek: 0, components: [{ ...component, amount: 19 }] })
+      return refused !== expected || isInvoiceFeeComponent(component) !== expected || dbRows[i].fee !== expected
+    })
     expect(errors.slice(0, 10)).toEqual([])
   } finally { await db.close() }
 })
