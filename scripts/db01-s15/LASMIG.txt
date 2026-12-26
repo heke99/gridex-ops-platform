@@ -1,0 +1,5 @@
+Torrkörning av DB01-bindningen för samling 15. Slå inte ihop grenen. De bundna filerna här är byggda mot kopian 12e2fdc3.
+Skripten använder sökvägen P=/tmp/claude-0/s/331777612719/scratchpad. Byt den, lägg bin/ i $P/bin och data/ så här:
+db01-s15*.json, db01-delta15.txt -> $P; fixturer.json -> $P/sim15; want15.json -> $P/sim15/want.json; want14.json -> $P/sim14/want.json;
+grafts -> $P/sim13/grafts; sim14-art-*.gz -> $P/sim14/art/current-write-api-catalog-before.json; db01art-*.gz -> $P/db01art/current-write-api-before.json.
+$P/base56.sql är supabase/schema.sql vid 56e58b95518ec4d5eef210ba16ba46228afb40ac.

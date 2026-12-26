@@ -1,0 +1,105 @@
+READER_NEW 2e245437c0652c224117fe61a05c0237fd8539baaeed57a417c70ddd9ac0da11 306
+GUARD_NEW b228d5ebae6f6a05749d3d376eb4fcc735180618409418128d8d42bf947d23f5 539
+reader + {'gridex_ediel_transport.confirmed_missing_at_v1', 'gridex_e66_intake.decided_rejection_facet_v1', 'gridex_ediel_technical_ack.contrl_route_without_reference_v1', 'gridex_ediel_transport.current_receipts_v1', 'gridex_unattributed_intake.repeats_file_v1'} - set() 301 306
+guard + {'public.gridex_ediel_smode_effective_v1', 'gridex_ediel_readiness.portal_evidence_status_v1', 'gridex_ediel_transport.current_receipts_v1', 'gridex_ediel_readiness.has_production_role_v1', 'gridex_ediel_readiness.platform_proof_v1', 'gridex_ediel_technical_ack.contrl_route_without_reference_v1', 'public.gridex_ediel_smode_minute_v1', 'gridex_ediel_services.sharing_grant_set_v1', 'gridex_e66_intake.received_before_use_v1', 'gridex_e66_intake.decided_rejection_facet_v1', 'public.gridex_ediel_smode_now_v1', 'gridex_ediel_readiness.attestable_identity_v1', 'public.gridex_ediel_smode_case_points_v1', 'gridex_e66_metering_stage.current_mixed_application_v1', 'gridex_ediel_transport.confirmed_missing_at_v1', 'gridex_utilts_binding.application_value_hash_v1', 'gridex_ediel_readiness.attestation_state_v1', 'gridex_e66_intake.point_delivery_stored_v1', 'gridex_e66_intake.point_request_v1', 'gridex_utilts_binding.application_normalized_hash_v1', 'gridex_unattributed_intake.repeats_file_v1', 'gridex_ediel_services.sharing_value_scope_v1'} - set() 517 539
+ny ('-', 'SCHEMA', 'gridex_e66_metering_stage')
+ändrad ('gridex_ack_authority', 'FUNCTION', 'prodat_original_edition_v1(text, text)')
+ändrad ('gridex_ack_authority', 'FUNCTION', 'read_outbound_originals_v1(uuid, text)')
+ny ('gridex_e66_intake', 'ACL', 'FUNCTION decided_rejection_facet_v1(p_source public.ediel_messages, p_wire jsonb)')
+ny ('gridex_e66_intake', 'ACL', 'FUNCTION point_delivery_stored_v1(p_company uuid, p_environment text, p_source uuid, p_ide text, p_hash text, p_contract_hash text)')
+ny ('gridex_e66_intake', 'ACL', 'FUNCTION point_request_v1(p_source uuid)')
+ny ('gridex_e66_intake', 'ACL', 'FUNCTION received_before_use_v1(p_company uuid, p_environment text, p_source uuid, p_transaction text, p_hash text, p_contract_hash text)')
+ny ('gridex_e66_intake', 'FUNCTION', 'decided_rejection_facet_v1(public.ediel_messages, jsonb)')
+ändrad ('gridex_e66_intake', 'FUNCTION', 'is_historical_completion_v1(uuid)')
+ny ('gridex_e66_intake', 'FUNCTION', 'point_delivery_stored_v1(uuid, text, uuid, text, text, text)')
+ny ('gridex_e66_intake', 'FUNCTION', 'point_request_v1(uuid)')
+ny ('gridex_e66_intake', 'FUNCTION', 'received_before_use_v1(uuid, text, uuid, text, text, text)')
+ändrad ('gridex_e66_intake', 'FUNCTION', 'request_upgrade_state_v1(uuid)')
+ny ('gridex_e66_metering_stage', 'ACL', 'FUNCTION current_mixed_application_v1(p_company uuid, p_environment text, p_source uuid, p_transaction text, p_ordinal integer, p_metering_id uuid, p_contract jsonb)')
+ny ('gridex_e66_metering_stage', 'FUNCTION', 'current_mixed_application_v1(uuid, text, uuid, text, integer, uuid, jsonb)')
+ändrad ('gridex_ediel_ack_replay', 'FUNCTION', 'current_service_grant_set_v2(uuid, text, jsonb, text, text, text, timestamp with time zone, timestamp with time zone, jsonb, uuid[])')
+ändrad ('gridex_ediel_outbound_owner', 'FUNCTION', 'require_utilts_err_source_v1(public.ediel_messages, boolean)')
+ny ('gridex_ediel_readiness', 'ACL', 'FUNCTION attestable_identity_v1(p_company_id uuid, p_actor_role text, p_message_family text)')
+ny ('gridex_ediel_readiness', 'ACL', 'FUNCTION attestation_state_v1(p_company_id uuid, p_actor_role text, p_message_family text)')
+ny ('gridex_ediel_readiness', 'ACL', 'FUNCTION has_production_role_v1(p_company_id uuid, p_actor_role text)')
+ny ('gridex_ediel_readiness', 'ACL', 'FUNCTION platform_proof_v1(p_evidence_type text)')
+ny ('gridex_ediel_readiness', 'ACL', 'FUNCTION portal_evidence_status_v1(p_company_id uuid, p_actor_role text, p_message_family text, p_message jsonb)')
+ändrad ('gridex_ediel_readiness', 'FUNCTION', 'approved_actor_tests_v1(uuid)')
+ny ('gridex_ediel_readiness', 'FUNCTION', 'attestable_identity_v1(uuid, text, text)')
+ny ('gridex_ediel_readiness', 'FUNCTION', 'attestation_state_v1(uuid, text, text)')
+ny ('gridex_ediel_readiness', 'FUNCTION', 'has_production_role_v1(uuid, text)')
+ändrad ('gridex_ediel_readiness', 'FUNCTION', 'new_business_status_v1(uuid, text, text, jsonb)')
+ny ('gridex_ediel_readiness', 'FUNCTION', 'platform_proof_v1(text)')
+ny ('gridex_ediel_readiness', 'FUNCTION', 'portal_evidence_status_v1(uuid, text, text, jsonb)')
+ändrad ('gridex_ediel_readiness', 'FUNCTION', 'production_evidence_v1(uuid, boolean)')
+ny ('gridex_ediel_services', 'ACL', 'FUNCTION sharing_grant_set_v1(p_company_id uuid, p_environment text, p_context jsonb, p_sender text, p_point text, p_product text, p_start timestamp with time zone, p_end timestamp with time zone, p_contract jsonb, p_captured uuid[])')
+ny ('gridex_ediel_services', 'ACL', 'FUNCTION sharing_value_scope_v1(p_company_id uuid, p_environment text, p_sender text, p_receiver text, p_point text, p_product text, p_start timestamp with time zone, p_end timestamp with time zone)')
+ny ('gridex_ediel_services', 'FUNCTION', 'sharing_grant_set_v1(uuid, text, jsonb, text, text, text, timestamp with time zone, timestamp with time zone, jsonb, uuid[])')
+ny ('gridex_ediel_services', 'FUNCTION', 'sharing_value_scope_v1(uuid, text, text, text, text, text, timestamp with time zone, timestamp with time zone)')
+ny ('gridex_ediel_technical_ack', 'ACL', 'FUNCTION contrl_route_without_reference_v1(p public.ediel_route_profiles, p_application text, p_source_family text)')
+ny ('gridex_ediel_technical_ack', 'FUNCTION', 'contrl_route_without_reference_v1(public.ediel_route_profiles, text, text)')
+ändrad ('gridex_ediel_technical_ack', 'FUNCTION', 'retained_source_v1(public.ediel_messages, boolean)')
+ändrad ('gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)')
+ny ('gridex_ediel_transport', 'ACL', 'FUNCTION confirmed_missing_at_v1(p_company_id uuid, p_message_id uuid)')
+ny ('gridex_ediel_transport', 'ACL', 'FUNCTION current_receipts_v1(p_company_id uuid, p_message_id uuid, p_receipts jsonb)')
+ändrad ('gridex_ediel_transport', 'FUNCTION', 'accepted_source_projection_current_v1(public.ediel_messages)')
+ny ('gridex_ediel_transport', 'FUNCTION', 'confirmed_missing_at_v1(uuid, uuid)')
+ny ('gridex_ediel_transport', 'FUNCTION', 'current_receipts_v1(uuid, uuid, jsonb)')
+ny ('gridex_unattributed_intake', 'ACL', 'FUNCTION repeats_file_v1(p_match_payload jsonb, p_raw_payload text)')
+ny ('gridex_unattributed_intake', 'FUNCTION', 'repeats_file_v1(jsonb, text)')
+ändrad ('gridex_unattributed_intake', 'FUNCTION', 'selection_v1(public.inbound_ediel_parse_results)')
+ny ('gridex_utilts_binding', 'ACL', 'FUNCTION application_normalized_hash_v1(n public.normalized_metering_values)')
+ny ('gridex_utilts_binding', 'ACL', 'FUNCTION application_value_hash_v1(m public.metering_values)')
+ny ('gridex_utilts_binding', 'FUNCTION', 'application_normalized_hash_v1(public.normalized_metering_values)')
+ny ('gridex_utilts_binding', 'FUNCTION', 'application_value_hash_v1(public.metering_values)')
+ändrad ('gridex_utilts_binding', 'FUNCTION', 'require_positive_storage_authority_v1(uuid, text, uuid, text, uuid, text)')
+ny ('public', 'ACL', 'FUNCTION gridex_ediel_smode_case_points_v1(p_company_id uuid, p_case_id uuid)')
+ny ('public', 'ACL', 'FUNCTION gridex_ediel_smode_effective_v1(p_at timestamp with time zone)')
+ny ('public', 'ACL', 'FUNCTION gridex_ediel_smode_minute_v1(p_value text)')
+ny ('public', 'ACL', 'FUNCTION gridex_ediel_smode_now_v1()')
+ny ('public', 'FUNCTION', 'gridex_ediel_smode_case_points_v1(uuid, uuid)')
+ny ('public', 'FUNCTION', 'gridex_ediel_smode_effective_v1(timestamp with time zone)')
+ny ('public', 'FUNCTION', 'gridex_ediel_smode_minute_v1(text)')
+ny ('public', 'FUNCTION', 'gridex_ediel_smode_now_v1()')
+READER_NEW 2e245437c0652c224117fe61a05c0237fd8539baaeed57a417c70ddd9ac0da11 306
+GUARD_NEW b228d5ebae6f6a05749d3d376eb4fcc735180618409418128d8d42bf947d23f5 539
+names False
+acl False
+defs [('gridex_ack_authority', 'FUNCTION', 'prodat_original_edition_v1(text, text)'), ('gridex_business_expectations', 'FUNCTION', 'mutate_v1(jsonb)'), ('gridex_business_expectations', 'FUNCTION', 'reanchor_after_resend_v1(public.ediel_messages, uuid)'), ('gridex_e66_intake', 'FUNCTION', 'decided_rejection_facet_v1(public.ediel_messages, jsonb)'), ('gridex_ediel_outbound_owner', 'FUNCTION', 'require_utilts_err_source_v1(public.ediel_messages, boolean)'), ('gridex_ediel_technical_ack', 'FUNCTION', 'contrl_route_without_reference_v1(public.ediel_route_profiles, text, text)'), ('gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)'), ('gridex_ediel_transport', 'FUNCTION', 'accepted_source_projection_current_v1(public.ediel_messages)'), ('gridex_ediel_transport', 'FUNCTION', 'confirmed_missing_at_v1(uuid, uuid)'), ('gridex_ediel_transport', 'FUNCTION', 'current_receipts_v1(uuid, uuid, jsonb)'), ('gridex_ediel_transport', 'FUNCTION', 'resend_pending_v1(uuid, uuid)'), ('gridex_method_expectations', 'FUNCTION', 'mutate_before_requested_method_original_v1(jsonb)'), ('gridex_unattributed_intake', 'FUNCTION', 'repeats_file_v1(jsonb, text)'), ('gridex_unattributed_intake', 'FUNCTION', 'selection_v1(public.inbound_ediel_parse_results)'), ('public', 'FUNCTION', 'gridex_ediel_accepted_transport_projection_v1(uuid, text, uuid, uuid)')]
+WNAMES 324 331 {'gridex_ediel_technical_ack.contrl_route_without_reference_v1', 'gridex_ediel_transport.current_receipts_v1', 'gridex_ediel_transport.resend_pending_v1', 'gridex_unattributed_intake.repeats_file_v1', 'gridex_business_expectations.reanchor_after_resend_v1', 'gridex_e66_intake.decided_rejection_facet_v1', 'gridex_ediel_transport.confirmed_missing_at_v1'}
+WACL+ {('gridex_ediel_transport', 'ACL', 'FUNCTION confirmed_missing_at_v1(p_company_id uuid, p_message_id uuid)'), ('gridex_business_expectations', 'ACL', 'FUNCTION reanchor_after_resend_v1(p_message public.ediel_messages, p_expectation_id uuid)'), ('gridex_e66_intake', 'ACL', 'FUNCTION decided_rejection_facet_v1(p_source public.ediel_messages, p_wire jsonb)'), ('gridex_unattributed_intake', 'ACL', 'FUNCTION repeats_file_v1(p_match_payload jsonb, p_raw_payload text)'), ('gridex_ediel_technical_ack', 'ACL', 'FUNCTION contrl_route_without_reference_v1(p public.ediel_route_profiles, p_application text, p_source_family text)'), ('gridex_ediel_transport', 'ACL', 'FUNCTION resend_pending_v1(p_company_id uuid, p_message_id uuid)'), ('gridex_ediel_transport', 'ACL', 'FUNCTION current_receipts_v1(p_company_id uuid, p_message_id uuid, p_receipts jsonb)')}
+CANON 6dd6c08a5f663b173529b48aaf6fece18ebca5e47e07d6017cab45d5c5994b95 f57c50a1b2be344e07112dc8491c6792653668516d44a2f4a5b6bca873cc582c 331
+CH 15
+   ('gridex_ack_authority', 'FUNCTION', 'prodat_original_edition_v1(text, text)') GUARD
+   ('gridex_business_expectations', 'FUNCTION', 'mutate_v1(jsonb)') EJ GUARD
+   ('gridex_business_expectations', 'FUNCTION', 'reanchor_after_resend_v1(public.ediel_messages, uuid)') EJ GUARD
+   ('gridex_e66_intake', 'FUNCTION', 'decided_rejection_facet_v1(public.ediel_messages, jsonb)') GUARD
+   ('gridex_ediel_outbound_owner', 'FUNCTION', 'require_utilts_err_source_v1(public.ediel_messages, boolean)') GUARD
+   ('gridex_ediel_technical_ack', 'FUNCTION', 'contrl_route_without_reference_v1(public.ediel_route_profiles, text, text)') GUARD
+   ('gridex_ediel_technical_ack', 'FUNCTION', 'select_configured_reply_route_v2(uuid, jsonb, text, text, text, integer)') GUARD
+   ('gridex_ediel_transport', 'FUNCTION', 'accepted_source_projection_current_v1(public.ediel_messages)') GUARD
+   ('gridex_ediel_transport', 'FUNCTION', 'confirmed_missing_at_v1(uuid, uuid)') GUARD
+   ('gridex_ediel_transport', 'FUNCTION', 'current_receipts_v1(uuid, uuid, jsonb)') GUARD
+   ('gridex_ediel_transport', 'FUNCTION', 'resend_pending_v1(uuid, uuid)') EJ GUARD
+   ('gridex_method_expectations', 'FUNCTION', 'mutate_before_requested_method_original_v1(jsonb)') EJ GUARD
+   ('gridex_unattributed_intake', 'FUNCTION', 'repeats_file_v1(jsonb, text)') GUARD
+   ('gridex_unattributed_intake', 'FUNCTION', 'selection_v1(public.inbound_ediel_parse_results)') GUARD
+   ('public', 'FUNCTION', 'gridex_ediel_accepted_transport_projection_v1(uuid, text, uuid, uuid)') EJ GUARD
+OBJEKT 1197
+KONTROLL e6f151b9d55b381fb6ffbdce09ee238441c97fa17e6d1518f99d42bca866f64a 275
+prodat_original_edition_v1(text, text) None 9e4581e71d f7b19c0693
+mutate_v1(jsonb) 2f268608a8 2f268608a8 fb333e4290
+reanchor_after_resend_v1(public.ediel_me None False c41dba6d61
+decided_rejection_facet_v1(public.ediel_ None False c422144eec
+require_utilts_err_source_v1(public.edie dd0ad1f721 dd0ad1f721 9174cca3d5
+contrl_route_without_reference_v1(public None False 5b6f725e4d
+select_configured_reply_route_v2(uuid, j 82b1477014 1d1403ae8b 04e1d65538
+accepted_source_projection_current_v1(pu fc5ea7e951 fc5ea7e951 50134d81ff
+confirmed_missing_at_v1(uuid, uuid) None False a4876a8421
+current_receipts_v1(uuid, uuid, jsonb) None False ce8549c236
+resend_pending_v1(uuid, uuid) None False 0dd16891d2
+mutate_before_requested_method_original_ 03292e5efb 03292e5efb a6a7517d0a
+repeats_file_v1(jsonb, text) None d8e94901fc 73d72e4c64
+selection_v1(public.inbound_ediel_parse_ 09f5698871 05b802bb7d a822e61791
+gridex_ediel_accepted_transport_projecti 2ffdd2ec0b 2ffdd2ec0b 41eacb2b2b
+REVOKE ALL ON FUNCTION gridex_received_sources.z02_readable_wire_v1(p_raw text) FROM PUBLIC;

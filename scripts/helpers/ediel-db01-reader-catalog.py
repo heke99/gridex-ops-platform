@@ -292,6 +292,10 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51807160921: collection 14 (20270120632001 to 20270120640001). Same reader scope.
     '46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
+    # Capture 0: collection 15 (20270120641001 to 20270120670101). The projection now reads the receipt
+    # after a confirmed loss (20270120665001); nothing else in the reader scope changes.
+    '12e2fdc34dc3af18379aa287cd6110dcf0a40c2faee19b6cea8d8157fe2272b1':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
@@ -301,7 +305,7 @@ PROJECTION = 'accepted_source_projection_current_v1'
 OLD_WRAPPER = 'e9d3df182a52ef5228ba54d96197770cb67e4e3bb91bc5cbee19103ea57adbed'
 CURRENT_BODIES = {
     WRAPPER: 'a7ef48bb05809d97dcf50ff438ced36c0761e3196618238de234c517046df236',
-    PROJECTION: 'fc5ea7e9513ec786c435b3dbdb95b3ed91a8553a5dafd0ca4a2c8bd1e2c8a24c',
+    PROJECTION: '50134d81ff4e119529def83b86287800cc464bb536cb0dbc3743def9ac6eb487',
 }
 TABLES = {
     'public.ediel_messages', 'gridex_ediel_transport.attempts', 'gridex_outbound_dispatch.attempts',
