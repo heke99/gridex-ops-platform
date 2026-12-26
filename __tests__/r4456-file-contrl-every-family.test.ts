@@ -81,11 +81,16 @@ beforeAll(async () => {
     await applyForwardMigration(db, '20270120540500_ediel_contrl_original_lookup')
     await applyE66Series(db)
     await applyForwardMigration(db, '20270120654051_reused_reference_single_message')
+    await applyForwardMigration(db, '20270120677001_cases_stay_unless_pointless')
   })
-  // Ombudets svarsrutt för filer med UTILTS.
-  await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(110)}','${AGENT}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
+  await s.seed(`insert into ediel_message_profiles(rule_pack_id,message_code,direction,business_process,profile_key,profile,is_enabled)
+      select id,'E66','inbound','metering_values','UTILTS:E66:'||guide_version||':r'||guide_revision,jsonb_build_object('family','UTILTS','messageCode','E66','guideVersion',guide_version,'guideRevision',guide_revision,'senderRole','grid_owner','receiverRole','supplier','canonicalDirection','inbound','source','canonical-db-rule-pack'),true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4';
+    insert into ediel_runtime_capabilities(rule_pack_id,message_code,direction,parser_ready,validator_ready,ack_ready,state_machine_ready)
+      select id,'E66','inbound',true,true,true,true from ediel_rule_packs where family='UTILTS' and guide_version='E5SE5A' and guide_revision='4'`)
+  // Svarsrutter för filer med UTILTS: ombudets, och bolagets eget för ett meddelande som är dess.
+  for (const [key, n] of [[AGENT, 110], [A, 111]] as const) await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(n)}','${key}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
     insert into ediel_route_profiles(id,company_id,communication_route_id,environment,is_active,is_enabled,sender_ediel_id,receiver_ediel_id,application_reference,mailbox,smtp_host,smtp_port)
-      values ('${id(160)}','${AGENT}','${id(110)}','production',true,true,'${ADDRESS}','${SENDER}','${UTILTS_REFERENCE}','ediel@example.invalid','smtp.example.invalid',465)`)
+      values ('${id(n + 50)}','${key}','${id(n)}','production',true,true,'${ADDRESS}','${SENDER}','${UTILTS_REFERENCE}','ediel@example.invalid','smtp.example.invalid',465)`)
 }, 600_000)
 afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
 beforeEach(async () => { await s.clear(); await s.seed('delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files') }, 60_000)
@@ -283,6 +288,75 @@ describe('samma mejl i två brevlådor', () => {
     await again2()
   }, 240_000)
 
+  // Körningarna är åtskilda: den ena brevlådan är läst och mejlet behandlat innan samma mejl kommer till den andra.
+  const summary = async () => ({ contrl: (await answers()).map(row => [row[1], row[2]]), sent: (await s.outbound()).map(row => `${row.message_family}:${row.ack_outcome}`).sort(),
+    originals: (await s.inbound()).map(row => [row.message_family, row.company_id]), cases: (await open()).map(item => item.cause ?? item.issue_type), business: await business(),
+    mails: (await s.mails()).map(row => [row.processing_status, row.split_parent_id ? 'del' : 'fil', row.match_status === 'same_mail_again']) })
+  const apart: Array<[name: string, contrl: '1' | '4' | null, build: () => string]> = [
+    ['PRODAT', '1', () => file([prodat('1', ID_A)])], ['UTILTS S04', '1', () => utiltsFile([e66('1', ID_A).replace('BGM+E66', 'BGM+S04')])],
+    // Kön för mätvärden körs inte här. Den svarar på bolagets E66 från samma original.
+    ['UTILTS E66', '1', () => utiltsFile([e66('1', ID_A)])], ['APERAK', null, () => file([aperak('1', ID_A)])],
+    ['flera meddelanden', '1', () => file([prodat('1', ID_A), prodat('2', ID_B)])], ['fil med UTILTS', '1', () => file([prodat('1', ID_A), e66('2', ID_B)])],
+    ['felaktig fil', '4', () => file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))])]]
+  it.each(apart)('%s läst i två skilda körningar: filens svar kommer från brevlådan som kan svara, oavsett ordning', async (_name, outcome, build) => {
+    const run = async (box?: string) => { inbox.sources.push({ uid: ++uid, source: mail(build()), at: at(10), box }); await s.runJob() }
+    await run(); await run(OTHER_BOX); await again()
+    const expected = await summary()
+    expect(expected.contrl).toEqual(outcome ? [uci(outcome).slice(1)] : [])
+    await s.clear(); await s.seed('delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files')
+    await run(OTHER_BOX)
+    const first = await summary()
+    // Bara brevlådan som svaren sänds från kan svara.
+    expect(first.contrl).toEqual([])
+    await run()
+    const both = await summary()
+    expect(both.contrl).toEqual(expected.contrl)
+    // Inget nytt original och inget nytt ärende: innehållet är redan behandlat.
+    expect({ originals: both.originals, cases: both.cases, business: both.business }).toEqual({ originals: first.originals, cases: first.cases, business: first.business })
+    await again()
+    expect(await summary()).toEqual(expected)
+  }, 480_000)
+
+  it('ett svar som inte kunde köas görs när mejlet körs om, och bara en gång', async () => {
+    const { answerSameMail } = await import('@/lib/inbound-mail/answerSameMail')
+    for (const build of [() => file([prodat('1', ID_A)]), () => file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))])]) {
+      await s.clear(); await s.seed(`delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files; update communication_routes set is_active=false`)
+      inbox.sources.push({ uid: ++uid, source: mail(build()), at: at(10), box: OTHER_BOX }); await s.runJob()
+      inbox.sources.push({ uid: ++uid, source: mail(build()), at: at(10) }); await s.runJob()
+      expect(await answers()).toEqual([])
+      const cases = (await open()).length
+      await s.seed('update communication_routes set is_active=true')
+      const ids = (await s.mails()).filter(row => row.match_status === 'same_mail_again').map(row => row.id)
+      expect(ids).toHaveLength(1)
+      expect(await answerSameMail(ids, ACTOR)).toEqual([]); expect(await answerSameMail(ids, ACTOR)).toEqual([])
+      expect((await answers()).map(row => row[2])).toEqual(['queued'])
+      expect(await open()).toHaveLength(cases)
+    }
+  }, 240_000)
+
+  it('ett svar går inte ut genom en brevlåda som inte har samma mejl, eller som är stängd', async () => {
+    const payload = file([prodat('1', ID_A)])
+    inbox.sources.push({ uid: ++uid, source: mail(payload), at: at(10), box: OTHER_BOX }, { uid: ++uid, source: mail(file([prodat('2', ID_A)], 'FIL2'), ['Message-ID: <annat-mejl@example.invalid>']), at: at(12) })
+    await s.runJob()
+    expect((await answers()).map(row => row[1])).toEqual([uci('1', 'FIL2')[1]])
+    const [original] = await s.rows<{ id: string }>(`select id from inbound_email_messages where mailbox_id='${OTHER_BOX}'`)
+    const from = async (company = A, environment = 'production') => (await s.rows<{ address: string }>(`select gridex_ediel_technical_ack.answering_mailbox_v1($1,$2,$3,'reserv@example.invalid','ediel@example.invalid') address`, [original.id, company, environment]))[0].address
+    expect(await from()).toBe('reserv@example.invalid')
+    inbox.sources.push({ uid: ++uid, source: mail(payload), at: at(14) })
+    await s.runJob()
+    expect(await from()).toBe('ediel@example.invalid')
+    expect(await from(A, 'test')).toBe('reserv@example.invalid')
+    const box = `(select mailbox_id from inbound_email_messages where match_status='same_mail_again')`
+    for (const [change, restore] of [['is_active=false', 'is_active=true'], [`company_id='${B}',is_shared_platform_mailbox=false`, 'company_id=null,is_shared_platform_mailbox=true']]) {
+      await s.seed(`update ediel_mailboxes set ${change} where id=${box}`)
+      expect(await from()).toBe('reserv@example.invalid')
+      await s.seed(`update ediel_mailboxes set ${restore} where id=${box}`)
+    }
+    // Är innehållet ett annat är det inte samma mejl.
+    await s.seed(`update inbound_email_messages set raw_edifact_payload=raw_edifact_payload||' ' where match_status='same_mail_again'`)
+    expect(await from()).toBe('reserv@example.invalid')
+  }, 240_000)
+
   it('en annan fil med samma referens får negativ CONTRL, också när den första filen ligger i två brevlådor', async () => {
     twice(mail(file([prodat('1', ID_A)])), at(10), at(10), OTHER_BOX)
     await s.runJob()
@@ -347,6 +421,7 @@ describe('filer med kvittenser', () => {
   it('de nya databasfunktionerna är stängda för inloggade användare', async () => {
     expect(await s.rows(`select r, has_function_privilege(r,'ediel_admit_held_file_v1(uuid,text,jsonb,uuid)','execute') ok from unnest(array['anon','authenticated','service_role']) r`))
       .toEqual([{ r: 'anon', ok: false }, { r: 'authenticated', ok: false }, { r: 'service_role', ok: true }])
+    expect(await s.rows(`select r, has_function_privilege(r,'gridex_ediel_technical_ack.answering_mailbox_v1(uuid,uuid,text,text,text)','execute') ok from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r,'gridex_ediel_technical_ack.answering_mailbox_v1(uuid,uuid,text,text,text)','execute')`)).toEqual([])
     expect(await s.rows(`select relrowsecurity, relforcerowsecurity, has_table_privilege('service_role',oid,'select') readable from pg_class where oid='gridex_unattributed_intake.repeated_files'::regclass`))
       .toEqual([{ relrowsecurity: true, relforcerowsecurity: true, readable: false }])
   })

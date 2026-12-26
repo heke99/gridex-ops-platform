@@ -6,29 +6,38 @@ import { createHash } from 'node:crypto'
 import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantDb, unattributedDb } from '@/lib/supabase/tenantDb'
 
 // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: UNB/0020 på ombudsnivå. Läs endast teknisk identitet och mottagningstid med tidskälla.
 const receivedMail = <Columns extends string>(environment: 'test' | 'production', columns: Columns) => supabaseService.from('inbound_email_messages').select(columns)
   .eq('environment', environment)
 
-type SameMail = { id: string; ediel_mailboxes: { email_address: string | null } | null; internet_message_id: string | null; raw_edifact_payload: string | null; raw_email?: string | null; raw_mailbox_bytes_sha256: string | null; match_status: string | null; match_payload: unknown }
-const SAME_MAIL = 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload'
+type SameMail = { id: string; company_id: string | null; ediel_mailboxes: { email_address: string | null } | null; internet_message_id: string | null; raw_edifact_payload: string | null; raw_email?: string | null; raw_mailbox_bytes_sha256: string | null; match_status: string | null; match_payload: unknown }
+const SAME_MAIL = 'id,company_id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload'
+/** Utfall där mejlets innehåll är prövat, även när inget original kunde sparas. */
+const TREATED = new Set(['unassigned', 'ambiguous', 'utilts_packaging_review', 'interchange_file_rejected', 'interchange_split_per_unh', 'technical_only_unattributed', 'wrong_recipient_erased'])
 /** Mottagande servrar stämplar varje leverans med en egen tid. Bara då visar lika bytes att det är samma leverans. */
 const stamped = (rawEmail?: string | null) => /^Received:/im.test((rawEmail ?? '').split(/\r?\n\r?\n/, 1)[0])
 
 /**
  * Samma mejl som har sparats flera gånger: brevlådan är läst igen, eller mejlet kom till två brevlådor.
  * Mejlet känns igen på Message-ID och innehåll. Är innehållet tömt (SV.11) jämförs dess hash. Saknas Message-ID krävs att varje byte är lika och att
- * mejlet har en mottagningsstämpel. Raden som ska besvaras står först: den i
- * brevlådan som svaren sänds från, eftersom ingen annan brevlåda kan svara, annars den som sparades först.
+ * mejlet har en mottagningsstämpel. Raden som bär originalet står först: den som redan är behandlad, annars den i
+ * brevlådan som svaren sänds från, annars den som sparades först. Innehållet behandlas aldrig en gång till.
  */
 async function copiesOfMail(id: string, environment: 'test' | 'production'): Promise<string[]> {
+  return (await readCopies(id, environment)).map(copy => copy.id)
+}
+
+type Copy = { id: string; matchStatus: string | null; inSendingMailbox: boolean; originals: { id: string }[] }
+async function readCopies(id: string, environment: 'test' | 'production'): Promise<Copy[]> {
+  const alone = [{ id, matchStatus: null, inSendingMailbox: false, originals: [] }]
   const read = await receivedMail(environment, `${SAME_MAIL},raw_email`).eq('id', id).maybeSingle()
   if (read.error) throw read.error
   const own = read.data as unknown as SameMail | null
-  if (!own) return [id]
+  if (!own) return alone
   const byId = own.internet_message_id && own.raw_edifact_payload
-  if (!byId && (own.internet_message_id || !own.raw_mailbox_bytes_sha256 || !stamped(own.raw_email))) return [id]
+  if (!byId && (own.internet_message_id || !own.raw_mailbox_bytes_sha256 || !stamped(own.raw_email))) return alone
   const { data, error } = await (byId
     ? receivedMail(environment, SAME_MAIL).eq('internet_message_id', own.internet_message_id!)
     : receivedMail(environment, SAME_MAIL).eq('raw_mailbox_bytes_sha256', own.raw_mailbox_bytes_sha256!))
@@ -39,15 +48,42 @@ async function copiesOfMail(id: string, environment: 'test' | 'production'): Pro
     ? row.internet_message_id === own.internet_message_id && (row.raw_edifact_payload === own.raw_edifact_payload
       || (row.match_status === 'wrong_recipient_erased' && (row.match_payload as { payloadSha256?: unknown } | null)?.payloadSha256 === hash))
     : !row.internet_message_id && row.raw_mailbox_bytes_sha256 === own.raw_mailbox_bytes_sha256)
-  if (!copies.some(row => row.id === id)) return [id]
+  if (copies.length < 2 || !copies.some(row => row.id === id)) return alone
+  // Ett original visar att mejlet är behandlat också när körningen avbröts innan mejlets utfall sparades.
+  const companies = [...new Set(copies.flatMap(row => row.company_id ?? []))]
+  const storedOriginals = (db: Pick<typeof supabaseService, 'from'>) => db.from('ediel_messages').select('id,inbound_email_message_id').eq('direction', 'inbound')
+    .in('inbound_email_message_id', copies.map(row => row.id)).order('id').limit(100)
+  const originals = (await Promise.all([unattributedDb(), ...companies.map(company => tenantDb(company))].map(async db => {
+    const stored = await storedOriginals(db as unknown as Pick<typeof supabaseService, 'from'>)
+    if (stored.error) throw stored.error
+    return stored.data
+  }))).flat()
   const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase()
-  const answers = (row: SameMail) => Number(Boolean(from) && row.ediel_mailboxes?.email_address?.trim().toLowerCase() === from)
-  return copies.sort((a, b) => answers(b) - answers(a)).map(row => row.id)
+  const rank = (copy: Copy) => copy.originals.length ? 2 : Number(TREATED.has(copy.matchStatus ?? ''))
+  return copies.map(row => ({ id: row.id, matchStatus: row.match_status,
+    inSendingMailbox: Boolean(from) && row.ediel_mailboxes?.email_address?.trim().toLowerCase() === from,
+    originals: originals.filter(original => original.inbound_email_message_id === row.id) }))
+    .sort((a, b) => rank(b) - rank(a) || Number(b.inSendingMailbox) - Number(a.inSendingMailbox))
 }
 
-/** Samma mejl är redan sparat en gång. Den raden har mejlets enda svar. */
-export async function isSameMailAgain(id: string, environment: 'test' | 'production'): Promise<boolean> {
-  return (await copiesOfMail(id, environment))[0] !== id
+/**
+ * Raden som bär originalet när samma mejl är sparat flera gånger, annars null. Den har mejlets enda svar.
+ * `answersFor` är sant när bara den här radens brevlåda kan sända svaret.
+ */
+export async function originalOfSameMail(id: string, environment: 'test' | 'production'): Promise<(Copy & { answersFor: boolean }) | null> {
+  const copies = await readCopies(id, environment), [first] = copies
+  if (first.id === id) return null
+  return { ...first, answersFor: !first.inSendingMailbox && copies.some(copy => copy.id === id && copy.inSendingMailbox) }
+}
+
+/** De av mejlen som är sparade som samma mejl som ett annat. */
+export async function listSameMail(ids: string[]): Promise<{ id: string; environment: 'test' | 'production' }[]> {
+  const read = await Promise.all((['test', 'production'] as const).map(async environment => {
+    const { data, error } = await receivedMail(environment, 'id').in('id', ids).eq('processing_status', 'processed').eq('match_status', 'same_mail_again')
+    if (error) throw error
+    return data.map(({ id }) => ({ id, environment }))
+  }))
+  return read.flat()
 }
 
 const reusedReference = (): InboundServiceFinding[] => [Object.freeze({ defectId: 'A-UNB-DUBBLETT', code: 'interchange_reference_reused',

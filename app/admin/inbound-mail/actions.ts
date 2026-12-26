@@ -336,6 +336,12 @@ export async function reprocessInboundEmailAction(formData: FormData) {
   if (outcome.status !== "manual_review") {
     await closeUnreadableMailCase({ mailId: id, companyId: outcome.companyId, resolution: "mail_became_readable", actorUserId: admin.userId });
   }
+  // Samma mejl i en andra brevlåda har inget eget innehåll. Bara filens svar kan återstå.
+  if (outcome.sameMailAgain) {
+    const { answerSameMail } = await import("@/lib/inbound-mail/answerSameMail");
+    const [failure] = await answerSameMail([id], admin.userId);
+    if (failure) throw new Error(`Mejlet är redan behandlat, men filens svar kunde inte köas: ${failure}`);
+  }
   revalidatePath("/admin/inbound-mail");
   revalidatePath(`/admin/inbound-mail/${id}`);
   const feedback = new URLSearchParams({ reprocess: outcome.status, job_sync: jobSync });

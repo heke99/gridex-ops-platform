@@ -343,6 +343,14 @@ export async function runInboundEdielMailEngine(
       );
     }
   }
+  if (input.actorUserId && allInboundEmailMessageIds.length > 0) {
+    try {
+      const { answerSameMail } = await import("@/lib/inbound-mail/answerSameMail");
+      autoProcessErrors.push(...await answerSameMail(allInboundEmailMessageIds, input.actorUserId, scheduled ? Math.max(answersUntil, Date.now() + 20_000) : undefined));
+    } catch (error) {
+      autoProcessErrors.push(`same-mail: ${describeAutoProcessError(error)}`);
+    }
+  }
   if (runRounds) await runRounds();
   let customerOperationJobs: { claimed: number; completed: number; needsReview: number; failed: number; errors: string[] } | null = null;
   try {
