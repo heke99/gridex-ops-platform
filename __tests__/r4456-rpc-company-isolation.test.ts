@@ -12,7 +12,7 @@ import { applyPendingMigrations, createIsolationDatabase } from './helpers/compa
 import { IsolationProbe, isEmpty, outcomeKey, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
 import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
-import { COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
+import { COMPANY, MEMBER, PLATFORM_ADMIN, fixedId, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
 
 // Filerna däremellan, 20261230–20270102, fanns redan före samling 11.
 const inScope = (file: string) => /^\d{14}_.*\.sql$/.test(file) && (file.startsWith('20261229') || file >= '20270103')
@@ -87,6 +87,12 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     expect(rows).toEqual([{ role: 'anon', allowed: false }, { role: 'authenticated', allowed: false }, { role: 'service_role', allowed: true }])
     const everyone = await db.query(`select 1 from pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid='${claim}'::regprocedure and a.grantee=0`)
     expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
+  })
+
+  it('märker även automatiskt skapade uppdrags-id med rätt bolag', () => {
+    for (const side of ['A', 'B'] as const) {
+      expect(graph.value('customer_operation_jobs', side, 'operation_id')).toBe(fixedId(side, 'public.customer_operation_jobs.operation_id'))
+    }
   })
 
   it('köar ett giltigt omtag endast med bolagets egen mejllogg', async () => {
