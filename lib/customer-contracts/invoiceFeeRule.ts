@@ -30,7 +30,7 @@ const OTHER_FEE_CODES = ['monthly_fee', 'fixed_monthly_fee', 'start_fee', 'break
   'fixed_price', 'green_energy_fee', 'green_fee', 'elcertificate_fee', 'balancing_fee', 'environmental_fee']
 const MONTHLY_FEE_WORDS = /månadsavgift|manadsavgift/
 // En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är däremot en vanlig månadsavgift.
-const PAPER_MONTHLY_WORDS = /m[åa]nadsavgift( för (att få )?(en )?| ?[:(–-] ?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?!\S*,? ?(ingår|inkl|utan))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift/
+const PAPER_MONTHLY_WORDS = /m[åa]nadsavgift( för (att få )?(en )?| ?[:(–-] ?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår|inkl|utan|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift/
 
 /**
  * Är priskomponenten en avgift för fakturan, på papper eller elektroniskt? Läser både sparade rader och prismotorns.

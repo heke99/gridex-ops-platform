@@ -41,6 +41,9 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift pappersfaktura' }, true], [{ label: 'Månadsavgift för faktura på papper' }, true], [{ label: 'Pappersfaktura, månadsavgift' }, true],
   [{ component_code: 'monthly_fee', name: 'Månadsavgift (pappersfaktura ingår)' }, false], [{ component_code: 'monthly_fee', name: 'Månadsavgift för elavtalet, pappersfaktura ingår' }, false],
   [{ component_code: 'monthly_fee', name: 'Månadsavgift inkl. pappersfaktura' }, false], [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift för elhandel' }, false],
+  ...['Månadsavgift för pappersfaktura (ingår)', 'Månadsavgift för pappersfaktura är inkluderad', 'Månadsavgift för pappersfakturan ingår', 'Månadsavgift (pappersfaktura 0 kr)', 'Månadsavgift, pappersfaktura 0,00 kr', 'Månadsavgift (pappersfaktura utan kostnad)']
+    .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_7', component_type: 'addon', customer_name: name }, false]]),
+  [{ component_code: 'extra_8', component_type: 'addon', customer_name: 'Månadsavgift för pappersfaktura 10 kr' }, true],
   // En rabatt är ingen avgift.
   [{ component_code: 'extra_5', component_type: 'discount', customer_name: 'Rabatt utan pappersfaktura' }, false], [{ calculation_type: 'discount_fixed', name: 'Rabatt på fakturaavgift' }, false],
   [{ calculationType: 'discount_per_kwh', name: 'Fakturaavgift, avdrag' }, false],
