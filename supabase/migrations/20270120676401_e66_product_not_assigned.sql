@@ -62,6 +62,10 @@ BEGIN
     ('public.gridex_finish_e66_unassigned_rejection_v1(uuid,text,uuid,uuid,uuid,uuid)','7e4ace8cdfb5d784e6f4a2f281dfd21d',
      '''UTILTS_DGI_OBJECT_NOT_ASSIGNED'',''UTILTS_DGI_PERIOD_NOT_ASSIGNED''',
      '''UTILTS_DGI_OBJECT_NOT_ASSIGNED'',''UTILTS_DGI_PRODUCT_NOT_ASSIGNED'',''UTILTS_DGI_PERIOD_NOT_ASSIGNED'''),
+    ('public.gridex_finish_e66_unassigned_rejection_v1(uuid,text,uuid,uuid,uuid,uuid)',NULL,
+     '        ELSE ''Perioden ligger utanför',
+     '        WHEN ''UTILTS_DGI_PRODUCT_NOT_ASSIGNED'' THEN ''Produkten ingår inte i bolagets uppdrag för anläggningen. Mätvärdena är avvisade.''
+        ELSE ''Perioden ligger utanför'),
     ('public.gridex_hold_e66_service_decision_v1(uuid,text,uuid,uuid,uuid,uuid)','23ccdd4aa97f9494f0a41c934a58681b',
      '''ediel_periodic_reason_object_not_assigned'',''ediel_periodic_reason_object_period_not_assigned''',
      '''ediel_periodic_reason_object_not_assigned'',''ediel_periodic_reason_object_product_not_assigned'',''ediel_periodic_reason_object_period_not_assigned'''),

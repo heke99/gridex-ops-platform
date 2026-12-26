@@ -283,7 +283,11 @@ it('en serie med tillstånd lagras och besvaras', async () => {
   expect(await cases(again)).toEqual([])
 }, 180000)
 
-it.each([['saknat uppdrag', 'E10'], ['produkt utanför uppdraget', 'E29'], ['period utanför uppdraget', 'E50']])('%s ger UTILTS-ERR %s en gång', async (_name, code) => {
+it.each([
+  ['saknat uppdrag', 'E10', 'UTILTS_DGI_OBJECT_NOT_ASSIGNED', 'Bolaget har inget uppdrag för anläggningen.'],
+  ['produkt utanför uppdraget', 'E29', 'UTILTS_DGI_PRODUCT_NOT_ASSIGNED', 'Produkten ingår inte i bolagets uppdrag för anläggningen.'],
+  ['period utanför uppdraget', 'E50', 'UTILTS_DGI_PERIOD_NOT_ASSIGNED', 'Perioden ligger utanför bolagets uppdrag för anläggningen.'],
+])('%s ger UTILTS-ERR %s en gång och rätt orsak i händelsen', async (_name, code, reason, message) => {
   const point = await register()
   if (code === 'E29') await sharing(point, 'approved')
   if (code === 'E50') await sharing(point, 'approved', '2026-11-20T23:00:00Z')
@@ -292,6 +296,10 @@ it.each([['saknat uppdrag', 'E10'], ['produkt utanför uppdraget', 'E29'], ['per
   expect(await run(3)).toBe('[]')
   expect(await work(payload)).toEqual({ phase: 'registration_rejected', waits: false })
   await expectAnswers(payload, refused(payload, code))
+  expect(await rows(`select e.payload->>'reason' reason, e.message
+    from ediel_message_events e join ediel_messages m on (m.company_id,m.id)=(e.company_id,e.ediel_message_id)
+    where m.company_id=$1 and m.raw_payload=$2 and e.event_type='validated' and e.event_status='warning'
+      and e.payload ? 'responseMessageId'`, [c.id, payload])).toEqual([{ reason, message: message + ' Mätvärdena är avvisade.' }])
   expect(await quarters(point)).toBe(0)
   expect(await cases(payload)).toEqual([])
 })
