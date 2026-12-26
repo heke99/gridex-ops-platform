@@ -1726,7 +1726,10 @@ export async function logInboundPollRun(
     failed_jobs: result.failedJobs,
     errors_by_mailbox: result.debug.errorsByMailbox,
     metadata: {
-      ...(hasQualificationReviews ? { e66QualificationReviews: qualificationReviews } : {}),
+      ...(hasQualificationReviews ? {
+        e66QualificationReviews: qualificationReviews,
+        e66QualificationReviewCount: Object.values(qualificationReviews).reduce((sum, n) => sum + n, 0),
+      } : {}),
       inboundEmailMessageIds: result.inboundEmailMessageIds,
       edielMessageIds: result.edielMessageIds,
       overdueTasks: result.overdueTasks,
