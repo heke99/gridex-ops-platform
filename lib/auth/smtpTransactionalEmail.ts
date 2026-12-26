@@ -64,6 +64,9 @@ export function getAuthSmtpConfig(): AuthSmtpConfig {
   }
 }
 
+// Utan egna gränser väntar biblioteket upp till tio minuter på en server som slutat svara.
+const SMTP_TIME_LIMITS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000 }
+
 function createAuthSmtpTransporter() {
   const config = getAuthSmtpConfig()
   const transportOptions: SMTPTransport.Options = {
@@ -71,6 +74,7 @@ function createAuthSmtpTransporter() {
     port: config.port,
     secure: config.port === 465,
     auth: { user: config.user, pass: config.pass },
+    ...SMTP_TIME_LIMITS,
   }
   return nodemailer.createTransport(transportOptions)
 }
@@ -95,6 +99,7 @@ export async function sendTransactionalEmail(input: TransactionalEmailInput) {
     port: config.port,
     secure: config.port === 465,
     auth: { user: config.user, pass: config.pass },
+    ...SMTP_TIME_LIMITS,
   }
   const transporter = nodemailer.createTransport(transportOptions)
 

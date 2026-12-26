@@ -44,6 +44,9 @@ export function toResendIdempotencyKey(key: string): string {
   return `gx-${createHash('sha256').update(key).digest('hex')}`
 }
 
+/** One silent provider call must not use up the whole outbox run. A retry carries the same idempotency key. */
+const SEND_TIMEOUT_MS = 60_000
+
 const FORBIDDEN_MAIL_HEADERS = new Set(['idempotency-key'])
 
 function safeMailHeaders(headers: Record<string, string> | undefined) {
@@ -267,9 +270,10 @@ export class ResendEmailProvider implements EmailProvider {
       } as never
       // Resend only deduplicates when the key travels as the HTTP
       // Idempotency-Key request header, i.e. the second send() argument.
-      const response = input.idempotencyKey
-        ? await resend.emails.send(payload, { idempotencyKey: toResendIdempotencyKey(input.idempotencyKey) })
-        : await resend.emails.send(payload)
+      // The SDK has no time limit of its own; it passes request options on to fetch.
+      const options: { idempotencyKey?: string; signal: AbortSignal } = { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }
+      if (input.idempotencyKey) options.idempotencyKey = toResendIdempotencyKey(input.idempotencyKey)
+      const response = await resend.emails.send(payload, options)
 
       if (response.error || !response.data) throw response.error
 

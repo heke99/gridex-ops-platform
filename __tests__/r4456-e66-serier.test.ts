@@ -90,13 +90,16 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
   await applyForwardMigration(stack.db(), '20270120656001_ediel_unsent_outbox_retry')
   await applyForwardMigration(stack.db(), '20270120656101_ediel_smtp_mailbox_hold')
+  await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
   await applyForwardMigration(stack.db(), '20270120663001_ediel_outbox_turns')
   await applyForwardMigration(stack.db(), '20270120663101_e66_large_files')
+  await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
+  await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120673001_inbound_answers_waiting')
   await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
-  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
+  await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),
   )) {
@@ -112,19 +115,19 @@ afterAll(async () => {
   expect(stack.unsupported).toEqual([])
 })
 
-const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
+const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer; at?: Date }> }))
 vi.mock('@/lib/inbound-mail/edielMailboxPoller.part-2', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/inbound-mail/edielMailboxPoller.part-2')>()
   return {
     ...actual,
     pollEdielMailbox: async ({ mailbox: box }: Parameters<typeof actual.pollEdielMailbox>[0]) => {
       const stored: string[] = []
-      for (const { uid, source } of inbox.sources.splice(0))
+      for (const { uid, source, at } of inbox.sources.splice(0))
         stored.push(
           (
             await actual.storeMailboxFetchMessage({
               mailbox: box,
-              message: { uid, internalDate: new Date(Date.now() - 60_000 + uid * 1000), source },
+              message: { uid, internalDate: at ?? new Date(Date.now() - 60_000 + uid * 1000), source },
               transport: { accountScope: 'c'.repeat(64), folder: 'INBOX', uidValidity: 1 },
             })
           ).id,
@@ -712,6 +715,15 @@ it('samma mejl läst igen: inget nytt svar och inget ärende', async () => {
     .toEqual([{ processing_status: 'processed', match_status: 'same_mail_again' }])
   expect(await rows(`select count(*)::int n from ediel_messages a where a.direction='outbound' and a.message_family='CONTRL' and a.ack_outcome='negative'
     and a.raw_payload like '%' || $1 || '%'`, [/UNB\+[^']*'/.exec(payload)![0].split('+')[5]])).toEqual([{ n: 0 }])
+}, 300000)
+
+it.each([['samma mottagningstid', 0], ['den andra tidigare', -7000]] as const)('samma mejl två gånger innan något svar finns, %s: ett svar per serie, en gång', async (_name, offset) => {
+  const payload = single(), at = new Date(Date.now() - 60_000), source = Buffer.from(['From: sender@example.invalid', 'To: configured@example.invalid',
+    'Message-ID: <' + randomUUID() + '@example.invalid>', 'Content-Type: text/plain; charset=utf-8', '', payload].join('\r\n'))
+  inbox.sources.push({ uid: ++serial, source, at }, { uid: ++serial, source, at: new Date(at.getTime() + offset) })
+  expect(await run(6)).toBe('[]')
+  await expectAnswers(payload, positive(payload))
+  expect(await rows('select match_status from inbound_email_messages where raw_edifact_payload=$1 order by imap_uid', [payload])).toMatchObject([{}, { match_status: 'same_mail_again' }])
 }, 300000)
 
 it('CONTRL köas för varje fil i samma körning som filen hämtas, före innehållet', async () => {

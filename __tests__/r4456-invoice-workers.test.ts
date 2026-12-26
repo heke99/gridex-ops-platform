@@ -72,13 +72,16 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
   await applyForwardMigration(stack.db(), '20270120656001_ediel_unsent_outbox_retry')
   await applyForwardMigration(stack.db(), '20270120656101_ediel_smtp_mailbox_hold')
+  await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
   await applyForwardMigration(stack.db(), '20270120663001_ediel_outbox_turns')
   await applyForwardMigration(stack.db(), '20270120663101_e66_large_files')
+  await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
+  await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120673001_inbound_answers_waiting')
   await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   await applyForwardMigration(stack.db(), '20270120678001_e66_answers_per_series')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
-  await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
+  await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   expect(await testOwners()).toEqual(previous)
   for (const c of productionForm.checks.filter((row) =>
     ['public.customer_operation_tasks', 'public.ediel_unresolved_items'].includes(row.table),

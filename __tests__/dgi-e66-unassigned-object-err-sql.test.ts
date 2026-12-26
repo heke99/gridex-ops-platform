@@ -52,7 +52,7 @@ describe('G2-DGI-HOLD i databasen', () => {
     expect(branch).toContain("RAISE EXCEPTION 'ediel_periodic_reason_current_contract_source_fact_required'")
   })
 
-  it('fångsten följer exakt 20261213420000 och de tre senare periodändringarna', async () => {
+  it('fångsten följer exakt 20261213420000 och de senare periodändringarna', async () => {
     const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     const before = functionBody('gridex_ediel_services.periodic_reason_projection_v1', preCapture)
     const oldBranch = sqlConstant('old_branch'), newBranch = sqlConstant('new_branch')
@@ -80,7 +80,12 @@ describe('G2-DGI-HOLD i databasen', () => {
       const sharing = fs.readFileSync(path.join(root, 'supabase/migrations/20270120659201_sharing_metering_values.sql'), 'utf8')
       await db.exec(`SET check_function_bodies = off; CREATE SCHEMA gridex_ediel_ack_replay; ${grantSetBeforeSharing()}`)
       await db.exec(/DO \$sharing\$[\s\S]*?\$sharing\$;/.exec(sharing)![0])
-      expect(await body()).toBe(functionBody('gridex_ediel_services.periodic_reason_projection_v1'))
+      // 25.12d prövar varje serie för sig. Migreringen kräver exakt funktionen ovan och fångas därefter ordagrant.
+      const series = fs.readFileSync(path.join(root, 'supabase/migrations/20270120672001_e66_service_company_series.sql'), 'utf8')
+      const required = /'gridex_ediel_services\.periodic_reason_projection_v1','([0-9a-f]{32})'/.exec(series)![1]
+      expect(createHash('md5').update(await body()).digest('hex')).toBe(required)
+      const captured = functionBody('gridex_ediel_services.periodic_reason_projection_v1')
+      expect([await body(), functionBody('gridex_ediel_services.periodic_reason_projection_v1', series)]).toContain(captured)
     } finally { await db.close() }
   })
 

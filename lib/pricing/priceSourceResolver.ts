@@ -298,10 +298,12 @@ async function filterComponentsForBillingLifecycle(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
   components: PriceComponent[];
+  /** Engångsavgifter i samma omgång som ännu inte är journalförda. Funktionen lägger till dem som tas ut här. */
+  onceCharges?: Set<string>;
 }): Promise<PriceComponent[]> {
   const events = billingEvents(input.underlay);
   const onceComponents = input.components.filter(isOnceComponent);
-  const alreadyCharged = new Set<string>();
+  const alreadyCharged = new Set<string>(input.onceCharges);
   if (input.underlay.contractId && onceComponents.length > 0) {
     const keys = Array.from(new Set(onceComponents.map(componentKey)));
     const { data, error } = await supabaseService
@@ -318,16 +320,22 @@ async function filterComponentsForBillingLifecycle(input: {
     }
   }
 
-  return input.components.filter((component) => {
+  const billable = input.components.filter((component) => {
     if (!componentRunsInPeriod(component, input.underlay)) return false;
     const lifecycle = stringValue(component.metadata?.lifecycle);
     if (isOnceComponent(component) && alreadyCharged.has(componentChargeKey(component))) return false;
+    // En avgift på 0 kr har ingen kvittens. Raden visas bara i avtalets första period.
+    if (isOnceComponent(component) && component.amount === 0 && input.underlay.isFirstContractPeriod === false) return false;
     if (lifecycle === "event_only") {
       const event = stringValue(component.metadata?.event);
       return Boolean(event && events.has(event));
     }
     return true;
   });
+  for (const component of billable) {
+    if (isOnceComponent(component)) input.onceCharges?.add(componentChargeKey(component));
+  }
+  return billable;
 }
 
 function dedupeBaseComponents(
@@ -793,6 +801,7 @@ export async function resolvePricingConfiguration(input: {
   underlay: BillingUnderlayInput;
   contract?: Record<string, unknown> | null;
   rounding?: "invoice_decimal_v1";
+  onceCharges?: Set<string>;
 }): Promise<{
   baseComponents: BasePriceComponent[];
   priceComponents: PriceComponent[];
@@ -1133,6 +1142,7 @@ export async function resolvePricingConfiguration(input: {
       companyId: input.companyId,
       underlay: input.underlay,
       components: priceComponents.filter((component) => !partial.includes(component)),
+      onceCharges: input.onceCharges,
     });
     const known = await withTemplateConditions({
       companyId: input.companyId,
@@ -1203,6 +1213,7 @@ export async function resolvePricingConfiguration(input: {
         ...mergedLegacyComponents,
         ...priceComponents,
       ],
+      onceCharges: input.onceCharges,
     })),
     vatRate,
     warnings,

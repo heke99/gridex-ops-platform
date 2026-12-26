@@ -7,8 +7,15 @@ export const E66_SERIES = [
   '20270120600001_e66_supply_observation', '20270120600002_e66_ownership_review', '20270120601000_e66_unknown_point', '20270120646001_e66_point_delivery',
   '20270120652001_e66_request_point_delivery', '20270120653001_e66_stuck_delivery_decisions', '20270120653101_e66_newer_file_other_period',
   '20270120653201_e66_reply_after_unrequested_file', '20270120654001_e66_series_outcomes', '20270120654101_e66_reply_before_use',
-  '20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns',
-  '20270120663101_e66_large_files', '20270120673101_e66_checks_before_lock', '20270120678001_e66_answers_per_series',
+  '20270120656001_ediel_unsent_outbox_retry',
+  '20270120656101_ediel_smtp_mailbox_hold',
+  '20270120659201_sharing_metering_values',
+  '20270120663001_ediel_outbox_turns',
+  '20270120663101_e66_large_files',
+  '20270120672001_e66_service_company_series',
+  '20270120672101_e66_older_file_after_decisions',
+  '20270120673101_e66_checks_before_lock',
+  '20270120678001_e66_answers_per_series',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

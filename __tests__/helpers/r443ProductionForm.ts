@@ -12,6 +12,22 @@ export const ALIGNMENT = readMigration('20261222050000_prod_value_constraints_al
 /** Produktionens spärr mot två levande utskick för samma ärende, i den form som migreringen lämnar. Den saknas i schema.sql. */
 export const OUTBOUND_BUSINESS_EVENT_INDEX = [...ALIGNMENT.matchAll(/\$q\$(CREATE UNIQUE INDEX outbound_requests_canonical_business_event_uidx [\s\S]*?)\$q\$/g)].at(-1)![1]
 
+const REQUEUE = readMigration('20270120665001_ediel_requeue_keeps_origin.sql')
+const requeuePart = (from: string, to: string) => {
+  const start = REQUEUE.indexOf(from), end = REQUEUE.indexOf(to, start)
+  if (start < 0 || end < 0) throw new Error(`requeue_migration_part_missing: ${from}`)
+  return REQUEUE.slice(start, end)
+}
+/** Mejlsteget frågar databasen om en nekande CONTRL ska vänta efter en ny sändning. Frågan kommer oförändrad ur 665001. */
+export const CONTRL_HOLD = [
+  'create schema if not exists gridex_ediel_transport;',
+  // Tabellens främmande nycklar kräver bolagstabellen och en unik nyckel på meddelandet, som provets avgränsade schema saknar.
+  'create table if not exists public.companies(id uuid primary key);',
+  'create unique index if not exists same_file_requeues_target on public.ediel_messages(id);',
+  requeuePart('CREATE TABLE gridex_ediel_transport.same_file_requeues_v1', '-- Motparten saknar filen, och e-postservern'),
+  requeuePart('CREATE FUNCTION public.gridex_hold_contrl_after_resend_v1', '-- Den fysiska CONTRL-filen avgör.'),
+].join('\n')
+
 type ProductionForm = {
   /** production: avläst 2026-12-21. main: definitionen före migreringen, null när spärren saknas. */
   checks: { table: string; name: string; production: string; main: string | null }[]

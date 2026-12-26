@@ -268,11 +268,14 @@ export function committedUnrequestedFilePatch(revision: string, signature: strin
 // The replies of waiting series patch owners in place. The migration declares the predecessor hash and
 // the exact replacement. Every other function is returned unchanged.
 export function committedWaitingReplyBody(revision: string, signature: string, baseBody: string) {
-  const migration = '20270120654101_e66_reply_before_use.sql'
+  return ['20270120654101_e66_reply_before_use.sql', '20270120672101_e66_older_file_after_decisions.sql']
+    .reduce((body, migration) => committedDeclaredBody(revision, migration, signature, body), baseBody)
+}
+function committedDeclaredBody(revision: string, migration: string, signature: string, baseBody: string) {
   const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
   const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
   expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
-  const patches = source.split(`('${signature}',`).slice(1).map(block =>
+  const patches = source.replaceAll(',public.meter_reading_series,', ',meter_reading_series,').split(`('${signature}',`).slice(1).map(block =>
     block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
   if (!patches.length) return baseBody
   if (!patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_waiting_reply_source_chain_conflict')

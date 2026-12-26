@@ -1,3 +1,5 @@
+import { valueMetering } from './utiltsSeriesStepCatalog'
+
 // Discovery omits only confirmed SQL comments; literals still carry late-bound names.
 export function nativeCatalogDiscoverySource(source: string): string {
   const view = source.split(''), word = /[A-Za-z0-9_$\u0080-\uFFFF]/
@@ -97,7 +99,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const separateEnergy = 'gridex_e66_intake.apply_separate_energy_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)'
   const separateWriter = 'apply_separate_energy_v1'
   const durableOwners = [ownedPersistence, ownedMetering]
-  const privateE66Owners = [...durableOwners, scopedMetering, mixedQualification, separateEnergy]
+  const privateE66Owners = [...durableOwners, scopedMetering, valueMetering, mixedQualification, separateEnergy]
   // Each new callsite is paired with the committed migration that defines it.
   const actorCheck = 'require_execution_actor_v1'
   // Takes the received original. Only storing and answering that original may use it.
@@ -105,6 +107,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   const writer = 'persist_owned_utilts_v1'
   const meter = 'consume_owned_e66_meter_v1'
   const scopedMeter = 'consume_owned_e66_meter_scoped_v1'
+  const valueMeter = 'consume_e66_value_v1'
   const mixedWriter = 'commit_mixed_qualification_v1'
   const mixedQualificationMigration = '20261124152310_qualify_mixed_e66_per_ide.sql'
   const mixedMeteringMigration = '20261124152320_normalize_mixed_e66_per_ide.sql'
@@ -119,8 +122,8 @@ export function createUtiltsPersistenceCatalogFixture() {
     [separateEnergy, '20261219000400_ediel_e66_separate_energy_review.sql', [writer, meter]],
     [ownedMetering, mixedMeteringMigration, scopedMeter],
     [mixedQualification, mixedQualificationMigration, writer],
-    [scopedMetering, mixedMeteringMigration, responseActorCheck],
-    ['gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)', mixedMeteringMigration, scopedMeter],
+    [scopedMetering, mixedMeteringMigration, valueMeter],
+    ['gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)', mixedMeteringMigration, valueMeter],
     ['public.gridex_commit_mixed_e66_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', mixedQualificationMigration, mixedWriter],
     ['gridex_e66_intake.mixed_billing_admission_v1(uuid,uuid,uuid)', '20261124152402_prepare_mixed_e66_billing_in_test.sql', actorCheck],
     ['gridex_e66_intake.mixed_billing_admission_v2(uuid,uuid,uuid,uuid)', '20261125100112_restore_legacy_mixed_e66_correction_replacement.sql', actorCheck],
@@ -130,6 +133,7 @@ export function createUtiltsPersistenceCatalogFixture() {
     [mixedSeal, '20261125100109_seal_mixed_e66_multisource_billing_coverage.sql', actorCheck],
     ['public.gridex_commit_e66_e50_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20261125100106_complete_durable_e66_e50_utilts_err.sql', writer],
     ['public.gridex_commit_e66_e10_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120601000_e66_unknown_point.sql', writer, 'migration-history-manifest.additions.json'],
+    ['public.gridex_commit_e66_unassigned_rejection_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb)', '20270120672001_e66_service_company_series.sql', writer, 'migration-history-manifest.additions.json'],
     ['public.gridex_read_mixed_e66_billing_readiness_batch_v1(uuid,uuid,uuid,integer,integer)', '20261125100111_read_mixed_e66_billing_readiness_batch.sql', actorCheck],
     ['public.gridex_requalify_planned_move_out_metering_value_v1(uuid,uuid,text,uuid)', '20261125100129_requalify_single_planned_move_out_metering.sql', actorCheck, 'migration-history-manifest.runtime.additions.json'],
     ['public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)', seriesOutcomeMigration, mixedWriter, 'migration-history-manifest.additions.json'],
@@ -202,6 +206,7 @@ export function createUtiltsPersistenceCatalogFixture() {
   // Keep actor checks and persistence calls explicit for every reviewed E66 caller.
   const reviewedE66Calls = new Map<string, string[]>([
     [publicEntry, [responseActorCheck, writer]],
+    [valueMetering, [responseActorCheck]],
     [ownedPersistence, ['persist_consumption_before_actor_v1', responseActorCheck]],
     ['gridex_e66_intake.require_dispatch_scope(uuid,text,uuid,uuid)', [responseActorCheck]],
     ['gridex_e66_request_retry.require_terminal_lease(uuid,text,uuid,uuid,uuid,uuid)', [actorCheck]],
@@ -218,6 +223,6 @@ export function createUtiltsPersistenceCatalogFixture() {
   return {
     signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
     laterCallers, pointDeliveryOwners, pointRequestPatches, seriesOutcomePatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls,
-    durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
+    durableProducerNames: [writer, meter, scopedMeter, valueMeter, mixedWriter, separateWriter],
   }
 }

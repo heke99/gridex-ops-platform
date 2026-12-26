@@ -79,6 +79,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   gridex_claim_inbound_answers_v1: 'Mottagningen hämtar väntande meddelanden för alla bolag i miljön och får bara deras id. Bolaget prövas när varje meddelande besvaras. Bara service_role har körrätt.',
   gridex_finish_inbound_answers_v1: 'Tar bara bort det som den egna körningen håller och svarar med ett antal. Bara service_role har körrätt.',
+  gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
@@ -130,6 +131,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
+  gridex_release_decided_e66_v1: 'Tar bara bolag och handläggare. Varje fil som släpps prövas mot handläggarens rätt i filens eget bolag.',
   ...each('Läser eller räknar bara för det angivna bolaget.',
     'ediel_production_payout_overview_v1', 'ediel_production_approved_payouts_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',

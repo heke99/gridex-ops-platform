@@ -256,7 +256,7 @@ describe('köa om med nya trådreferenser genom de verkliga insert-triggrarna', 
   // objekten ur sina migreringar. Inga RPC:er är mockade.
   const original = uid(800), outbox = uid(801), operator = uid(802), request = uid(803)
   // Ägarvittnet förbereds av anroparen; i den verkliga databasen prövar och förbrukar triggern
-  // ediel_consume_outbound_owner_witness det (nativt test: scripts/ediel-outbound-requeue-native.test.ts).
+  // ediel_consume_outbound_owner_witness det.
   const witness = uid(804)
   const raw = "UNB+UNOC:3+54321:14+91101:14+261208:1200+OLDREF++23-DDQ-PRODAT'UNH+OLDUNH+PRODAT:D:97A:UN:E2SE6A'BGM+Z01+DOC800+9'IDE+24+TX800'RFF+DM:OWN800'UNT+5+OLDUNH'UNZ+1+OLDREF'"
   let counter = 0

@@ -406,7 +406,7 @@ export async function sendOutboxItem(params: {
     const result = await sendEdielMessageViaSmtp(message, {
       actorUserId: params.actorUserId,
       smtpMimeMode: params.smtpMimeMode ?? null,
-      confirmedMissing,
+      ...(confirmedMissing ? { confirmedMissing } : {}),
       dispatchOwner: { kind: 'worker', outboxId: params.outboxItemId, sendAttemptId, workerId },
     })
     providerAccepted = true

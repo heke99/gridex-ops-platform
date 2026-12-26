@@ -3,6 +3,7 @@ import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import {
   isPriceArea,
   normalizeBillingMonth,
@@ -12,6 +13,7 @@ import {
   type UnfinalizedPricingLine,
 } from "@/lib/pricing/types";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
+import { LOCKED_PRICE_MESSAGE, manualPricingError } from "@/lib/pricing/manualPricingError";
 import { calculatePriceComponents } from "@/lib/pricing/priceComponentCalculator";
 import { finalizePricingPreview } from "@/lib/pricing/pricePreviewBuilder";
 import {
@@ -388,6 +390,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
   companyId: string;
   billingUnderlayId: string;
   persist?: boolean;
+  onceCharges?: Set<string>;
 }): Promise<PricingPreviewResult & { pricingRunId?: string | null }> {
   const underlayRow = await loadBillingUnderlay(
     input.companyId,
@@ -537,6 +540,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
       underlay,
       contract,
       rounding: exactMoney,
+      onceCharges: input.onceCharges,
     });
   } catch (error) {
     // Ett känt fel i avtalets pris sparas på beräkningen. Fakturaraden blockeras och får ett ärende med texten.
@@ -710,6 +714,19 @@ export async function calculatePricingPreviewForUnderlay(input: {
   return { ...result, pricingRunId };
 }
 
+/** Ett låst pris ändras aldrig av en omräkning, så månaden visar det som det är. */
+async function loadLockedPrices(companyId: string, underlayIds: string[]) {
+  const locked = new Map<string, Record<string, unknown>>();
+  for (let offset = 0; offset < underlayIds.length; offset += 200) {
+    const { data, error } = await tenantSelect(companyId, "pricing_runs", "id,billing_underlay_id,total_ex_vat,total_inc_vat")
+      .eq("status", "locked")
+      .in("billing_underlay_id", underlayIds.slice(offset, offset + 200));
+    if (error) throw error;
+    for (const row of (data ?? []) as Record<string, unknown>[]) locked.set(String(row.billing_underlay_id), row);
+  }
+  return locked;
+}
+
 export async function calculatePricingPreviewForBillingMonth(input: {
   companyId: string;
   billingMonth: string;
@@ -761,10 +778,25 @@ export async function calculatePricingPreviewForBillingMonth(input: {
     };
   }
 
+  const lockedPrices = input.persist === false ? new Map<string, Record<string, unknown>>()
+    : await loadLockedPrices(input.companyId, underlays.map((row) => String(row.id)));
   const results = [];
   for (const row of underlays) {
     const billingUnderlayId = stringValue(row.id);
     if (!billingUnderlayId) continue;
+    const lockedPrice = lockedPrices.get(billingUnderlayId);
+    if (lockedPrice) {
+      results.push({
+        billingUnderlayId,
+        status: "success",
+        totalExVat: numberValue(lockedPrice.total_ex_vat) ?? 0,
+        totalIncVat: numberValue(lockedPrice.total_inc_vat) ?? 0,
+        pricingRunId: stringValue(lockedPrice.id),
+        errors: [],
+        warnings: [LOCKED_PRICE_MESSAGE],
+      });
+      continue;
+    }
     try {
       const result = await calculatePricingPreviewForUnderlay({
         companyId: input.companyId,
@@ -788,7 +820,8 @@ export async function calculatePricingPreviewForBillingMonth(input: {
         totalIncVat: 0,
         pricingRunId: null,
         errors: [
-          error instanceof Error ? error.message : "Prispreview misslyckades.",
+          manualPricingError(error)?.message ??
+            (error instanceof Error ? error.message : "Priset kunde inte räknas. Försök igen."),
         ],
         warnings: [],
       });

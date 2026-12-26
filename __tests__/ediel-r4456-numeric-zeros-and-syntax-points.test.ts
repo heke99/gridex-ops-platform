@@ -11,6 +11,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc, from:
   const query: Record<string, unknown> = {}
   query.select = () => query
   query.eq = () => query
+  query.maybeSingle = async () => ({ data: null, error: null })
   query.limit = async () => ({ data: io.rows, error: null })
   return query
 } } }))

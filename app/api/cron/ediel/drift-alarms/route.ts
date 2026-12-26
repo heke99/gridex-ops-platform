@@ -55,6 +55,8 @@ export async function POST(request: NextRequest) {
     // Svepet ändrar inte driftkontrollernas HTTP-status: dess problem står i sammanfattningen och
     // larmas genom driftlarmen (held_dgi_e66_sweep).
     const heldDgiE66 = await runHeldDgiE66Sweep(environments)
+    // r4456 25.12: filer i de vanliga stegen vars beslut om uppdrag eller energidelning har kommit.
+    const releasedE66 = await runDecidedE66Release(environments)
     // R44.3 D43.5/R21: S-lägets bevakning (utlöpta 21-dagarsspärrar, uteblivet Z15S efter eget Z18S).
     // Före 2027-04-01 och utan bolagets P27-bevis görs ingenting; utfallet står i sammanfattningen.
     const sModeEndWatch = await runSModeEndWatchSweep(environments)
@@ -74,6 +76,7 @@ export async function POST(request: NextRequest) {
       purged,
       purgeError,
       heldDgiE66,
+      releasedE66,
       sModeEndWatch,
       energySharingStartDay,
       runs: runs.map(({ alarms, ...run }) => ({ ...run, alarmKinds: alarms.map((alarm) => alarm.kind) })),
@@ -102,6 +105,22 @@ async function runEnergySharingStartDaySweep(environments: Array<'test' | 'produ
     console.error('[ediel-drift-alarms] energy sharing start day failed', { reason: error instanceof Error ? error.message : (error as { code?: string } | null)?.code ?? 'unknown' })
     return { skipped: null, runs: [], error: 'energy_sharing_start_day_failed' }
   }
+}
+
+/** Varje väntande fil har ett eget ärende. Ett fel här prövas igen vid nästa körning. */
+async function runDecidedE66Release(environments: Array<'test' | 'production'>) {
+  const summaries = []
+  for (const environment of environments) {
+    try {
+      const { releaseDecidedE66 } = await import('@/lib/ediel/services/releaseDecidedE66')
+      const { resolveConfiguredEdielAutomationActorId } = await import('@/lib/ediel/automationActor')
+      summaries.push({ environment, released: await releaseDecidedE66({ environment, companyId: null, actorUserId: await resolveConfiguredEdielAutomationActorId() }) })
+    } catch (error) {
+      console.error('[ediel-drift-alarms] e66 release failed', { environment, reason: error instanceof Error ? error.message : 'unknown' })
+      summaries.push({ environment, error: 'e66_release_failed' })
+    }
+  }
+  return summaries
 }
 
 async function runHeldDgiE66Sweep(environments: Array<'test' | 'production'>) {

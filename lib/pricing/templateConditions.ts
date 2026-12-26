@@ -1,7 +1,6 @@
 import { isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
 import type { PriceComponent } from "@/lib/pricing/types";
-import { supabaseService } from "@/lib/supabase/service";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
 type Row = Record<string, unknown>;
@@ -88,10 +87,7 @@ export async function withTemplateConditions(input: {
   add(input.snapshot.commercial_components);
   const missing = [...new Set(references.values())].filter((reference) => !templates.has(reference));
   if (missing.length > 0 && input.pricePlanVersionId) {
-    const { data, error } = await supabaseService
-      .from("price_components")
-      .select("component_reference,conditions,customer_name")
-      .eq("company_id", input.companyId)
+    const { data, error } = await tenantSelect(input.companyId, "price_components", "component_reference,conditions,customer_name")
       .eq("price_plan_version_id", input.pricePlanVersionId)
       .in("component_reference", missing);
     if (error) throw error;

@@ -1,6 +1,6 @@
 // lib/ediel/flows/inboundAckProcessing.ts
 
-import { holdContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend';
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend';
 import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import { supabaseService } from "@/lib/supabase/service";

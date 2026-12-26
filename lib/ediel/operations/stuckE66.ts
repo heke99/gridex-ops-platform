@@ -7,8 +7,9 @@ import { isUuid } from '@/lib/validation/uuid'
 const causes: Record<string, string> = {
   metering_ownership_changed: 'Mätpunktens kund, anläggning eller nätägare har ändrats sedan filen togs emot.',
   e66_newer_file_pending: 'Filen väntar på en nyare fil för samma mätpunkt och period. Åtgärda den nyare filen först.',
-  e66_newer_value_missing: 'En nyare fil har ersatt perioden, men dess värden saknas.',
+  e66_newer_value_missing: 'En nyare fil gäller för perioden, men dess värden är inte lagrade. Begär mätvärdena igen från nätägaren.',
   e66_older_file_not_stored: 'Den nyare filen avvisades. Den här äldre filen gäller, men dess värden är inte lagrade och kan inte köras om. Begär mätvärdena igen från nätägaren.',
+  e66_older_value_applies: 'En nyare fil avslutades utan att dess värden lagrades. De äldre värdena gäller tills nätägaren har skickat mätvärdena igen. Begär dem från nätägaren.',
   e66_request_not_updated: 'Mätvärdena är inlästa men begäran kunde inte uppdateras. Kontrollera att mätpunkten och kunden stämmer med begäran.',
   e66_file_too_large_unsupported: 'Filen är större än 1 MB och läses inte in. Be nätägaren skicka mätvärdena i flera mindre filer.',
   e66_readiness_unavailable: 'Mätvärdena är inlästa men kan inte användas för fakturering. Kontrollera avtal och leveransperiod.',
