@@ -31,7 +31,7 @@ vi.mock('next/server', async (importOriginal) => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 // Klockan går framåt för varje mätvärde eller svar när provet begär det.
-const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0, start: 0 }))
+const slow = vi.hoisted(() => ({ value: 0, reply: 0, finalize: 0, values: 0, stopAfter: 0, start: 0 }))
 const wait = (ms: number) => { if (ms) vi.setSystemTime(new Date(Date.now() + ms)) }
 vi.mock('@/lib/billing/meterValueBillingMatcher', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/billing/meterValueBillingMatcher')>()
@@ -52,6 +52,16 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
     prepareSourceAckDraft: async (input: Parameters<typeof actual.prepareSourceAckDraft>[0]) => {
       wait(slow.reply)
       return actual.prepareSourceAckDraft(input)
+    },
+  }
+})
+vi.mock('@/lib/ediel/utilts/transactionPersistence', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/utilts/transactionPersistence')>()
+  return {
+    ...actual,
+    finalizeUtiltsTransactionAck: async (input: Parameters<typeof actual.finalizeUtiltsTransactionAck>[0]) => {
+      await actual.finalizeUtiltsTransactionAck(input)
+      wait(slow.finalize)
     },
   }
 })
@@ -220,7 +230,7 @@ beforeAll(async () => {
 }, 300000)
 beforeEach(async () => {
   await stack.db().exec('drop trigger if exists prov_avbrott on gridex_e66_metering_stage.mixed_effects')
-  Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0, start: 0 })
+  Object.assign(slow, { value: 0, reply: 0, finalize: 0, values: 0, stopAfter: 0, start: 0 })
   await parkAll()
   // Statistik som i en riktig databas; annars blir frågorna långsammare för varje prov.
   await stack.db().exec('analyze')
@@ -443,10 +453,22 @@ it('alla serier avvisade: varje serie får sitt svar och inget lagras', async ()
   await again(payload)
 }, 300000)
 
-it('fel i huvudet: ett negativt APERAK för hela filen och inga värden', async () => {
+it.each([false, true])('fel i huvudet: ett negativt APERAK för hela filen och inga värden (paus mellan serierna: %s)', async pause => {
   const [a, b] = await points(2), payload = file(wire(a.external), wire(b.external, 5, 15)).replace("MKS+23+", "MKS+99+")
+  const confirmed = () => rows(`select count(r.finalized_at)::int n,count(distinct r.response_message_id)::int replies
+    from ediel_ack_transaction_results r join ediel_messages m on m.id=r.source_message_id where m.raw_payload=$1`, [payload])
   send(payload)
+  if (pause) {
+    slow.start = 190_000
+    slow.finalize = 20_000
+    expect(await run()).toBe('[]')
+    expect(await confirmed()).toEqual([{ n: 1, replies: 1 }])
+    expect(await state(payload)).toMatchObject({ phase: 'qualification' })
+    slow.finalize = 0
+  }
   expect(await run(4)).toBe('[]')
+  expect(await confirmed()).toEqual([{ n: 2, replies: 1 }])
+  expect(await state(payload)).toMatchObject({ phase: 'points_complete' })
   const saved = await answers(payload)
   expect(saved.filter(row => row.family === CONTRL)).toEqual([contrl])
   expect(saved.filter(row => row.family !== CONTRL)).toEqual([expect.objectContaining({ ide: null, family: APERAK, outcome: 'negative', queued: 1 })])

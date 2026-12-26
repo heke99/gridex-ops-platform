@@ -74,7 +74,7 @@ afterEach(() => { vi.useRealTimers() })
 it('999 redan prövade serier kan besvaras direkt även när varje läsning tar 90 ms', async () => {
   for (let turn = 0; turn < 3; turn++) {
     const start = Date.now()
-    const { batches } = await storeE66PointDelivery(rpc, claim, start + E66_FILE_TURN_MS)
+    const { batches } = await storeE66PointDelivery(rpc, claim, start + E66_FILE_TURN_MS, true)
     expect(batches.flat()).toEqual(series)
     expect(Date.now() - start).toBe(90)
   }
@@ -84,11 +84,11 @@ it('999 redan prövade serier kan besvaras direkt även när varje läsning tar 
 it('går vidare till sista återstående serien efter en paus och lämnar osparade serier ifred', async () => {
   pending.add('000') // Serien saknar lagringskvitto.
   pending.add('999')
-  const first = await storeE66PointDelivery(rpc, claim, Date.now() + 90)
+  const first = await storeE66PointDelivery(rpc, claim, Date.now() + 90, true)
   expect(first.batches).toEqual([])
   expect(await first.finish(0)).toEqual('paused')
   expect(io.evaluate).not.toHaveBeenCalled()
-  const next = await storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS)
+  const next = await storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS, true)
   expect(next.batches.flat()).toEqual(series)
   expect([...pending]).toEqual(['000'])
   expect(io.evaluate).toHaveBeenCalledTimes(1)
@@ -96,14 +96,14 @@ it('går vidare till sista återstående serien efter en paus och lämnar ospara
 
 it('tillåter inga svar om en väntande rad saknar giltig referens', async () => {
   pending.add('')
-  await expect(storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS)).rejects.toThrow('e66_point_delivery_reference_invalid')
+  await expect(storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS, true)).rejects.toThrow('e66_point_delivery_reference_invalid')
   expect(io.evaluate).not.toHaveBeenCalled()
 })
 
 it('läser flera sidor utan att hoppa över eller pröva samma IDE två gånger', async () => {
   for (const { transactionId } of series) pending.add(transactionId)
   for (let i = 0; i < 3; i++) {
-    const result = await storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS)
+    const result = await storeE66PointDelivery(rpc, claim, Date.now() + E66_FILE_TURN_MS, true)
     if (i === 0) expect(result.batches).toEqual([])
     if (!pending.size) {
       expect(result.batches.flat()).toEqual(series)

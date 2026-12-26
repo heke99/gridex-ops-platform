@@ -49,7 +49,7 @@ import { createUtiltsRepliesAfterStore } from '@/lib/ediel/utilts/utiltsReplyAft
 
 
 import type { InboundUtiltsCanonicalLinks, UtiltsProcessResult } from './utiltsDataRequest.part-1'
-import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, persistUtiltsSourceLink, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, stringOrNull } from './utiltsDataRequest.part-1'
+import { type E66RequestCorrelationReview, allUtiltsTransactionMeteringPointsMatched, createUtiltsRuntimeAcks, ensureJson, linkInboundUtiltsMessageCanonically, markDataRequestOutboundAcknowledged, persistUtiltsSourceLink, matchUtiltsTransactionsForTenant, maybeCreateBillingUnderlay, maybeIngestMeteringValue, resolveUtiltsRuntimeTestCaseCode, sourceRequestsApplicationAcknowledgement, stringOrNull } from './utiltsDataRequest.part-1'
 export type DurableE66RequestBasis = {
   requestId: string
   normalizedMeteringPayload: Record<string, unknown>
@@ -230,8 +230,8 @@ async function processInboundUtiltsMessageOnce(params: {
   holdDurableE66PrelinkedMixed?: (assessmentId: string) => Promise<void>
   reviewDurableE66Points?: (missing: string[], readErrors: string[], ordinaryPoints: boolean) => Promise<boolean>
   commitDurableE66PointDelivery?: (
-    command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string,
-  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string> }>
+    command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string, positiveRequested: boolean,
+  ) => Promise<{ finish: () => Promise<void>; checkpoint: () => Promise<void>; replies: ReadonlySet<string>; until: number }>
   /** The file waits for a decision about the assignment or the energy sharing. */
   holdDurableE66ServiceDecision?: () => Promise<void>
   holdDurableE66RequestReview?: (review: E66RequestCorrelationReview) => Promise<void>
@@ -601,17 +601,19 @@ async function processInboundUtiltsMessageOnce(params: {
         dispositions: transactionDispositions, matches: transactionMatches,
       }),
     })
-    const { finish, checkpoint, replies } = await params.commitDurableE66PointDelivery({
+    const positiveRequested = (ackPlan.shouldSendAperak && ackPlan.aperakOutcome === 'positive') ||
+      sourceRequestsApplicationAcknowledgement(runtimeSourceMessage)
+    const { finish, checkpoint, replies, until } = await params.commitDurableE66PointDelivery({
       ...command,
       p_transactions: withPointRejections(command.p_transactions, ackPlan,
         answersSeveral ? canonicalLinks.matchedDataRequest?.id ?? null : null, canonicalLinks.requestedTransactions ?? []),
-    }, canonicalAssessmentId)
+    }, canonicalAssessmentId, positiveRequested)
     const ackIds = await createUtiltsRuntimeAcks({
       actorUserId, sourceMessage: runtimeSourceMessage, testCaseCode: runtimeTestCaseCode,
       // With every IDE set aside only CONTRL is due, never a reply for the whole message.
       ackPlan: replies.size ? ackPlan : { ...ackPlan, shouldSendAperak: false, aperakOutcome: null, shouldSendUtiltsErr: false, utiltsHeaderRejection: undefined },
       transactionDispositions: transactionDispositions.filter(row => replies.has(row.transactionId ?? '')),
-      pointCheckpoint: checkpoint,
+      pointCheckpoint: checkpoint, waitingReplyDeadline: until,
     })
     await finish()
     return { message, matchedDataRequest: null, ackIds, durableQualificationCommitted: true }
