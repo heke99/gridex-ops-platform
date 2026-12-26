@@ -249,6 +249,15 @@ export async function runInboundEdielMailEngine(
         qualificationReviews[state] = (qualificationReviews[state] ?? 0) + 1;
       }, stopped));
     autoProcessErrors.push(...durableErrors.flat());
+    // A series that waits for a person still gets its reply within the time limit.
+    if (!stopped) {
+      try {
+        const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
+        autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope));
+      } catch (error) {
+        autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
+      }
+    }
     // The qualification only drafts replies. They are queued here, also for a
     // file that has no other work left.
     await queueReplies(stopped);

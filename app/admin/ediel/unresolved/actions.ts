@@ -46,7 +46,7 @@ export async function decideStuckE66Action(form: FormData): Promise<void> {
   const { userId, companyId } = await requirePlatformAdminActionAccess()
   const outcome = companyId && companyId === text(form, 'companyId')
     ? await decideStuckE66({ companyId, actorUserId: userId, sourceId: text(form, 'sourceId'),
-      transactionId: text(form, 'transactionId') || null, decision: text(form, 'decision'), note: text(form, 'note') })
+      transactionId: text(form, 'transactionId') || null, decision: text(form, 'decision'), note: text(form, 'note'), code: text(form, 'code') })
     : 'invalid'
   revalidatePath('/admin/ediel/unresolved')
   redirect(`/admin/ediel/unresolved?e66=${outcome}#stannade`)

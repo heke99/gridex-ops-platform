@@ -83,6 +83,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)
   for (const c of productionForm.checks.filter((row) =>
@@ -432,7 +433,8 @@ it('en timme räknas inte som ersatt förrän det nyare värdet är lagrat', asy
   await parkAll()
   await expire(older)
   expect(await run(2)).toBe('[]')
-  expect(await state(older)).toMatchObject({ phase: 'qualification', hours: 8, replies: [CONTRL, ERR] })
+  // 25.12c: den äldre filen är mottagen och besvarad (U avsnitt 5.2 s. 107), men värdena räknas inte som ersatta än.
+  expect(await state(older)).toMatchObject({ phase: 'qualification', hours: 8, replies: [APERAK, CONTRL, ERR] })
   expect(await replaced(older)).toEqual([{ n: 0, hours: 0 }])
   expect(await held(a.external)).toEqual([])
   await parkAll()
@@ -484,15 +486,16 @@ it('1: den äldre filen får ett ärende om den nyare filens värden aldrig lagr
     from ediel_messages m where m.id=w.source_id and m.raw_payload=$1`, [newer])
   send(older)
   expect(await run(2)).toBe('[]')
-  expect(await state(older)).toMatchObject({ phase: 'qualification', hours: 0, replies: [CONTRL, ERR] })
+  // 25.12c: filen är mottagen och besvarad (U avsnitt 5.2 s. 107). En person ser att värdena inte är inlästa.
+  expect(await state(older)).toMatchObject({ phase: 'qualification', hours: 0, replies: [APERAK, CONTRL, ERR] })
   expect(await held(a.external)).toEqual([{ status: 'open' }])
   expect(await values(a.id)).toEqual([])
 }, 300000)
 
 it.each([
-  ['den nyare är längre', undefined, 5, { hours: 48, kwh: 48 * 5 }],
-  ['den nyare är kortare', 3, undefined, { hours: 48, kwh: 24 * 5 + 24 * 3 }],
-])('2: samma timmar men annan periodlängd, %s', async (_name, olderNext, newerNext, stored) => {
+  ['den nyare är längre', undefined, 5],
+  ['den nyare är kortare', 3, undefined],
+])('2: samma timmar men annan periodlängd, %s', async (_name, olderNext, newerNext) => {
   const a = await register(newId()), unknown = newId()
   const older = file(wire(a.external, 3, 14, olderNext), wire(unknown))
   send(older)
@@ -849,7 +852,7 @@ const stored = (point: Day) => rows(`select n.customer_id,count(*)::int hours,su
   join metering_values v on (v.id,v.company_id,v.customer_id)=(n.source_metering_value_id,n.company_id,n.customer_id) and v.is_current
   where n.revision_status='current' and n.metering_point_id=$1 and n.period_start>=$2 and n.period_end<=$3 group by 1`, bounds(point))
 const own = (kwh = 3, hours = 24) => [{ customer_id: extra.customer, hours, kwh: kwh * hours }]
-const untilCase = async (payload: string) => {
+const untilCase = async (payload: string, again: unknown = '[]') => {
   for (let i = 0; i < 3; i++) {
     await release(payload)
     expect(await run()).toContain('interrupted_test_step')
@@ -858,7 +861,7 @@ const untilCase = async (payload: string) => {
   expect(await cases(payload)).toMatchObject([{ status: 'open', reason: 'e66_delivery_failed', cause: 'interrupted_test_step' }])
   expect(await status(payload)).toMatchObject({ lease_token: null, hourly: true })
   // Ingen ny körning före nästa timme.
-  expect(await run()).toBe('[]')
+  expect(await run()).toEqual(again)
 }
 
 it('25.9: en serie, svaret går inte att skapa: ärende efter tre försök och nytt försök varje timme', async () => {
@@ -871,7 +874,8 @@ it('25.9: en serie, svaret går inte att skapa: ärende efter tre försök och n
   expect(await stored(a)).toEqual(own())
   await rows('delete from gridex_e66_intake.delivery_failures f using ediel_messages m where m.id=f.source_id and m.raw_payload=$1', [payload])
   await rows(`delete from ediel_unresolved_items i using ediel_messages m where m.id=i.source_message_id and m.raw_payload=$1`, [payload])
-  await untilCase(payload)
+  // 25.12c: värdena är lagrade. Bara svaret prövas igen i varje körning, så att det hinner gå inom 30 minuter.
+  await untilCase(payload, expect.stringMatching(/^\["e66-waiting [0-9a-f-]+: interrupted_test_step"\]$/))
   await resume()
   await release(payload)
   expect(await run(2)).toBe('[]')
@@ -950,7 +954,7 @@ it('25.9: den äldre filen ersätts när alla värden är lagrade men inte pröv
   expect(await stored(a)).toEqual(own(5))
 }, 300000)
 
-it('25.9: den äldre filen svarar inte innan den nyare är lagrad, och väntan syns efter en timme', async () => {
+it('25.9, 25.12c: den äldre filen besvaras direkt, och väntan på den nyare syns efter en timme', async () => {
   const a = single()
   const older = dayFile(a)
   let resume = await interruptWhen('gridex_e66_metering_stage.effects', 'insert', 'new.ordinal=8')
@@ -967,7 +971,8 @@ it('25.9: den äldre filen svarar inte innan den nyare är lagrad, och väntan s
   await parkAll()
   await release(older)
   expect(await run(2)).toBe('[]')
-  expect(await status(older)).toMatchObject({ phase: 'normalization', replies: [CONTRL] })
+  // 25.12c: den äldre filen är redan mottagen och besvarad (U avsnitt 5.2 s. 107).
+  expect(await status(older)).toMatchObject({ phase: 'normalization', replies: [APERAK, CONTRL] })
   expect(await cases(older)).toEqual([])
   await rows(`update gridex_e66_intake.delivery_failures set first_at=first_at-interval '2 hours' where source_id=$1`, [await sourceOf(older)])
   await release(older)
@@ -1014,8 +1019,8 @@ const formerOwner = async (point: Point) => {
   }
 }
 /** Filen stannar före den valda timmen. Därefter byter punkten kund. */
-const changedOwner = async (several: boolean, hour = 0) => {
-  const a = several ? { ...await register(newId()), day: 14 } : single(), b = await register(newId())
+const changedOwner = async (several: boolean, hour = 0, ownPoint = several) => {
+  const a = ownPoint ? { ...await register(newId()), day: 14 } : single(), b = await register(newId())
   const owner = await formerOwner(a)
   const payload = several ? file(wire(a.external), wire(b.external)) : dayFile(a)
   const resume = await interruptWhen(`gridex_e66_metering_stage.${several ? 'mixed_effects' : 'effects'}`, 'insert', `new.ordinal=${hour}`)
@@ -1544,4 +1549,116 @@ it('25.9c: frågorna som körs för varje timme slår upp raderna i index', asyn
   expect(await plan(`select 1 from meter_reading_series h where h.company_id='${c.id}' and h.id=any(array(${stated[0]
     .replaceAll('sc046_old.id', `'${found.series}'::uuid`).replaceAll('v_result.id', `'${found.value}'::uuid`).replaceAll('p_company_id', `'${c.id}'::uuid`)}))`, 'drop index meter_reading_series_company_period_idx; drop index meter_reading_series_versions_idx;'))
     .toMatch(/meter_reading_series_pkey[^]*Index Cond: \(id = ANY/)
+}, 300000)
+
+// 25.12c: varje serie besvaras inom 30 minuter, även när en person måste avgöra (U avsnitt 3.6.6 s. 37, 5.2 s. 101 och 107).
+const reject = (source: string, transaction: string | null, code: string, company: string = c.id, actor = c.actor) =>
+  serviceRpc('gridex_reject_stuck_e66_v1', { p_company: company, p_source: source, p_transaction: transaction, p_actor: actor, p_code: code, p_note: 'Kontrollerat mot avtalet' })
+const stuckRow = async (source: string) => (await stuck()).find(item => item.sourceId === source)
+const sentReplies = (payload: string) => rows<{ family: string; outcome: string; codes: string[]; queued: number }>(`select a.message_family family,a.ack_outcome outcome,
+    array(select t#>>'{elements,3,0}' from jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(a.raw_payload)) t where t->>'tag'='STS' and t#>>'{elements,1,0}'='E01') codes,
+    (select count(*)::int from ediel_outbox o where o.ediel_message_id=a.id) queued
+  from ediel_messages m join ediel_messages a on a.related_message_id=m.id and a.direction='outbound' where m.raw_payload=$1 and a.message_family<>'CONTRL' order by 1,2`, [payload])
+const positiveReply = { family: APERAK, outcome: 'positive', codes: [], queued: 1 }
+const errorReply = (code: string) => ({ family: ERR, outcome: 'negative', codes: [code], queued: 1 })
+const openRows = (source: string) => rows(`select severity,reason,extracted_identifiers->>'replyDueAt' due from ediel_unresolved_items where source_message_id=$1 and status='open' and extracted_identifiers ? 'reason'`, [source])
+
+it.each(ways.flatMap(([name, several]) => [[name, 'perioden är fel', several, 'E50'], [name, 'annat fel', several, 'E14'], [name, 'fel nätägare', several, 'E55'], [name, 'punkten har lämnat bolaget', several, 'E10']] as const))(
+  '25.12c: %s, %s: handläggaren svarar att värdet inte kan lagras, en gång och med rätt kod', async (_name, _cause, several, code) => {
+  const { a, b, owner, payload, source } = await changedOwner(several, 0, true)
+  const row = (await stuckRow(source))!, ide = row.transactionId as string | null
+  // Ärendet är brådskande och visar när svaret ska ha gått.
+  expect(row).toMatchObject({ answered: false, replyDueAt: expect.any(String), rejectCode: 'E50' })
+  expect(await openRows(source)).toEqual([{ severity: 'critical', due: expect.any(String), reason: expect.stringMatching(/Svaret på filen ska sändas senast 2026-12-\d\d kl\. \d\d\.\d\d\.$/) }])
+  const change = (sql: string) => stack.db().exec(`set session_replication_role=replica;${sql};set session_replication_role=origin`)
+  if (code === 'E14') await owner.supplied()
+  if (code === 'E55') await change(`update metering_points set grid_owner_id=(select id from grid_owners where id<>'${c.grid}' limit 1) where id='${a.id}'`)
+  if (code === 'E10') await change(`update metering_points set company_id='${principals[1].id}' where id='${a.id}'`)
+  try {
+    expect(await stuckRow(source)).toMatchObject({ rejectCode: code })
+    expect(await reject(source, ide, code === 'E14' ? 'E50' : 'E14')).toBe('code_changed')
+    expect(await reject(source, ide, code, principals[1].id)).toMatch(/not_found|e66_decision_forbidden/)
+    expect(await reject(source, ide, code, c.id, await addActor(false))).toBe('e66_decision_forbidden')
+    expect(await sentReplies(payload)).toEqual(several ? [positiveReply] : [])
+    expect(await reject(source, ide, code)).toBe('ok')
+    expect(await reject(source, ide, code)).toBe('not_found')
+    await release(payload)
+    expect(await run(3)).toBe('[]')
+  } finally {
+    await change(`update metering_points set company_id='${c.id}',grid_owner_id='${c.grid}' where id='${a.id}'`)
+  }
+  if (code !== 'E14') await owner.supplied()
+  await release(payload)
+  expect(await run(2)).toBe('[]')
+  expect(await sentReplies(payload)).toEqual(several ? [positiveReply, errorReply(code)] : [errorReply(code)])
+  expect(await stored(a)).toEqual([])
+  if (several) expect(await values(b.id)).toEqual(day())
+  expect(await openRows(source)).toEqual([])
+  expect(await stuckRow(source)).toBeUndefined()
+}, 300000)
+
+it.each(ways)('25.12c: %s: samma tid och ett annat värde besvaras aldrig positivt, och värdet som gäller står kvar', async (_name, several) => {
+  const x = await asked(several, 19), first = await x.send(() => 3), other = await x.send(changed)
+  await deliver(first)
+  send(other)
+  await run(5)
+  const source = await sourceOf(other), row = (await stuckRow(source))!
+  expect(row).toMatchObject({ answered: false, rejectCode: 'E14', replyDueAt: expect.any(String) })
+  const before = (await sentReplies(other)).length
+  expect(await reject(source, row.transactionId as string | null, 'E14')).toBe('ok')
+  await release(other)
+  expect(await run(3)).toBe('[]')
+  expect((await sentReplies(other)).slice(before)).toEqual([errorReply('E14')])
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  // Nästa rättelse med nyare tid tas emot som vanligt.
+  later()
+  await deliver(await x.send(changed))
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+}, 300000)
+
+it.each(ways)('25.12c: %s: en rättelse med nyare tid som stannar hos oss besvaras en gång, och aldrig igen', async (_name, several) => {
+  for (const [n, end] of (['klar', 'avslutas'] as const).entries()) {
+    const x = await asked(several, 20 + n)
+    await deliver(await x.send(() => 3))
+    later()
+    const correction = await x.send(changed)
+    const table = `gridex_e66_metering_stage.${several ? 'mixed_effects' : 'effects'}`
+    await stack.db().exec(`create or replace function public.prov_rattelse() returns trigger language plpgsql as $$ begin raise exception 'utilts_consumption_correction_head_ambiguous' using errcode='P0U01'; end $$;
+      create trigger prov_rattelse before insert on ${table} for each row when (new.ordinal=7) execute function public.prov_rattelse()`)
+    send(correction)
+    await run(3)
+    const source = await sourceOf(correction), row = (await stuckRow(source))!, ide = row.transactionId as string | null
+    const sent = await sentReplies(correction)
+    expect(sent.every(item => item.outcome === 'positive' && item.queued === 1)).toBe(true)
+    expect(sent).toHaveLength(several ? 2 : 1)
+    expect(await x.hours()).not.toEqual([{ hours: 24, kwh: 78 }])
+    expect(row).toMatchObject({ answered: true, rejectCode: null, replyDueAt: null })
+    expect(await reject(source, ide, 'E14')).toBe('already_answered')
+    // Omkörning ger inget nytt svar.
+    await release(correction)
+    await run(2)
+    expect(await sentReplies(correction)).toEqual(sent)
+    await stack.db().exec(`drop trigger prov_rattelse on ${table}`)
+    if (end === 'avslutas') expect(await decide(source, ide, 'close', 'Rättas för hand')).toBe('ok')
+    await release(correction)
+    for (let i = 0; i < 5; i++) expect(await run()).toBe('[]')
+    expect(await sentReplies(correction)).toEqual(sent)
+    if (end === 'klar') expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+    expect(await openCases(correction)).toEqual([])
+    expect(await stuckRow(source)).toBeUndefined()
+  }
+}, 600000)
+
+it('25.12c: värdena är lagrade men kan inte faktureras ännu: positivt svar direkt, och inget nytt när filen blir klar', async () => {
+  const a = single(), payload = dayFile(a)
+  slow.stopAfter = 1
+  send(payload)
+  await run(3)
+  expect(await status(payload)).toMatchObject({ phase: 'readiness', replies: [APERAK, CONTRL] })
+  expect(await stored(a)).toEqual(own(3))
+  slow.stopAfter = 0
+  await release(payload)
+  expect(await run(4)).toBe('[]')
+  expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
+  expect(await openCases(payload)).toEqual([])
 }, 300000)
