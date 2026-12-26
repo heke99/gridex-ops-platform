@@ -21,7 +21,7 @@ type PeakReview = 'missing_peak_review' | 'peak_energy_review'
 type QualificationResult =
   | { state: 'idle' }
   | { state: 'separate_energy_review'; sourceId: string; meterValueId: string }
-  | { state: 'qualified' | 'progress' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected' | 'stopped'; sourceId: string }
+  | { state: 'qualified' | 'progress' | 'file_size_review' | 'issuer_review' | 'registration_rejected' | 'request_review' | 'sg11_format_review' | PeakReview | 'separate_peak_review' | 'mixed_qualified' | 'mixed_prelinked_review' | 'technical_rejected' | 'stopped'; sourceId: string }
 
 type NativeScope = {
   p_company: string
@@ -179,7 +179,8 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       if (review.error || !review.data?.id) throw new Error('e66_issuer_review_missing')
       heldForIssuerReview = true
     },
-    contrlOnly,
+    // Keep technical syntax and reference checks before any size decision.
+    contrlOnly: contrlOnly || claim.data.fileTooLarge === true,
     async tryDurableE66TechnicalRejection(message, reuse) {
       technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId, reuse })
       return technicalAckId
@@ -314,6 +315,16 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     return { state: 'technical_rejected', sourceId }
   }
   if (contrlOnly) return { state: 'stopped', sourceId }
+  if (claim.data.fileTooLarge === true) {
+    // A confirmed hold is progress, so the next round can take another file.
+    // A lost claim or a failed case write must still stop this scope.
+    const held = await supabaseService.rpc('gridex_record_e66_failure_v1', {
+      ...claimedSource, p_reason: 'e66_file_too_large_unsupported',
+    })
+    if (held.error) throw new Error(`e66_file_size_review_failed:${held.error.message}`)
+    if (held.data !== true) throw new Error('e66_file_size_review_unconfirmed')
+    return { state: 'file_size_review', sourceId }
+  }
   if (pausedDelivery) return { state: 'progress', sourceId }
   if (heldForRequestReview) return { state: 'request_review', sourceId }
   if (rejectedRegistration) {

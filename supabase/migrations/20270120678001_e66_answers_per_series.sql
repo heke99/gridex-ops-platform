@@ -539,7 +539,13 @@ $o$),
     (48,'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)',
       $o$    PERFORM gridex_e66_intake.store_point_chunk_v1($o$,
       $o$    PERFORM gridex_utilts_binding.keep_series_v1(p_source);
-    PERFORM gridex_e66_intake.store_point_chunk_v1($o$)
+    PERFORM gridex_e66_intake.store_point_chunk_v1($o$),
+    (49,'public.gridex_claim_e66_qualification_v1(uuid,text,uuid,uuid)',
+      $o$'leaseUntil',w.lease_until) || CASE WHEN EXISTS$o$,
+      $o$'leaseUntil',w.lease_until)
+   || CASE WHEN EXISTS(SELECT FROM public.ediel_messages m WHERE (m.company_id,m.environment,m.id)=(w.company_id,w.environment,w.source_id)
+        AND octet_length(m.raw_payload)>1048576) THEN '{"fileTooLarge":true}'::jsonb ELSE '{}'::jsonb END
+   || CASE WHEN EXISTS$o$)
   ) x(n,own,old_text,new_text) GROUP BY own LOOP
     body:=pg_get_functiondef(v.own::regprocedure);
     FOR i IN 1..array_length(v.changes,1) LOOP

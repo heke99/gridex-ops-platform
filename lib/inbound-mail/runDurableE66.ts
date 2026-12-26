@@ -136,7 +136,7 @@ export async function runDurableE66Scope(scope: DurableE66Scope, onReview?: (sta
     qualification: async () => {
       const outcome = await withE66FailureRecord(scope, onClaim => qualifyNextDurableE66(scope, onClaim, stopped))
       const { state } = outcome
-      if (state === 'issuer_review' || state === 'request_review' || state === 'sg11_format_review' || state === 'mixed_prelinked_review' ||
+      if (state === 'file_size_review' || state === 'issuer_review' || state === 'request_review' || state === 'sg11_format_review' || state === 'mixed_prelinked_review' ||
           state === 'missing_peak_review' || state === 'peak_energy_review' ||
           state === 'separate_peak_review' || state === 'separate_energy_review') onReview?.(state)
       return outcome
