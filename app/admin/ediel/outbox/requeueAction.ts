@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { requeueEdielOutboundAction } from '@/app/admin/platform/go-live/edielGateActions'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { requeueRefusal, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { isRequeued, requeueRefusal, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { isUuid } from '@/lib/validation/uuid'
 
@@ -23,7 +23,7 @@ export async function requeueOutboxRowAction(_previous: RequeueOutcome | null, f
     const request = new FormData()
     request.set('company_id', companyId); request.set('outbox_id', outboxId); request.set('reason', typeof reason === 'string' ? reason : '')
     try {
-      await requeueEdielOutboundAction(request)
+      outcome = await requeueEdielOutboundAction(request)
     } catch (error) {
       unstable_rethrow(error)
       outcome = requeueRefusal(error)
@@ -32,5 +32,5 @@ export async function requeueOutboxRowAction(_previous: RequeueOutcome | null, f
   }
   revalidatePath('/admin/ediel/outbox')
   revalidatePath('/admin/operations/tasks')
-  return { ok: outcome === 'requeued', message: requeueText(outcome) }
+  return { ok: isRequeued(outcome), message: requeueText(outcome) }
 }

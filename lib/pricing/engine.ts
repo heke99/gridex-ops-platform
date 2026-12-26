@@ -19,6 +19,7 @@ import {
 } from "@/lib/pricing/exactInvoiceDecimal";
 import {
   resolveBasePriceSourceValues,
+  PricePeriodBoundaryError,
   resolvePricingConfiguration,
 } from "@/lib/pricing/priceSourceResolver";
 import { hasInvoiceFeeComponent, INVOICE_FEE_WAIVED_NOTICE, isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
@@ -520,12 +521,21 @@ export async function calculatePricingPreviewForUnderlay(input: {
   const exactMoney = "invoice_decimal_v1" as const;
   const fixedSource = contract?.fixed_price_ore_per_kwh;
   const fixedOre = numberValue(fixedSource);
-  const config = await resolvePricingConfiguration({
-    companyId: input.companyId,
-    underlay,
-    contract,
-    rounding: exactMoney,
-  });
+  let config: Awaited<ReturnType<typeof resolvePricingConfiguration>>;
+  try {
+    config = await resolvePricingConfiguration({
+      companyId: input.companyId,
+      underlay,
+      contract,
+      rounding: exactMoney,
+    });
+  } catch (error) {
+    // Ett känt fel i avtalets pris sparas på beräkningen. Fakturaraden blockeras och får ett ärende med texten.
+    if (!(error instanceof PricePeriodBoundaryError)) throw error;
+    const failed = finalizePricingPreview({ billingUnderlayId: input.billingUnderlayId, lines: [], warnings, errors: [...errors, error.message] });
+    await persistPreview(failed);
+    return { ...failed, pricingRunId: null };
+  }
   warnings.push(...config.warnings);
 
   // With 0 kWh every energy amount is 0, so no base/spot price is needed.

@@ -79,6 +79,14 @@ it('Z04 i juni med start 1 oktober stoppas den 15 september när inget byte är 
   // Ett byte som redan hade skett när Z04 kom är inte planerat.
   await running({ effective: '2027-06-01T00:00:00+01:00', written: '2027-04-10T09:00:00+02:00' }); expect(await at('2027-08-31T12:00:00+02:00')).toBe('z04_supply_start'); expect(await at('2027-09-15T12:00:00+02:00')).toBeNull()
 })
+it('ett byte vars egen Z09B inte är sänd i tid, eller är avvisad, räknas inte när leveransen börjar samma dag som Z09B gäller', async () => {
+  const OCTOBER = day('2027-10-15'), d = await delivery({ start: OCTOBER, received: AUGUST, effective: OCTOBER }), ask = () => exemption(d, { effective: OCTOBER, at: '2027-09-05T12:00:00+02:00' }), again = async () => { await db.exec('rollback to savepoint före') }
+  expect(await ask()).toBeNull(); await db.exec('savepoint före')
+  await running({ sent: null }); expect(await ask()).toBeNull(); await again()
+  await running({ sent: AUGUST }); expect(await ask()).toBeNull(); await again()
+  const rejected = await running(); await raw(`update public.ediel_messages set aperak_status='rejected' where id=$1`, [rejected.message.id]); expect(await ask()).toBeNull(); await again()
+  await running(); expect(await ask()).toBe('z04_supply_start')
+})
 it('en mottagningspliktig leverans (Z04D) stoppas inte, fast Z04 kom i tid', async () => {
   const d = await delivery({ reason: 'Z70' }); expect(await exemption(d)).toBe('z04_supply_start'); expect(await stop(d)).toBeNull()
   // Källan har inget första år för det.
@@ -131,6 +139,11 @@ it('leverans före bytet: bytet ska vara anmält i tid för en annan anläggning
   // Skrivet i tid men aldrig sänt, eller sänt för sent, är inte anmält i tid.
   await running({ sent: null }); expect(await ask()).toBeNull(); await again()
   await running({ sent: AUGUST }); expect(await ask()).toBeNull(); await again()
+  // Ett avvisat meddelande är inte anmält. Ett godkänt eller obesvarat är det.
+  for (const [answer, expected] of [["contrl_status='rejected'", null], ["aperak_status='rejected'", null], ["contrl_status='accepted',aperak_status='rejected'", null], ["aperak_status='received',ack_outcome='negative'", null],
+    ["contrl_status='accepted',aperak_status='accepted',ack_outcome='positive'", 'z04_before_change'], ["contrl_status='accepted',aperak_status='pending'", 'z04_before_change']] as const) {
+    const sent = await running(); await raw(`update public.ediel_messages set ${answer} where id=$1`, [sent.message.id]); expect(await ask(), answer).toBe(expected); await again()
+  }
   // Kunden är ensam i sitt område. Bytet är anmält i ett annat område.
   await running({ area: 'ANN', grid: '65432' }); expect(await ask()).toBe('z04_before_change'); await again()
   const own = await running(); expect(await ask()).toBe('z04_before_change')

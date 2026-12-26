@@ -1666,3 +1666,102 @@ it('25.12c: värdena är lagrade men kan inte faktureras ännu: positivt svar di
   expect(await status(payload)).toMatchObject({ phase: 'complete', replies: [APERAK, CONTRL] })
   expect(await openCases(payload)).toEqual([])
 }, 300000)
+
+// Den nyare filen stannar. En äldre fil för samma timmar kommer före eller efter att en person har avgjort den nyare.
+const newerStops = async (several: boolean, day: number) => {
+  const x = await asked(several, day), table = `gridex_e66_metering_stage.${several ? 'mixed_effects' : 'effects'}`
+  const blocked = async (payload: string) => {
+    await stack.db().exec(`create or replace function public.prov_nyare() returns trigger language plpgsql as $$ begin raise exception 'utilts_consumption_raw_conflict' using errcode='P0U01'; end $$;
+      drop trigger if exists prov_nyare on ${table}; create trigger prov_nyare before insert on ${table} for each row when (new.ordinal=0) execute function public.prov_nyare()`)
+    send(payload)
+    for (let i = 0; i < 4; i++) { await run(1); await release(payload) }
+    await stack.db().exec(`drop trigger prov_nyare on ${table}`)
+    const source = await sourceOf(payload)
+    // Den nyare körs inte om av sig själv medan den äldre kommer.
+    await rows("update gridex_e66_intake.work set ready_at='2030-01-01' where source_id=$1", [source])
+    return { source, stopped: (await stuck()).filter(item => item.sourceId === source) }
+  }
+  return { ...x, blocked }
+}
+const settle = async (...payloads: string[]) => {
+  for (let i = 0; i < 4; i++) { for (const payload of payloads) await release(payload); await run() }
+}
+
+it.each(ways.flatMap(([name, several], n) => (['före', 'efter'] as const).map((when, m) => [name, when, several, 17 + n * 5 + m] as const)))(
+  '25.12c: %s: den nyare filen avvisas och den äldre, som kom %s beslutet, gäller och lagras utan nytt svar', async (_name, when, several, day) => {
+  const x = await newerStops(several, day), older = await x.send(() => 3)
+  later()
+  const newer = await x.send(() => 5), { source, stopped } = await x.blocked(newer)
+  expect(stopped).toHaveLength(several ? 2 : 1)
+  const positive = Array(several ? 2 : 1).fill(positiveReply)
+  if (when === 'före') {
+    send(older)
+    await run(2)
+    expect(await sentReplies(older)).toEqual(positive)
+    expect(await x.hours()).toEqual([{ hours: 0, kwh: null }])
+  }
+  for (const item of stopped) expect(await reject(source, item.transactionId as string | null, item.rejectCode as string)).toBe('ok')
+  if (when === 'efter') send(older)
+  await settle(older, newer)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect(await sentReplies(older)).toEqual(positive)
+  expect(await sentReplies(newer)).toEqual(stopped.map(item => errorReply(item.rejectCode as string)))
+  expect([...await openCases(older), ...await openCases(newer)]).toEqual([])
+  expect((await stuck()).filter(item => item.sourceId === source)).toEqual([])
+  // Nästa rättelse bygger på den äldre filen, inte på den avvisade.
+  later()
+  await deliver(await x.send(changed))
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+}, 600000)
+
+it.each(ways)('25.12c: %s: den äldre filen ändrar ett ännu äldre lagrat värde när den nyare avvisas', async (_name, several) => {
+  const x = await newerStops(several, 22)
+  await deliver(await x.send(() => 2))
+  later()
+  const older = await x.send(() => 3)
+  later()
+  const newer = await x.send(() => 5), { source, stopped } = await x.blocked(newer)
+  send(older)
+  await run(2)
+  const before = await sentReplies(older)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 48 }])
+  // En rättelse med nyare tid är redan besvarad positivt. Bara den som inte är besvarad kan avvisas.
+  for (const item of stopped) expect(await reject(source, item.transactionId as string | null, item.rejectCode as string)).toBe('ok')
+  await settle(older, newer)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect(await sentReplies(older)).toEqual(before)
+  expect([...await openCases(older), ...await openCases(newer)]).toEqual([])
+  // Rättelsen går genom hela kedjan utan den avvisade versionen.
+  later()
+  await deliver(await x.send(changed))
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 78 }])
+}, 600000)
+
+it('25.12c: den äldre filen svarar på vår begäran och den nyare avvisas: begäran blir klar', async () => {
+  const x = await newerStops(false, 23), request = await askFor(x), older = await x.send(() => 3, request.reference)
+  later()
+  const newer = await x.send(() => 5), { source, stopped } = await x.blocked(newer)
+  send(older)
+  await run(2)
+  expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
+  expect(await reject(source, null, stopped[0].rejectCode as string)).toBe('ok')
+  await settle(older, newer)
+  expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
+  expect(await requestState(request.id)).toMatchObject(answered)
+  expect(await sentReplies(older)).toEqual([positiveReply])
+}, 300000)
+
+it.each(ways.flatMap(([name, several], n) => (['före', 'efter'] as const).map((when, m) => [name, when, several, 9 + n * 2 + m] as const)))(
+  '25.12c: %s: den nyare filen avslutas: den äldre, som kom %s beslutet, lagras inte men får ett ärende', async (_name, when, several, day) => {
+  const x = await newerStops(several, day), older = await x.send(() => 3)
+  later()
+  const newer = await x.send(() => 5), { source, stopped } = await x.blocked(newer)
+  if (when === 'före') { send(older); await run(2) }
+  for (const item of stopped) expect(await decide(source, item.transactionId as string | null, 'close', 'Rättas för hand')).toBe('ok')
+  if (when === 'efter') send(older)
+  await settle(older, newer)
+  expect(await x.hours()).toEqual([{ hours: 0, kwh: null }])
+  expect(await sentReplies(older)).toEqual(Array(several ? 2 : 1).fill(positiveReply))
+  const open = (await stuck()).filter(item => item.cause === 'e66_newer_value_missing' && item.answered)
+  expect(open.length).toBeGreaterThanOrEqual(several ? 2 : 1)
+}, 600000)

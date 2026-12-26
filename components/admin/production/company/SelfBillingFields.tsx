@@ -17,7 +17,7 @@ export default function SelfBillingFields({ settings: s, today }: { settings: Se
       <fieldset className="grid gap-3 rounded-xl border p-4">
         <legend>Vid tyst godkännande</legend>
         <label>Antal dagar för invändning<input name="objectionDays" inputMode="numeric" pattern="[1-9][0-9]*" defaultValue={s?.objectionDays??''}/></label>
-        <label className="flex items-center gap-2"><input className="!w-auto" type="checkbox" name="objectionFrom" value="issuedOn" defaultChecked={s?.objectionFrom==='issuedOn'}/>Avtalet räknar dagarna från fakturadagen</label>
+        <label className="flex items-center gap-2"><input className="!w-auto" type="checkbox" name="objectionFrom" value="issuedOn" defaultChecked={s?.objectionFrom==='issuedOn'}/>Avtalet räknar dagarna från den dag fakturan skickas</label>
         <label>Hur invänder kunden?<textarea name="objectionInstructions" defaultValue={s?.objectionInstructions??''}/></label>
       </fieldset>
       <NoticeFields today={today} notifiedOn={null} required={false}/>

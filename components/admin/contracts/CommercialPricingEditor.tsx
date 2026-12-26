@@ -1,5 +1,6 @@
 "use client";
 
+import { COMPONENT_MONTH_MESSAGE, isFirstDayOfMonth, isLastDayOfMonth, LIFECYCLE_UNIT_MESSAGE, lifecycleFitsUnit } from "@/lib/pricing/componentPeriods";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -110,7 +111,7 @@ function newComponent(index: number): CommercialPriceComponent {
     admin_must_select: false,
     informational_only: false,
     lifecycle: "recurring",
-    periodization_rule: "active_days",
+    periodization_rule: "full_month",
     invoice_line_name: `Komponent ${index + 1}`,
     accounting_classification: "electricity_revenue",
     sort_order: 500 + index,
@@ -820,6 +821,10 @@ export default function CommercialPricingEditor({
                 <select
                   required
                   value={component.lifecycle}
+                  ref={(node) => {
+                    node?.setCustomValidity(lifecycleFitsUnit(component.unit, component.lifecycle) ? "" : LIFECYCLE_UNIT_MESSAGE);
+                  }}
+                  aria-invalid={!lifecycleFitsUnit(component.unit, component.lifecycle)}
                   onChange={(event) =>
                     patchComponent(index, {
                       lifecycle: event.target
@@ -828,12 +833,18 @@ export default function CommercialPricingEditor({
                   }
                   className={editorControlClass}
                 >
-                  {COMPONENT_LIFECYCLES.map((lifecycle) => (
+                  {COMPONENT_LIFECYCLES.filter((lifecycle) =>
+                    lifecycle === component.lifecycle || lifecycleFitsUnit(component.unit, lifecycle)).map((lifecycle) => (
                     <option key={lifecycle} value={lifecycle}>
                       {lifecycle}
                     </option>
                   ))}
                 </select>
+                {lifecycleFitsUnit(component.unit, component.lifecycle) ? null : (
+                  <span className="text-[11px] font-semibold leading-4 text-rose-700">
+                    {LIFECYCLE_UNIT_MESSAGE}
+                  </span>
+                )}
               </label>
               <label className="grid min-w-0 gap-1 text-xs font-bold text-slate-700">
                 <span>Fakturarad <RequiredBadge /></span>
@@ -862,6 +873,28 @@ export default function CommercialPricingEditor({
                 />
               </label>
             </div>
+            {component.valid_from || component.valid_to ? (
+              <div className="mt-3 grid min-w-0 gap-3 text-xs font-bold text-slate-700 sm:grid-cols-2 md:max-w-lg">
+                {([["valid_from", "Avgiften gäller från", isFirstDayOfMonth], ["valid_to", "Avgiften gäller till", isLastDayOfMonth]] as const).map(([field, label, fits]) => {
+                  const date = component[field];
+                  const valid = !date || fits(date);
+                  return (
+                    <label key={field} className="grid min-w-0 gap-1">
+                      <span>{label}</span>
+                      <input
+                        type="date"
+                        value={date ?? ""}
+                        ref={(node) => { node?.setCustomValidity(valid ? "" : COMPONENT_MONTH_MESSAGE); }}
+                        aria-invalid={!valid}
+                        onChange={(event) => patchComponent(index, { [field]: event.target.value || null })}
+                        className={editorControlClass}
+                      />
+                      {valid ? null : <span className="text-[11px] font-semibold leading-4 text-rose-700">{COMPONENT_MONTH_MESSAGE}</span>}
+                    </label>
+                  );
+                })}
+              </div>
+            ) : null}
             {component.unit === "percent" && (
               <label className="mt-3 grid min-w-0 gap-1 text-xs font-bold text-slate-700 md:max-w-sm">
                 <span>Beräkningsbas <RequiredBadge conditional /></span>

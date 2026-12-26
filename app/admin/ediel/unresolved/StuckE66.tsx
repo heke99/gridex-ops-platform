@@ -19,7 +19,7 @@ export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
       <h3 className="font-medium">Mätpunkt {item.externalPoint ?? 'saknas'}{item.environment === 'production' ? '' : ' · Test'}</h3>
       <p>{item.label}</p>
       {item.since ? <p className="text-sm">{item.waiting ? 'Väntar' : 'Stannade'} sedan {formatAdminDateTime(item.since)}</p> : null}
-      {item.answered ? <p>Nätägaren får eller har fått ett positivt svar. Något annat svar kan inte skickas. Blir det fel måste nätägaren kontaktas på annat sätt.</p>
+      {item.answered ? <p>{item.replyRequested ? 'Nätägaren får eller har fått ett positivt svar.' : 'Filen är mottagen. Nätägaren begärde inget kvitto och får därför inget svar.'} Något annat svar kan inte skickas. Blir det fel måste nätägaren kontaktas på annat sätt.</p>
         : item.replyDueAt ? <p className="font-semibold">Svaret ska skickas senast {formatAdminDateTime(item.replyDueAt)}.</p> : null}
       <Link href={'/admin/ediel/messages/' + item.sourceId} className="underline">Öppna meddelandet</Link>
       {item.canRetry ? <Decision item={item} companyId={companyId} decision="retry" button="Pröva om filen"
@@ -27,7 +27,7 @@ export default function StuckE66({ items, companyId, notice, oldReplies = 0 }: {
       {item.rejectCode && item.rejectText ? <Decision item={item} companyId={companyId} decision="reject" code={item.rejectCode} button="Värdet kan inte lagras"
         text={`Nätägaren får UTILTS-ERR med koden ${item.rejectText}. Inga värden från serien lagras. Beslutet kan inte ångras.`} /> : null}
       {item.canClose && !item.rejectCode ? <Decision item={item} companyId={companyId} decision="close" button="Avsluta med skäl"
-        text={(item.cause === 'e66_request_not_updated' ? 'Mätvärdena och svaren står kvar.' : item.answered ? 'Inga fler mätvärden läses in. Svaret till nätägaren ändras inte.'
+        text={(item.cause === 'e66_request_not_updated' ? 'Mätvärdena och svaren står kvar.' : item.answered ? item.replyRequested ? 'Inga fler mätvärden läses in. Svaret till nätägaren ändras inte.' : 'Inga fler mätvärden läses in. Nätägaren får inget svar.'
           : 'Inga fler mätvärden läses in och nätägaren får inget svar.')
           + ' En begäran som filen svarar på är fortfarande öppen. Beslutet kan inte ångras.'} /> : null}
     </article>)}
