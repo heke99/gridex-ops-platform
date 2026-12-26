@@ -369,14 +369,19 @@ export async function runInboundEdielMailEngine(
   }
   if (runRounds) await runRounds();
   let customerOperationJobs: { claimed: number; completed: number; needsReview: number; failed: number; errors: string[] } | null = null;
-  try {
-    const { processCustomerOperationJobs } = await import("@/lib/customer-operations/automation");
-    customerOperationJobs = await processCustomerOperationJobs({
-      workerId: `${workerId}:customer-operations`,
-      limit: envInt("CUSTOMER_OPERATION_JOB_PROCESS_LIMIT", 20),
-    });
-  } catch (error) {
-    autoProcessErrors.push(`customer-operations: ${describeAutoProcessError(error)}`);
+  // Kundjobb får inte ta tiden för sista E66-turen och avslutet. Kön har också en egen körning var femte minut.
+  const claimUntil = scheduled ? engineStarted + E66_ROUNDS_BUDGET_MS : undefined;
+  if (claimUntil === undefined || Date.now() < claimUntil) {
+    try {
+      const { processCustomerOperationJobs } = await import("@/lib/customer-operations/automation");
+      customerOperationJobs = await processCustomerOperationJobs({
+        workerId: `${workerId}:customer-operations`,
+        limit: envInt("CUSTOMER_OPERATION_JOB_PROCESS_LIMIT", 20),
+        claimUntil,
+      });
+    } catch (error) {
+      autoProcessErrors.push(`customer-operations: ${describeAutoProcessError(error)}`);
+    }
   }
 
   const fetchedMessages = results.reduce((sum, item) => sum + item.fetched, 0);
