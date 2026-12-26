@@ -177,8 +177,9 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
       createdBy: admin.userId,
     })
 
+    let outbox
     try {
-      const outbox = await enqueueTenantEmail({
+      outbox = await enqueueTenantEmail({
         companyId,
         communicationLogId: log.id,
         emailType: 'test_email',
@@ -194,14 +195,16 @@ export async function sendCompanyTestEmailAction(formData: FormData) {
           from_name: sender.fromName ?? null,
         },
       })
-      const result = await sendTenantEmailNow(outbox.id)
-      if (!result.ok) throw new Error(result.error ?? 'Utskicket kunde inte skickas.')
     } catch (error) {
       console.warn('[email] test email failed', error)
       const message = actionErrorMessage(error, 'Utskicket kunde inte skickas. Kontrollera e-postinställningarna och försök igen.')
-      await markCommunicationFailed(log.id, message)
+      await markCommunicationFailed(log.id, message, companyId)
       throw new Error(message)
     }
+
+    // Once queued, only the worker that owns the claim knows the outcome.
+    const result = await sendTenantEmailNow(outbox.id, { initialAttemptOnly: true })
+    if (!result.ok || result.error) throw new Error(result.error ?? 'Utskicket kunde inte skickas.')
 
     revalidatePath(`/admin/companies/${companyId}`)
     redirectBack(companyId, { success: sender.mode === 'verified_domain' ? 'Testmail skickades från bolagets verifierade avsändare.' : 'Testmail skickades via plattformens fallback-avsändare.' })

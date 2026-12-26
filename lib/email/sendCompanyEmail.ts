@@ -1,13 +1,13 @@
+import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
 import { getEffectiveSender } from './companyEmailSettings'
 import {
-  createCommunicationLog,
+  type CommunicationLog,
+  communicationLogValues,
   findCommunicationLogByIdempotencyKey,
-  markCommunicationFailed,
-  replaceCommunicationLog,
 } from './communicationLogs'
 import { getCompanyEmailTemplate } from './emailTemplates'
-import { enqueueTenantEmail } from './emailOutbox'
+import { prepareTenantEmail, reconcileSentEmailLog } from './emailOutbox'
 import { renderEmailTemplate, type EmailTemplateVariables } from './templateRenderer'
 import type { EmailAttachment } from './providers/types'
 
@@ -60,10 +60,11 @@ export function isLegalOrCritical(input: Pick<SendCompanyEmailInput, 'legalOrCri
     .includes(input.eventKey ?? input.templateKey)
 }
 
-async function communicationLogOutboxState(logId: string) {
+async function communicationLogOutboxState(companyId: string, logId: string) {
   const { data, error } = await supabaseService
     .from('tenant_email_outbox')
-    .select('status')
+    .select('id,status,provider_message_id,sent_at')
+    .eq('company_id', companyId)
     .eq('communication_log_id', logId)
     .in('status', ['delivery_uncertain', 'queued', 'processing', 'sent'])
     // Uncertain sorts first; one snapshot also covers processing becoming uncertain.
@@ -75,8 +76,7 @@ async function communicationLogOutboxState(logId: string) {
     throw error
   }
 
-  if (data?.[0]?.status === 'delivery_uncertain') return 'delivery_uncertain'
-  return data?.length ? 'active' : null
+  return data?.[0] ?? null
 }
 
 export async function isEventRuleEnabled(companyId: string, eventKey: string | null | undefined, templateKey: string) {
@@ -104,11 +104,11 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
   const legalOrCritical = isLegalOrCritical(input)
   const traceFields = communicationTraceFields(input)
   const idempotencyKey = defaultEmailIdempotencyKey(input)
-  const existingLog = await findCommunicationLogByIdempotencyKey(input.companyId, idempotencyKey)
+  let existingLog = await findCommunicationLogByIdempotencyKey(input.companyId, idempotencyKey)
 
-  const outboxState = existingLog ? await communicationLogOutboxState(existingLog.id) : null
+  const outbox = existingLog ? await communicationLogOutboxState(input.companyId, existingLog.id) : null
   // Keep the original row/key for reconciliation; a new row could send twice.
-  if (existingLog && outboxState === 'delivery_uncertain') {
+  if (existingLog && outbox?.status === 'delivery_uncertain') {
     return {
       ok: false,
       log: existingLog,
@@ -117,18 +117,51 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
     }
   }
 
+  if (existingLog && !existingLog.provider_message_id && ['queued', 'failed'].includes(existingLog.status) &&
+      outbox?.status === 'sent' && outbox.provider_message_id && outbox.sent_at) {
+    await reconcileSentEmailLog({
+      id: outbox.id, company_id: input.companyId, communication_log_id: existingLog.id,
+      provider_message_id: outbox.provider_message_id, sent_at: outbox.sent_at,
+    })
+    existingLog = await findCommunicationLogByIdempotencyKey(input.companyId, idempotencyKey) ?? existingLog
+  }
+
   if (existingLog && ['sent', 'delivered'].includes(existingLog.status)) {
     return { ok: true, duplicate: true, log: existingLog, senderMode: existingLog.sender_mode ?? 'unknown' }
   }
 
-  if (existingLog?.status === 'queued' && outboxState === 'active') {
+  if (existingLog && (existingLog.provider_message_id || existingLog.sent_at || existingLog.delivered_at ||
+      existingLog.bounced_at || existingLog.complained_at || ['bounced', 'complained'].includes(existingLog.status))) {
+    return {
+      ok: false, log: existingLog, senderMode: existingLog.sender_mode ?? 'unknown',
+      error: existingLog.error_message ?? 'Det finns ett leveransbesked för utskicket. Se kommunikationsloggen.',
+    }
+  }
+
+  if (existingLog && outbox) {
     return { ok: true, duplicate: true, log: existingLog, senderMode: existingLog.sender_mode ?? 'unknown' }
   }
 
-  const reusableLog = existingLog && !['sent', 'delivered'].includes(existingLog.status) ? existingLog : null
-  const writeLog = (payload: Parameters<typeof createCommunicationLog>[0]) => reusableLog
-    ? replaceCommunicationLog(reusableLog.id, payload)
-    : createCommunicationLog(payload)
+  const logId = existingLog?.id ?? randomUUID()
+  type LogInput = Parameters<typeof communicationLogValues>[0]
+  const writeLog = async (payload: LogInput, mail: ReturnType<typeof prepareTenantEmail> | null = null) => {
+    const { data, error } = await supabaseService.rpc('gridex_queue_company_email_v1', {
+      p_company_id: input.companyId,
+      p_log: {
+        ...communicationLogValues(payload), id: logId,
+        expected_revision: existingLog?.metadata?.company_email_revision ?? null,
+        expected_failed_at: existingLog?.failed_at ?? null,
+      },
+      p_outbox: mail,
+      p_expected_status: existingLog?.status ?? null,
+    })
+    if (data && !error) return data as CommunicationLog
+    // A concurrent caller may have won, or the transaction's reply may
+    // have been lost. The committed log and outbox have the same revision.
+    const saved = await findCommunicationLogByIdempotencyKey(input.companyId, idempotencyKey)
+    if (saved && (!error || (mail && saved.id === logId && saved.metadata?.company_email_revision === mail.id))) return saved
+    throw error ?? new Error('Utskicket har ändrats. Kontrollera kommunikationsloggen.')
+  }
 
   let sender: Awaited<ReturnType<typeof getEffectiveSender>>
   try {
@@ -258,7 +291,7 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
     updated_at: template.updated_at,
   }
 
-  const log = await writeLog({
+  const logInput: LogInput = {
     companyId: input.companyId,
     customerId: input.customerId ?? null,
     siteId: input.siteId ?? null,
@@ -291,13 +324,13 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       template_snapshot: templateSnapshot,
       rendered_snapshot: { subject: rendered.subject, html: rendered.html, text: rendered.text },
     },
-  })
+  }
 
   try {
-    await enqueueTenantEmail({
+    const mail = prepareTenantEmail({
       companyId: input.companyId,
       customerId: input.customerId ?? null,
-      communicationLogId: log.id,
+      communicationLogId: logId,
       to: input.to,
       from: sender.from,
       replyTo: sender.replyTo ?? null,
@@ -316,11 +349,22 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
       delayMinutes: input.delayMinutes ?? 0,
       attachments: input.attachments ?? [],
     })
+    const log = await writeLog(logInput, mail)
+    if (log.id !== logId || log.metadata?.company_email_revision !== mail.id) {
+      const current = await communicationLogOutboxState(input.companyId, log.id)
+      if (current?.status === 'delivery_uncertain') {
+        return { ok: false, log, senderMode: log.sender_mode ?? 'unknown', error: 'email_delivery_uncertain_requires_reconciliation' }
+      }
+      if (['sent', 'delivered'].includes(log.status) || (current && log.status === 'queued')) {
+        return { ok: true, duplicate: true, log, senderMode: log.sender_mode ?? 'unknown' }
+      }
+      return { ok: false, log, senderMode: log.sender_mode ?? 'unknown', error: log.error_message ?? 'Utskicket har ändrats.' }
+    }
     return { ok: true, log, senderMode: sender.mode }
   } catch (error) {
     console.warn('[email] enqueueTenantEmail failed', error)
     const message = cleanError(error)
-    const failedLog = await markCommunicationFailed(log.id, message)
+    const failedLog = await writeLog({ ...logInput, status: 'failed', errorMessage: message })
     return { ok: false, log: failedLog, senderMode: sender.mode, error: message }
   }
 }

@@ -1,26 +1,48 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { applyForwardMigration } from './helpers/forwardMigration'
 import type { PGlite } from '@electric-sql/pglite'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, send: vi.fn(), policy: vi.fn(), event: vi.fn(), failWrites: 0 }))
+const io = vi.hoisted(() => ({
+  db: null as unknown as PGlite, send: vi.fn(), policy: vi.fn(), event: vi.fn(), replay: vi.fn(),
+  sender: vi.fn(), failWrites: 0, failLogs: 0, onInsert: vi.fn(), onLogRead: vi.fn(),
+}))
 vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw Object.assign(new Error(url), { digest: 'NEXT_REDIRECT' }) } }))
+vi.mock('@/lib/admin/guards', () => ({ requirePlatformAdminActionAccess: async () => ({ userId: id(7) }) }))
+vi.mock('@/lib/email/bootstrap', () => ({}))
+vi.mock('@/lib/email/emailEvents', () => ({}))
+vi.mock('@/lib/email/domainVerification', () => ({}))
+vi.mock('@/lib/email/companyEmailSettings', () => ({ getEffectiveSender: io.sender }))
+vi.mock('@/lib/email/emailTemplates', () => ({ getCompanyEmailTemplate: async () => ({ template_key: 'test_email' }) }))
+vi.mock('@/lib/email/templateRenderer', () => ({ renderEmailTemplate: () => ({ subject: 'Test', html: 'Test', text: 'Test' }) }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
   fault: ({ kind, target }) => {
+    if (kind === 'insert') io.onInsert(target)
+    if (kind === 'rpc' && target === 'gridex_queue_company_email_v1') io.onInsert(target)
+    if (kind === 'select' && target === 'communication_logs') io.onLogRead()
     if (kind === 'update' && target === 'tenant_email_outbox' && io.failWrites > 0) {
       io.failWrites--
       throw new Error('synthetic_write_failure')
+    }
+    if (kind === 'update' && target === 'communication_logs' && io.failLogs > 0) {
+      io.failLogs--
+      throw new Error('synthetic_log_failure')
     }
   },
 }) }))
 vi.mock('@/lib/email/providers', () => ({ getEmailProvider: () => ({ sendEmail: io.send }) }))
 vi.mock('@/lib/tenant/operationPolicy', () => ({ getTenantOperationDecision: io.policy }))
 vi.mock('@/lib/gdpr/restriction', () => ({ isCustomerProcessingRestricted: async () => false }))
-vi.mock('@/lib/email/resendWebhookEvents', () => ({ replayPendingResendEventsForMessage: async () => undefined }))
+vi.mock('@/lib/email/resendWebhookEvents', () => ({ replayPendingResendEventsForMessage: io.replay }))
 vi.mock('@/lib/email/emailDomainEvents', () => ({ emitCommunicationSentDomainEvents: io.event }))
 
 import { supabaseService } from '@/lib/supabase/service'
+import { sendCompanyTestEmailAction } from '@/app/admin/companies/[id]/email-actions'
+import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import { markCommunicationFailed } from '@/lib/email/communicationLogs'
 import { processTenantEmailOutbox, requeueUncertainTenantEmail, sendContractSignatureEmailNow, sendTenantEmailNow } from '@/lib/email/emailOutbox'
 
@@ -31,9 +53,11 @@ const read = async () => (await io.db.query(`select * from tenant_email_outbox w
 const tick = () => processTenantEmailOutbox({ companyId: scope.companyId })
 const requeue = () => requeueUncertainTenantEmail({ outboxId: mail, companyId: scope.companyId, actorUserId: id(7) })
 const receipt = { status: 'sent', providerMessageId: 'new-receipt' }
+const sender = { from: 'sender@example.invalid', senderEmail: 'sender@example.invalid', mode: 'platform' }
 
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
+  await applyForwardMigration(io.db, '20270120679051_company_email_receipt')
   await prepareServiceRole(io.db)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
   await io.db.exec(`set session_replication_role = replica;
@@ -48,14 +72,19 @@ afterAll(async () => { await io.db?.close() })
 
 beforeEach(async () => {
   io.event.mockReset().mockResolvedValue(undefined)
+  io.replay.mockReset().mockResolvedValue(undefined)
+  io.sender.mockReset().mockResolvedValue(sender)
+  io.onInsert.mockReset()
+  io.onLogRead.mockReset()
   io.policy.mockReset().mockResolvedValue({ allowed: true })
   io.send.mockReset().mockResolvedValue(receipt)
   io.failWrites = 0
+  io.failLogs = 0
   await io.db.exec(`set session_replication_role = replica;
-    delete from tenant_email_outbox where id = '${mail}';
-    delete from communication_logs where id = '${id(5)}';
-    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,metadata)
-      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','{"signature_request_id":"${id(4)}"}');
+    delete from tenant_email_outbox where id = '${mail}' or email_type='test_email';
+    delete from communication_logs where id = '${id(5)}' or event_key='test_email';
+    insert into communication_logs(id,company_id,customer_id,contract_id,event_key,recipient_email,provider,metadata)
+      values('${id(5)}','${id(1)}','${id(2)}','${id(3)}','contract.signature_requested','recipient@example.invalid','resend','{"signature_request_id":"${id(4)}"}');
     insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,from_email,subject,html_body)
       values('${mail}','${id(1)}','${id(2)}','${id(5)}','contract.signature_requested','recipient@example.invalid','sender@example.invalid','Test','Test');
     set session_replication_role = origin;`)
@@ -167,8 +196,9 @@ it('sparar leverantörens kvitto som osäkert när det egna försökets första 
 
 it('behåller kvittot om loggen är sparad men nästa steg misslyckas', async () => {
   io.event.mockRejectedValueOnce(new Error('after_log'))
-  await tick()
+  expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
   expect(io.event).toHaveBeenCalledTimes(1)
+  expect(io.replay).toHaveBeenCalledExactlyOnceWith(receipt.providerMessageId)
   expect(await state()).toMatchObject({
     status: 'sent', provider_message_id: receipt.providerMessageId, log_status: 'sent', log_receipt: receipt.providerMessageId,
   })
@@ -176,10 +206,16 @@ it('behåller kvittot om loggen är sparad men nästa steg misslyckas', async ()
   expect(io.send).toHaveBeenCalledTimes(1)
 })
 
-it('bevarar ett lagrat kvitto om svaret från skrivningen går förlorat', async () => {
+it.each(['outbox', 'log', 'log_before_commit'])('kopplar kvittot trots svarsförlust eller avbrott vid %s', async fault => {
   const commit = io.db.transaction.bind(io.db)
   io.send.mockImplementationOnce(async () => {
-    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+    if (fault === 'log_before_commit') {
+      io.failLogs = 1
+      return receipt
+    }
+    const tx = vi.spyOn(io.db, 'transaction')
+    if (fault === 'log') tx.mockImplementationOnce(commit)
+    tx.mockImplementationOnce(async callback => {
       await commit(callback)
       throw new Error('after_commit')
     })
@@ -187,9 +223,13 @@ it('bevarar ett lagrat kvitto om svaret från skrivningen går förlorat', async
   })
   try {
     expect(await sendContractSignatureEmailNow(scope)).toEqual({ status: 'sent' })
-    expect(await state()).toMatchObject({ status: 'sent', provider_message_id: receipt.providerMessageId })
+    expect(await state()).toMatchObject({
+      status: 'sent', provider_message_id: receipt.providerMessageId, log_status: 'sent', log_receipt: receipt.providerMessageId,
+    })
     await tick()
     expect(io.send).toHaveBeenCalledTimes(1)
+    expect(io.event).toHaveBeenCalledTimes(1)
+    expect(io.replay).toHaveBeenCalledExactlyOnceWith(receipt.providerMessageId)
   } finally { vi.restoreAllMocks() }
 })
 
@@ -308,4 +348,320 @@ it('bevarar loggens slutliga felbesked från leverantören när det kommer ett s
   await tick()
   expect(await state()).toMatchObject({ status: 'sent', log_status: 'failed', log_receipt: 'provider-receipt' })
   expect(io.event).not.toHaveBeenCalled()
+})
+
+it.each(['before', 'after'])('ett omtag får ett kvitto när det första felet loggas %s utkorgens nya kvitto', async order => {
+  await io.db.query("update tenant_email_outbox set email_type='customer_notice',max_attempts=1 where id=$1", [mail])
+  const commit = io.db.transaction.bind(io.db)
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  if (order === 'after') {
+    // Drop the first log write, then release it just before the second log write.
+    io.failLogs = 1
+    io.send.mockImplementationOnce(async () => {
+      vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+        const result = await commit(callback)
+        await markCommunicationFailed(scope.communicationLogId, 'first_provider_error', scope.companyId)
+        return result
+      })
+      return receipt
+    })
+  }
+  try {
+    expect(await tick()).toMatchObject({ failed: 1 })
+    expect(await state()).toMatchObject({ status: 'failed', log_status: order === 'before' ? 'failed' : 'queued' })
+    expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+    expect(await read()).toMatchObject({ attempts: 1, failed_at: null, dead_letter_at: null })
+    expect(await state()).toMatchObject({
+      status: 'sent', provider_message_id: receipt.providerMessageId, log_status: 'sent', log_receipt: receipt.providerMessageId,
+    })
+    expect(io.event).toHaveBeenCalledTimes(1)
+    expect(io.replay).toHaveBeenCalledExactlyOnceWith(receipt.providerMessageId)
+  } finally { vi.restoreAllMocks() }
+})
+
+const testInput = { companyId: scope.companyId, eventKey: 'test_email', templateKey: 'test_email', to: 'recipient@example.invalid' }
+const testTick = () => processTenantEmailOutbox({ companyId: scope.companyId, emailType: 'test_email' })
+const testState = async () => (await io.db.query(`select t.status,c.status log_status,c.provider_message_id log_receipt
+  from tenant_email_outbox t join communication_logs c on c.id=t.communication_log_id and c.company_id=t.company_id
+  where t.company_id=$1 and t.email_type='test_email'`, [scope.companyId])).rows
+
+it.each(['retry', 'cron'])('testknappen lämnar leveransbeskedet åt utkorgen vid %s', async mode => {
+  const form = new FormData()
+  form.set('company_id', scope.companyId)
+  form.set('to', testInput.to)
+  if (mode === 'retry') io.send.mockRejectedValueOnce(new Error('temporary_failure'))
+  else io.policy.mockImplementationOnce(async () => { await testTick(); return { allowed: true } })
+  await expect(sendCompanyTestEmailAction(form)).rejects.toThrow(/\?error=/)
+  if (mode === 'retry') {
+    expect(await testState()).toEqual([{ status: 'queued', log_status: 'queued', log_receipt: null }])
+    await io.db.exec("update tenant_email_outbox set next_attempt_at=now()-interval '1 minute' where email_type='test_email'")
+    await testTick()
+  }
+  expect(await testState()).toEqual([{ status: 'sent', log_status: 'sent', log_receipt: receipt.providerMessageId }])
+  expect(io.event).toHaveBeenCalledTimes(1)
+  expect(io.send).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
+})
+
+it('bevarar leverantörens slutliga fel, kvitto och underlag för samma händelsenyckel', async () => {
+  const initial = await sendCompanyEmail({ ...testInput, metadata: { revision: 1 } })
+  expect(initial.ok).toBe(true)
+  expect(await testTick()).toMatchObject({ sent: 1 })
+  await markCommunicationFailed(initial.log.id, 'provider_update')
+  const history = () => io.db.query('select * from communication_logs where id=$1', [initial.log.id])
+  const before = (await history()).rows
+  const repeated = await sendCompanyEmail({ ...testInput, metadata: { revision: 2 } })
+  expect((await history()).rows).toEqual(before)
+  expect(repeated).toMatchObject({ ok: false, log: { status: 'failed', provider_message_id: receipt.providerMessageId } })
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
+it('nollställer aldrig ett kvitto som tillkom mellan läsning och återanvändning', async () => {
+  io.sender.mockRejectedValueOnce(new Error('sender_missing'))
+  const initial = await sendCompanyEmail(testInput)
+  expect(initial.ok).toBe(false)
+  io.sender.mockImplementationOnce(async () => {
+    await io.db.query("update communication_logs set status='failed', provider_message_id='prior',sent_at=now() where id=$1", [initial.log.id])
+    return sender
+  })
+  await sendCompanyEmail(testInput).catch(() => undefined)
+  const history = await io.db.query('select status,provider_message_id from communication_logs where id=$1', [initial.log.id])
+  expect(history.rows).toEqual([{ status: 'failed', provider_message_id: 'prior' }])
+  expect(await testState()).toHaveLength(0)
+})
+
+it('återläser köposten utan att skapa en till när kvittensen på köläggningen tappas', async () => {
+  const commit = io.db.transaction.bind(io.db)
+  io.onInsert.mockImplementation(target => {
+    if (target !== 'tenant_email_outbox' && target !== 'gridex_queue_company_email_v1') return
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      await commit(callback)
+      throw new Error('after_insert')
+    })
+  })
+  try {
+    const first = await sendCompanyEmail(testInput)
+    io.onInsert.mockReset()
+    const again = await sendCompanyEmail(testInput)
+    expect(await testState()).toEqual([{ status: 'queued', log_status: 'queued', log_receipt: null }])
+    expect(first.ok).toBe(true)
+    expect(again).toMatchObject({ ok: true, duplicate: true, log: { id: first.log.id } })
+    await testTick()
+    expect(io.send).toHaveBeenCalledTimes(1)
+    expect(await testState()).toEqual([{ status: 'sent', log_status: 'sent', log_receipt: receipt.providerMessageId }])
+  } finally { vi.restoreAllMocks() }
+})
+
+it('bevarar en tidigare köpost även när lokalt loggfel redan rapporterats', async () => {
+  const first = await sendCompanyEmail(testInput)
+  await markCommunicationFailed(first.log.id, 'lost_insert_response', scope.companyId)
+  await sendCompanyEmail(testInput)
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(await testState()).toEqual([{ status: 'sent', log_status: 'sent', log_receipt: receipt.providerMessageId }])
+})
+
+it('förbrukar inte ett äldre leverantörsbesked om det gäller ett annat kvitto när det ska skrivas', async () => {
+  const { processResendWebhookEvent } = await vi.importActual<typeof import('@/lib/email/resendWebhookEvents')>('@/lib/email/resendWebhookEvents')
+  const commit = io.db.transaction.bind(io.db)
+  await io.db.query("update communication_logs set status='sent', provider='resend',provider_message_id='prior' where id=$1", [scope.communicationLogId])
+  io.onInsert.mockImplementation(target => {
+    if (target !== 'communication_log_events') return
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      const row = await commit(callback)
+      await io.db.query('update communication_logs set provider_message_id=$1 where id=$2', [receipt.providerMessageId,scope.communicationLogId])
+      return row
+    })
+  })
+  try {
+    await processResendWebhookEvent({
+      type: 'email.failed', created_at: new Date().toISOString(), data: { email_id: 'prior' },
+    } as never, { id: 'previous-event', timestamp: '1', signature: 'v1,x' }).catch(() => undefined)
+    expect(await state()).toMatchObject({ log_status: 'sent', log_receipt: receipt.providerMessageId })
+    const events = await io.db.query("select processed_at from communication_log_events where provider_event_id='previous-event'")
+    expect(events.rows).toEqual([{ processed_at: null }])
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['direct', 'signature', 'event'])('knyter lagrat kvitto till loggen efter längre loggavbrott utan ny transport (%s)', async mode => {
+  const prior = mode === 'event' ? await sendCompanyEmail(testInput) : null
+  io.failLogs = 10
+  const result = await (prior ? testTick() : tick())
+  expect(result).toMatchObject({ sent: 1, errors: [{ error: expect.stringContaining('Kommunikationsloggen') }] })
+  expect(io.event).not.toHaveBeenCalled()
+  expect(io.replay).not.toHaveBeenCalled()
+  io.failLogs = 0
+  for (let i = 0; i < 2; i++) {
+    if (mode === 'signature') expect(await sendContractSignatureEmailNow(scope)).toEqual({ status: 'sent' })
+    else if (mode === 'event') expect(await sendCompanyEmail(testInput)).toMatchObject({
+      ok: true, duplicate: true, log: { id: prior!.log.id, status: 'sent', provider_message_id: receipt.providerMessageId },
+    })
+    else expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+  }
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(io.event).toHaveBeenCalledTimes(1)
+  expect(io.replay).toHaveBeenCalledExactlyOnceWith(receipt.providerMessageId)
+  const status = await io.db.query(`select t.sent_at = c.sent_at same_time, c.status, c.provider_message_id
+    from tenant_email_outbox t join communication_logs c on c.id=t.communication_log_id
+    where c.id=$1`, [prior?.log.id ?? scope.communicationLogId])
+  expect(status.rows).toEqual([{ same_time: true, status: 'sent', provider_message_id: receipt.providerMessageId }])
+})
+
+it('behandlar ett redan mottaget leveransbesked när kvittot lagrats men svaret tappats', async () => {
+  const webhook = await vi.importActual<typeof import('@/lib/email/resendWebhookEvents')>('@/lib/email/resendWebhookEvents')
+  io.replay.mockImplementationOnce(webhook.replayPendingResendEventsForMessage)
+  const commit = io.db.transaction.bind(io.db)
+  io.send.mockImplementationOnce(async () => {
+    const event = await webhook.processResendWebhookEvent({
+      type: 'email.delivered', created_at: new Date().toISOString(), data: { email_id: receipt.providerMessageId },
+    } as never, { id: 'early-delivery', timestamp: '1', signature: 'v1,x' })
+    expect(event.pendingCorrelation).toBe(true)
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      await commit(callback)
+      throw new Error('after_commit')
+    })
+    return receipt
+  })
+  try {
+    expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+    expect(await state()).toMatchObject({ log_status: 'delivered', log_receipt: receipt.providerMessageId })
+    const events = await io.db.query("select processed_at is not null processed from communication_log_events where provider_event_id='early-delivery'")
+    expect(events.rows).toEqual([{ processed: true }])
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['same', 'other'])('två anrop före första köläggningen behåller samma underlag och ett enda utskick (%s)', async recipient => {
+  const request = { ...testInput, customerId: scope.customerId }
+  const commit = io.db.transaction.bind(io.db)
+  io.onInsert.mockImplementationOnce(target => {
+    if (target !== 'communication_logs' && target !== 'gridex_queue_company_email_v1') return
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      const row = await commit(callback)
+      await sendCompanyEmail({ ...request, to: recipient === 'same' ? request.to : 'other@example.invalid' })
+      return row
+    })
+  })
+  try {
+    await sendCompanyEmail(request)
+    await testTick()
+    const rows = await io.db.query(`select t.to_email,c.recipient_email,c.provider_message_id from tenant_email_outbox t
+      join communication_logs c on c.id=t.communication_log_id where t.email_type='test_email'`)
+    expect(rows.rows).toEqual([{ to_email: request.to, recipient_email: request.to, provider_message_id: receipt.providerMessageId }])
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it('ett äldre misslyckat försök får aldrig leverera till ett tidigare adressval efter nytt omtag', async () => {
+  const request = { ...testInput, customerId: scope.customerId }
+  await sendCompanyEmail(request)
+  const prior = await io.db.query<{id: string}>("update tenant_email_outbox set max_attempts=1 where email_type='test_email' returning id")
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  expect(await testTick()).toMatchObject({ failed: 1 })
+  const current = await sendCompanyEmail({ ...request, to: 'other@example.invalid' })
+  expect(current.ok).toBe(true)
+  expect((await sendTenantEmailNow(prior.rows[0].id)).ok).toBe(false)
+  expect(io.send).toHaveBeenCalledTimes(1)
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(2)
+  expect(io.send).toHaveBeenLastCalledWith(expect.objectContaining({ to: 'other@example.invalid' }))
+  expect(await io.db.query('select recipient_email,provider_message_id from communication_logs where id=$1', [current.log.id]))
+    .toMatchObject({ rows: [{ recipient_email: 'other@example.invalid', provider_message_id: receipt.providerMessageId }] })
+})
+
+it('låser rätt bolag, logg, version och mottagare i en transaktion', async () => {
+  const grant = await io.db.query(`select rolname from pg_roles where rolname in ('service_role','anon','authenticated')
+    and has_function_privilege(oid,'public.gridex_queue_company_email_v1(uuid,jsonb,jsonb,text)','execute')`)
+  expect(grant.rows).toEqual([{ rolname: 'service_role' }])
+  await io.db.query(`insert into public.communication_logs(id,company_id,status,event_key,template_key,idempotency_key,recipient_email)
+    values ($1,$2,'failed','test_email','test_email','test-key','recipient@example.invalid')`, [id(45),scope.companyId])
+  const log = { id: id(45), company_id: scope.companyId, status: 'queued', event_key: 'test_email', template_key: 'test_email',
+    idempotency_key: 'test-key', recipient_email: testInput.to, subject: 'Test' }
+  const outbox = { id: id(46), company_id: scope.companyId, communication_log_id: log.id, email_type: 'test_email',
+    to_email: testInput.to, from_email: sender.from, subject: 'Test', html_body: 'Test', status: 'queued' }
+  const reserve = (change = {}, prior = {}) => supabaseService.rpc('gridex_queue_company_email_v1', {
+    p_company_id: scope.companyId, p_log: { ...log, ...prior }, p_outbox: { ...outbox, ...change }, p_expected_status: 'failed',
+  })
+  expect((await reserve({ company_id: id(11) })).error?.code).toBe('42501')
+  expect((await reserve({ to_email: 'other@example.invalid' })).error?.code).toBe('22023')
+  expect((await reserve({}, { expected_revision: id(99) })).data).toBeNull()
+  expect((await reserve({ id: mail })).error?.code).toBe('23505')
+  expect((await io.db.query('select status from communication_logs where id=$1', [log.id])).rows).toEqual([{ status: 'failed' }])
+  expect(await reserve()).toMatchObject({ error: null, data: { id: log.id, status: 'queued', metadata: { company_email_revision: outbox.id } } })
+  expect((await reserve()).data).toBeNull()
+  expect(await testState()).toHaveLength(1)
+})
+
+it('en samtidig ny köpost vinner mellan adresskontroll och manuell reservation', async () => {
+  const request = { ...testInput, customerId: scope.customerId }
+  const first = await sendCompanyEmail(request)
+  const prior = await io.db.query<{id: string}>("update tenant_email_outbox set max_attempts=1 where email_type='test_email' returning id")
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  expect(await testTick()).toMatchObject({ failed: 1 })
+  const commit = io.db.transaction.bind(io.db)
+  io.onLogRead.mockImplementationOnce(() => {
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      const row = await commit(callback)
+      await sendCompanyEmail({ ...request, to: 'other@example.invalid' })
+      return row
+    })
+  })
+  try {
+    expect((await sendTenantEmailNow(prior.rows[0].id)).ok).toBe(false)
+    expect(await markCommunicationFailed(first.log.id, 'late_failure', scope.companyId, prior.rows[0].id)).toBeNull()
+    expect(io.send).toHaveBeenCalledTimes(1)
+    expect((await io.db.query('select status,lock_token from tenant_email_outbox where id=$1', [prior.rows[0].id])).rows)
+      .toEqual([{ status: 'failed', lock_token: null }])
+    expect(await testTick()).toMatchObject({ sent: 1 })
+    expect(io.send).toHaveBeenLastCalledWith(expect.objectContaining({ to: 'other@example.invalid' }))
+  } finally { vi.restoreAllMocks() }
+})
+
+it('bevarar manuellt omtag av samma köpost med samma mottagare', async () => {
+  await sendCompanyEmail(testInput)
+  const prior = await io.db.query<{id: string}>("update tenant_email_outbox set max_attempts=1 where email_type='test_email' returning id")
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  expect(await testTick()).toMatchObject({ failed: 1 })
+  expect(await sendTenantEmailNow(prior.rows[0].id)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+  expect(await testState()).toEqual([{ status: 'sent', log_status: 'sent', log_receipt: receipt.providerMessageId }])
+  expect(io.send).toHaveBeenCalledTimes(2)
+  expect(io.send.mock.calls[0][0].idempotencyKey).toEqual(io.send.mock.calls[1][0].idempotencyKey)
+})
+
+it('visar lagrat kvitto utan kommunikationslogg vid tappat svar efter skrivning', async () => {
+  await io.db.query("update tenant_email_outbox set communication_log_id=null,email_type='customer_notice' where id=$1", [mail])
+  const commit = io.db.transaction.bind(io.db)
+  io.send.mockImplementationOnce(async () => {
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      await commit(callback)
+      throw new Error('after_commit')
+    })
+    return receipt
+  })
+  try {
+    expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+    expect(io.send).toHaveBeenCalledTimes(1)
+    expect(io.event).not.toHaveBeenCalled()
+  } finally { vi.restoreAllMocks() }
+})
+
+it('testknappen föregriper inte ett schemalagt omtag när första körningen redan fått ett övergående fel', async () => {
+  const form = new FormData()
+  form.set('company_id', scope.companyId)
+  form.set('to', testInput.to)
+  const commit = io.db.transaction.bind(io.db)
+  io.send.mockRejectedValueOnce(new Error('temporary_failure'))
+  io.onInsert.mockImplementation(target => {
+    if (target !== 'tenant_email_outbox') return
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      const row = await commit(callback)
+      await testTick()
+      return row
+    })
+  })
+  try {
+    await expect(sendCompanyTestEmailAction(form)).rejects.toThrow(/\?error=/)
+    expect(await testState()).toEqual([{ status: 'queued', log_status: 'queued', log_receipt: null }])
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
 })
