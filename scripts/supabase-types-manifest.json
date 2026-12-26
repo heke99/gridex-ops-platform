@@ -1,9 +1,9 @@
 {
   "generated_types": "supabase/database.types.ts",
-  "generated_at": "2026-12-26T22:02:22.698248+00:00",
-  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 52014627034",
-  "sha256": "bbbc016134831d8b370871f07ea62031bbaadd79737a852958487773912f08d1",
-  "latest_migration": "20270120679001_answers_in_arrival_order.sql",
+  "generated_at": "2026-12-26T23:35:20.701959+00:00",
+  "generated_with": "Supabase CLI 2.101.0 canonical replay, GitHub Actions 52025168961",
+  "sha256": "81bf74039b1b9a9adf25e3995d2e66f6fe0cdd9f0f1dfc4193efedbf3d3e5fb6",
+  "latest_migration": "20270120679061_customer_decision_company.sql",
   "latest_migration_schema_effect": "Ediel R44.3 combined delivery (20261222100000 to 20261223920100): S-mode request ledger and retention, disconnection reviews, switch T24 evidence, metering report times, last-resort supply cases, rule and deadline reviews, producer mandates, certificate renewal cases, held packaging CONTRL releases, protected customer register with row policies, alarm mail, billing underlay corrections and production NOT NULL alignment; 20261223910000 itself grants company admin permissions to the owner role as rows only; 20261223920000 lets ediel_messages.message_standard hold email for mail that cannot be read; 20261223920100 drops 90 client policies on tables where no client role has any privilege left; 20261222060000 lets the staff role normalizer recognise owner and keeps OPS's own user management (channel ops) unchanged for owner; R44.5.6 collection 1 keeps a decided rule review on its own edition, requires a new interruption review for a change at the same instant, returns next update and last failure for each CRL source, and records leading zero rejections without changing earlier syntax decisions; Z15C keeps a revoked or expired permission closed, and a permission ended without our own termination is reviewed by a handler; adds the protection class of a protected customer, the one released copy of a corrected billing underlay and the shared new-business decision with its gate, delivered off; 20261226300000 lets eleven readers of a received Z02 ignore a blank country and adds z02_readable_wire_v1; samling 5 adds supply reception (1.2), metering retention period (2.16), the Z18V send date and Z13 subtype (2.20), proof of loss before a resend (2.13) and expands billing rows once; 20261226700000 adds the registered supply basis, 20261226800000 reads the 24-hour steps of a switch from its messages, 20261227100000 adds same-day termination notices and 20261230700000 publishes the rule edition; wrong-recipient answers, erasure (off) and log redaction; energy sharing V requests; clients can no longer create termination notice tasks; T24 correction key scoped by company; wrong-recipient answers, erasure (off) and log redaction; energy sharing V requests; clients can no longer create termination notice tasks; held notices, same-customer Z15 check, local close of history permissions, corrected customer details and future start day; held notices, same-customer Z15 check, local close of history permissions, corrected customer details, future start day and super admin approval of the portal proof; collection 8 keeps an approved company live after system updates, opens the send gate per approved actor test, holds new business until the test is approved and watches the deadlines; reads a rejected sender from its reason code alone and renames a subquery in the waiting queue; opens UTILTS and reply routes through an approved handler, adds the transport release checks and the certificate revocation and held message alarms; Collection 11 adds the production company foundation, agent onboarding, metering access and the reviewed R44.5.6 parts; PRODAT 27.A is accepted from 1 April 2027 and repeated sharing holds require a new decision; all parts of collections 10 and 11 are included; all parts of collections 10 and 11 are included; collection 12 (20270120500000 to 20270120596000) adds the PRODAT 27A editions and reply profiles, the outbox order and holds, late supply grounds, held endings, the balance party and consumption reviews, internal job periods and the review resolutions; 20270120540091 gives the producer handler table its company guard, lets the two metering views read as the invoker and drops one inert policy; Collection 13 adds the former-customer billing period, E66 ownership review, unsent Z03H replacement, portal move-out and billing month, and reply-profile functions; The reference editions backfill adds rows only and leaves the schema unchanged; The reply guide check reads the edition of the original from the text with its spacing cleaned; missing-installation evidence again requires accepted shared parts, and the portal month reads only the requested customers; 602000 keeps an empty received original and names a malformed installation list; Samling 14: slutfört avsändargodkännande, arkivkopia och prisunderlag för inskannade avtal, kundnummerserie, fakturering före planerat slut, gemensamma nätägare och egen dubblettkontroll av mätvärdesnummer; Collection 15: stepwise metering, acknowledgements, review cases and billing corrections.",
   "composition_capture_pending": false,
   "capture": {
@@ -2272,24 +2272,24 @@
   },
   "active_generated_outputs_origin": {
     "kind": "genuine_successful_ordinary_capture_RAW3_ONLY",
-    "source_head": "5423b7f8d0358a76a8e1fc2f9ac80e92197273e3",
-    "source_tree": "2ad52d0d4756a3a7b78b63820bf7e54c81b72a9b",
+    "source_head": "aabdf60b0bb3da4d3f7da3847b427e5217261ea1",
+    "source_tree": "56bf005798730aacab54b9481e0d9afc88a37687",
     "workflow_path": ".github/workflows/staff-api-schema-capture.yml",
-    "workflow_run_id": 52014627034,
-    "workflow_job_id": 160824711653,
+    "workflow_run_id": 52025168961,
+    "workflow_job_id": 160858394054,
     "attempt": 1,
-    "artifact_id": 17937504460,
-    "artifact_name": "staff-schema-capture-5423b7f8d0358a76a8e1fc2f9ac80e92197273e3",
-    "artifact_archive_sha256": "5ecac7f786a7887698310e1d735494fb007c6c99bb0769e9c6914929d8fef847",
-    "artifact_archive_bytes": 3205388,
-    "capture_receipt_sha256": "d2e07b669c7f30d8afe42f5d5602ce29bd51d9aaa8e7b83d34a8200a6c0cf206",
+    "artifact_id": 17940869954,
+    "artifact_name": "staff-schema-capture-aabdf60b0bb3da4d3f7da3847b427e5217261ea1",
+    "artifact_archive_sha256": "16416884179a425191aeb3aa1ce0def290aa6ea5c86a9c198946de0a67657a15",
+    "artifact_archive_bytes": 3207260,
+    "capture_receipt_sha256": "5e8903b9b9fec4ed0e5843994aeb3b0d1439d673796a7f56548c1d761d8714ce",
     "raw_output_sha256": {
-      "schema.sql": "df5c9e516960c653b74024be76de5e88d1baf10f67215ccf2847708001b515f7",
-      "database.types.ts": "bbbc016134831d8b370871f07ea62031bbaadd79737a852958487773912f08d1",
-      "schema.fingerprint.json": "17897421b264fae943dc93235cb9cd104705a0248475aa559467f7562c35445e"
+      "schema.sql": "35ac86e8e7d2f5439def9f6bd8cdd5bd517c4f7fe0466fb11e2d53a033e12dc1",
+      "database.types.ts": "81bf74039b1b9a9adf25e3995d2e66f6fe0cdd9f0f1dfc4193efedbf3d3e5fb6",
+      "schema.fingerprint.json": "34c2c8ebf773e2bd0d8a9d66d903bbd156ca575b7321c99bd958fc99edaf004e"
     },
-    "schema_fingerprint": "40d9106181618cb57fd022537b126f5d1cc79272e59139473d6b236f669198d1",
-    "actual_capture_completed_at": "2026-12-26T22:02:22.698248+00:00",
+    "schema_fingerprint": "fa26b98fd122cfb6fe8db66870b2bfe52b96836e185989f7f3d304e07b7daf5f",
+    "actual_capture_completed_at": "2026-12-26T23:35:20.701959+00:00",
     "workflow_job_conclusion": "success",
     "epoch_attestation_enabled": false,
     "native_tests": "NOT_RUN",
@@ -2300,8 +2300,8 @@
     "whole_approval": false,
     "migration_source": {
       "algorithm": "gridex-supabase-replay-source-v2",
-      "count": 2350,
-      "sha256": "2e2c9c36008496996cd3bdfbc74275b2ecd3f9d7ac724c6a2aecf7bb2b98f4df"
+      "count": 2352,
+      "sha256": "064808789037504d5d04f305a0899b0f589aa306dac0f48c5fad781d80e9cd30"
     }
   },
   "pre_20261215_ops1474_active_generated_outputs_origin": {
