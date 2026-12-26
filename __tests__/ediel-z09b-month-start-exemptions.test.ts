@@ -33,7 +33,7 @@ describe('Z09B månadsstart med steg 3:s undantag', () => {
     expect(io.route).not.toHaveBeenCalled()
   })
 
-  it.each(['brp_loss_restoration', 'late_z04_same_start'])('undantaget %s släpper en Z09B mitt i månaden vidare till rutten', async exemption => {
+  it.each(['brp_loss_restoration', 'late_z04_same_start', 'z04_supply_start'])('undantaget %s släpper en Z09B mitt i månaden vidare till rutten', async exemption => {
     io.basis = { status: 'authorized', companyId: company, eventId: event, environment: 'test', effectiveAt: '2027-02-15T00:00:00+01:00' }
     io.rpc.mockResolvedValue({ data: exemption, error: null })
     await expect(prepareAndQueueBrpChangeZ09(input)).rejects.toBe(routeReached)

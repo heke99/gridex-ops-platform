@@ -9,7 +9,7 @@ import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegist
 import { isRequeueableOutboundStatus, readEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 import { prepareEdielOutboundOwnerWitness } from '@/lib/ediel/core/outboundOwnerWitness'
 import { requireEdielSourceRulePackEvidence, type EdielSourceRulePackEvidence } from '@/lib/ediel/core/sourceRulePackEvidence'
-import { ownSendDeadlinePassed } from '@/lib/ediel/outbox/ownSendDeadline'
+import { ownSendStop } from '@/lib/ediel/outbox/ownSendStop'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -70,7 +70,8 @@ export async function requeueEdielOutboundWithNewInterchange(input: {
   if (!isRequeueableOutboundStatus(outbox.status) && message.status !== 'delivery_uncertain') throw new Error('ediel_requeue_status_not_requeueable')
 
   // Kopian får en ny skapandetid. Fristen prövas därför mot originalet, så att en omsändning inte öppnar ett stängt fönster.
-  if (ownSendDeadlinePassed(message)) throw new Error('ediel_requeue_deadline_passed')
+  const stop = await ownSendStop(message as Parameters<typeof ownSendStop>[0])
+  if (stop) throw new Error(stop.kind === 'deadline' ? 'ediel_requeue_deadline_passed' : 'ediel_requeue_deadline_unknown')
 
   // Alla egna reserverade referenser förnyas (UNB, UNH, BGM, IDE, RFF+DM);
   // databasen kontrollerar att innehållet i övrigt är originalets.

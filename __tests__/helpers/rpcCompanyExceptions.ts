@@ -98,6 +98,7 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_require_outbound_reply_basis_v1', 'gridex_step_mixed_e66_worker_v1', 'gridex_sync_current_e66_request_v1',
     'gridex_read_sent_e73_period_v1', 'gridex_switch_follow_up_v1', 'gridex_find_scheduled_e66_request_retry_v1',
     'gridex_finish_area_reply_v1', 'gridex_resolve_ediel_review_v1', 'gridex_commit_e66_point_delivery_v1'),
+  ediel_brp_change_message_exemption_v1: 'Svarar bara för ett Z09B som gjorts av en godkänd ändring i bolaget. Eget, okänt och främmande id prövas med hela underlaget i r4456-z09b-supply-start.',
   gridex_release_held_packaging_contrl_v1: 'Tar bara ett brev utan bolag med en komplett plan. Ett brev som redan hör till ett bolag, även det egna, ger samma svar som ett som inte finns.',
   ...each('Kräver ett arkiverat och granskat källdokument. Provraden stannar på dokumentkontrollen.',
     'ediel_archive_bi_network_registry_source_v1', 'ediel_review_bi_network_registry_source_v1', 'ediel_archive_contract_original_source_v1',

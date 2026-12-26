@@ -13,7 +13,7 @@ import { claimEdielOutboxItem } from '@/lib/ediel/outbox/claimOutboxItems'
 import { projectSentEdielSourceState } from '@/lib/ediel/outbox/projectSentSources'
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { edielNewBusinessRefusal } from '@/lib/tenant/newBusinessGate'
-import { OWN_SEND_DEADLINE_PASSED, ownSendDeadlinePassed } from '@/lib/ediel/outbox/ownSendDeadline'
+import { ownSendStop } from '@/lib/ediel/outbox/ownSendStop'
 import { expiredQueuedProdat } from '@/lib/ediel/rulebook/expiredQueuedProdat'
 import { prodatEditionExpired } from '@/lib/ediel/rulebook/prodatRulePackEdition'
 import { createInboundMailTask } from '@/lib/inbound-mail/inboundTaskFactory'
@@ -302,8 +302,15 @@ export async function sendOutboxItem(params: {
       return { status: 'blocked', messageId: null, error: sendLockReason }
     }
     // The message may have waited while the mailbox was down. A closed send window is never passed by sending late.
-    const deadlinePassed = isResponse ? null : ownSendDeadlinePassed(message)
-    if (deadlinePassed) throw new Error(`${OWN_SEND_DEADLINE_PASSED}: ${deadlinePassed}`)
+    const stop = isResponse ? null : await ownSendStop(message)
+    if (stop?.kind === 'deadline') throw new Error(stop.reason)
+    // Whether the deadline applies could not be read. The row waits in the queue and is asked again; it is never failed for that.
+    if (stop) {
+      await updateOutboxStatus({ outboxItemId: params.outboxItemId, sendAttemptId, workerId,
+        payload: { status: 'queued', last_error: stop.reason, locked_at: null, locked_by: null,
+          updated_by: params.actorUserId, updated_at: new Date().toISOString() } })
+      return { status: 'blocked', messageId: null, error: stop.reason }
+    }
     // Steg 4: per-counterparty SMTP throttle. Receipts are exempt (30-minute
     // deadline). A throttled row is only delayed: it goes back to queued, the
     // database holds it for a short wait (5–120 s) and the ordinary queue takes

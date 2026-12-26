@@ -18,7 +18,7 @@ async function brpChangeNoticeExemption(companyId: string, eventId: string) {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: 'ediel_brp_change_notice_exemption_v1', args: { p_company_id: string; p_event_id: string }) => PromiseLike<{ data: unknown; error: unknown }>
   const { data, error } = await rpc('ediel_brp_change_notice_exemption_v1', { p_company_id: companyId, p_event_id: eventId })
   if (error) throw error
-  return data === 'brp_loss_restoration' || data === 'late_z04_same_start' ? data : null
+  return data === 'brp_loss_restoration' || data === 'late_z04_same_start' || data === 'z04_supply_start' ? data : null
 }
 
 // The late-Z04 RPC checks this supply source against the event's company
