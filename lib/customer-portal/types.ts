@@ -194,6 +194,7 @@ export type CustomerPortalContractRow = {
   signed_at: string | null
   monthly_fee_sek: number | null
   invoice_fee_sek: number | null
+  energy_direction?: string | null
   start_fee_sek: number | null
   admin_fee_sek: number | null
   break_fee_sek: number | null

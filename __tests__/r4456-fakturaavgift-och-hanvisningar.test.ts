@@ -8,7 +8,7 @@ import { invoiceLawPanel } from '@/app/admin/operations/lagkrav/invoiceLawPanel'
 import ContractOfferAdminForm from '@/components/admin/contracts/ContractOfferAdminForm'
 import { hasInvoiceFee } from '@/components/admin/contracts/InvoiceFeeNotice'
 import { parseInvoiceReferenceForm, readInvoiceReference } from '@/lib/billing/invoiceReferenceModel'
-import { OFFER_INVOICE_FEE_MESSAGE, invoiceFeeRefused, offerHasInvoiceFee, INVOICE_FEE_NOTICE, isInvoiceFeeRefusal, swedishDay } from '@/lib/customer-contracts/invoiceFeeRule'
+import { OFFER_INVOICE_FEE_MESSAGE, invoiceFeeRefused, offerHasInvoiceFee, INVOICE_FEE_NOTICE, isInvoiceFeeRefusal, lockedLinesHaveInvoiceFee, swedishDay } from '@/lib/customer-contracts/invoiceFeeRule'
 import type { ContractOfferRow } from '@/lib/customer-contracts/types'
 import { listOffersWithInvoiceFee, listInvoiceFeeContracts } from '@/lib/customer-contracts/invoiceFeeReview'
 
@@ -26,6 +26,7 @@ function database(tables: Record<string, Row[]>, failing: string[] = []): Supaba
       select: () => query, order: () => query, limit: (n: number) => { limit = n; return query },
       eq: (key: string, value: unknown) => filter(row => row[key] === value), is: (key: string) => filter(row => row[key] == null),
       in: (key: string, values: unknown[]) => filter(row => values.includes(row[key])), neq: (key: string) => filter(row => Array.isArray(row[key]) && (row[key] as unknown[]).length > 0), gt: (key: string, value: number) => filter(row => Number(row[key] ?? 0) > value),
+      contains: (key: string, value: Record<string, unknown[]>) => filter(row => Object.entries(value).every(([field, wanted]) => wanted.every(item => ((row[key] as Record<string, unknown[]> | undefined)?.[field] ?? []).includes(item)))),
       maybeSingle: async () => { const r = result(); return { data: r.data?.[0] ?? null, error: r.error } },
       then: (done: (value: unknown) => unknown) => Promise.resolve(result()).then(done),
     }
@@ -39,8 +40,19 @@ const tables = {
     contract('a1', 'A'), contract('a2', 'A', { invoice_fee_sek: 0 }), contract('a3', 'A', { status: 'terminated' }),
     contract('a4', 'A', { invoice_fee_sek: null, price_snapshot: { invoice_fee_sek: 25 } }), contract('a5', 'A', { invoice_fee_sek: null, price_snapshot: {} }), contract('b1', 'B'),
     contract('a6', 'A', { invoice_fee_sek: 0, optional_fee_lines: [{ label: 'Pappersfaktura', amount: 39 }] }), contract('a7', 'A', { energy_direction: 'production' }),
+    // Frysta rader från före 25.18c säger inte att tillägget bara gäller papper. Det står i mallen.
+    contract('a8', 'A', { invoice_fee_sek: 0, price_plan_version_id: 'v1', price_snapshot: { price_components: [{ name: 'Utskick', amount: 39, metadata: { component_reference: 'extra_ref_1' } }] } }),
+    contract('a9', 'A', { invoice_fee_sek: 0, price_plan_version_id: 'v2', price_snapshot: { price_components: [{ name: 'Utskick', amount: 39, metadata: { component_reference: 'extra_ref_1' } }] } }),
+    contract('b8', 'B', { invoice_fee_sek: 0, price_plan_version_id: 'v1', price_snapshot: { price_components: [{ name: 'Utskick', amount: 39, metadata: { component_reference: 'extra_ref_1' } }] } }),
   ],
-  contract_offers: [offer('m1', 'A'), offer('m2', 'A', { customer_type: 'business' }), offer('m3', 'A', { invoice_fee_sek: 0 }), offer('m4', 'A', { is_active: false }), offer('m5', 'B'), offer('m6', 'A', { invoice_fee_sek: 0, optional_fee_lines: [{ label: 'Pappersfaktura', amount: 39 }] }), offer('m7', 'A', { energy_direction: 'production' })],
+  contract_offers: [offer('m1', 'A'), offer('m2', 'A', { customer_type: 'business' }), offer('m3', 'A', { invoice_fee_sek: 0 }), offer('m4', 'A', { is_active: false }), offer('m5', 'B'), offer('m6', 'A', { invoice_fee_sek: 0, optional_fee_lines: [{ label: 'Pappersfaktura', amount: 39 }] }), offer('m7', 'A', { energy_direction: 'production' }),
+    offer('m9', 'A', { invoice_fee_sek: 0, commercial_snapshot: { commercial_components: [{ component_reference: 'extra_ref_1', component_code: 'extra_1', customer_name: 'Utskick', amount: 39, conditions: { invoice_delivery_methods: ['paper'] } }] } }),
+    offer('m10', 'A', { invoice_fee_sek: 0, commercial_snapshot: { price_components: [{ component_code: 'monthly_fee', name: 'Månadsavgift inkl. fakturaavgift', amount: 49 }] } }),
+  ],
+  price_components: [
+    { id: 'p1', company_id: 'A', price_plan_version_id: 'v1', component_reference: 'extra_ref_1', amount: 39, conditions: { invoice_delivery_methods: ['paper'] } },
+    { id: 'p2', company_id: 'A', price_plan_version_id: 'v2', component_reference: 'extra_ref_1', amount: 39, conditions: { invoice_delivery_methods: ['email', 'paper'] } },
+  ],
   companies: [
     { id: 'A', billing_settings: {}, support_email: 'kund@prov.test', phone: null },
     { id: 'B', billing_settings: { invoice_reference: { revision: 2, information_url: 'https://prov.example.test/info', terms_url: 'https://prov.example.test/avtal', advice_contact: 'Rådgivning, prov' } }, support_email: 'b@prov.test', phone: '010-000 00 00' },
@@ -77,13 +89,28 @@ describe('regeln', () => {
   })
 })
 
+describe('ett låst pris med avgift', () => {
+  const line = (more: Row) => ({ line_type: 'custom_addon', description: 'Rad', amount_ex_vat: 39, metadata: {}, ...more })
+  it.each<[string, Row, boolean]>([
+    ['fakturaavgift', { line_type: 'invoice_fee', description: 'Fakturaavgift' }, true],
+    ['pappersfaktura i en preliminär faktura', { description: 'Preliminär – uppskattad förbrukning 2026-11 – Pappersfaktura' }, true],
+    ['tillägg som bara gäller papper', { description: 'Utskick', metadata: { conditions: { invoice_delivery_methods: ['paper'] } } }, true],
+    ['rad från prismotorn', { line_type: undefined, amount_ex_vat: undefined, componentType: 'invoice_fee', amountSekExVat: 19 }, true],
+    ['månadsavgift', { line_type: 'fixed_monthly_fee', description: 'Månadsavgift inkl. fakturaavgift' }, false],
+    ['avgift med 0 kr', { line_type: 'invoice_fee', amount_ex_vat: 0 }, false],
+    ['krediterad avgift', { line_type: 'invoice_fee', amount_ex_vat: -19 }, false],
+    ['påminnelse', { description: 'Påminnelseavgift' }, false],
+  ])('%s', (_name, row, expected) => expect(lockedLinesHaveInvoiceFee([line(row)])).toBe(expected))
+  it('läser en tom körning som utan avgift', () => expect([lockedLinesHaveInvoiceFee([]), lockedLinesHaveInvoiceFee(null)]).toEqual([false, false]))
+})
+
 describe('listorna, bolag för bolag', () => {
   it('visar bara det egna bolagets avtal och mallar med avgift', async () => {
     const listed = await listInvoiceFeeContracts(database(tables), 'A')
-    expect(listed.contracts.map(row => [row.id, row.feeSek])).toEqual([['a1', 19], ['a4', 25], ['a6', 39]])
+    expect(listed.contracts.map(row => [row.id, row.feeSek])).toEqual([['a1', 19], ['a4', 25], ['a6', 39], ['a8', 39]])
     expect(listed.complete).toBe(true)
     expect((await listInvoiceFeeContracts(database(tables), 'B')).contracts.map(row => row.id)).toEqual(['b1'])
-    expect((await listOffersWithInvoiceFee(database(tables), 'A')).map(row => row.id)).toEqual(['m1', 'm2', 'm6'])
+    expect((await listOffersWithInvoiceFee(database(tables), 'A')).map(row => row.id)).toEqual(['m1', 'm2', 'm6', 'm9'])
   })
   it('säger till när alla avtal inte ryms', async () => {
     const many = { customer_contracts: Array.from({ length: 201 }, (_, n) => contract(`c${n}`, 'A')) }

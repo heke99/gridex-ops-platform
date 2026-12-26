@@ -234,7 +234,7 @@ export default async function PortalContractsPage({
               </div>
               <div>
                 Fakturaavgift:{" "}
-                <strong>{formatSek(contract.invoice_fee_sek)}</strong>
+                <strong>{(contract.invoice_fee_sek ?? 0) > 0 && contract.energy_direction !== "production" ? "tas inte ut" : formatSek(contract.invoice_fee_sek)}</strong>
               </div>
               <div>
                 Påslag:{" "}

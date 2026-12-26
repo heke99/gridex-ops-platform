@@ -764,6 +764,9 @@ export function commercialComponentAsPriceComponent(
       site_count: input.siteCount,
       accounting_classification: component.accounting_classification,
       invoice_line_name: component.invoice_line_name,
+      // Villkoren och kundens namn avgör om tillägget är en avgift för fakturan (invoiceFeeRule).
+      customer_name: component.customer_name,
+      conditions: component.conditions,
     },
   };
 }

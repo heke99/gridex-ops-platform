@@ -19,7 +19,9 @@ vi.mock('@/lib/billing/invoiceReadiness', () => ({
 vi.mock('@/lib/pricing/engine', () => ({
   calculatePricingPreviewForUnderlay: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { status: 'success' } },
   calculatePricingPreviewForBillingMonth: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { underlays: 1, errors: [] } },
-  lockPricingPreview: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId) },
+}))
+vi.mock('@/lib/pricing/lockFreshPreview', () => ({
+  lockFreshPricingPreview: async ({ companyId }: { companyId: string }) => { state.effects.push(companyId); return { ok: true, pricingRunId: 'run' } },
 }))
 import { POST as generate } from '@/app/api/internal/billing/generate-underlay/route'
 import { GET as readLock, POST as writeLock } from '@/app/api/internal/billing/period-locks/route'

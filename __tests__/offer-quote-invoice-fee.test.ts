@@ -170,6 +170,21 @@ describe("website quote invoice fee", () => {
     await expect(quote()).resolves.toMatchObject({ lines: expect.any(Array) });
   });
 
+  it("tests the offer against the template's own additions, whatever the invoice row is called", async () => {
+    const published = (methods: string[]) => {
+      const row = offer(0);
+      row.pricing_snapshot = { ...row.pricing_snapshot, commercial_components: [
+        { component_reference: "extra_ref_1", component_code: "extra_1", component_type: "addon", customer_name: "Utskick", amount: 39, unit: "sek_invoice", conditions: { invoice_delivery_methods: methods } },
+      ] };
+      return row;
+    };
+    const quote = () => calculateOfferQuote({ client, offerReference: "offer_quote_v1", priceArea: "SE3", annualConsumptionKwh: 5000, startDate: "2026-09-01", customerType: "private" });
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(published(["paper"]));
+    await expect(quote()).rejects.toMatchObject({ code: "invoice_fee_not_allowed" });
+    vi.mocked(resolvePublicContractOffer).mockResolvedValue(published(["email", "paper"]));
+    await expect(quote()).resolves.toMatchObject({ lines: expect.any(Array) });
+  });
+
   it("includes a fee that is hidden on the card in quote lines", async () => {
     vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(0));
     vi.mocked(resolvePricingConfiguration).mockResolvedValue({ vatRate: 0.25, baseComponents: [], warnings: [], priceComponents: [{

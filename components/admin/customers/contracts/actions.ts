@@ -14,6 +14,7 @@ import {
   INVOICE_FEE_REFUSED_MESSAGE,
   OFFER_INVOICE_FEE_REFUSED_MESSAGE,
   invoiceFeeRefused,
+  offerFeeRows,
   isInvoiceFeeRefusal,
 } from '@/lib/customer-contracts/invoiceFeeRule'
 import { importSignedAgreementForContract } from '@/lib/customer-contracts/importSignedAgreement'
@@ -644,7 +645,7 @@ export async function createContractFromOfferAction(formData: FormData) {
   }
   const consentError = staffDynamicPriceConsentError(formData, signingChoice, offer.contract_type)
   if (consentError) return consentError
-  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offer.optional_fee_lines, agreedOn: signingChoice.signedDate })) {
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: offer.invoice_fee_sek, components: offerFeeRows(offer), agreedOn: signingChoice.signedDate })) {
     return { status: 'invalid' as const, message: OFFER_INVOICE_FEE_REFUSED_MESSAGE, field: 'contract_offer_id' }
   }
   const status: CustomerContractRow['status'] = signingChoice.createStatus
