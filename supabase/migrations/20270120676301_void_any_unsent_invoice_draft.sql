@@ -91,7 +91,10 @@ BEGIN
  SELECT * INTO c FROM public.customer_invoices x WHERE (x.company_id, x.id, x.billing_underlay_id) = (p_company_id, p_invoice_id, u.id) FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_not_found' USING ERRCODE = 'P0002'; END IF;
  -- Ett dubbelklick, även ett som väntade på det första.
- IF c.status = 'void' THEN RETURN jsonb_build_object('invoiceId', c.id, 'existing', true); END IF;
+ IF c.status = 'void' THEN
+  v_hold := gridex_billing_source.underlay_finance_hold_v1(p_company_id, u.id);
+  RETURN jsonb_build_object('invoiceId', c.id, 'releasedPricingRuns', 0, 'remainingHold', v_hold, 'existing', true);
+ END IF;
  IF c.status <> 'draft' OR c.invoice_number IS NOT NULL THEN RAISE EXCEPTION 'invoice_draft_void_not_draft' USING ERRCODE = '55000'; END IF;
  -- Ett rättat underlag avgörs i sin uppgift, som också följer upp omräkningen.
  IF gridex_billing_source.open_correction_reason_v1(p_company_id, u.id) IS NOT NULL THEN RAISE EXCEPTION 'invoice_draft_void_use_task' USING ERRCODE = '55000'; END IF;
