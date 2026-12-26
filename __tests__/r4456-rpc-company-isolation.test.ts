@@ -128,7 +128,7 @@ describe('bolagsgränsen i databasfunktionerna', () => {
   }, 120_000)
 })
 
-// Fallen ovan byter ett id i taget. Här prövas de lägen som de inte når i de elva funktionerna från 20270120650001.
+// Fallen ovan byter ett id i taget. Här prövas de lägen som de inte når i de elva funktionerna från 20270120649101 och 20270120650001.
 describe('bolagsprövningen i tjänstens egna funktioner', () => {
   const call = async (name: string, args: Row, prepare = '') => {
     const signature = surface.find(item => item.name === name)!
