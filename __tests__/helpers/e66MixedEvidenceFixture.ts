@@ -48,9 +48,10 @@ const grantInputs = `
     $$SELECT $1#>>'{metering,capability}'='write'$$;
   CREATE TABLE fixture_reasons(tx text,reason text,received text);
   INSERT INTO fixture_reasons SELECT transaction_id,'E23','E23' FROM gridex_utilts_binding.contracts;
-  CREATE FUNCTION gridex_ediel_services.periodic_reason_projection_v1(uuid,text,uuid) RETURNS jsonb
-    LANGUAGE sql AS $$SELECT jsonb_build_object('expectedReasons',jsonb_agg(jsonb_build_object(
-      'transactionId',tx,'reasonCode',reason,'receivedReasonCode',received))) FROM public.fixture_reasons$$;
+  CREATE FUNCTION gridex_ediel_services.periodic_reason_series_v1(uuid,text,uuid) RETURNS jsonb
+    LANGUAGE sql AS $$SELECT jsonb_build_object('status','judged','series',jsonb_agg(jsonb_build_object(
+      'transactionId',tx,'holdReason',null,'reasonCode',reason,'receivedReasonCode',received))) FROM public.fixture_reasons$$;
+  ${routine('gridex_ediel_services.require_own_periodic_reason_v1')}
   ${routine('gridex_ediel_services.require_periodic_reason_v1')}
   ${routine('gridex_ediel_services.require_periodic_outcome_v1')}
   ${routine('gridex_received_sources.require_utilts_transaction_v1')}

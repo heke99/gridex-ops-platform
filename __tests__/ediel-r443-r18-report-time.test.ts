@@ -5,6 +5,7 @@
 // åter per kvart med measurementQuarter. Registrering och mottagning hålls skilda. Omspelning,
 // annat bolag och årsskiftet provas. Migreringarna 20261222200300 och 200600 körs i PGlite.
 import { installResponseActor, responseActor } from './helpers/r443ResponseActor'
+import { utiltsReadingSql } from './helpers/utiltsReadingSql'
 import { runUtiltsRuntimeForMessage } from '@/lib/ediel/utiltsEngine'
 import { buildUtiltsTransactionPersistencePayload, prepareUtiltsPersistenceRpcArguments } from '@/lib/ediel/utilts/transactionPersistence'
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
@@ -135,6 +136,7 @@ async function boot() {
     alter table public.meter_reading_series add primary key(id);alter table public.meter_reading_series add unique(company_id,dedupe_key);
     alter table gridex_utilts_binding.receipts add primary key(source_message_id);
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
+  await db.exec(utiltsReadingSql(schema))
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))
   await db.exec(`create trigger meter_reading_series_tenant_guard before insert or update on public.meter_reading_series for each row execute function public.gridex_guard_meter_reading_series_tenant();

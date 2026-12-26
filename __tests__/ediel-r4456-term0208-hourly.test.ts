@@ -79,11 +79,12 @@ it('behåller anropet för lagrade avtal och lämnar inte ut avtalet eller käll
       b.company,b.source,b.tx) IS DISTINCT FROM b.contract)::int changed FROM term_bound b`)
   expect(rows).toEqual([{ n: 33, changed: 0 }])
   expect((await db.query(`
-    SELECT count(*)::int checks,bool_or(has_function_privilege(r, p.oid,'execute')) exposed
+    SELECT count(*)::int checks,count(DISTINCT p.oid)::int functions,bool_or(has_function_privilege(r, p.oid,'execute')) exposed
     FROM pg_proc p CROSS JOIN unnest(ARRAY['anon','authenticated','service_role']) r
     WHERE (pronamespace='gridex_utilts_binding'::regnamespace AND proname IN ('stored_contract_v1','stored_contract_tokens_v1'))
        OR (pronamespace='gridex_billing_source'::regnamespace AND proname IN ('bases_v1','observations_e66_quarter_v1'))`)).rows)
-    .toEqual([{ checks: 12, exposed: false }])
+    // Fem funktioner gånger tre roller. Den femte är stored_contract_tokens_v1 med p_with_tokens (20270120673101).
+    .toEqual([{ checks: 15, functions: 5, exposed: false }])
   await expect(db.query(`
     SELECT gridex_utilts_binding.stored_contract_v1(a.company,b.source,b.tx)
     FROM term_party a JOIN term_bound b ON b.party=1 AND b.n=25 WHERE a.party=2`))

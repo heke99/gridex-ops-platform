@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
+import { utiltsReadingSql } from '../../../__tests__/helpers/utiltsReadingSql'
 
 // Executes the actual persistence, decimal, contract and stored-return owners.
 // Finite external authority ports below do not prove native RLS, provider,
@@ -88,6 +89,7 @@ async function boot() {
     alter table gridex_utilts_binding.receipts add primary key(source_message_id);
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
   await db.exec('set check_function_bodies=off')
+  await db.exec(utiltsReadingSql(schema))
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
   await db.exec('reset check_function_bodies')
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))

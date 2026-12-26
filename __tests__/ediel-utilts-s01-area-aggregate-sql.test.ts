@@ -8,6 +8,7 @@ import { buildUtiltsTransactionPersistencePayload, persistUtiltsTransactionResul
 import { prepareUtiltsConsumptionContracts } from '@/lib/ediel/utilts/consumptionPreparation'
 import { resolveCanonicalMessagePolicy } from '@/lib/ediel/core/messagePolicy'
 import { seedTwoTenants } from './helpers/twoTenantNativeSql'
+import { utiltsReadingSql } from './helpers/utiltsReadingSql'
 import { energyHandoffMessage } from './helpers/utiltsObservationHandoff'
 import { s01L359AggregateWire } from '../scripts/helpers/utiltsS01AggregateFixture'
 const captured = vi.hoisted(() => ({ transactions: null as unknown }))
@@ -153,6 +154,7 @@ async function boot() {
     alter table public.meter_reading_series add primary key(id);alter table public.meter_reading_series add unique(company_id,dedupe_key);
     alter table gridex_utilts_binding.receipts add primary key(source_message_id);
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
+  await db.exec(utiltsReadingSql(schema))
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))
   await db.exec(`create trigger meter_reading_series_tenant_guard before insert or update on public.meter_reading_series for each row execute function public.gridex_guard_meter_reading_series_tenant();
