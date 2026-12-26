@@ -1,7 +1,7 @@
 // r4456: TR-05, TR-10
 // Ett svar som säkert inte har lämnat oss försöks igen av sig självt. Riktig mottagning, utkorg, sändjournal, databas
 // och anslutning. Bara e-postbiblioteket är lokalt, och alla uppgifter är påhittade.
-import { createServer } from 'node:net'
+import { createServer, Socket } from 'node:net'
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { applyForwardMigration } from './helpers/forwardMigration'
@@ -9,11 +9,11 @@ import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, B, file, ID_A, ID_B, MEMBER_A, prepareSharedAddress, prodat, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
-type Socket = { getSocket: (options: object, done: (error: Error | null) => void) => void }
+type SmtpOptions = { getSocket: (options: object, done: (error: Error | null) => void) => void }
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
 const server = vi.hoisted(() => ({ mode: 'accept' as 'accept' | 'connect' | 'lost' | 'refuse', refusal: { command: 'AUTH PLAIN', code: 535 }, contacts: 0, calls: [] as string[], fault: null as null | ((name: string, args: Record<string, unknown>) => object | null), archive: new Map<string, Buffer>(), archiveDown: false }))
-vi.mock('nodemailer', () => ({ default: { createTransport: (options: Socket) => ({ sendMail: async (mail: { envelope?: { to: unknown }; raw?: Buffer; to?: string }) => {
+vi.mock('nodemailer', () => ({ default: { createTransport: (options: SmtpOptions) => ({ sendMail: async (mail: { envelope?: { to: unknown }; raw?: Buffer; to?: string }) => {
   // Samma ordning som biblioteket: först anslutningen, sedan SMTP.
   if (server.mode === 'connect') await new Promise((resolve, reject) => options.getSocket(options, error => error ? reject(error) : resolve(null)))
   server.contacts += 1
@@ -62,6 +62,18 @@ import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/reque
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isMailboxRefusal } from '@/lib/ediel/transport/smtpOutcome'
 import { processEdielOutbox } from '@/lib/ediel/outbox/processEdielOutbox'
+
+// GitHubs prov har inget nät. Ett namn som inte finns svarar därför här, med samma fel som operativsystemet ger.
+const connect = Socket.prototype.connect
+Socket.prototype.connect = function (this: Socket, ...args: unknown[]) {
+  const [first, second] = args.flat() as Array<string | number | { host?: string; port?: number; path?: string } | undefined>
+  const host = typeof first === 'object' ? first?.host : typeof second === 'string' ? second : 'localhost'
+  if (host && host.endsWith('.invalid')) {
+    queueMicrotask(() => this.destroy(Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', errno: -3008, syscall: 'getaddrinfo', hostname: host })))
+    return this
+  }
+  return Reflect.apply(connect, this, args) as Socket
+} as typeof connect
 
 const s = sharedAddress(stack, inbox, request => POST(request as NextRequest))
 type Row = { id: string; company_id: string; message: string; status: string; last_error: string | null; attempts: number; wait: number | null; reference: string }

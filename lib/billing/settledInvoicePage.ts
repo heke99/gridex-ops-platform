@@ -1,7 +1,7 @@
 import 'server-only'
 import { readSettledInvoice, settledInvoiceDocument } from '@/lib/billing/settledInvoiceDelivery'
 import { UUID_PATTERN } from '@/lib/ediel/matching/postgrestFilter'
-import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 
 const headers = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" }
@@ -10,7 +10,7 @@ const answer = (message: string, status: number) => new Response(message, { stat
 /** Fakturan bakom fakturaposten, i det egna bolaget. */
 export async function settledInvoiceIdForItem(companyId: string | null, itemId: string): Promise<string | null> {
   if (!companyId || !UUID_PATTERN.test(itemId)) return null
-  const { data, error } = await supabaseService.from('customer_invoices').select('id').eq('company_id', companyId).eq('invoice_export_item_id', itemId).maybeSingle()
+  const { data, error } = await tenantSelect(companyId, 'customer_invoices', 'id').eq('invoice_export_item_id', itemId).maybeSingle<{ id: string }>()
   if (error) throw error
   return data?.id ?? null
 }
