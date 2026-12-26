@@ -1111,8 +1111,9 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       }
     }
   }
-  // Ett original utan bolag har inget innehåll att behandla. Dess negativa APERAK väntar på samma väg som CONTRL.
-  if(params.answerOnly&&!protectedIntake)return message;
+  // Beslutet om fel mottagare läser självt det skyddade kvittot. Det skiljer äldre original utan kvitto från ett tomt svar här.
+  const unassignedCopy = params.answerOnly && message.company_id === null && message.message_family === 'PRODAT' && selectedSyntax.ok;
+  if(params.answerOnly&&!protectedIntake&&!unassignedCopy)return message;
   // Köningen av CONTRL kan ha tagit den sista tiden.
   checkTime?.();
 
@@ -1136,10 +1137,10 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
     return message;
   }
 
-  if(protectedIntake) {
+  if(protectedIntake||unassignedCopy) {
     checkTime?.();
     const file = isInterchangeFile(message.raw_payload);
-    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
+    if(protectedIntake)await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:file?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
         :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
