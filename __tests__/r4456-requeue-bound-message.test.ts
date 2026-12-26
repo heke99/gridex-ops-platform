@@ -1,0 +1,218 @@
+// r4456: NY.03, TR-05
+// Ett affärsmeddelande som är bundet till sitt underlag köas om som samma fil. Databasen är riktig, uppgifterna påhittade.
+import { randomUUID } from 'node:crypto'
+import type { PGlite } from '@electric-sql/pglite'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
+import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
+import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
+import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
+
+const MIGRATION = '20270120665001_ediel_requeue_keeps_origin'
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, before: false }))
+vi.mock('@/lib/supabase/service', () => {
+  const client = pgliteServiceClient(() => io.db)
+  // Före ändringen fanns bara vägen med en kopia och ny referens.
+  return { supabaseService: { from: client.from.bind(client), rpc: (name: string, args: Record<string, unknown>) =>
+    io.before && name === 'ediel_requeue_bound_outbound_v1' ? Promise.resolve({ data: { state: 'not_applicable' }, error: null }) : client.rpc(name, args) } }
+})
+vi.mock('@/lib/ediel/core/outboundOwnerWitness', () => ({ prepareEdielOutboundOwnerWitness: async () => ({ witnessId: '00000000-0000-4000-8000-000000000040' }) }))
+import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
+import { isRequeued, requeueRefusal, requeueText } from '@/lib/ediel/outbox/requeueReadiness'
+
+const id = (n: number) => `66500000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const company = (n: number) => id(n), actor = (n: number) => id(10 + n)
+const rows = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) => (await io.db.query<T>(sql, args)).rows
+async function seed(sql: string, args: unknown[] = []) {
+  await io.db.exec('set session_replication_role=replica')
+  try { return (await io.db.query<Record<string, string>>(sql, args)).rows } finally { await io.db.exec('set session_replication_role=origin') }
+}
+let serial = 0
+const PARTIES = `'NAD+FR+4000:160:SVK'NAD+DO+54321:160:SVK`
+const body: Record<string, string> = { Z09: `DTM+157:203001010000:203'CCI++Z13'CAV+Z27`, Z03: `DTM+92:203001010000:203'CCI++Z13'CAV+Z22`, Z08: `DTM+93:203001010000:203'CCI++Z13'CAV+Z23`,
+  Z13: `CCI++Z13'CAV+S17`, Z18: `CCI++Z13'CAV+S17`, E73: `DTM+735:?+0100:406` }
+type Made = { n: number; message: string; outbox: string; intent: string; request: string; event: string; reference: string; raw: string; code: string }
+/** Ett eget meddelande vars rad i utkorgen har misslyckats, utan att filen har lämnat oss. */
+async function failed(code: string, n = 1, over: { data?: string; app?: string } = {}): Promise<Made> {
+  const reference = `R${++serial}X${String(serial).padStart(4, '0')}`, family = code === 'E73' ? 'UTILTS' : 'PRODAT'
+  const raw = `UNB+UNOC:3+4000:ZZ+54321:ZZ+270120:0800+${reference}++23-DDQ-PRODAT'UNH+1${reference}+${family}:D:97A:UN:E2SE6A'BGM+${code}+D${reference}+9${PARTIES}'LIN+1++735999100000000001:::9'${body[code]}'UNT+9+1${reference}'UNZ+1+${reference}'`
+  const m = { n, message: randomUUID(), outbox: randomUUID(), intent: randomUUID(), request: randomUUID(), event: randomUUID(), reference, raw, code }
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_rendered_at,immutable_payload_hash,intent_id,outbound_request_id,source_operation_id,
+      customer_id,site_id,metering_point_id,communication_route_id,route_profile_id,sender_ediel_id,receiver_ediel_id,interchange_reference,transaction_reference,application_reference,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,grid_owner_data_request_id,created_by)
+    values($1,$2,'production','outbound','edifact',$3,$4,'queued',$5::text,now(),encode(sha256(convert_to($5::text,'UTF8')),'hex'),$6,$7,$8::uuid::text,$9,$9,$9,$9,$9,'4000','54321',$10,'T1',$11,$9,$9,'PROV','1',repeat('a',64),'{}',$12,$13)`,
+  [m.message, company(n), family, code, raw, m.intent, m.request, m.event, id(90), reference, over.app ?? '23-DDQ-PRODAT', over.data ?? null, actor(n)])
+  await seed(`insert into ediel_outbox(id,company_id,ediel_message_id,status,last_error,lock_key,message_family,message_code,environment,intent_id) values($1,$2,$3,'failed','prov','prov:'||$1::uuid::text,$4,$5,'production',$6)`, [m.outbox, company(n), m.message, family, code, m.intent])
+  return m
+}
+/** Kopplingen mellan en BRP-ändring och dess Z09B, som reservationen och bindningen skriver den. */
+const bindBrp = (m: Made) => seed(`insert into gridex_brp_changes.origins(event_id,company_id,intent_id,outbound_request_id,actor_user_id,message_id,payload_hash,basis,intent_binding)
+  values($1,$2,$3,$4,$5,$6,encode(sha256(convert_to($7::text,'UTF8')),'hex'),jsonb_build_object('environment','production','customerId',$8::text,'siteId',$8::text,'meteringPointId',$8::text),
+    jsonb_build_object('route',$8::text,'routeProfile',$8::text,'sender','4000','receiver','54321','interchange',$9::text,'transaction','T1'))`,
+[m.event, company(m.n), m.intent, m.request, actor(m.n), m.message, m.raw, id(90), m.reference])
+const z09b = async (n = 1) => { const m = await failed('Z09', n); await bindBrp(m); return m }
+const requeue = (m: Made, own: { companyId?: string; actorUserId?: string } = {}) =>
+  requeueEdielOutboundWithNewInterchange({ companyId: company(m.n), outboxId: m.outbox, actorUserId: actor(m.n), reason: 'Adressen är rättad', ...own })
+const bound = async (m: Made) => (await rows<{ ok: boolean }>(`select gridex_brp_changes.message_binding_v1(m,o) ok from ediel_messages m join gridex_brp_changes.origins o on o.message_id=m.id where m.id=$1`, [m.message]))[0]?.ok
+const outbox = (m: Made) => rows(`select id,status from ediel_outbox where company_id=$1 and (ediel_message_id=$2 or payload->>'requeueOfMessageId'=$2::uuid::text) order by id`, [company(m.n), m.message])
+/** Ett försök med sparat utfall, och reservationen som hör till. */
+async function attempt(m: Made, classification: 'explicit_negative' | 'unknown' | 'accepted') {
+  const attemptId = randomUUID()
+  await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
+    values($1,$2,$3,'production',$4,'{"kind":"worker"}','{}',now()-interval '1 hour',now()-interval '1 hour','{}',$5)`, [attemptId, m.message, company(m.n), actor(m.n), classification])
+  await seed(`insert into gridex_ediel_transport.reservations(message_id,attempt_id,state) values($1,$2,'observed')`, [m.message, attemptId])
+  if (classification === 'unknown') await seed(`update ediel_outbox set status='delivery_uncertain' where id=$1`, [m.outbox])
+  if (classification === 'accepted') {
+    await seed(`update ediel_outbox set status='sent',sent_at=now()-interval '1 hour' where id=$1`, [m.outbox])
+    await seed(`update ediel_messages set status='sent',message_sent_at=now()-interval '1 hour' where id=$1`, [m.message])
+  }
+  return attemptId
+}
+const contact = (m: Made, outcome = 'missing') => seed(`insert into ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,payload) values($1,$2,'ediel_resend_contact','Kontakt',
+  jsonb_build_object('attempts',jsonb_build_array(jsonb_build_object('outboxId',$3::text,'attemptId',null)),'contact',jsonb_build_object('recordedBy',$4::text,'channel','phone','confirmation','Filen saknas','outcome',$5::text,'contactedAt',now())))`,
+[company(m.n), m.message, m.outbox, actor(m.n), outcome])
+
+beforeAll(async () => {
+  io.db = await createFullCanonicalDatabase()
+  await prepareServiceRole(io.db)
+  await applyForwardMigration(io.db, '20270120656001_ediel_unsent_outbox_retry')
+  await applyForwardMigration(io.db, '20270120656201_z09b_supply_start_notice_exemption')
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
+  for (const n of [1, 2]) {
+    await seed(`insert into companies(id,name,status) values($1,$2,'active')`, [company(n), `Bolag ${n}`])
+    await seed(`insert into user_profiles(id,user_status) values($1,'active')`, [actor(n)])
+    await seed(`insert into company_memberships(company_id,user_id,status,is_active,accepted_at) values($1,$2,'active',true,now())`, [company(n), actor(n)])
+  }
+  // Behörighetens egna regler har egna prov. Här får handläggaren sända i sitt eget bolag.
+  await io.db.exec(`create or replace function public.gridex_actor_has_company_permission(p_actor_user_id uuid,p_company_id uuid,p_permission text) returns boolean language sql stable as
+    $f$select (p_actor_user_id,p_company_id) in (('${actor(1)}','${company(1)}'),('${actor(2)}','${company(2)}')) and p_permission='communication.send'$f$`)
+}, 300_000)
+afterAll(async () => { await io.db?.close() })
+
+it('före ändringen kan en Z09B inte köas om', async () => {
+  try {
+    if (isCaptured(MIGRATION + '.sql')) return
+    io.before = true
+    const change = await z09b()
+    // Provets kopia saknar regelpaket och ägarvittne. Bara ändringens egen kontroll av kopian är på.
+    await io.db.exec('alter table ediel_messages enable always trigger brp_bind_message; set session_replication_role=replica')
+    await expect(requeue(change)).rejects.toThrow('brp_bound_message_immutable')
+    await io.db.exec('set session_replication_role=origin; alter table ediel_messages enable trigger brp_bind_message')
+    expect(await outbox(change)).toEqual([{ id: change.outbox, status: 'failed' }])
+  } finally {
+    io.before = false
+    await applyForwardMigration(io.db, MIGRATION)
+  }
+}, 180_000)
+
+describe.each([[1, 2], [2, 1]])('bolag %i', (n, other) => {
+  it('en Z09B köas om som samma fil och behåller kopplingen till ändringen', async () => {
+    const m = await z09b(n), attemptId = await attempt(m, 'explicit_negative')
+    await rows(`insert into customer_operation_tasks(company_id,task_type,status,priority,title,metadata) values($1,'ediel_outbox_unsent','open','urgent','Osänt',jsonb_build_object('source','ediel_outbox_unsent','edielMessageId',$2::text,'environment','production'))`, [company(n), m.message])
+    expect(await requeue(m)).toMatchObject({ messageId: m.message, outboxId: m.outbox, interchangeReference: m.reference, sameMessage: true })
+    expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'queued' }])
+    expect(await bound(m)).toBe(true)
+    expect(await rows('select raw_payload from ediel_messages where id=$1', [m.message])).toEqual([{ raw_payload: m.raw }])
+    // Det gamla försöket står kvar. Bara reservationen är släppt.
+    expect(await rows(`select r.state,a.classification from gridex_ediel_transport.reservations r join gridex_ediel_transport.attempts a on a.id=r.attempt_id where r.message_id=$1`, [m.message])).toEqual([{ state: 'released', classification: 'explicit_negative' }])
+    expect(await rows(`select status from customer_operation_tasks where metadata->>'edielMessageId'=$1`, [m.message])).toEqual([{ status: 'done' }])
+    expect(await rows(`select company_id,actor_user_id,entity_id,metadata->>'reason' reason,metadata->>'previousAttemptId' attempt from audit_logs where action='ediel_outbox.requeue_same_message' and entity_id=$1`, [m.outbox])).toEqual([
+      { company_id: company(n), actor_user_id: actor(n), entity_id: m.outbox, reason: 'Adressen är rättad', attempt: attemptId }])
+  })
+  it('det andra bolaget kan inte köa om, varken i eget eller främmande namn', async () => {
+    const m = await z09b(n)
+    await expect(requeue(m, { companyId: company(other), actorUserId: actor(other) })).rejects.toThrow('ediel_requeue_outbox_not_found')
+    await expect(requeue(m, { actorUserId: actor(other) })).rejects.toThrow('ediel_requeue_actor_forbidden')
+    // Samma sak direkt mot databasen.
+    const call = (c: number, a: number) => rows('select ediel_requeue_bound_outbound_v1($1,$2,$3,$4)', [company(c), m.outbox, actor(a), 'Försök'])
+    await expect(call(other, other)).rejects.toThrow('ediel_requeue_outbox_not_found')
+    await expect(call(other, n)).rejects.toThrow('ediel_requeue_actor_forbidden')
+    expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'failed' }])
+  })
+})
+
+it('dubbelklick ger ett enda försök', async () => {
+  const m = await z09b(), results = await Promise.allSettled([requeue(m), requeue(m)])
+  expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected'])
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_status_not_requeueable')
+  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'queued' }])
+  expect(await rows(`select count(*)::int n from audit_logs where action='ediel_outbox.requeue_same_message' and entity_id=$1`, [m.outbox])).toEqual([{ n: 1 }])
+})
+
+it.each(['queued', 'prepared', 'sending'])('en annan rad för samma meddelande som är %s stoppar omkön', async status => {
+  const m = await z09b()
+  await seed(`insert into ediel_outbox(company_id,ediel_message_id,status,lock_key,message_family,message_code,environment) values($1,$2,$3,gen_random_uuid()::text,'PRODAT','Z09','production')`, [company(1), m.message, status])
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_send_in_progress')
+})
+
+it('kan filen ha lämnat oss krävs att motparten har bekräftat att den saknas', async () => {
+  const m = await z09b(); await attempt(m, 'unknown')
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_contact_required')
+  await contact(m, 'received')
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_contact_not_sufficient')
+  await seed('delete from ediel_manual_review_items where ediel_message_id=$1', [m.message]); await contact(m)
+  expect(await requeue(m)).toMatchObject({ messageId: m.message, sameMessage: true })
+  expect(await bound(m)).toBe(true)
+  expect(await rows(`select metadata#>>'{contact,outcome}' outcome from audit_logs where action='ediel_outbox.requeue_same_message' and entity_id=$1`, [m.outbox])).toEqual([{ outcome: 'missing' }])
+})
+
+it('har e-postservern tagit emot filen stoppas omkön med ett begripligt skäl', async () => {
+  const m = await z09b(); await attempt(m, 'accepted'); await contact(m)
+  const error = await requeue(m).catch((cause: unknown) => cause)
+  expect(requeueText(requeueRefusal(error))).toMatch(/^E-postservern har tagit emot filen/)
+  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'sent' }])
+})
+
+it('ett svar från motparten stoppar alltid', async () => {
+  const m = await z09b()
+  await seed(`update ediel_messages set contrl_status='accepted' where id=$1`, [m.message])
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_acknowledged')
+})
+
+/** Alla kopplingar mellan ett affärsmeddelande och dess underlag. */
+const LINKS: Array<[string, string, string, string]> = [
+  ['Z03', 'Z03', 'gridex_received_sources.switch_originals', 'message_id'], ['Z03 (bytesärendet)', 'Z03', 'public.supplier_switch_requests', 'outbound_z03_message_id'],
+  ['Z03 (balansansvar)', 'Z03', 'gridex_received_sources.switch_brp_source_bindings', 'message_id'], ['Z03 (avtal)', 'Z03', 'gridex_received_sources.switch_contract_request_bindings', 'message_id'],
+  ['Z03C', 'Z03', 'gridex_switch_cancellations.origins', 'message_id'],
+  ['Z08', 'Z08', 'gridex_supply_rescission.outbound_operations', 'message_id'], ['Z08H', 'Z08', 'gridex_bilateral_prodat.outbound_operations', 'message_id'], ['Z08 (sändjournal)', 'Z08', 'gridex_outbound_dispatch.originals', 'message_id'],
+  ['Z09D', 'Z09', 'gridex_received_sources.production_contract_origins', 'message_id'], ['Z09E', 'Z09', 'gridex_customer_life_events.originals', 'message_id'], ['Z09 (kunduppgifter)', 'Z09', 'gridex_customer_masterdata.originals', 'message_id'],
+  ['Z09F och Z09G', 'Z09', 'gridex_requested_changes.origins', 'message_id'], ['Z09 (mätmetod)', 'Z09', 'gridex_metering_method_changes.origins', 'message_id'], ['Z09 (rättad mätmetod)', 'Z09', 'gridex_metering_method_changes.recovery_receipts', 'message_id'],
+  ['Z13V och Z13VH', 'Z13', 'gridex_service_permission.origins', 'message_id'], ['Z18V', 'Z18', 'gridex_service_permission.origins', 'message_id'], ['Z13 (medgivande)', 'Z13', 'public.metering_permissions', 'outbound_z13_message_id'], ['Z18 (medgivande)', 'Z18', 'public.metering_permissions', 'outbound_z18_message_id'],
+  ['Z13S', 'Z13', 'public.ediel_energy_sharing_s_requests', 'outbox_message_id'], ['Z18S', 'Z18', 'public.ediel_energy_sharing_s_relations', 'end_outbox_message_id'],
+  ['rättat meddelande', 'Z03', 'gridex_received_sources.prodat_recovery_messages', 'message_id'], ['AI-lista', 'Z09', 'gridex_ai_processing.outbound_origin_bindings', 'message_id'],
+]
+/** En rad med bara kopplingen ifylld. Tabellernas egna regler har egna prov. */
+async function link(table: string, column: string, m: Made) {
+  const [schema, name] = table.split('.')
+  const checks = await rows<{ c: string }>(`select conname c from pg_constraint where conrelid=$1::regclass and contype='c'`, [table])
+  for (const { c } of checks) await io.db.exec(`alter table ${table} drop constraint "${c}"`)
+  const columns = await rows<{ c: string; t: string }>(`select column_name c,udt_name t from information_schema.columns where table_schema=$1 and table_name=$2 and is_nullable='NO' and column_default is null and column_name not in ($3,'company_id') and is_generated='NEVER'`, [schema, name, column])
+  const scoped = (await rows(`select 1 from information_schema.columns where table_schema=$1 and table_name=$2 and column_name='company_id'`, [schema, name])).length > 0
+  const value = (type: string) => ({ uuid: 'gen_random_uuid()', jsonb: `'{}'`, timestamptz: 'now()', date: 'current_date', bool: 'false', int4: '1', int8: '1', numeric: '1' })[type] ?? (type.startsWith('_') ? `'{}'` : `'prov'`)
+  await seed(`insert into ${table}(${[`"${column}"`, ...(scoped ? ['company_id'] : []), ...columns.map(item => `"${item.c}"`)].join(',')}) values(${[`'${m.message}'`, ...(scoped ? [`'${company(m.n)}'`] : []), ...columns.map(item => value(item.t))].join(',')})`)
+}
+it.each(LINKS)('%s köas om som samma meddelande, aldrig som en kopia', async (_name, code, table, column) => {
+  const m = await failed(code); await link(table, column, m)
+  await expect(rows(`select ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,'NYREF1','Försök',null)`, [company(1), m.outbox, actor(1), m.raw])).rejects.toThrow('ediel_requeue_keeps_message')
+  expect(await requeue(m)).toMatchObject({ messageId: m.message, outboxId: m.outbox, sameMessage: true })
+  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'queued' }])
+  expect(await rows(`select 1 one from ${table} where "${column}"=$1`, [m.message])).toEqual([{ one: 1 }])
+})
+it('E73 köas om som samma meddelande, så att begäran har ett enda', async () => {
+  const data = randomUUID(), m = await failed('E73', 1, { data })
+  await expect(rows(`select ediel_requeue_outbound_new_interchange_v1($1,$2,$3,$4,'NYREF1','Försök',null)`, [company(1), m.outbox, actor(1), m.raw])).rejects.toThrow('ediel_requeue_keeps_message')
+  const linked = () => rows(`select gridex_ediel_transport.bound_to_origin_v1($1,$2) v`, [company(1), m.message])
+  expect(await linked()).toEqual([{ v: true }])
+  // Tagen av servern: som elhandlare finns vägen med ny referens kvar, som ombud är meddelandet låst.
+  await attempt(m, 'accepted'); expect(await linked()).toEqual([{ v: false }])
+  await seed(`update ediel_messages set application_reference='23-DGI-E66-T' where id=$1`, [m.message]); expect(await linked()).toEqual([{ v: true }])
+})
+it('ett obundet meddelande går den gamla vägen', async () => {
+  const m = await failed('Z09')
+  expect(await rows('select ediel_requeue_bound_outbound_v1($1,$2,$3,$4) r', [company(1), m.outbox, actor(1), 'Försök'])).toEqual([{ r: { state: 'not_applicable' } }])
+  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'failed' }])
+})
+it('är stängd för alla utom servern, och texterna är klara', async () => {
+  expect(await rows(`select r.rolname from pg_proc p cross join pg_roles r where p.proname in ('ediel_requeue_bound_outbound_v1','bound_to_origin_v1','accepted_by_server_v1') and r.rolname in ('anon','authenticated') and has_function_privilege(r.oid,p.oid,'execute')`)).toEqual([])
+  expect([isRequeued('requeued'), isRequeued('requeued_same'), isRequeued('ediel_requeue_accepted_by_server')]).toEqual([true, true, false])
+  expect(requeueText('requeued_same')).toMatch(/samma fil/)
+})

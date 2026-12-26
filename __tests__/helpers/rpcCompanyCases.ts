@@ -198,6 +198,8 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_review_contract_original_source_v1: { args: pick => ({ p_artifact_id: pick('gridex_contract_source_intake.artifacts') }), prepare: () => kinds },
   ediel_record_self_billing_response_v1: { args: pick => ({ p_document_id: pick('gridex_production_settings.self_billing_documents'), p_response: 'accepted', p_received_on: '2026-12-10' }) },
   ediel_record_supply_reception_v1: { prepare: () => message('PRODAT', 'Z04') },
+  gridex_ediel_resend_evidence_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
+  ediel_requeue_bound_outbound_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
   ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
   ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),
   ediel_save_production_terms_v1: platform(), ediel_save_self_billing_settings_v1: platform(), ediel_set_production_offer_v1: platform(), ediel_test_system_reply_routes_v1: platform(),

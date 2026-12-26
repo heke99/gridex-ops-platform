@@ -29,7 +29,7 @@ export function AgreementForm({configuration:{settings,series},privateCustomer=f
     {settings && choice==='accepted' && <>
       <input type="hidden" name="settingsId" value={settings.id}/>
       <p className="whitespace-pre-line">{settings.termsText}</p><p>{settings.approvalInstructions}</p>
-      {settings.approvalMethod==='silent' && <p>{settings.objectionDays} dagar från fakturadagen. {settings.objectionInstructions}</p>}
+      {settings.approvalMethod==='silent' && <p>{settings.objectionDays} dagar från den dag fakturan skickas. {settings.objectionInstructions}</p>}
       <label>Har kunden godkänt elektronisk faktura?<select name="electronicConsent" required defaultValue="">
         <option value="" disabled>Välj</option><option value="yes">Ja</option><option value="no">Nej</option>
       </select></label>

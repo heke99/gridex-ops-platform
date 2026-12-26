@@ -113,6 +113,7 @@ beforeAll(async () => {
     await applyForwardMigration(db, '20270120656001_ediel_unsent_outbox_retry')
     await applyForwardMigration(db, '20270120656101_ediel_smtp_mailbox_hold')
     await applyForwardMigration(db, '20270120656201_z09b_supply_start_notice_exemption')
+    await applyForwardMigration(db, '20270120665001_ediel_requeue_keeps_origin')
     // PGlite saknar omvandlingen till LATIN1. Provets filer är ren ASCII, så bytena är desamma i UTF8.
     await db.exec(`do $$ declare f record; begin for f in select oid from pg_proc where prosrc ~ 'convert_(to|from)' and prosrc ~ '''LATIN1''' loop
       execute regexp_replace(pg_get_functiondef(f.oid), '''LATIN1''', '''UTF8''', 'g'); end loop; end $$`)
@@ -298,6 +299,35 @@ it('handläggaren köar om en misslyckad rad: ärendet stängs och filen sänds 
   expect(await run()).toMatchObject({ sent: 1 })
   expect((await queue()).map(item => [item.id, item.status]).sort()).toEqual([[row.id, 'failed'], [again.outboxId, 'sent']].sort())
   expect(server.calls).toHaveLength(1)
+}, 180_000)
+
+it('ett bundet meddelande sänds om som samma fil: först när filen saknas, och aldrig två gånger', async () => {
+  const real = (await s.rows<{ f: string }>(`select pg_get_functiondef('gridex_ediel_transport.bound_to_origin_v1(uuid,uuid)'::regprocedure) f`))[0].f
+  // Vilka meddelanden som är bundna har egna prov. Här går provets svar genom samma väg.
+  await s.seed(`create or replace function gridex_ediel_transport.bound_to_origin_v1(p_company_id uuid,p_message_id uuid) returns boolean language sql stable as 'select true'`)
+  try {
+    const [row] = await answers(ID_A)
+    const again = () => requeueEdielOutboundWithNewInterchange({ companyId: A, outboxId: row.id, actorUserId: MEMBER_A, reason: 'Adressen är rättad' })
+    server.mode = 'refuse'; server.refusal = { command: 'RCPT TO', code: 550 }
+    expect(await run()).toMatchObject({ failed: 1 })
+    const clicks = await Promise.allSettled([again(), again()])
+    expect(clicks.filter(click => click.status === 'fulfilled')).toMatchObject([{ value: { messageId: row.message, outboxId: row.id, sameMessage: true } }])
+    expect(await cases()).toMatchObject([{ status: 'done' }]); expect(await alarms()).toMatchObject([{ status: 'resolved' }])
+    // Nästa försök bryts efter anslutningen. Då krävs motpartens besked.
+    server.mode = 'lost'
+    expect(await run()).toMatchObject({ deliveryUncertain: 1 })
+    await expect(again()).rejects.toThrow('ediel_requeue_contact_required')
+    await s.seed(`insert into ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,payload) select company_id,ediel_message_id,'ediel_resend_contact','Kontakt',jsonb_build_object(
+      'attempts',jsonb_build_array(jsonb_build_object('outboxId',id,'attemptId',current_send_attempt_id)),'contact',jsonb_build_object('recordedBy',updated_by,'channel','phone','confirmation','Filen saknas','outcome','missing','contactedAt',clock_timestamp())) from ediel_outbox where id='${row.id}'`)
+    expect(await again()).toMatchObject({ messageId: row.message, sameMessage: true })
+    server.mode = 'accept'; server.calls = []
+    expect(await run()).toMatchObject({ claimed: 1, sent: 1 })
+    expect(server.calls).toHaveLength(1)
+    expect(await queue()).toMatchObject([{ id: row.id, message: row.message, status: 'sent', reference: row.reference }])
+    expect(await s.rows(`select classification from gridex_ediel_transport.attempts where message_id='${row.message}' order by entered_at`)).toEqual([{ classification: 'explicit_negative' }, { classification: 'unknown' }, { classification: 'accepted' }])
+    await expect(again()).rejects.toThrow('ediel_requeue_accepted_by_server')
+    expect(await run()).toMatchObject({ claimed: 0 })
+  } finally { await s.seed(real) }
 }, 180_000)
 
 it('ett tillfälligt databasfel före sändningen försöks fem gånger inom svarstiden och blir sedan ett ärende', async () => {

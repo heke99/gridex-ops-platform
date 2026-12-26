@@ -64,7 +64,7 @@ function RequeueSection({ requeue, outboxId, attemptId, feedback, ok }: { requeu
   return <section aria-labelledby="omsandning" className="max-w-3xl space-y-3">
     <h2 id="omsandning" className="text-lg font-semibold">Köa om meddelandet</h2>
     {feedback ? <p role={ok ? 'status' : 'alert'} className="rounded border p-3 text-sm font-semibold">{feedback}</p> : null}
-    <p id="requeue-state" className="text-sm">{blocker ? requeueText(blocker) : 'Motparten har bekräftat att meddelandet saknas. Samma innehåll köas som ett nytt meddelande med ny referens.'}</p>
+    <p id="requeue-state" className="text-sm">{blocker ? requeueText(blocker) : 'Motparten har bekräftat att meddelandet saknas. Samma innehåll köas om.'}</p>
     {correctionMessageId ? <Link href={`/admin/ediel/prodat-recovery?originalMessageId=${correctionMessageId}`} prefetch={false} className="text-sm underline">Rätta meddelandet efter ett negativt svar</Link> : null}
     <form action={requeueAttemptAction}><fieldset disabled={blocker !== null} className="grid gap-3 rounded border p-4 text-sm disabled:opacity-60">
       <input type="hidden" name="outboxId" value={outboxId} /><input type="hidden" name="attemptId" value={attemptId} />
