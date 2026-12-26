@@ -177,7 +177,7 @@ describe('NY.03: omsändning efter osäker leverans', () => {
     await expect(requeue()).rejects.toThrow('ediel_requeue_contact_not_sufficient')
     await submit(contact)
     if (family === 'UTILTS') {
-      // U avsnitt 3.6.13: en EDIFACT-fil sänds om bara efter överenskommelse.
+      // U avsnitt 3.6.14: en EDIFACT-fil sänds om bara efter överenskommelse.
       await expect(requeue()).rejects.toThrow('ediel_requeue_agreement_required')
       expect(await queue()).toHaveLength(1)
       await submit({ ...contact, resendAgreed: 'yes' })

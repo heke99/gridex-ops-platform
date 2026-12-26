@@ -14,7 +14,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { SWITCH_AWAITING_CONFIRMATION, switchAckRejectionReason } from '@/lib/operations/types'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
-import { holdContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend'
 import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
