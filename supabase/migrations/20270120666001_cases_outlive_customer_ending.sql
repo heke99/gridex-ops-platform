@@ -16,7 +16,7 @@ CREATE FUNCTION public.gridex_case_outlives_customer_v1(p_task_type text) RETURN
     'ediel_actor_test_watch',
     'energy_sharing_request_unanswered', 'energy_sharing_request_again', 'energy_sharing_end_unanswered', 'energy_sharing_end_not_sent',
     'ediel_answer_review', 'ediel_response_risk', 'ediel_z04_overdue', 'ediel_z04l_anchor_missing', 'ediel_z14_reminder',
-    'ediel_production_reference', 'ediel_outbox_unsent', 'ediel_supply_reception',
+    'ediel_production_reference', 'ediel_outbox_unsent', 'ediel_contrl_after_resend', 'ediel_supply_reception',
     'grid_termination_notice', 'assigned_supply_quarterly_info', 'final_invoice_pending',
     'production_credit_review', 'production_specification')
     OR p_task_type LIKE 'last\_resort\_%', false)

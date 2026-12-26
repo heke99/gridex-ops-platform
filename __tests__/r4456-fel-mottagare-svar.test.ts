@@ -117,8 +117,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120521000_ediel_outbox_contrl_order.sql')
   await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
   await applyForwardMigration(io.db, '20270120669001_wrong_recipient_resent_content.sql')
-  // 25.27: bara delen som säger när kopian av ett mejl är klar i brevlådan. Resten rör kundavslut och byten.
-  await io.db.exec(readFileSync('supabase/migrations/20270120666001_cases_outlive_customer_ending.sql', 'utf8').match(/DO \$edit\$[\s\S]*?\$edit\$;/g)![1])
+  await applyForwardMigration(io.db, '20270120666001_cases_outlive_customer_ending.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
