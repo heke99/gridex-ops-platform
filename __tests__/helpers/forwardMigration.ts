@@ -7,7 +7,11 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 
-const { latest_migration: captured, sha256 } = JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as { latest_migration: string; sha256: string }
+const { latest_migration: captured, sha256, active_generated_outputs_origin: origin } = JSON.parse(readFileSync('scripts/supabase-types-manifest.json', 'utf8')) as {
+  latest_migration: string
+  sha256: string
+  active_generated_outputs_origin?: { raw_output_sha256?: { 'schema.sql': string } }
+}
 
 /** Satserna på yttersta nivån, utan att dela inuti strängar, kommentarer eller $-citat. */
 export function topLevelStatements(sql: string): string[] {
@@ -26,6 +30,9 @@ export function topLevelStatements(sql: string): string[] {
 }
 
 export function isCaptured(file: string): boolean {
+  // De sena rättningarna av CONTRL ändrar funktionskroppar även när typsumman är densamma.
+  if (origin?.raw_output_sha256?.['schema.sql'] === 'e4d9a55934e09931543624b18049804837e7afe069fa4fa9db494f90c6541a5a' &&
+      /^20270120665[12]01_/.test(file)) return false
   // Samling 8 och 9 togs före produktionsgrenen trots att den har högre migreringsnummer.
   // Undantaget gäller bara dessa kvitton och de sju filer som tillkommer här.
   if ((sha256 === '018e2573b487778f9c6509b51c76c057089f6008b1dd1e9859b40645f406e6e3' ||
