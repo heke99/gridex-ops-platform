@@ -10,7 +10,7 @@ import { invoiceFileHandoffMessage } from '@/lib/billing/invoiceFileHandoff'
 import InvoiceFileHandoffControl from '@/app/admin/billing/InvoiceFileHandoffControl'
 
 vi.mock('@/app/admin/billing/invoice-files/handoffActions', () => ({ changeInvoiceFileHandoffAction: async () => undefined }))
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff', '20270120670101_partner_invoice_event_order', '20270120670311_partner_invoice_events_wait_for_earlier', '20270120676001_invoice_handoff_lock_order'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff', '20270120670101_partner_invoice_event_order', '20270120670311_partner_invoice_events_wait_for_earlier', '20270120676001_invoice_handoff_lock_order', '20270120676201_stopped_delivery_is_not_last_in_line'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 beforeEach(async () => { await openInvoiceGates(); await db.exec("update public.customers set customer_type='private'") })
 
 const PROVIDERS = ['file_export', 'nordfin'] as const
@@ -210,6 +210,24 @@ describe('the event to a partner', () => {
     await db.query(`update public.webhook_deliveries set status=$2,attempts=1 where company_id=$1`, [id(1), status])
     await pay(1)
     expect((await db.query(`select waits_for from public.webhook_deliveries where payload#>>'{data,status}'='paid'`)).rows).toEqual([{ waits_for: null }])
+  })
+  it.each(['undo and a new confirmation', 'ignore and a payment'])('25.30c: the next one waits for the first when the one between is stopped by %s', async way => {
+    await approved(); const f = await file(); await partner(); await fetch(f)
+    await db.query(`update public.customer_invoices set due_date='2026-04-01',updated_at=now()-interval '1 minute' where id=$1`, [invoiceId(1)])
+    await db.query(`update public.webhook_deliveries set status='failed',attempts=4,next_attempt_at=now()+interval '55 minutes' where company_id=$1`, [id(1)])
+    const older = async () => { for (const t of ['webhook_deliveries', 'domain_events']) await db.query(`update public.${t} set created_at=created_at-interval '1 hour' where company_id=$1`, [id(1)]) }
+    await older(); await confirm(f)
+    if (way.startsWith('undo')) {
+      await undo(f); await older()
+      // Provet är en transaktion, så klockan står still. Den första bekräftelsens händelse får inte dela nyckel med den andra.
+      await db.query(`update public.domain_events set idempotency_key=idempotency_key||':1' where company_id=$1 and payload->>'status'='sent'`, [id(1)])
+      await confirm(f)
+    } else {
+      await older(); await db.query(`update public.webhook_deliveries set status='skipped' where company_id=$1 and status='queued'`, [id(1)])
+      await pay(1)
+    }
+    expect((await db.query(`select w.payload#>>'{data,status}' s,e.status first,e.payload#>>'{data,due_date}' due from public.webhook_deliveries w left join public.webhook_deliveries e on e.id=w.waits_for
+      where w.company_id=$1 and w.status='queued'`, [id(1)])).rows).toEqual([{ s: way.startsWith('undo') ? 'sent' : 'paid', first: 'failed', due: '2026-04-01' }])
   })
   it('undo stops a change whose transaction began before the confirmation', async () => {
     await approved(); const f = await file(); await partner(); await fetch(f); await confirm(f)

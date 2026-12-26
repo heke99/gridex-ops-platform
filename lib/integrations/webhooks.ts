@@ -660,15 +660,24 @@ async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
  * Every other status is final: delivered, given up, stopped, or held for a person.
  */
 async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
-  if (!delivery.waits_for) return null
-  const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at')
-    .eq('id', delivery.waits_for).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
-    .maybeSingle<{ status: string; next_attempt_at: string | null }>()
-  if (error) throw error
-  if (!data || !['queued', 'failed', 'processing'].includes(data.status)) return null
-  // After the earlier one, and never due at once: a held row must not take the place of other deliveries in every run.
-  const earlier = data.status === 'processing' ? 0 : Date.parse(data.next_attempt_at ?? '') || 0
-  return new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+  const seen = new Set<string>()
+  // A stopped delivery passes the question on: the one it waited for may still be on its way.
+  // query-loop-budget: bounded-chain max=50 (normally one read)
+  for (let id = delivery.waits_for; id && !seen.has(id) && seen.size < 50;) {
+    seen.add(id)
+    const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at,waits_for')
+      .eq('id', id).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+      .maybeSingle<{ status: string; next_attempt_at: string | null; waits_for: string | null }>()
+    if (error) throw error
+    if (!data) return null
+    if (['queued', 'failed', 'processing'].includes(data.status)) {
+      // After the earlier one, and never due at once: a held row must not take the place of other deliveries in every run.
+      const earlier = data.status === 'processing' ? 0 : Date.parse(data.next_attempt_at ?? '') || 0
+      return new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+    }
+    id = data.waits_for
+  }
+  return null
 }
 
 async function claimDueDeliveries(limit: number) {
