@@ -1159,7 +1159,67 @@ if (useNativeTransportProof) {
     expect(after.includes('Leverantörsbytet är slutfört.')).toBe(true)
     expect(after.includes('Slutför leverantörsbyte')).toBe(false)
   }, 120000)
-  it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
+  // Samma mätvärden från en adress som ingen har registrerat för nätföretaget (R4456_SIMULATED_ISSUER 2).
+  if (process.env.R4456_SIMULATED_ISSUER === '2') it('stoppar mätvärdena från en okänd adress före värden, underlag och utkast', async () => {
+    await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
+    stack.signIn(users[2].id, company)
+    const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const wire = await simulatedMeterDay({
+      companyId: company, actorUserId: users[2].id, customerId, siteId, pointId, gridId: networkId,
+      external: point, sender: supplierId, agent: transportId,
+    }, startDate)
+    const mail = mailboxSource(wire, SHARED_ADDRESS).toString('latin1')
+    const unknown = mail.replace(/^From: .+$/m, 'From: annan@okand.invalid')
+    expect(unknown).not.toBe(mail)
+    acceptIncoming(Buffer.from(unknown, 'latin1'))
+    // Fler körningar än det riktiga brevet behöver får inte ändra beslutet.
+    for (let i = 0; i < 22; i++) {
+      const run = await runInboundEdielMailEngine({ environment, actorUserId: users[2].id, sharedOnly: true, force: true, resumeDurableE66: true })
+      if (i === 0) expect(run).toMatchObject({ fetchedMessages: 1, storedEmails: 1, processedJobs: 1 })
+      expect(run.failedJobs).toBe(0)
+    }
+    const { listEdielMessages } = await import('@/lib/ediel/db')
+    const rows = await listEdielMessages({ companyId: company, direction: 'inbound', family: 'UTILTS' })
+    expect(rows).toHaveLength(1)
+    const [message] = rows
+    const { readUtiltsIssuerIdentityAuthority, utiltsIssuerIdentityFacts } = await import('@/lib/ediel/utilts/issuerIdentityAuthority')
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const policy = resolveCanonicalMessagePolicy(message)!
+    const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
+    expect(utiltsIssuerIdentityFacts({ authority, message, policy })).toMatchObject({ status: 'held' })
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const review = await supabaseService.from('ediel_manual_review_items').select('issue_type,status').eq('company_id', company).eq('ediel_message_id', message.id)
+    expect(review).toMatchObject({ error: null, data: [{ issue_type: 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE', status: 'open' }] })
+    // Handläggarens eget värde före leveransstarten är det enda som finns.
+    const values = await supabaseService.from('metering_values').select('id').eq('company_id', company).eq('metering_point_id', pointId).gte('read_at', startDate)
+    expect(values).toMatchObject({ error: null, data: [] })
+    expect(sealedValues).toBe(0)
+    const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
+    const { NextRequest } = await import('next/server')
+    const month = startDate.slice(0, 7)
+    const res = await POST(new NextRequest('http://localhost/api/internal/billing/generate-underlay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), Origin: 'http://localhost' },
+      body: JSON.stringify({ billing_month: month, expected_company_id: company, expected_actor_user_id: users[2].id }),
+    }))
+    const body = await res.json()
+    expect(message.processing_status).toBe('manual_review')
+    expect(body.data).toMatchObject({ sourceRows: 0, needsReview: 1, readyForPricing: 0, results: [{ status: 'needs_review', sourceRows: 0, underlayId: null }] })
+    stack.signIn(REGISTRAR, company)
+    await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
+    const view = (await import('@/app/admin/billing/page')).default
+    const before = await page(view({ searchParams: Promise.resolve({ month }) }))
+    const update = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Uppdatera fakturaunderlag'))
+    expect(update).toBeTruthy()
+    const { prepareInvoiceDraftsAction } = await import('@/app/admin/billing/actions')
+    await submit(prepareInvoiceDraftsAction, Object.fromEntries(Array.from(update!.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]])))
+    const { listInvoiceReviewRows } = await import('@/lib/billing/invoiceReviewData')
+    const drafts = await listInvoiceReviewRows({ companyId: company, billingMonth: month, activePath: { provider: 'file_export', environment } })
+    expect(drafts.filter(row => row.customerInvoiceId || row.invoiceExportItemId)).toEqual([])
+    expect(boundary.deliveries).toHaveLength(1)
+  }, 300000)
+  else it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
     await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
     stack.signIn(users[2].id, company)
     const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
