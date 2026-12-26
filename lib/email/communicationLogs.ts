@@ -203,19 +203,40 @@ async function guardedStatusUpdate(
   return (data as CommunicationLog | null) ?? loadCommunicationLog(logId)
 }
 
-export async function markCommunicationSent(logId: string, providerMessageId: string) {
-  return guardedStatusUpdate(logId, 'sent', {
+// Outbox attempts may finish out of order. Only a provider event can
+// advance a log that already has a receipt or a delivery outcome.
+async function finishQueuedLog(logId: string, companyId: string, patch: Record<string, unknown>) {
+  const { data, error } = await supabaseService.from('communication_logs')
+    .update(patch).eq('company_id', companyId).eq('id', logId)
+    .eq('status', 'queued').is('provider_message_id', null)
+    .select('*').maybeSingle()
+  if (error) throw error
+  return data as CommunicationLog | null
+}
+
+export function markCommunicationSent(logId: string, providerMessageId: string): Promise<CommunicationLog>
+export function markCommunicationSent(logId: string, providerMessageId: string, outboxCompanyId: string): Promise<CommunicationLog | null>
+export async function markCommunicationSent(logId: string, providerMessageId: string, outboxCompanyId?: string) {
+  const patch = {
     provider_message_id: providerMessageId,
     sent_at: new Date().toISOString(),
     error_message: null,
-  })
+  }
+  return outboxCompanyId === undefined
+    ? guardedStatusUpdate(logId, 'sent', patch)
+    : finishQueuedLog(logId, outboxCompanyId, { ...patch, status: 'sent' })
 }
 
-export async function markCommunicationFailed(logId: string, errorMessage: string) {
-  return guardedStatusUpdate(logId, 'failed', {
+export function markCommunicationFailed(logId: string, errorMessage: string): Promise<CommunicationLog>
+export function markCommunicationFailed(logId: string, errorMessage: string, outboxCompanyId: string): Promise<CommunicationLog | null>
+export async function markCommunicationFailed(logId: string, errorMessage: string, outboxCompanyId?: string) {
+  const patch = {
     error_message: errorMessage,
     failed_at: new Date().toISOString(),
-  })
+  }
+  return outboxCompanyId === undefined
+    ? guardedStatusUpdate(logId, 'failed', patch)
+    : finishQueuedLog(logId, outboxCompanyId, { ...patch, status: 'failed' })
 }
 
 export async function markCommunicationDelivered(logId: string, occurredAt: string) {
