@@ -4,12 +4,12 @@ export class PricingLockRefusedError extends Error {
 }
 export const ONCE_FEE_ALREADY_CHARGED_MESSAGE =
   "Priset låstes inte. En engångsavgift eller händelseavgift i beräkningen är redan låst på en annan beräkning för samma avtal och får bara tas ut en gång. Räkna om priset, så försvinner avgiften här.";
-/** Två avgifter med samma kod går inte att skilja åt i kvittensen (gridex_lock_pricing_run). En person får rätta avtalets pris. */
-export function duplicateOnceFeeErrors(lines: Array<{ lineType: string; description: string; metadata?: Record<string, unknown> | null }>): string[] {
+/** Två avgifter med samma kod går inte att skilja åt i kvittensen (gridex_lock_pricing_run). En avgift på 0 kr räknas inte. En person får rätta avtalets pris. */
+export function duplicateOnceFeeErrors(lines: Array<{ lineType: string; description: string; amountExVat: number; metadata?: Record<string, unknown> | null }>): string[] {
   const seen = new Map<string, string>();
   const errors: string[] = [];
-  for (const { lineType, description, metadata } of lines) {
-    if (!["once_per_contract", "one_time", "event_only"].includes(String(metadata?.lifecycle ?? ""))) continue;
+  for (const { lineType, description, amountExVat, metadata } of lines) {
+    if (amountExVat === 0 || !["once_per_contract", "one_time", "event_only"].includes(String(metadata?.lifecycle ?? ""))) continue;
     const event = metadata?.lifecycle === "event_only" ? metadata.billing_event_id || metadata.event || "event" : "contract";
     const key = JSON.stringify([metadata?.component_key || [lineType, description.toLowerCase()], event]);
     const first = seen.get(key);

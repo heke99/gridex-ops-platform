@@ -956,6 +956,8 @@
     "20270120670001_one_charge_per_event.sql": "3cff6bf8d38867cc92fa5608cdc1fe3359c86c339da2e435b360619490008108",
     "20270120670101_partner_invoice_event_order.sql": "c3c2a3bc071acb1c61980b6f0d323a9f859895df49e5bdad7522e2bd386c782c",
     "20270120670201_monthly_fee_for_any_invoice.sql": "baee4e74354a7405f750cf2bca9c724c8b8366ab0427a6e105aa1e7bb905c4a5",
+    "20270120670301_zero_fee_needs_no_receipt.sql": "12cac10771044d40b0f321f376599a92e468a8bdbaa0ec3f9ae3225f11eec579",
+    "20270120670311_partner_invoice_events_wait_for_earlier.sql": "17996f01375708fadefbaf7ec6c6346776c435af97c1d8f200c5e35192644469",
     "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790",
     "20270120675001_method_watch_after_resend.sql": "b214c7fedf0b0909502db7d961a13b6b2c15abf858b23c9c64b6e9bad437e584"
   }

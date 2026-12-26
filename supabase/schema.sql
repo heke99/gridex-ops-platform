@@ -43933,14 +43933,24 @@ CREATE FUNCTION gridex_invoice_file_archive.keep_partner_order_tg_v1() RETURNS t
     SET search_path TO 'pg_catalog'
     AS $$
 BEGIN
- WITH pending AS (
-  SELECT w.id, w.next_attempt_at, max(w.next_attempt_at) OVER (PARTITION BY w.webhook_subscription_id) AS last_at
-  FROM public.domain_events d JOIN public.webhook_deliveries w ON w.company_id = d.company_id AND w.domain_event_id = d.id
-  WHERE d.company_id = NEW.company_id AND d.aggregate_type = 'invoice' AND d.aggregate_id = NEW.invoice_reference
-   AND d.event_type = 'invoice.updated' AND d.source = 'partner_api_resource_trigger_v2' AND w.status = 'queued' AND w.attempts = 0
- )
- UPDATE public.webhook_deliveries w SET next_attempt_at = p.last_at + interval '1 second', updated_at = now()
- FROM pending p WHERE w.id = p.id AND p.last_at > now() AND p.next_attempt_at <= now();
+ UPDATE public.webhook_deliveries w SET waits_for = earlier.id, updated_at = now(),
+  next_attempt_at = CASE WHEN earlier.next_attempt_at > now() AND w.next_attempt_at <= now() THEN earlier.next_attempt_at + interval '1 second' ELSE w.next_attempt_at END
+ FROM public.domain_events d CROSS JOIN LATERAL (
+  SELECT DISTINCT ON (x.webhook_subscription_id) x.id, x.next_attempt_at, x.webhook_subscription_id
+  FROM public.domain_events e JOIN public.webhook_deliveries x ON x.company_id = e.company_id AND x.domain_event_id = e.id
+  WHERE e.company_id = d.company_id AND e.aggregate_type = 'invoice' AND e.aggregate_id = d.aggregate_id AND e.id <> d.id
+   AND e.event_type IN ('invoice.created', 'invoice.updated') AND e.source = 'partner_api_resource_trigger_v2'
+   AND x.status IN ('queued', 'failed', 'processing', 'blocked_tenant_state')
+   -- The last one in the line: nobody waits for it yet.
+   AND NOT EXISTS (SELECT FROM public.webhook_deliveries f WHERE f.waits_for = x.id)
+  ORDER BY x.webhook_subscription_id, x.next_attempt_at DESC, x.id
+ ) earlier
+ -- Exactly the event that customer_invoices_partner_api_events_v2 has just written.
+ WHERE d.company_id = NEW.company_id AND d.source = 'partner_api_resource_trigger_v2' AND d.aggregate_id = NEW.invoice_reference
+  AND d.idempotency_key = 'partner:invoice.updated:' || NEW.id::text || ':' || coalesce(NEW.updated_at::text, NEW.created_at::text, now()::text)
+  AND w.company_id = d.company_id AND w.domain_event_id = d.id AND w.webhook_subscription_id = earlier.webhook_subscription_id
+  AND w.status = 'queued' AND w.attempts = 0 AND w.waits_for IS NULL AND w.created_at = now()
+  AND NOT EXISTS (SELECT FROM public.webhook_deliveries f WHERE f.waits_for = w.id);
  RETURN NULL;
 END $$;
 
@@ -107220,6 +107230,16 @@ BEGIN
     AND m.direction='inbound' AND m.message_family IN ('CONTRL','APERAK','UTILTS_ERR')
  ) THEN RETURN true; END IF;
 
+ IF (mail.processing_status,mail.match_status)=('processed','same_mail_again') THEN
+  RETURN EXISTS(SELECT FROM public.inbound_email_messages o
+   WHERE o.environment=mail.environment AND o.id<>mail.id AND o.match_status IS DISTINCT FROM 'same_mail_again'
+    AND CASE WHEN mail.internet_message_id IS NULL
+     THEN o.internet_message_id IS NULL AND o.raw_mailbox_bytes_sha256=mail.raw_mailbox_bytes_sha256
+     ELSE o.internet_message_id=mail.internet_message_id AND (o.raw_edifact_payload=mail.raw_edifact_payload
+      -- Är innehållet i det första mejlet tömt (SV.11) finns bara dess hash kvar.
+      OR (o.match_status='wrong_recipient_erased' AND o.match_payload->>'payloadSha256'=encode(sha256(convert_to(mail.raw_edifact_payload,'UTF8')),'hex'))) END);
+ END IF;
+
  SELECT r.* INTO reception FROM gridex_ediel_inbound_receptions.receptions r
  WHERE r.inbound_email_message_id=mail.id AND r.environment=box.environment
    AND (mail.company_id IS NULL OR mail.company_id=r.company_id)
@@ -107889,6 +107909,24 @@ BEGIN
     'reason_codes', to_jsonb(reasons), 'retain_until', retain_until, 'retention_class', cls, 'archive_copy_verified', archived);
 END
 $_$;
+
+--
+-- Name: gridex_case_outlives_customer_v1(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_case_outlives_customer_v1(p_task_type text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO ''
+    AS $$
+  SELECT coalesce(p_task_type IN (
+    'ediel_actor_test_watch',
+    'energy_sharing_request_unanswered', 'energy_sharing_request_again', 'energy_sharing_end_unanswered', 'energy_sharing_end_not_sent',
+    'ediel_answer_review', 'ediel_response_risk', 'ediel_z04_overdue', 'ediel_z04l_anchor_missing', 'ediel_z14_reminder',
+    'ediel_production_reference', 'ediel_outbox_unsent', 'ediel_contrl_after_resend', 'ediel_supply_reception',
+    'grid_termination_notice', 'assigned_supply_quarterly_info', 'final_invoice_pending',
+    'production_credit_review', 'production_specification')
+    OR p_task_type LIKE 'last\_resort\_%', false)
+$$;
 
 --
 -- Name: gridex_case_possible_bookkeeping_link_v1(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
@@ -109330,6 +109368,23 @@ END
 $$;
 
 --
+-- Name: gridex_close_confirmed_switch_case_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_close_confirmed_switch_case_v1() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+BEGIN
+  UPDATE public.customer_operation_tasks t SET status = 'done', resolved_at = now(), updated_at = now(),
+      metadata = t.metadata || jsonb_build_object('closedBy', 'supplier_switch_' || NEW.status)
+    WHERE t.company_id = NEW.company_id AND t.task_type = 'confirmed_switch_customer_ended' AND t.metadata ->> 'switchRequestId' = NEW.id::text
+      AND t.status IN ('open', 'in_progress', 'blocked', 'action_required');
+  RETURN NULL;
+END
+$$;
+
+--
 -- Name: gridex_close_contract_product(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -109741,7 +109796,7 @@ begin
   set status = 'cancelled', resolved_at = v_now, updated_by = p_actor_user_id
   where company_id = p_company_id
     and customer_id = p_customer_id
-    and task_type is distinct from 'ediel_actor_test_watch'
+    and not public.gridex_case_outlives_customer_v1(task_type)
     and status in ('open', 'in_progress', 'blocked');
   perform public.gridex_open_confirmed_switch_case_v1(p_company_id, p_customer_id, p_actor_user_id, v_kept);
 
@@ -140668,7 +140723,7 @@ CREATE FUNCTION public.gridex_is_invoice_fee_component_v1(p_row jsonb) RETURNS b
   SELECT coalesce((SELECT string_agg(code,' ') FROM codes),'') AS codes,
    lower(concat_ws(' ',p_row->>'name',p_row->>'label',p_row->>'customer_name',p_row->>'invoice_line_name',
     p_row#>>'{metadata,customer_name}',p_row#>>'{metadata,invoice_line_name}')) AS names,
-   'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*faktur|avi(serings)?[ _-]?avgift' AS fee,
+   'pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för [a-zåäö ]*(e-)?faktur|avi(serings)?[ _-]?avgift' AS fee,
    coalesce(nullif(p_row->'conditions','null'::jsonb),p_row#>'{metadata,conditions}') AS conditions
  )
  SELECT CASE
@@ -140678,7 +140733,7 @@ CREATE FUNCTION public.gridex_is_invoice_fee_component_v1(p_row jsonb) RETURNS b
   WHEN coalesce(conditions->'invoice_delivery_methods'='["paper"]'::jsonb,false) OR codes ~ fee THEN true
   -- En månadsavgift för själva pappersfakturan. "Månadsavgift, pappersfaktura ingår" är en vanlig månadsavgift.
   -- "Inkl." och "utan" räknas bara när de gäller fakturan, inte momsen, och "ingår ej" är en avgift.
-  WHEN names ~ 'm[åa]nadsavgift( för (att få )?(en )?| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
+  WHEN names ~ 'm[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*| )(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|m[åa]nadsavgift ?[:(–-] ?(pappersfaktur[a-zåäö]*|faktura på papper)(?![a-zåäö]*[ ,:(–-]*((är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek))|(är )?(ingår|inte |ej |icke )))|m[åa]nadsavgift( för (att (få|skicka) )?((en|ett|din|dina|er|era|den|de|alla|varje|månatlig|månatliga|skickad|skickade|utskickad|utskickade) )*)(e-?|elektronisk |elektroniska )?faktur(a|an|or|orna)(?![a-zåäö])(?!( (på|via|per|med|som) [a-zåäö-]+)?[ ,:(–-]*(är )?(ingår(?! *(ej|inte|icke|moms))|inkludera[dts](?! *(ej|inte|icke|moms))|inkl(\.|usive)?(?= *($|[,;)–-])| i | m[åa]nadsavgift)|utan ([a-zåäö]+ )?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)? ?(kr|sek)))|pappersfaktur[a-zåäö]*[ ,:(–-]+m[åa]nadsavgift' THEN true
   WHEN names ~ 'månadsavgift|manadsavgift' OR EXISTS (SELECT FROM codes WHERE code IN ('monthly_fee','fixed_monthly_fee','start_fee','break_fee',
    'variable_fee','spot_markup','fixed_markup','markup_ore_per_kwh','fixed_price','green_energy_fee','green_fee','elcertificate_fee','balancing_fee','environmental_fee')) THEN false
   ELSE names ~ fee END FROM words
@@ -142965,6 +143020,8 @@ BEGIN
        'status',CASE WHEN o.outcome='cancelled' THEN 'cancelled' WHEN i.status='draft' THEN CASE WHEN a.invoice_id IS NULL THEN 'pending_review' ELSE 'approved' END ELSE i.status END,
        'canIssue',i.status='draft' AND a.invoice_id IS NOT NULL AND o.invoice_id IS NULL
          AND gridex_invoice_groups.qualified_internal_series(g.company_id,g.environment) IS NOT NULL,
+       'invoiceFeeLocked',i.status='draft'
+         AND gridex_billing_source.runs_with_locked_invoice_fee_v1(g.company_id,gridex_invoice_groups.pricing_runs_v1(g.company_id,g.invoice_id))<>'{}',
        'invoiceNumber',i.invoice_number,'currency',i.currency,'totalAmount',i.amount_inc_vat,'amountToPay',i.amount_to_pay,
        'sources',(SELECT jsonb_agg(jsonb_build_object(
            'underlayId',s.billing_underlay_id,'siteId',s.snapshot->>'siteId','facilityReference',site.facility_reference,
@@ -143954,6 +144011,7 @@ CREATE TABLE public.webhook_deliveries (
     public_delivery_id text,
     request_body_hash text,
     operation_decision_snapshot jsonb,
+    waits_for uuid,
     CONSTRAINT webhook_deliveries_attempts_check CHECK (((attempts >= 0) AND (max_attempts > 0))),
     CONSTRAINT webhook_deliveries_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'processing'::text, 'sent'::text, 'failed'::text, 'dead_letter'::text, 'skipped'::text, 'blocked_tenant_state'::text, 'delivery_uncertain'::text])))
 );
@@ -143981,6 +144039,12 @@ COMMENT ON COLUMN public.webhook_deliveries.locked_by IS 'Opaque dispatcher batc
 --
 
 COMMENT ON COLUMN public.webhook_deliveries.delivery_uncertain_at IS 'Timestamp when an external webhook may have been accepted but local terminal persistence could not be proven. Such rows are never automatically retried.';
+
+--
+-- Name: COLUMN webhook_deliveries.waits_for; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.webhook_deliveries.waits_for IS 'An earlier delivery about the same invoice to the same subscription. This one is held until that one is delivered or has given up.';
 
 --
 -- Name: webhook_subscriptions; Type: TABLE; Schema: public; Owner: -
@@ -144282,6 +144346,44 @@ begin
 end $$;
 
 --
+-- Name: gridex_lock_invoice_group_pricing_v1(uuid, uuid, text, uuid, uuid[]); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_lock_invoice_group_pricing_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text, p_actor_user_id uuid, p_pricing_run_ids uuid[]) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $_$
+DECLARE run uuid; runs uuid[]; month_start date;
+BEGIN
+ -- Samma prövning som när månadskörningen startar: plattformsadministratör eller aktiv medlem i bolaget.
+ IF auth.role() IS DISTINCT FROM 'service_role' OR p_company_id IS NULL OR p_actor_user_id IS NULL
+  OR (public.canonical_actor_is_platform_admin(p_actor_user_id) IS NOT TRUE AND NOT EXISTS (SELECT FROM public.company_memberships m
+   WHERE m.company_id = p_company_id AND m.user_id = p_actor_user_id AND m.status = 'active' AND m.is_active)) THEN
+  RAISE EXCEPTION 'invoice_group_price_lock_forbidden' USING ERRCODE = '42501';
+ END IF;
+ SELECT array_agg(DISTINCT id ORDER BY id) INTO runs FROM unnest(p_pricing_run_ids) id;
+ IF p_customer_id IS NULL OR coalesce(p_billing_month, '') !~ '^[0-9]{4}-(0[1-9]|1[0-2])$' OR runs IS NULL
+  OR array_position(p_pricing_run_ids, NULL) IS NOT NULL OR cardinality(runs) <> cardinality(p_pricing_run_ids) THEN
+  RAISE EXCEPTION 'invoice_group_input_invalid' USING ERRCODE = '22023';
+ END IF;
+ month_start := (p_billing_month||'-01')::date;
+ -- Samma lås som när utkastet skapas och makuleras.
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':invoice-group:'||p_customer_id::text||':'||p_billing_month, 0));
+ IF (SELECT count(*) FROM public.pricing_runs r JOIN public.billing_underlays u ON u.company_id = r.company_id AND u.id = r.billing_underlay_id
+   JOIN public.customer_contracts c ON c.company_id = u.company_id AND c.customer_id = u.customer_id AND c.id = coalesce(u.customer_contract_id, u.contract_id)
+   WHERE r.company_id = p_company_id AND r.id = ANY (runs) AND r.status IN ('success','locked') AND u.customer_id = p_customer_id
+    AND u.underlay_year = extract(year FROM month_start) AND u.underlay_month = extract(month FROM month_start)
+    AND u.energy_direction = 'consumption' AND u.settlement_type = 'invoice' AND c.consolidated_invoice IS TRUE) <> cardinality(runs) THEN
+  RAISE EXCEPTION 'invoice_group_selection_changed' USING ERRCODE = '23514';
+ END IF;
+ -- Alla beräkningar reserveras i samma ordning innan den första låses.
+ FOREACH run IN ARRAY runs LOOP PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':'||run::text, 0)); END LOOP;
+ FOREACH run IN ARRAY runs LOOP PERFORM public.gridex_lock_pricing_run(p_company_id, run, p_actor_user_id); END LOOP;
+ PERFORM gridex_billing_source.refuse_locked_invoice_fee_v1(p_company_id, runs);
+ RETURN jsonb_build_object('lockedPricingRuns', cardinality(runs));
+END $_$;
+
+--
 -- Name: gridex_lock_manual_commercial_hold_site_v1(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -144402,7 +144504,7 @@ begin
 
   if exists (
     select 1 from public.pricing_preview_lines l
-    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only')
+    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only') and l.amount_ex_vat<>0
     group by coalesce(nullif(l.metadata->>'component_key',''),l.line_type||':'||encode(digest(lower(l.description),'sha256'),'hex')),
       case when l.metadata->>'lifecycle'='event_only' then coalesce(nullif(l.metadata->>'billing_event_id',''),nullif(l.metadata->>'event',''),'event') else 'contract' end
     having count(*)>1
@@ -144422,7 +144524,7 @@ begin
     end,v_run.id,l.amount_ex_vat,l.metadata
   from public.pricing_preview_lines l
   where l.pricing_run_id=v_run.id
-    and coalesce(l.metadata->>'lifecycle','') in ('once_per_contract','one_time','event_only')
+    and coalesce(l.metadata->>'lifecycle','') in ('once_per_contract','one_time','event_only') and l.amount_ex_vat<>0
   on conflict(customer_contract_id,component_key,event_key) do update
   set pricing_run_id=excluded.pricing_run_id,invoice_id=null,amount_ex_vat=excluded.amount_ex_vat,charged_at=now(),
     metadata=excluded.metadata||jsonb_build_object('replacedPricingRunId',contract_charge_ledger.pricing_run_id)
@@ -144440,7 +144542,7 @@ begin
     join public.contract_charge_ledger charged on charged.customer_contract_id=v_underlay.contract_id
       and charged.event_key=case when l.metadata->>'lifecycle'='event_only' then coalesce(nullif(l.metadata->>'billing_event_id',''),nullif(l.metadata->>'event',''),'event') else 'contract' end
       and charged.component_key=coalesce(nullif(l.metadata->>'component_key',''),l.line_type||':'||encode(digest(lower(l.description),'sha256'),'hex'))
-    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only')
+    where l.pricing_run_id=v_run.id and l.metadata->>'lifecycle' in ('once_per_contract','one_time','event_only') and l.amount_ex_vat<>0
       and (charged.company_id<>p_company_id or charged.pricing_run_id is distinct from v_run.id)
   ) then
     raise exception 'once_fee_already_charged' using errcode='23514',
@@ -185272,7 +185374,8 @@ BEGIN
  PERFORM 1 FROM public.event_outbox o WHERE o.company_id = p_company_id AND o.domain_event_id = ANY(events) ORDER BY o.id FOR UPDATE;
  partner_events := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(coalesce(h.before_state->'partner_events', '[]')) x)
   || ARRAY(SELECT d.id FROM public.customer_invoices i JOIN public.domain_events d ON d.company_id = i.company_id AND d.aggregate_type = 'invoice' AND d.aggregate_id = i.invoice_reference
-   WHERE i.company_id = p_company_id AND i.id = ANY(invoices) AND d.event_type = 'invoice.updated' AND d.source = 'partner_api_resource_trigger_v2' AND d.created_at > h.confirmed_at);
+   WHERE i.company_id = p_company_id AND i.id = ANY(invoices) AND d.event_type = 'invoice.updated' AND d.source = 'partner_api_resource_trigger_v2' AND d.payload->>'status' = i.status
+    AND EXISTS (SELECT FROM public.webhook_deliveries w WHERE w.company_id = d.company_id AND w.domain_event_id = d.id AND w.status <> 'skipped'));
  PERFORM 1 FROM public.webhook_deliveries w WHERE w.company_id = p_company_id AND w.domain_event_id = ANY(partner_events) ORDER BY w.id FOR UPDATE;
  IF h.confirmed_at <= now() - gridex_invoice_file_archive.undo_window_v1()
   OR EXISTS (SELECT FROM public.webhook_deliveries w WHERE w.company_id = p_company_id AND w.domain_event_id = ANY(partner_events) AND (w.status <> 'queued' OR w.attempts <> 0))
@@ -189129,7 +189232,7 @@ BEGIN
  SELECT * INTO invoice FROM public.customer_invoices i WHERE i.company_id = p_company_id AND i.id = p_invoice_id FOR UPDATE;
  IF NOT FOUND OR invoice.status <> 'draft' OR invoice.invoice_number IS NOT NULL OR invoice.issued_at IS NOT NULL OR invoice.paid_at IS NOT NULL
   OR invoice.partner_export_id IS NOT NULL OR invoice.partner_invoice_reference IS NOT NULL
-  OR EXISTS (SELECT FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id)
+  OR EXISTS (SELECT FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.outcome <> 'cancelled')
   OR EXISTS (SELECT FROM gridex_invoice_groups.neutral_files f WHERE f.company_id = p_company_id AND f.invoice_id = p_invoice_id)
   OR EXISTS (SELECT FROM gridex_invoice_file_archive.mixed_members m WHERE m.company_id = p_company_id AND m.group_invoice_id = p_invoice_id) THEN
   RAISE EXCEPTION 'invoice_group_not_reviewable' USING ERRCODE = '23514';
@@ -189156,12 +189259,14 @@ BEGIN
  IF fee_runs = '{}' THEN RAISE EXCEPTION 'invoice_group_void_not_needed' USING ERRCODE = '23514'; END IF;
 
  INSERT INTO gridex_invoice_groups.voided_drafts(company_id, invoice_id, customer_id, billing_month, provider, environment, review_hash, billing_underlay_ids,
-  pricing_run_ids, released_pricing_run_ids, approval, payment_period_corrections, reason, voided_by, voided_at)
+  pricing_run_ids, released_pricing_run_ids, approval, payment_period_corrections, cancellation, reason, voided_by, voided_at)
  VALUES (p_company_id, p_invoice_id, draft.customer_id, draft.billing_month, draft.provider, draft.environment, p_review_hash, members, runs, fee_runs,
   (SELECT to_jsonb(a) FROM gridex_invoice_groups.approvals a WHERE a.company_id = p_company_id AND a.invoice_id = p_invoice_id),
   (SELECT coalesce(jsonb_agg(to_jsonb(c) - 'snapshot_after' ORDER BY c.corrected_at), '[]') FROM gridex_invoice_groups.payment_period_corrections c
-    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);
+    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id),
+  (SELECT to_jsonb(o) FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);
  -- Uppgifterna är sparade ovan. Platsen för kunden och månaden blir ledig för ett nytt utkast.
+ DELETE FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.outcome = 'cancelled';
  DELETE FROM gridex_invoice_groups.approvals a WHERE a.company_id = p_company_id AND a.invoice_id = p_invoice_id;
  DELETE FROM gridex_invoice_groups.payment_period_corrections c WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id;
  DELETE FROM gridex_invoice_groups.sources s WHERE s.company_id = p_company_id AND s.invoice_id = p_invoice_id;
@@ -198467,6 +198572,7 @@ CREATE TABLE gridex_invoice_groups.voided_drafts (
     reason text NOT NULL,
     voided_by uuid NOT NULL,
     voided_at timestamp with time zone NOT NULL,
+    cancellation jsonb,
     CONSTRAINT voided_drafts_reason_check CHECK (((char_length(reason) >= 5) AND (char_length(reason) <= 1000))),
     CONSTRAINT voided_drafts_review_hash_check CHECK ((review_hash ~ '^[0-9a-f]{64}$'::text))
 );
@@ -248951,6 +249057,12 @@ CREATE UNIQUE INDEX webhook_deliveries_subscription_event_idx ON public.webhook_
 CREATE INDEX webhook_deliveries_uncertain_idx ON public.webhook_deliveries USING btree (company_id, delivery_uncertain_at, id) WHERE (status = 'delivery_uncertain'::text);
 
 --
+-- Name: webhook_deliveries_waits_for_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX webhook_deliveries_waits_for_idx ON public.webhook_deliveries USING btree (waits_for) WHERE (waits_for IS NOT NULL);
+
+--
 -- Name: webhook_subscriptions_api_client_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -256380,6 +256492,12 @@ CREATE CONSTRAINT TRIGGER company_memberships_last_functioning_admin_guard AFTER
 --
 
 CREATE TRIGGER confirm_production_contract_on_ack AFTER UPDATE OF status, aperak_status ON public.ediel_messages FOR EACH ROW EXECUTE FUNCTION gridex_received_sources.confirm_production_contract_on_ack_v1();
+
+--
+-- Name: supplier_switch_requests confirmed_switch_case_done; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER confirmed_switch_case_done AFTER UPDATE OF status ON public.supplier_switch_requests FOR EACH ROW WHEN (((new.status IS DISTINCT FROM old.status) AND (new.status = ANY (ARRAY['cancelled_before_start'::text, 'rejected'::text, 'failed'::text])))) EXECUTE FUNCTION public.gridex_close_confirmed_switch_case_v1();
 
 --
 -- Name: contract_offers contract_offers_closed_delete_guard; Type: TRIGGER; Schema: public; Owner: -
@@ -278942,6 +279060,13 @@ ALTER TABLE ONLY public.webhook_deliveries
 
 ALTER TABLE ONLY public.webhook_deliveries
     ADD CONSTRAINT webhook_deliveries_resent_by_fkey FOREIGN KEY (resent_by) REFERENCES auth.users(id) ON DELETE SET NULL;
+
+--
+-- Name: webhook_deliveries webhook_deliveries_waits_for_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.webhook_deliveries
+    ADD CONSTRAINT webhook_deliveries_waits_for_fkey FOREIGN KEY (waits_for) REFERENCES public.webhook_deliveries(id) ON DELETE SET NULL;
 
 --
 -- Name: webhook_deliveries webhook_deliveries_webhook_subscription_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
@@ -322624,6 +322749,12 @@ GRANT ALL ON FUNCTION public.gridex_capture_signed_contract_evidence() TO servic
 REVOKE ALL ON FUNCTION public.gridex_case_attachment_retention_decision_v1(p_company_id uuid, p_attachment_id uuid, p_purpose text) FROM PUBLIC;
 
 --
+-- Name: FUNCTION gridex_case_outlives_customer_v1(p_task_type text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_case_outlives_customer_v1(p_task_type text) FROM PUBLIC;
+
+--
 -- Name: FUNCTION gridex_case_possible_bookkeeping_link_v1(p_company_id uuid, p_case_id uuid); Type: ACL; Schema: public; Owner: -
 --
 
@@ -322868,6 +322999,12 @@ GRANT ALL ON FUNCTION public.gridex_cleanup_unused_contract_drafts(p_company_id 
 
 REVOKE ALL ON FUNCTION public.gridex_close_ceased_portal_access_v1(p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_close_ceased_portal_access_v1(p_company_id uuid, p_actor_user_id uuid, p_dry_run boolean) TO service_role;
+
+--
+-- Name: FUNCTION gridex_close_confirmed_switch_case_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_close_confirmed_switch_case_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_close_contract_product(p_company_id uuid, p_offer_id uuid, p_actor_user_id uuid, p_reason text); Type: ACL; Schema: public; Owner: -
@@ -327207,6 +327344,13 @@ GRANT ALL ON FUNCTION public.gridex_lock_customer_contract_document() TO service
 
 REVOKE ALL ON FUNCTION public.gridex_lock_customer_contract_tenant_snapshot() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_lock_customer_contract_tenant_snapshot() TO service_role;
+
+--
+-- Name: FUNCTION gridex_lock_invoice_group_pricing_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text, p_actor_user_id uuid, p_pricing_run_ids uuid[]); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_lock_invoice_group_pricing_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text, p_actor_user_id uuid, p_pricing_run_ids uuid[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_lock_invoice_group_pricing_v1(p_company_id uuid, p_customer_id uuid, p_billing_month text, p_actor_user_id uuid, p_pricing_run_ids uuid[]) TO service_role;
 
 --
 -- Name: FUNCTION gridex_lock_manual_commercial_hold_site_v1(); Type: ACL; Schema: public; Owner: -

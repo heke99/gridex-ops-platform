@@ -469,6 +469,10 @@ describe("25.30: two once-only fees with the same code", () => {
     expect(result.status).not.toBe("success");
     expect(result.errors).toEqual([expect.stringContaining("Avgifterna Startavgift och Startavgift enligt avtal har samma kod")]);
   });
+  it.each([[0, 100, 149], [100, 0, 149], [0, 0, 49]])("25.30b: a fee of 0 kr stops nothing (%s and %s)", async (first, second, total) => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee", first), fee("Startavgift enligt avtal", "start_fee", second)];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: total });
+  });
   it("do not stop it when the codes differ or the fee is not charged in the period", async () => {
     fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee"), fee("Administrativ avgift", "administration_fee")];
     expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: 249 });

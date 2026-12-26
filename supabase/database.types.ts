@@ -93973,6 +93973,7 @@ export type Database = {
           status: string
           target_url: string | null
           updated_at: string
+          waits_for: string | null
           webhook_subscription_id: string
         }
         Insert: {
@@ -94008,6 +94009,7 @@ export type Database = {
           status?: string
           target_url?: string | null
           updated_at?: string
+          waits_for?: string | null
           webhook_subscription_id: string
         }
         Update: {
@@ -94043,6 +94045,7 @@ export type Database = {
           status?: string
           target_url?: string | null
           updated_at?: string
+          waits_for?: string | null
           webhook_subscription_id?: string
         }
         Relationships: [
@@ -94170,6 +94173,20 @@ export type Database = {
             columns: ["domain_event_id"]
             isOneToOne: false
             referencedRelation: "domain_events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "webhook_deliveries_waits_for_fkey"
+            columns: ["waits_for"]
+            isOneToOne: false
+            referencedRelation: "gridex_webhook_delivery_business_v"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "webhook_deliveries_waits_for_fkey"
+            columns: ["waits_for"]
+            isOneToOne: false
+            referencedRelation: "webhook_deliveries"
             referencedColumns: ["id"]
           },
           {
@@ -116723,6 +116740,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_case_outlives_customer_v1: {
+        Args: { p_task_type: string }
+        Returns: boolean
+      }
       gridex_case_possible_bookkeeping_link_v1: {
         Args: { p_case_id: string; p_company_id: string }
         Returns: boolean
@@ -121427,6 +121448,16 @@ export type Database = {
           name: string
           status: string
         }[]
+      }
+      gridex_lock_invoice_group_pricing_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_billing_month: string
+          p_company_id: string
+          p_customer_id: string
+          p_pricing_run_ids: string[]
+        }
+        Returns: Json
       }
       gridex_lock_pricing_run: {
         Args: {

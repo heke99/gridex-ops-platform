@@ -36,6 +36,8 @@ type WebhookSubscriptionRow = {
 
 type WebhookDeliveryRow = {
   next_attempt_at?: string | null
+  /** An earlier delivery about the same invoice to the same subscription (20270120670311). */
+  waits_for?: string | null
   id: string
   company_id: string
   webhook_subscription_id: string
@@ -653,6 +655,22 @@ async function releaseUnstartedDeliveries(deliveries: WebhookDeliveryRow[]) {
   }
 }
 
+/**
+ * When a delivery has to wait for an earlier one about the same invoice, the time to look again. Null when it may go.
+ * Every other status is final: delivered, given up, stopped, or held for a person.
+ */
+async function heldUntil(delivery: WebhookDeliveryRow): Promise<string | null> {
+  if (!delivery.waits_for) return null
+  const { data, error } = await supabaseService.from('webhook_deliveries').select('status,next_attempt_at')
+    .eq('id', delivery.waits_for).eq('company_id', delivery.company_id).eq('webhook_subscription_id', delivery.webhook_subscription_id)
+    .maybeSingle<{ status: string; next_attempt_at: string | null }>()
+  if (error) throw error
+  if (!data || !['queued', 'failed', 'processing'].includes(data.status)) return null
+  // After the earlier one, and never due at once: a held row must not take the place of other deliveries in every run.
+  const earlier = data.status === 'processing' ? 0 : Date.parse(data.next_attempt_at ?? '') || 0
+  return new Date(Math.max(earlier + 1_000, Date.now() + 60_000)).toISOString()
+}
+
 async function claimDueDeliveries(limit: number) {
   await recoverStaleDeliveries()
   const now = new Date().toISOString()
@@ -786,6 +804,7 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
   let failed = 0
   let deliveryUncertain = 0
   let processed = 0
+  let held = 0
 
   // JOBS-01: an unexpected failure outside the per-delivery outcome handling
   // (tenant read, lost lock while finalizing) must not strand the rest of the
@@ -802,7 +821,13 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
         // A slow receiver must not keep later jobs locked past the worker budget (API-126).
         const remaining = deliveries.slice(index)
         await releaseUnstartedDeliveries(remaining)
-        return { processed, sent, failed, deliveryUncertain, released: remaining.length }
+        return { processed, sent, failed, deliveryUncertain, released: held + remaining.length }
+      }
+      const waitUntil = await heldUntil(delivery)
+      if (waitUntil) {
+        await finalizeClaimedDelivery(delivery, { status: delivery.attempts > 0 ? 'failed' : 'queued', next_attempt_at: waitUntil, locked_at: null, locked_by: null })
+        held += 1
+        continue
       }
       processed += 1
       const attempts = delivery.attempts + 1
@@ -1124,5 +1149,5 @@ export async function dispatchDueWebhookDeliveries(limit = 25, options: { budget
     throw error
   }
 
-  return { processed, sent, failed, deliveryUncertain, released: 0 }
+  return { processed, sent, failed, deliveryUncertain, released: held }
 }
