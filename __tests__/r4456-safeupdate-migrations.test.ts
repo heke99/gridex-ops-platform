@@ -7,13 +7,26 @@ import { describe, expect, it } from 'vitest'
 const directory = join(process.cwd(), 'supabase/migrations')
 const FROM = '20270120646001'
 
+const literal = /'((?:[^']|'')*)'/g
+
+/** WHERE måste stå på satsens egen nivå. En underfråga med WHERE hjälper inte. */
+function statements(code: string): string[] {
+  const found: string[] = []
+  for (const match of code.matchAll(/\bdelete\s+from\s+|(?<!\bdo\s+)(?<!\bfor\s+)(?<!\bno\s+key\s+)\bupdate\s+(?!of\b|on\b|or\b|set\b)(?:only\s+)?[\w."%]+(?:\s+(?:as\s+)?(?!set\b)\w+)?\s+set\b/gi)) {
+    let depth = 0, end = match.index
+    for (; end < code.length && depth >= 0 && !(depth === 0 && code[end] === ';'); end++) depth += code[end] === '(' ? 1 : code[end] === ')' ? -1 : 0
+    let own = code.slice(match.index, end)
+    for (let before = ''; before !== own;) { before = own; own = own.replace(/\([^()]*\)/g, ' ') }
+    if (!/\bwhere\b/i.test(own)) found.push(own.replace(/\s+/g, ' '))
+  }
+  return found
+}
+
+/** Även satser i EXECUTE och format() läses. En ersättningstext som bara är början på en sats räknas inte. */
 function unqualified(sql: string): string[] {
-  const code = sql.replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''")
-  const statements = [
-    ...code.matchAll(/\bdelete\s+from\s+[^;]*;/gi),
-    ...code.matchAll(/(?<!\bdo\s)(?<!\bfor\s)(?<!\bno\skey\s)\bupdate\s+(?!of\b|on\b|or\b|set\b)(?:only\s+)?[\w."]+(?:\s+(?:as\s+)?(?!set\b)\w+)?\s+set\b[^;]*;/gi),
-  ]
-  return statements.map(match => match[0].replace(/\s+/g, ' ')).filter(statement => !/\bwhere\b/i.test(statement))
+  const code = sql.replace(/--[^\n]*/g, '')
+  const executed = [...code.matchAll(/\bexecute\s+(?:format\s*\(\s*)?'((?:[^']|'')*)'/gi)].map(match => match[1].replaceAll("''", "'"))
+  return [code.replace(literal, "''"), ...executed.map(text => text.replace(literal, "''"))].flatMap(statements)
 }
 
 describe('databasändringar i samling 15', () => {
@@ -21,6 +34,10 @@ describe('databasändringar i samling 15', () => {
     expect(unqualified('DELETE FROM a.b RETURNING id INTO x; UPDATE a.b t SET c = 1; DELETE FROM a WHERE b; UPDATE a SET b = 1 WHERE c;')).toHaveLength(2)
     expect(unqualified("INSERT INTO a VALUES (1) ON CONFLICT (id) DO UPDATE SET b = 1; SELECT 1 FROM a FOR UPDATE; -- delete from a;\n")).toEqual([])
   })
+  it.each([
+    "EXECUTE 'DELETE FROM a.b';", "EXECUTE format('UPDATE %I SET c = 1', x);",
+    'WITH x AS (DELETE FROM a RETURNING id) SELECT id FROM x WHERE id > 1;', 'UPDATE a SET b = (SELECT 1 FROM c WHERE d);', 'DELETE FROM a',
+  ])('hittar satsen i %s', sql => { expect(unqualified(sql)).toHaveLength(1) })
   it('ändrar eller tar aldrig bort rader utan WHERE', () => {
     const files = readdirSync(directory).filter(file => file.endsWith('.sql') && file.slice(0, 14) >= FROM)
     expect(files.length).toBeGreaterThan(20)
