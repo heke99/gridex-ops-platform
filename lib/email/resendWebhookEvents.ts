@@ -263,28 +263,28 @@ async function applyCommunicationStatus(event: WebhookEventPayload, log: Communi
   const eventType = String(event.type)
 
   if (eventType === 'email.sent') {
-    const sentLog = log.provider_message_id ? await markCommunicationSent(log.id, log.provider_message_id) : log
+    const sentLog = log.provider_message_id ? await markCommunicationSent(log, log.provider_message_id) : log
     await emitCommunicationSentDomainEvents(sentLog)
     return
   }
 
   if (eventType === 'email.delivered') {
-    await markCommunicationDelivered(log.id, occurredAt)
+    await markCommunicationDelivered(log, occurredAt)
     return
   }
 
   if (eventType === 'email.bounced') {
-    await markCommunicationBounced(log.id, eventErrorMessage(event) ?? 'E-post studsade hos mottagaren.', occurredAt)
+    await markCommunicationBounced(log, eventErrorMessage(event) ?? 'E-post studsade hos mottagaren.', occurredAt)
     return
   }
 
   if (eventType === 'email.complained') {
-    await markCommunicationComplained(log.id, eventErrorMessage(event) ?? 'Mottagaren markerade e-postmeddelandet som klagomål.', occurredAt)
+    await markCommunicationComplained(log, eventErrorMessage(event) ?? 'Mottagaren markerade e-postmeddelandet som klagomål.', occurredAt)
     return
   }
 
   if (eventType === 'email.failed' || eventType === 'email.suppressed') {
-    await markCommunicationFailed(log.id, eventErrorMessage(event) ?? 'Resend kunde inte leverera e-post.')
+    await markCommunicationFailed(log, eventErrorMessage(event) ?? 'Resend kunde inte leverera e-post.')
   }
 }
 
