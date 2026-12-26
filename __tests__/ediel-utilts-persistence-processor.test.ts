@@ -25,7 +25,7 @@ vi.mock('@/lib/metering/normalizeMeteringValues', () => ({ normalizeAndStoreMete
 vi.mock('@/lib/billing/meterValueBillingMatcher', () => ({ updateMeterValueBillingReadiness: io.readiness }))
 vi.mock('@/lib/cis/db', () => ({ ingestBillingUnderlay: io.bill, findOpenOutboundBySource: io.findOutbound, syncGridOwnerDataRequestReceivedFromEdiel: io.complete }))
 vi.mock('@/lib/ediel/matching', async importOriginal => ({
-  findE66GridOwnerDataRequest: (await importOriginal<typeof import('@/lib/ediel/matching')>()).findE66GridOwnerDataRequest,
+  ...await importOriginal<typeof import('@/lib/ediel/matching')>(),
   matchMeteringPointIdByIdentifier: vi.fn().mockResolvedValue('point-a'),
   matchMeteringPointForEdielMessage: vi.fn().mockResolvedValue('point-a'),
   matchSiteAndCustomerForMeteringPoint: vi.fn().mockResolvedValue({ customerId: 'customer-a', siteId: 'site-a', gridOwnerId: 'owner-a' }),
@@ -1802,6 +1802,31 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       const sourceId = message.id, leaseToken = '77777777-7777-4777-8777-777777777777'
       const scope = { actorUserId: UTILTS_FIXTURE_ACTOR, companyId: message.company_id!, environment: message.environment,
         mailboxId: '55555555-5555-4555-8555-555555555555' }
+      // The durable queue matches both IDEs in one registry read. Supply the point and site
+      // of the declared E73 request and let the actual matchE66Points resolve them.
+      const point = { id: 'point-a', company_id: scope.companyId, meter_point_id: '735999260731000007',
+        site_id: 'site-a', grid_owner_id: 'owner-a' }
+      const site = { id: point.site_id, company_id: scope.companyId, customer_id: 'customer-a' }
+      const from = io.from.getMockImplementation()!
+      io.from.mockImplementation(table => {
+        if (table !== 'metering_points' && table !== 'customer_sites') return from(table)
+        const bySite = { in(column: string, ids: string[]) {
+          expect([column, ids]).toEqual(['id', [site.id]])
+          return { data: [site], count: 1, error: null }
+        } }
+        const byPoint = { or(filter: string) {
+          expect(filter).toContain(`meter_point_id.in.("${point.meter_point_id}")`)
+          return { order: () => ({ range: () => ({ data: [point], count: 1, error: null }) }) }
+        } }
+        const eq = (key: string, company: string) => {
+          expect([key, company]).toEqual(['company_id', scope.companyId])
+          return table === 'customer_sites' ? bySite : byPoint
+        }
+        return { select(_columns: string, options: { count: string }) {
+          expect(options.count).toBe('exact')
+          return { eq }
+        } }
+      })
       const meterValueId = '44444444-4444-4444-8444-444444444441'
       const original = io.rpc.getMockImplementation()!
       io.rpc.mockImplementation((name, args) => {
@@ -1815,6 +1840,9 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
         })
         const ids = args.p_transactions.transactions.map((tx: { transactionId: string }) => tx.transactionId)
         expect(ids).toEqual(mode === 'replay' ? ['GRIDEX2607E66002', 'GRIDEX2607E66001'] : ['GRIDEX2607E66001', 'GRIDEX2607E66002'])
+        for (const tx of args.p_transactions.transactions) {
+          expect(tx).toMatchObject({ meteringPointId: point.id, externalMeteringPointId: point.meter_point_id })
+        }
         if (mode === 'error') return { error: { message: 'stale' } }
         const { assessmentId, transactionId, energyTransactionId } = args.p_transactions
         const held = mode === 'held' || mode === 'unexpectedMeter'
@@ -1826,6 +1854,8 @@ describe('R04 AV10 – a separate numeric peak never supplies energy or a partia
       if (mode === 'first' || mode === 'replay') await expect(run).resolves.toEqual({ state: 'separate_energy_review', sourceId, meterValueId })
       else if (mode === 'held') await expect(run).resolves.toEqual({ state: 'separate_peak_review', sourceId })
       else await expect(run).rejects.toThrow(mode === 'error' ? 'e66_separate_peak_review_failed:stale' : 'e66_separate_peak_review_receipt_invalid')
+      expect(io.from).toHaveBeenCalledWith('metering_points')
+      expect(io.from).toHaveBeenCalledWith('customer_sites')
       const decisions = io.from.mock.calls.flatMap(([table],index)=>table === 'ediel_inbound_business_decisions'
         ? [io.from.mock.results[index].value] : [])
       const confirmed = mode === 'first' || mode === 'replay' || mode === 'held'
