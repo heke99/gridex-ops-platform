@@ -32,7 +32,16 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   // Schemafilen har inga rader. Regelutgåvan är den som gäller i drift.
   await db.exec(ruleEditionBlock(readFileSync('supabase/migrations/20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient.sql', 'utf8')))
+  await applyForwardMigration(db, '20270120646001_e66_point_delivery')
+  await applyForwardMigration(db, '20270120652001_e66_request_point_delivery')
+  await applyForwardMigration(db, '20270120653001_e66_stuck_delivery_decisions')
+  await applyForwardMigration(db, '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(db, '20270120653201_e66_reply_after_unrequested_file')
+  await applyForwardMigration(db, '20270120654001_e66_series_outcomes')
+  await applyForwardMigration(db, '20270120654101_e66_reply_before_use')
   await applyForwardMigration(db, '20270120659201_sharing_metering_values')
+  await applyForwardMigration(db, '20270120672001_e66_service_company_series')
+  await applyForwardMigration(db, '20270120672101_e66_older_file_after_decisions')
   await db.exec(`create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable as $$ select current_setting('test.smode_now')::timestamptz $$;
     create or replace function gridex_ediel_ack_replay.require_current_source_role_v2(c uuid, env text, source_id uuid) returns jsonb language sql as
       $$ select case c when '${A}' then '${JSON.stringify(context(A))}'::jsonb else '${JSON.stringify(context(B))}'::jsonb end || jsonb_build_object('environment', env) $$;
@@ -225,6 +234,26 @@ it.each([true, false])('ett gammalt uppdrag utan eget tillstånd stoppar inte en
     values($1,$2,$9,$3,$4,$5,$6,'test','V','energidelning',$7,$8,array['quantity'],'2026-01-01Z',null,'2026-01-01Z','active',1)`, [id(60), A, PROVIDER, PROFILE, CUSTOMER[A], NETWORK, [POINT], [PRODUCT], B])
   if (exists) await sharing()
   expect(await values()).toMatchObject(exists ? { status: 'qualified' } : { status: 'held', holdReason: 'ediel_periodic_reason_current_contract_source_fact_required' })
+})
+
+it('avgör varje serie för sig när filen har flera', async () => {
+  const LATE = '735999000000000003', WAITS = '735999000000000004'
+  await sharing(); await sharing({ point: LATE, start: '2027-05-15T23:00:00Z' }); await sharing({ point: WAITS, status: 'sent' })
+  const wires: string[] = []
+  for (const point of [POINT, OTHER, LATE, WAITS]) {
+    const { message } = await values({ point })
+    wires.push((await query<{ raw_payload: string }>('select raw_payload from ediel_messages where id=$1', [message]))[0].raw_payload)
+  }
+  const message = randomUUID()
+  const series = wires.map((raw, i) => raw.slice(raw.indexOf('IDE+24+'), raw.indexOf('UNT+')).replace(/IDE\+24\+[^']+/, `IDE+24+TX${i}`))
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,application_reference,status,raw_payload)
+    values($1,$2,'test','inbound','edifact','UTILTS','E66',$3,'received',$4)`, [message, A, APP, wires[0].slice(0, wires[0].indexOf('IDE+24+')) + series.join('') + wires[0].slice(wires[0].indexOf('UNT+'))])
+  expect(await values({ message })).toMatchObject({ status: 'held', holdReason: 'ediel_periodic_reason_object_not_assigned', expectedReasons: [], series: [
+    { transactionIndex: 0, transactionId: 'TX0', holdReason: null, reasonCode: 'E23', basis: 'energy_sharing_s19' },
+    { transactionIndex: 1, transactionId: 'TX1', holdReason: 'ediel_periodic_reason_object_not_assigned' },
+    { transactionIndex: 2, transactionId: 'TX2', holdReason: 'ediel_periodic_reason_object_period_not_assigned' },
+    { transactionIndex: 3, transactionId: 'TX3', holdReason: 'ediel_periodic_reason_sharing_permission_pending' },
+  ] })
 })
 
 it('nås inte utifrån', async () => {

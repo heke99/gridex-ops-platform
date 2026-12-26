@@ -961,6 +961,8 @@
     "20270120670301_zero_fee_needs_no_receipt.sql": "12cac10771044d40b0f321f376599a92e468a8bdbaa0ec3f9ae3225f11eec579",
     "20270120670311_partner_invoice_events_wait_for_earlier.sql": "17996f01375708fadefbaf7ec6c6346776c435af97c1d8f200c5e35192644469",
     "20270120671001_faster_background_fetching.sql": "41172f1bbc21d79b3b6102bd3f14684141da289dae1e0bfeb7c655f74e74d6b1",
+    "20270120672001_e66_service_company_series.sql": "5cca6c490557a5a2820f65c6157872ed0210ba1dc86e82e69db074e52b35acb9",
+    "20270120672101_e66_older_file_after_decisions.sql": "0e7586e6c6a989465c6367d6ac6ff92de2f201f72477bbc857542dde882bd544",
     "20270120673001_inbound_answers_waiting.sql": "0ae0c32973ecb0a06c10b2e1298326a65b1b015aac02c7a2d2c75012688d2c5b",
     "20270120673101_e66_checks_before_lock.sql": "f31f2e16cb76aea2406a0017149749bdb87478fd476d3488a2d58c7a1b7ccb52",
     "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790",

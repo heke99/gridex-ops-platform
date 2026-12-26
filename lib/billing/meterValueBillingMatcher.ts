@@ -1,5 +1,6 @@
 import { plannedMarketWindow, instantMicros } from './underlayIntervals'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import type { MeteringValueRow } from '@/lib/cis/types'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
@@ -122,6 +123,14 @@ async function persistBillingGate(params: {
     return 'replaced'
   }
   throw error
+}
+
+async function isServiceCompanyFile(companyId: string, sourceMessageId: string | null): Promise<boolean> {
+  if (!sourceMessageId) return false
+  const { data, error } = await tenantSelect(companyId, 'ediel_messages', 'application_reference').eq('id', sourceMessageId).limit(1)
+  if (error) throw error
+  const [row] = (data ?? []) as unknown as Array<{ application_reference: string | null }>
+  return row?.application_reference?.startsWith('23-DGI-E66-') === true
 }
 
 export async function updateMeterValueBillingReadiness(params: {
@@ -266,6 +275,10 @@ export async function updateMeterValueBillingReadiness(params: {
     if (await persist() === 'replaced') return 'replaced'
   }
   const status = canonicalStatus(gate.status)
+
+  // An energy service company has no supply period for the points it reads.
+  // Its values stay blocked for billing, and nothing is missing.
+  if (periods.length === 0 && await isServiceCompanyFile(companyId, sourceMessageId)) return status
 
   if (!gate.eligible) {
     const issueType = periods.length > 1 ? 'billing_period_conflict' : periods.length === 0 ? 'billing_period_missing' : 'billing_gate_blocked'
