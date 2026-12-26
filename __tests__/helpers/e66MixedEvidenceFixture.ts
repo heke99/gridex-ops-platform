@@ -1,4 +1,5 @@
 import type { PGlite } from '@electric-sql/pglite'
+import { tableDdl } from './canonicalPgliteSchema'
 import { incoming, routine } from './e66RequestSyncFixture'
 import { recountEdifactUnt } from './recountEdifactUnt'
 
@@ -85,6 +86,11 @@ const grantInputs = `
   CREATE FUNCTION gridex_service_administration.permission_matches_assignment_v1(ediel_service_assignments,metering_permissions)
     RETURNS boolean LANGUAGE sql AS 'SELECT true';
   CREATE FUNCTION ediel_permission_source_is_current_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT true';
+  -- 25.21: a permission for energy sharing (S19) is asked when no ordinary grant applies. The real reads run here on real,
+  -- empty tables, so a missing or wrong grant must still be refused.
+  ${['ediel_energy_sharing_s_relations', 'ediel_energy_sharing_s_requests', 'ediel_energy_sharing_s_activations', 'energy_sharing_cases', 'energy_sharing_case_points'].map((table) => tableDdl('public.' + table)).join('\n')}
+  ${['public.gridex_normalize_metering_point_id', 'public.gridex_ediel_smode_now_v1', 'public.gridex_ediel_smode_effective_v1', 'public.gridex_ediel_smode_minute_v1', 'public.gridex_ediel_smode_case_points_v1',
+    'gridex_ediel_services.sharing_value_scope_v1', 'gridex_ediel_services.sharing_grant_set_v1'].map((name) => routine(name)).join('\n')}
   ${routine('gridex_ediel_ack_replay.current_service_grant_set_v2')}
   ${routine('gridex_utilts_binding.esco_local_time_v1')}
   DROP FUNCTION gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb);

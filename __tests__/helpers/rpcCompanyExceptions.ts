@@ -80,6 +80,7 @@ export const CROSS_COMPANY: Record<string, string> = {
   gridex_ediel_expectation_scopes_v1: 'Bakgrundskörningen frågar vilka av automationens bolag som har något att bevaka. Bara bolag, miljö och slag svaras. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
+  ediel_erase_wrong_recipient_content_v1: 'Jobbet tömmer bara besvarade brev som saknar bolag, för mottagaren finns inte hos oss. Tar inget bolag eller id. Bara service_role har körrätt.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',
   ediel_admit_held_file_v1: 'Inläsningen avgör bolaget ur filens tekniska mottagare. Anropas bara av mejlhämtningen.',
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',

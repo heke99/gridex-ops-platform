@@ -11,8 +11,8 @@ const reason = 'Rättelse enligt kundens momsbesked'
 async function change(choice: 'accepted' | 'revoked' | 'own_invoice', electronicConsent = true) {
   const change = { choice,agreedOn:'2026-06-01',evidenceReference:'Besked juni' }
   if (choice === 'accepted') {
-    const settingsId = await value<string>('select public.ediel_save_self_billing_settings_v1($1,$2,$3)',
-      [id(1),id(14),JSON.stringify({ termsText:'Juniavtal',approvalMethod:'explicit',approvalInstructions:'Svara enligt juniavtal' })])
+    const settingsId = await value<string>('select public.ediel_save_self_billing_terms_v1($1,$2,$3,$4)->>\'id\'',
+      [id(1),id(14),JSON.stringify({ termsText:'Juniavtal',approvalMethod:'explicit',approvalInstructions:'Svara enligt juniavtal' }),JSON.stringify({ noticeScope:'none' })])
     await db.query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by,self_billing_terms)
       values ($1,'receipt_terms','2026-06-01',$2,$3,'Juniavtal')`,[id(1),JSON.stringify(fixed),id(11)])
     Object.assign(change,{settingsId,electronicConsent,prefix:'P-001',firstNumber:1})

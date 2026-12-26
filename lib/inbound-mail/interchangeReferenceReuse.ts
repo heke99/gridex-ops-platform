@@ -2,6 +2,7 @@
 // samma avsändare i samma miljö är en dubblett på överföringsnivå och avvisas
 // med negativ CONTRL (T 24.A r7 s. 13, 24), inte med APERAK 103 som gäller
 // BGM/1004 (P 26.A r4 s. 95). Kontrollen görs innan bolaget är känt.
+import { createHash } from 'node:crypto'
 import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
@@ -10,13 +11,15 @@ import { supabaseService } from '@/lib/supabase/service'
 const receivedMail = <Columns extends string>(environment: 'test' | 'production', columns: Columns) => supabaseService.from('inbound_email_messages').select(columns)
   .eq('environment', environment)
 
-/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. */
+/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. Är innehållet tömt (SV.11) jämförs dess hash. */
 export async function isSameMailAgain(mail: { id: string; messageId: string | null; payload: string | null }, environment: 'test' | 'production'): Promise<boolean> {
   if (!mail.messageId || !mail.payload) return false
-  const { data, error } = await receivedMail(environment, 'id,internet_message_id,raw_edifact_payload')
+  const { data, error } = await receivedMail(environment, 'id,internet_message_id,raw_edifact_payload,match_status,match_payload')
     .eq('internet_message_id', mail.messageId).neq('id', mail.id).limit(10)
   if (error) throw error
-  return (data ?? []).some(other => other.internet_message_id === mail.messageId && other.raw_edifact_payload === mail.payload)
+  const hash = createHash('sha256').update(mail.payload, 'utf8').digest('hex')
+  return (data ?? []).some(other => other.internet_message_id === mail.messageId && (other.raw_edifact_payload === mail.payload
+    || (other.match_status === 'wrong_recipient_erased' && (other.match_payload as { payloadSha256?: unknown } | null)?.payloadSha256 === hash)))
 }
 
 export async function findInterchangeReferenceReuse(input: {
