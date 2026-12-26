@@ -81,7 +81,9 @@ it('läsningen försvinner med filen, efter ett dygn och kan inte nås av någon
 
 it.each([['timvärden', false], ['timvärden med ett register per serie', true]])('faktureringens läsning av serien är densamma som ur hela filen: %s', async (_name, register) => {
   const raw = RAW.replace(/(LOC\+172\+(\d+)::9')/g, (_, location: string, point: string) => `${location}LIN+++8716867000030:::9'DTM+324:202611140000202611150000:719'DTM+354:60:806'MEA+AAZ++KWH'${register ? `@${point}@` : ''}`)
-    .replace(/@(\d+)@SEQ\+\+1'/g, (_, point: string) => `SEQ++1'RFF+AES:R${point}'`)
+    .replace(/STS\+8\+\+21/g, 'STS+8+21')
+    // Med register: ett SEQ för hela serien, som är den form snabbläsningen gäller.
+    .replace(/@(\d+)@SEQ\+\+1'(.*?)(?=IDE|UNT)/g, (_, point: string, rest: string) => `SEQ++1'RFF+AES:R${point}'${rest.replace(/SEQ\+\+\d+'/g, '')}`)
   await put(OTHER, raw)
   await db.query('select gridex_utilts_binding.keep_series_v1($1)', [OTHER])
   for (const n of [0, 7, SERIES - 1]) {

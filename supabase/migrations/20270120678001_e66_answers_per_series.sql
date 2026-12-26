@@ -126,18 +126,30 @@ CREATE FUNCTION gridex_utilts_binding.reader_version_v1() RETURNS text
 $version$;
 
 CREATE OR REPLACE FUNCTION gridex_utilts_binding.prepared_reading_v1(p_reader text,p_content text) RETURNS jsonb
- LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $read$
- -- Volatile, so that a reading made earlier in the same statement is seen.
- -- Joined with an empty value of its own kind, so that the caller gets the reading itself and not a reference that is fetched at every use.
+ LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $read$
+DECLARE own bytea:=sha256(convert_to(p_content,'UTF8')); reading jsonb;
+BEGIN
+ -- Volatile, so that a reading made earlier in the same statement is seen. In plpgsql, so that the query is planned once per session.
+ SELECT CASE WHEN p.kept_version IS NULL THEN p.reading ELSE (SELECT k.reading FROM gridex_utilts_binding.kept_readings k
+    WHERE k.content_sha256=p.content_sha256 AND k.reader=p.reader AND k.version=p.kept_version) END INTO reading
+   FROM gridex_utilts_binding.prepared_readings p WHERE p.content_sha256=own AND p.reader=p_reader AND p.transaction_id=pg_current_xact_id_if_assigned();
  -- A reading that is kept for the file is found also where the transaction has not asked for it, here without writing anything.
- SELECT CASE jsonb_typeof(x.reading) WHEN 'array' THEN '[]'::jsonb||x.reading WHEN 'object' THEN '{}'::jsonb||x.reading ELSE x.reading END
- FROM (SELECT coalesce((SELECT CASE WHEN p.kept_version IS NULL THEN p.reading ELSE (SELECT k.reading FROM gridex_utilts_binding.kept_readings k
-    WHERE k.content_sha256=p.content_sha256 AND k.reader=p.reader AND k.version=p.kept_version) END
-   FROM gridex_utilts_binding.prepared_readings p WHERE p.content_sha256=h.own AND p.reader=p_reader AND p.transaction_id=pg_current_xact_id_if_assigned()),
-  (SELECT CASE WHEN k.version=gridex_utilts_binding.reader_version_v1() THEN k.reading END FROM gridex_utilts_binding.kept_readings k
-    WHERE octet_length(p_content)>=32768 AND k.content_sha256=h.own AND k.reader=p_reader ORDER BY k.created_at DESC LIMIT 1)) AS reading
-  FROM (SELECT sha256(convert_to(p_content,'UTF8')) AS own) h) x
-$read$;
+ IF reading IS NULL AND octet_length(p_content)>=32768 THEN
+  SELECT CASE WHEN k.version=gridex_utilts_binding.reader_version_v1() THEN k.reading END INTO reading FROM gridex_utilts_binding.kept_readings k
+    WHERE k.content_sha256=own AND k.reader=p_reader ORDER BY k.created_at DESC LIMIT 1;
+ END IF;
+ -- Joined with an empty value of its own kind, so that the caller gets the reading itself and not a reference that is fetched at every use.
+ RETURN CASE jsonb_typeof(reading) WHEN 'array' THEN '[]'::jsonb||reading WHEN 'object' THEN '{}'::jsonb||reading ELSE reading END;
+END $read$;
+
+-- Samma nyckel som förut. I plpgsql planeras frågan en gång per anslutning och inte vid varje anrop.
+CREATE OR REPLACE FUNCTION gridex_utilts_binding.readings_key_v1(VARIADIC p_parts text[]) RETURNS text
+ LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog AS $key$
+DECLARE part text; own text;
+BEGIN
+ FOREACH part IN ARRAY coalesce(p_parts,'{}') LOOP own:=concat(own,coalesce(octet_length(part)::text,'-'),':',part); END LOOP;
+ RETURN own;
+END $key$;
 
 CREATE FUNCTION gridex_utilts_binding.kept_version_v1() RETURNS text
  LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $version$
@@ -246,6 +258,11 @@ DO $kept$ DECLARE v record; body text; BEGIN
     ('gridex_utilts_binding.application_value_hash_v1(public.metering_values)','abfdbf7b5ac7f884e75101383d3cd1eb'),
     ('gridex_utilts_binding.application_normalized_hash_v1(public.normalized_metering_values)','29321193c3806303287b1b25f0d182d6'),
     ('gridex_utilts_binding.require_positive_storage_authority_v1(uuid,text,uuid,text,uuid,text)','a3d038619faf4cda82abcc52671bcc0b'),
+    ('gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)','c1dc47fd11b75d744835c693fa0e16f1'),
+    ('gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid)','9e42843d4ee29897ca0183a953c9224a'),
+    ('gridex_ediel_source_rules.require_v1(uuid,uuid)','85c286520e56ea8a89a467bd2d411c5e'),
+    ('gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)','665aa139dca8ed768a9f30891e7eb6f0'),
+    ('gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)','aa5c7da7e4954b8f16c888080a303bd8'),
     ('gridex_utilts_binding.series_of_v1(text,text,text)','05c7559cc6532d95b7968cee4b05a096'),
     ('gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)','fd353ef0da1c93c4213d9d4260678301'),
     ('gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)','4f7d4ece45b4e54ed8215e7467fcc172'),
@@ -364,16 +381,118 @@ $o$,
  tokens:=CASE WHEN source.message_code='E66' AND octet_length(source.raw_payload)>=32768 THEN gridex_utilts_binding.series_of_v1(source.raw_payload,source_hash,p_transaction_id)
   ELSE gridex_utilts_binding.wire_tokens_v1(source.raw_payload) END;
 $o$),
-    (21,'gridex_utilts_binding.series_of_v1(text,text,text)',
+    (21,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$        v_order := 0;
+        for v_quantity in select value from jsonb_array_elements(coalesce(v_item->'quantities','[]'::jsonb))
+        loop
+          v_order := v_order + 1;
+          insert into public.meter_reading_values($o$,
+      $o$        -- Seriens värden sparas i en sats, i filens ordning.
+          insert into public.meter_reading_values($o$),
+    (22,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$            observation_id,qualifier,raw_value,metadata
+          ) values (
+            p_company_id$o$,
+      $o$            observation_id,qualifier,raw_value,metadata
+          ) select
+            p_company_id$o$),
+    (23,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$coalesce(nullif(v_quantity->>'quality',''),'unknown'),v_order,$o$,
+      $o$coalesce(nullif(v_quantity->>'quality',''),'unknown'),q.v_order::integer,$o$),
+    (24,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$coalesce(nullif(v_quantity->>'observationId',''),v_order::text),$o$,
+      $o$coalesce(nullif(v_quantity->>'observationId',''),q.v_order::text),$o$),
+    (25,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$coalesce(v_quantity->'metadata','{}'::jsonb)
+          );
+        end loop;$o$,
+      $o$coalesce(v_quantity->'metadata','{}'::jsonb)
+          from jsonb_array_elements(coalesce(v_item->'quantities','[]'::jsonb)) with ordinality as q(v_quantity,v_order) order by q.v_order;$o$),
+    (26,'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)',
+      $o$  v_quantity jsonb;
+  v_order integer;
+$o$,
+      $o$$o$),
+    (27,'gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid)',
+      $o$receipt jsonb;matched bool;
+BEGIN
+$o$,
+      $o$receipt jsonb;matched bool;points text[];
+BEGIN
+$o$),
+    (28,'gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid)',
+      $o$ tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);IF tokens IS NULL$o$,
+      $o$  -- Bara en mätpunkt med en väntad avläsning eller en ändring med avläsning kan ge något här. Övriga serier behöver inte läsas.
+ SELECT array_agg(point_id) INTO points FROM (
+  SELECT x.contract#>>'{object,objectId}' AS point_id FROM gridex_received_reading_expectations.expectations x WHERE x.company_id=c AND x.environment=env
+  UNION SELECT o#>>'{object,objectId}' FROM (
+   SELECT objects FROM gridex_received_sources.structural_apply_receipts WHERE company_id=c AND environment=env
+   UNION ALL SELECT jsonb_build_array(effect) FROM gridex_received_sources.structural_object_apply_receipts WHERE company_id=c AND environment=env) r
+   CROSS JOIN LATERAL jsonb_array_elements(r.objects) o WHERE o#>>'{wire,businessCase}'='change_with_reading') known WHERE point_id IS NOT NULL;
+ IF points IS NULL THEN RETURN;END IF;
+ tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);IF tokens IS NULL$o$),
+    (29,'gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid)',
+      $o$raw_hash:=encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex');$o$,
+      $o$raw_hash:=gridex_utilts_binding.source_hash_v1(m.id,m.raw_payload);$o$),
+    (30,'gridex_received_reading_expectations.consider_utilts_source_v1(uuid,text,uuid)',
+      $o$  BEGIN stored:=gridex_utilts_binding.stored_contract_v1$o$,
+      $o$  IF NOT EXISTS(SELECT FROM jsonb_array_elements(tokens)t WHERE t->>'tag'='LOC' AND t#>>'{elements,1,0}'='172' AND t#>>'{elements,2,0}'=ANY(points)) THEN CONTINUE;END IF;
+  BEGIN stored:=gridex_utilts_binding.stored_contract_v1$o$),
+    (31,'gridex_ediel_source_rules.require_v1(uuid,uuid)',
+      $o$encode(sha256(convert_to(m.raw_payload,'UTF8')),'hex')$o$,
+      $o$gridex_utilts_binding.source_hash_v1(m.id,m.raw_payload)$o$),
+    (32,'gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)',
+      $o$facts jsonb;own jsonb;projection jsonb;basis jsonb;$o$,
+      $o$facts jsonb;own jsonb;projection jsonb;basis jsonb;facet_key text;$o$),
+    (33,'gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)',
+      $o$ IF facet.assessment_id IS NULL OR facet.transaction_facts_hash$o$,
+      $o$ -- I en stor fil läses hela underlaget en gång per transaktion i databasen. Nyckeln är radens egen version, så en ändrad rad prövas på nytt.
+ IF octet_length(s.raw_payload)>=32768 THEN
+  SELECT gridex_utilts_binding.readings_key_v1(f.assessment_id::text,f.ctid::text,f.xmin::text,assessment.source_payload_hash) INTO facet_key FROM gridex_received_sources.utilts_transaction_validations f WHERE f.assessment_id=facet.assessment_id;
+  own:=gridex_utilts_binding.prepared_reading_v1('gridex_received_sources.utilts_transaction_own_v1',facet_key||gridex_utilts_binding.readings_key_v1(p_transaction));
+ END IF;
+ IF facet.assessment_id IS NULL OR own IS NULL AND facet.transaction_facts_hash$o$),
+    (34,'gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)',
+      $o$projection:=facet.transaction_facts_text::jsonb;$o$,
+      $o$IF own IS NULL THEN projection:=facet.transaction_facts_text::jsonb; END IF;$o$),
+    (35,'gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)',
+      $o$OR NOT coalesce(CASE WHEN octet_length(s.raw_payload)>=32768 AND$o$,
+      $o$OR own IS NULL AND NOT coalesce(CASE WHEN octet_length(s.raw_payload)>=32768 AND$o$),
+    (36,'gridex_received_sources.require_utilts_transaction_before_issuer_v1(uuid,uuid,text,text,text,jsonb)',
+      $o$ SELECT value INTO STRICT own FROM jsonb_array_elements(projection->'transactions') WHERE coalesce(value->>'transactionId','transaction-'||((value->>'transactionIndex')::integer+1)::text)=p_transaction;$o$,
+      $o$ IF own IS NULL THEN
+  SELECT value INTO STRICT own FROM jsonb_array_elements(projection->'transactions') WHERE coalesce(value->>'transactionId','transaction-'||((value->>'transactionIndex')::integer+1)::text)=p_transaction;
+  -- Bara en referens som finns en gång sparas. En dubbel prövas som förut, och nekas.
+  IF facet_key IS NOT NULL THEN
+   PERFORM gridex_utilts_binding.remember_reading_v1('gridex_received_sources.utilts_transaction_own_v1',facet_key||gridex_utilts_binding.readings_key_v1(x.id),x.own->0)
+    FROM (SELECT coalesce(value->>'transactionId','transaction-'||((value->>'transactionIndex')::integer+1)::text) AS id,jsonb_agg(value) AS own FROM jsonb_array_elements(projection->'transactions') GROUP BY 1 HAVING count(*)=1) x WHERE x.id IS NOT NULL;
+  END IF;
+ END IF;$o$),
+    (37,'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)',
+      $o$legacy_transactions jsonb; known boolean;$o$,
+      $o$legacy_transactions jsonb; known boolean; checked_ids text[]:='{}';$o$),
+    (38,'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)',
+      $o$encode(sha256(convert_to(item::text,'UTF8')),'hex')) THEN CONTINUE; END IF;$o$,
+      $o$encode(sha256(convert_to(item::text,'UTF8')),'hex')) THEN checked_ids:=array_append(checked_ids,item->>'transactionId'); CONTINUE; END IF;$o$),
+    (39,'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)',
+      $o$  known:=p_message_code='E66' AND item->>'disposition'='accepted' AND$o$,
+      $o$  -- Samma serier som i prövningen ovan, om de inte har gjorts om till den äldre versionen.
+  known:=p_message_code='E66' AND item->>'disposition'='accepted' AND CASE WHEN receipt.contract_version=2 THEN item->>'transactionId'=ANY(checked_ids) ELSE$o$),
+    (40,'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)',
+      $o$encode(sha256(convert_to(item::text,'UTF8')),'hex'));
+  IF NOT coalesce(CASE WHEN known$o$,
+      $o$encode(sha256(convert_to(item::text,'UTF8')),'hex')) END;
+  IF NOT coalesce(CASE WHEN known$o$),
+    (41,'gridex_utilts_binding.series_of_v1(text,text,text)',
       $o$own:=gridex_utilts_binding.prepared_reading_v1($o$,
       $o$own:=gridex_utilts_binding.kept_reading_v1($o$),
-    (22,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
+    (42,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
       $o$ PERFORM gridex_utilts_binding.prepare_message_v1(p_source);
 $o$,
       $o$ PERFORM gridex_utilts_binding.prepare_message_v1(p_source);
  PERFORM gridex_utilts_binding.keep_series_v1(p_source);
 $o$),
-    (23,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
+    (43,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
       $o$ WITH a AS MATERIALIZED (
   SELECT t,n,t->>'tag' AS tag,count(*) FILTER (WHERE t->>'tag'='IDE') OVER (ORDER BY n) AS part
   FROM jsonb_array_elements(tokens) WITH ORDINALITY x(t,n)
@@ -389,7 +508,7 @@ $o$),
   SELECT 'gridex_utilts_binding.series_tokens_v1',sha256(convert_to(gridex_utilts_binding.readings_key_v1(raw_hash,id),'UTF8')),jsonb_agg(t ORDER BY n)
   FROM once GROUP BY id ON CONFLICT DO NOTHING;$o$,
       $o$ -- Serierna är redan avgränsade av keep_series_v1.$o$),
-    (24,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
+    (44,'gridex_utilts_binding.prepare_series_checks_v1(uuid,jsonb)',
       $o$  EXCEPTION WHEN OTHERS THEN NULL;
   END;
  END LOOP;
@@ -399,11 +518,11 @@ $o$,
  END LOOP;
  PERFORM gridex_utilts_binding.keep_readings_v1(p_source,ARRAY['gridex_utilts_binding.stored_contract_tokens_v1']);
 $o$),
-    (25,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
+    (45,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
       $o$v_known:=gridex_utilts_binding.prepared_reading_v1('gridex_utilts_binding.stored_contract_tokens_v1',v_reading) IS$o$,
       $o$v_known:=CASE WHEN octet_length(v_source.raw_payload)>=32768 THEN gridex_utilts_binding.kept_reading_v1('gridex_utilts_binding.stored_contract_tokens_v1',v_reading)
    ELSE gridex_utilts_binding.prepared_reading_v1('gridex_utilts_binding.stored_contract_tokens_v1',v_reading) END IS$o$),
-    (26,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
+    (46,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
       $o$ IF NOT v_known OR p_with_tokens THEN v_tokens:=gridex_utilts_binding.wire_tokens_v1(v_source.raw_payload); END IF;$o$,
       $o$ -- Prövningen av en serie läser samma urval ur filen som prepare_series_checks_v1. Hela filen läses bara när den efterfrågas.
  IF v_source.message_code='E66' AND NOT p_with_tokens AND octet_length(v_source.raw_payload)>=32768 THEN
@@ -412,12 +531,12 @@ $o$),
   IF octet_length(v_source.raw_payload)>=32768 THEN PERFORM gridex_utilts_binding.use_kept_reading_v1('gridex_utilts_binding.wire_tokens_v1',decode(v_receipt.raw_hash,'hex')); END IF;
   v_tokens:=gridex_utilts_binding.wire_tokens_v1(v_source.raw_payload);
  END IF;$o$),
-    (27,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
+    (47,'gridex_utilts_binding.stored_contract_tokens_v1(uuid,uuid,text,boolean)',
       $o$  IF octet_length(v_source.raw_payload)>=32768 THEN
    PERFORM gridex_utilts_binding.remember$o$,
       $o$  IF p_with_tokens AND octet_length(v_source.raw_payload)>=32768 THEN
    PERFORM gridex_utilts_binding.remember$o$),
-    (28,'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)',
+    (48,'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)',
       $o$    PERFORM gridex_e66_intake.store_point_chunk_v1($o$,
       $o$    PERFORM gridex_utilts_binding.keep_series_v1(p_source);
     PERFORM gridex_e66_intake.store_point_chunk_v1($o$)
