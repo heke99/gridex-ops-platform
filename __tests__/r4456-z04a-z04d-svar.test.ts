@@ -292,7 +292,13 @@ describe('uppgiften följer det svar som faktiskt finns', () => {
     const [prepared] = await tasks(messageId)
     expect(prepared).toMatchObject({ id: unsent.id, priority: 'high', description: expect.stringContaining('besvaras med ett positivt APERAK') })
     expect(prepared.description).not.toContain('plattformsadministratör sänder')
-    expect(await rows(`select status from gridex_ediel_outbox_claim.claim_v1('test',$1,50,'prov','10 minutes'::interval) c cross join lateral unnest(c.items) o where o.source_message_id=$2 and o.message_family='APERAK'`, [clientA.id, messageId])).toEqual([{ status: 'sending' }])
+    const claim = () => rows(`select o.message_family family, o.status from gridex_ediel_outbox_claim.claim_v1('test',$1,50,'prov','10 minutes'::interval) c cross join lateral unnest(c.items) o where o.source_message_id=$2`, [clientA.id, messageId])
+    // CONTRL för samma fil går först. APERAK väntar tills den är sänd.
+    expect(await claim()).toEqual([{ family: 'CONTRL', status: 'sending' }])
+    expect(await claim()).toEqual([])
+    await rows('begin'); await rows('set local session_replication_role = replica')
+    await rows(`update ediel_outbox set status='sent', locked_at=null, locked_by=null where source_message_id=$1 and message_family='CONTRL'`, [messageId]); await rows('commit')
+    expect(await claim()).toEqual([{ family: 'APERAK', status: 'sending' }])
   }, T)
 
   it('ett svar med osäker leverans ska kontrolleras och inte sändas igen', async () => {

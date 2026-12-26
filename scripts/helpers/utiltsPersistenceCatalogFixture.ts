@@ -222,3 +222,43 @@ export function createUtiltsPersistenceCatalogFixture() {
     durableProducerNames: [writer, meter, scopedMeter, mixedWriter, separateWriter],
   }
 }
+
+// Reviewed predecessor of every owner that these migrations patch in place: the migration's own guard and the SHA-256 of that body.
+export const reviewedPredecessors: Record<string, Record<string, readonly [guard: string, sha256: string]>> = {
+  '20270120673101_e66_checks_before_lock.sql': {
+    'gridex_utilts_binding.persist_consumption_before_precision_v1(uuid,text,uuid,text,text,jsonb)':
+      ['f1c31b38a2198df7e7b18e9c02f014eb', '5fcbb1a4b673986a4831d5bb83016392f341e678ed88ffeac93f55113a139692'],
+    'gridex_utilts_binding.persist_consumption_before_actor_v1(uuid,text,uuid,text,text,jsonb)':
+      ['2780f6cde3bee5e1f7cf58403bb2f9a1', 'ddd00e18c7016d724e6f18fa42b1c7f55c7f96e644b8bc9372f798fa3c95dccb'],
+    'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)':
+      ['06246e6268bb280038b26b553efb4c72', 'afd313aca7c2ba1ef5022c766eb2852669042b6fc37c7fd3e8dffeb9624d712f'],
+    'public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)':
+      ['83a5d8fbd806e718841b368f9a3370fc', '3cb0da34f62bd6aba072aef6607bfa52c02ad8c78f513f60bd18f4433efed679'],
+    'public.gridex_step_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)':
+      ['fe29339cc584530a0d7f08f140883c97', 'd33c2298c88aa75a5f76f0e9c568360f2c2c0d6a95b7905ee6fd754b510e7c49'],
+    'gridex_e66_intake.persist_owned_utilts_v1(uuid,text,uuid,text,text,jsonb,uuid)':
+      ['2ad721a8c75538c94b5cdbe15527a665', 'def0bb5efbbba48753e9b1433742e19a3ed744e77bc7ac998690abe1dd611c0a'],
+  },
+  '20270120672101_e66_older_file_after_decisions.sql': {
+    'gridex_e66_intake.count_delivery_failure_v1(gridex_e66_intake.work,uuid,text)':
+      ['29679a4d0392fbc53f06c92122eaf0fb', 'bc87f2aecacab7f71ee3cf5e714bafe778776dff896bb95926ad29841b588bad'],
+    'gridex_e66_intake.require_point_rejection_v1(uuid,uuid,jsonb,jsonb)':
+      ['5e2effde3501504fb333d1d0cfb9b12c', '4bb38068e0ea02a2764061e930e89557515c6d2dafa31f561feaba9f32588ae6'],
+    'gridex_e66_intake.newer_value_v1(uuid,text,uuid,meter_reading_series,text)':
+      ['6cb62d7deff7d667f8ffb88c3a214687', 'dbda2d1bcef95149747ad922ab28b6fc5175a6932781a49ec084e5095aa39a97'],
+    'public.gridex_list_stuck_e66_v1(uuid,uuid)':
+      ['00e3d36b8610eca187d2bebe1efd7ee4', '4d6ffa19387c2c2c58f4cbdfc3968becaeadda16f55f58b94e1b3f821b98f909'],
+  },
+  '20270120654101_e66_reply_before_use.sql': {
+    'public.gridex_list_stuck_e66_v1(uuid,uuid)':
+      ['db25a341e75de1748bdc673e023228d5', 'dd67abff8704d53d7ba436b91790841739c1d1566886915ec76037d0e0c25601'],
+    'gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])':
+      ['ddf400eda57e9ed962c058e582390975', '37abaef5bc878f6212888b68efa87b4776543db294ae9a138bc03683d8b1b91d'],
+    'gridex_e66_intake.newer_value_v1(uuid,text,uuid,meter_reading_series,text)':
+      ['855ce946538bfbde733d223e393c6300', 'dd6999266e788b3683fa2123cb459605f7921f77cec6d63407a05283d755211f'],
+    'public.gridex_decide_stuck_e66_v1(uuid,uuid,text,uuid,text,text)':
+      ['d409877e132fbee27f43863252024a42', 'e6ee41f695d7cdfd1b6d35196e016ea09378b7549cfc64f570eb598fe6cb9001'],
+    'public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)':
+      ['905cb7148ecf7221caf2c02ade116685', 'af141b3d64d88d51be52f1dbc57946a706680b510f66bedf097afeb96437a780'],
+  },
+}
