@@ -122,7 +122,7 @@ beforeAll(async () => {
   settingAtBirth = await rows('select enabled, updated_by from ediel_wrong_recipient_erasure_settings')
   const generator = createRequire(import.meta.url)('../scripts/generate-ediel-rule-edition-sql.cjs') as { buildEdition: (root: string) => unknown; renderBlock: (edition: unknown) => string }
   await io.db.exec(generator.renderBlock(generator.buildEdition(process.cwd())))
-  await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions',
     'gridex_ediel_common_header.source_editions', 'public.ediel_rule_packs', 'public.ediel_rule_pack_sources'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
   const route = (n: number, family: string) => `insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(n)}','${COMPANY}','${family}','ediel_ack','production','sender@example.invalid',true,'production_ediel');
@@ -236,15 +236,22 @@ describe('SV.11 rätt adress, fel juridisk mottagare', () => {
     // 20270120541400 lade senare till mottagna leveranser först i samma kö. Den delen tas bort före och läggs tillbaka efter.
     const reception = readFileSync('supabase/migrations/20270120541400_supply_reception_alarm.sql', 'utf8')
     const receptionRows = /\$addition\$([\s\S]*?)\$addition\$/.exec(reception)![1]
+    // Samma sak gäller larmen om osända meddelanden (20270120656001) och brevlådan (20270120656101).
+    const parts = /    -- Utgående meddelanden som säkert är osända\.[\s\S]*?(?=    -- T24: nätföretagets besked inom 24 timmar)/
+    const [{ sql: current }] = await rows<{ sql: string }>(`select pg_get_functiondef('${inner.name}'::regprocedure) sql`)
+    const laterParts = parts.exec(current)?.[0] ?? ''
     const added = `WHEN i.extracted_identifiers #>> '{responseRisk,cause}' = 'wrong_recipient' THEN 'wrong_recipient' `
     await io.db.exec('begin')
     try {
       // Köns form före ändringen: samma resultat igen, med samma ägare och rättigheter.
+      if (laterParts) await replaceBody(laterParts, '')
       await replaceBody(receptionRows, '')
       await replaceBody(added, '')
       await io.db.exec(migration)
       await io.db.exec(reception)
+      if (laterParts) await replaceBody('    -- T24: nätföretagets besked inom 24 timmar', `${laterParts}    -- T24: nätföretagets besked inom 24 timmar`)
       expect(await rows(queues)).toEqual(before)
+      if (laterParts) await replaceBody(laterParts, '')
       await replaceBody(receptionRows, '')
       await replaceBody(added, 'WHEN false THEN NULL ')
       await expect(io.db.exec(migration)).rejects.toThrow('ops_alarm_wrong_recipient_prerequisite_changed')

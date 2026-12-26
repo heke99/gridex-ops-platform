@@ -72,6 +72,9 @@ beforeAll(async () => {
     CREATE TABLE public.billing_period_locks(company_id uuid, billing_year int, billing_month int, status text);
     CREATE TABLE public.price_period_locks(company_id uuid, billing_month text, lock_scope text, status text);
     CREATE TABLE public.company_number_sequences(company_id uuid, sequence_key text, metadata jsonb);
+    -- Granskningens hash läser kvittningen mot produktion (r4456). Fakturorna här har ingen, så hashen är oförändrad.
+    CREATE SCHEMA gridex_production_settings;
+    CREATE TABLE gridex_production_settings.invoice_offsets(company_id uuid, invoice_id uuid, sha256 text);
     CREATE FUNCTION gridex_case_confirmation.require_group_invoice_open_v1(uuid,uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
     CREATE FUNCTION gridex_billing_source.approve_test_price_series_invoice_v1(uuid,uuid,uuid,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
     CREATE FUNCTION gridex_billing_source.finish_test_price_series_invoice_v1(uuid,uuid,uuid,text,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
