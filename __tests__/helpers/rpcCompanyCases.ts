@@ -148,6 +148,17 @@ const credit = `delete from gridex_production_settings.credit_ledger; delete fro
   insert into gridex_production_settings.credit_ledger(company_id,customer_id,kind,amount_ore,reason,created_by)
   select company_id,id,'opening',50000,'PROV ingående',company_id from public.customers where company_id in ('${COMPANY.A}','${COMPANY.B}')`
 const proposed = `${credit.replace(' delete from gridex_production_settings.production_payouts;', '')}; ${both('gridex_production_settings.production_payouts', "status='proposed',amount_ore=100,reason='final',due_on=null,account_last_digits=null,approved_by=null,approved_at=null,completed_by=null,completed_at=null,reference=null")}`
+const handoffFile = `delete from gridex_invoice_file_archive.handoffs; delete from gridex_invoice_file_archive.legacy_projection_jobs; delete from gridex_invoice_file_archive.file_effect_members; delete from public.invoice_export_file_stops;
+  update public.invoice_export_files f set handoff_phase='created',preparation_kind=null,provider='file_export',rows=(select jsonb_agg(jsonb_build_object('invoice_export_item_id',e.id,'invoice_date','2026-12-01','due_date','2026-12-31')) from public.invoice_export_items e where e.company_id=f.company_id);
+  update public.invoice_export_file_transfers t set file_id=f.id from public.invoice_export_files f where f.company_id=t.company_id;
+  update public.invoice_export_items e set status='pending',export_file_id=f.id from public.invoice_export_files f where f.company_id=e.company_id;
+  update public.customer_invoices i set status='draft',paid_at=null,partner_invoice_reference=coalesce(i.partner_invoice_reference,'PROV-'||i.id),invoice_export_item_id=e.id from public.invoice_export_items e where e.company_id=i.company_id`
+const handoffDone = `${handoffFile}; update public.invoice_export_items set status='sent',provider_status='exported_to_file'; update public.customer_invoices set status='sent';
+  delete from gridex_invoice_groups.single_credit_notes; delete from gridex_invoice_file_archive.period_reconciliations;
+  insert into gridex_invoice_file_archive.handoffs(company_id,file_id,confirmed_by,before_state) select f.company_id,f.id,f.created_by,jsonb_build_object('invoices',(select jsonb_agg(jsonb_build_object('id',i.id)) from public.customer_invoices i where i.company_id=f.company_id)) from public.invoice_export_files f;
+  insert into public.domain_events(company_id,event_type,aggregate_type,aggregate_id,source,idempotency_key,payload) select h.company_id,'invoice.sent','invoice_export_item',e.id::text,'prov','invoice-sent:'||e.id||':handoff:'||h.id,'{}' from gridex_invoice_file_archive.handoffs h join public.invoice_export_items e on e.company_id=h.company_id;
+  insert into public.event_outbox(company_id,domain_event_id,destination_type,destination_key,status,attempts,payload) select d.company_id,d.id,'webhook','prov','queued',0,'{}' from public.domain_events d where d.source='prov'`
+const handoffArgs = (pick: Pick) => ({ p_file_id: pick('public.invoice_export_files') })
 const exportCompany = (provider: string) => both('public.companies', `invoice_export_target_system='${provider}',billing_provider_environment='test',invoice_export_enabled=true,legal_company_id=null`)
 /** Fakturan, posten och körningen i samma bolag hör ihop och väntar på granskning. */
 const invoiceItem = `update public.invoice_export_items i set status='pending',environment='test',provider='capway_aptic',export_file_id=null,metadata='{}',export_run_id=(select r.id from public.invoice_export_runs r where r.company_id=i.company_id limit 1),
@@ -166,6 +177,10 @@ const unbooked = `delete from gridex_production_settings.settled_invoices; delet
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_read_invoice_file_handoffs_v1: { args: pick => ({ p_file_ids: [pick('public.invoice_export_files')] }), prepare: () => handoffDone },
+  gridex_confirm_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffFile },
+  gridex_reconcile_invoice_export_period_v1: { args: handoffArgs },
+  gridex_undo_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffDone },
   gridex_close_customer_lifecycle_v1: [{ args: () => ({ p_mode: 'terminate' }) }, { args: () => ({ p_mode: 'move_out', p_create_follow_up_task: true }) }],
   gridex_confirmed_switch_ahead_v1: { prepare: () => confirmedAhead },
   gridex_end_customer_keep_switch_v1: [ending('archive', 'company'), ending('terminate', 'customer'), ending('move_out', 'company')],

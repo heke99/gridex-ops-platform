@@ -944,6 +944,8 @@
     "20270120661001_supplier_switch_own_references.sql": "49ccab937501d47c0fc5ae94511d31227c3527ea46cafe64ddaefa37aa1c8ca8",
     "20270120661011_poa_dates_swedish_day.sql": "ad97ce7b26c5477c8846916b17fa608b71e021878fe179b4f4a0cd2e5bd2716b",
     "20270120661021_e66_coverage_without_statistics.sql": "c5866a4ff911fb9f053fcbfe87863195491f96e34b080a2fe56dee3e587a856c",
-    "20270120662001_receipt_production_without_contract.sql": "20c493ea919b017a5798e7b0c4856e649d886187d9a65e8a19721e507ae5e64c"
+    "20270120662001_receipt_production_without_contract.sql": "20c493ea919b017a5798e7b0c4856e649d886187d9a65e8a19721e507ae5e64c",
+    "20270120664001_invoice_file_handoff.sql": "39bc915535ef105266b6a9ad1aebb9cd87c1cc3f20a0abdbc00db86b319c0c25",
+    "20270120664101_production_credit_question_closed.sql": "8dfe43cb89578747818baf4e41a075a751a56ac2c2172cfedfca609573e01d3e"
   }
 }

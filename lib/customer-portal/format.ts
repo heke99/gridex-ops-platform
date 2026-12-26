@@ -73,6 +73,12 @@ export function isPartlyCreditedInvoice(invoice: CreditedInvoice): boolean {
   return invoice.status === 'credited' && (invoice.credited_amount ?? 0) > 0 && (invoice.remaining_amount ?? 0) > 0
 }
 
+/** Fakturan är krediterad, men summorna har lästs och kunde inte läsas. Beloppet och statusen får då inte se säkra ut. */
+export function isCreditUnreadable(invoice: CreditedInvoice): boolean {
+  return invoice.status === 'credited' && invoice.credited_amount === null
+}
+export const CREDIT_UNREADABLE_LABEL = 'Krediterat belopp kunde inte läsas'
+
 /** Makulerad, eller krediterad utan något kvar att betala. */
 export function isClosedInvoice(invoice: CreditedInvoice): boolean {
   return isCancelledOrCreditedInvoice(invoice.status) && !isPartlyCreditedInvoice(invoice)
@@ -98,6 +104,7 @@ export function portalInvoiceAmount(invoice: { amount_inc_vat: number | null; am
 
 /** Beloppet i listor: det som är kvar att betala på en delvis krediterad faktura, annars fakturans belopp. */
 export function portalInvoiceListAmount(invoice: CreditedInvoice & { amount_inc_vat: number | null; amount_to_pay?: number | null }): number | null {
+  if (isCreditUnreadable(invoice)) return null
   return isPartlyCreditedInvoice(invoice) ? invoice.remaining_amount ?? null : portalInvoiceAmount(invoice)
 }
 
@@ -107,6 +114,7 @@ export function isSettledByProduction(invoice: { status: string; amount_to_pay?:
 }
 
 export function portalInvoiceStatusLabel(invoice: CreditedInvoice & { amount_to_pay?: number | null }): string {
+  if (isCreditUnreadable(invoice)) return CREDIT_UNREADABLE_LABEL
   if (isPartlyCreditedInvoice(invoice)) return 'Delvis krediterad'
   return isSettledByProduction(invoice) ? 'Reglerad med produktion' : invoiceStatusLabel(invoice.status)
 }
