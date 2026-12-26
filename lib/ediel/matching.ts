@@ -234,9 +234,10 @@ export async function findE66GridOwnerDataRequest(params: {
   if (params.hasAmbiguousReferences) return {request: null, issue: 'ambiguous_reference' as const}
   if (!params.reference) {
     if (!params.meteringPointId) return {request: null, issue: null}
+    // En fil utan hänvisning är en vanlig leverans. En öppen begäran för punkten hindrar aldrig att den lagras.
     const {data, error} = await pending.eq('metering_point_id', params.meteringPointId).in('status',['pending','sent']).limit(1)
     if (error) throw error
-    return {request: null, issue: data?.length ? 'missing_reference' as const : null}
+    return {request: null, issue: null, openRequest: Boolean(data?.length)}
   }
 
   const match = await supabaseService.rpc('gridex_match_e66_to_sent_e73_reference_v1',{
