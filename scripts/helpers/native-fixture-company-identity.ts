@@ -45,6 +45,17 @@ export async function restoreInvoiceFeeRule(sql:Sql):Promise<void>{
  if(sql<boolean>(restoreInvoiceFeeRuleSql(definition))!==true)throw Error('native_invoice_fee_rule_not_restored')
 }
 export async function withEarlierAgreement<T>(sql:Sql,sign:()=>Promise<T>):Promise<T>{
+ // DB01 runs the current signing code on BASE56 plus a closed set of Ediel forwards.
+ // That database predates the fee migration. Do not invent a function there to suspend.
+ if(process.env.GRIDEX_DB01_NATIVE_PHASE==='current' && process.env.DB01_BASE_SHA==='56e58b95518ec4d5eef210ba16ba46228afb40ac'){
+  const beforeFee=sql<boolean>(`SELECT to_jsonb(
+   NOT EXISTS (SELECT FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.proname IN ('gridex_consumer_invoice_fee_refused_v1','gridex_guard_consumer_invoice_fee_v1'))
+   AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='zzz_consumer_invoice_fee'
+    AND tgrelid IN ('public.customer_contracts'::regclass,'public.customer_contract_signature_requests'::regclass)))`)
+  if(beforeFee!==true)throw Error('db01_native_unexpected_invoice_fee_rule')
+  return sign()
+ }
  await suspendInvoiceFeeRule(sql)
  try{return await sign()}finally{await restoreInvoiceFeeRule(sql)}
 }

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { syntheticSwedishOrganizationNumber } from '../e2e/production/helpers/swedish-organization-number.mjs'
 import { nativeFixtureCompanyIdentitySql, withEarlierAgreement } from '../scripts/helpers/native-fixture-company-identity'
 
@@ -109,6 +109,41 @@ describe('the invoice fee rule is off only while an earlier agreement is signed'
     }
     return { state, sql }
   }
+  it('signs directly only on the confirmed DB01 predecessor and refuses a partial fee installation', { timeout: 30000 }, async () => {
+    vi.stubEnv('DB01_BASE_SHA', '56e58b95518ec4d5eef210ba16ba46228afb40ac')
+    vi.stubEnv('GRIDEX_DB01_NATIVE_PHASE', 'current')
+    try {
+      const sign = vi.fn(async () => 'signed')
+      const statements: string[] = []
+      const sql = <T>(query: string) => { statements.push(query); return true as T }
+      expect(await withEarlierAgreement(sql, sign)).toBe('signed')
+      expect(statements).toHaveLength(1)
+      expect(statements[0]).toMatch(/^SELECT /)
+      expect(statements[0]).not.toMatch(/CREATE|ALTER|DROP|UPDATE|INSERT|DELETE/i)
+      const historical = new PGlite()
+      try {
+        await historical.exec('create table customer_contracts (id uuid); create table customer_contract_signature_requests (id uuid)')
+        const probe = async () => (await historical.query<{to_jsonb:boolean}>(statements[0])).rows[0].to_jsonb
+        expect(await probe()).toBe(true)
+        await historical.exec(`create function gridex_consumer_invoice_fee_refused_v1(customer_contracts,timestamptz)
+          returns boolean language sql as 'select true'`)
+        expect(await probe()).toBe(false)
+        await historical.exec(`drop function gridex_consumer_invoice_fee_refused_v1(customer_contracts,timestamptz);
+          create function standalone_trigger() returns trigger language plpgsql as 'begin return new; end';
+          create trigger zzz_consumer_invoice_fee before insert on customer_contract_signature_requests
+          for each row execute function standalone_trigger()`)
+        expect(await probe()).toBe(false)
+      } finally { await historical.close() }
+      await expect(withEarlierAgreement(<T>() => false as T, sign)).rejects.toThrow('db01_native_unexpected_invoice_fee_rule')
+      await expect(withEarlierAgreement(<T>() => null as T, sign)).rejects.toThrow('db01_native_unexpected_invoice_fee_rule')
+      expect(sign).toHaveBeenCalledTimes(1)
+      vi.stubEnv('DB01_BASE_SHA', 'unrelated')
+      const { state, sql: regular } = database()
+      expect(await withEarlierAgreement(regular, async () => state.off)).toBe(true)
+      expect(state.off).toBe(false)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('is back after success and after a failed signing, and signings at the same time share one window', async () => {
     const { state, sql } = database()
     let release = () => {}
