@@ -12,6 +12,7 @@ import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackE
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
 import { sendEdielEmail, type SendEdielEmailInput } from '@/lib/email/sendEdielEmail'
+import { isRequeueAnswered } from '@/lib/ediel/outbox/requeueSettlement'
 import { isMailboxRefusal, isSmtpConnectFailure, SmtpCertificateRejectedBeforeSmtpError, SmtpDeliveryUncertainError, SmtpUnsentError } from './smtpOutcome'
 import { isTemporaryFault } from './temporaryFault'
 import { smtpErrorEvidence, smtpResultEvidence } from './smtpEvidence'
@@ -185,7 +186,7 @@ export function createGenericEdielAttemptGate(input: SendEdielEmailInput, contex
         authorization = await call('enter')
       } catch (error) {
         // This SQL refusal is only raised before entry and rolls back the RPC.
-        if (isCancelledAperakTransport(error) || isCancelledProdatTransport(error, message) || isEdielWorkerFenceLost(error) || edielNewBusinessRefusal(error)) entered = false
+        if (isCancelledAperakTransport(error) || isCancelledProdatTransport(error, message) || isEdielWorkerFenceLost(error) || edielNewBusinessRefusal(error) || isRequeueAnswered(error)) entered = false
         // SMTP is only called after a confirmed entry. If the entry committed anyway, the journal gets this as its outcome.
         else if (entered && isTemporaryFault(error)) neverCalled = error
         throw error

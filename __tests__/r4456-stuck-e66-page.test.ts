@@ -18,7 +18,7 @@ import { listStuckE66, stuckE66Notice } from '@/lib/ediel/operations/stuckE66'
 const id = (n: number) => '25900000-0000-4000-8000-' + String(n).padStart(12, '0')
 const row = { sourceId: id(5), transactionId: 'IDE1', environment: 'production', cause: 'metering_ownership_changed', since: '2026-12-11T09:00:00Z',
   waiting: false, canRetry: true, canClose: true, externalPoint: '735999888000000017',
-  answered: false, replyDueAt: null as string | null, rejectCode: null as string | null }
+  answered: false, replyRequested: true, replyDueAt: null as string | null, rejectCode: null as string | null }
 const form = (values: Record<string, string>) => {
   const data = new FormData()
   for (const [key, value] of Object.entries({ companyId: id(1), sourceId: id(5), transactionId: 'IDE1', decision: 'retry', ...values })) data.set(key, value)
@@ -88,6 +88,13 @@ it('ett redan besvarat ärende visar inget felsvar och hänvisar till kontakt p�
   expect(html).toContain('måste nätägaren kontaktas på annat sätt')
   expect(html).not.toContain('Värdet kan inte lagras')
   expect(html).toContain('Svaret till nätägaren ändras inte.')
+})
+it('har nätägaren inte begärt kvitto säger sidan inte att ett svar har skickats', async () => {
+  io.rpc.mockResolvedValueOnce({ data: [{ ...row, answered: true, replyRequested: false }], error: null })
+  const html = renderToStaticMarkup(React.createElement(StuckE66, { items: await listStuckE66(id(1)), companyId: id(1), notice: stuckE66Notice('already_received') }))
+  expect(html).toContain('Nätägaren begärde inget kvitto och får därför inget svar.')
+  expect(html).toContain('Inga fler mätvärden läses in. Nätägaren får inget svar.')
+  expect(html).not.toMatch(/positivt svar|Svaret till nätägaren/)
 })
 it.each([[{ decision: 'reject', code: 'E99', note: 'x' }], [{ decision: 'reject', code: 'E14', note: '' }], [{ decision: 'reject', note: 'x' }]])('stoppar felsvaret %j före databasen', async values => {
   await expect(decideStuckE66Action(form(values as unknown as Record<string, string>))).rejects.toThrow('?e66=invalid#stannade')

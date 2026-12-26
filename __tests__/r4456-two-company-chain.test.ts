@@ -221,6 +221,14 @@ it('mätvärden: flera filer och en rättad serie ger ett gällande värde per t
     .toEqual(companies.flatMap(c => [{ company_id: c.id, direction: 'consumption', n: 72, kwh: 72 * c.n + 24, billing_status: 'billable', billing_gate_status: 'eligible' },
       { company_id: c.id, direction: 'production', n: 288, kwh: 72 * (c.n - 1), billing_status: 'billable', billing_gate_status: 'eligible' }]))
   expect(await rows('select issue_type from ediel_unresolved_items')).toEqual([])
+  // De fyra filerna har fått var sitt CONTRL och de sju serierna var sitt APERAK. Varje svar ligger en gång i utkorgen.
+  for (const c of companies) {
+    expect(await replies(c, 'E66')).toEqual([{ family: 'APERAK', outcome: 'positive', n: 7, foreign: 0 }, { family: 'CONTRL', outcome: 'positive', n: 4, foreign: 0 }])
+    expect(await rows(`select count(distinct substring(a.raw_payload from 'RFF[+]ACW:([^'']+)'))::int series from ediel_messages a join ediel_messages m on m.id=a.related_message_id
+      where a.company_id=$1 and a.message_family='APERAK' and a.direction='outbound' and m.message_code='E66'`, [c.id])).toEqual([{ series: 7 }])
+    expect(await rows(`select count(*)::int n,count(distinct o.ediel_message_id)::int messages from ediel_outbox o join ediel_messages a on a.id=o.ediel_message_id join ediel_messages m on m.id=a.related_message_id
+      where o.company_id=$1 and a.direction='outbound' and m.message_code='E66'`, [c.id])).toEqual([{ n: 11, messages: 11 }])
+  }
   const before = await Promise.all(companies.map(companyRows))
   await engine(2)
   expect(await Promise.all(companies.map(companyRows))).toEqual(before)
@@ -277,6 +285,11 @@ it('spärren: produktion utan mottagningsplikt eller avtal, och fel bolag, nekas
       await decide(c.id, `update normalized_metering_values set direction='consumption' where id='${value.id}'`),
       await decide(c.id, `update customer_supply_periods set market_end_at='2026-11-28 00:00+01',status='ended' ${period}`)]).toEqual(['godkänd', 'billing_source_value_missing', 'billing_gate_supply_contract_scope_mismatch', 'billing_gate_supply_contract_scope_mismatch',
       'billing_gate_qualified_final_source_required', 'billing_gate_supply_contract_scope_mismatch'])
+    // Med ett godkänt underlag återstår bara riktningen: samma kvart släpps in som produktion och nekas som förbrukning.
+    const approved = `create or replace function gridex_billing_source.basis_v1(p_company uuid,p_value uuid) returns jsonb language sql set search_path to 'pg_catalog'
+      as $$ select '{"qualified":true,"qualityEstablished":true,"quality":null}'::jsonb $$`
+    expect([await decide(c.id, approved), await decide(c.id, `${approved}; update normalized_metering_values set direction='consumption' where id='${value.id}'`)])
+      .toEqual(['godkänd', 'billing_gate_supply_contract_scope_mismatch'])
   }
 })
 
