@@ -19,15 +19,23 @@ export async function readyE66PointDelivery(
   const [near, rest] = [storedTransactions.slice(0, together), storedTransactions.slice(together)]
   let after = '00000000-0000-0000-0000-000000000000'
   for (;;) {
+    if (Date.now() >= until) return false
     const { data, error } = await tenantSelect(companyId, 'normalized_metering_values', 'id,source_metering_value_id,metering_point_id,period_start,period_end').eq('source_message_id', sourceId).eq('revision_status', 'current')
       .in('source_transaction_reference', near).is('billing_gate_evaluated_at', null).gt('id', after).order('id').limit(size)
     if (error) throw error
     if (!data) throw new Error('e66_point_delivery_values_required')
     const values = data as Array<{ id: string; source_metering_value_id: string | null; metering_point_id: string; period_start: string; period_end: string }>
     if (!values.length) break
+    if (Date.now() >= until) return false
     after = values[values.length - 1].id
     const qualifiedValues = await loadQualifiedBillingValues(companyId, values.map(row => row.id))
-    for (const row of values) {
+    for (const [index, row] of values.entries()) {
+      // The write commits one value. A resumed claim reads only those that
+      // still lack an evaluation, even if the turn ended mid-page.
+      if (Date.now() >= until) {
+        if (index > 0) await checkpoint()
+        return false
+      }
       const meterId = row.source_metering_value_id
       if (!meterId) throw new Error('e66_point_delivery_meter_required')
       await updateMeterValueBillingReadiness({
@@ -48,8 +56,8 @@ export async function readyE66PointDelivery(
       })
     }
     await checkpoint()
-    if (values.length < size && !rest.length) return true
     if (Date.now() >= until) return false
+    if (values.length < size && !rest.length) return true
     if (values.length < size) break
   }
   return readyE66PointDelivery(companyId, sourceId, rest, checkpoint, until, valuesPerSeries)
