@@ -251,7 +251,7 @@ print(json.dumps({'root':n['required'],'base':n['required_base'],'reader':n['cur
     current_s01_source_install: {"donor_path": "supabase/migrations/20261023201053_ediel_s01_area_aggregate_identity.sql", "donor_sha256": "ae647d1d240a2e3cfa202906766eed3b13f6d5d15a0afd14885fe36b63da4a5d", source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex'), "predecessor_definition_sha256": "11de04c3af4dd571693cfe8b249d3a30fc163848a78d1e7aee287ab3c093a7b6", "sql_sha256": "deafe7916db6e2c82f7c66cacc9560f1fd44d539e6a9129e115dce658864580b", "status": "PASS", "exit_code": 0},
     ...(declarationGuardProfile ? {current_dependency_executions: [{path: declarationGuardPath, ...rootInputs[declarationGuardPath], status: 'PASS', exit_code: 0}]} : {}),
     current_guard_result: {status: 'PASS', source_sha: git('rev-parse', 'HEAD').trim(), reader_function_names: fixtureGuardCounts.readers,
-      helper_function_names: fixtureGuardCounts.functions, function_definitions: fixtureGuardCounts.functions + (collection12Profile ? 1 : 0),
+      helper_function_names: fixtureGuardCounts.functions, function_definitions: fixtureGuardCounts.functions + (collection15Profile ? 4 : collection12Profile ? 1 : 0),
       source_qualified_dependency_extensions: s01DependencyExtensions.map(item => ({...item, identity: [...item.identity]})),
       delivered_relation_objects: fixtureGuardCounts.relations, selected_logical_objects: fixtureGuardCounts.objects, mismatches: [], supplemental_donor_mismatches: [],
       source_schema_sha256: createHash('sha256').update(readFileSync(join(root, 'supabase/schema.sql'))).digest('hex')},
@@ -522,7 +522,8 @@ it('refuses reversed U5 registry and inbound-selector forward order', async () =
 })
 it.each(['helper_function_names', 'function_definitions'] as const)('refuses a changed exact guard counter %s', async field => {
   const guard = receipt.current_guard_result as Record<string, unknown>
-  for (const count of [373, 376, 378, declarationGuardProfile ? 383 : 384]) {
+  const incomplete = collection15Profile && field === 'function_definitions' ? [549, 550, 551, 552, 554] : []
+  for (const count of [373, 376, 378, declarationGuardProfile ? 383 : 384, ...incomplete]) {
     guard[field] = count
     await expect(load('current')).rejects.toThrow('db01_native_actual_current_guard_qualification_required')
   }

@@ -416,7 +416,7 @@ if (phase === 'current' && (['current_guard_preparation', 'current_read_forwards
     receipt.current_guard_result?.status !== 'PASS' || receipt.current_guard_result.source_sha !== head ||
     receipt.current_guard_result.reader_function_names !== expectedGuardCounts.readers ||
     receipt.current_guard_result.helper_function_names !== expectedGuardCounts.functions ||
-    receipt.current_guard_result.function_definitions !== expectedGuardCounts.functions + (isCollection12Capture ? 1 : 0) ||
+    receipt.current_guard_result.function_definitions !== expectedGuardCounts.functions + (isCollection15Capture ? 4 : isCollection12Capture ? 1 : 0) ||
     receipt.current_guard_result.delivered_relation_objects !== expectedGuardCounts.relations ||
     receipt.current_guard_result.selected_logical_objects !== expectedGuardCounts.objects ||
     !Array.isArray(receipt.current_guard_result.supplemental_donor_mismatches) || receipt.current_guard_result.supplemental_donor_mismatches.length !== 0 ||

@@ -3683,7 +3683,7 @@ jobs:
               guard.get('forward_prerequisite_mismatches')!=[] or len(guard.get('forward_prerequisite_objects',[]))!=2 or \
               guard.get('status')!='PASS' or guard.get('source_sha')!=receipt['checkout_sha'] or \
               guard.get('reader_function_names')!=guard_readers or guard.get('helper_function_names')!=guard_functions or \
-              guard.get('function_definitions')!=guard_functions+(1 if collection12_schema else 0) or guard.get('delivered_relation_objects')!=guard_relations or guard.get('selected_logical_objects')!=guard_objects or \
+              guard.get('function_definitions')!=guard_functions+(4 if collection15_schema else 1 if collection12_schema else 0) or guard.get('delivered_relation_objects')!=guard_relations or guard.get('selected_logical_objects')!=guard_objects or \
               guard.get('source_qualified_dependency_extensions')!=[
                 {'name': 'gridex_utilts_binding.esco_local_time_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'esco_local_time_v1(text, text)'], 'body_sha256': '45b07776f975f4285e0691642071da7c722862577f9dd2872f13e8bc80350ed1'},
                 {'name': 'gridex_utilts_binding.require_s01_l359_basis_v1', 'identity': ['gridex_utilts_binding', 'FUNCTION', 'require_s01_l359_basis_v1(uuid, uuid)'], 'body_sha256': '7e0f5b2674a1c6a9b23eac66f3e16873e76f00eb2057617458e5ecc954377269'},
