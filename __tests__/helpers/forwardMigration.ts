@@ -43,9 +43,6 @@ export function isCaptured(file: string): boolean {
   // Bilden för samling 10 och 11 slutar med 20270120540090. Samling 12 har egna migreringar med lägre nummer.
   if (sha256 === 'c48d4fe327c0e36fa6090d8e33940d717deb44c3e743c04dea435ac83914ecd2' &&
       /^202701205[0-3]\d{4}_/.test(file)) return false
-  // Den preliminära bilden för samling 15 slutar med 20270120662001. 25.23b lades till efter bilden, med ett lägre nummer.
-  if (sha256 === '1703595b87ffe39f300a87a969de83b1781a4ac82820ea21fdc03c9cc0e01a7e' &&
-      file.startsWith('20270120661031_')) return false
   return file.slice(0, 14) <= captured.slice(0, 14)
 }
 
