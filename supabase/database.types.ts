@@ -126697,6 +126697,15 @@ export type Database = {
         Args: { p_decision_reason?: string; p_power_of_attorney_id: string }
         Returns: Json
       }
+      gridex_void_invoice_draft_v1: {
+        Args: {
+          p_actor_user_id: string
+          p_company_id: string
+          p_invoice_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       gridex_void_invoice_fee_group_draft_v1: {
         Args: {
           p_actor_user_id: string

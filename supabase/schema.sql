@@ -10209,6 +10209,140 @@ END;
 $$;
 
 --
+-- Name: customer_invoices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.customer_invoices (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    company_id uuid NOT NULL,
+    user_id uuid,
+    customer_id uuid NOT NULL,
+    agreement_id uuid,
+    billing_underlay_id uuid,
+    partner_export_id uuid,
+    partner_invoice_reference text,
+    invoice_number text,
+    period_start date,
+    period_end date,
+    total_kwh numeric,
+    amount_ex_vat numeric,
+    vat_amount numeric,
+    amount_inc_vat numeric,
+    currency text DEFAULT 'SEK'::text NOT NULL,
+    due_date date,
+    issued_at timestamp with time zone,
+    paid_at timestamp with time zone,
+    status text DEFAULT 'draft'::text NOT NULL,
+    pdf_path text,
+    pdf_url text,
+    source_system text DEFAULT 'manual'::text NOT NULL,
+    raw_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by uuid,
+    updated_by uuid,
+    contract_id uuid,
+    customer_contract_id uuid,
+    price_plan_version_id uuid,
+    portfolio_id uuid,
+    portfolio_monthly_settlement_id uuid,
+    portfolio_price_area_code text,
+    portfolio_delivery_month date,
+    portfolio_settlement_revision integer,
+    portfolio_settlement_status text,
+    portfolio_price_ore_per_kwh numeric,
+    portfolio_management_fee_ore_per_kwh numeric,
+    portfolio_gross_energy_cost_sek numeric,
+    portfolio_energy_volume_kwh numeric,
+    portfolio_settlement_sha256 text,
+    portfolio_settlement_source text,
+    portfolio_settlement_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    delivery_month date,
+    price_area_code text,
+    consumption_kwh numeric,
+    portfolio_share_percent numeric,
+    spot_share_percent numeric,
+    portfolio_energy_cost_sek numeric,
+    spot_energy_cost_sek numeric,
+    management_fee_sek numeric,
+    other_fees_sek numeric,
+    vat_rate numeric,
+    calculation_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
+    calculation_snapshot_sha256 text,
+    invoice_export_item_id uuid,
+    canonical_export_item_id uuid,
+    fixed_share_percent numeric,
+    fixed_price_sek_per_kwh numeric,
+    fixed_energy_cost_sek numeric,
+    invoice_reference text NOT NULL,
+    amount_to_pay numeric(14,2),
+    CONSTRAINT customer_invoices_fixed_energy_cost_nonnegative_check CHECK (((fixed_energy_cost_sek IS NULL) OR (fixed_energy_cost_sek >= (0)::numeric))),
+    CONSTRAINT customer_invoices_fixed_price_nonnegative_check CHECK (((fixed_price_sek_per_kwh IS NULL) OR (fixed_price_sek_per_kwh >= (0)::numeric))),
+    CONSTRAINT customer_invoices_partner_invoice_reference_state_check CHECK (((partner_invoice_reference IS NOT NULL) OR ((partner_export_id IS NULL) AND (invoice_export_item_id IS NULL) AND (canonical_export_item_id IS NULL) AND (source_system = ANY (ARRAY['invoice_group_v1'::text, 'invoice_price_series_test_v1'::text]))))),
+    CONSTRAINT customer_invoices_portfolio_price_area_check CHECK (((portfolio_price_area_code IS NULL) OR (portfolio_price_area_code = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
+    CONSTRAINT customer_invoices_portfolio_shares_check CHECK ((((portfolio_share_percent IS NULL) AND (spot_share_percent IS NULL) AND (fixed_share_percent IS NULL)) OR (((portfolio_share_percent >= (0)::numeric) AND (portfolio_share_percent <= (100)::numeric)) AND ((spot_share_percent >= (0)::numeric) AND (spot_share_percent <= (100)::numeric)) AND ((fixed_share_percent >= (0)::numeric) AND (fixed_share_percent <= (100)::numeric)) AND (abs((((portfolio_share_percent + spot_share_percent) + fixed_share_percent) - (100)::numeric)) <= 0.000001)))),
+    CONSTRAINT customer_invoices_price_area_code_check CHECK (((price_area_code IS NULL) OR (price_area_code = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
+    CONSTRAINT customer_invoices_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'issued'::text, 'sent'::text, 'paid'::text, 'overdue'::text, 'cancelled'::text, 'credited'::text, 'failed'::text, 'void'::text]))),
+    CONSTRAINT customer_invoices_void_never_issued_check CHECK (((status <> 'void'::text) OR ((issued_at IS NULL) AND (paid_at IS NULL))))
+);
+
+ALTER TABLE ONLY public.customer_invoices FORCE ROW LEVEL SECURITY;
+
+--
+-- Name: COLUMN customer_invoices.amount_to_pay; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.customer_invoices.amount_to_pay IS 'Amount to pay after the production offset. NULL: same as amount_inc_vat. Must equal the invoice offset.';
+
+--
+-- Name: void_single_draft_v1(public.customer_invoices, public.billing_underlays, uuid, text, text, uuid, timestamp with time zone); Type: FUNCTION; Schema: gridex_billing_source; Owner: -
+--
+
+CREATE FUNCTION gridex_billing_source.void_single_draft_v1(c public.customer_invoices, u public.billing_underlays, p_actor uuid, p_reason text, p_code text, p_task uuid, p_at timestamp with time zone) RETURNS void
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+DECLARE i public.invoice_export_items%rowtype; v_run uuid;
+BEGIN
+   IF EXISTS(SELECT FROM gridex_invoice_groups.drafts g WHERE (g.company_id,g.invoice_id)=(c.company_id,c.id))
+    OR EXISTS(SELECT FROM gridex_billing_source.price_series_invoice_drafts g WHERE (g.company_id,g.invoice_id)=(c.company_id,c.id)) THEN
+    RAISE EXCEPTION 'corrected_draft_in_group' USING ERRCODE='55000'; END IF;
+   IF c.issued_at IS NOT NULL OR c.paid_at IS NOT NULL OR c.partner_export_id IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
+   -- Ett utkast utan sin fakturarad visar inte om det har försökts eller ligger i en fil.
+   SELECT * INTO i FROM public.invoice_export_items x WHERE (x.company_id,x.id,x.billing_underlay_id,x.customer_id)=(c.company_id,c.invoice_export_item_id,u.id,c.customer_id);
+   IF NOT FOUND THEN RAISE EXCEPTION 'corrected_draft_link_missing' USING ERRCODE='55000'; END IF;
+   IF i.status='restricted_review' THEN RAISE EXCEPTION 'corrected_draft_restricted' USING ERRCODE='55000'; END IF;
+   -- Överlämnad, försökt eller kvitterad: då kan fakturan ha nått mottagaren.
+   IF EXISTS(SELECT FROM public.invoice_export_file_transfers t WHERE t.company_id=c.company_id AND t.file_id=i.export_file_id)
+    OR EXISTS(SELECT FROM public.invoice_export_files f WHERE f.company_id=c.company_id AND f.id=i.export_file_id AND f.handoff_phase IS DISTINCT FROM 'created')
+    OR i.status<>'pending' OR i.attempt_count<>0 OR i.sent_at IS NOT NULL OR i.last_attempt_at IS NOT NULL OR i.provider_confirmed_at IS NOT NULL
+    OR i.provider_delivery_uncertain OR i.provider_request_id IS NOT NULL OR i.provider_invoice_id IS NOT NULL OR i.provider_invoice_guid IS NOT NULL OR i.provider_invoice_number IS NOT NULL
+    OR EXISTS(SELECT FROM public.invoice_export_attempts a WHERE a.company_id=c.company_id AND a.invoice_export_item_id=i.id)
+    OR EXISTS(SELECT FROM gridex_capway_dispatch.entries a WHERE (a.company_id,a.item_id)=(c.company_id,i.id))
+    OR EXISTS(SELECT FROM public.billing_export_run_items x WHERE x.company_id=c.company_id AND x.id IN (i.id,i.billing_export_run_item_id)
+     AND (x.status IN ('sent','acknowledged') OR x.export_status IN ('queued','sent','acknowledged') OR x.partner_result_type='accepted' OR x.sent_at IS NOT NULL OR x.acknowledged_at IS NOT NULL)) THEN
+    RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
+   -- Filen bär den gamla mängden och måste stoppas först; det gör överlämningskontrollen.
+   IF i.export_file_id IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_in_file' USING ERRCODE='55000'; END IF;
+   UPDATE public.customer_invoices SET status='void',updated_at=p_at,updated_by=p_actor WHERE id=c.id;
+   UPDATE public.billing_underlays b SET invoice_readiness_status='cancelled',updated_at=p_at WHERE b.id=u.id;
+   UPDATE public.invoice_export_items SET status='cancelled',error_code=p_code,updated_at=p_at WHERE company_id=c.company_id AND id=i.id;
+   -- Speglingen i exportkörningen har samma id som fakturans rad. Den är inte köad och blir stoppad.
+   UPDATE public.billing_export_run_items x SET status='blocked',readiness_status='blocked',export_status='blocked',
+    blocker_reasons=coalesce(x.blocker_reasons,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('code',CASE WHEN p_task IS NULL THEN 'invoice_draft_voided' ELSE 'corrected_invoice_voided' END,'severity','blocked')),
+    last_error=CASE WHEN p_task IS NULL THEN 'Fakturautkastet är makulerat.' ELSE 'Fakturautkastet är makulerat efter rättade mätvärden.' END,updated_at=p_at
+    WHERE x.company_id=c.company_id AND x.id IN (i.id,i.billing_export_run_item_id) AND x.status<>'blocked' RETURNING x.billing_export_run_id INTO v_run;
+   IF FOUND THEN PERFORM public.gridex_refresh_billing_export_run(c.company_id,v_run); END IF;
+   INSERT INTO gridex_billing_source.corrected_exits(object_id,company_id,underlay_id,kind,delivery_uncertain,actor_user_id,created_at) VALUES(c.id,c.company_id,u.id,'draft_voided',false,p_actor,p_at);
+   INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
+   VALUES(c.company_id,p_actor,'customer_invoice',c.id::text,CASE WHEN p_task IS NULL THEN 'customer_invoice.draft_voided' ELSE 'billing_underlay_correction.draft_voided' END,
+    jsonb_build_object('status',c.status,'invoiceReference',c.invoice_reference,'invoiceNumber',c.invoice_number,'totalKwh',c.total_kwh,'amountIncVat',c.amount_inc_vat),
+    jsonb_build_object('status','void','reason',p_reason),
+    jsonb_build_object('billingUnderlayId',u.id,'taskId',p_task,'invoiceExportItemId',i.id,'correction',p_code));
+END $$;
+
+--
 -- Name: bind_message_v1(); Type: FUNCTION; Schema: gridex_brp_changes; Owner: -
 --
 
@@ -30128,14 +30262,19 @@ CREATE FUNCTION gridex_ediel_outbox_claim.claim_v1(p_environment text, p_company
           SELECT e.environment, c.id AS company_id FROM unnest(ARRAY['production', 'test']) e(environment)
           CROSS JOIN (SELECT id FROM public.companies UNION ALL SELECT NULL) c
           CROSS JOIN LATERAL (
-            SELECT o.priority, o.created_at, o.id FROM public.ediel_outbox o
+            SELECT o.priority, o.created_at, o.id, o.message_family FROM public.ediel_outbox o
             WHERE o.status IN ('prepared', 'queued') AND o.environment = e.environment
               AND (o.company_id = c.id OR (c.id IS NULL AND o.company_id IS NULL))
               AND ((o.message_family IN ('CONTRL', 'APERAK', 'UTILTS_ERR') OR (o.message_family = 'UTILTS' AND o.message_code = 'ERR')) IS TRUE) = is_receipt
             ORDER BY o.priority, o.created_at, o.id LIMIT 1) f
           WHERE (p_environment IS NULL OR e.environment = p_environment) AND (p_company_id IS NULL OR c.id = p_company_id)
           ORDER BY array_position(turns, c.id) NULLS FIRST, gridex_ediel_outbox_claim.last_turn_v1(e.environment, c.id) NULLS FIRST,
-            f.priority, (SELECT t.target_at FROM gridex_ediel_outbox_claim.contrl_target_v1(ARRAY[f.id]) t) NULLS LAST, f.created_at, f.id
+            f.priority, CASE WHEN f.message_family = 'CONTRL' THEN (SELECT min(t.target_at) FROM gridex_ediel_outbox_claim.contrl_target_v1(ARRAY(
+              SELECT o.id FROM public.ediel_outbox o
+              WHERE o.status IN ('prepared', 'queued') AND o.environment = e.environment AND o.company_id = c.id AND o.message_family = 'CONTRL'
+                AND ((o.message_family IN ('CONTRL', 'APERAK', 'UTILTS_ERR') OR (o.message_family = 'UTILTS' AND o.message_code = 'ERR')) IS TRUE) = true
+                AND o.priority = f.priority
+              ORDER BY o.created_at, o.id LIMIT 20)) t) END NULLS LAST, f.created_at, f.id
         LOOP
           next_id := gridex_ediel_outbox_claim.next_v1(queue.environment, queue.company_id, is_receipt, tried, stale_threshold);
           EXIT find WHEN next_id IS NOT NULL;
@@ -44490,93 +44629,6 @@ CREATE FUNCTION gridex_invoice_groups.corrected_payment_period_v1(p_company uuid
       AND c.payment_days_before::numeric = p_source_days
       AND p_snapshot->'paymentTermsDueDays' = to_jsonb(c.payment_days_after))
 $$;
-
---
--- Name: customer_invoices; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.customer_invoices (
-    id uuid DEFAULT gen_random_uuid() NOT NULL,
-    company_id uuid NOT NULL,
-    user_id uuid,
-    customer_id uuid NOT NULL,
-    agreement_id uuid,
-    billing_underlay_id uuid,
-    partner_export_id uuid,
-    partner_invoice_reference text,
-    invoice_number text,
-    period_start date,
-    period_end date,
-    total_kwh numeric,
-    amount_ex_vat numeric,
-    vat_amount numeric,
-    amount_inc_vat numeric,
-    currency text DEFAULT 'SEK'::text NOT NULL,
-    due_date date,
-    issued_at timestamp with time zone,
-    paid_at timestamp with time zone,
-    status text DEFAULT 'draft'::text NOT NULL,
-    pdf_path text,
-    pdf_url text,
-    source_system text DEFAULT 'manual'::text NOT NULL,
-    raw_payload jsonb DEFAULT '{}'::jsonb NOT NULL,
-    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    created_by uuid,
-    updated_by uuid,
-    contract_id uuid,
-    customer_contract_id uuid,
-    price_plan_version_id uuid,
-    portfolio_id uuid,
-    portfolio_monthly_settlement_id uuid,
-    portfolio_price_area_code text,
-    portfolio_delivery_month date,
-    portfolio_settlement_revision integer,
-    portfolio_settlement_status text,
-    portfolio_price_ore_per_kwh numeric,
-    portfolio_management_fee_ore_per_kwh numeric,
-    portfolio_gross_energy_cost_sek numeric,
-    portfolio_energy_volume_kwh numeric,
-    portfolio_settlement_sha256 text,
-    portfolio_settlement_source text,
-    portfolio_settlement_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
-    delivery_month date,
-    price_area_code text,
-    consumption_kwh numeric,
-    portfolio_share_percent numeric,
-    spot_share_percent numeric,
-    portfolio_energy_cost_sek numeric,
-    spot_energy_cost_sek numeric,
-    management_fee_sek numeric,
-    other_fees_sek numeric,
-    vat_rate numeric,
-    calculation_snapshot jsonb DEFAULT '{}'::jsonb NOT NULL,
-    calculation_snapshot_sha256 text,
-    invoice_export_item_id uuid,
-    canonical_export_item_id uuid,
-    fixed_share_percent numeric,
-    fixed_price_sek_per_kwh numeric,
-    fixed_energy_cost_sek numeric,
-    invoice_reference text NOT NULL,
-    amount_to_pay numeric(14,2),
-    CONSTRAINT customer_invoices_fixed_energy_cost_nonnegative_check CHECK (((fixed_energy_cost_sek IS NULL) OR (fixed_energy_cost_sek >= (0)::numeric))),
-    CONSTRAINT customer_invoices_fixed_price_nonnegative_check CHECK (((fixed_price_sek_per_kwh IS NULL) OR (fixed_price_sek_per_kwh >= (0)::numeric))),
-    CONSTRAINT customer_invoices_partner_invoice_reference_state_check CHECK (((partner_invoice_reference IS NOT NULL) OR ((partner_export_id IS NULL) AND (invoice_export_item_id IS NULL) AND (canonical_export_item_id IS NULL) AND (source_system = ANY (ARRAY['invoice_group_v1'::text, 'invoice_price_series_test_v1'::text]))))),
-    CONSTRAINT customer_invoices_portfolio_price_area_check CHECK (((portfolio_price_area_code IS NULL) OR (portfolio_price_area_code = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
-    CONSTRAINT customer_invoices_portfolio_shares_check CHECK ((((portfolio_share_percent IS NULL) AND (spot_share_percent IS NULL) AND (fixed_share_percent IS NULL)) OR (((portfolio_share_percent >= (0)::numeric) AND (portfolio_share_percent <= (100)::numeric)) AND ((spot_share_percent >= (0)::numeric) AND (spot_share_percent <= (100)::numeric)) AND ((fixed_share_percent >= (0)::numeric) AND (fixed_share_percent <= (100)::numeric)) AND (abs((((portfolio_share_percent + spot_share_percent) + fixed_share_percent) - (100)::numeric)) <= 0.000001)))),
-    CONSTRAINT customer_invoices_price_area_code_check CHECK (((price_area_code IS NULL) OR (price_area_code = ANY (ARRAY['SE1'::text, 'SE2'::text, 'SE3'::text, 'SE4'::text])))),
-    CONSTRAINT customer_invoices_status_check CHECK ((status = ANY (ARRAY['draft'::text, 'issued'::text, 'sent'::text, 'paid'::text, 'overdue'::text, 'cancelled'::text, 'credited'::text, 'failed'::text, 'void'::text]))),
-    CONSTRAINT customer_invoices_void_never_issued_check CHECK (((status <> 'void'::text) OR ((issued_at IS NULL) AND (paid_at IS NULL))))
-);
-
-ALTER TABLE ONLY public.customer_invoices FORCE ROW LEVEL SECURITY;
-
---
--- Name: COLUMN customer_invoices.amount_to_pay; Type: COMMENT; Schema: public; Owner: -
---
-
-COMMENT ON COLUMN public.customer_invoices.amount_to_pay IS 'Amount to pay after the production offset. NULL: same as amount_inc_vat. Must equal the invoice offset.';
 
 --
 -- Name: credit_original_link_v1(uuid, uuid, text); Type: FUNCTION; Schema: gridex_invoice_groups; Owner: -
@@ -109390,31 +109442,33 @@ CREATE FUNCTION public.gridex_claim_inbound_answers_v1(p_environment text, p_sou
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog'
     AS $$
-DECLARE token uuid:=gen_random_uuid(); picked uuid[];
+DECLARE token uuid:=gen_random_uuid(); picked uuid[]; added constant timestamptz:=clock_timestamp();
 BEGIN
   IF coalesce(current_setting('role',true),'')<>'service_role' AND current_user<>'service_role' AND session_user<>'service_role'
   THEN RAISE EXCEPTION 'service_role_required' USING ERRCODE='42501'; END IF;
   IF p_environment IS NULL OR p_environment NOT IN ('test','production') OR p_sources IS NULL OR p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 1000
   THEN RAISE EXCEPTION 'inbound_answers_scope_required' USING ERRCODE='22023'; END IF;
-  INSERT INTO gridex_inbound_answers.waiting(ediel_message_id,environment)
-    SELECT m.id,m.environment FROM public.ediel_messages m
+  INSERT INTO gridex_inbound_answers.waiting(ediel_message_id,environment,queued_at)
+    SELECT m.id,m.environment,added FROM public.ediel_messages m
     WHERE m.id=ANY(p_sources) AND m.environment=p_environment AND m.direction='inbound'
     ORDER BY m.id ON CONFLICT DO NOTHING;
   -- Ett meddelande som har avbrutit fem körningar lämnas till brevlådans ordinarie omtag.
   DELETE FROM gridex_inbound_answers.waiting w WHERE w.environment=p_environment AND w.attempts>=5
     AND (w.claimed_until IS NULL OR w.claimed_until<=clock_timestamp());
   WITH ranked AS (
-    SELECT w.ediel_message_id AS id,row_number() OVER (PARTITION BY m.company_id ORDER BY w.queued_at,w.ediel_message_id) AS turn,w.queued_at
+    SELECT w.ediel_message_id AS id,row_number() OVER (PARTITION BY m.company_id
+        ORDER BY w.queued_at,coalesce(m.message_received_at,m.created_at),m.created_at,w.ediel_message_id) AS turn,w.queued_at,
+      coalesce(m.message_received_at,m.created_at) AS received_at,m.created_at
     FROM gridex_inbound_answers.waiting w JOIN public.ediel_messages m ON m.id=w.ediel_message_id
     WHERE w.environment=p_environment AND (w.claimed_until IS NULL OR w.claimed_until<=clock_timestamp())
   ), chosen AS (
-    SELECT w.ediel_message_id AS id,r.turn,r.queued_at FROM ranked r JOIN gridex_inbound_answers.waiting w ON w.ediel_message_id=r.id
+    SELECT w.ediel_message_id AS id,r.turn,r.queued_at,r.received_at,r.created_at FROM ranked r JOIN gridex_inbound_answers.waiting w ON w.ediel_message_id=r.id
     WHERE w.claimed_until IS NULL OR w.claimed_until<=clock_timestamp()
-    ORDER BY r.turn,r.queued_at,r.id LIMIT p_limit FOR UPDATE OF w SKIP LOCKED
+    ORDER BY r.turn,r.queued_at,r.received_at,r.created_at,r.id LIMIT p_limit FOR UPDATE OF w SKIP LOCKED
   ), taken AS (
     UPDATE gridex_inbound_answers.waiting w SET claimed_until=clock_timestamp()+interval '6 minutes',claim_token=token,attempts=w.attempts+1
-    FROM chosen c WHERE w.ediel_message_id=c.id RETURNING c.id,c.turn,c.queued_at
-  ) SELECT coalesce(array_agg(t.id ORDER BY t.turn,t.queued_at,t.id),'{}') INTO picked FROM taken t;
+    FROM chosen c WHERE w.ediel_message_id=c.id RETURNING c.id,c.turn,c.queued_at,c.received_at,c.created_at
+  ) SELECT coalesce(array_agg(t.id ORDER BY t.turn,t.queued_at,t.received_at,t.created_at,t.id),'{}') INTO picked FROM taken t;
   RETURN jsonb_build_object('token',token,'sources',to_jsonb(picked));
 END $$;
 
@@ -172248,41 +172302,7 @@ BEGIN
    AND NOT EXISTS(SELECT FROM public.customer_invoices y WHERE (y.company_id,y.invoice_export_item_id,y.billing_underlay_id,y.customer_id)=(x.company_id,x.id,x.billing_underlay_id,x.customer_id) AND y.status NOT IN ('cancelled','void'))) THEN
    RAISE EXCEPTION 'corrected_draft_link_missing' USING ERRCODE='55000'; END IF;
   FOR c IN SELECT * FROM public.customer_invoices x WHERE (x.company_id,x.billing_underlay_id)=(p_company_id,u.id) AND x.status IN ('draft','failed') ORDER BY x.id FOR UPDATE LOOP
-   IF EXISTS(SELECT FROM gridex_invoice_groups.drafts g WHERE (g.company_id,g.invoice_id)=(p_company_id,c.id))
-    OR EXISTS(SELECT FROM gridex_billing_source.price_series_invoice_drafts g WHERE (g.company_id,g.invoice_id)=(p_company_id,c.id)) THEN
-    RAISE EXCEPTION 'corrected_draft_in_group' USING ERRCODE='55000'; END IF;
-   IF c.issued_at IS NOT NULL OR c.paid_at IS NOT NULL OR c.partner_export_id IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
-   -- Ett utkast utan sin fakturarad visar inte om det har försökts eller ligger i en fil.
-   SELECT * INTO i FROM public.invoice_export_items x WHERE (x.company_id,x.id,x.billing_underlay_id,x.customer_id)=(p_company_id,c.invoice_export_item_id,u.id,c.customer_id);
-   IF NOT FOUND THEN RAISE EXCEPTION 'corrected_draft_link_missing' USING ERRCODE='55000'; END IF;
-   IF i.status='restricted_review' THEN RAISE EXCEPTION 'corrected_draft_restricted' USING ERRCODE='55000'; END IF;
-   -- Överlämnad, försökt eller kvitterad: då kan fakturan ha nått mottagaren.
-   IF EXISTS(SELECT FROM public.invoice_export_file_transfers t WHERE t.company_id=p_company_id AND t.file_id=i.export_file_id)
-    OR EXISTS(SELECT FROM public.invoice_export_files f WHERE f.company_id=p_company_id AND f.id=i.export_file_id AND f.handoff_phase IS DISTINCT FROM 'created')
-    OR i.status<>'pending' OR i.attempt_count<>0 OR i.sent_at IS NOT NULL OR i.last_attempt_at IS NOT NULL OR i.provider_confirmed_at IS NOT NULL
-    OR i.provider_delivery_uncertain OR i.provider_request_id IS NOT NULL OR i.provider_invoice_id IS NOT NULL OR i.provider_invoice_guid IS NOT NULL OR i.provider_invoice_number IS NOT NULL
-    OR EXISTS(SELECT FROM public.invoice_export_attempts a WHERE a.company_id=p_company_id AND a.invoice_export_item_id=i.id)
-    OR EXISTS(SELECT FROM gridex_capway_dispatch.entries a WHERE (a.company_id,a.item_id)=(p_company_id,i.id))
-    OR EXISTS(SELECT FROM public.billing_export_run_items x WHERE x.company_id=p_company_id AND x.id IN (i.id,i.billing_export_run_item_id)
-     AND (x.status IN ('sent','acknowledged') OR x.export_status IN ('queued','sent','acknowledged') OR x.partner_result_type='accepted' OR x.sent_at IS NOT NULL OR x.acknowledged_at IS NOT NULL)) THEN
-    RAISE EXCEPTION 'corrected_draft_already_sent' USING ERRCODE='55000'; END IF;
-   -- Filen bär den gamla mängden och måste stoppas först; det gör överlämningskontrollen.
-   IF i.export_file_id IS NOT NULL THEN RAISE EXCEPTION 'corrected_draft_in_file' USING ERRCODE='55000'; END IF;
-   UPDATE public.customer_invoices SET status='void',updated_at=v_at,updated_by=p_actor_user_id WHERE id=c.id;
-   UPDATE public.billing_underlays b SET invoice_readiness_status='cancelled',updated_at=v_at WHERE b.id=u.id;
-   UPDATE public.invoice_export_items SET status='cancelled',error_code=v_correction,updated_at=v_at WHERE company_id=p_company_id AND id=i.id;
-   -- Speglingen i exportkörningen har samma id som fakturans rad. Den är inte köad och blir stoppad.
-   UPDATE public.billing_export_run_items x SET status='blocked',readiness_status='blocked',export_status='blocked',
-    blocker_reasons=coalesce(x.blocker_reasons,'[]'::jsonb)||jsonb_build_array(jsonb_build_object('code','corrected_invoice_voided','severity','blocked')),
-    last_error='Fakturautkastet är makulerat efter rättade mätvärden.',updated_at=v_at
-    WHERE x.company_id=p_company_id AND x.id IN (i.id,i.billing_export_run_item_id) AND x.status<>'blocked' RETURNING x.billing_export_run_id INTO v_run;
-   IF FOUND THEN PERFORM public.gridex_refresh_billing_export_run(p_company_id,v_run); END IF;
-   INSERT INTO gridex_billing_source.corrected_exits(object_id,company_id,underlay_id,kind,delivery_uncertain,actor_user_id,created_at) VALUES(c.id,p_company_id,u.id,'draft_voided',false,p_actor_user_id,v_at);
-   INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,old_values,new_values,metadata)
-   VALUES(p_company_id,p_actor_user_id,'customer_invoice',c.id::text,'billing_underlay_correction.draft_voided',
-    jsonb_build_object('status',c.status,'invoiceReference',c.invoice_reference,'invoiceNumber',c.invoice_number,'totalKwh',c.total_kwh,'amountIncVat',c.amount_inc_vat),
-    jsonb_build_object('status','void','reason',v_reason),
-    jsonb_build_object('billingUnderlayId',u.id,'taskId',v_task.id,'invoiceExportItemId',i.id,'correction',v_correction));
+   PERFORM gridex_billing_source.void_single_draft_v1(c,u,p_actor_user_id,v_reason,v_correction,v_task.id,v_at);
    v_count:=v_count+1;
   END LOOP;
   IF v_count=0 AND EXISTS(SELECT FROM gridex_billing_source.grouped_invoice_status_v1(p_company_id,u.id) g WHERE g.status='draft') THEN RAISE EXCEPTION 'corrected_draft_in_group' USING ERRCODE='55000'; END IF;
@@ -190065,6 +190085,61 @@ BEGIN
 END $$;
 
 --
+-- Name: gridex_void_invoice_draft_v1(uuid, uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_void_invoice_draft_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text) RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    SET lock_timeout TO '5s'
+    AS $$
+DECLARE c public.customer_invoices%rowtype; u public.billing_underlays%rowtype; v_reason text := nullif(btrim(p_reason), ''); v_at timestamptz := clock_timestamp();
+ v_hold text; v_released integer := 0;
+BEGIN
+ IF coalesce(current_setting('role', true), '') <> 'service_role' OR p_company_id IS NULL OR p_actor_user_id IS NULL
+  OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_underlay.export') IS NOT TRUE THEN
+  RAISE EXCEPTION 'invoice_draft_void_forbidden' USING ERRCODE = '42501';
+ END IF;
+ IF p_invoice_id IS NULL OR v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 5 AND 1000 THEN RAISE EXCEPTION 'invoice_draft_void_input_invalid' USING ERRCODE = '22023'; END IF;
+ PERFORM FROM public.companies x WHERE x.id = p_company_id AND x.is_active AND NOT x.is_paused AND x.status IN ('active','onboarding') FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_forbidden' USING ERRCODE = '42501'; END IF;
+ -- Samma låsordning som attesten och uppgiften om rättade mätvärden: kundens produktion, underlaget, fakturaraden, fakturan.
+ PERFORM gridex_production_settings.lock_offset_customer_v1(p_company_id, p_invoice_id, NULL);
+ SELECT b.* INTO u FROM public.billing_underlays b JOIN public.customer_invoices x ON x.company_id = b.company_id AND x.billing_underlay_id = b.id
+  WHERE x.company_id = p_company_id AND x.id = p_invoice_id FOR UPDATE OF b;
+ IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_not_found' USING ERRCODE = 'P0002'; END IF;
+ PERFORM gridex_billing_source.assert_protected_handler_v1(u, p_actor_user_id);
+ PERFORM FROM public.invoice_export_items x WHERE (x.company_id, x.billing_underlay_id) = (p_company_id, u.id) ORDER BY x.id FOR UPDATE;
+ SELECT * INTO c FROM public.customer_invoices x WHERE (x.company_id, x.id, x.billing_underlay_id) = (p_company_id, p_invoice_id, u.id) FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'invoice_draft_void_not_found' USING ERRCODE = 'P0002'; END IF;
+ -- Ett dubbelklick, även ett som väntade på det första.
+ IF c.status = 'void' THEN RETURN jsonb_build_object('invoiceId', c.id, 'existing', true); END IF;
+ IF c.status <> 'draft' OR c.invoice_number IS NOT NULL THEN RAISE EXCEPTION 'invoice_draft_void_not_draft' USING ERRCODE = '55000'; END IF;
+ -- Ett rättat underlag avgörs i sin uppgift, som också följer upp omräkningen.
+ IF gridex_billing_source.open_correction_reason_v1(p_company_id, u.id) IS NOT NULL THEN RAISE EXCEPTION 'invoice_draft_void_use_task' USING ERRCODE = '55000'; END IF;
+ PERFORM gridex_invoice_groups.lock_period(p_company_id, to_char(make_date(u.underlay_year, u.underlay_month, 1), 'YYYY-MM'));
+ IF EXISTS (SELECT FROM public.billing_period_locks l WHERE (l.company_id, l.billing_year, l.billing_month) = (p_company_id, u.underlay_year, u.underlay_month)
+    AND l.status IN ('locked','exported','closed'))
+  OR EXISTS (SELECT FROM public.price_period_locks l WHERE l.company_id = p_company_id AND l.status = 'locked' AND l.lock_scope IN ('billing_period','invoice_export')
+    AND l.billing_month = to_char(make_date(u.underlay_year, u.underlay_month, 1), 'YYYY-MM')) THEN
+  RAISE EXCEPTION 'invoice_group_issue_period_locked' USING ERRCODE = '55000';
+ END IF;
+ PERFORM gridex_billing_source.void_single_draft_v1(c, u, p_actor_user_id, v_reason, 'invoice_draft_voided', NULL, v_at);
+ v_hold := gridex_billing_source.underlay_finance_hold_v1(p_company_id, u.id);
+ -- Priset släpps bara när ingen annan faktura eller export använder det. Beräkningen och dess bevis finns kvar.
+ IF v_hold = 'locked' THEN
+  PERFORM set_config('app.gridex_pricing_maintenance', 'on', true);
+  UPDATE public.pricing_runs p SET status = 'superseded', metadata = coalesce(p.metadata, '{}'::jsonb)
+    || jsonb_build_object('draftRelease', jsonb_build_object('at', v_at, 'by', p_actor_user_id, 'invoiceId', c.id))
+   WHERE (p.company_id, p.billing_underlay_id) = (p_company_id, u.id) AND p.status = 'locked';
+  GET DIAGNOSTICS v_released = ROW_COUNT;
+  PERFORM set_config('app.gridex_pricing_maintenance', '', true);
+  v_hold := gridex_billing_source.underlay_finance_hold_v1(p_company_id, u.id);
+ END IF;
+ RETURN jsonb_build_object('invoiceId', c.id, 'releasedPricingRuns', v_released, 'remainingHold', v_hold, 'existing', false);
+END $$;
+
+--
 -- Name: gridex_void_invoice_fee_group_draft_v1(uuid, uuid, uuid, text, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -190074,7 +190149,7 @@ CREATE FUNCTION public.gridex_void_invoice_fee_group_draft_v1(p_company_id uuid,
     AS $_$
 DECLARE
  draft gridex_invoice_groups.drafts; invoice public.customer_invoices; done gridex_invoice_groups.voided_drafts; underlay public.billing_underlays;
- members uuid[]; runs uuid[]; fee_runs uuid[]; reason_value text := nullif(btrim(p_reason), ''); clock timestamptz := clock_timestamp();
+ members uuid[]; runs uuid[]; fee_runs uuid[]; reason_value text := nullif(btrim(p_reason), ''); fee_locked boolean; clock timestamptz := clock_timestamp();
 BEGIN
  IF auth.role() IS DISTINCT FROM 'service_role' OR p_actor_user_id IS NULL
   OR public.gridex_actor_has_company_permission(p_actor_user_id, p_company_id, 'billing_underlay.export') IS NOT TRUE THEN
@@ -190121,7 +190196,9 @@ BEGIN
   PERFORM gridex_billing_source.assert_protected_handler_v1(underlay, p_actor_user_id);
  END LOOP;
  fee_runs := gridex_billing_source.runs_with_locked_invoice_fee_v1(p_company_id, runs);
- IF fee_runs = '{}' THEN RAISE EXCEPTION 'invoice_group_void_not_needed' USING ERRCODE = '23514'; END IF;
+ -- Utan låst avgift släpps alla priser i utkastet, så att hela månaden kan räknas om.
+ fee_locked := fee_runs <> '{}';
+ IF NOT fee_locked THEN fee_runs := runs; END IF;
 
  INSERT INTO gridex_invoice_groups.voided_drafts(company_id, invoice_id, customer_id, billing_month, provider, environment, review_hash, billing_underlay_ids,
   pricing_run_ids, released_pricing_run_ids, approval, payment_period_corrections, cancellation, reason, voided_by, voided_at)
@@ -190140,11 +190217,11 @@ BEGIN
  UPDATE public.customer_invoices i SET status = 'void', updated_by = p_actor_user_id, updated_at = clock WHERE i.company_id = p_company_id AND i.id = p_invoice_id;
  PERFORM set_config('app.gridex_pricing_maintenance', 'on', true);
  UPDATE public.pricing_runs r SET status = 'superseded', metadata = coalesce(r.metadata, '{}'::jsonb)
-   || jsonb_build_object('invoiceFeeRelease', jsonb_build_object('at', clock, 'by', p_actor_user_id, 'invoiceId', p_invoice_id))
+   || jsonb_build_object(CASE WHEN fee_locked THEN 'invoiceFeeRelease' ELSE 'draftRelease' END, jsonb_build_object('at', clock, 'by', p_actor_user_id, 'invoiceId', p_invoice_id))
   WHERE r.company_id = p_company_id AND r.id = ANY (fee_runs) AND r.status = 'locked';
  PERFORM set_config('app.gridex_pricing_maintenance', '', true);
  INSERT INTO public.audit_logs(company_id, actor_user_id, entity_type, entity_id, action, old_values, new_values, metadata)
-  VALUES (p_company_id, p_actor_user_id, 'customer_invoice', p_invoice_id::text, 'invoice_group.fee_draft_voided',
+  VALUES (p_company_id, p_actor_user_id, 'customer_invoice', p_invoice_id::text, CASE WHEN fee_locked THEN 'invoice_group.fee_draft_voided' ELSE 'invoice_group.draft_voided' END,
    jsonb_build_object('status', 'draft', 'invoiceReference', invoice.invoice_reference, 'amountIncVat', invoice.amount_inc_vat, 'amountToPay', invoice.amount_to_pay),
    jsonb_build_object('status', 'void', 'reason', reason_value),
    jsonb_build_object('billingMonth', draft.billing_month, 'reviewHash', p_review_hash, 'billingUnderlayIds', members, 'releasedPricingRunIds', fee_runs));
@@ -307103,6 +307180,21 @@ GRANT ALL ON FUNCTION gridex_billing_source.verified_price_series_issue_v1(p_com
 REVOKE ALL ON FUNCTION gridex_billing_source.verify_price_series_money_v1(p_reservation gridex_billing_source.price_series_reservations, p_snapshot jsonb) FROM PUBLIC;
 
 --
+-- Name: TABLE customer_invoices; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,MAINTAIN ON TABLE public.customer_invoices TO authenticated;
+GRANT ALL ON TABLE public.customer_invoices TO service_role;
+GRANT SELECT,UPDATE ON TABLE public.customer_invoices TO gridex_ediel_retention_owner;
+GRANT SELECT ON TABLE public.customer_invoices TO gridex_price_series_inspection_reader;
+
+--
+-- Name: FUNCTION void_single_draft_v1(c public.customer_invoices, u public.billing_underlays, p_actor uuid, p_reason text, p_code text, p_task uuid, p_at timestamp with time zone); Type: ACL; Schema: gridex_billing_source; Owner: -
+--
+
+REVOKE ALL ON FUNCTION gridex_billing_source.void_single_draft_v1(c public.customer_invoices, u public.billing_underlays, p_actor uuid, p_reason text, p_code text, p_task uuid, p_at timestamp with time zone) FROM PUBLIC;
+
+--
 -- Name: FUNCTION bind_message_v1(); Type: ACL; Schema: gridex_brp_changes; Owner: -
 --
 
@@ -313591,15 +313683,6 @@ REVOKE ALL ON FUNCTION gridex_invoice_file_archive.write_invoice_lines_v1(p_comp
 --
 
 REVOKE ALL ON FUNCTION gridex_invoice_groups.corrected_payment_period_v1(p_company uuid, p_invoice uuid, p_snapshot jsonb, p_source_days numeric) FROM PUBLIC;
-
---
--- Name: TABLE customer_invoices; Type: ACL; Schema: public; Owner: -
---
-
-GRANT SELECT,MAINTAIN ON TABLE public.customer_invoices TO authenticated;
-GRANT ALL ON TABLE public.customer_invoices TO service_role;
-GRANT SELECT,UPDATE ON TABLE public.customer_invoices TO gridex_ediel_retention_owner;
-GRANT SELECT ON TABLE public.customer_invoices TO gridex_price_series_inspection_reader;
 
 --
 -- Name: FUNCTION credit_original_link_v1(p_company uuid, p_original_invoice_id uuid, p_original_invoice_number text); Type: ACL; Schema: gridex_invoice_groups; Owner: -
@@ -333497,6 +333580,13 @@ GRANT ALL ON FUNCTION public.gridex_verify_power_of_attorney_v1(p_power_of_attor
 --
 
 REVOKE ALL ON FUNCTION public.gridex_version_ediel_route_profile_v2() FROM PUBLIC;
+
+--
+-- Name: FUNCTION gridex_void_invoice_draft_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_void_invoice_draft_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.gridex_void_invoice_draft_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_reason text) TO service_role;
 
 --
 -- Name: FUNCTION gridex_void_invoice_fee_group_draft_v1(p_company_id uuid, p_invoice_id uuid, p_actor_user_id uuid, p_review_hash text, p_reason text); Type: ACL; Schema: public; Owner: -
