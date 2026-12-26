@@ -25,19 +25,21 @@ const FEE_CODES = ['invoice_fee', 'invoice_administration_fee']
 // "Faktureras" och "på slutfakturan" säger hur avgiften tas ut, inte vad den gäller: "Startavgift för ny kund faktureras en gång" är tillåten.
 // En fras får löpa över flera fält fram till första fakturaordet. Stanna där även vid
 // "kopia på faktura", så att en separat avgift i nästa fält inte försvinner med det som ingår.
-const FEE_WORDS = /pappersfaktur[a-zåäö]*|pappers[ _\n-]?avgift|paper[ _\n-]?invoice|invoice[ _\n-]?(administration[ _\n-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _\n-]?)?avgift|((avgift|tillägg|kostnad|porto)\s(för|per)|utskick\sav)\s((?!faktur|(\s(på|med|utan)\s((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens|elektronisk)\s)*(e-|[a-zåäö]*)|\s(i|till|vid|via)\sslut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|(avgift|tillägg|kostnad|porto)\sför\s((?![a-zåäö]*faktur)[a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]*[ \n]på[ \n]((?!faktur)[a-zåäö \n])*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|avi(serings)?[ _\n-]?avgift/
+const FEE_NAME = /pappersfaktur[a-zåäö]*|pappers[ _\n-]?avgift|paper[ _\n-]?invoice|invoice[ _\n-]?(administration[ _\n-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _\n-]?)?avgift|avi(serings)?[ _\n-]?avgift/
+const FEE_ACTION = /((avgift|tillägg|kostnad|porto)\s(för|per)|utskick\sav)\s((?!faktur|(\s(på|med|utan)\s((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens|elektronisk)\s)*(e-|[a-zåäö]*)|\s(i|till|vid|via)\sslut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*|(avgift|tillägg|kostnad|porto)\sför\s((?![a-zåäö]*faktur)[a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]*[ \n]på[ \n]((?!faktur)[a-zåäö \n])*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))[a-zåäö]*/
+const FEE_WORDS = new RegExp(`${FEE_NAME.source}|${FEE_ACTION.source}`)
 const DELIVERY_FEE_WORDS = /(avgift|tillägg|kostnad|porto)\sför\s(att\s(e-?)?faktureras(?![a-zåäö])|(betalning|att\sbetala)\s(på|med)\s((en|din|er|vår|elektronisk)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))/
-// Blanksteg och fältgränser betyder samma sak inne i en fras. Bara uttryckliga namn i början av ett
-// fält går före en annan känd avgift. Håll isär "Rad på fakturan" och "Avgift för flytt".
+// Blanksteg och fältgränser betyder samma sak inne i en fras. Ett nytt namn börjar i ett eget fält
+// eller efter plus eller semikolon. Håll isär "Rad på fakturan" och "Avgift för flytt".
 const SPLIT_FEE_WORDS = /((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska)[ \n])*(e-?)?faktur[a-zåäö]*([ _-]?|\n(?!avgift\sför\s))(administrations?[ _\n-]?)?avgift/
-// En tjänst som ingår i priset är inte en extra avgift. Avgränsa bara ord som avser fakturan,
-// så att till exempel "inklusive moms" inte påverkar en avgift. Behåll andra namn på samma rad.
-// Ta bara bort själva fakturan. En följande "Avgift per faktura" kan vara ett eget namn.
-const INCLUDED_PREFIX = /(?<![a-zåäö])(inkl(\.|usive|uderar|uderas|uderad|uderat|uderade)?|utan|ingen|inga)\s((en|den|din|er|vår|dina|era|våra|varje|extra|elektronisk|elektroniska)\s)*/
+// Ett undantag avser bara den tjänst som följer direkt. Tillåt en delad beskrivning av
+// fakturan men låt inte exempelvis "utan avgift för flytt" nå nästa avgift på samma rad.
+const INCLUDED_PREFIX = /(?<![a-zåäö])(inkl(\.|usive|uderar|uderas|uderad|uderat|uderade)?|utan|ingen|inga)\s(extra\s)?/
+const INCLUDED_SERVICE = /((administrations)?(avgift|tillägg|kostnad|porto)\s(för|per)\s)?((en|ett|den|de|din|er|vår|dina|era|våra|alla|varje|extra|elektronisk|elektroniska|månatlig|månatliga|att|få|skicka|(kopi[a-zåäö]*|utskrift|utskick|specifikation|papper)\s(av|på)|skickad|skickade|utskickad|utskickade)\s)*/
 const INCLUDED_BILLING = new RegExp(
-  `${INCLUDED_PREFIX.source}(${FEE_WORDS.source}|${DELIVERY_FEE_WORDS.source}|(e-?)?faktur[a-zåäö]+)`, 'g',
+  `${INCLUDED_PREFIX.source}(${DELIVERY_FEE_WORDS.source}|${INCLUDED_SERVICE.source}(${FEE_NAME.source}|(e-?|slut)?faktur[a-zåäö]+))`, 'g',
 )
-const FEE_START = /(^|\n)(?<![:(–-]\s)(extra\s|administrations|m[åa]nads)?/
+const FEE_START = /(^|\n|[+;] ?)(?<![:(–-]\s)(extra\s|administrations|m[åa]nads)?/
 // Pröva vad som ingår även på tillägg utan känd kod. "Inkl. moms" är inte en fri faktura.
 const FEE_END = /(?![a-zåäö])(?!(\s(på|via|per|med|som)\s[a-zåäö-]+)?[\s,:(–-]*(är\s)?(ingår(?!\s*(ej|inte|icke|moms))|inkludera[dts](?!\s*(ej|inte|icke|moms))|inkl(\.|usive)?(?=\s*($|[,;)–-])|\si\s|\sm[åa]nadsavgift)|utan\s([a-zåäö]+\s)?(kostnad|avgift|tillägg)|gratis|kostnadsfri|0([,.]0+)?\s?(kr|sek)))/
 const EXPLICIT_FEE_WORDS = new RegExp(
