@@ -34,6 +34,142 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 CREATE INDEX delivery_decisions_rejected_series_idx ON gridex_e66_intake.delivery_decisions(company_id,series_id) WHERE decision='reject';
 
+-- A late older series is born without a predecessor and never current. When
+-- the newer one is rejected it applies, and only this row says so.
+CREATE TABLE gridex_e66_intake.applied_older_series (
+  series_id uuid PRIMARY KEY REFERENCES public.meter_reading_series(id),
+  company_id uuid NOT NULL,
+  rejected_series_id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  applied_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+ALTER TABLE gridex_e66_intake.applied_older_series ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_e66_intake.applied_older_series FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER applied_older_series_immutable BEFORE UPDATE OR DELETE ON gridex_e66_intake.applied_older_series
+  FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.immutable_v1();
+
+CREATE FUNCTION gridex_e66_intake.applied_older_v1(p_company uuid,p_series uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT EXISTS(SELECT FROM gridex_e66_intake.applied_older_series x WHERE (x.company_id,x.series_id)=(p_company,p_series))
+$$;
+
+-- The reply basis of a late older answer to our own request. It is used only
+-- if that file is processed again.
+CREATE TABLE gridex_e66_intake.late_reply_bases (
+  source_id uuid PRIMARY KEY REFERENCES gridex_e66_intake.work(source_id),
+  basis_digest bytea NOT NULL,
+  response_base jsonb NOT NULL
+);
+ALTER TABLE gridex_e66_intake.late_reply_bases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON gridex_e66_intake.late_reply_bases FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER late_reply_bases_immutable BEFORE UPDATE OR DELETE ON gridex_e66_intake.late_reply_bases
+  FOR EACH ROW EXECUTE FUNCTION gridex_utilts_binding.immutable_v1();
+
+-- The other versions of the same series, latest first. A rejected version is
+-- never one of them.
+CREATE FUNCTION gridex_e66_intake.other_versions_v1(own public.meter_reading_series) RETURNS SETOF public.meter_reading_series
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT h.* FROM public.meter_reading_series h
+    JOIN public.ediel_messages m ON (m.company_id,m.id)=(h.company_id,h.source_ediel_message_id)
+    WHERE h.company_id=own.company_id AND h.id<>own.id AND h.message_code='E66'
+      AND m.environment=(SELECT x.environment FROM public.ediel_messages x WHERE (x.company_id,x.id)=(own.company_id,own.source_ediel_message_id))
+      AND h.series_kind=own.series_kind AND h.message_code=own.message_code AND h.resolution=own.resolution
+      AND coalesce(h.external_metering_point_id,'')=coalesce(own.external_metering_point_id,'')
+      AND coalesce(h.period_start,'-infinity'::timestamptz)=coalesce(own.period_start,'-infinity'::timestamptz)
+      AND h.period_end IS NOT DISTINCT FROM own.period_end
+      AND coalesce(h.grid_area_id,'')=coalesce(own.grid_area_id,'') AND coalesce(h.product_id,'')=coalesce(own.product_id,'')
+      AND NOT gridex_e66_intake.rejected_series_v1(h.company_id,h.id)
+    ORDER BY coalesce(h.latest_update_date,h.registration_date) DESC NULLS LAST,(h.id IS NOT DISTINCT FROM own.supersedes_series_id) DESC,h.version_no
+$$;
+
+-- The version that this one corrects: its own predecessor, or the latest
+-- older one when that predecessor was rejected or this is a late older series.
+CREATE FUNCTION gridex_e66_intake.corrected_series_v1(own public.meter_reading_series) RETURNS uuid
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT CASE WHEN own.supersedes_series_id IS NOT NULL AND NOT gridex_e66_intake.rejected_series_v1(own.company_id,own.supersedes_series_id)
+      THEN own.supersedes_series_id
+    WHEN own.supersedes_series_id IS NOT NULL OR gridex_e66_intake.applied_older_v1(own.company_id,own.id)
+      THEN (SELECT h.id FROM gridex_e66_intake.other_versions_v1(own) h
+        WHERE coalesce(h.latest_update_date,h.registration_date)<coalesce(own.latest_update_date,own.registration_date) LIMIT 1) END
+$$;
+
+-- A person has closed the newer file, so its values will never be stored.
+CREATE FUNCTION gridex_e66_intake.newer_file_closed_v1(p_series uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+  SELECT EXISTS(SELECT FROM public.meter_reading_series own
+    CROSS JOIN LATERAL gridex_e66_intake.other_versions_v1(own) h
+    JOIN gridex_e66_intake.work w ON (w.company_id,w.source_id)=(h.company_id,h.source_ediel_message_id)
+    WHERE own.id=p_series AND h.is_current
+      AND coalesce(h.latest_update_date,h.registration_date)>coalesce(own.latest_update_date,own.registration_date)
+      AND (w.phase='closed' OR EXISTS(SELECT FROM gridex_e66_intake.point_delivery_holds d
+        WHERE (d.source_id,d.transaction_id)=(w.source_id,h.source_transaction_reference) AND d.closed_at IS NOT NULL)))
+$$;
+
+-- Runs the file of a series again. A late older file was finished without
+-- values because a newer one existed. Its reply has been decided and is kept.
+CREATE FUNCTION gridex_e66_intake.process_again_v1(p_company uuid,p_series uuid,p_actor uuid) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE
+  w gridex_e66_intake.work;
+  q gridex_e66_intake.qualified;
+BEGIN
+  SELECT x.* INTO w FROM public.meter_reading_series s JOIN gridex_e66_intake.work x ON (x.company_id,x.source_id)=(s.company_id,s.source_ediel_message_id)
+    WHERE (s.company_id,s.id)=(p_company,p_series) FOR UPDATE OF x;
+  IF NOT FOUND THEN RETURN; END IF;
+  IF w.phase<>'complete' THEN
+    UPDATE gridex_e66_intake.work x SET ready_at=clock_timestamp() WHERE x.source_id=w.source_id AND x.phase IN ('qualification','normalization','readiness');
+    RETURN;
+  END IF;
+  IF NOT EXISTS(SELECT FROM gridex_e66_intake.completions d WHERE d.source_id=w.source_id AND d.historical_only)
+    OR EXISTS(SELECT FROM gridex_e66_intake.replaced_deliveries x WHERE x.source_id=w.source_id) THEN RETURN; END IF;
+  IF EXISTS(SELECT FROM gridex_e66_intake.matched_request_basis b WHERE b.source_id=w.source_id) THEN
+    UPDATE gridex_e66_intake.matched_request_basis b SET response_base=l.response_base FROM gridex_e66_intake.late_reply_bases l
+      WHERE b.source_id=w.source_id AND (l.source_id,l.basis_digest)=(b.source_id,b.basis_digest) AND b.response_base IS NULL;
+    IF NOT FOUND THEN
+      -- An answer from before this version cannot be run again. A person must see it.
+      PERFORM gridex_e66_intake.open_delivery_case_v1(w,'e66_older_file_not_stored');
+      RETURN;
+    END IF;
+  END IF;
+  SELECT * INTO STRICT q FROM gridex_e66_intake.qualified x WHERE x.source_id=w.source_id;
+  INSERT INTO gridex_e66_intake.received_deliveries(source_id,transaction_id,series_id,contract_hash,reason,actor_id)
+    VALUES(w.source_id,q.transaction_id,q.series_id,q.contract_hash,'e66_newer_value_missing',p_actor) ON CONFLICT DO NOTHING;
+  DELETE FROM gridex_e66_intake.completions d WHERE d.source_id=w.source_id AND d.historical_only;
+  UPDATE gridex_e66_intake.work x SET phase='normalization',ready_at=clock_timestamp(),lease_actor=NULL,lease_token=NULL,lease_until=NULL
+    WHERE x.source_id=w.source_id;
+END $$;
+
+-- The newer series will never be stored. Rejected: the latest older version
+-- applies again and is stored. Closed: the newer one was received and still
+-- applies, so an older value is not stored. A person sees the older file.
+CREATE FUNCTION gridex_e66_intake.release_older_series_v1(p_company uuid,p_series uuid,p_actor uuid) RETURNS void
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+DECLARE
+  own public.meter_reading_series;
+  next public.meter_reading_series;
+BEGIN
+  SELECT * INTO STRICT own FROM public.meter_reading_series s WHERE (s.company_id,s.id)=(p_company,p_series);
+  IF NOT gridex_e66_intake.rejected_series_v1(p_company,p_series) THEN
+    IF own.is_current THEN
+      PERFORM gridex_e66_intake.process_again_v1(p_company,h.id,p_actor) FROM (SELECT x.id FROM gridex_e66_intake.other_versions_v1(own) x
+        WHERE coalesce(x.latest_update_date,x.registration_date)<coalesce(own.latest_update_date,own.registration_date) LIMIT 1) h
+        WHERE gridex_e66_intake.newer_file_closed_v1(h.id);
+    END IF;
+    RETURN;
+  END IF;
+  UPDATE public.meter_reading_series s SET is_current=false WHERE (s.company_id,s.id)=(p_company,p_series) AND s.is_current;
+  SELECT * INTO next FROM gridex_e66_intake.other_versions_v1(own) h ORDER BY h.is_current DESC LIMIT 1;
+  IF next.id IS NULL THEN RETURN; END IF;
+  IF NOT next.is_current THEN
+    IF next.version_no>1 AND next.supersedes_series_id IS NULL THEN
+      INSERT INTO gridex_e66_intake.applied_older_series(series_id,company_id,rejected_series_id,actor_id)
+        VALUES(next.id,p_company,p_series,p_actor) ON CONFLICT DO NOTHING;
+    END IF;
+    UPDATE public.meter_reading_series s SET is_current=true WHERE (s.company_id,s.id)=(p_company,next.id);
+  END IF;
+  PERFORM gridex_e66_intake.process_again_v1(p_company,next.id,p_actor);
+END $$;
+
 -- The series is saved as received and has no other error. True when its
 -- positive APERAK may go before the values are used:
 --  * every value is stored and only the use of them waits for a person,
@@ -198,6 +334,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
   SELECT coalesce((SELECT jsonb_build_object(
       'answered',a.finalized_at IS NOT NULL OR EXISTS(SELECT FROM gridex_e66_intake.received_deliveries r
         WHERE (r.source_id,r.transaction_id)=(p_source,k.transaction_id)),
+      -- A positive reply is only sent when the file asks for one.
+      'replyRequested',a.response_message_id IS NOT NULL OR EXISTS(SELECT FROM public.ediel_messages m
+        CROSS JOIN LATERAL jsonb_array_elements(gridex_utilts_binding.wire_tokens_v1(m.raw_payload)) t
+        WHERE (m.company_id,m.id)=(p_company,p_source) AND t->>'tag'='BGM' AND t#>>'{elements,4,0}'='AB'),
       'replyDueAt',CASE WHEN a.finalized_at IS NULL THEN gridex_e66_intake.reply_due_v1(p_source) END,
       'rejectCode',CASE WHEN a.disposition='accepted' AND a.finalized_at IS NULL AND a.response_message_id IS NULL
           AND NOT EXISTS(SELECT FROM gridex_e66_intake.received_deliveries r WHERE (r.source_id,r.transaction_id)=(p_source,k.transaction_id))
@@ -209,7 +349,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
       =(k.company_id,k.environment,k.source_message_id,k.transaction_id)
     WHERE (k.company_id,k.source_message_id)=(p_company,p_source)
       AND k.transaction_id=coalesce(p_transaction,(SELECT q.transaction_id FROM gridex_e66_intake.qualified q WHERE q.source_id=p_source))),
-    '{"answered":false,"replyDueAt":null,"rejectCode":null}')
+    '{"answered":false,"replyRequested":true,"replyDueAt":null,"rejectCode":null}')
 $$;
 
 -- The person decides that the values cannot be stored. The shown code must
@@ -235,7 +375,7 @@ BEGIN
   SELECT r INTO item FROM jsonb_array_elements(public.gridex_list_stuck_e66_v1(p_company,p_actor)) r
     WHERE r->>'sourceId'=p_source::text AND r->>'transactionId' IS NOT DISTINCT FROM p_transaction;
   IF item IS NULL THEN RETURN 'not_found'; END IF;
-  IF (item->>'answered')::boolean THEN RETURN 'already_answered'; END IF;
+  IF (item->>'answered')::boolean THEN RETURN CASE WHEN (item->>'replyRequested')::boolean THEN 'already_answered' ELSE 'already_received' END; END IF;
   IF item->>'rejectCode' IS NULL THEN RETURN 'values_stored'; END IF;
   IF item->>'rejectCode'<>p_code THEN RETURN 'code_changed'; END IF;
   SELECT c.* INTO STRICT k FROM gridex_utilts_binding.contracts c WHERE (c.company_id,c.environment,c.source_message_id)=(p_company,w.environment,p_source)
@@ -249,12 +389,8 @@ BEGIN
     WHERE (a.company_id,a.environment,a.source_message_id,a.source_transaction_id)=(p_company,w.environment,p_source,k.transaction_id)
       AND a.finalized_at IS NULL AND a.response_message_id IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'e66_decision_invalid' USING ERRCODE='22023'; END IF;
-  -- The older version applies again. Nothing may wait for the rejected one.
-  UPDATE public.meter_reading_series s SET is_current=false WHERE (s.company_id,s.id)=(p_company,k.series_id) AND s.is_current;
-  IF FOUND THEN
-    UPDATE public.meter_reading_series s SET is_current=true FROM public.meter_reading_series own
-      WHERE (own.company_id,own.id)=(p_company,k.series_id) AND (s.company_id,s.id)=(p_company,own.supersedes_series_id);
-  END IF;
+  -- The latest older version applies again. Nothing may wait for the rejected one.
+  PERFORM gridex_e66_intake.release_older_series_v1(p_company,k.series_id,p_actor);
   -- A point that the company no longer has must not stop the reply about it.
   UPDATE public.ediel_messages m SET metering_point_id=NULL WHERE (m.company_id,m.id)=(p_company,p_source) AND m.metering_point_id IS NOT NULL
     AND NOT EXISTS(SELECT FROM public.metering_points p WHERE (p.company_id,p.id)=(p_company,m.metering_point_id));
@@ -297,6 +433,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
 $$;
 
 REVOKE ALL ON FUNCTION gridex_e66_intake.rejected_series_v1(uuid,uuid),
+  gridex_e66_intake.applied_older_v1(uuid,uuid),
+  gridex_e66_intake.other_versions_v1(public.meter_reading_series),
+  gridex_e66_intake.corrected_series_v1(public.meter_reading_series),
+  gridex_e66_intake.newer_file_closed_v1(uuid),
+  gridex_e66_intake.process_again_v1(uuid,uuid,uuid),
+  gridex_e66_intake.release_older_series_v1(uuid,uuid,uuid),
   gridex_e66_intake.receive_before_use_v1(gridex_e66_intake.work,text,text,uuid),
   gridex_e66_intake.received_before_use_v1(uuid,text,uuid,text,text,text),
   gridex_e66_intake.reply_due_v1(uuid),
@@ -341,6 +483,51 @@ BEGIN
      '(n.company_id,n.source_id,n.decision)=(work.company_id,work.source_id,''close'')','(n.company_id,n.source_id)=(work.company_id,work.source_id) AND n.decision<>''retry'''),
     ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])','ddf400eda57e9ed962c058e582390975',
      '=sc046_cohort AND (EXISTS(SELECT FROM public.ediel_messages o','=sc046_cohort AND NOT gridex_e66_intake.rejected_series_v1(h.company_id,h.id) AND (EXISTS(SELECT FROM public.ediel_messages o'),
+    -- A late older series is stored only when the newer one was rejected.
+    ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',NULL,
+     'IF sc046_own.version_no>1 AND sc046_own.supersedes_series_id IS NULL THEN',
+     'IF sc046_own.version_no>1 AND sc046_own.supersedes_series_id IS NULL
+   AND NOT (sc046_own.is_current AND gridex_e66_intake.applied_older_v1(p_company_id,sc046_own.id)) THEN'),
+    ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',NULL,
+     'sc046_hop.version_no>1 AND sc046_hop.supersedes_series_id IS NOT NULL
+   AND coalesce',
+     'sc046_hop.version_no>1 AND (sc046_hop.supersedes_series_id IS NOT NULL OR gridex_e66_intake.applied_older_v1(p_company_id,sc046_hop.id))
+   AND coalesce'),
+    ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',NULL,
+     'OR sc046_own.supersedes_series_id IS NULL)) OR',
+     'OR gridex_e66_intake.corrected_series_v1(sc046_own) IS NULL)) OR'),
+    ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',NULL,
+     'sc046_id:=sc046_hop.supersedes_series_id;',
+     'sc046_id:=gridex_e66_intake.corrected_series_v1(sc046_hop);'),
+    ('gridex_e66_intake.consume_owned_e66_meter_scoped_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[])',NULL,
+     'OR sc046_pre.version_no<>sc046_hop.version_no-1',
+     'OR (sc046_id=sc046_hop.supersedes_series_id AND sc046_pre.version_no<>sc046_hop.version_no-1)'),
+    ('gridex_e66_intake.newer_value_v1(uuid,text,uuid,public.meter_reading_series,text)','855ce946538bfbde733d223e393c6300',
+     'OR (h.version_no>1 AND h.supersedes_series_id IS NOT NULL)',
+     'OR (h.version_no>1 AND (h.supersedes_series_id IS NOT NULL OR gridex_e66_intake.applied_older_v1(h.company_id,h.id)))'),
+    ('gridex_e66_intake.newer_value_v1(uuid,text,uuid,public.meter_reading_series,text)',NULL,
+     'WHERE h.company_id=p_company AND open.source_id<>p_source',
+     'WHERE h.company_id=p_company AND open.source_id<>p_source AND NOT gridex_e66_intake.rejected_series_v1(h.company_id,h.id)'),
+    ('gridex_e66_intake.complete_historical_qualification_v1(gridex_e66_intake.work,uuid,text,text,uuid,uuid)','83a5b29bf0172b55de3fafd6477fc2a6',
+     'IF NOT gridex_e66_intake.is_historical_completion_v1(p_work.source_id)
+  THEN RAISE EXCEPTION ''e66_historical_qualification_unavailable'' USING ERRCODE=''P0U01''; END IF;',
+     'IF NOT gridex_e66_intake.is_historical_completion_v1(p_work.source_id)
+  THEN RAISE EXCEPTION ''e66_historical_qualification_unavailable'' USING ERRCODE=''P0U01''; END IF;
+  -- The newer file is closed without values, so a person must see this one.
+  IF gridex_e66_intake.newer_file_closed_v1(p_series) THEN PERFORM gridex_e66_intake.process_again_v1(p_work.company_id,p_series,p_actor); END IF;'),
+    ('public.gridex_commit_e66_matched_qualification_v1(uuid,text,uuid,uuid,uuid,uuid,jsonb,jsonb)','a196fd1bc2ba8b56f84dc1cadd23ae55',
+     'IF native_results#>>''{0,versionState}''=''late_older_history'' THEN
+  PERFORM',
+     'IF native_results#>>''{0,versionState}''=''late_older_history'' THEN
+  INSERT INTO gridex_e66_intake.late_reply_bases(source_id,basis_digest,response_base) VALUES(p_source,reply_digest,
+    jsonb_set(p_reply - ''requestId'',''{normalizedMeteringPayload,utiltsTransactionPersistenceResults}'',native_results,false));
+  PERFORM'),
+    ('public.gridex_decide_stuck_e66_v1(uuid,uuid,text,uuid,text,text)','d409877e132fbee27f43863252024a42',
+     'jsonb_strip_nulls(jsonb_build_object(''reason'',''e66_closed_with_reason'',''transactionId'',p_transaction)),p_actor);
+    RETURN ''ok'';',
+     'jsonb_strip_nulls(jsonb_build_object(''reason'',''e66_closed_with_reason'',''transactionId'',p_transaction)),p_actor);
+    IF NOT request_only AND k.series_id IS NOT NULL THEN PERFORM gridex_e66_intake.release_older_series_v1(p_company,k.series_id,p_actor); END IF;
+    RETURN ''ok'';'),
     -- An answered series that still waits keeps its file open.
     ('public.gridex_finish_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid)','905cb7148ecf7221caf2c02ade116685',
      'IF a.disposition=''accepted'' THEN
