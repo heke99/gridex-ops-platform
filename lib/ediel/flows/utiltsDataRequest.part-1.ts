@@ -10,7 +10,7 @@ import { e66PrecisionHolds } from '@/lib/ediel/utilts/quantityPrecision'
 import { runUtiltsRuntimeForMessage, utiltsRuntimeSegments, type UtiltsRuntimeFactProjection, type UtiltsRuntimeResult } from '@/lib/ediel/utiltsEngine'
 import { localEdifactDateTimeToUtc, parseEdifactTimezoneOffsetFromSegments } from '@/lib/ediel/utilts/timezone'
 import { stockholmDateForInstant, strictIsoDate } from '@/lib/time/stockholm'
-import { historicalRequestOwner } from '../utilts/e66SupplyPeriod'
+import { historicalRequestOwner, type E66SupplyRead } from '../utilts/e66SupplyPeriod'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { createEdielMessageEvent, linkEdielMessage } from '@/lib/ediel/db'
@@ -1236,6 +1236,7 @@ export type InboundUtiltsCanonicalLinks = {
 export async function readInboundUtiltsCanonicalLinks(params: {
   actorUserId: string
   message: EdielMessageRow
+  supply?: E66SupplyRead
   transactionMatches?: readonly UtiltsTransactionMatch[]
   /** Pure fact projection (projectUtiltsRuntimeFacts) or a runtime result. */
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
@@ -1284,7 +1285,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     if (!issue && !periodMatch?.disjoint && periodMatch?.sentPeriod && meteringPointId && message.company_id &&
         siteAndCustomer?.customerId !== requestCandidate.customer_id) {
       siteAndCustomer = await historicalRequestOwner(message.company_id, meteringPointId, siteAndCustomer?.gridOwnerId ?? null,
-        requestCandidate, periodMatch.sentPeriod) ?? siteAndCustomer
+        requestCandidate, periodMatch.sentPeriod, params.supply) ?? siteAndCustomer
     }
     if (siteAndCustomer?.customerId !== requestCandidate.customer_id ||
       (requestCandidate.site_id !== null && siteAndCustomer?.siteId !== requestCandidate.site_id)) issue='point_mismatch'
@@ -1335,6 +1336,7 @@ export async function persistUtiltsSourceLink(params: {
 export async function linkInboundUtiltsMessageCanonically(params: {
   actorUserId: string
   message: EdielMessageRow
+  supply?: E66SupplyRead
   transactionMatches?: readonly UtiltsTransactionMatch[]
   projection?: UtiltsRuntimeFactProjection | UtiltsRuntimeResult
   persistSourceLink?: boolean
@@ -1343,6 +1345,7 @@ export async function linkInboundUtiltsMessageCanonically(params: {
 }): Promise<InboundUtiltsCanonicalLinks> {
   const links = await readInboundUtiltsCanonicalLinks({
     actorUserId: params.actorUserId, message: params.message, transactionMatches: params.transactionMatches,
+    supply: params.supply,
     projection: params.projection, ...(params.severalSeries ? { severalSeries: true } : {}),
     ...(params.receiveWithoutRequest ? { receiveWithoutRequest: true } : {}),
   })

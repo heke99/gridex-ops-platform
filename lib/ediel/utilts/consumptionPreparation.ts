@@ -1,4 +1,4 @@
-import { historicalRequestOwner, requestOwners } from './e66SupplyPeriod'
+import { E66SupplyRead, historicalRequestOwner } from './e66SupplyPeriod'
 import { UTILTS_25_A_5_SOURCE } from '@/lib/ediel/rulebook/utilts25A5'
 import { e66PrecisionHolds } from './quantityPrecision'
 import { tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -28,6 +28,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
   matches: readonly UtiltsTransactionMatch[]
   /** All IDEs were just read with their site and customer in the same tenant. */
   pointOwnersRead?: boolean
+  supply?: E66SupplyRead
   dataRequest: GridOwnerDataRequestRow | null
   sentRequestPeriod?: SentE73Period | null
   fallback: { customerId: string | null; siteId: string | null; meteringPointId: string | null; gridOwnerId: string | null }
@@ -36,6 +37,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
   requestedTransactions?: ReadonlySet<string>
 }): Promise<UtiltsConsumptionContract[]> {
   const { message, runtime, policy } = input
+  const supply = input.supply ?? new E66SupplyRead()
   const companyId = stringOrNull(message.company_id)
   if (!companyId) consumptionConflict('company_missing')
   // Only a correlated E73 supplies a sent period. Period-only projections
@@ -158,7 +160,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
         await matchSiteAndCustomerForMeteringPoint({ companyId, meteringPointId: point })
       if (e66 && point && request && input.sentRequestPeriod && owner?.customerId !== request.customer_id) {
         owner = await historicalRequestOwner(companyId, point, owner?.gridOwnerId ?? null,
-          request, input.sentRequestPeriod) ?? owner
+          request, input.sentRequestPeriod, supply) ?? owner
       }
       // Message-wide defaults can describe a different IDE.
       const fallback = e66 ? null : input.fallback
@@ -230,7 +232,7 @@ export async function prepareUtiltsConsumptionContracts(input: {
     if (billingAllowed && policy.code === 'E66' && sentPeriod && metering.meteringPointId &&
         Math.floor((Date.parse(sentPeriod.from) + 3600000) / 86400000) !==
         Math.floor((Date.parse(sentPeriod.until) + 3599999) / 86400000)) {
-      const owners = await requestOwners(companyId, metering.meteringPointId, sentPeriod)
+      const owners = await supply.owners(companyId, metering.meteringPointId, sentPeriod)
       if (new Set(owners.values()).size > 1) billingAllowed = false
     }
     const periodStart = consume && billingPeriodStart ? absolute(billingPeriodStart) : null
