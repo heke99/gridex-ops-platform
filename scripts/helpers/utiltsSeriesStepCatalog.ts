@@ -10,7 +10,7 @@ type Installed = { source: string; definition: string | null }
 type Step = { migration: string; hash?: string; patches: { hits: number; before: string; after: string }[]; replaced?: string; settings: [string, string][] }
 
 /** The new writer of one value. The old name keeps its arguments and calls it. */
-export const valueMetering = 'gridex_e66_intake.consume_e66_value_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[],boolean,bytea)'
+export const valueMetering = 'gridex_e66_intake.consume_e66_value_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[],text,bytea)'
 
 const seriesSteps = (revision: string, signature: string): Step[] => migrations.map(migration => {
   const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })

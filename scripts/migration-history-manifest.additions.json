@@ -970,6 +970,6 @@
     "20270120676001_invoice_handoff_lock_order.sql": "58f89ef3a8e483dca58b3460b25fbef76ec622bd7a14faeea83b3ef9402fe2e7",
     "20270120676101_fee_billed_on_invoice.sql": "6fb44a4358ae15fe639221b7efcc8aeda0ef324e10a2bedcc80f75bdfe518c85",
     "20270120676201_stopped_delivery_is_not_last_in_line.sql": "5c3b9941587ee96a9b0a26c9144e3723584619658792b7ed02622c1e63489e55",
-    "20270120678001_e66_answers_per_series.sql": "4efae776673fe37a381fa7da73b5f40b788d28f7f4444041fecf26c97f9fa0ec"
+    "20270120678001_e66_answers_per_series.sql": "ea778710aa34223d7a91f55d36f313f41328a0cf0e9cab46f372de6eee21d1af"
   }
 }
