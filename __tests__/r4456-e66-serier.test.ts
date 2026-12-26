@@ -863,6 +863,25 @@ it('flera serier utanför stegen hålls med ett ärende, en serie släpps', asyn
   }
 }, 300000)
 
+it('en ensam serie på direktvägen som är godkänd men inte lagrad får ett ärende i rätt bolag', async () => {
+  const { holdE66WithSeveralSeries, openE66NotStoredCase } = await import('@/lib/inbound-mail/e66Steps')
+  const [a] = await points(1), payload = wire(a.external)
+  send(payload)
+  await run()
+  const [owned] = await rows<Record<string, unknown>>('select * from ediel_messages where raw_payload=$1', [payload])
+  // Stegen äger filen och sköter sina egna ärenden.
+  expect(await openE66NotStoredCase(c.id, String(owned.id), c.actor)).toBe(false)
+  // Samma meddelande som bara direktvägen har behandlat.
+  const id = randomUUID()
+  await stack.db().exec(`set session_replication_role=replica; insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload)
+    select '${id}',company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload from ediel_messages where id='${owned.id}'; set session_replication_role=origin`)
+  expect(await holdE66WithSeveralSeries({ ...owned, id, environment: 'production' } as never, c.actor)).toBe(false)
+  for (let i = 0; i < 2; i++) expect(await openE66NotStoredCase(c.id, id, c.actor)).toBe(true)
+  await expect(openE66NotStoredCase(gridex.id, id, c.actor)).rejects.toThrow('e66_hold_scope_required')
+  expect(await rows(`select company_id,status,extracted_identifiers->>'reason' reason,reason text from ediel_unresolved_items where source_message_id=$1`, [id]))
+    .toEqual([{ company_id: c.id, status: 'open', reason: 'e66_accepted_not_stored', text: expect.stringContaining('godkända men inte lagrade') }])
+}, 300000)
+
 it('cronrutten utan flaggor kör hela vägen', async () => {
   for (const name of ['', '_REQUEST_RETRY', '_SG11_REVIEW', '_MIXED']) vi.stubEnv('GRIDEX_EDIEL_DURABLE_E66' + name, undefined)
   vi.stubEnv('CRON_SECRET', 'prov')

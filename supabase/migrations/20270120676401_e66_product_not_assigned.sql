@@ -1,7 +1,8 @@
 -- 25.12f. An E66 to an energy service company for a point that it has an
 -- assignment for, but with a product that no assignment for the point covers, is
 -- answered with E29. E50 stays for the period, and E10 for a point without an
--- assignment. The order is point, product, period.
+-- assignment. The order is point, product, period. An accepted single series
+-- that the direct path did not store gets a case.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
@@ -75,6 +76,28 @@ BEGIN
   END LOOP;
 END
 $patch$;
+
+-- An accepted series outside the steps that was not stored has no positive reply.
+-- A person gets a case, whatever the number of series. False when no case is open.
+CREATE FUNCTION public.gridex_open_e66_not_stored_case_v1(p_company uuid,p_source uuid,p_actor uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+  -- Checks the caller, the permission and the company, and opens the case for several series.
+  IF NOT public.gridex_hold_e66_outside_steps_v1(p_company,p_source,p_actor) THEN
+    INSERT INTO public.ediel_unresolved_items
+      (company_id,source_message_id,issue_type,severity,environment,reason,extracted_identifiers,status)
+    SELECT p_company,p_source,'business_match_or_authorization','warning',m.environment,
+      'Mätvärdena är godkända men inte lagrade, och avsändaren har inte fått något positivt svar. Kontrollera filen och svarstiden.',
+      jsonb_build_object('reason','e66_accepted_not_stored'),'open'
+    FROM public.ediel_messages m WHERE (m.company_id,m.id)=(p_company,p_source)
+      AND NOT EXISTS(SELECT FROM gridex_e66_intake.work w WHERE w.source_id=p_source)
+      AND NOT EXISTS(SELECT FROM public.ediel_unresolved_items i WHERE (i.company_id,i.source_message_id)=(p_company,p_source)
+        AND i.extracted_identifiers->>'reason'='e66_accepted_not_stored');
+  END IF;
+  RETURN EXISTS(SELECT FROM public.ediel_unresolved_items i WHERE (i.company_id,i.source_message_id,i.status)=(p_company,p_source,'open'));
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_open_e66_not_stored_case_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_open_e66_not_stored_case_v1(uuid,uuid,uuid) TO service_role;
 
 SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

@@ -77,7 +77,7 @@ beforeEach(() => {
       })
     }
     // 25.12: databasens prov av filen har egna prov. Här prövas behandlingen när filen inte hålls.
-    if (name === 'gridex_hold_e66_outside_steps_v1') return Promise.resolve({ data: false, error: null })
+    if (name === 'gridex_open_e66_not_stored_case_v1') return Promise.resolve({ data: false, error: null })
     return Promise.resolve({ data: null, error: { message: 'unavailable' } })
   })
   io.timers.mockResolvedValue({error:null})
@@ -1136,7 +1136,7 @@ it('withholds the positive reply for an accepted series that is not stored and a
   await processInboundUtiltsMessage({ actorUserId: UTILTS_FIXTURE_ACTOR, edielMessageId: message.id })
   expect(io.ack.mock.calls.map(([call]) => call.ackFamily).filter(family => family !== 'CONTRL')).toEqual(['UTILTS_ERR'])
   expect(io.meter).not.toHaveBeenCalled()
-  expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_hold_e66_outside_steps_v1')).toHaveLength(1)
+  expect(io.rpc.mock.calls.filter(([name]) => name === 'gridex_open_e66_not_stored_case_v1')).toHaveLength(1)
   expect(io.event.mock.calls.map(([event]) => event).filter(event => event.payload?.reason === 'E66_ACCEPTED_NOT_STORED')).toEqual([
     expect.objectContaining({ eventStatus: 'warning', eventCompanyId: message.company_id, message: expect.stringContaining('är inte lagrad') })])
 })

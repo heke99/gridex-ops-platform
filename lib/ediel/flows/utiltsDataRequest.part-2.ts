@@ -16,7 +16,7 @@ import {assertEdielTenantActor} from '@/lib/ediel/services/authorization'
 // Utgående E73 byggs bara i utiltsSupplierRequest (steg 11: kopiorna av
 // prepareAndQueueUtiltsE73/E66 som låg här är borttagna).
 import { applyCertifiedUtiltsAckPolicy, verifyUtiltsTestRunForAckOverride } from '@/lib/ediel/rulebook/utiltsAckPolicy'
-import { e66Sg11ReviewEnabled, openE66SeveralSeriesCase } from '@/lib/inbound-mail/e66Steps'
+import { e66Sg11ReviewEnabled, openE66NotStoredCase } from '@/lib/inbound-mail/e66Steps'
 import { draftDurableE66Contrl, type DurableE66Contrl } from '@/lib/ediel/flows/durableE66Contrl'
 import { captureOwnedE66TechnicalSyntax } from '@/lib/ediel/ack/durableE66TechnicalRejection'
 import type { CanonicalEdielPolicy } from '@/lib/ediel/rulebook/canonicalEdielPolicy'
@@ -855,8 +855,8 @@ async function processInboundUtiltsMessageOnce(params: {
     // keep a repeated attempt tied to the same accepted IDE and source bytes.
     const acceptedNotStored = message.message_code === 'E66' && !structuralDecisionRequired && !consumeAcceptedGuideSiblings &&
       transactionDispositions.some(item => item.disposition === 'accepted')
-    // Without the case for several series, the withheld reply still needs a person.
-    if (acceptedNotStored && message.company_id && !await openE66SeveralSeriesCase(message.company_id, message.id, actorUserId)) {
+    // Without an open case, the withheld reply still needs a person.
+    if (acceptedNotStored && message.company_id && !await openE66NotStoredCase(message.company_id, message.id, actorUserId)) {
       await createEdielMessageEvent({
         actorUserId, edielMessageId: message.id, eventType: 'validated', eventStatus: 'warning',
         message: 'En godkänd serie är inte lagrad och har inte fått något positivt svar. Kontrollera meddelandet och bevaka kvittensfristen.',

@@ -129,6 +129,10 @@ describe('25.30b: a later delivery waits for the earlier one about the same invo
     m.deliveries = [row('sent', 0, { status }), row('paid', 1, { waits_for: 'sent' })]
     await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1, released: 0 })
   })
+  it.each([['failed', 0], ['sent', 1]])('25.30c: looks past a stopped one to the first, which is %s', async (status, sent) => {
+    m.deliveries = [row('first', 0, { status, attempts: 1, next_attempt_at: new Date(Date.now() + 300_000).toISOString() }), row('sent', 0, { status: 'skipped', waits_for: 'first' }), row('paid', 1, { waits_for: 'sent' })]
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent, released: 1 - sent })
+  })
   it('keeps its own attempts when it is held on a retry', async () => {
     m.deliveries = [row('sent', 0, { status: 'processing', locked_at: new Date().toISOString() }), row('paid', 1, { waits_for: 'sent', status: 'failed', attempts: 2 })]
     await dispatchDueWebhookDeliveries()

@@ -90,7 +90,7 @@ vi.mock('@/lib/supabase/service', async () => {
       if (query.get('id')?.startsWith('in.')) {
         expect(query.get('company_id')).toBe('eq.' + selected.companyId)
         return Response.json(records.filter(row => row.company_id === selected.companyId && query.get('id')!.includes(row.id))
-          .map(row => ({ id: row.id, runtime_messageVersion: null, metering_messageVersion: 'E5SE1B', runtime_transactionReference: `TR-${row.id}` })))
+          .map(row => ({ id: row.id, runtime_messageversion: null, metering_messageversion: 'E5SE1B', runtime_transactionreference: `TR-${row.id}` })))
       }
       selected.queries.push(query)
       let rows = records.filter(row => ['company_id','message_family','direction','status'].every(column => {
