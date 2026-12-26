@@ -1466,6 +1466,8 @@ it.each(ways)('25.9c: %s: ett äldre svar skriver inte över, och en person ser 
   await run(6)
   expect(await x.hours()).toEqual([{ hours: 24, kwh: 72 }])
   expect((await openCases(newer)).map(item => item.reason)).toEqual(['e66_open_request_not_referenced'])
+  // Filen med svaret är redan kvitterad (U 5.2), så ingen svarstid löper medan personen avgör.
+  expect(await status(answer)).toMatchObject({ replies: expect.arrayContaining([APERAK]) })
   expect(await requestState(request.id)).toMatchObject({ status: 'sent', received: false })
 }, 300000)
 
