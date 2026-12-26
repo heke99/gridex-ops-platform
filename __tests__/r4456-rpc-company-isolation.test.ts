@@ -89,6 +89,20 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
   })
 
+  it('köar ett giltigt omtag endast med bolagets egen mejllogg', async () => {
+    const calls = await run('gridex_queue_company_email_v1')
+    expect(calls.map(call => call.role)).toEqual(['service_role'])
+    const { own, probes } = calls[0].result
+    expect(own.error).toBeNull()
+    expect(JSON.parse(own.result)).toMatchObject({ company_id: COMPANY.A, status: 'queued', idempotency_key: 'prov-utskick' })
+    expect(own.writes.filter(row => row.startsWith('+public.tenant_email_outbox '))).toHaveLength(1)
+    expect(probes).toHaveLength(1)
+    for (const result of [probes[0].foreign, probes[0].unknown]) {
+      expect(result.error).toContain('company_email_scope')
+      expect(result.writes).toEqual([])
+    }
+  }, 120_000)
+
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
   it.each(NAMES)('%s', async name => {
     const signatures = surface.filter(item => item.name === name)

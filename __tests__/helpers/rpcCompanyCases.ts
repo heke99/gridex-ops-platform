@@ -181,6 +181,23 @@ const unbooked = `delete from gridex_production_settings.settled_invoices; delet
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
+  gridex_queue_company_email_v1: {
+    args: pick => {
+      const id = pick('communication_logs')
+      return {
+        p_log: { id, company_id: COMPANY.A, status: 'queued', event_key: 'test_email', template_key: 'test_email',
+          idempotency_key: 'prov-utskick', recipient_email: 'recipient@example.invalid', subject: 'Prov' },
+        p_outbox: { id: '70000000-0000-4000-8000-000000000057', company_id: COMPANY.A, communication_log_id: id,
+          email_type: 'test_email', to_email: 'recipient@example.invalid', from_email: 'sender@example.invalid',
+          subject: 'Prov', html_body: 'Prov', status: 'queued' },
+        p_expected_status: 'failed',
+      }
+    },
+    prepare: () => `delete from public.tenant_email_outbox;
+      update public.communication_logs set customer_id=null, status='failed', event_key='test_email', template_key='test_email',
+        idempotency_key='prov-utskick', recipient_email='recipient@example.invalid', metadata='{}',
+        provider_message_id=null, sent_at=null, delivered_at=null, bounced_at=null, complained_at=null, failed_at=null`,
+  },
   gridex_read_invoice_file_handoffs_v1: { args: pick => ({ p_file_ids: [pick('public.invoice_export_files')] }), prepare: () => handoffDone },
   gridex_confirm_invoice_file_handoff_v1: { args: handoffArgs, prepare: () => handoffFile },
   gridex_reconcile_invoice_export_period_v1: { args: handoffArgs },
