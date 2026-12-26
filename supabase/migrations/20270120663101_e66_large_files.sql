@@ -113,7 +113,7 @@ END $function$;
 -- 2. Kontrollen av ett svar läste alla svar på samma fil. Med många serier växte tiden med antalet svar i kvadrat.
 --    Nu läses bara det svar som prövas. Kontrollerna av svaret och av filen är desamma.
 DO $guard$ BEGIN
-  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ack_authority.read_outbound_originals_v1(uuid,text)'::regprocedure)<>'3c4c4a47d4b33ba96634593e351de6fd'
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ack_authority.read_outbound_originals_v1(uuid,text)'::regprocedure)<>'218d9be50fbce5253242e2cafef03495'
     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='gridex_ediel_duplicate_responses.require_business_binding_v1(uuid,text,uuid,uuid,text)'::regprocedure)<>'3b4992f062b8262ac27c55ffbf6a91b5'
   THEN RAISE EXCEPTION 'outbound_originals_predecessor_changed'; END IF;
 END $guard$;
@@ -150,7 +150,7 @@ BEGIN
   IF p_family='CONTRL' THEN
    h:=gridex_ediel_technical_ack.envelope(source.raw_payload);
    matched:=a IS NOT NULL AND h IS NOT NULL AND a->>'family'='CONTRL' AND a->'sender'=h->'receiver' AND a->'receiver'=h->'sender'
-    AND a->>'environment'=h->>'environment' AND a->>'app'=h->>'applicationReference' AND a->>'uciRef'=h->>'uciReference' AND a->'uciSender'=h->'sender' AND a->'uciReceiver'=h->'receiver';
+    AND a->>'environment'=h->>'environment' AND coalesce(a->>'app','')=h->>'applicationReference' AND a->>'uciRef'=h->>'uciReference' AND a->'uciSender'=h->'sender' AND a->'uciReceiver'=h->'receiver';
    IF NOT coalesce(matched,false) THEN CONTINUE;END IF;
    SELECT * INTO reply FROM gridex_ediel_technical_ack.replies WHERE source_message_id=source.id AND company_id=company AND environment=source.environment AND payload_sha256=source_hash;
    qualified:=gridex_ediel_technical_ack.retained_source_v1(ack,true)=source.id AND technical.company_id IS NOT DISTINCT FROM company AND reply.source_message_id IS NOT NULL AND reply.evidence->'originalUNB'=h
