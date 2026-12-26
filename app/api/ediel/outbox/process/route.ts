@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { readEdielOutboxRunResponse } from '@/lib/ediel/outbox/batchReadResponse'
-import { drainEdielOutbox } from '@/lib/ediel/outbox/drainEdielOutbox'
+import { drainEdielOutbox, EDIEL_OUTBOX_SCHEDULED_BUDGET_MS, edielOutboxLanes } from '@/lib/ediel/outbox/drainEdielOutbox'
 import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationActor'
 
 export const runtime = 'nodejs'
@@ -92,6 +92,8 @@ async function runOutboxProcessor(request: NextRequest, body: Record<string, unk
       actorUserId,
       environment,
       limit,
+      budgetMs: EDIEL_OUTBOX_SCHEDULED_BUDGET_MS,
+      lanes: edielOutboxLanes(),
     })
 
     const interrupted = result.stoppedBy === 'dependency_failure'

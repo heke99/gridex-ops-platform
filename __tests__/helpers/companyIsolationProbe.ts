@@ -23,7 +23,7 @@ export type Outcome = { error: string | null; result: string; writes: string[]; 
 
 export function outcomeKey(outcome: Outcome) { return JSON.stringify([outcome.error, outcome.result, outcome.writes]) }
 export function isEmpty(outcome: Outcome) {
-  return outcome.writes.length === 0 && (outcome.error !== null || /"(?:applied|ok)": false/.test(outcome.result) || /^(null|false|0|\[\]|\{\}|\[null\]|""|\[(\{("[^"]+":(null|0|false),?)+\},?)*\])$/.test(outcome.result))
+  return outcome.writes.length === 0 && (outcome.error !== null || /^\{("[^"]+": ?\[\](, ?)?)+\}$/.test(outcome.result) || /"(?:applied|ok)": false/.test(outcome.result) || /^(null|false|0|\[\]|\{\}|\[null\]|""|\[(\{("[^"]+":(null|0|false),?)+\},?)*\])$/.test(outcome.result))
 }
 
 export class IsolationProbe {

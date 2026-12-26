@@ -34,6 +34,9 @@ export function isCaptured(file: string): boolean {
   // Samling 11 togs före PRODAT 27.A, BI- och områdesmigreringarna i samling 12.
   if (sha256 === 'ed3e7dad1780a5e3ad6cd14f652824779101452a604df4da6ef06b4f20bd90bb' &&
       /^(20270103200000|20270103210000|20270110176000|20270120222000|20270120422001)_/.test(file)) return false
+  // Den preliminära bilden av samling 15 togs före 25.17.
+  if (sha256 === '0081d0fbbd0e301cfb721446c8b5185c085f3a64ee7b9a4ac342e6f65ef2596a' &&
+      /^20270120663[01]01_/.test(file)) return false
   // 3.13 lades till efter den första bilden av samling 12.
   if (sha256 === '8d882b14c88b81d1f38016dc32fff08c3367f0fe9691224c1f6798ae4c028b99' &&
       file === '20270120431301_production_notice_reviews.sql') return false

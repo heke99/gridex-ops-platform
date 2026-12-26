@@ -79,6 +79,12 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
+  await applyForwardMigration(stack.db(), '20270120656001_ediel_unsent_outbox_retry')
+  await applyForwardMigration(stack.db(), '20270120656101_ediel_smtp_mailbox_hold')
+  await applyForwardMigration(stack.db(), '20270120663001_ediel_outbox_turns')
+  await applyForwardMigration(stack.db(), '20270120663101_e66_large_files')
+  await applyForwardMigration(stack.db(), '20270120673001_inbound_answers_waiting')
+  await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
   for (const c of productionForm.checks.filter((row) =>
@@ -450,6 +456,53 @@ it.each([
   for (const point of [b, d]) expect(await values(point.id)).toEqual([])
 }, 300000)
 
+// r4456 25.17: en fil lämnar plats efter sin tid och fortsätter där den slutade, utan fel och utan att vänta på att låset löper ut.
+it('stor fil delar tiden med nästa fil och blir klar i samma körning', async () => {
+  const all = (await points(6)).map((point, index) => wire(point.external, 3 + index, index % 4 ? 15 : 14))
+  const series = all.slice(0, 4), few = all.slice(4), big = file(...series), small = file(...few)
+  send(big)
+  send(small)
+  slow.value = 1_000
+  expect(await run()).toBe('[]')
+  await expectAnswers(big, ...series.map(positive))
+  await expectAnswers(small, ...few.map(positive))
+  const [order] = await rows<{ first: boolean }>(`select (select min(a.created_at) from ediel_messages a join ediel_messages m on m.id=a.related_message_id
+      where m.raw_payload=$2 and a.message_family='APERAK')<(select min(a.created_at) from ediel_messages a join ediel_messages m on m.id=a.related_message_id
+      where m.raw_payload=$1 and a.message_family='APERAK') first`, [big, small])
+  expect(order).toEqual({ first: true })
+  await again(big)
+}, 300000)
+
+it('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om', async () => {
+  const series = (await points(10)).map((point, index) => wire(point.external, 3 + (index % 5), index ? 15 : 14)), payload = file(...series)
+  const lock = () => rows(`select w.phase,w.lease_token,w.lease_until,(select count(*)::int from normalized_metering_values v where v.source_message_id=w.source_id
+    and v.billing_gate_evaluated_at is not null) evaluated from gridex_e66_intake.work w join ediel_messages m on m.id=w.source_id where m.raw_payload=$1`, [payload])
+  send(payload)
+  // 32 värden åt gången tar 48 sekunder. Körningens 200 sekunder är slut efter fem gånger.
+  slow.value = 1_500
+  expect(await run()).toBe('[]')
+  expect(await lock()).toEqual([{ phase: 'qualification', lease_token: null, lease_until: null, evaluated: 5 * 32 }])
+  expect(await answers(payload)).toEqual([contrl])
+  // Punkterna saknar avtal. Det ärendet gäller faktureringen, inte filen.
+  expect((await cases(payload)).filter(row => row.reason)).toEqual([])
+  slow.value = 0
+  slow.values = 0
+  expect(await run()).toBe('[]')
+  expect(slow.values).toBe(240 - 5 * 32)
+  await expectAnswers(payload, ...series.map(positive))
+  await again(payload)
+}, 300000)
+
+it('tolv serier: svaren skapas tio åt gången och ett per serie', async () => {
+  const series = (await points(12)).map((point, index) => index % 2 ? wrong(wire(point.external, 3, 15)) : wire(point.external, 3, index ? 15 : 14))
+  const payload = file(...series)
+  send(payload)
+  expect(await run()).toBe('[]')
+  await expectAnswers(payload, ...series.map((w, index) => index % 2 ? guide(w) : positive(w)))
+  expect(await state(payload)).toMatchObject({ phase: 'points_complete', unqueued: 0 })
+  await again(payload)
+}, 300000)
+
 it('svar på egen begäran: den begärda serien avvisas och begäran väntar kvar', async () => {
   const [a, b] = await points(2), request = await ownRequest(a, '20261114', '20261115')
   const bad = wrong(wire(a.external)), ok = wire(b.external, 5, 15), payload = reply(request.reference, bad, ok)
@@ -738,8 +791,12 @@ it('pausat bolag: svaren tas ur kön, bolagets egna Z03 och E73 stoppas', async 
     })
     // Provets E73 saknar regelprofil. Den kontrollen är en egen regel; här prövas bara bolagets status.
     await stack.db().exec('alter table ediel_outbox disable trigger user')
-    const claim = await claimEdielOutboxItemsWithProgress({ workerId: 'prov', companyId: c.id, environment: 'test', limit: 25 })
-    expect((claim.items as unknown as Array<{ message_family: string }>).map(item => item.message_family).sort()).toEqual(['APERAK', 'CONTRL'])
+    const claim = async () => ((await claimEdielOutboxItemsWithProgress({ workerId: 'prov', companyId: c.id, environment: 'test', limit: 25 }))
+      .items as unknown as Array<{ message_family: string }>).map(item => item.message_family)
+    // APERAK står kvar tills filens CONTRL är sänd.
+    expect(await claim()).toEqual(['CONTRL'])
+    await rows(`update ediel_outbox set status='sent' where company_id=$1 and status='sending' returning id`, [c.id])
+    expect(await claim()).toEqual(['APERAK'])
     const stopped = await rows<{ code: string; blocked_reason: string }>('select message_code code,blocked_reason from ediel_outbox where ediel_message_id=any($1) order by 1', [own])
     expect(stopped).toEqual([{ code: 'E73', blocked_reason: 'tenant_paused' }, { code: 'Z03', blocked_reason: 'tenant_paused' }])
   } finally {

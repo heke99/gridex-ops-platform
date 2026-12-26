@@ -949,6 +949,9 @@ export async function pollEdielMailbox(input: {
   }
 }
 
+/** A run ends within five minutes (EDIEL_CRON_MAX_DURATION_SECONDS). A job that is still held after that has no owner. */
+export const EDIEL_INBOUND_STALE_JOB_MINUTES = 6;
+
 export async function claimQueuedInboundProcessingJobs(
   workerId: string,
   limit = 50,
@@ -959,7 +962,7 @@ export async function claimQueuedInboundProcessingJobs(
     p_environment: environment,
     p_limit: limit,
     p_worker_id: owner,
-    p_stale_after: `${envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15)} minutes`,
+    p_stale_after: `${envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES)} minutes`,
   });
 
   if (!error) {
@@ -991,7 +994,7 @@ export async function listQueuedInboundProcessingJobs(
   limit = 50,
 ): Promise<InboundProcessingJobRow[]> {
   const staleLockCutoff = new Date(
-    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15) * 60_000,
+    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES) * 60_000,
   ).toISOString();
   const { data, error } = await supabaseService
     .from("inbound_processing_jobs")
@@ -1014,7 +1017,7 @@ export async function markInboundProcessingJobStarted(
 ): Promise<InboundProcessingJobRow | null> {
   const owner = makeWorkerId(workerId);
   const staleLockCutoff = new Date(
-    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15) * 60_000,
+    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES) * 60_000,
   ).toISOString();
   const nextAttempts = Number(job.attempts_count ?? 0) + 1;
   const { data, error } = await supabaseService

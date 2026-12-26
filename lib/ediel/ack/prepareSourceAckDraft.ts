@@ -38,7 +38,9 @@ export function isProtectedProdatDocumentReferenceHold(error:unknown):boolean{
  * observational renderer and cannot provide this original authority itself. */
 export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraftForSource>[0]&{actorUserId:string;onDocumentReferenceHold?:(hold:Error)=>void
  /** NY.02: reject the faulty installations alone and leave the others open for their own answer. */
- leaveOtherProdatObjectsOpen?:boolean}):Promise<
+ leaveOtherProdatObjectsOpen?:boolean
+ /** One reading of the saved answers that several series of the same UTILTS file share. Same source, family and actor only. */
+ savedAnswers?:Parameters<typeof readExistingAckBeforeDraft>[0]['savedAnswers']}):Promise<
  {kind:'existing';message:EdielMessageRow;queueRepair?:boolean}|{kind:'draft';draft:CreateEdielMessageInput}
 >{
  // The installation of an error that cannot be named to the sender stays open for a person; the others keep their answer.
@@ -80,7 +82,7 @@ export async function prepareSourceAckDraft(input:Parameters<typeof buildAckDraf
   references=input.ackFamily==='CONTRL'||input.utiltsHeaderRejected?[]:input.relatedTransactionReference?[input.relatedTransactionReference]
    :getUtiltsAckTransactionTargets(input.sourceMessage).map(target=>target.reference)
   scope=input.ackFamily==='CONTRL'?'interchange':references.length?'transaction':input.ackScope??'message'
-  const existing=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,ackFamily:input.ackFamily,outcome:input.outcome,ackScope:scope,acknowledgedReferences:references})
+  const existing=await readExistingAckBeforeDraft({actorUserId:input.actorUserId,sourceMessage:input.sourceMessage,savedAnswers:input.savedAnswers,ackFamily:input.ackFamily,outcome:input.outcome,ackScope:scope,acknowledgedReferences:references})
   if(existing)return {kind:'existing',message:existing,queueRepair:await isUnqueuedOwnDraftAck(existing,input.sourceMessage)}
  }
  const needsOriginal=input.ackFamily==='UTILTS_ERR'||input.ackFamily==='APERAK'&&input.sourceMessage.message_family==='UTILTS_ERR'

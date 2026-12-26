@@ -32,7 +32,7 @@ export async function queueDraftedE66Replies(input: {
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
   const { data, error } = await rpc('gridex_pending_e66_replies_v1', {
     p_environment: input.environment, p_mailboxes: input.mailboxIds, p_company: input.companyId,
-    p_actor: input.actorUserId, p_limit: 50,
+    p_actor: input.actorUserId, p_limit: 100,
   })
   if (error) throw new Error(`e66_reply_transport_read_failed:${error.message}`)
   if (!Array.isArray(data)) throw new Error('e66_reply_transport_read_invalid')
