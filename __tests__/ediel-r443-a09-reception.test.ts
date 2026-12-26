@@ -97,7 +97,7 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
         where ${[...filters.keys()].map((key, i) => `${key}::text=$${i + 1}`).join(' and ')} ${ordered && `order by ${ordered}`} limit ${count}`, [...filters.values()])).rows
       return {
         select(selected: string) {
-          expect(['id,received_at,received_at_source', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,raw_email']).toContain(selected)
+          expect(['id,received_at,received_at_source', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload,raw_email']).toContain(selected)
           columns = selected
           return this
         },

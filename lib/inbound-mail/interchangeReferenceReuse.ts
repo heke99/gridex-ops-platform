@@ -2,6 +2,7 @@
 // samma avsändare i samma miljö är en dubblett på överföringsnivå och avvisas
 // med negativ CONTRL (T 24.A r7 s. 13, 24), inte med APERAK 103 som gäller
 // BGM/1004 (P 26.A r4 s. 95). Kontrollen görs innan bolaget är känt.
+import { createHash } from 'node:crypto'
 import type { InboundServiceFinding } from '@/lib/ediel/core/inboundServiceChecks'
 import { parseSourceReceiptInstant } from '@/lib/ediel/utilts/receivedSourceInventory'
 import { supabaseService } from '@/lib/supabase/service'
@@ -10,14 +11,14 @@ import { supabaseService } from '@/lib/supabase/service'
 const receivedMail = <Columns extends string>(environment: 'test' | 'production', columns: Columns) => supabaseService.from('inbound_email_messages').select(columns)
   .eq('environment', environment)
 
-type SameMail = { id: string; ediel_mailboxes: { email_address: string | null } | null; internet_message_id: string | null; raw_edifact_payload: string | null; raw_email?: string | null; raw_mailbox_bytes_sha256: string | null }
-const SAME_MAIL = 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256'
+type SameMail = { id: string; ediel_mailboxes: { email_address: string | null } | null; internet_message_id: string | null; raw_edifact_payload: string | null; raw_email?: string | null; raw_mailbox_bytes_sha256: string | null; match_status: string | null; match_payload: unknown }
+const SAME_MAIL = 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload'
 /** Mottagande servrar stämplar varje leverans med en egen tid. Bara då visar lika bytes att det är samma leverans. */
 const stamped = (rawEmail?: string | null) => /^Received:/im.test((rawEmail ?? '').split(/\r?\n\r?\n/, 1)[0])
 
 /**
  * Samma mejl som har sparats flera gånger: brevlådan är läst igen, eller mejlet kom till två brevlådor.
- * Mejlet känns igen på Message-ID och innehåll. Saknas Message-ID krävs att varje byte är lika och att
+ * Mejlet känns igen på Message-ID och innehåll. Är innehållet tömt (SV.11) jämförs dess hash. Saknas Message-ID krävs att varje byte är lika och att
  * mejlet har en mottagningsstämpel. Raden som ska besvaras står först: den i
  * brevlådan som svaren sänds från, eftersom ingen annan brevlåda kan svara, annars den som sparades först.
  */
@@ -33,8 +34,10 @@ async function copiesOfMail(id: string, environment: 'test' | 'production'): Pro
     : receivedMail(environment, SAME_MAIL).eq('raw_mailbox_bytes_sha256', own.raw_mailbox_bytes_sha256!))
     .order('created_at', { ascending: true }).order('imap_uid', { ascending: true, nullsFirst: true }).order('id', { ascending: true }).limit(10)
   if (error) throw error
+  const hash = own.raw_edifact_payload && createHash('sha256').update(own.raw_edifact_payload, 'utf8').digest('hex')
   const copies = ((data ?? []) as unknown as SameMail[]).filter(row => byId
-    ? row.internet_message_id === own.internet_message_id && row.raw_edifact_payload === own.raw_edifact_payload
+    ? row.internet_message_id === own.internet_message_id && (row.raw_edifact_payload === own.raw_edifact_payload
+      || (row.match_status === 'wrong_recipient_erased' && (row.match_payload as { payloadSha256?: unknown } | null)?.payloadSha256 === hash))
     : !row.internet_message_id && row.raw_mailbox_bytes_sha256 === own.raw_mailbox_bytes_sha256)
   if (!copies.some(row => row.id === id)) return [id]
   const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase()

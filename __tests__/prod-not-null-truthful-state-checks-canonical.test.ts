@@ -27,6 +27,9 @@ const areaReview = /DO \$guard\$[\s\S]*?\$guard\$;/.exec(
 // 20270120602000 adds one more branch to the check that applies: the review of an answer that is held.
 const answerReview = /DO \$check\$[\s\S]*?\$check\$;/.exec(
   fs.readFileSync('supabase/migrations/20270120602000_ediel_prodat_receive_every_subtype.sql', 'utf8'))![0]
+// 20270120656001 adds the case for a message that was never sent.
+const unsentCase = /DO \$task\$[\s\S]*?\$task\$;\s*ALTER TABLE [^;]*VALIDATE CONSTRAINT [^;]*;/.exec(
+  fs.readFileSync('supabase/migrations/20270120656001_ediel_unsent_outbox_retry.sql', 'utf8'))![0]
 
 describe('r443 20261223900100 mot hela schema.sql', () => {
   let db: PGlite
@@ -75,6 +78,7 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     await db.exec(productionReference)
     await db.exec(areaReview)
     await db.exec(answerReview)
+    await db.exec(unsentCase)
     const rebuilt = await taskCheck()
     expect(rebuilt).toContain('ediel_supply_reception')
     expect(rebuilt).toContain('ediel_actor_test_watch')
@@ -82,6 +86,7 @@ describe('r443 20261223900100 mot hela schema.sql', () => {
     expect(rebuilt).toContain('ediel_production_reference')
     expect(rebuilt).toContain('gridex_reconcile_brp_days_v1')
     expect(rebuilt).toContain('ediel_answer_review')
+    expect(rebuilt).toContain('ediel_outbox_unsent')
     if (extended) expect(rebuilt).toBe(captured)
     await db.exec(extension)
     expect(await taskCheck()).toBe(rebuilt)

@@ -84,7 +84,7 @@ beforeAll(async () => {
   for (const file of ['20261223310000_ediel_response_risk_notice', '20261223340000_ediel_held_packaging_contrl_release']) await applyForwardMigration(io.db, file)
   await applyPendingMigrations(io.db, '20270104')
   await io.db.exec(readFileSync('supabase/migrations/20261221200001_ediel_rule_edition_t26_anchor.sql', 'utf8'))
-  await insertMigrationReferenceRows(io.db, ['gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_ack_guide.editions', 'gridex_ediel_ack_guide.edition_extensions', 'gridex_ediel_ack_guide.err_reason_source_editions'])
   await io.db.exec('select gridex_ediel_wire_namespace.inspect_legacy_v1()')
   await seed(`insert into auth.users(id,email) values ('${OPERATOR}','drift@example.test'),('${OUTSIDER}','annan@example.test');
     insert into user_profiles(id,email,user_status) values ('${OPERATOR}','drift@example.test','active'),('${OUTSIDER}','annan@example.test','active');
@@ -145,6 +145,8 @@ describe('PROV.A14 från hållen plan till exakt en köad CONTRL', () => {
     const [item] = await rows<{ id: string }>('select id from ediel_outbox')
     expect(await sendOutboxItem({ actorUserId: OPERATOR, outboxItemId: item.id })).toMatchObject({ status: 'failed', messageId: null })
     expect(await rows('select status, blocked_reason, last_error from ediel_outbox')).toEqual([{ status: 'failed', blocked_reason: null, last_error: 'ediel_original_mailbox_smtp_custody_required' }])
+    // Raden är osänd och försöks inte igen av sig själv, så någon får en uppgift om den.
+    expect(await rows(`select company_id, task_type, status from customer_operation_tasks`)).toEqual([{ company_id: COMPANY, task_type: 'ediel_outbox_unsent', status: 'open' }])
     expect(delivery).not.toHaveBeenCalled()
   }, 60_000)
 

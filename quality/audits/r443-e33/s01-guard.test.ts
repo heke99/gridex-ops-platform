@@ -190,6 +190,12 @@ describe('actual SQL S01 and E31 storage', () => {
           as $$begin raise exception 'unexpected E66';end$$;
         create function gridex_e66_intake.has_mixed_positive_create_context_v1(uuid,text,uuid,text,text,uuid)
           returns boolean language plpgsql as $$begin raise exception 'unexpected E66';end$$;`)
+      // 25.12: a point delivery that is not finished also counts. The real read runs on real, empty tables here.
+      await db.exec('create schema gridex_e66_metering_stage; set local check_function_bodies = off')
+      for (const name of ['gridex_e66_intake.point_deliveries', 'gridex_e66_intake.mixed_accepted_transactions', 'gridex_e66_intake.point_replaced_hours', 'gridex_e66_intake.received_deliveries',
+        'gridex_e66_metering_stage.mixed_normalization_receipts', 'gridex_utilts_binding.metering_application_receipts', 'public.metering_values']) await db.exec(table(name))
+      for (const name of ['gridex_utilts_binding.application_value_hash_v1', 'gridex_e66_metering_stage.current_mixed_application_v1',
+        'gridex_e66_intake.point_request_v1', 'gridex_e66_intake.point_delivery_stored_v1', 'gridex_e66_intake.received_before_use_v1']) await db.exec(definition(name))
       await db.exec(definition('gridex_utilts_binding.require_positive_storage_authority_v1'))
       await db.exec("set local fixture.role = 'electricity_supplier'")
       const raw = e31()

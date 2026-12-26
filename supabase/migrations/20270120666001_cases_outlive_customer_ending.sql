@@ -82,7 +82,9 @@ BEGIN
    WHERE o.environment=mail.environment AND o.id<>mail.id AND o.match_status IS DISTINCT FROM 'same_mail_again'
     AND CASE WHEN mail.internet_message_id IS NULL
      THEN o.internet_message_id IS NULL AND o.raw_mailbox_bytes_sha256=mail.raw_mailbox_bytes_sha256
-     ELSE o.internet_message_id=mail.internet_message_id AND o.raw_edifact_payload=mail.raw_edifact_payload END);
+     ELSE o.internet_message_id=mail.internet_message_id AND (o.raw_edifact_payload=mail.raw_edifact_payload
+      -- Är innehållet i det första mejlet tömt (SV.11) finns bara dess hash kvar.
+      OR (o.match_status='wrong_recipient_erased' AND o.match_payload->>'payloadSha256'=encode(sha256(convert_to(mail.raw_edifact_payload,'UTF8')),'hex'))) END);
  END IF;
 
 $new$ || place);
