@@ -122153,6 +122153,10 @@ export type Database = {
         }
         Returns: Json
       }
+      gridex_open_e66_not_stored_case_v1: {
+        Args: { p_actor: string; p_company: string; p_source: string }
+        Returns: boolean
+      }
       gridex_open_ediel_certificate_renewal_v1: {
         Args: {
           p_actor_user_id: string
@@ -123547,6 +123551,16 @@ export type Database = {
           p_limit?: number
           p_offset?: number
           p_raw_underlay_id: string
+        }
+        Returns: Json
+      }
+      gridex_read_outbound_acks_for_series_v1: {
+        Args: {
+          p_ack_family: string
+          p_actor_user_id: string
+          p_phase: string
+          p_references: string[]
+          p_source_message_id: string
         }
         Returns: Json
       }
