@@ -925,7 +925,7 @@
     "20270120655501_consumer_contract_without_invoice_fee.sql": "15cbc77d66960ae5989fe2d94ac66e0cf34fe18b2af2784797658c4ba8bc0661",
     "20270120655601_confirmed_switch_never_rejected.sql": "035ca67e3eb3841603ed16f498f01b44026703a8fa08184e48f8ad37943970f9",
     "20270120655701_attestation_lock_order.sql": "9d5c51c17461513cc87251b64d7f644c57c7016b701b77d4669826e07d148fbb",
-    "20270120655801_no_invoice_fee_for_any_customer.sql": "98a660f017cd0b624f63d2e744d2829607a030814e1e356a3c3777b77534bdb4",
+    "20270120655801_no_invoice_fee_for_any_customer.sql": "e5a9fd98874e81ae20ef7465b1478c76391351a6ba72deb690f29078dd7390a9",
     "20270120656001_ediel_unsent_outbox_retry.sql": "25b26121ee0b89a750588bce3ee969094cdec7ec0222a8739f7bd777e0b34941",
     "20270120656101_ediel_smtp_mailbox_hold.sql": "02594531b6c244b65e8ec17fc65876a3f5da0011f658ab2c51b82a5ecb5ec993",
     "20270120656201_z09b_supply_start_notice_exemption.sql": "952661654dc1a7944e13a19b55a20bb0b310e035ca2cff33b268d843fc13be85",
@@ -940,6 +940,7 @@
     "20270120660001_production_settings_balance_payouts.sql": "0bbe9a4ead2987c862d1dbfd5715d5d6a8178d494d0d6b0fed2eed5f63a3ca14",
     "20270120661001_supplier_switch_own_references.sql": "49ccab937501d47c0fc5ae94511d31227c3527ea46cafe64ddaefa37aa1c8ca8",
     "20270120661011_poa_dates_swedish_day.sql": "ad97ce7b26c5477c8846916b17fa608b71e021878fe179b4f4a0cd2e5bd2716b",
-    "20270120661021_e66_coverage_without_statistics.sql": "c5866a4ff911fb9f053fcbfe87863195491f96e34b080a2fe56dee3e587a856c"
+    "20270120661021_e66_coverage_without_statistics.sql": "c5866a4ff911fb9f053fcbfe87863195491f96e34b080a2fe56dee3e587a856c",
+    "20270120661031_once_fee_on_replacement_invoice.sql": "67bdb875a830e66dfa173282f5a0938417836cbb8a6e24fb317a8c771dfaddbe"
   }
 }

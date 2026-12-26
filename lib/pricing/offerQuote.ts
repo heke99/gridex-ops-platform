@@ -1,6 +1,8 @@
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { normalizeExternalCustomerType } from "@/lib/customers/externalCustomerType";
 import { persistWebsiteQuote } from "@/lib/pricing/websiteQuotes";
+import { componentRunsInPeriod } from "@/lib/pricing/componentPeriods";
+import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { calculateBasePrice } from "@/lib/pricing/basePriceCalculator";
 import { assessCanonicalInvoiceFee } from "@/lib/pricing/canonicalInvoiceFee";
 import { buildCanonicalContractSnapshot } from "@/lib/pricing/contractSnapshot";
@@ -17,6 +19,7 @@ import {
   type BasePriceSourceValues,
   type BillingUnderlayInput,
   type PriceArea,
+  type PriceComponent,
 } from "@/lib/pricing/types";
 import {
   resolvePublicContractOffer,
@@ -219,6 +222,10 @@ function dateOnly(value: string | null | undefined): string {
   }
   return candidate;
 }
+
+/** Rader som bara har livscykeln i metadata, till exempel "one_time", tas också ut en enda gång. */
+const isOneTimeCharge = (component: PriceComponent): boolean =>
+  ["once_per_contract", "once_per_site", "one_time", "annual"].includes(String(component.lifecycle ?? component.metadata?.lifecycle ?? ""));
 
 function monthPeriod(startDate: string) {
   const billingMonth = startDate.slice(0, 7);
@@ -617,6 +624,10 @@ export async function calculateOfferQuote(input: {
     companyId: input.client.company_id,
     underlay,
     contract: null,
+  }).catch((error: unknown): never => {
+    if (error instanceof Error && error.name === "PricePeriodBoundaryError")
+      throw new OfferQuoteError(error.message, "quote_calculation_failed", 422);
+    throw error;
   });
   const requiredBaseSources = new Set(config.baseComponents
     .filter((component) => component.weightPercent > 0)
@@ -681,9 +692,9 @@ export async function calculateOfferQuote(input: {
   const portfolioAmountExVat = base.lines
     .filter((line) => line.metadata?.source_type === "portfolio")
     .reduce((sum, line) => sum + line.amountExVat, 0);
-  const components = calculatePriceComponents({
-    underlay,
-    components: config.priceComponents,
+  const monthPrice = (month: BillingUnderlayInput, priceComponents: PriceComponent[]) => calculatePriceComponents({
+    underlay: month,
+    components: priceComponents,
     baseAmountExVat: base.lines.reduce(
       (sum, line) => sum + line.amountExVat,
       0,
@@ -700,6 +711,7 @@ export async function calculateOfferQuote(input: {
       : null,
     vatRate: config.vatRate,
   });
+  const components = monthPrice(underlay, config.priceComponents);
   const preview = finalizePricingPreview({
     lines: [...base.lines, ...components.lines],
     warnings: [...config.warnings, ...base.warnings, ...components.warnings],
@@ -720,16 +732,26 @@ export async function calculateOfferQuote(input: {
     );
   }
 
-  // monthlyConsumptionKwh is annualConsumptionKwh / 12, so the exact annual
-  // factor is 12; scaling the float ratio could drift (OPS-1811C-08).
-  const annualFactor = invoiceDecimal(12);
-  // En avgift som tas ut en gång räknas en gång i årskostnaden, inte tolv.
-  const singleLines = preview.lines.filter((line) =>
-    ["once_per_contract", "once_per_site", "one_time", "annual"].includes(String(line.metadata?.lifecycle ?? "")));
-  const annual = (total: number, amount: (line: (typeof preview.lines)[number]) => number) => {
-    const single = singleLines.reduce((sum, line) => sum + amount(line), 0);
-    return scaleInvoiceMoney(scaleInvoiceMoney(total - single, annualFactor) + single, invoiceDecimal(1));
-  };
+  // Årskostnaden räknas månad för månad med samma prismotor som fakturan: en startavgift ingår en gång, en
+  // tidsbegränsad rabatt bara så länge den gäller och ett procentpåslag på det belopp som månaden faktiskt har.
+  const comingComponents = exactPriceComponents
+    .map((row) => normalizePriceComponent({ ...row }))
+    .filter((component): component is PriceComponent => Boolean(component?.validFrom && Date.parse(component.validFrom) >= Date.parse(periodEnd)));
+  // Mallens sista säljdag är inte avgiftens slutdatum.
+  const yearComponents = [...config.priceComponents, ...comingComponents].map((component) =>
+    offer.valid_to && component.validTo?.slice(0, 10) === offer.valid_to.slice(0, 10) ? { ...component, validTo: null } : component);
+  const yearMonths = [preview, ...Array.from({ length: 11 }, (_, index) => {
+    const [startYear, startMonth] = billingMonth.split("-").map(Number);
+    const period = monthPeriod(new Date(Date.UTC(startYear, startMonth + index, 1)).toISOString().slice(0, 10));
+    const month: BillingUnderlayInput = {
+      ...underlay, periodStart: period.periodStart, periodEnd: period.periodEnd,
+      isFirstContractPeriod: false, isFirstSitePeriod: false, annualChargeDue: false,
+    };
+    const priced = monthPrice(month, yearComponents.filter((component) => !isOneTimeCharge(component) && componentRunsInPeriod(component, month)));
+    return finalizePricingPreview({ lines: [...base.lines, ...priced.lines], vatRate: config.vatRate });
+  })];
+  const annual = (amount: (month: typeof preview) => number) =>
+    scaleInvoiceMoney(yearMonths.reduce((sum, month) => sum + amount(month), 0), invoiceDecimal(1));
   const usedSpotFallback = sourceValues.spotSource?.is_indicative === true;
   const usedPortfolioEstimate = sourceValues.portfolioSource?.non_binding === true;
   const priceAssumptions = needsMarketSources ? [
@@ -810,9 +832,9 @@ export async function calculateOfferQuote(input: {
       monthly_ex_vat: preview.totalExVat,
       monthly_vat: preview.vatAmount,
       monthly_inc_vat: preview.totalIncVat,
-      annual_ex_vat: annual(preview.totalExVat, (line) => line.amountExVat),
-      annual_vat: annual(preview.vatAmount, (line) => line.vatAmount),
-      annual_inc_vat: annual(preview.totalIncVat, (line) => line.amountIncVat),
+      annual_ex_vat: annual((month) => month.totalExVat),
+      annual_vat: annual((month) => month.vatAmount),
+      annual_inc_vat: annual((month) => month.totalIncVat),
     },
     lines: preview.lines.map((line) => ({
       component_code:

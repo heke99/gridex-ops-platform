@@ -1,6 +1,7 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
-import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
+import { componentRunsInPeriod, midPeriodBoundary, periodOverlaps } from "@/lib/pricing/componentPeriods";
+import { isDiscountRow, normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
 import { additionReviewMessage, withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
@@ -195,76 +196,37 @@ function componentKey(component: PriceComponent): string {
   );
 }
 
-function boundaryTimestamp(
-  value: string | null | undefined,
-  endInclusive = false,
-): number | null {
-  if (!value) return null;
-  const parsed = Date.parse(value);
-  if (!Number.isFinite(parsed)) return null;
-  return endInclusive && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? parsed + 24 * 60 * 60 * 1000
-    : parsed;
-}
-
-function periodOverlaps(
-  validFrom: string | null | undefined,
-  validTo: string | null | undefined,
-  periodStart: string,
-  periodEnd: string,
-): boolean {
-  const start = Date.parse(periodStart);
-  const end = Date.parse(periodEnd);
-  const componentStart = boundaryTimestamp(validFrom);
-  const componentEnd = boundaryTimestamp(validTo, true);
-  if (componentStart !== null && componentStart >= end) return false;
-  if (componentEnd !== null && componentEnd <= start) return false;
-  return true;
+/** Priset kan inte räknas ut för perioden. Beräkningen misslyckas med den här texten och raden får ett ärende. */
+export class PricePeriodBoundaryError extends Error {
+  override name = "PricePeriodBoundaryError";
 }
 
 function assertNoMidPeriodBoundaries(
-  rows: Array<{ validFrom?: string | null; validTo?: string | null }>,
+  rows: Array<{ validFrom?: string | null; validTo?: string | null; name?: string; label?: string | null }>,
   underlay: BillingUnderlayInput,
   label: string,
 ): void {
-  const periodStart = Date.parse(underlay.periodStart);
-  const periodEnd = Date.parse(underlay.periodEnd);
   for (const row of rows) {
-    const componentStart = boundaryTimestamp(row.validFrom);
-    const componentEnd = boundaryTimestamp(row.validTo, true);
-    if (
-      componentStart !== null &&
-      componentStart > periodStart &&
-      componentStart < periodEnd
-    ) {
-      throw new Error(
-        `${label} börjar mitt i fakturaperioden. Pris- och avtalsversioner måste börja vid nästa månadsgräns.`,
-      );
-    }
-    if (
-      componentEnd !== null &&
-      componentEnd > periodStart &&
-      componentEnd < periodEnd
-    ) {
-      throw new Error(
-        `${label} slutar mitt i fakturaperioden. Pris- och avtalsversioner måste avslutas vid en månadsgräns.`,
-      );
-    }
+    const boundary = midPeriodBoundary(row, underlay);
+    if (!boundary) continue;
+    const named = row.name ?? row.label;
+    throw new PricePeriodBoundaryError(
+      boundary === "start"
+        ? `${label}${named ? ` ${named}` : ""} börjar mitt i fakturaperioden (${row.validFrom}). Pris- och avtalsversioner måste börja vid nästa månadsgräns.`
+        : `${label}${named ? ` ${named}` : ""} slutar mitt i fakturaperioden (${row.validTo}). Pris- och avtalsversioner måste avslutas vid en månadsgräns.`,
+    );
   }
 }
 
-function addMonthsIso(value: string, months: number): string | null {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  const originalDay = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + months);
-  const lastDay = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-  ).getUTCDate();
-  date.setUTCDate(Math.min(originalDay, lastDay));
-  return date.toISOString();
-}
+/**
+ * Ett tillägg från mallen som börjar eller slutar inne i perioden. Det tas inte ut den månaden, och en person får
+ * kontrollera fakturan. En rabatt ges för hela månaden. Vanliga avgifter och elpris har ingen valpolicy och räknas inte hit.
+ */
+const isPartialAddition = (component: PriceComponent, underlay: BillingUnderlayInput): boolean =>
+  component.selectionPolicy !== undefined && !isReservedStandardComponentCode(component.componentCode)
+  && !isDiscountRow(component.amount, component.componentType, component.calculationType) && midPeriodBoundary(component, underlay) !== null;
+const partialMonthMessage = (components: PriceComponent[]): string =>
+  `Kontrollera fakturan. Tillägget börjar eller slutar mitt i månaden och tas därför inte ut den här månaden: ${components.map((component) => `${component.name} (${component.validFrom ?? "utan startdatum"} till ${component.validTo ?? "tills vidare"})`).join(", ")}.`;
 
 function billingEvents(underlay: BillingUnderlayInput): Set<string> {
   const snapshot = isObject(underlay.pricingSnapshot)
@@ -295,67 +257,68 @@ function billingEvents(underlay: BillingUnderlayInput): Set<string> {
   return result;
 }
 
+const isOnceComponent = (component: PriceComponent): boolean =>
+  ["once_per_contract", "one_time"].includes(stringValue(component.metadata?.lifecycle) ?? "");
+
+/**
+ * Prisberäkningar som inte längre står fast: priset är släppt, eller så är fakturan krediterad och underlaget ersatt.
+ * En engångsavgift från en sådan beräkning tas ut igen på ersättningsfakturan. gridex_lock_pricing_run har samma regel.
+ */
+async function releasedPricingRuns(companyId: string, runIds: string[]): Promise<Set<string>> {
+  if (runIds.length === 0) return new Set();
+  const { data: runs, error } = await supabaseService
+    .from("pricing_runs").select("id,status,billing_underlay_id").eq("company_id", companyId).in("id", [...new Set(runIds)]);
+  if (error) throw error;
+  const rows = (runs ?? []) as Array<{ id: string; status: string | null; billing_underlay_id: string | null }>;
+  const underlayIds = [...new Set(rows.flatMap((row) => row.billing_underlay_id ? [row.billing_underlay_id] : []))];
+  const replaced = new Set<string>();
+  if (underlayIds.length > 0) {
+    const { data: underlays, error: underlayError } = await supabaseService
+      .from("billing_underlays").select("id,billing_block_reason").eq("company_id", companyId).in("id", underlayIds);
+    if (underlayError) throw underlayError;
+    for (const row of (underlays ?? []) as Array<{ id: string; billing_block_reason: string | null }>)
+      if (row.billing_block_reason === "billing_underlay_replaced") replaced.add(row.id);
+  }
+  return new Set(rows.filter((row) => row.status !== "locked" || (row.billing_underlay_id && replaced.has(row.billing_underlay_id))).map((row) => row.id));
+}
+
+/** Engångsavgiften kvitteras med samma nyckel som den söks med (gridex_lock_pricing_run läser metadata.component_key). */
+const withChargeKeys = (components: PriceComponent[]): PriceComponent[] => components.map((component) =>
+  isOnceComponent(component) && component.metadata?.component_key !== componentKey(component)
+    ? { ...component, metadata: { ...component.metadata, component_key: componentKey(component) } }
+    : component);
+
 async function filterComponentsForBillingLifecycle(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
   components: PriceComponent[];
 }): Promise<PriceComponent[]> {
   const events = billingEvents(input.underlay);
-  const onceComponents = input.components.filter((component) => {
-    const lifecycle = stringValue(component.metadata?.lifecycle);
-    return lifecycle === "once_per_contract" || lifecycle === "one_time";
-  });
+  const onceComponents = input.components.filter(isOnceComponent);
   const alreadyCharged = new Set<string>();
   if (input.underlay.contractId && onceComponents.length > 0) {
     const keys = Array.from(new Set(onceComponents.map(componentKey)));
     const { data, error } = await supabaseService
       .from("contract_charge_ledger")
-      .select("component_key")
+      .select("component_key,pricing_run_id")
       .eq("company_id", input.companyId)
       .eq("customer_contract_id", input.underlay.contractId)
       .in("component_key", keys);
     if (error && !databaseShapeError(error)) throw error;
-    for (const row of (data ?? []) as Array<{
-      component_key?: string | null;
-    }>) {
-      if (row.component_key) alreadyCharged.add(row.component_key);
+    const charges = (data ?? []) as Array<{ component_key?: string | null; pricing_run_id?: string | null }>;
+    const released = await releasedPricingRuns(input.companyId, charges.flatMap((row) => row.pricing_run_id ? [row.pricing_run_id] : []));
+    for (const row of charges) {
+      if (row.component_key && !(row.pricing_run_id && released.has(row.pricing_run_id))) alreadyCharged.add(row.component_key);
     }
   }
 
   return input.components.filter((component) => {
-    if (
-      !periodOverlaps(
-        component.validFrom,
-        component.validTo,
-        input.underlay.periodStart,
-        input.underlay.periodEnd,
-      )
-    )
-      return false;
+    if (!componentRunsInPeriod(component, input.underlay)) return false;
     const lifecycle = stringValue(component.metadata?.lifecycle);
-    if (
-      (lifecycle === "once_per_contract" || lifecycle === "one_time") &&
-      alreadyCharged.has(componentKey(component))
-    )
-      return false;
+    if (isOnceComponent(component) && alreadyCharged.has(componentKey(component))) return false;
     if (lifecycle === "event_only") {
       const event = stringValue(component.metadata?.event);
       return Boolean(event && events.has(event));
-    }
-    if (lifecycle === "limited_campaign") {
-      const duration = numberValue(component.metadata?.duration_months);
-      const startsOnMode = stringValue(component.metadata?.starts_on_mode);
-      const startsOn =
-        startsOnMode === "contract_start"
-          ? (input.underlay.activeFrom ?? input.underlay.periodStart)
-          : (stringValue(component.metadata?.starts_on) ??
-            input.underlay.activeFrom ??
-            input.underlay.periodStart);
-      if (duration !== null && duration > 0) {
-        const campaignEnd = addMonthsIso(startsOn, duration);
-        if (campaignEnd && input.underlay.periodStart >= campaignEnd)
-          return false;
-      }
     }
     return true;
   });
@@ -883,8 +846,11 @@ export async function resolvePricingConfiguration(input: {
     row.calculationInclusion !== "excluded" && (numberValue(row.amount) ?? 0) !== 0 && !isReservedStandardComponentCode(row.componentCode));
   if (unseen.length > 0)
     warnings.push(`Tillägget tas inte ut, eftersom det saknades i priset och avtalstexten som kunden godkände: ${unseen.map((row) => stringValue(row.name) ?? "tillägg utan namn").join(", ")}.`);
+  const partial = priceComponents.filter((component) => isPartialAddition(component, input.underlay));
+  const partialBilled = partial.filter((component) => component.selected !== false && component.eligible !== false && component.calculationInclusion !== "excluded");
+  if (partialBilled.length > 0) warnings.push(partialMonthMessage(partialBilled));
   assertNoMidPeriodBoundaries(
-    priceComponents,
+    priceComponents.filter((component) => component.selectionPolicy === undefined || isReservedStandardComponentCode(component.componentCode)),
     input.underlay,
     "Priskomponenten",
   );
@@ -1153,7 +1119,7 @@ export async function resolvePricingConfiguration(input: {
     const billed = await filterComponentsForBillingLifecycle({
       companyId: input.companyId,
       underlay: input.underlay,
-      components: priceComponents,
+      components: priceComponents.filter((component) => !partial.includes(component)),
     });
     const known = await withTemplateConditions({
       companyId: input.companyId,
@@ -1165,7 +1131,7 @@ export async function resolvePricingConfiguration(input: {
       warnings.push(additionReviewMessage(known.unknown));
     return {
       baseComponents,
-      priceComponents: known.components,
+      priceComponents: withChargeKeys(known.components),
       vatRate: normalizedVatRate(
         snapshot.vat_rate,
         normalizedVatRate(input.contract?.vat_rate),
@@ -1215,7 +1181,7 @@ export async function resolvePricingConfiguration(input: {
 
   return {
     baseComponents,
-    priceComponents: await filterComponentsForBillingLifecycle({
+    priceComponents: withChargeKeys(await filterComponentsForBillingLifecycle({
       companyId: input.companyId,
       underlay: input.underlay,
       components: [
@@ -1224,7 +1190,7 @@ export async function resolvePricingConfiguration(input: {
         ...mergedLegacyComponents,
         ...priceComponents,
       ],
-    }),
+    })),
     vatRate,
     warnings,
   };
