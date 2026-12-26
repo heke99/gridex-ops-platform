@@ -12,6 +12,7 @@ const labels: Readonly<Record<string, string>> = {
   ediel_brp_loss_obstacle: 'Hinder för återställt balansansvar',
   ediel_brp_loss_restore: 'Återställ balansansvar',
   ediel_brp_loss_overdue: 'Fristen för återställt balansansvar har passerat',
+  confirmed_switch_customer_ended: 'Återta bytet för en avslutad kund',
   ediel_production_reference: 'Oklar förbrukningsanläggning i Z04D',
   ediel_supply_reception: 'Mottagen anvisning eller mottagning av el',
   ediel_prodat_edition_expired: 'Utgången PRODAT-utgåva',
@@ -57,6 +58,7 @@ export function taskTarget(task: Source): TaskTarget | null {
     const id = data?.supplier_switch_request_id ?? data?.switchId
     if (isUuid(id)) return link('/admin/operations/switches/'+id, 'Öppna bytet')
   }
+  if (type === 'confirmed_switch_customer_ended' && isUuid(data?.switchRequestId)) return link('/admin/operations/switches/'+data.switchRequestId, 'Öppna bytet')
   if (type === 'ediel_response_risk' && data?.source === 'ediel_reply_route') return link('/admin/ediel/routes', 'Kontrollera kvittensrutten')
   if (type === 'ediel_actor_test_watch' || type === 'waiting_new_business') return link('/admin/ediel/anslutningsstatus', 'Kontrollera aktörstestet')
   if (type.startsWith('ediel_brp_loss_')) return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')

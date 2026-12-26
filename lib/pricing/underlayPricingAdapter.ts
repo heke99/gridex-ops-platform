@@ -96,6 +96,7 @@ export async function calculateUnderlayPricingWithCore(input: {
    * the same stored calculation.
    */
   persist?: boolean;
+  onceCharges?: Set<string>;
 }): Promise<UnderlayCorePricingResult> {
   try {
     const [result, flow] = await Promise.all([
@@ -103,6 +104,7 @@ export async function calculateUnderlayPricingWithCore(input: {
         companyId: input.companyId,
         billingUnderlayId: input.billingUnderlayId,
         persist: input.persist ?? true,
+        onceCharges: input.onceCharges,
       }),
       loadUnderlayEnergyFlow(input),
     ]);

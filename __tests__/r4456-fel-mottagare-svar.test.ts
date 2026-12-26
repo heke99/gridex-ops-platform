@@ -117,6 +117,7 @@ beforeAll(async () => {
   await applyForwardMigration(io.db, '20270120521000_ediel_outbox_contrl_order.sql')
   await applyForwardMigration(io.db, '20270120540200_ediel_wrong_recipient_answer_hold.sql')
   await applyForwardMigration(io.db, '20270120669001_wrong_recipient_resent_content.sql')
+  await applyForwardMigration(io.db, '20270120666001_cases_outlive_customer_ending.sql')
   // Driftens villkor för svarsfristen. Det saknas i schema.sql: utan det märks inte att ett svar aldrig kan sparas i drift.
   const ackDue = [...ALIGNMENT.matchAll(/\$q\$(CHECK \(\(\(ack_due_at IS NULL\)[^$]*)\$q\$/g)].at(-1)![1]
   await io.db.exec(`alter table ediel_messages add constraint ediel_messages_ack_due_requires_pending_ack ${ackDue}`)
@@ -981,6 +982,19 @@ describe('SV.11 och IN.09: innehållet tas bort när svaret är sänt, men inte 
       const again = async () => {
         const mail = await store(wire, undefined, 42, '', at(2))
         expect(await processInboundEmailMessage({ inboundEmailMessageId: mail, actorUserId: OPERATOR })).toMatchObject({ status: 'processed', companyId: null })
+        // Kopian är klar i brevlådan även när det första mejlets innehåll är tömt, men inte om innehållet var ett annat.
+        await seed(`update ediel_mailboxes set locked_by='arbetare',locked_at='2026-12-24T10:00:00+00:00'`)
+        const done = async () => (await io.db.transaction(async tx => {
+          await tx.exec('set local role service_role')
+          return tx.query<{ ok: boolean }>(`select gridex_can_acknowledge_verified_imap_source_v1($1,'arbetare','2026-12-24T10:00:00+00:00',$2,$3,'INBOX',7,42,$4) ok`,
+            [MAILBOX, mail, SCOPE, sha256])
+        })).rows[0].ok
+        const [{ sha256 }] = await rows<{ sha256: string }>(`select raw_mailbox_bytes_sha256 sha256 from inbound_email_messages where id='${mail}'`)
+        expect(await done()).toBe(true)
+        if (when === 'emptied') {
+          await seed(`update inbound_email_messages set match_payload=match_payload||'{"payloadSha256":"${'0'.repeat(64)}"}' where match_status='wrong_recipient_erased'`)
+          expect(await done()).toBe(false)
+        }
       }
       await receive(wire, undefined, 41, '', at(1))
       if (when === 'before') await again()

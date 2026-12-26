@@ -416,12 +416,11 @@ const command = async (name: string, args: Record<string, unknown>) => {
 }
 it('kredit och slutavräkning: avdraget går tillbaka till saldot och betalas ut en gång per bolag', async () => {
   const [credited, other] = companies, [november] = await invoices(credited), untouched = await companyRows(other)
-  // Partnerns kvittens på en lämnad fil är en yttre uppgift: fakturan är skickad och raderna är partnerns.
+  // Partnerns kvittens på en lämnad fil är en yttre uppgift: fakturan är skickad. Raderna skrevs när fakturan godkändes.
   await stack.db().exec(`set session_replication_role=replica;
     update customer_invoices set status='sent',issued_at='2026-12-10' where company_id='${credited.id}' and id='${november.id}';
-    insert into customer_invoice_lines(company_id,invoice_id,customer_id,description,quantity,unit,unit_price,amount_ex_vat,vat_rate,vat_amount,amount_inc_vat,sort_order)
-      values ('${credited.id}','${november.id}','${account(credited).customer}','Fast pris',168,'kWh',1.4,235.2,0.25,58.8,294,1);
     set session_replication_role=origin`)
+  expect(await rows('select sum(amount_inc_vat)::float8 total from customer_invoice_lines where company_id=$1 and invoice_id=$2', [credited.id, november.id])).toEqual([{ total: 294 }])
   const credit = (c: Company) => command('gridex_issue_single_invoice_credit_v1', { p_company_id: c.id, p_original_invoice_id: november.id, p_actor_user_id: c.actor, p_idempotency_key: 'kedjan:november', p_reason: 'Internt skäl för kredit', p_lines: null })
   await expect(credit(other)).rejects.toMatchObject({ message: 'single_invoice_credit_original_missing' })
   const before = await ledger(credited)

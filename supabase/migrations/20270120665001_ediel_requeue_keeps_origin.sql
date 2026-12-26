@@ -9,7 +9,7 @@
 -- 3. Svarar motparten innan den omköade filen har sänts, stoppas sändningen under samma lås som försöket.
 -- 4. Efter motpartens besked räknas bara nya försök när systemet bedömer om filen kan ha lämnat oss.
 -- 5. En nekande CONTRL efter en ny sändning med samma referens kan gälla en dubblett (T avsnitt 4.2.1). En person avgör.
--- 6. En UTILTS-fil sänds om bara efter överenskommelse (U avsnitt 3.6.14).
+-- 6. En UTILTS-fil sänds om bara efter överenskommelse (U avsnitt 3.6.13).
 -- 7. En kopia med ny referens stoppas för bundna meddelanden. Kvittenser och obundna meddelanden köas om som förut.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -456,7 +456,7 @@ BEGIN
     ('public.gridex_ediel_resend_evidence_v1(uuid,uuid)', 'gridex_ediel_transport.uncertain_delivery_at_v1(', 'gridex_ediel_transport.uncertain_since_confirmed_v1('),
     ('public.gridex_ediel_outbox_possibly_delivered_v1(uuid[],uuid)', 'gridex_ediel_transport.uncertain_delivery_at_v1(', 'gridex_ediel_transport.uncertain_since_confirmed_v1('),
     ('gridex_ediel_transport.retry_unsent_v1(uuid,uuid,text,text,boolean)', 'gridex_ediel_transport.uncertain_delivery_at_v1(', 'gridex_ediel_transport.uncertain_since_confirmed_v1('),
-    -- U avsnitt 3.6.14: en UTILTS-fil sänds om bara efter överenskommelse.
+    -- U avsnitt 3.6.13: en UTILTS-fil sänds om bara efter överenskommelse.
     ('public.gridex_ediel_resend_evidence_v1(uuid,uuid)',
      E'v_blocker := ''ediel_requeue_contact_not_sufficient'';\n',
      E'v_blocker := ''ediel_requeue_contact_not_sufficient'';\n    ELSIF m.message_family IN (''UTILTS'', ''UTILTS_ERR'') AND v_contact ->> ''resendAgreed'' IS DISTINCT FROM ''true'' THEN v_blocker := ''ediel_requeue_agreement_required'';\n'),

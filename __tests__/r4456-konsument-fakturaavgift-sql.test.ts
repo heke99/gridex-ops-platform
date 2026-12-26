@@ -48,6 +48,14 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   ...['Månadsavgift för pappersfaktura (inkl. moms)', 'Månadsavgift för pappersfaktura – inkl. moms', 'Månadsavgift för pappersfaktura (utan moms)', 'Månadsavgift för pappersfaktura (ingår ej)', 'Månadsavgift för pappersfaktura inkl. moms',
     'Månadsavgift för pappersfaktura ingår inte', 'Månadsavgift för faktura på papper, inklusive 25 % moms', 'Månadsavgift för pappersfaktura exkl. moms', 'Månadsavgift för pappersfaktura är inkluderad ej', 'Månadsavgift för pappersfaktura inkl. porto', 'Månadsavgift pappersfaktura (moms ingår)']
     .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, true], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, true]]),
+  // 25.23d: fakturan med andra ord. Koden är en annan, namnet avgör.
+  ...['Månadsavgift för e-faktura', 'Månadsavgift för faktura', 'Månadsavgift för fakturan', 'Månadsavgift för elektronisk faktura', 'Månadsavgift för varje faktura', 'Månadsavgift för att få e-faktura', 'Månadsavgift för faktura per e-post',
+    'Månadsavgift för varje pappersfaktura', 'Månadsavgift för din pappersfaktura', 'Månadsavgift för utskickad pappersfaktura', 'Månadsavgift för varje utskickad pappersfaktura', 'Manadsavgift för e-faktura, 10 kr', 'Månadsavgift för e-faktura (inkl. moms)', 'Månadsavgift för faktura ingår ej']
+    .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, true], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, true]]),
+  ...['Månadsavgift', 'Månadsavgift, faktureras månadsvis', 'Månadsavgift för el, faktureras månadsvis', 'Månadsavgift som faktureras varje månad', 'Månadsavgift för fakturerad period', 'Månadsavgift för elavtal, e-faktura ingår', 'Månadsavgift (e-faktura ingår)', 'Månadsavgift för e-faktura ingår', 'Månadsavgift för varje pappersfaktura ingår',
+    'Månadsavgift för faktura på papper ingår', 'Månadsavgift för faktura per e-post ingår', 'Månadsavgift för e-faktura 0 kr', 'Månadsavgift för kund med e-faktura', 'Månadsavgift för avtal utan faktura på papper']
+    .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, false]]),
+  [{ component_code: 'monthly_fee', name: 'Pappersfaktura ingår' }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: 'Avgift för e-faktura' }, true],
   ...['Månadsavgift (pappersfaktura inkl.)', 'Månadsavgift, pappersfaktura ingår', 'Månadsavgift – pappersfaktura inkluderas', 'Månadsavgift för pappersfaktura utan extra kostnad', 'Månadsavgift (pappersfaktura ingår) inkl. moms', 'Månadsavgift inkl. moms, pappersfaktura ingår', 'Månadsavgift (pappersfaktura ingår ej)', 'Månadsavgift – pappersfaktura är inte inkluderad']
     .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, false]]),
   // En rabatt är ingen avgift.
@@ -65,7 +73,7 @@ const REFUSED = { code: '23514', message: 'consumer_contract_invoice_fee_not_all
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await prepareSigning(db)
-  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer']) await applyForwardMigration(db, name)
+  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer', '20270120670201_monthly_fee_for_any_invoice']) await applyForwardMigration(db, name)
   await seed(db, `insert into permissions(key,name,is_active) values('switching.write','x',true),('billing.settings.manage','x',true) on conflict do nothing`)
   a = await seedSignable(db, 1000, CLIENT_A)
   b = await seedSignable(db, 2000, CLIENT_B)
@@ -113,15 +121,15 @@ describe('fakturaavgift på elavtal', () => {
     expect([isInvoiceFeeComponent(offered), await sql(offered)]).toEqual([isFee, isFee])
     expect([isInvoiceFeeComponent(billed), await sql(billed)]).toEqual([isFee, isFee])
   })
-  it('databasen och prismotorn läser 4000 slumpade namn lika', async () => {
+  it('databasen och prismotorn läser 12 000 slumpade namn lika', async () => {
     // Fast frö, så att ett fel går att köra om.
     let state = 2523
     const pick = <T>(items: readonly T[]): T => { state = (state * 1103515245 + 12345) % 2147483648; return items[state % items.length] }
-    const first = ['Månadsavgift', 'Manadsavgift', 'månadsavgift inkl. moms', 'Avgift', 'Pappersfaktura', 'Rabatt'], link = [' för ', ' för en ', ' för att få ', ' ', ', ', ' (', ': ', ' – ', '- ', '']
-    const paper = ['pappersfaktura', 'pappersfakturan', 'pappersfakturor', 'faktura på papper', 'elavtalet', 'e-faktura'], gap = [' ', ', ', ' (', ' – ', ' är ', ': ', '']
+    const first = ['Månadsavgift', 'Manadsavgift', 'månadsavgift inkl. moms', 'Avgift', 'Pappersfaktura', 'Rabatt'], link = [' för ', ' för en ', ' för att få ', ' för varje ', ' för din ', ' för utskickad ', ' för varje utskickad ', ' ', ', ', ' (', ': ', ' – ', '- ', '']
+    const paper = ['pappersfaktura', 'pappersfakturan', 'pappersfakturor', 'faktura på papper', 'elavtalet', 'e-faktura', 'faktura', 'fakturan', 'elektronisk faktura', 'faktura per e-post', 'faktureras månadsvis', 'fakturerad el'], gap = [' ', ', ', ' (', ' – ', ' är ', ': ', '']
     const tail = ['ingår', 'ingår ej', 'ingår inte', 'ingår i priset', 'inkl', 'inkl.', 'inkl. moms', 'inklusive moms', 'inkluderad', 'inkluderad inte', 'inkluderas', 'utan moms', 'utan kostnad', 'utan extra avgift', 'gratis', 'kostnadsfri', '0 kr', '0,00 kr', '0,50 kr', '10 kr', 'moms ingår', '']
     const end = ['', ')', '), inkl. moms', ', 49 kr', ' månadsavgift', ' inkl. moms']
-    const names = Array.from({ length: 4000 }, () => pick(first) + pick(link) + pick(paper) + pick(gap) + pick(tail) + pick(end))
+    const names = Array.from({ length: 12000 }, () => pick(first) + pick(link) + pick(paper) + pick(gap) + pick(tail) + pick(end))
     const read = await db.query<{ name: string; fee: boolean }>(`select name, gridex_is_invoice_fee_component_v1(jsonb_build_object('name', name)) as fee from unnest($1::text[]) with ordinality t(name, pos) order by pos`, [names])
     expect(read.rows.filter(row => row.fee !== isInvoiceFeeComponent({ name: row.name }))).toEqual([])
     expect(new Set(read.rows.map(row => row.fee)).size).toBe(2)
