@@ -117,8 +117,9 @@ export async function sendCompanyEmail(input: SendCompanyEmailInput) {
     }
   }
 
-  if (existingLog && !existingLog.provider_message_id && ['queued', 'failed'].includes(existingLog.status) &&
-      outbox?.status === 'sent' && outbox.provider_message_id && outbox.sent_at) {
+  if (existingLog && outbox?.status === 'sent' && outbox.provider_message_id && outbox.sent_at &&
+      (existingLog.provider_message_id === outbox.provider_message_id ||
+       (!existingLog.provider_message_id && ['queued', 'failed'].includes(existingLog.status)))) {
     await reconcileSentEmailLog({
       id: outbox.id, company_id: input.companyId, communication_log_id: existingLog.id,
       provider_message_id: outbox.provider_message_id, sent_at: outbox.sent_at,

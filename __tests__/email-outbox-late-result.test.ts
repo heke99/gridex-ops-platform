@@ -665,3 +665,108 @@ it('testknappen föregriper inte ett schemalagt omtag när första körningen re
     expect(io.send).toHaveBeenCalledTimes(1)
   } finally { vi.restoreAllMocks() }
 })
+
+it('kopplar ett leveransfel vars första uppslag saknar kvitto och vars lagring sker efter avstämningen', async () => {
+  const webhook = await vi.importActual<typeof import('@/lib/email/resendWebhookEvents')>('@/lib/email/resendWebhookEvents')
+  io.replay.mockImplementation(webhook.replayPendingResendEventsForMessage)
+  const commit = io.db.transaction.bind(io.db)
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
+  let pending!: ReturnType<typeof webhook.processResendWebhookEvent>
+  const eventId = 'failed-after-replay'
+  io.send.mockImplementationOnce(async () => {
+    let checked!: () => void
+    const lookup = new Promise<void>(resolve => { checked = resolve })
+    io.onLogRead.mockImplementationOnce(() => {
+      vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+        const row = await commit(callback)
+        checked()
+        await pause
+        return row
+      })
+    })
+    pending = webhook.processResendWebhookEvent({
+      type: 'email.failed', created_at: new Date().toISOString(), data: { email_id: receipt.providerMessageId },
+    } as never, { id: eventId, timestamp: '1', signature: 'v1,x' })
+    await lookup
+    return receipt
+  })
+  try {
+    expect(await sendTenantEmailNow(mail)).toEqual({ ok: true, messageId: receipt.providerMessageId })
+    expect(await state()).toMatchObject({ log_status: 'sent' })
+    expect(io.replay).toHaveBeenCalledExactlyOnceWith(receipt.providerMessageId)
+    expect((await io.db.query('select id from communication_log_events where provider_event_id=$1', [eventId])).rows).toHaveLength(0)
+    release()
+    const result = await pending
+    expect(result).toMatchObject({ tracked: true, matchedLogId: scope.communicationLogId })
+    expect(await state()).toMatchObject({ log_status: 'failed', log_receipt: receipt.providerMessageId })
+    const events = await io.db.query('select company_id,communication_log_id,processed_at is not null processed from communication_log_events where provider_event_id=$1', [eventId])
+    expect(events.rows).toEqual([{ company_id: scope.companyId, communication_log_id: scope.communicationLogId, processed: true }])
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { release(); vi.restoreAllMocks() }
+})
+
+it.each(['direct', 'signature', 'event'])('ett befintligt omtag återupptar oavslutat felbesked efter avbrott i avstämningen (%s)', async mode => {
+  const webhook = await vi.importActual<typeof import('@/lib/email/resendWebhookEvents')>('@/lib/email/resendWebhookEvents')
+  const eventId = 'failed-pending-' + mode
+  const providerMessageId = 'message-' + mode
+  const prior = mode === 'event' ? await sendCompanyEmail(testInput) : null
+  const logId = prior?.log.id ?? scope.communicationLogId
+  io.replay.mockImplementationOnce(async message => {
+    io.failLogs = 1
+    return webhook.replayPendingResendEventsForMessage(message)
+  }).mockImplementation(webhook.replayPendingResendEventsForMessage)
+  io.send.mockImplementationOnce(async () => {
+    await webhook.processResendWebhookEvent({
+      type: 'email.failed', created_at: new Date().toISOString(), data: { email_id: providerMessageId },
+    } as never, { id: eventId, timestamp: '1', signature: 'v1,x' })
+    return { status: 'sent', providerMessageId }
+  })
+  const check = () => io.db.query(`select l.status, e.processed_at is not null processed
+    from communication_log_events e join communication_logs l on l.id=e.communication_log_id and l.company_id=e.company_id
+    where e.provider_event_id=$1 and l.id=$2 and l.provider_message_id=$3`, [eventId,logId,providerMessageId])
+  await (prior ? testTick() : tick())
+  expect((await check()).rows).toEqual([{ status: 'sent', processed: false }])
+  if (prior) await sendCompanyEmail(testInput)
+  else if (mode === 'signature') await sendContractSignatureEmailNow(scope)
+  else await sendTenantEmailNow(mail)
+  expect((await check()).rows).toEqual([{ status: 'failed', processed: true }])
+  expect(io.event).toHaveBeenCalledTimes(1)
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
+it.each(['queued','sent','processing','delivery_uncertain'])('ett äldre fel för samma adress får inte sändas när samma logg utan version har en ny köpost (%s)', async status => {
+  const first = await sendCompanyEmail(testInput)
+  const old = await io.db.query<{id: string}>("update tenant_email_outbox set max_attempts=1 where email_type='test_email' returning id")
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  expect(await testTick()).toMatchObject({ failed: 1 })
+  const current = await sendCompanyEmail(testInput)
+  expect(current.log.id).toBe(first.log.id)
+  await io.db.query("update communication_logs set metadata=metadata-'company_email_revision' where id=$1", [first.log.id])
+  if (status === 'sent') expect(await testTick()).toMatchObject({ sent: 1 })
+  else if (status !== 'queued') await io.db.query("update tenant_email_outbox set status=$1 where email_type='test_email' and status='queued'", [status])
+  const before = await testState()
+  const result = await sendTenantEmailNow(old.rows[0].id)
+  expect(result.ok).toBe(false)
+  expect(io.send).toHaveBeenCalledTimes(status === 'sent' ? 2 : 1)
+  expect(await testState()).toEqual(before)
+})
+
+it.each(['email.delivered', 'email.failed'])('skyddar äldre loggens leverantörsbesked även när den andra köposten saknas (%s)', async type => {
+  const webhook = await vi.importActual<typeof import('@/lib/email/resendWebhookEvents')>('@/lib/email/resendWebhookEvents')
+  const first = await sendCompanyEmail(testInput)
+  const old = await io.db.query<{id: string}>("update tenant_email_outbox set max_attempts=1 where email_type='test_email' returning id")
+  io.send.mockRejectedValueOnce(new Error('first_provider_error'))
+  expect(await testTick()).toMatchObject({ failed: 1 })
+  await sendCompanyEmail(testInput)
+  await io.db.query("update communication_logs set metadata=metadata-'company_email_revision' where id=$1", [first.log.id])
+  expect(await testTick()).toMatchObject({ sent: 1 })
+  const applied = await webhook.processResendWebhookEvent({
+    type, created_at: new Date().toISOString(), data: { email_id: receipt.providerMessageId },
+  } as never, { id: 'terminal-' + type, timestamp: '1', signature: 'v1,x' })
+  expect(applied.matchedLogId).toBe(first.log.id)
+  await io.db.query("delete from tenant_email_outbox where communication_log_id=$1 and status='sent'", [first.log.id])
+  expect((await sendTenantEmailNow(old.rows[0].id)).ok).toBe(false)
+  expect(io.send).toHaveBeenCalledTimes(2)
+  expect(await testState()).toEqual([{ status: 'failed', log_status: type.split('.')[1], log_receipt: receipt.providerMessageId }])
+})
