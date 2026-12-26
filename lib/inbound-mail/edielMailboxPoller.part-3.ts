@@ -329,14 +329,17 @@ export async function runInboundEdielMailEngine(
       // An answer that was stopped by a time limit or a lock is made in a second run, one message at a time.
       for (const [index, item] of processing.entries())
         if ("interrupted" in item && item.interrupted) processing[index] = await processOne(item.edielMessageId);
-      await finishInboundAnswers(answers.token, processing.filter((item) => item.status !== "postponed").map((item) => item.edielMessageId));
+      const done: string[] = [];
       let postponedAnswers = 0;
       for (const item of processing) {
+        // Ett andra avbrott är fortfarande inget beslut. Låt nästa körning ta meddelandet även utan nya mejl.
+        if (item.status !== "postponed" && !("interrupted" in item && item.interrupted)) done.push(item.edielMessageId);
         if (item.status === "failed") autoProcessErrors.push(`${item.edielMessageId}: ${item.error}`);
         else if (item.status === "deferred") deferredE66Requests += 1;
         else if (item.status === "postponed") postponedAnswers += 1;
         else autoProcessedEdielMessages += 1;
       }
+      await finishInboundAnswers(answers, done);
       if (postponedAnswers > 0) console.info("[inbound-mail] Tiden tog slut. Resten behandlas nästa körning", { postponedAnswers });
     } catch (error) {
       autoProcessErrors.push(

@@ -29,6 +29,7 @@ vi.mock('@/lib/supabase/service', () => ({
       const query = {
         select: () => query,
         eq: () => query,
+        in: () => query,
         not: () => query,
         lte: () => query,
         is: () => query,
@@ -69,11 +70,11 @@ import { runInboundEdielMailEngine } from '@/lib/inbound-mail/edielMailboxPoller
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const A = id(5), mailboxId = id(6), actorUserId = id(1), E66 = id(2)
-let waiting: string[] = [], finished: string[][] = [], broken = false
+let waiting: string[] = [], finished: string[][] = [], claimFailures = 0
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2027-04-01T06:00:00Z'), toFake: ['Date'] })
-  ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; broken = false
+  ports.history.length = 0; ports.selected.length = 0; waiting = []; finished = []; claimFailures = 0
   for (const port of [ports.poll, ports.recent, ports.originalMail, ports.insertFailure, ports.rpc, ports.qualify, ports.processMessage, ports.diagnosticMessageIds]) port.mockReset()
   ports.mailboxes.mockReset().mockResolvedValue([{ id: mailboxId, environment: 'production' }])
   // Väntelistan i minnet. Databasens egna regler prövas i r4456-inbound-answers-waiting.
@@ -81,7 +82,10 @@ beforeEach(() => {
     if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes: [{ companyId: A, mailboxId }], ownedSources: [] }, error: null }
     if (name === 'gridex_drain_sealed_e66_request_v1' || name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
     if (name === 'gridex_claim_inbound_answers_v1') {
-      if (broken) return { data: null, error: { message: 'canceling statement due to statement timeout' } }
+      if (claimFailures > 0) {
+        claimFailures -= 1
+        return { data: null, error: { message: 'canceling statement due to statement timeout' } }
+      }
       waiting = [...new Set([...waiting, ...args.p_sources!])]
       return { data: { token: id(77), sources: [...waiting] }, error: null }
     }
@@ -138,8 +142,29 @@ it('det som tiden inte räcker till står först i nästa körning, och E66 får
 })
 
 it('väntelistan kan inte läsas: de hämtade meddelandena besvaras ändå', async () => {
-  broken = true
+  claimFailures = Infinity
   const { order } = await round([id(3)], { turn: 20_000, answer: 1_000 })
   expect(order[0]).toBe(id(3))
   expect(finished).toEqual([])
+})
+
+it.each([0, 1])('två låsfel på samma PRODAT väntar till en körning med tom inkorg, antal fel på väntelistan %i', async failures => {
+  claimFailures = failures
+  const prodat = id(7), ms = { turn: 20_000, answer: 100 }
+  const lock = { code: '55P03', message: 'lås upptaget' }
+  ports.processMessage.mockRejectedValueOnce(lock).mockRejectedValueOnce(lock)
+  await round([prodat], ms)
+  expect(ports.processMessage).toHaveBeenCalledTimes(2)
+  expect(waiting).toEqual([prodat])
+  expect((await round([], ms)).order.filter(item => item !== 'E66')).toEqual([prodat])
+  expect(waiting).toEqual([])
+  expect((await round([], ms)).order.filter(item => item !== 'E66')).toEqual([])
+})
+
+it('ett definitivt fel väntar inte kvar som ett avbrott', async () => {
+  const ms = { turn: 20_000, answer: 100 }
+  ports.processMessage.mockRejectedValueOnce(new Error('routing_unresolved'))
+  await round([id(7)], ms)
+  expect((await round([], ms)).order.filter(item => item !== 'E66')).toEqual([])
+  expect(ports.processMessage).toHaveBeenCalledTimes(1)
 })
