@@ -94,6 +94,7 @@ function partialMailboxCount(metadata: unknown): number {
 }
 
 const qualificationReviewLabels = {
+  file_size_review: "E66-filer över 1 MB som behöver delas upp",
   request_review: "Kontrollera kopplingen till E73-begäran",
   sg11_format_review: "DTM+597 är inte tillåten för mängdtypen i SG11",
   mixed_prelinked_review: "Blandat meddelande med tidigare koppling",
@@ -109,7 +110,7 @@ function qualificationReviewSummary(metadata: unknown) {
   const counts = "e66QualificationReviews" in metadata ? metadata.e66QualificationReviews
     : "e66PeakReviews" in metadata ? metadata.e66PeakReviews : null;
   if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null;
-  // The scheduler processes at most four scopes, with one qualification per scope.
+  // Older runs had four scopes. The scheduler now counts reviews across multiple rounds.
   let total = 0;
   const lines = Object.entries(qualificationReviewLabels).flatMap(([key, label]) => {
     const count = (counts as Record<string, unknown>)[key];
@@ -117,7 +118,10 @@ function qualificationReviewSummary(metadata: unknown) {
     total += count;
     return [label + ": " + count];
   });
-  return lines.length && total <= 4 ? (
+  const verified = "e66QualificationReviewCount" in metadata
+    ? Number.isSafeInteger(total) && metadata.e66QualificationReviewCount === total
+    : total <= 4;
+  return lines.length && verified ? (
     <div className="mt-1 font-medium text-amber-700">
       E66 – kräver granskning
       {lines.map(line => <div key={line}>{line}</div>)}

@@ -297,9 +297,13 @@ $o$),
    +interval '1 second'*(SELECT least(180,octet_length(m.raw_payload)/5000) FROM public.ediel_messages m WHERE m.id=x.source_id),ready_at$o$),
     (5,'public.gridex_record_e66_failure_v1(uuid,text,uuid,uuid,uuid,uuid,text)',
       $o$RETURN gridex_e66_intake.count_delivery_failure_v1(w,p_actor,p_reason);$o$,
-      $o$-- UTILTS 25-A-5 avsnitt 3.6.20: en överföring bör vara högst 1 MB. En större fil läses inte in, och ett nytt försök ändrar inget.
-  RETURN gridex_e66_intake.count_delivery_failure_v1(w,p_actor,CASE WHEN EXISTS(SELECT FROM public.ediel_messages m WHERE m.id=w.source_id
-    AND octet_length(m.raw_payload)>1048576) THEN 'e66_file_too_large_unsupported' ELSE p_reason END);$o$),
+      $o$-- En stor fil som redan har sparats får behålla det verkliga felet.
+  IF p_reason='e66_file_too_large_unsupported' AND (
+    w.phase<>'qualification' OR EXISTS(SELECT FROM gridex_e66_intake.point_deliveries d WHERE d.source_id=w.source_id)
+    OR NOT EXISTS(SELECT FROM public.ediel_messages m WHERE (m.company_id,m.environment,m.id)=(w.company_id,w.environment,w.source_id)
+      AND octet_length(m.raw_payload)>1048576)
+  ) THEN RAISE EXCEPTION 'e66_file_size_review_invalid'; END IF;
+  RETURN gridex_e66_intake.count_delivery_failure_v1(w,p_actor,p_reason);$o$),
     (6,'gridex_e66_intake.delivery_case_text_v1(text,boolean)',
       $o$    WHEN p_series THEN 'Kontrollera$o$,
       $o$    WHEN p_code='e66_file_too_large_unsupported' THEN 'Filen är större än 1 MB och läses inte in. Inga mätvärden är inlästa och serierna är inte besvarade. Be nätägaren skicka mätvärdena i flera mindre filer.'
