@@ -4,9 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedSeriesChecks, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
-import { committedSeriesSteps, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
+import { committedSeriesAnswers, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
 export function assertUtiltsConsumptionNativeCatalog() {
@@ -95,7 +95,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     { signature: publicEntry, ...committedResponseActorBody(revision, publicEntry, committedSg11E66WrapperBody(revision, durableWrapper.body).body) },
     { signature: ownedPersistence, ...committedResponseActorBody(revision, ownedPersistence, predecessorBody.body) },
     ...expected.slice(1),
-  ]
+  ].map(owner => ({ ...owner, body: committedSeriesChecks(revision, owner.signature).apply(owner.body) }))
   // Conservative named-call discovery supplies the late-bound callsite review.
   // It neither parses PL/pgSQL nor proves dynamically assembled SQL absent.
   const privateNames = privateOwners.map(signature => signature.slice(signature.indexOf('.') + 1, signature.indexOf('(')))
@@ -121,12 +121,14 @@ export function assertUtiltsConsumptionNativeCatalog() {
   } : null
   const databasePhase = process.env.GRIDEX_NATIVE_DATABASE_PHASE
   const predecessor = actual.get(signatures[2])
+  // The renamed owner kept its body from before the upgrade until 20270120673101 patched it in place.
+  const preservedBody = committedSeriesChecks(revision, signatures[2]).predecessor(predecessor?.source ?? '')
   const databaseIdentityKeys = ['systemIdentifier', 'databaseOid', 'serverAddress', 'serverPort', 'postmasterStartedAt'] as const
   const beforeMatches = before !== null && before.format === 'gridex_utilts_pre_actor_catalog_v1'
     && before.codeSha === revision && before.codeTree === tree && before.beforeMigrationVersion === '20261001110500'
     && before.predecessorSignature === 'public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb)'
     && Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0 && before.oldPublic6Oid === predecessor?.oid
-    && before.sourceHash === createHash('sha256').update(predecessor?.source ?? '').digest('hex')
+    && before.sourceHash === createHash('sha256').update(preservedBody).digest('hex')
     && before.serverVersionNumber === catalog.serverVersionNumber
     && databaseIdentityKeys.every(key => before.databaseIdentity?.[key] === catalog.databaseIdentity[key])
   const receiptPath = process.env.GRIDEX_UTILTS_CATALOG_RECEIPT_PATH || `/tmp/gridex-utilts-catalog-${revision}.json`
@@ -145,7 +147,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     expect(Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0).toBe(true)
     expect(before.serverVersionNumber).toBe(catalog.serverVersionNumber)
     expect(before.databaseIdentity).toEqual(catalog.databaseIdentity)
-    expect(before.sourceHash).toBe(createHash('sha256').update(predecessor?.source ?? '').digest('hex'))
+    expect(before.sourceHash).toBe(createHash('sha256').update(preservedBody).digest('hex'))
   }
   expect(catalog.functions.length).toBeGreaterThan(signatures.length)
   expect(receipt.oldPublic6Absent).toBe(true)
@@ -154,7 +156,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const owner of installedOwners) {
     const fn = actual.get(owner.signature)
     expect(fn, owner.signature).toBeDefined()
-    expect(fn!.source, owner.signature).toBe(committedSeriesSteps(revision, owner.signature, owner.body, fn).body)
+    expect(fn!.source, owner.signature).toBe(committedSeriesAnswers(revision, owner.signature, owner.body, fn))
     expect(fn!.kind, owner.signature).toBe('f')
     expect(fn!.language, owner.signature).toBe('plpgsql')
     expect(fn!.securityDefiner, owner.signature).toBe(owner.signature !== 'public.gridex_persist_utilts_transactions_v1(uuid,text,uuid,text,jsonb)')
@@ -181,19 +183,19 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const requested = pointRequestPatches.includes(signature) ? committedPointRequestPatch(revision, signature).apply(settled) : settled
     const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature, seriesOutcomePatches.includes(signature)
       ? committedSeriesOutcomePatch(revision, signature).apply(requested) : requested))
+    const checks = committedSeriesChecks(revision, signature)
     if (signature === scopedMetering) {
       const value = actual.get(valueMetering)!
-      expect(value.source, valueMetering).toBe(committedValueMeteringBody(revision, signature, installed.body, value))
+      expect(value.source, valueMetering).toBe(committedValueMeteringBody(revision, signature, checks.apply(installed.body), value))
       expect(value.owner, valueMetering).toBe(fn.owner)
       expect(value.securityDefiner, valueMetering).toBe(false)
       expect(value.config, valueMetering).toEqual(fn.config)
       expect(value.acl, valueMetering).toEqual([{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }])
     }
-    const stepped = committedSeriesSteps(revision, signature, installed.body, fn, installed.config)
-    expect(fn.source, signature).toBe(stepped.body)
+    expect(fn.source, signature).toBe(committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
-    if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(stepped.config)
+    if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(checks.config(installed.config))
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)
@@ -204,13 +206,13 @@ export function assertUtiltsConsumptionNativeCatalog() {
       committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json').body)
     const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature,
       seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body))
-    const stepped = committedSeriesSteps(revision, signature, installed.body, fn, installed.config)
-    expect(fn.source, signature).toBe(stepped.body)
+    const checks = committedSeriesChecks(revision, signature)
+    expect(fn.source, signature).toBe(committedSeriesAnswers(revision, signature, checks.apply(installed.body), fn))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
     expect(fn.config, signature).toContain('search_path=pg_catalog')
-    expect(fn.config!.filter(setting => /^(?:statement|lock)_timeout=/.test(setting)), signature).toEqual(stepped.config.slice(1))
-    expect(fn.config!.every(setting => setting.startsWith('search_path=') || /^(?:statement|lock)_timeout=/.test(setting) || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
+    expect(fn.config!.filter(setting => /^(statement|lock)_timeout=/.test(setting)), signature).toEqual(checks.config(installed.config.slice(1)))
+    expect(fn.config!.every(setting => setting.startsWith('search_path=') || /^(statement|lock)_timeout=/.test(setting) || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)

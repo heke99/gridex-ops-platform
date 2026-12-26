@@ -956,4 +956,5 @@ REVOKE ALL ON FUNCTION gridex_e66_intake.source_probe_of_v1(uuid,uuid,text,integ
 REVOKE ALL ON FUNCTION gridex_utilts_binding.value_payload_v1(jsonb,jsonb,uuid,bytea) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION gridex_utilts_binding.value_payload_matches_v1(jsonb,jsonb,text) FROM PUBLIC,anon,authenticated,service_role;
 
+SELECT gridex_ediel_wire_namespace.inspect_legacy_v1();
 COMMIT;

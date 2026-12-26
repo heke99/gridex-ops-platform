@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { expect } from 'vitest'
+import { reviewedPredecessors } from './utiltsPersistenceCatalogFixture'
 
 // Shared by the UTILTS native consumption suite: checksum-bound committed
 // migration bodies and the installed persistence catalog receipt shape.
@@ -271,6 +272,13 @@ export function committedWaitingReplyBody(revision: string, signature: string, b
   return ['20270120654101_e66_reply_before_use.sql', '20270120672101_e66_older_file_after_decisions.sql']
     .reduce((body, migration) => committedDeclaredBody(revision, migration, signature, body), baseBody)
 }
+/** The body must be the reviewed predecessor of a migration that patches it in place, and the migration must still guard that same body. */
+function expectReviewedPredecessor(migration: string, signature: string, guard: string, body: string) {
+  const reviewed = reviewedPredecessors[migration]?.[signature]
+  if (!reviewed) throw Error(`native_e66_predecessor_not_reviewed:${migration}:${signature}`)
+  expect(guard, `${migration}:${signature}:guard`).toBe(reviewed[0])
+  expect(createHash('sha256').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(reviewed[1])
+}
 function committedDeclaredBody(revision: string, migration: string, signature: string, baseBody: string) {
   const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
   const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
@@ -279,7 +287,7 @@ function committedDeclaredBody(revision: string, migration: string, signature: s
     block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
   if (!patches.length) return baseBody
   if (!patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_waiting_reply_source_chain_conflict')
-  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:${signature}:predecessor`).toBe(patches[0][1])
+  expectReviewedPredecessor(migration, signature, patches[0][1], baseBody)
   return patches.reduce((body, [, , before, after]) => {
     const anchor = before.replaceAll("''", "'")
     expect(body.split(anchor), `${migration}:${signature}:anchor`).toHaveLength(2)
@@ -411,4 +419,32 @@ export type PersistenceCatalogReceipt = {
   roleMatrix: { root: string; effectiveRole: string; signature: string; execute: boolean; schemaUsage: boolean }[];
   dependencies: PersistenceCatalogDependency[]; triggers: Record<string, unknown>[]; policies: Record<string, unknown>[];
   migrations: { version: string; name: string }[];
+}
+/** 20270120673101 reads one series instead of the whole file. Each owner is bound to its guarded predecessor and the exact text pairs. */
+export function committedSeriesChecks(revision: string, signature: string) {
+  const migration = '20270120673101_e66_checks_before_lock.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const checks = source.split('DO $checks$')[1]?.split('END $checks$;')[0] ?? ''
+  const entries = checks.split(`('${signature}',`).slice(1)
+  const guards = entries.flatMap(entry => entry.match(/^'([0-9a-f]{32})'\)/)?.[1] ?? [])
+  const pairs = entries.flatMap(entry => { const pair = entry.match(/^\s*\$o\$([\s\S]*?)\$o\$,\s*\$o\$([\s\S]*?)\$o\$\)/); return pair ? [[pair[1], pair[2]] as const] : [] })
+  if (guards.length + pairs.length !== entries.length || guards.length !== (pairs.length ? 1 : 0)) throw Error('native_e66_series_checks_source_chain_conflict')
+  const settings = [...source.split('END $checks$;')[1].matchAll(/^ALTER FUNCTION (.+) SET (statement_timeout|lock_timeout) TO '(\d+s)';$/gm)]
+    .filter(([, owner]) => owner === signature).map(([, , name, value]) => [name, value] as const)
+  const bound = (body: string) => {
+    if (pairs.length) expectReviewedPredecessor(migration, signature, guards[0], body)
+    return body
+  }
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  return {
+    apply: (body: string) => pairs.reduce((text, [before, after]) => swap(text, before, after), bound(body)),
+    predecessor: (body: string) => bound(pairs.reduceRight((text, [before, after]) => swap(text, after, before), body)),
+    config: (config: string[]) => settings.reduce((list, [name, value]) => list.some(setting => setting.startsWith(`${name}=`))
+      ? list.map(setting => setting.startsWith(`${name}=`) ? `${name}=${value}` : setting) : [...list, `${name}=${value}`], config),
+  }
 }
