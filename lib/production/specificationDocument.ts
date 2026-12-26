@@ -10,13 +10,16 @@ const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, c => 
 /** Bilagan till elfakturan. Raderna och texten är desamma som på Mina sidor och kundkortet. */
 export function renderSpecification(to: Receiver, offset: ProductionOffset | null, company: { name: string; email: string | null }): { subject: string; html: string; text: string } {
   // Utan elfaktura är självfakturorna själva hela innehållet.
-  const parts = offset ? productionDocumentParts(offset) : productionDocumentParts({ section: { heading: '', parts: to.documents.map(d => ({ documents: [d], fees: d.fees })) as unknown as ProductionOffset['section']['parts'] } })
+  // En självfaktura som kunden redan har fått skickas inte igen. Då står bara numret.
+  const own = new Set(to.documents.map(d => d.id)), had = offset ? offset.section.parts.flatMap(p => p.documents).filter(d => !own.has(d.id)) : []
+  const parts = offset ? productionDocumentParts({ ...offset, section: { ...offset.section, parts: offset.section.parts.map(p => ({ ...p, documents: p.documents.filter(d => own.has(d.id)) })).filter((p, i) => p.documents.length || !offset.section.parts[i].documents.length) } }) : productionDocumentParts({ section: { heading: '', parts: to.documents.map(d => ({ documents: [d], fees: d.fees })) as unknown as ProductionOffset['section']['parts'] } })
+  if (had.length) parts.push({ title: 'Självfakturor du redan har fått', rows: had.map(d => `Självfaktura ${d.number} ${d.issuedOn}`) })
   if (!parts.length) throw new Error('production_specification_changed')
   const invoice = !offset ? `månaden ${to.billingMonth}` : to.invoiceNumber ? `faktura ${to.invoiceNumber}` : `elfakturan för ${to.billingMonth}`
   const subject = `Specifikation av din elproduktion till ${invoice}, ${company.name}`
   // Saknar fakturan postadress står säljarens adress, alltså kundens, på självfakturan.
-  const seller = to.documents[0]?.seller, own = to.street && to.city
-  const address = [to.recipient ?? seller?.name ?? to.name, own ? to.street : seller?.street, (own ? [to.postalCode, to.city] : [seller?.postalCode, seller?.city]).filter(Boolean).join(' ')].filter((v): v is string => Boolean(v))
+  const seller = to.documents[0]?.seller ?? had[0]?.seller, complete = to.street && to.city
+  const address = [to.recipient ?? seller?.name ?? to.name, complete ? to.street : seller?.street, (complete ? [to.postalCode, to.city] : [seller?.postalCode, seller?.city]).filter(Boolean).join(' ')].filter((v): v is string => Boolean(v))
   const facts = [`Hör till ${invoice}`, `Månad ${to.billingMonth}`, ...(to.customerNumber ? [`Kundnummer ${to.customerNumber}`] : [])]
   const about = 'Det här är inget du ska betala. Här ser du hur ersättningen för din el är räknad.'
   const lines = (offset ? productionInvoiceLines(offset) : []).map(l => [l.description, kronorText(invoiceMinorUnits(invoiceDecimal(l.amount_inc_vat)))] as const)
