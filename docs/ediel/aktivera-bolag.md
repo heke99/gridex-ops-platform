@@ -81,18 +81,16 @@ Inloggning, e-posttjänst, domänkontroll, certifikatuppslag och portalresultat 
 
 ### Fortsatt prov med lokal PostgreSQL
 
-Provkörningen kräver en egen tillfällig PostgreSQL-instans utan andra användare. Använd en privat Unix-socket direkt under `/tmp`, ett separat provkonto `agent` med rätt att skapa en databas och växla till `postgres`, rollen `service_role` med förberedda plattformsrättigheter och en tom provmall `c1_stable13` med det kanoniska schemat före de framåtriktade migreringarna i `newPrincipalPlatform.ts`. Ingen anslutning till en extern databas behövs. Drivrutinen `pg` hämtas från en separat lokal installation.
+Provet körs på GitHub i flödet **New principal native**, med båda varianterna av `R4456_SIMULATED_ISSUER`. Flödet blir rött om något prov saknas, hoppas över eller misslyckas. Bara där skickas Z03, tas Z04 emot, slutförs bytet, tas första leveransdygnets E66 emot och öppnas fakturaunderlaget.
 
-Bara klockan för den tillfälliga databasprocessen ska läsa filen `seconds` i socketkatalogen. Börja på 0. Ett atomiskt filbyte till ett heltal mellan 0 och 31 622 400 ska lägga till så många sekunder till processens tid. Klockan måste fortsätta gå. Använd inte systemklockan eller en delad instans. Provet kontrollerar tidsförskjutningen, nollställer filen och tar bort sin egen databaskopia vid avslut. Kassera hela provinstansen om körningen avbryts.
+Lokalt behövs PostgreSQL 17 med `initdb`, `pg_ctl` och `postgres` i PATH, en C-kompilator och drivrutinen `pg` i en separat mapp. Kör som vanlig användare. Skriptet skapar en tom instans i en egen mapp direkt under `/tmp`, läser in schemat och alla senare migreringar och tar bort allt vid avslut. Instansen har bara en lokal socket. Ingen extern databas används.
 
-Ange den lokala sökvägen, socketkatalogen och porten i `PG_MODULES`, `TEST_SOCKET` och `TEST_PORT`. Kör varje variant på egen hand.
+Bara databasprocessens klocka går att ställa fram. Den läser antalet sekunder ur filen `seconds` i mappen, 0 till 31 622 400, och fortsätter sedan att gå. Datorns klocka ändras inte.
 
 ```sh
-env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 NEXT_TELEMETRY_DISABLED=1 npm_config_offline=true \
-  NODE_PATH="$PG_MODULES" R4456_NATIVE_SOCKET="$TEST_SOCKET" R4456_NATIVE_PORT="$TEST_PORT" \
-  R4456_SIMULATED_ISSUER=0 NODE_OPTIONS="--require=$PWD/scripts/lib/unit-loopback-network-boundary.cjs" \
-  node_modules/.bin/vitest run --config scripts/r4456-new-principal-native.config.mts \
-  --maxWorkers=1 --testTimeout=300000 --hookTimeout=300000
+for issuer in 0 1; do
+  PG_MODULES="$deps/node_modules" R4456_SIMULATED_ISSUER=$issuer bash scripts/r4456-new-principal-native.sh
+done
 ```
 
 Provet skiljer nätägarens bekräftelse från den interna aktiveringen. Det kontrollerar ett positivt APERAK med rätt nätägare och ett slutfört byte på startdagen. I grundprovet saknas styrkt historik från nätföretaget. I den kompletterande körningen med `R4456_SIMULATED_ISSUER=1` används en ny databas och en syntetisk extern utfärdare med dokumenterad historik för den mottagna filen. Det visar vad som händer när det externa underlaget redan finns. Det visar inte att en handläggare kan registrera det i gränssnittet. Samtliga transportsteg körs lokalt.

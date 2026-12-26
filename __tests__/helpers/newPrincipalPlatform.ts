@@ -4,14 +4,14 @@ import { vi } from 'vitest'
 import type { PGlite } from '@electric-sql/pglite'
 import { X509Certificate } from 'node:crypto'
 import forge from 'node-forge'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { REQUIRED_PLATFORM_SCHEMA_VERSION } from '@/lib/platform/schemaReadiness'
 import { getRoleProfilePermissions } from '@/lib/admin/accessModel'
 import { EDIEL_RULE_EDITION_PUBLISHED } from '@/lib/ediel/ruleEditionPublished.generated'
 import { BUILD, FINGERPRINT } from './productionActivationDatabase'
 import { APPROVER, GRIDEX_ACTOR, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, seed, uid } from './newBusinessGateDatabase'
 import { BRP, OTHER_BRP, GRID, OTHER_GRID, loadRetentionCatalogs } from './registeredSupplyBasisFixture'
-import { applyForwardMigration, topLevelStatements } from './forwardMigration'
+import { applyForwardMigration, isCaptured, topLevelStatements } from './forwardMigration'
 import { applyProductionOffset } from './productionOffsetMigrations'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { installSendLockFunctions } from './pendingMigrations'
@@ -67,7 +67,8 @@ function gridCertificate() {
   return { pem, fingerprint: new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase() }
 }
 
-export async function platform(db: PGlite) {
+/** everyMigration: alla migreringar efter schemabilden, som i drift. Annars bara de som resan behöver. */
+export async function platform(db: PGlite, everyMigration = false) {
   await db.exec(`insert into storage.buckets(id,name,public) values
     ('ediel-files','ediel-files',false),
     ('customer-documents','customer-documents',false),
@@ -87,7 +88,7 @@ export async function platform(db: PGlite) {
     const sql = readFileSync('supabase/migrations/' + file + '.sql', 'utf8')
     await db.exec(topLevelStatements(sql).find(s => s.startsWith('INSERT INTO ' + table))!)
   }
-  for (const name of [
+  const needed = [
     '20261226400000_company_new_business_gate', '20261226410000_ediel_rule_edition_agt_retest_window',
     '20261231870000_ediel_portal_proof_super_admin_approval', '20261231800000_ediel_rule_edition_energy_sharing_wrong_recipient',
     '20270120543000_brp_onboarding_register', '20270120543100_agent_activation', '20270120543200_onboarding_routes',
@@ -106,8 +107,11 @@ export async function platform(db: PGlite) {
     '20270120640001_shared_grid_owner_scope',
     '20270120655001_production_attestation',
     '20270120655701_attestation_lock_order',
-  ]) await applyForwardMigration(db, name)
-  await applyProductionOffset(db)
+  ]
+  const later = everyMigration ? readdirSync('supabase/migrations')
+    .filter(file => /^\d{14}_.*\.sql$/.test(file) && !isCaptured(file)).map(file => file.slice(0, -4)) : []
+  for (const name of everyMigration ? [...new Set([...needed, ...later])].sort() : needed) await applyForwardMigration(db, name)
+  if (!everyMigration) await applyProductionOffset(db)
 
   await insertMigrationReferenceRows(db, [
     'gridex_correction_process.epochs', 'gridex_contract_source_intake.kinds',

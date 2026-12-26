@@ -105,6 +105,11 @@ export function canonicalSchemaForPglite(captureRef?: string) {
 
 export async function createFullCanonicalDatabase(captureRef?: string): Promise<PGlite> {
   const db = new PGlite({ extensions: { btree_gist } })
+  await loadFullCanonicalSchema(db, captureRef)
+  return db
+}
+
+export async function loadFullCanonicalSchema(db: Pick<PGlite, 'exec'>, captureRef?: string): Promise<void> {
   await db.exec(PLATFORM_STUBS_EXPORT)
   // The dashboard view reads this private helper. Its body is checked once the tables exist.
   await db.exec('set check_function_bodies = off;' + webhookSummaryFunction())
@@ -122,5 +127,4 @@ export async function createFullCanonicalDatabase(captureRef?: string): Promise<
   await db.exec(`grant usage on schema gridex_ediel_retention, public to gridex_ediel_retention_owner;
     alter table gridex_ediel_retention.blob_tombstones owner to gridex_ediel_retention_owner`)
   await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
-  return db
 }
