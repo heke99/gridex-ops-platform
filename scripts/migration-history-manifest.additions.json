@@ -977,6 +977,7 @@
     "20270120676401_e66_product_not_assigned.sql": "adfdcee16114311443c81415d89f261f62f6975aff7ffe36a09133b718ef980b",
     "20270120677001_cases_stay_unless_pointless.sql": "86d724ed891fe1d232d552c56c3bd44a2055af6964889045fa0ec38745708dae",
     "20270120678001_e66_answers_per_series.sql": "b705c4834421bf0ddbbc7adcc95bb93744db39fea0d23b505c5db89cd76da150",
-    "20270120679001_answers_in_arrival_order.sql": "0a6baea04f16075bd1661c70b56fbce137d6533dc636671ef6cf2f6d2a3ed8c6"
+    "20270120679001_answers_in_arrival_order.sql": "0a6baea04f16075bd1661c70b56fbce137d6533dc636671ef6cf2f6d2a3ed8c6",
+    "20270120679051_company_email_receipt.sql": "847183a2a5a8d401d1af6f3c5e1244484cd4adc4bbc4c120067c4ac5af799bb7"
   }
 }
