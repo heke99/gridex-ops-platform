@@ -10,6 +10,27 @@ function feeDefinition() {
 
 it('prövar avgiftens ändamål även när prisraden har flera namn', async () => {
   const cases: Array<[Record<string, unknown>, boolean]> = [
+    [{ component_type: 'fixed_monthly_fee', name: 'Avgift för faktura på papper' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift (papper)' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift per månad' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift inklusive moms' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift ingår inte' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Pappersavgift – varje utskick' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Avgift för', invoice_line_name: 'pappersfaktura per post' }, true],
+    [{ name: 'Månadsavgift', label: 'Er faktura', customer_name: 'Avgift per månad' }, true],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift ingår' }, false],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift (utan extra kostnad)' }, false],
+    [{ name: 'Månadsavgift', customer_name: 'Avgift för faktura på papper ingår' }, false],
+    [{ name: 'Månadsavgift', customer_name: 'Pappersavgift 0 kr' }, false],
+    [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift (papper)', calculation_type: '\u00a0discount_fixed' }, false],
+    ...['\t', '\r\n', '\u0085', '\u00a0', '\u1680', '\u2002', '\u2007', '\u2028', '\u2029', '\u202f', '\u205f', '\u3000', '\ufeff'].flatMap(
+      (space): Array<[Record<string, unknown>, boolean]> => [
+        [{ name: ['Avgift', 'för', 'betalning', 'på', 'faktura'].join(space) }, true],
+        [{ component_code: space + 'invoice_fee' + space, name: 'Månadsavgift' }, true],
+        [{ component_type: space + 'monthly_fee' + space, name: 'Pappersfaktura ingår' }, false],
+        [{ component_code: 'paper' + space + 'invoice' }, true],
+      ],
+    ),
     [{ name: 'Månadsavgift', customer_name: 'Fakturaavgift' }, true],
     [{ name: 'Månadsavgift', customer_name: 'Pappersavgift' }, true],
     [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift', metadata: { invoice_line_name: 'Fakturaavgift' } }, true],
