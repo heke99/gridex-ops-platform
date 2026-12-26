@@ -2,11 +2,45 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it } from 'vitest'
-import { isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
-it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
+import { invoiceFeeRefused, isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
+function feeDefinition() {
   const sql = readFileSync('supabase/migrations/20270120676101_fee_billed_on_invoice.sql', 'utf8')
-  const fn = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_is_invoice_fee_component_v1'), sql.indexOf('REVOKE ALL ON FUNCTION public.gridex_is_invoice_fee_component_v1'))
-  const db = new PGlite(); await db.exec(fn)
+  return sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_is_invoice_fee_component_v1'), sql.indexOf('REVOKE ALL ON FUNCTION public.gridex_is_invoice_fee_component_v1'))
+}
+
+it('prövar avgiftens ändamål även när prisraden har flera namn', async () => {
+  const cases: Array<[Record<string, unknown>, boolean]> = [
+    [{ name: 'Avgift för betalning på e-faktura' }, true],
+    [{ name: 'Avgift för betalning', invoice_line_name: 'på faktura' }, true],
+    [{ label: 'Avgift för att betala på faktura' }, true],
+    [{ customer_name: 'Avgift för att faktureras per post' }, true],
+    [{ invoice_line_name: 'Pappersavgift' }, true],
+    [{ name: 'Din faktura', label: 'Administrationsavgift' }, true],
+    [{ name: 'Vår e-faktura', label: '', metadata: { invoice_line_name: 'Avgift' } }, true],
+    [{ customer_name: 'Avgift för ', invoice_line_name: ' Fakturering' }, true],
+    [{ name: 'Avgift', metadata: { customer_name: 'för e-faktura' } }, true],
+    [{ name: 'Flyttavgift för ny adress faktureras i efterhand' }, false],
+    [{ name: 'Service på din faktura', label: 'Avgift för flytt' }, false],
+    [{ name: 'Avgift för flytt på nästa faktura', label: 'Avgift' }, false],
+    [{ name: 'Avgift för att flytta', label: 'Faktureras vid avslut' }, false],
+    [{ name: 'Avgift för', invoice_line_name: 'Fakturerad el' }, false],
+    [{ name: 'Rabatt', label: 'Pappersavgift', calculation_type: 'discount_fixed' }, false],
+    [{ name: 'Månadsavgift utan pappersavgift' }, false],
+  ]
+  const db = new PGlite()
+  try {
+    await db.exec(feeDefinition())
+    for (const [component, expected] of cases) {
+      const result = await db.query<{ fee: boolean }>('select public.gridex_is_invoice_fee_component_v1($1::jsonb) fee', [JSON.stringify(component)])
+      const refused = invoiceFeeRefused({ invoiceFeeSek: 0, components: [{ ...component, amount: 19 }] })
+      expect.soft({ component: isInvoiceFeeComponent(component), db: result.rows[0].fee, refused }, JSON.stringify(component))
+        .toEqual({ component: expected, db: expected, refused: expected })
+    }
+  } finally { await db.close() }
+})
+
+it('koden och databasen ger samma svar för 20 000 slumpade rader, även när villkoren är null i JSON', async () => {
+  const db = new PGlite(); await db.exec(feeDefinition())
   let s = 7; const r = (n: number) => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n }
   const pick = <T,>(a: T[]) => a[r(a.length)]
   const codes = [undefined, null, '', 'monthly_fee', ' Invoice_Fee ', 'invoice_administration_fee', 'fixed_monthly_fee', 'admin_fee', 'addon', 'custom_addon', 'discount', 'monthly_discount', 'reminder_fee', 'paper_invoice', 'late_fee', 'start_fee', 'extra_1']
