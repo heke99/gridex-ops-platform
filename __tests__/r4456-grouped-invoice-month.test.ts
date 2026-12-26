@@ -267,6 +267,15 @@ describe('en enskild faktura', () => {
     // Det makulerade utkastet kan aldrig bli en faktura igen.
     expect(await refused(() => db.query(`update public.customer_invoices set status='draft' where id=$1`, [invoice]))).toBe('void_invoice_is_final')
   })
+  it('släpper avdraget för produktion en gång, och det räknas in i nästa utkast', async () => {
+    await vat(1); await agreement(1); await statement()
+    const { invoice } = await one()
+    expect((await invoices()).map(row => [row.inc, row.pay])).toEqual([[312.5, 252.5]])
+    expect(await drop(invoice)).toBe('voided'); expect(await drop(invoice)).toBe('voided')
+    expect(await recalculateMonth()).toMatchObject({ priced: 1, failed: 0 })
+    expect(await prepare()).toMatchObject({ created: 1, failed: 0, production: { planned: 1 } })
+    expect((await invoices()).filter(row => row.status !== 'void').map(row => [row.inc, row.pay])).toEqual([[312.5, 252.5]])
+  })
   it('makuleras inte av ett annat bolag, utan skäl, i en låst period eller när den kan ha skickats', async () => {
     const { invoice } = await one(1); await one(2)
     const before = [await invoices(), await runs(), await invoices(2), await runs(2)]
