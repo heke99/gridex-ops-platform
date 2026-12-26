@@ -23,10 +23,12 @@ const fields = (value: unknown): Fields => value && typeof value === 'object' &&
 const FEE_CODES = ['invoice_fee', 'invoice_administration_fee']
 // Samma mönster finns i gridex_is_invoice_fee_component_v1, senast i 20270120676101. Ändra båda.
 // "Faktureras" och "på slutfakturan" säger hur avgiften tas ut, inte vad den gäller: "Startavgift för ny kund faktureras en gång" är tillåten.
-const FEE_WORDS = /pappersfaktur|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift för ((?!(e-?)?fakturer(as|ad|at|ade|ades|ats)(?![a-zåäö])|([ \n]på ((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens) )*[a-zåäö]*|[ \n](i|till|vid|med|via) slut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))|avgift för ([a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]* på [a-zåäö \n]*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))|avi(serings)?[ _-]?avgift/
+const FEE_WORDS = /pappersfaktur|pappers[ _-]?avgift|paper[ _-]?invoice|invoice[ _-]?(administration[ _-]?)?fee|faktur[a-zåäö]*[ _-]?(administrations?[ _-]?)?avgift|avgift[ \n]för[ \n]((?!(e-?)?fakturer(as|ad|at|ade|ades|ats)(?![a-zåäö])|([ \n]på ((den|din|er|en|nästa|första|sista|kommande|samma|varje|vanliga|ordinarie|månadens) )*[a-zåäö]*|[ \n](i|till|vid|med|via) slut)faktur)[a-zåäö \n])*(e-)?faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))|avgift[ \n]för[ \n]([a-zåäö]+[ \n])*(kopi|utskrift|utskick|specifikation|papper)[a-zåäö]* på [a-zåäö \n]*faktur(?!er(as|ad|at|ade|ades|ats)(?![a-zåäö]))|avi(serings)?[ _-]?avgift/
+// När betalningssättet är det man betalar för gäller avgiften själva fakturan.
+const DELIVERY_FEE_WORDS = /avgift för (att (e-?)?faktureras(?![a-zåäö])|(betalning|att betala) på ((en|din|er|vår|elektronisk) )*(e-?)?faktur(a|an|or|orna)(?![a-zåäö]))/
 // Raden har flera namn och samma text står ofta i två av dem. De läses med radbrytning emellan, så att "på nästa faktura" och
 // "Avgift för flytt" inte blir "fakturaavgift". Delas ett namn, "Faktura" och "Avgift", är det fortfarande en fakturaavgift.
-const SPLIT_FEE_WORDS = /(^|\n)\s*(e-?)?faktur[a-zåäö]*\s*\n\s*(administrations?[ _-]?)?avgift|paper\s*\n\s*invoice|invoice\s*\n\s*(administration[ _-]?)?fee|avi(serings)?\s*\n\s*avgift/
+const SPLIT_FEE_WORDS = /(^|\n)\s*((den|din|er|vår|dina|era|våra|varje|elektronisk|elektroniska) )*(e-?)?faktur[a-zåäö]*\s*\n\s*(administrations?[ _-]?)?avgift|paper\s*\n\s*invoice|invoice\s*\n\s*(administration[ _-]?)?fee|avi(serings)?\s*\n\s*avgift/
 const OTHER_FEE_WORDS = /påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _-]?(fee|payment)/
 
 // Andra kända avgifter. Administrationsavgiften är inte med: vad den avser framgår bara av namnet.
@@ -52,13 +54,15 @@ export function isInvoiceFeeComponent(value: unknown): boolean {
   if (codes.some(code => FEE_CODES.includes(code))) return true
   const codeText = codes.join(' ')
   const lines = texts([row.name, row.label, row.customer_name, row.invoice_line_name, metadata.customer_name, metadata.invoice_line_name])
+    .filter(Boolean).map(line => line.replace(/\s+/g, ' '))
   const names = lines.join(' ')
   if (OTHER_FEE_WORDS.test(`${codeText} ${names}`)) return false
   // Ett tillägg som bara gäller den som får sin faktura på papper är en avgift för pappersfaktura, vad det än heter.
   const methods = fields(row.conditions ?? metadata.conditions).invoice_delivery_methods
-  if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText) || PAPER_MONTHLY_WORDS.test(names)) return true
+  if ((Array.isArray(methods) && methods.length === 1 && methods[0] === 'paper') || FEE_WORDS.test(codeText) || DELIVERY_FEE_WORDS.test(names) || PAPER_MONTHLY_WORDS.test(names)) return true
   if (codes.some(code => OTHER_FEE_CODES.includes(code)) || MONTHLY_FEE_WORDS.test(names)) return false
-  return FEE_WORDS.test(lines.join('\n')) || SPLIT_FEE_WORDS.test(lines.join('\n'))
+  const separateNames = lines.join('\n')
+  return FEE_WORDS.test(separateNames) || SPLIT_FEE_WORDS.test(separateNames)
 }
 
 /** Beloppet för den högsta avgiften för fakturan bland raderna. Rader som inte är valda i avtalet räknas inte. */

@@ -153,6 +153,11 @@ describe('fakturaavgift på elavtal', () => {
     await template(b.company); expect(await refused(a)).toBe(false)
     await template(a.company); expect(await refused(a)).toBe(true)
   })
+  it('nekar signering när avgiften beskrivs i två fält', async () => {
+    await seed(db, `update customer_contracts set invoice_fee_sek=0,optional_fee_lines='[{"label":"Avgift för","invoice_line_name":"e-faktura","amount":27}]' where id='${a.contract}'`)
+    expect(await refusal(db, () => signOnline(db, a))).toMatchObject(REFUSED)
+    expect(await status(a)).toBe('pending_signature')
+  })
   it('länken, webben och inlagda papper från i dag nekas och inget blir tecknat', async () => {
     await fee(a, 19); await fee(b, 19)
     expect(await refusal(db, () => signOnline(db, a))).toMatchObject(REFUSED)
