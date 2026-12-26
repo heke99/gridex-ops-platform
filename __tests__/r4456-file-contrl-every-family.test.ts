@@ -425,6 +425,35 @@ describe('samma mejl i två brevlådor', () => {
     expect(await s.inbound()).toEqual(originals)
   }, 240_000)
 
+  it('ett fel efter att CONTRL lagts i utkorgen lämnar kopian kvar för APERAK', async () => {
+    const source = mail(file([prodat('1', UNKNOWN)]))
+    inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
+    await s.runJob()
+    inbox.sources.push({ uid: ++uid, source, at: at(25) })
+    const outbox = await import('@/lib/ediel/outbox/createOutboxItem')
+    const enqueue = outbox.createOutboxItem
+    const lostResponse = vi.spyOn(outbox, 'createOutboxItem').mockImplementation(async input => {
+      const saved = await enqueue(input)
+      if (input.message.message_family === 'CONTRL' && input.status === 'queued') throw new Error('test_contrl_response_lost')
+      return saved
+    })
+    const pending = () => s.rows("select id from inbound_email_messages where match_payload->>'sameMailAnswerPending'='true'")
+    try { expect((await s.runJob()).debug.autoProcessErrors).toContainEqual(expect.stringContaining('test_contrl_response_lost')) }
+    finally { lostResponse.mockRestore() }
+    expect(await pending()).toHaveLength(1)
+    expect(await answers()).toEqual([uci('1')])
+    const [contrl, ...others] = await s.outbound()
+    expect(others).toEqual([])
+    for (let run = 0; run < 2; run++) {
+      expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+      expect(await pending()).toEqual([])
+      expect(await s.outbound()).toMatchObject([contrl, { message_family: 'APERAK', ack_outcome: 'negative' }])
+      expect(await s.rows('select message_family,status from ediel_outbox order by message_family')).toEqual([
+        { message_family: 'APERAK', status: 'queued' }, { message_family: 'CONTRL', status: 'queued' },
+      ])
+    }
+  }, 240_000)
+
   it('fel juridisk mottagare efter 200 s får behålla köad CONTRL och sitt väntande APERAK', async () => {
     const source = mail(file([prodat('1', UNKNOWN)]))
     inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
@@ -442,12 +471,12 @@ describe('samma mejl i två brevlådor', () => {
     expect(scope?.mailboxId).toBeTruthy()
     const pending = () => s.rows("select id,updated_at,match_payload from inbound_email_messages where match_payload->>'sameMailAnswerPending'='true'")
     const queue = () => s.rows<{ id: string; family: string; status: string }>('select ediel_message_id id,message_family family,status from ediel_outbox order by message_family')
-    const copy = await pending(), blocked = await s.blocked()
-    expect(copy).toHaveLength(1)
+    expect(await pending()).toHaveLength(1)
     expect(await queue()).toEqual([])
 
     // Start vid 199 s. Den påbörjade åtgärden blir klar vid 201 s.
     const attempt = async (expired: () => boolean, failure?: string) => {
+      const copy = await pending(), blocked = await s.blocked()
       const now = Date.now()
       const clock = vi.spyOn(Date, 'now').mockImplementation(() => expired() ? now + 2_000 : now)
       try { expect(await responder.answerSameMail([], ACTOR, now + 1_000, scope)).toEqual(failure ? [expect.stringContaining(failure)] : []) }
@@ -470,6 +499,32 @@ describe('samma mejl i två brevlådor', () => {
     expect(await queue()).toEqual([{ id: contrl.id, family: 'CONTRL', status: 'queued' }])
     const notices = async () => (await s.cases()).filter(row => row.issue_type === 'ediel_wrong_recipient_notice')
     expect(await notices()).toEqual([])
+
+    // En tidigare CONTRL räcker inte för att kvittera kopian om syntaxsteget stannar före APERAK.
+    const local = globalThis.fetch
+    for (const [rpc, status, reason] of [
+      ['ediel_record_technical_syntax_facet_v2', 503, 'ediel_technical_syntax_owner_required'],
+      ['ediel_capture_technical_syntax_ack_basis_v2', 503, 'ediel_technical_ack_basis_required'],
+      ['ediel_read_technical_source_endpoint_v2', 503, 'ediel_technical_endpoint_unqualified'],
+      ['ediel_read_technical_source_endpoint_v2', 200, 'same_mail_technical_ack_unavailable'],
+    ] as const) {
+      let interrupted = false
+      const outage = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname
+        if (interrupted || !path.endsWith('/rpc/' + rpc)) return local(input, init)
+        interrupted = true
+        return Response.json(status === 200 ? null : { message: 'Service Unavailable' }, { status })
+      })
+      try {
+        const job = await s.runJob()
+        expect(job).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+        expect(interrupted).toBe(true)
+        expect(await pending(), rpc).toHaveLength(1)
+        expect(job.debug.autoProcessErrors).toContainEqual(expect.stringContaining(reason))
+      } finally { outage.mockRestore() }
+      expect(await queue()).toEqual([contrl])
+      expect(await notices()).toEqual([])
+    }
 
     const decision = 'rpc/ediel_decide_prodat_wrong_recipient_v1', permission = 'rpc/gridex_actor_has_company_permission'
     const steps = [decision, permission, 'rpc/ediel_read_prodat_common_header_rejection_v1', permission,
