@@ -54,6 +54,22 @@ const chains: Record<string, Step[]> = {
   ],
 }
 
+// Later forwards that only insert statements in these bodies: the production offset (r4456 1.10) and the stop for a locked
+// invoice fee (25.28). Each inserted text is read from the unchanged migration file. The pins above decide whether the
+// remaining body is exact, so an unknown later change still fails.
+const LATER_INSERTIONS = ['20270120667001_locked_invoice_fee_stops_issue', '20270120658001_production_offset_settlement'].map(M)
+
+function withoutLaterInsertions(body: string, root: string): string {
+  for (const migration of LATER_INSERTIONS) {
+    // Longest first: one inserted line is also the end of the same line with deeper indentation.
+    const texts = [...readFileSync(`${root}/${migration}`, 'utf8').matchAll(/\$new\$([\s\S]*?)\$new\$/g)].map(match => match[1])
+    for (const inserted of texts.sort((a, b) => b.length - a.length)) {
+      if (inserted.endsWith('\n') && body.split(inserted).length === 2) body = body.replace(inserted, () => '')
+    }
+  }
+  return body
+}
+
 function bodyRange(schema: string, name: string) {
   const head = 'CREATE FUNCTION ' + name + '('
   const at = schema.indexOf(head)
@@ -70,7 +86,7 @@ function bodyRange(schema: string, name: string) {
 export function rebuildPreBranchBody(name: string, capturedBody: string, root = '.'): string {
   const steps = chains[name]
   if (!steps) throw new Error(`no predecessor chain for ${name}`)
-  let body = capturedBody
+  let body = withoutLaterInsertions(capturedBody, root)
   for (const step of steps) {
     if (sha(body) !== step.after) throw new Error(`${name} is not the ${step.migration} post-image`)
     const sql = readFileSync(`${root}/${step.migration}`, 'utf8')
