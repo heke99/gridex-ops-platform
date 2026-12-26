@@ -7,13 +7,15 @@
 //   and is refused with the stable invoice_group_issuer_terms_missing code, without any invoice mutation;
 // - a freeze failure refuses the group without an invoice mutation;
 // - another tenant's frozen row with the same id is never read as this tenant's configuration;
-// - an unlocked price still wins over freezing (no readiness side effect for a group that cannot be prepared).
+// - 25.28b: an unlocked member is priced and locked after the freeze; when a member cannot be frozen no price is
+//   calculated or locked, and when a price cannot be locked no invoice is written.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixture = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   calls: [] as { name: string; args: Record<string, unknown> }[],
   freeze: [] as { companyId: string; billingMonth: string }[],
+  lockError: null as null | { code: string; message: string },
   freezeEffect: null as null | ((rows: Record<string, unknown>[]) => void),
 }))
 
@@ -98,6 +100,13 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
         Object.assign(run, { status: 'locked', locked_at: referenceTime })
         return Promise.resolve(json(run.id))
       }
+      case 'gridex_lock_invoice_group_pricing_v1': {
+        expect(args).toMatchObject({ p_customer_id: customerId, p_billing_month: billingMonth, p_actor_user_id: actorUserId })
+        const runs = (args.p_pricing_run_ids as string[]).map(id => fixture.tables.pricing_runs.find(row => row.id === id && row.status === 'calculated'))
+        if (fixture.lockError) return Promise.resolve(new Response(JSON.stringify(fixture.lockError), { status: 400, headers: { 'content-type': 'application/json' } }))
+        for (const run of runs) Object.assign(run!, { status: 'locked', locked_at: referenceTime })
+        return Promise.resolve(json({ lockedPricingRuns: runs.length }))
+      }
       case 'gridex_prepare_consolidated_invoice_v1': {
         const sources = args.p_sources as { underlayId: string; calculation: Row }[]
         // As the native function: every source needs the underlay's current frozen configuration hash.
@@ -156,6 +165,7 @@ beforeEach(() => {
   }))
   fixture.calls = []
   fixture.freeze = []
+  fixture.lockError = null
   fixture.freezeEffect = freezeBillable
   fixture.tables = {
     companies: [{ id: companyId, status: 'active' }],
@@ -261,11 +271,30 @@ describe('grouped preparation freezes payment terms and invoice profile first', 
     expect(fixture.tables.invoice_export_items).toEqual([])
   })
 
-  it('an unlocked price is reported before any freeze side effect', async () => {
+  it('prices and locks only the unlocked member, after the freeze', async () => {
     await lockPrice('underlay-A')
+    fixture.calls = []
     const prepared = await prepare()
-    expect(prepared).toMatchObject({ created: 0, failed: 1, groupErrorCodes: ['invoice_group_price_not_locked'] })
-    expect(fixture.freeze).toEqual([])
+    expect(prepared, JSON.stringify(prepared)).toMatchObject({ created: 1, failed: 0, errors: [] })
+    expect(fixture.freeze).toEqual([{ companyId, billingMonth }])
+    expect(fixture.calls.map(call => call.name).slice(0, 4)).toEqual(['gridex_read_billing_underlay_source_basis_v1', 'gridex_persist_pricing_run',
+      'gridex_lock_invoice_group_pricing_v1', 'gridex_prepare_consolidated_invoice_v1'])
+    expect(fixture.calls[2].args.p_pricing_run_ids).toEqual(['run-underlay-B'])
+  })
+
+  it('calculates and locks no price when a member cannot be frozen', async () => {
+    fixture.freezeEffect = rows => freezeBillable(rows.filter(row => row.id === 'underlay-A'))
+    expect(await prepare()).toMatchObject({ created: 0, failed: 1, groupErrorCodes: ['invoice_group_issuer_terms_missing'] })
+    expect(fixture.tables.pricing_runs).toEqual([])
+    expect(prepareCalls()).toEqual([])
+  })
+
+  it.each([
+    ['invoice_group_once_fee_already_charged', 'invoice_group_once_fee_already_charged'],
+    ['pricing_money_receipt_changed', 'invoice_group_price_not_locked'],
+  ])('writes no invoice when the group lock is refused: %s', async (message, code) => {
+    fixture.lockError = { code: '23514', message }
+    expect(await prepare()).toMatchObject({ created: 0, failed: 1, groupErrorCodes: [code] })
     expect(prepareCalls()).toEqual([])
   })
 })

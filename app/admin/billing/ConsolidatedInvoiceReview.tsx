@@ -95,9 +95,9 @@ export default async function ConsolidatedInvoiceReview(props: Props) {
                 </form>
               </div>
             ) : null}
-            {feeLockedInvoiceId === row.invoiceId && !priceSeries && canApprove && (row.status === 'pending_review' || row.status === 'approved') ? (
+            {(row.invoiceFeeLocked || feeLockedInvoiceId === row.invoiceId) && !priceSeries && canApprove && ['pending_review', 'approved', 'cancelled'].includes(row.status) ? (
               <form action={voidInvoiceFeeGroupDraftAction} className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-                <p>Utkastet har en låst avgift för fakturan och kan inte utfärdas. Makulera det, beräkna månadens underlag på nytt och förbered fakturorna igen. Utkastet sparas som makulerat. Ett avdrag för produktion släpps och räknas in i nästa faktura.</p>
+                <p>{row.status === 'cancelled' ? 'Utkastet är avbrutet och har en låst avgift för fakturan. Priset är fortfarande låst, så månaden kan inte räknas om. Makulera utkastet,' : 'Utkastet har en låst avgift för fakturan och kan inte utfärdas. Makulera det,'} beräkna månadens underlag på nytt och förbered fakturorna igen. Utkastet sparas som makulerat. Ett avdrag för produktion släpps och räknas in i nästa faktura.</p>
                 <input type="hidden" name="billing_month" value={row.billingMonth} />
                 <input type="hidden" name="invoice_id" value={row.invoiceId} />
                 <input type="hidden" name="review_hash" value={row.reviewHash} />

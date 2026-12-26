@@ -48,6 +48,8 @@ type Review = {
   currency: string
   totalAmount: number
   amountToPay?: number
+  /** Utkastets låsta pris har en avgift för fakturan, så det kan bara makuleras. */
+  invoiceFeeLocked?: boolean
   sources: ReviewSource[]
 }
 
@@ -114,9 +116,10 @@ export async function readConsolidatedInvoiceReviewsForAdmin(selection: ReviewSe
   })
   const rows = data as Array<Partial<Review> | null> | null
   if (error || !Array.isArray(rows) || rows.length > 21 || !rows.every(row => isReview(row, selection))) return null
-  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, amountToPay, sources, reviewType }) => ({
+  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, amountToPay, sources, reviewType, invoiceFeeLocked }) => ({
     companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount,
     ...(reviewType ? { reviewType } : {}),
+    ...(invoiceFeeLocked === true ? { invoiceFeeLocked } : {}),
     ...(amountToPay == null ? {} : { amountToPay }),
     sources: sources.map(({ underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount }) => ({
       underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount,
@@ -202,7 +205,7 @@ const voidErrors: Record<string, string> = {
   invoice_group_void_not_needed: 'Utkastet har ingen låst fakturaavgift och makuleras inte här.',
   invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
   invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
-  invoice_group_not_reviewable: 'Fakturan är redan utfärdad, skickad eller avbruten och kan inte makuleras.',
+  invoice_group_not_reviewable: 'Fakturan är redan utfärdad eller skickad och kan inte makuleras.',
   invoice_group_issue_period_locked: 'Fakturaperioden är låst. Öppna perioden och makulera sedan utkastet.',
   invoice_group_period_busy: SOURCE_BUSY,
   invoice_group_source_busy: SOURCE_BUSY,

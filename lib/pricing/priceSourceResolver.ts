@@ -299,13 +299,15 @@ async function filterComponentsForBillingLifecycle(input: {
   companyId: string;
   underlay: BillingUnderlayInput;
   components: PriceComponent[];
+  /** Engångsavgifter i samma omgång som ännu inte är journalförda. Funktionen lägger till dem som tas ut här. */
+  onceCharges?: Set<string>;
 }): Promise<PriceComponent[]> {
   const events = billingEvents(input.underlay);
   const onceComponents = input.components.filter((component) => {
     const lifecycle = stringValue(component.metadata?.lifecycle);
     return lifecycle === "once_per_contract" || lifecycle === "one_time";
   });
-  const alreadyCharged = new Set<string>();
+  const alreadyCharged = new Set<string>(input.onceCharges);
   if (input.underlay.contractId && onceComponents.length > 0) {
     const keys = Array.from(new Set(onceComponents.map(componentKey)));
     const { data, error } = await supabaseService
@@ -322,7 +324,7 @@ async function filterComponentsForBillingLifecycle(input: {
     }
   }
 
-  return input.components.filter((component) => {
+  const billable = input.components.filter((component) => {
     if (
       !periodOverlaps(
         component.validFrom,
@@ -359,6 +361,10 @@ async function filterComponentsForBillingLifecycle(input: {
     }
     return true;
   });
+  for (const component of billable) {
+    if (onceComponents.includes(component)) input.onceCharges?.add(componentKey(component));
+  }
+  return billable;
 }
 
 function dedupeBaseComponents(
@@ -824,6 +830,7 @@ export async function resolvePricingConfiguration(input: {
   underlay: BillingUnderlayInput;
   contract?: Record<string, unknown> | null;
   rounding?: "invoice_decimal_v1";
+  onceCharges?: Set<string>;
 }): Promise<{
   baseComponents: BasePriceComponent[];
   priceComponents: PriceComponent[];
@@ -1154,6 +1161,7 @@ export async function resolvePricingConfiguration(input: {
       companyId: input.companyId,
       underlay: input.underlay,
       components: priceComponents,
+      onceCharges: input.onceCharges,
     });
     const known = await withTemplateConditions({
       companyId: input.companyId,
@@ -1224,6 +1232,7 @@ export async function resolvePricingConfiguration(input: {
         ...mergedLegacyComponents,
         ...priceComponents,
       ],
+      onceCharges: input.onceCharges,
     }),
     vatRate,
     warnings,

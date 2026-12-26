@@ -30,8 +30,8 @@ const form = (extra: Record<string, string> = {}) => {
   return data
 }
 const source = (siteId: string) => ({ underlayId: siteId, siteId, facilityReference: null, priceArea: 'SE3', periodStart: '2026-11-01', periodEnd: '2026-11-30', quantityKwh: 1, totalAmount: 1 })
-const show = async (feeLockedInvoiceId: string | null, canApprove = true) => {
-  port.rpc.mockResolvedValue({ data: [{ companyId, customerId, customerName: 'Kund', invoiceId, invoiceNumber: null, canIssue: false, billingMonth: month, reviewHash, status: 'pending_review', currency: 'SEK', totalAmount: 2, sources: [source(siteA), source(siteB)] }] })
+const show = async (feeLockedInvoiceId: string | null, canApprove = true, row: Record<string, unknown> = {}) => {
+  port.rpc.mockResolvedValue({ data: [{ companyId, customerId, customerName: 'Kund', invoiceId, invoiceNumber: null, canIssue: false, billingMonth: month, reviewHash, status: 'pending_review', currency: 'SEK', totalAmount: 2, sources: [source(siteA), source(siteB)], ...row }] })
   return renderToStaticMarkup(await ConsolidatedInvoiceReview({ companyId, billingMonth: month, customerId: null, canApprove, feeLockedInvoiceId }))
 }
 
@@ -51,6 +51,11 @@ it('erbjuder makulering bara för det stoppade utkastet och den som får atteste
   expect(await show(invoiceId)).toContain(text)
   expect(await show(null)).not.toContain(text)
   expect(await show(invoiceId, false)).not.toContain(text)
+  expect(await show(null, true, { invoiceFeeLocked: true })).toContain(text)
+  const cancelled = await show(null, true, { status: 'cancelled', invoiceFeeLocked: true })
+  expect(cancelled).toContain(text); expect(cancelled).toContain('Utkastet är avbrutet'); expect(cancelled).not.toContain('Attestera samlingsfaktura')
+  expect(await show(null, true, { status: 'cancelled' })).not.toContain(text)
+  expect(await show(null, true, { status: 'issued', invoiceNumber: 'F1-0001', invoiceFeeLocked: true })).not.toContain(text)
 })
 it('makulerar i det egna bolaget med personens motivering', async () => {
   port.rpc.mockResolvedValue({ data: { invoiceId } })
