@@ -8,7 +8,7 @@ import {
 setupLateValueScope(['20270120190001_late_grant_set', '20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason', '20270120190004_periodic_customer_change',
   '20270120646001_e66_point_delivery', '20270120652001_e66_request_point_delivery', '20270120653001_e66_stuck_delivery_decisions', '20270120653101_e66_newer_file_other_period',
   '20270120653201_e66_reply_after_unrequested_file', '20270120654001_e66_series_outcomes', '20270120654101_e66_reply_before_use', '20270120659201_sharing_metering_values',
-  '20270120672001_e66_service_company_series', '20270120672101_e66_older_file_after_decisions'])
+  '20270120672001_e66_service_company_series', '20270120672101_e66_older_file_after_decisions', '20270120676401_e66_product_not_assigned'])
 setupApproval()
 
 // One Stockholm winter day. Give each quarter a distinct quantity, so the

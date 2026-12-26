@@ -33,15 +33,16 @@ export async function reportE66Stop(input: {
 export async function holdE66WithSeveralSeries(message: EdielMessageRow, actorUserId: string): Promise<boolean> {
   if (message.direction !== 'inbound' || message.environment !== 'production' || message.message_family !== 'UTILTS' ||
       message.message_code !== 'E66' || !message.company_id || !message.raw_payload) return false
-  return openE66SeveralSeriesCase(message.company_id, message.id, actorUserId)
+  return outsideSteps('gridex_hold_e66_outside_steps_v1', message.company_id, message.id, actorUserId)
 }
 
-/** Opens the case for a stored E66 with several series that the steps do not own. False for one series. */
-export async function openE66SeveralSeriesCase(companyId: string, sourceId: string, actorUserId: string): Promise<boolean> {
-  const { data, error } = await rpc('gridex_hold_e66_outside_steps_v1', {
-    p_company: companyId, p_source: sourceId, p_actor: actorUserId,
-  })
-  if (error) throw new Error(`e66_several_series_hold_failed:${error.message}`)
-  if (typeof data !== 'boolean') throw new Error('e66_several_series_hold_invalid')
+/** Opens a case when the direct path has accepted a series but not stored it. False when no case is open. */
+export const openE66NotStoredCase = (companyId: string, sourceId: string, actorUserId: string): Promise<boolean> =>
+  outsideSteps('gridex_open_e66_not_stored_case_v1', companyId, sourceId, actorUserId)
+
+async function outsideSteps(name: string, companyId: string, sourceId: string, actorUserId: string): Promise<boolean> {
+  const { data, error } = await rpc(name, { p_company: companyId, p_source: sourceId, p_actor: actorUserId })
+  if (error) throw new Error(`e66_outside_steps_failed:${error.message}`)
+  if (typeof data !== 'boolean') throw new Error('e66_outside_steps_invalid')
   return data
 }

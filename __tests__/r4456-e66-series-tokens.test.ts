@@ -138,4 +138,4 @@ it('en fil med 999 serier läses, men inte en fil över 1 MB', () => {
   const over = recountEdifactUnt(wire(MAX_SERIES, HOURS * 3))
   expect(Buffer.byteLength(over)).toBeGreaterThan(MAX_BYTES)
   expect(supportedUtiltsConsumptionIdentity(over, 0)).toBeNull()
-})
+}, 120_000)

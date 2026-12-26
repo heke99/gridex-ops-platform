@@ -42,6 +42,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120659201_sharing_metering_values')
   await applyForwardMigration(db, '20270120672001_e66_service_company_series')
   await applyForwardMigration(db, '20270120672101_e66_older_file_after_decisions')
+  await applyForwardMigration(db, '20270120676401_e66_product_not_assigned')
   await db.exec(`create or replace function public.gridex_ediel_smode_now_v1() returns timestamptz language sql stable as $$ select current_setting('test.smode_now')::timestamptz $$;
     create or replace function gridex_ediel_ack_replay.require_current_source_role_v2(c uuid, env text, source_id uuid) returns jsonb language sql as
       $$ select case c when '${A}' then '${JSON.stringify(context(A))}'::jsonb else '${JSON.stringify(context(B))}'::jsonb end || jsonb_build_object('environment', env) $$;
@@ -130,15 +131,15 @@ it('svarar som förut när det inte finns någon energidelning', async () => {
   await refused()
 })
 
-it.each<[string, Own, Values]>([
+it.each<[string, Own, Values, string?]>([
   ['annat bolag', { company: B }, {}],
   ['annan miljö', { env: 'production' }, {}],
   ['annan nätägare', { dso: '11111' }, {}],
   ['annan anläggning', { point: OTHER }, {}],
-  ['annan produkt', {}, { product: '8716867000016' }],
-])('ger ingen rätt för %s', async (_name, own, received) => {
+  ['annan produkt', {}, { product: '8716867000016' }, 'ediel_periodic_reason_object_product_not_assigned'],
+])('ger ingen rätt för %s', async (_name, own, received, holdReason = 'ediel_periodic_reason_object_not_assigned') => {
   await sharing(own)
-  expect(await values(received)).toMatchObject({ status: 'held', holdReason: 'ediel_periodic_reason_object_not_assigned' })
+  expect(await values(received)).toMatchObject({ status: 'held', holdReason })
   await refused(received)
 })
 
@@ -234,6 +235,23 @@ it.each([true, false])('ett gammalt uppdrag utan eget tillstånd stoppar inte en
     values($1,$2,$9,$3,$4,$5,$6,'test','V','energidelning',$7,$8,array['quantity'],'2026-01-01Z',null,'2026-01-01Z','active',1)`, [id(60), A, PROVIDER, PROFILE, CUSTOMER[A], NETWORK, [POINT], [PRODUCT], B])
   if (exists) await sharing()
   expect(await values()).toMatchObject(exists ? { status: 'qualified' } : { status: 'held', holdReason: 'ediel_periodic_reason_current_contract_source_fact_required' })
+})
+
+const GAS = '8716867000016', PERIOD = 'ediel_periodic_reason_object_period_not_assigned', WRONG_PRODUCT = 'ediel_periodic_reason_object_product_not_assigned'
+it.each<[string, Array<{ product: string, start?: string, status?: string }>, Own | null, string]>([
+  ['produkten finns inte i uppdraget', [{ product: GAS }], null, WRONG_PRODUCT],
+  ['varken produkten eller perioden finns i uppdraget', [{ product: GAS, start: '2027-06-01Z' }], null, WRONG_PRODUCT],
+  ['uppdraget med en annan produkt väntar', [{ product: GAS, status: 'held' }], null, WRONG_PRODUCT],
+  ['produkten finns men perioden är fel', [{ product: PRODUCT, start: '2027-06-01Z' }], null, PERIOD],
+  ['produkten finns i ett uppdrag för en annan period', [{ product: GAS }, { product: PRODUCT, start: '2027-06-01Z' }], null, PERIOD],
+  ['uppdraget med produkten väntar', [{ product: PRODUCT, status: 'held' }], null, 'ediel_periodic_reason_assignment_pending_approval'],
+  ['energidelningen har produkten för en annan period', [{ product: GAS }], { start: '2027-05-25T23:00:00Z' }, PERIOD],
+])('skiljer anläggning, produkt och period åt: %s', async (_name, assignments, shared, holdReason) => {
+  for (const [i, own] of assignments.entries()) await seed(`insert into ediel_service_assignments(id,company_id,beneficiary_company_id,provider_actor_id,actor_profile_id,customer_id,dso_actor_id,environment,mode,purpose,object_ids,product_ids,field_sets,data_start,data_end,valid_from,status,scope_basis_version)
+    values($1,$2,$9,$3,$4,$5,$6,'test','V','energidelning',$7,$8,array['quantity'],$10,null,'2026-01-01Z',$11,1)`,
+  [id(60 + i), A, PROVIDER, PROFILE, CUSTOMER[A], NETWORK, [POINT], [own.product], B, own.start ?? '2026-01-01Z', own.status ?? 'active'])
+  if (shared) await sharing(shared)
+  expect(await values()).toMatchObject({ status: 'held', holdReason, expectedReasons: [] })
 })
 
 it('avgör varje serie för sig när filen har flera', async () => {

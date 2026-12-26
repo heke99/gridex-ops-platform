@@ -285,6 +285,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_note_e66_request_deviation_v1: { args: () => ({ p_reason: 'unknown_reference' }), prepare: () => qualification },
   gridex_e66_without_contrl_v1: { prepare: () => receivedE66 }, gridex_set_e66_stop_v1: { args: () => ({ p_stopped: true }), prepare: () => `${receivedE66}; delete from gridex_e66_intake.stopped_sources` },
   gridex_hold_e66_outside_steps_v1: { prepare: () => receivedE66 },
+  gridex_open_e66_not_stored_case_v1: { prepare: () => receivedE66 },
   gridex_hold_e66_request_correlation_v1: { args: () => ({ p_hold: { reason: 'missing_reference' } }), prepare: () => qualification },
   gridex_finish_e66_technical_rejection_v1: { args: pick => ({ p_ack: pick('ediel_messages') }), prepare: () => qualification },
   gridex_e66_reply_may_queue_v1: { prepare: () => receivedE66 },
