@@ -68,32 +68,44 @@ export async function prepareDurableE66Work(input: SchedulerInput) {
     args: { p_environment: SchedulerInput['environment']; p_mailboxes: string[]; p_company: string | null;
       p_actor: string; p_sources: string[]; p_limit: number },
   ) => Outcome
-  const schedule = (limit: number) => rpc('gridex_prepare_e66_scheduler_v1', {
+  const schedule = (sources: string[], limit: number) => rpc('gridex_prepare_e66_scheduler_v1', {
     p_environment: input.environment, p_mailboxes: input.mailboxIds, p_company: input.companyId,
-    p_actor: input.actorUserId, p_sources: input.sourceIds, p_limit: limit,
+    p_actor: input.actorUserId, p_sources: sources, p_limit: limit,
   })
-  let result = await schedule(100)
-  // Until 20270120663001 is applied the database takes at most 12 companies at a time.
-  if (result.error?.message === 'e66_scheduler_scope_required') result = await schedule(12)
-  if (result.error) throw new Error(`e66_schedule_read_failed:${result.error.message}`)
-  const receipt = asRecord(result.data)
-  if (!Array.isArray(receipt.scopes) || receipt.scopes.length > 100 || !Array.isArray(receipt.ownedSources)) {
-    throw new Error('e66_schedule_read_invalid')
-  }
   const knownMailboxes = new Set(input.mailboxIds)
-  const knownSources = new Set(input.sourceIds)
-  const scopes = receipt.scopes.map((row): DurableE66Scope => {
-    const { companyId, mailboxId } = asRecord(row)
-    if (typeof companyId !== 'string' || !uuid.test(companyId) || (input.companyId && companyId !== input.companyId) ||
-        typeof mailboxId !== 'string' || !knownMailboxes.has(mailboxId)) throw new Error('e66_schedule_scope_invalid')
-    return { companyId, mailboxId, actorUserId: input.actorUserId, environment: input.environment }
-  })
+  const sources = [...new Set(input.sourceIds)]
+  const scopes = new Map<string, DurableE66Scope>()
   const ownedSources = new Set<string>()
-  for (const sourceId of receipt.ownedSources) {
-    if (typeof sourceId !== 'string' || !knownSources.has(sourceId)) throw new Error('e66_schedule_source_invalid')
-    ownedSources.add(sourceId)
+  let limit = 100
+  // The scheduler accepts 500 source IDs per call, including split messages.
+  // Due work is independent of the IDs and must be read even for an empty inbox.
+  const batchSize = 500
+  for (let start = 0; start < Math.max(1, sources.length); start += batchSize) {
+    const batch = sources.slice(start, start + batchSize)
+    let result = await schedule(batch, limit)
+    // Until 20270120663001 is applied the database takes at most 12 companies at a time.
+    if (limit === 100 && result.error?.message === 'e66_scheduler_scope_required') {
+      limit = 12
+      result = await schedule(batch, limit)
+    }
+    if (result.error) throw new Error(`e66_schedule_read_failed:${result.error.message}`)
+    const receipt = asRecord(result.data)
+    if (!Array.isArray(receipt.scopes) || receipt.scopes.length > limit || !Array.isArray(receipt.ownedSources)) {
+      throw new Error('e66_schedule_read_invalid')
+    }
+    for (const row of receipt.scopes) {
+      const { companyId, mailboxId } = asRecord(row)
+      if (typeof companyId !== 'string' || !uuid.test(companyId) || (input.companyId && companyId !== input.companyId) ||
+          typeof mailboxId !== 'string' || !knownMailboxes.has(mailboxId)) throw new Error('e66_schedule_scope_invalid')
+      scopes.set(`${companyId}:${mailboxId}`, { companyId, mailboxId, actorUserId: input.actorUserId, environment: input.environment })
+    }
+    const knownSources = new Set(batch)
+    for (const sourceId of receipt.ownedSources) {
+      if (typeof sourceId !== 'string' || !knownSources.has(sourceId)) throw new Error('e66_schedule_source_invalid')
+      ownedSources.add(sourceId)
+    }
   }
-  return { scopes, ownedSources }
+  return { scopes: [...scopes.values()].slice(0, limit), ownedSources }
 }
 
 async function finishSealedE66Request(scope: DurableE66Scope) {
