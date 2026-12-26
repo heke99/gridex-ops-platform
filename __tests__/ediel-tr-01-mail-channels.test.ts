@@ -34,7 +34,9 @@ afterEach(() => vi.unstubAllEnvs())
 it('TR-01 sends the configured counterpart and exact compiled MIME through Ediel SMTP', async () => {
   expect(await sendEdielEmail(ediel, entry)).toMatchObject({ accepted: [ediel.to], response: '250 queued as OBSERVED-ONLY' })
   expect(io.transport).toHaveBeenCalledWith({ host: 'smtp.example.invalid', port: 587, secure: false, requireTLS: true,
-    auth: { user: 'synthetic-user', pass: 'synthetic-local-only' }, tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' } })
+    auth: { user: 'synthetic-user', pass: 'synthetic-local-only' }, tls: { rejectUnauthorized: true, minVersion: 'TLSv1.2' },
+    // 25.31: en tyst mejlserver får inte hålla en körning.
+    connectionTimeout: 30_000, greetingTimeout: 30_000, socketTimeout: 120_000 })
   const archived = io.archive.mock.calls[0][0] as Buffer
   expect(archived.toString()).toContain('X-Gridex-Mail-Lane: ediel-strato')
   expect(archived.toString()).toContain('Content-Disposition: attachment; filename=message.edi')
@@ -45,7 +47,7 @@ it('TR-01 sends the configured counterpart and exact compiled MIME through Ediel
 
 it('TR-01 keeps application notifications on the actual Resend provider', async () => {
   expect(await sendApplicationEmail(application)).toEqual({ providerMessageId: 'application-provider-id', status: 'sent' })
-  expect(io.resend).toHaveBeenCalledWith(expect.objectContaining(application))
+  expect(io.resend).toHaveBeenCalledWith(expect.objectContaining(application), { signal: expect.any(AbortSignal) })
   expect(io.smtp).not.toHaveBeenCalled()
   expect(io.transport).not.toHaveBeenCalled()
   expect(io.archive).not.toHaveBeenCalled()
