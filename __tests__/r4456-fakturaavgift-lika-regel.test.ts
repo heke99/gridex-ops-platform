@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { expect, it } from 'vitest'
-import { invoiceFeeRefused, isInvoiceFeeComponent } from '@/lib/customer-contracts/invoiceFeeRule'
+import { invoiceFeeRefused, isInvoiceFeeComponent, lockedLinesHaveInvoiceFee } from '@/lib/customer-contracts/invoiceFeeRule'
 function feeDefinition() {
   const sql = readFileSync('supabase/migrations/20270120676101_fee_billed_on_invoice.sql', 'utf8')
   return sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.gridex_is_invoice_fee_component_v1'), sql.indexOf('REVOKE ALL ON FUNCTION public.gridex_is_invoice_fee_component_v1'))
@@ -71,6 +71,41 @@ it('prövar avgiftens ändamål även när prisraden har flera namn', async () =
       const refused = invoiceFeeRefused({ invoiceFeeSek: 0, components: [{ ...component, amount: 19 }] })
       expect.soft({ component: isInvoiceFeeComponent(component), db: result.rows[0].fee, refused }, JSON.stringify(component))
         .toEqual({ component: expected, db: expected, refused: expected })
+    }
+  } finally { await db.close() }
+})
+
+it('känner igen samma avgift i ett eller två fält vid månadsdebitering och i låst pris', async () => {
+  const names = [
+    'Pappersfaktura', 'Pappersfakturaavgift', 'Avgift för pappersfaktura', 'Faktureringsavgift',
+    'Fakturaadministrationsavgift', 'Aviavgift', 'Aviseringsavgift', 'Invoice fee', 'Paper invoice',
+    'Avgift för faktura', 'Avgift för varje faktura', 'Avgift för slutfakturan', 'Avgift för fakturering',
+    'Avgift för att fakturera dig', 'Avgift för fakturahantering', 'Avgift för din faktura faktureras månadsvis',
+    'Avgift för e-faktura faktureras på slutfakturan', 'Avgift för kopia på faktura', 'Avgift för utskick av faktura',
+    'Avgift för utskick på papper av faktura', 'Avgift för faktura på papper', 'Avgift för pappersfaktura på slutfakturan',
+    'Faktura Avgift', 'E-faktura Administrationsavgift', 'Fakturaavgift per månad', 'Pappersavgift',
+  ]
+  const db = new PGlite()
+  try {
+    await db.exec(feeDefinition())
+    for (const name of names) {
+      const words = name.split(' ')
+      for (let split = 1; split <= words.length; split++) {
+        const description = words.slice(0, split).join(' ')
+        const metadata = { customer_name: words.slice(split).join(' ') }
+        const stored = { component_type: 'fixed_monthly_fee', name: description, metadata }
+        const offer = { component_code: 'monthly_fee', name: description, label: metadata.customer_name, amount: 19 }
+        const locked = { line_type: stored.component_type, description, amount_ex_vat: 19, metadata }
+        const sql = await db.query<{ fee: boolean }>(
+          'select public.gridex_is_invoice_fee_component_v1(value) fee from jsonb_array_elements($1::jsonb)',
+          [JSON.stringify([offer, stored])],
+        )
+        expect.soft({
+          offer: invoiceFeeRefused({ invoiceFeeSek: 0, components: [offer] }),
+          locked: lockedLinesHaveInvoiceFee([locked]),
+          db: sql.rows.map(row => row.fee),
+        }, JSON.stringify(offer)).toEqual({ offer: true, locked: true, db: [true, true] })
+      }
     }
   } finally { await db.close() }
 })
