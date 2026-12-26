@@ -2,6 +2,7 @@ import { isInvoiceFeeComponent } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
 import type { PriceComponent } from "@/lib/pricing/types";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
 type Row = Record<string, unknown>;
 const isObject = (value: unknown): value is Row => Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -40,8 +41,8 @@ export async function checkLockedAdditions<Line extends Row>(input: { companyId:
   const contractId = input.underlay.customer_contract_id ?? input.underlay.contract_id;
   let contract: Row = {};
   if (typeof contractId === "string") {
-    const { data, error } = await supabaseService.from("customer_contracts").select("price_snapshot,price_plan_version_id")
-      .eq("company_id", input.companyId).eq("id", contractId).maybeSingle();
+    const { data, error } = await tenantSelect(input.companyId, "customer_contracts", "price_snapshot,price_plan_version_id").eq("id", contractId)
+      .maybeSingle<{ price_snapshot: unknown; price_plan_version_id: string | null }>();
     if (error) throw error;
     contract = isObject(data) ? data : {};
   }
