@@ -123,8 +123,8 @@ const kernelPath = 'lib/ediel/core/kernel.ts'
 const kernelRevision = '231b9ef84e5a9c5e737c44dc9d72dd33edb0b56c'
 const expectedBaseKernel: GitInput = {mode: '100644', git_blob_oid: 'e768195621f24838e59274ea09b50031d00a978f',
   sha256: 'e375037eccec1bd140faeee524b86cc5ff9eec8b165e63c0cc9e8f4dcd5cc7b1'}
-const expectedCurrentKernel: GitInput = {mode: '100644', git_blob_oid: '39708960746ca008cc2fcb389ddb7e799d00cb78',
-  sha256: '607eae3480d5e4ce88949fd21a12475b17ed8e9f41c75e51706e20ff6acc3617'}
+const expectedCurrentKernel: GitInput = {mode: '100644', git_blob_oid: 'fe55255903fde4f36b390896adb0e7fab6712c96',
+  sha256: '2ff6518dedb53dd1d9dff298c7f1baa2c50dc7db9fd7111870a2b363a710bbd8'}
 const kernelLegacyPath = 'lib/ediel/core/kernelLegacy.ts'
 const expectedBaseKernelLegacy: GitInput = {mode: '100644', git_blob_oid: '7310ae00ef55e89ea85ef785a7f2540a7baf871d',
   sha256: 'b6680e10b8b743678b895804661a6e497740893bf778b274b871bfa34c3bab21'}

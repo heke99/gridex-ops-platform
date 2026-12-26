@@ -293,6 +293,11 @@ it.each(['historical', 'current'] as const)('admits only the declared %s aliases
   const config = await load(phase)
   expect(config.resolve?.alias).toContainEqual({find: '@', replacement: phase === 'historical' ? baseRoot : root})
 })
+it('rejects the pre-deadline kernel as the current root even with both previous identifiers', async () => {
+  identities[kernel].root.git_blob_oid = '39708960746ca008cc2fcb389ddb7e799d00cb78'
+  identities[kernel].root.sha256 = '607eae3480d5e4ce88949fd21a12475b17ed8e9f41c75e51706e20ff6acc3617'
+  await expect(load('current')).rejects.toThrow('db01_native_exact_kernel_basis_required')
+})
 it.each(['mode', 'git_blob_oid', 'sha256'] as const)('refuses a changed kernel %s even with self-consistent forged receipt fields', async field => {
   identities[kernel].root[field] = field === 'mode' ? '100755' : 'f'.repeat(field === 'sha256' ? 64 : 40)
   await expect(load('current')).rejects.toThrow('db01_native_exact_kernel_basis_required')
