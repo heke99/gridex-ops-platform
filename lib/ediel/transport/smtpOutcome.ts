@@ -21,6 +21,49 @@ export class SmtpCertificateRejectedBeforeSmtpError extends Error {
   }
 }
 
+/**
+ * The file certainly never left us: no SMTP byte was sent. `before_implicit_tls` is a refused, unresolved or
+ * broken connection to the server. `before_provider_call` is a local fault before the connection was tried.
+ */
+export class SmtpUnsentError extends Error {
+  readonly code = 'ediel_smtp_unsent'
+  constructor(readonly phase: 'before_implicit_tls' | 'before_provider_call', cause: unknown) {
+    const detail = cause instanceof Error ? cause.message || (cause as NodeJS.ErrnoException).code : null
+    super(detail || 'ediel_smtp_unsent', { cause })
+    this.name = 'SmtpUnsentError'
+  }
+}
+
+// Codes about the size, the parameters or the command order concern the letter, not the sender.
+const letterCodes = new Set([452, 500, 501, 502, 503, 504, 552, 555])
+
+/**
+ * The server refused the whole mailbox before it was given a recipient or any content: the greeting, the login (535) or
+ * the sender. No message has left us. gridex_ediel_transport.is_mailbox_refusal_v1 applies the same rule to the journal.
+ */
+export function isMailboxRefusal(evidence: { smtpCode: number | null; error: { command?: unknown; responseCode?: unknown; response?: unknown } }): boolean {
+  const { command, responseCode, response } = evidence.error
+  if (typeof responseCode !== 'number' || responseCode < 400 || responseCode > 599 || evidence.smtpCode !== responseCode
+    || typeof response !== 'string' || response.slice(0, 3) !== String(responseCode) || typeof command !== 'string') return false
+  return /^(?:CONN|EHLO|HELO|LHLO|STARTTLS|AUTH(?: [A-Z0-9-]+)?)$/.test(command) || (command === 'MAIL FROM' && !letterCodes.has(responseCode))
+}
+
+/** The settings of the mailbox are missing or wrong, so no connection was tried. */
+export class SmtpConfigurationError extends Error {
+  readonly code = 'ediel_smtp_configuration_invalid'
+  constructor(message: string) {
+    super(message)
+    this.name = 'SmtpConfigurationError'
+  }
+}
+
+/** The mail library resolves the host name and opens the connection before it speaks SMTP. */
+export function isSmtpConnectFailure(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const { code, command, syscall, responseCode } = error as Record<string, unknown>
+  return !responseCode && (syscall === 'connect' || (code === 'EDNS' && command === 'CONN'))
+}
+
 // Plain database messages can contain row values. Keep a closed code category
 // and the original cause; observation must not undo SMTP uncertainty.
 function smtpUncertainCauseMessage(cause: unknown): string {
@@ -71,6 +114,8 @@ function smtpUncertainCauseMessage(cause: unknown): string {
 
 export class SmtpDeliveryUncertainError extends Error {
   readonly code = 'ediel_delivery_uncertain'
+  /** The journal did not answer when the attempt asked to start, so SMTP was never called. Only the journal may clear it. */
+  smtpNeverCalled = false
   constructor(cause: unknown, readonly smtpMessageId: string | null = null) {
     super(smtpUncertainCauseMessage(cause), { cause })
     this.name = 'SmtpDeliveryUncertainError'
@@ -79,6 +124,7 @@ export class SmtpDeliveryUncertainError extends Error {
 
 export function isSmtpDeliveryUncertain(error: unknown): boolean {
   if (error instanceof SmtpDeliveryUncertainError) return true
+  if (error instanceof SmtpUnsentError) return false
   if (!error || typeof error !== 'object') return false
   const smtp = error as { code?: unknown; command?: unknown; responseCode?: unknown; syscall?: unknown }
   // SMTP's explicit negative response is different from losing the response.

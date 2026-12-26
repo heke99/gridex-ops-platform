@@ -22,6 +22,7 @@ import {
   resolvePublicContractOffer,
   type PublicContractOffer,
 } from "@/lib/website/publicContracts";
+import { OFFER_INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule";
 import { fixedPriceOreForArea } from "@/lib/pricing/fixedAreaPricing";
 import { resolveQuotePublicContractOffer } from "@/lib/website/quotePublicOfferRead";
 import { websiteSettlementForContract } from "@/lib/pricing/websiteSettlement";
@@ -511,6 +512,14 @@ export async function calculateOfferQuote(input: {
       "offer_reference",
     );
   }
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: invoiceFeeReadiness.amount })) {
+    throw new OfferQuoteError(
+      OFFER_INVOICE_FEE_REFUSED_MESSAGE,
+      "invoice_fee_not_allowed",
+      422,
+      "offer_reference",
+    );
+  }
 
   const canonical = buildCanonicalContractSnapshot({
     contractType: offer.contract_type,
@@ -567,6 +576,11 @@ export async function calculateOfferQuote(input: {
           selectedComponents: commercialSelection.components,
         })
       : frozenPriceComponents;
+  // Mallens egna tillägg har kvar villkoren, till exempel att avgiften bara gäller faktura på papper.
+  const templateAdditions = commercialModel?.components ?? exactSnapshot.commercial_components;
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: null, components: [...exactPriceComponents, ...(Array.isArray(templateAdditions) ? templateAdditions : [])] })) {
+    throw new OfferQuoteError(OFFER_INVOICE_FEE_REFUSED_MESSAGE, "invoice_fee_not_allowed", 422, "offer_reference");
+  }
   const snapshotSchema = canonicalSnapshotSchema(exactSnapshot);
   const pricingInterval = quotePricingInterval(offer.contract_type, exactSnapshot);
   const settlement = websiteSettlementForContract({

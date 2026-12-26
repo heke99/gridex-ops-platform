@@ -1,6 +1,20 @@
 // Local native-fixture allocation only. Production identity constraints stay authoritative.
 import {isValidSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
 
+/** The native fixtures sign contracts with an invoice fee and stand for agreements made earlier.
+ * The database refuses such an agreement when it is signed today or later (gridex_consumer_invoice_fee_refused_v1), and the signing
+ * command stamps the real time. The disposable replay therefore turns that single rule off. The rule itself is
+ * proven in __tests__/r4456-konsument-fakturaavgift-sql.test.ts. */
+export const EARLIER_AGREEMENTS_SQL = `DO $earlier_agreements$
+ BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(2027010101);
+  IF EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public' AND p.proname='gridex_consumer_invoice_fee_refused_v1' AND p.prosrc IS DISTINCT FROM 'SELECT false') THEN
+   CREATE OR REPLACE FUNCTION public.gridex_consumer_invoice_fee_refused_v1(p_contract public.customer_contracts, p_agreed_at timestamptz) RETURNS boolean
+    LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS 'SELECT false';
+  END IF;
+ END $earlier_agreements$;`
+
 /** Apply the original synthetic legal fields once and return the actual stored
  * organisation number. Only the exact occupied-company-org constraint permits
  * trying the next supplied valid candidate; every other SQL failure propagates. */
@@ -30,6 +44,7 @@ export function nativeFixtureCompanyIdentitySql(companyId:string,organizationNum
   END LOOP;
   IF NOT assigned THEN RAISE EXCEPTION 'native_fixture_company_org_candidates_exhausted';END IF;
  END $native_fixture_company_org$;
+ ${EARLIER_AGREEMENTS_SQL}
  SELECT to_jsonb(org_number) FROM public.companies WHERE id='${companyId}'::uuid;
  COMMIT;`
 }

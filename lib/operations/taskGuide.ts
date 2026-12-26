@@ -7,6 +7,7 @@ const labels: Readonly<Record<string, string>> = {
   waiting_new_business: 'Väntar på godkänt aktörstest',
   ediel_actor_test_watch: 'Aktörstest inte godkänt',
   ediel_response_risk: 'Hotad svarstid i Ediel',
+  ediel_outbox_unsent: 'Ediel-meddelande som inte har sänts',
   ediel_brp_loss_obstacle: 'Hinder för återställt balansansvar',
   ediel_brp_loss_restore: 'Återställ balansansvar',
   ediel_brp_loss_overdue: 'Fristen för återställt balansansvar har passerat',
@@ -17,6 +18,10 @@ const labels: Readonly<Record<string, string>> = {
   ediel_service_permission_source_held: 'Underlag för tillstånd saknas',
   cancelled_permission_request: 'Annullerad tillståndsbegäran',
   send_z18_market_termination: 'Uppsägning av tillstånd',
+  energy_sharing_end_review: 'Avslut av energidelning behöver kontrolleras',
+  energy_sharing_request_unanswered: 'Svar om energidelning saknas',
+  energy_sharing_request_again: 'Energidelning måste begäras på nytt',
+  energy_sharing_end_unanswered: 'Bekräftelse på avslutad energidelning saknas',
   customer_data_review: 'Kontroll av kunduppgifter',
   inbound_ediel_mail_review: 'Uppföljning av Ediel-meddelande',
   production_vat_status: 'Momsuppgift för producent',
@@ -55,6 +60,7 @@ export function taskTarget(task: Source): TaskTarget | null {
   if (type.startsWith('last_resort_') || type === 'ediel_supply_reception') return null // Dedicated decision links on this task.
   if ((type.startsWith('ediel_') || type === 'inbound_ediel_mail_review') && isUuid(data?.edielMessageId))
     return link('/admin/messages/'+data.edielMessageId, 'Öppna meddelandet')
+  if (type.startsWith('energy_sharing_')) return link('/admin/ediel/energy-sharing', 'Öppna energidelning')
   if (!isUuid(customer)) return null
   const card = '/admin/customers/'+customer
   if (type.startsWith('production_')) return link(card+'?tab=profile', 'Öppna moms och självfakturering')

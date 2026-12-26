@@ -272,7 +272,7 @@
    "evidence": [
     "app/admin/contracts/page.tsx:916#const admin = await requireAdminPageAccess({ anyOf: [\"contra",
     "app/admin/contracts/page.tsx:974#if (!scope.companyId) {",
-    "app/admin/contracts/page.tsx:241#.eq(\"company_id\", companyId)"
+    "app/admin/contracts/page.tsx:254#.eq(\"company_id\", companyId)"
    ],
    "coverage": "COVERED",
    "tests": [
@@ -435,9 +435,9 @@
    "table": "customer_invoices",
    "expected": "error_page",
    "evidence": [
-    "app/admin/billing/invoices/[id]/page.tsx:78#const companyId = scope.companyId",
+    "app/admin/billing/invoices/[id]/page.tsx:83#const companyId = scope.companyId",
     "app/admin/billing/invoices/[id]/page.tsx:86#const detail = await getInvoiceReviewDetail({ companyId, inv",
-    "app/admin/billing/invoices/[id]/page.tsx:108#invoice.company_id === companyId && detail.item.company_id ="
+    "app/admin/billing/invoices/[id]/page.tsx:114#invoice.company_id === companyId && detail.item.company_id ="
    ],
    "coverage": "COVERED",
    "tests": [
@@ -1137,8 +1137,8 @@
    "table": "metering_values",
    "expected": "own_only",
    "evidence": [
-    "lib/partner-api/simple.ts:1156#const { customer, site } = await requireCustomerSite(context",
-    "lib/partner-api/simple.ts:1172#.eq('company_id', context.client.company_id)"
+    "lib/partner-api/simple.ts:1168#const { customer, site } = await requireCustomerSite(context",
+    "lib/partner-api/simple.ts:1184#.eq('company_id', context.client.company_id)"
    ],
    "coverage": "COVERED",
    "tests": [

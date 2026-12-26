@@ -76,6 +76,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
@@ -498,16 +499,15 @@ it('begäran gäller en annan punkt eller period, eller nämns inte: serien lagr
   const [a] = await points(1), own = { external: account.point, id: account.pointId }
   const otherPoint = await ownRequest(a, '20261114', '20261115'), otherPeriod = await ownRequest(own, '20261101', '20261102'), sent = [otherPoint, otherPeriod]
   const plain = single()
-  // En vanlig leverans för ett annat dygn än den öppna begäran är ingen avvikelse.
   send(plain)
   expect(await run(6)).toBe('[]')
   await expectAnswers(plain, positive(plain))
-  expect(await cases(plain)).toEqual([])
+  // 25.9c: en fil utan referens hindras aldrig av en öppen begäran. En person får veta att begäran står öppen.
+  expect(await cases(plain)).toEqual([expect.objectContaining({ status: 'open', reason: 'e66_open_request_not_referenced' })])
   for (const [cause, change] of [['point_mismatch', (w: string) => reply(otherPoint.reference, w)],
-    ['disjoint_period', (w: string) => reply(otherPeriod.reference, w)], ['missing_reference', (w: string) => w]] as const) {
+    ['disjoint_period', (w: string) => reply(otherPeriod.reference, w)]] as const) {
     // Varje fil rättar samma dygn och måste vara nyare än den förra.
     wait(180_000)
-    if (cause === 'missing_reference') sent.push(await ownRequest(own, '20261114', '20261115'))
     const payload = change(single())
     send(payload)
     expect(await run(6), cause).toBe('[]')

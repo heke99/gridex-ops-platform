@@ -31,6 +31,7 @@ vi.mock('@/lib/pricing/engine', async importOriginal => ({
   lockPricingPreview: record('lockPricingPreview'),
   calculatePricingPreviewForUnderlay: record('calculatePricingPreviewForUnderlay'),
 }))
+vi.mock('@/lib/pricing/lockFreshPreview', () => ({ lockFreshPricingPreview: record('lockFreshPricingPreview', { ok: true, pricingRunId: 'run' }) }))
 vi.mock('@/lib/billing/qualifyMixedE66Billing', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/qualifyMixedE66Billing')>(),
   qualifyMixedE66BillingBatch: record('qualifyMixedE66BillingBatch'),
@@ -39,7 +40,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: new Proxy({}, { get:
 
 type Post = (request: Request) => Promise<Response>
 const routes: Record<string, { load: () => Promise<{ POST: unknown }>; body: Row; command: string; idKey: string }> = {
-  'pricing/lock-preview': { load: () => import('@/app/api/internal/pricing/lock-preview/route'), body: { pricing_run_id: idA }, command: 'lockPricingPreview', idKey: 'pricingRunId' },
+  'pricing/lock-preview': { load: () => import('@/app/api/internal/pricing/lock-preview/route'), body: { pricing_run_id: idA }, command: 'lockFreshPricingPreview', idKey: 'pricingRunId' },
   'pricing/preview': { load: () => import('@/app/api/internal/pricing/preview/route'), body: { billing_underlay_id: idA }, command: 'calculatePricingPreviewForUnderlay', idKey: 'billingUnderlayId' },
   'pricing/reprice': { load: () => import('@/app/api/internal/pricing/reprice/route'), body: { billing_underlay_id: idA }, command: 'calculatePricingPreviewForUnderlay', idKey: 'billingUnderlayId' },
   'billing/qualify-mixed-e66': { load: () => import('@/app/api/internal/billing/qualify-mixed-e66/route'), body: { rawUnderlayId: idA }, command: 'qualifyMixedE66BillingBatch', idKey: 'rawUnderlayId' },

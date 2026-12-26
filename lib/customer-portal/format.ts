@@ -79,6 +79,20 @@ export function invoiceStatusLabel(status: string): string {
   return 'Okänd fakturastatus. Kontakta kundservice.'
 }
 
+/** Det kunden ska betala. Utan produktion är det fakturans belopp. */
+export function portalInvoiceAmount(invoice: { amount_inc_vat: number | null; amount_to_pay?: number | null }): number | null {
+  return invoice.amount_to_pay ?? invoice.amount_inc_vat
+}
+
+/** Inget att betala: fakturan är reglerad med kundens egen produktion. */
+export function isSettledByProduction(invoice: { status: string; amount_to_pay?: number | null }): boolean {
+  return invoice.amount_to_pay === 0 && !isCancelledOrCreditedInvoice(invoice.status)
+}
+
+export function portalInvoiceStatusLabel(invoice: { status: string; amount_to_pay?: number | null }): string {
+  return isSettledByProduction(invoice) ? 'Reglerad med produktion' : invoiceStatusLabel(invoice.status)
+}
+
 export function invoiceStatusTone(status: string): string {
   if (status === 'paid') return 'border-emerald-200 bg-emerald-50 text-emerald-700'
   if (status === 'overdue') return 'border-red-200 bg-red-50 text-red-700'

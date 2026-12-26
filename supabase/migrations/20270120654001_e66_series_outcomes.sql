@@ -4,6 +4,26 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 
+-- These functions are replaced whole. Stop if they are not the versions that this file was written from.
+DO $guard$
+DECLARE
+  item record;
+  found text;
+BEGIN
+  FOR item IN SELECT * FROM (VALUES
+    ('public.gridex_commit_e66_point_delivery_v1','d6829f9a5dc2e54c13831942995cbe3e'),
+    ('public.gridex_read_e66_point_delivery_v1','5f8102701cbf873ff95a92696c24e535'),
+    ('public.gridex_finish_e66_point_delivery_v1','05eae485c52f08f05331cb16305c0323'),
+    ('public.gridex_finish_e66_technical_rejection_v1','56f1d788544ff18d803205d83b6ec3f7'),
+    ('gridex_unattributed_intake.repeats_file_v1','705f9a9273aac8ee737ae88c7f2672b1')
+  ) AS predecessors(name,hash) LOOP
+    SELECT string_agg(md5(p.prosrc),' ') INTO found FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname||'.'||p.proname=item.name;
+    IF found IS DISTINCT FROM item.hash THEN RAISE EXCEPTION 'e66_series_predecessor_changed: % %',item.name,found; END IF;
+  END LOOP;
+END
+$guard$;
+
 -- The exact errors that the reply for a rejected series carries. With scope
 -- message the header is wrong and one reply rejects every series.
 CREATE TABLE gridex_e66_intake.point_rejections (
@@ -466,7 +486,6 @@ DECLARE
   w gridex_e66_intake.work;
   detail text:=CASE p_reason
     WHEN 'unknown_reference' THEN 'Filen anger en okänd referens till en begäran om mätvärden.'
-    WHEN 'missing_reference' THEN 'Filen anger ingen referens, men bolaget har en öppen begäran om mätvärden för punkten.'
     WHEN 'ambiguous_reference' THEN 'Filen anger flera referenser till begäran om mätvärden.'
     WHEN 'point_mismatch' THEN 'Filen anger en begäran om mätvärden som gäller en annan mätpunkt eller kund.'
     WHEN 'inactive_request' THEN 'Filen anger en begäran om mätvärden som inte är öppen.'

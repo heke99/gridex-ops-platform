@@ -438,6 +438,7 @@ export const partnerOpenApi = withPartnerRateLimitResponses({
           invoice_date: { type: ['string', 'null'], format: 'date' },
           due_date: { type: ['string', 'null'], format: 'date' },
           amount: { type: ['number', 'null'] },
+          amount_to_pay: { type: 'number', minimum: 0, description: 'Present only when compensation for the customer’s own electricity production has been deducted. This is what the customer pays; amount is the electricity invoice including VAT.' },
           currency: { type: ['string', 'null'], default: 'SEK' },
           status: { type: ['string', 'null'] },
         },

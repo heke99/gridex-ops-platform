@@ -22,11 +22,13 @@ vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForRe
 
 const account = 'a0000000-0000-4000-8000-00000000a001'
 const email = 'automation@example.invalid'
+const edielAccount = 'a0000000-0000-4000-8000-00000000a002'
+const edielEmail = 'ediel-automation@example.invalid'
 let db: PGlite
 
 const connect = (fault?: SqlFault) => Object.assign(io.service, pgliteServiceClient(() => db, fault ? { fault } : undefined), {
-  auth: { admin: { getUserById: async (id: string) => id === account
-    ? { data: { user: { id, email, email_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null }
+  auth: { admin: { getUserById: async (id: string) => id === account || id === edielAccount
+    ? { data: { user: { id, email: id === account ? email : edielEmail, email_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null }
     : { data: { user: null }, error: { message: 'User not found', status: 404 } } } },
 })
 const asOwner = async (sql: string, params: unknown[] = []) => {
@@ -52,13 +54,15 @@ beforeAll(async () => {
   }
   await db.query('insert into auth.users(id,email) values($1,$2)', [account, email])
   await db.query("insert into user_profiles(id,email,user_status) values($1,$2,'active')", [account, email])
+  await db.query("insert into user_profiles(id,email,user_status) values($1,$2,'active')", [edielAccount, edielEmail])
 }, 600_000)
 beforeEach(async () => {
   connect()
   vi.stubEnv('GRIDEX_AUTOMATION_USER_ID', account)
+  vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', edielAccount)
   for (const table of ['company_memberships', 'dashboard_alerts', 'admin_users', 'billing_automation_runs', 'automation_locks']) await asOwner(`delete from ${table}`)
   await asOwner("update user_profiles set user_status='active'")
-  await asOwner('update companies set is_active=true, billing_automation_enabled=true')
+  await asOwner('update companies set is_active=true, status=\'active\', billing_automation_enabled=true')
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks() })
 afterAll(async () => { await db?.close() })
@@ -156,4 +160,95 @@ it('säger vad som är fel med kontot och påstår aldrig klart när något inte
   expect(unread).toContain('Det gick inte att kontrollera om kontot är plattformsadministratör.')
   expect(unread).toContain('Det gick inte att kontrollera vilka bolag kontot är medlem i.')
   expect(unread).not.toMatch(/får köra för alla|är inte plattformsadministratör|test internal details/)
+}, 120_000)
+
+// r4456: 25.10
+it('visar om Ediel-kontot finns och är aktivt, för sig och utan id och e-post', async () => {
+  const both = await panel()
+  expect(both).toContain('Kontot finns och är aktivt.')
+  expect(both).toContain('Ediel-kontot finns och är aktivt.')
+  const seen = [both]
+  for (const [value, text] of [
+    ['', 'Ediel-kontot är inte inställt. Lägg in EDIEL_AUTOMATION_ACTOR_USER_ID i driftmiljön.'],
+    ['inte-ett-id', 'Ediel-kontot är fel inställt.'],
+    ['b0000000-0000-4000-8000-00000000b002', 'Det inställda Ediel-kontot finns inte.'],
+  ]) {
+    vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', value)
+    const html = await panel()
+    expect(html).toContain(text)
+    expect(html).toContain('Kontot finns och är aktivt.')
+    expect(html).not.toContain('Ediel-kontot finns och är aktivt.')
+    if (value) expect(html).not.toContain(value)
+    seen.push(html)
+  }
+  vi.stubEnv('EDIEL_AUTOMATION_ACTOR_USER_ID', edielAccount)
+  await asOwner("update user_profiles set user_status='disabled' where id=$1", [edielAccount])
+  const disabled = await panel()
+  expect(disabled).toContain('Ediel-kontots personalprofil är inte aktiv.')
+  await asOwner("update user_profiles set user_status='active'")
+  connect(({ target }) => { if (target === 'user_profiles') throw new Error('test internal details') })
+  const unread = await panel()
+  expect(unread).toContain('Ediel-kontot kunde inte kontrolleras.')
+  expect(unread).toContain('Automationskontot kunde inte kontrolleras.')
+  for (const html of [...seen, disabled, unread]) expect(html).not.toMatch(new RegExp(`${account}|${edielAccount}|${email}|test internal details`))
+}, 120_000)
+
+it.each([
+  ['bolaget är pausat', async () => asOwner("update companies set status='paused' where id=$1", [clientA.id])],
+  ['bolaget är avaktiverat', async () => asOwner('update companies set is_active=false where id=$1', [clientA.id])],
+  ['automatiken är avstängd', async () => asOwner('update companies set billing_automation_enabled=false where id=$1', [clientA.id])],
+  ['kontot är medlem men körningen kan inte starta', async () => {
+    await join(clientA.id)
+    connect(({ target }) => { if (target === 'gridex_begin_monthly_billing_run_v1') throw new Error('annat fel') })
+  }],
+  ['kontot är plattformsadministratör men körningen kan inte starta', async () => {
+    await asOwner("insert into admin_users(user_id,role,is_active) values($1,'platform_admin',true)", [account])
+    connect(({ target }) => { if (target === 'gridex_begin_monthly_billing_run_v1') throw new Error('annat fel') })
+  }],
+])('stänger ärendet vid nästa körning när %s, och bara det bolagets', async (_name, change) => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  await join(gridex.id)
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08' })
+  const status = async () => Object.fromEntries((await alerts()).map(row => [row.company_id, row.status]))
+  expect(await status()).toEqual({ [clientA.id]: 'open', [clientB.id]: 'open' })
+  await change()
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08' })
+  const admin = _name.includes('plattformsadministratör')
+  expect(await status()).toEqual({ [clientA.id]: 'resolved', [clientB.id]: admin ? 'resolved' : 'open' })
+}, 120_000)
+
+it('lämnar ärendet öppet när inget är ändrat, när behörigheten inte kan läsas och när en person kör', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientA.id })
+  const before = (await db.query('select id,status from dashboard_alerts')).rows
+  expect(before).toMatchObject([{ status: 'open' }])
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientA.id })
+  expect((await db.query('select id,status from dashboard_alerts')).rows).toEqual(before)
+
+  await join(clientA.id)
+  connect(({ target }) => { if (['company_memberships', 'gridex_begin_monthly_billing_run_v1'].includes(target)) throw new Error('test internal details') })
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08' })
+  expect((await db.query('select id,status from dashboard_alerts')).rows).toEqual(before)
+
+  connect()
+  await asOwner('update companies set billing_automation_enabled=false where id=$1', [clientA.id])
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', actorUserId: clientB.actor })
+  expect((await db.query('select id,status from dashboard_alerts')).rows).toEqual(before)
+  // En körning för ett annat bolag rör inte ärendet.
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientB.id })
+  expect((await db.query("select status from dashboard_alerts where company_id=$1", [clientA.id])).rows).toEqual([{ status: 'open' }])
+}, 120_000)
+
+// r4456: 25.18
+it('börjar med bolaget som väntat längst och startar inget nytt bolag när tiden är slut', async () => {
+  await join(gridex.id); await join(clientA.id); await join(clientB.id)
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: gridex.id })
+  await runMonthlyBillingAutomation({ billingMonth: '2026-08', companyId: clientB.id })
+  const order = (await runMonthlyBillingAutomation({ billingMonth: '2026-08', startBefore: Date.now() + 600_000 }))
+  expect(order).toMatchObject({ processed: 3, postponed: 0, results: [{ companyId: clientA.id }, { companyId: gridex.id }, { companyId: clientB.id }] })
+  const clock = vi.spyOn(Date, 'now')
+  io.prepare.mockImplementationOnce(async () => { clock.mockReturnValue(2_000_000_000_000_000); return { underlays: 1, created: 1, blocked: 0, failed: 0 } })
+  expect(await runMonthlyBillingAutomation({ billingMonth: '2026-07', startBefore: 1_999_999_999_999_999 })).toMatchObject({ processed: 1, postponed: 2, results: [{ companyId: clientA.id }] })
+  clock.mockRestore()
+  expect((await runMonthlyBillingAutomation({ billingMonth: '2026-07' })).results[0]).toMatchObject({ companyId: gridex.id })
 }, 120_000)

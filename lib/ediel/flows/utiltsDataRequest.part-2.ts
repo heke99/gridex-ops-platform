@@ -642,8 +642,12 @@ async function processInboundUtiltsMessageOnce(params: {
     await params.commitDurableE66MixedQualification(command,canonicalAssessmentId)
     return {message,matchedDataRequest:null,ackIds:[],durableQualificationCommitted:true}
   }
+  // Den stegvisa lagringen öppnar ärendet i databasen när filen är godkänd.
+  if (canonicalLinks.openRequestNotReferenced && !matchedPermission && !params.holdDurableE66RequestReview) {
+    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
+      message:'Kontrollera om filen även besvarar den öppna begäran om mätvärden för punkten.',payload:{code:'e66_open_request_not_referenced'}})
+  }
   if (requestReview && !persistRegistrationRejection &&
-      (requestReview.reason !== 'missing_reference' || !matchedPermission) &&
       ackPlan.contrlOutcome !== 'negative' && !ackPlan.shouldSendUtiltsErr &&
       (!ackPlan.shouldSendAperak || ackPlan.aperakOutcome === 'positive')) {
     if (params.holdDurableE66RequestReview) {

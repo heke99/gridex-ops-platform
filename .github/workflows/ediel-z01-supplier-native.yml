@@ -439,3 +439,8 @@ jobs:
           path: z01l-z01lk-native-evidence/
           if-no-files-found: error
           retention-days: 14
+      - name: Report a failed clean replay
+        if: failure()
+        uses: ./.github/actions/replay-failure
+        with:
+          name: ${{ github.job }}

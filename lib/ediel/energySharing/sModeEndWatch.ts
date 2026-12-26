@@ -4,6 +4,8 @@
 //    (prövas på nytt under låset per motpart och kund; ingen sändning sker här),
 // 2. gridex_ediel_smode_overdue_end_monitors_v1 – egna Z18S-avslut vars F327 passerats utan
 //    Z15S-svar (uteblivet svar).
+// Därefter, per miljö: gridex_energy_sharing_watch_tasks_v1 – en uppgift till bolaget när svar uteblir och när en
+// delning från före april aldrig hann begäras. Den gäller också bolag som inte har öppnat energidelning.
 // Före 2027-04-01 00:00 Europe/Stockholm körs ingenting. Databasen prövar på nytt datumgräns,
 // aktiveringsbevis och automationsaktörens behörighet för varje bolag; ett avslag redovisas.
 import { sModeEffectiveAt, type SModeRpc } from './sMode'
@@ -48,6 +50,25 @@ export async function runSModeEndWatch(deps: SModeEndWatchDeps, environments: re
   return { skipped: null, runs }
 }
 
+export type SharingTaskRun = { environment: SModeWatchEnvironment } & ({ ok: true, created: number, closed: number } | { ok: false, error: string })
+
+/** Uppgifter om uteblivna svar och begäranden som måste göras om. En miljö som misslyckas stoppar inte den andra. */
+export async function runSharingWatchTasks(deps: Pick<SModeEndWatchDeps, 'rpc' | 'now'>, environments: readonly SModeWatchEnvironment[]): Promise<SharingTaskRun[]> {
+  if (!sModeEffectiveAt(deps.now())) return []
+  const runs: SharingTaskRun[] = []
+  for (const environment of new Set(environments)) {
+    try {
+      const { data, error } = await deps.rpc('gridex_energy_sharing_watch_tasks_v1', { p_environment: environment })
+      if (error) throw new Error(error.message)
+      const counts = data as { created?: number, closed?: number } | null
+      runs.push({ environment, ok: true, created: Number(counts?.created ?? 0), closed: Number(counts?.closed ?? 0) })
+    } catch (error) {
+      runs.push({ environment, ok: false, error: error instanceof Error ? error.message : 'energy_sharing_watch_failed' })
+    }
+  }
+  return runs
+}
+
 /** Produktionsberoenden: tjänsteklient och den konfigurerade automationsaktören. */
 export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
   const [{ supabaseService }, { configuredEdielAutomationActorId }, { listActiveCompanies }] = await Promise.all([
@@ -78,5 +99,8 @@ export async function defaultSModeEndWatchDeps(): Promise<SModeEndWatchDeps> {
 /** Cron-ingången: före ikraftträdandet byggs inga beroenden och ingen databas läses. */
 export async function runDefaultSModeEndWatch(environments: readonly SModeWatchEnvironment[], now: Date = new Date()) {
   if (!sModeEffectiveAt(now)) return { skipped: 'before_effective_date' as const, runs: [] as SModeWatchRun[] }
-  return runSModeEndWatch(await defaultSModeEndWatchDeps(), environments)
+  const deps = await defaultSModeEndWatchDeps()
+  // Uppgifterna först: ett bolag vars bevakning misslyckas får inte dölja uteblivna svar.
+  const tasks = await runSharingWatchTasks({ ...deps, now: () => now }, environments)
+  return { ...await runSModeEndWatch(deps, environments), tasks }
 }

@@ -40,6 +40,7 @@ import {
   hasPermissionRequirement,
 } from "@/lib/admin/accessModel";
 import { toSafeContractError } from "@/lib/errors/safeActionErrors";
+import { OFFER_INVOICE_FEE_MESSAGE, offerHasInvoiceFee, zeroInvoiceFeeVersionHref } from "@/lib/customer-contracts/invoiceFeeRule";
 import ContractOfferAdminForm from "@/components/admin/contracts/ContractOfferAdminForm";
 import CustomerDisclosurePanel from "@/components/admin/customers/CustomerDisclosurePanel";
 import ContractDeleteControl from "@/components/admin/contracts/ContractDeleteControl";
@@ -930,6 +931,7 @@ export default async function AdminContractsPage({
     : [];
   const requestedCompanyId = firstSearchValue(resolvedSearchParams.company_id);
   const editOfferId = firstSearchValue(resolvedSearchParams.edit_offer);
+  const zeroInvoiceFee = Boolean(editOfferId) && firstSearchValue(resolvedSearchParams.invoice_fee) === "0";
   const diagnoseOfferId = firstSearchValue(
     resolvedSearchParams.diagnose_offer,
   );
@@ -1339,9 +1341,10 @@ export default async function AdminContractsPage({
 
           {scope.companyId ? (
             <ContractOfferAdminForm
-              key={`${scope.companyId}:${editOffer?.id ?? "new"}`}
+              key={`${scope.companyId}:${editOffer?.id ?? "new"}:${zeroInvoiceFee ? "0" : ""}`}
               companyId={scope.companyId}
               offer={editOffer}
+              zeroInvoiceFee={zeroInvoiceFee}
               portfolios={portfolioOptions}
             />
           ) : (
@@ -1560,6 +1563,12 @@ export default async function AdminContractsPage({
 
                       <td className="px-6 py-4">
                         <div className="grid gap-2">
+                          {offerHasInvoiceFee(offer) && scope.companyId && !["closed", "archived", "superseded"].includes(String(offer.lifecycle_status)) ? (
+                            <div className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                              <p>{OFFER_INVOICE_FEE_MESSAGE}</p>
+                              <Link href={zeroInvoiceFeeVersionHref(scope.companyId, offer.id)} className="font-black underline">Skapa version med 0 kr</Link>
+                            </div>
+                          ) : null}
                           {contractLifecycleAllows(offer.lifecycle_status, "edit_draft") ||
                           contractLifecycleAllows(offer.lifecycle_status, "create_version") ? (
                             <Link

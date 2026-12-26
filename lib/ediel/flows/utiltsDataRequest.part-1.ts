@@ -1174,6 +1174,8 @@ export type InboundUtiltsCanonicalLinks = {
   siteAndCustomer: Awaited<ReturnType<typeof matchSiteAndCustomerForMeteringPoint>>
   matchedDataRequest: GridOwnerDataRequestRow | null
   requestReview: E66RequestCorrelationReview | null
+  /** The file refers to no request, but one is open for the point. The values are stored and a person is told. */
+  openRequestNotReferenced?: boolean
   sentRequestPeriod: SentE73Period | null
   /** The IDEs of a file with several series that answer the matched request. */
   requestedTransactions?: string[]
@@ -1230,11 +1232,6 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     ? await readE66RequestPeriodMatch(requestFacts,requestCandidate,message,params.actorUserId)
     : null
   let issue: E66RequestReferenceIssue | null = e66?.issue ?? null
-  // An ordinary delivery has no reference. It only concerns an open request for the same period.
-  if (params.receiveWithoutRequest && provisionalRuntime && e66 && 'open' in e66 && e66.open?.length) {
-    const matches = await Promise.all(e66.open.map(request => readE66RequestPeriodMatch(provisionalRuntime,request,message,params.actorUserId)))
-    if (matches.every(match => match.disjoint)) issue = null
-  }
   if (isE66 && requestCandidate) {
     if (!issue && !periodMatch?.disjoint && periodMatch?.sentPeriod && meteringPointId && message.company_id &&
         siteAndCustomer?.customerId !== requestCandidate.customer_id) {
@@ -1259,6 +1256,7 @@ export async function readInboundUtiltsCanonicalLinks(params: {
     siteAndCustomer,
     matchedDataRequest,
     requestReview,
+    ...(e66 && 'openRequest' in e66 && e66.openRequest ? { openRequestNotReferenced: true } : {}),
     sentRequestPeriod: matchedDataRequest ? periodMatch?.sentPeriod ?? null : null,
     ...(severalSeries && matchedDataRequest && periodMatch?.sentPeriod && requestFacts
       ? {requestedTransactions: transactionsWithin(requestFacts, periodMatch.sentPeriod)} : {}),

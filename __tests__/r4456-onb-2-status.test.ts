@@ -74,7 +74,7 @@ it('låter inte Gridex elhandel se uppdragsbolagen', async () => {
 
 it('visar publiceringsfristen för rätt bolag utan att läsa andra bolags uppgifter',async()=>{
   expect(await render()).toContain('14 dagar kvar')
-  expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_agent_publication_v1',{p_company_id:'alfa'})
+  expect(io.rpc.mock.calls).toEqual([['ediel_attested_actor_tests_v1',{p_company_ids:['alfa']}],['gridex_agent_publication_v1',{p_company_id:'alfa'}]])
   io.guard.mockResolvedValue({isPlatformAdmin:true})
   const page=await render()
   expect(page.match(/Följ upp bolagets aktörstest/g)).toHaveLength(1)
@@ -96,7 +96,7 @@ it('följer valt bolag när samma handläggare växlar mellan två aktiva medlem
     expect(page).toContain(companyId === 'alfa' ? 'Alfa' : 'Beta')
     expect(page).not.toContain(companyId === 'alfa' ? 'Beta' : 'Alfa')
     expect(io.ids).toEqual([[companyId], [companyId]])
-    expect(io.rpc).toHaveBeenCalledExactlyOnceWith('gridex_agent_publication_v1', { p_company_id: companyId })
+    expect(io.rpc.mock.calls).toEqual([['ediel_attested_actor_tests_v1', { p_company_ids: [companyId] }], ['gridex_agent_publication_v1', { p_company_id: companyId }]])
   }
 })
 

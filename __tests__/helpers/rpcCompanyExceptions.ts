@@ -81,12 +81,14 @@ export const CROSS_COMPANY: Record<string, string> = {
   ediel_admit_unattributed_technical_source_v1: 'Brevet saknar bolag tills den tekniska mottagaren är läst. Anropas bara av mejlhämtningen.',
   gridex_can_acknowledge_verified_imap_source_v1: 'Mejlhämtningen frågar om ett brev i den brevlåda som den själv har låst, även en delad. Svaret är bara ja eller nej.',
   ediel_list_file_part_mails_v1: 'Mejlhämtningen läser delarna av ett brev som den själv har sparat. Id kommer aldrig från en användare.',
+  gridex_customer_retention_until_v1: 'Tar bara ett kund-id och svarar med ett datum. Anropas av gallringen efter att bolaget är prövat. Bara service_role har körrätt.',
   gridex_admin_internal_job_status_v1: 'Superadministratörens driftöversikt namnger alla bolag. En vanlig handläggare i bolag A nekas, vilket provas för sig.',
   gridex_read_held_packaging_originals_v1: 'Översikten över hållna utbyten är till för plattformens administratör, och sidan prövar den rollen.',
 }
 
 /** Egna id ger samma utfall som okända, så likheten säger mindre. Bolagsprovet och kravet på oförändrade rader hos B gäller ändå. */
 export const WEAK_CONTROL: Record<string, string> = {
+  canonical_actor_is_platform_admin: 'Svarar bara om en person är plattformens administratör. En vanlig handläggare får nej, oavsett bolag.',
   ...each('Kräver ett tolkat och låst Ediel-original. Provraden stannar på källkontrollen, som läser med bolag och id tillsammans.',
     'ediel_apply_permission_source_v1', 'ediel_permission_source_is_current_v1', 'ediel_create_assigned_prodat_header_negative_v1',
     'ediel_create_bilateral_prodat_original_v1', 'ediel_create_outbound_ack_atomic_v1', 'ediel_create_outbound_ack_scope_atomic_v2',
@@ -120,6 +122,7 @@ export const WEAK_CONTROL: Record<string, string> = {
 /** Tar inget id utöver bolag och handläggare. Prövas med bolag B angivet när funktionen tar en handläggare. Ett skäl som börjar med ! betyder att det egna anropet inte behöver lyckas. */
 export const WITHOUT_ID: Record<string, string> = {
   ...each('Läser eller räknar bara för det angivna bolaget.',
+    'ediel_production_payout_overview_v1', 'ediel_production_approved_payouts_v1', 'ediel_production_settlement_history_v1', 'ediel_production_month_report_v1', 'ediel_production_retention_v1', 'ediel_run_production_final_payouts_v1', 'ediel_run_production_specifications_v1',
     'canonical_tenant_operation_decision', 'ediel_list_company_brp_v1', 'ediel_production_activation_options_v1',
     'ediel_production_compensation_periods_v1', 'ediel_production_offer_open_v1', 'ediel_production_supply_start_gaps_v1',
     'ediel_read_compensation_settings_v1', 'ediel_read_production_settings_v1', 'ediel_test_system_reply_routes_v1',
@@ -130,16 +133,17 @@ export const WITHOUT_ID: Record<string, string> = {
     'gridex_list_bilateral_prodat_agreements_v1', 'gridex_match_e66_to_sent_e73_reference_v1', 'gridex_metering_archive_access_v1',
     'gridex_metering_archive_members_v1', 'gridex_missing_metering_points_v1', 'gridex_monthly_billing_state_v1',
     'gridex_producer_candidates_v1', 'gridex_producer_handlers_v1', 'gridex_transport_reviews_v1',
-    'public_contract_feed_fingerprint_v1'),
-  ...each('Skriver bara för det angivna bolaget.',
+    'public_contract_feed_fingerprint_v1', 'ediel_read_production_settlement_settings_v1', 'gridex_preview_invoice_file_selection_v2'),
+  ...each('Skriver bara för det angivna bolaget.', 'ediel_propose_production_payouts_v1',
     'ediel_save_compensation_settings_v1', 'gridex_admin_set_agent_publication_v1', 'gridex_ai_retention_v1',
     'gridex_ediel_smode_release_holds_v1', 'gridex_internal_job_finish_v1', 'gridex_manual_underlay_run_v1',
     'gridex_metering_daily_control_v1', 'gridex_next_customer_number', 'gridex_rebuild_company_analytics_month',
-    'gridex_rebuild_metering_monthly_consumption', 'gridex_refresh_metering_permission_locks_v1'),
+    'gridex_rebuild_metering_monthly_consumption', 'gridex_refresh_metering_permission_locks_v1',
+    'gridex_save_company_invoice_reference_v1'),
   ...each('Plattformens egna uppgifter eller jobb. Tar varken bolag eller id från en kund.',
     'gridex_admin_agent_activation_actor_v1', 'gridex_admin_operations_contacts_v1', 'gridex_claim_area_replies_v1',
     'gridex_early_start_text_v1', 'gridex_internal_job_watch_v1'),
-  ...each('!Skriver bara för det angivna bolaget. Provets värden stannar på formkontrollen.',
+  ...each('!Skriver bara för det angivna bolaget. Provets värden stannar på formkontrollen.', 'ediel_save_production_settlement_settings_v1', 'ediel_save_self_billing_terms_v1',
     'ediel_open_test_system_reply_routes_v1', 'ediel_register_company_brp_v1', 'ediel_save_production_terms_v1',
     'ediel_save_self_billing_settings_v1', 'ediel_set_production_offer_v1', 'gridex_admin_save_ediel_contact_v2',
     'gridex_admin_set_supplier_areas_v1', 'gridex_admin_transfer_agent_v1', 'gridex_internal_job_claim_v1'),
@@ -147,6 +151,11 @@ export const WITHOUT_ID: Record<string, string> = {
     'ediel_actor_test_watch_sweep_v1', 'gridex_admin_save_network_contact_v1', 'gridex_admin_set_platform_agent_v1',
     'gridex_check_agent_notice_v1', 'gridex_network_contact_v1', 'gridex_ops_alarm_mail_status_v1',
     'gridex_platform_agent_v1', 'gridex_queue_ops_alarm_mail_v1', 'resolve_canonical_ediel_rule_pack'),
+  ...each('!Bara plattformens administratör får använda funktionen. En handläggare i bolaget nekas, även för det egna bolaget.',
+    'ediel_attest_production_v1', 'ediel_withdraw_attestation_v1', 'ediel_production_attestation_view_v1', 'ediel_register_portal_status_v1',
+    'ediel_save_portal_system_v1', 'ediel_new_business_overview_v1'),
+  ...each('Tjänstens egen läsning av godkännanden för de angivna bolagen.',
+    'ediel_pending_production_attestations_v1', 'ediel_attested_actor_tests_v1'),
   gridex_admin_prepare_supplier_v2: '!Databasen prövar inte handläggaren. Bara tjänsten får köra den, och sidhandlingen kräver plattformens administratör.',
   gridex_admin_save_ediel_contact_v1: '!Avvecklad. Nekar alltid och hänvisar till v2.',
 }

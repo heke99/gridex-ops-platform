@@ -86,10 +86,10 @@ export async function signWebsite(db: PGlite, t: Signable, acceptedAt = '2026-12
     [t.company, t.contract, t.application, t.offer, t.offerReference, acceptedAt, JSON.stringify(legal), JSON.stringify(snapshot), JSON.stringify(evidence), 'c'.repeat(64), 'ip-summa', 'Provläsare'])
 }
 
-export const importAgreement = (db: PGlite, t: Signable, actor: string, checksum = 'd'.repeat(64)) => value<string>(db, `insert into public.customer_authorization_documents
+export const importAgreement = (db: PGlite, t: Signable, actor: string, checksum = 'd'.repeat(64), signedDate = '2026-12-01') => value<string>(db, `insert into public.customer_authorization_documents
   (company_id,customer_id,site_id,metering_point_id,customer_contract_id,document_type,status,title,file_name,mime_type,storage_bucket,file_path,file_checksum,created_by,metadata)
   values($1,$2,$3,$4,$5,'complete_agreement','active','Signerat avtal','avtal.pdf','application/pdf','customer-contract-documents',$6,$7,$8,$9::jsonb) returning id as value`,
-[t.company, t.customer, t.site, t.meter, t.contract, `${t.company}/${t.contract}.pdf`, checksum, actor, JSON.stringify({ source: 'customer_intake', documentRole: 'signed_agreement', declaredSignedDate: '2026-12-01' })])
+[t.company, t.customer, t.site, t.meter, t.contract, `${t.company}/${t.contract}.pdf`, checksum, actor, JSON.stringify({ source: 'customer_intake', documentRole: 'signed_agreement', declaredSignedDate: signedDate })])
 
 /** Den registrerade prövningen av klagomål och tvist som bolagets uppsägning kräver, och därefter samma databasfunktion som handläggaren använder. */
 export async function terminate(db: PGlite, t: Signable, actor: string, kind: 'other' | 'rescission' = 'other', company = t.company): Promise<Reply> {

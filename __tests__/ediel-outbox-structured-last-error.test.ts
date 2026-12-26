@@ -116,6 +116,12 @@ describe('sendOutboxItem structured last_error', () => {
   })
 
   it('includes .code on Error instances', async () => {
+    // A lost network connection is settled by the database, which stores the text it is given.
+    io.rpc.mockImplementation(async (name: string, input: { p_error: string }) => {
+      expect(name).toBe('gridex_retry_unsent_ediel_outbox_v1')
+      Object.assign(queued, { status: 'failed', last_error: input.p_error, locked_by: null, locked_at: null })
+      return { data: { state: 'failed', connection: false }, error: null }
+    })
     expect(await failWith(Object.assign(new Error('boom'), { code: 'ECONNRESET' }))).toBe('ECONNRESET: boom')
   })
 

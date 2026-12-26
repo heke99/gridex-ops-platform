@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { isPlatformAdminContext, requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
+import { retryProductionApprovalAfterSave } from '@/lib/ediel/productionApprovalRetry'
 import { supabaseService } from '@/lib/supabase/service'
 import { listOperationalCompaniesForUser } from '@/lib/tenant/scope'
 import { inviteStaff, changeStaffRole, disableStaff, reactivateStaff, type StaffCommandContext } from '@/lib/tenant/staffCommands'
@@ -433,6 +434,7 @@ export async function setCompanyOperationalStatusAction(
     if (!ACTIVE_COMPANY_STATUSES.includes(nextStatus) && !reason) {
       return { ok: false, message: 'Ange anledning för styrningsåtgärden.' }
     }
+    retryProductionApprovalAfterSave(companyId)
 
     const company = await getCompanyById(companyId)
     if (!company) return { ok: false, message: 'Bolaget hittades inte.' }

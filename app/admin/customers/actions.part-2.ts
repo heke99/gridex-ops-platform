@@ -24,6 +24,7 @@ import { getContractOfferById } from "@/lib/customer-contracts/db"
 import { SWEDISH_STANDARD_VAT_RATE } from "@/lib/pricing/vat"
 
 import { saveCustomerAuthorizationDocument } from "@/lib/operations/db"
+import { OFFER_INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused, offerFeeRows } from "@/lib/customer-contracts/invoiceFeeRule"
 import { signedAgreementDocumentTiming } from "@/lib/customer-contracts/signingMethod"
 
 
@@ -823,6 +824,13 @@ export async function createCustomerGraph(
   // fall back to a default contract.
   if (params.contractOfferId && !offer) {
     throw new Error("Det valda avtalet finns inte för bolaget. Välj avtal igen.");
+  }
+  const agreedChoice = resolveIntakeSigningChoice(params);
+  if (offer && invoiceFeeRefused({
+    energyDirection: offer.energy_direction, invoiceFeeSek: params.invoiceFeeSek ?? offer.invoice_fee_sek,
+    components: offerFeeRows(params.optionalFeeLines?.length ? { ...offer, optional_fee_lines: params.optionalFeeLines } : offer), agreedOn: agreedChoice?.ok ? agreedChoice.signedDate : null,
+  })) {
+    throw createValidationErrorFromFieldErrors({ contractOfferId: OFFER_INVOICE_FEE_REFUSED_MESSAGE });
   }
   // Production is a facility of its own, so an offer never crosses over. The partner API refuses the same mix.
   const offerDirection = offer ? offer.energy_direction ?? "consumption" : null;

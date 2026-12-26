@@ -7,8 +7,9 @@ import { redirect } from 'next/navigation'
 import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/lib/admin/guards'
 import { ENERGY_SHARING_PERMISSION } from '@/lib/ediel/energySharing/manualCases'
 import {
-  decideSModeRepeatHold, decideSModeRetroactive, defaultSModeOutboxDeps, handOffSModeEndToOutbox, handOffSModeRequestToOutbox,
+  decideSModeRepeatHold, decideSModeRetroactive, defaultSModeOutboxDeps,
 } from '@/lib/ediel/energySharing/sMode'
+import { createSModeRequest, defaultSModeRequestDeps, sendSModeEnd, sendSModeRequest, withdrawSModeRequest } from '@/lib/ediel/energySharing/sModeRequest'
 import { decideSModeInbound } from '@/lib/ediel/energySharing/sModeInbound'
 import { requireOperationalCompanyId } from '@/lib/tenant/scope'
 import {
@@ -135,22 +136,43 @@ export async function decideSModeRepeatHoldAction(formData: FormData) {
   })
 }
 
+const requestDeps = async () => defaultSModeRequestDeps(await defaultSModeOutboxDeps())
+
+/** D43.1: ny begäran (Z13S) från ett uppdrag som är kopplat till delningen. Miljön är uppdragets egen. */
+export async function createSModeRequestAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    const assignmentId = text(formData, 'assignment_id')
+    const { tenantSelect } = await import('@/lib/supabase/tenantQuery')
+    const { data, error } = await tenantSelect(companyId, 'ediel_service_assignments', 'environment').eq('id', assignmentId).maybeSingle()
+    const environment = (data as { environment?: unknown } | null)?.environment
+    if (error || environment !== 'test' && environment !== 'production') throw new Error('energy_sharing_assignment_not_found')
+    await createSModeRequest(await requestDeps(), { companyId, actorUserId, environment, assignmentId })
+  })
+}
+
 /**
- * D43.1: lämnar en klar Z13S till den befintliga Ediel-utkorgen med ett förberett meddelande i
- * samma bolag. Datumgräns, bolagets bevis, reservationen (21 dagar, F302, kund, motpart, F226)
+ * D43.1: bygger meddelandet för en klar Z13S och lämnar det till den befintliga Ediel-utkorgen.
+ * Datumgräns, bolagets bevis, underlaget, reservationen (21 dagar, F302, kund, motpart, F226)
  * och förmågespärren prövas på nytt; ingenting skickas här.
  */
 export async function handOffSModeRequestAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
-    await handOffSModeRequestToOutbox(await defaultSModeOutboxDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
-      requestId: text(formData, 'request_id'), preparedMessageId: text(formData, 'prepared_message_id') })
+    await sendSModeRequest(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData), requestId: text(formData, 'request_id') })
   })
 }
 
-/** D43.5: lämnar ett eget Z18S-avslut till utkorgen med samma spärrar som Z13S. */
+/** Drar tillbaka en begäran som ännu inte har lämnats till utkorgen. */
+export async function withdrawSModeRequestAction(formData: FormData) {
+  await run(async ({ actorUserId, companyId }) => {
+    await withdrawSModeRequest({ outbox: await defaultSModeOutboxDeps() }, { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      requestId: text(formData, 'request_id'), reason: text(formData, 'reason') })
+  })
+}
+
+/** D43.5: avslutar ett godkänt tillstånd (Z18S) och lämnar avslutet till utkorgen. En person väljer orsaken. */
 export async function handOffSModeEndAction(formData: FormData) {
   await run(async ({ actorUserId, companyId }) => {
-    await handOffSModeEndToOutbox(await defaultSModeOutboxDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
-      relationId: text(formData, 'relation_id'), preparedMessageId: text(formData, 'prepared_message_id') })
+    await sendSModeEnd(await requestDeps(), { companyId, actorUserId, environment: sModeEnvironmentFromForm(formData),
+      relationId: text(formData, 'relation_id'), reason: text(formData, 'reason') || null })
   })
 }

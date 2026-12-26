@@ -19,6 +19,7 @@ import { renderEmailTemplate } from "@/lib/email/templateRenderer";
 import { sendContractSignatureEmailNow } from "@/lib/email/emailOutbox";
 import { getSupabaseServiceEnv } from "@/lib/env/supabaseServer";
 import { supabaseService } from "@/lib/supabase/service";
+import { INVOICE_FEE_REFUSAL_CODE, INVOICE_FEE_REFUSED_MESSAGE, isInvoiceFeeRefusal } from "@/lib/customer-contracts/invoiceFeeRule";
 import { isProductionOffersClosed, PRODUCTION_OFFERS_CLOSED, PRODUCTION_OFFERS_CLOSED_MESSAGE } from "@/lib/production/offerGate";
 import { withdrawalLastDayForDisplay } from "@/lib/time/withdrawalDeadline";
 import { frozenPriceLines, frozenPriceSummary, pricingFacts } from "./frozenPriceDisplay";
@@ -166,7 +167,7 @@ function signingUrl(token: string): string {
 export function onlineSignatureFailureCode(error: unknown): string {
   const message = error instanceof Error ? error.message : asObject(error).message;
   if (message === 'starts_at is required when status is signed, active, or terminated') return 'delivery_start_date_required';
-  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED];
+  const known = ['signature_link_expired', 'signature_link_revoked', 'signature_exact_locked_chain_invalid', PRODUCTION_OFFERS_CLOSED, INVOICE_FEE_REFUSAL_CODE];
   return typeof message === 'string' && known.includes(message) ? message : 'signature_finalization_failed';
 }
 
@@ -326,6 +327,7 @@ export async function sendOnlineContractSignatureRequest(input: {
       throw new Error('Signeringsläget har ändrats. Ladda om sidan innan du skapar en ny länk.');
     }
     if (isProductionOffersClosed(error)) throw new Error(PRODUCTION_OFFERS_CLOSED_MESSAGE);
+    if (isInvoiceFeeRefusal(error)) throw new Error(INVOICE_FEE_REFUSED_MESSAGE);
     if (error) throw new Error('Signeringslänkens läge kunde inte bekräftas. Kontrollera befintliga länkar och utskick innan du skapar en ny länk.');
     return data;
   }

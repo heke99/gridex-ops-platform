@@ -12,6 +12,8 @@ import type { InboundTenantResolution } from '@/lib/ediel/tenant/resolveInboundT
 import { tenantResolutionForStorage } from '@/lib/ediel/tenant/resolveInboundTenant'
 import { supabaseService } from '@/lib/supabase/service'
 import type { OutboundRequestStatus } from '@/lib/cis/types'
+import { SWITCH_AWAITING_CONFIRMATION, switchAckRejectionReason } from '@/lib/operations/types'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
 function nowIso(): string {
@@ -22,7 +24,7 @@ function candidate(match: InboundEntityMatch): Record<string, unknown> {
   return uniqueMatchedRow(match)
 }
 
-function ackLabel(parsed: ParsedEdifactEnvelope): string {
+function ackLabel(parsed: ParsedEdifactEnvelope): 'CONTRL' | 'APERAK' {
   return parsed.messageFamily === 'CONTRL' ? 'CONTRL' : 'APERAK'
 }
 
@@ -284,7 +286,7 @@ const outboundRejectedStatuses = OUTBOUND_REJECTED_ACK_STATUSES
 export const OUTBOUND_POSITIVE_ACK_PROTECTED_STATUSES =
   `(${[...outboundBusinessResponseStatuses, ...outboundRejectedStatuses].map((status) => JSON.stringify(status)).join(',')})`
 
-type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay'
+type OutboundAckUpdate = 'applied' | 'outcome_conflict' | 'superseded_send' | 'stale_replay' | 'switch_unchanged'
 
 // Generated types are captured by GEN after the forward migration; until then the
 // RPC is called through a narrow, explicitly typed port.
@@ -316,7 +318,7 @@ const negativeReplayRequestStatuses = {
   CONTRL: ['queued', 'prepared', 'sent', 'syntax_rejected'],
   APERAK: ['queued', 'prepared', 'sent', 'syntax_accepted', 'application_rejected'],
 } as const satisfies Record<'CONTRL' | 'APERAK', readonly OutboundRequestStatus[]>
-const negativeReplaySwitchStatuses = ['queued', 'submitted', 'rejected']
+const negativeReplaySwitchStatuses = [...SWITCH_AWAITING_CONFIRMATION, 'rejected']
 const negativeReplayDataRequestStatuses = ['pending', 'sent', 'failed']
 
 async function updateOutboundAck(input: {
@@ -502,10 +504,23 @@ async function updateOutboundAck(input: {
 
   if (sourceType === 'supplier_switch_request') {
     const source = supabaseService.from('supplier_switch_requests').update({
-      status: 'rejected', failed_at: input.receivedAt, failure_reason: `${ackLabel(input.parsed)} avvisade Ediel-meddelandet.`, updated_at: nowIso(),
+      status: 'rejected', failed_at: input.receivedAt, failure_reason: switchAckRejectionReason(ackLabel(input.parsed)), updated_at: nowIso(),
     }).eq('company_id', input.companyId).eq('id', sourceId)
-    const { error } = await (negativeReplay ? source.in('status', negativeReplaySwitchStatuses) : source)
+    // Bara ett byte som väntar på svar kan avvisas. Har nätägaren bekräftat det gäller bekräftelsen, också när
+    // den nekande kvittensen kommer efteråt. Kvittensen sparas och ärendet säger att bytet är oförändrat.
+    const { data, error } = await source.in('status', negativeReplay ? negativeReplaySwitchStatuses : [...SWITCH_AWAITING_CONFIRMATION])
+      .is('confirmed_start_date', null).select('id')
     if (error) throw error
+    if (Array.isArray(data) && data.length === 0) {
+      // Vid en omkörning kan bytet redan vara misslyckat av just den här kvittensen. Då gäller kvittensens vanliga text.
+      if (negativeReplay) {
+        const { data: own, error: eventError } = await tenantSelect(input.companyId, 'supplier_switch_events', 'payload')
+          .eq('switch_request_id', sourceId).eq('event_status', 'failed').contains('payload', { ackEdielMessageId: input.inboundEdielMessageId }).limit(1).maybeSingle()
+        if (eventError) throw eventError
+        if (own) return 'applied'
+      }
+      return 'switch_unchanged'
+    }
   }
   if (sourceType === 'grid_owner_data_request') {
     const source = supabaseService.from('grid_owner_data_requests').update({
@@ -705,7 +720,9 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
     await createInboundMailTask({
       companyId: input.companyId,
       title: `Negativ ${ackLabel(input.parsed)} mottagen`,
-      description: classification.family === 'CONTRL'
+      description: applied === 'switch_unchanged'
+        ? 'Leverantörsbytet väntar inte längre på svar och ändras inte. Kontrollera med nätägaren vad som gäller innan något skickas om.'
+        : classification.family === 'CONTRL'
         ? 'UCI/0083=4. Stoppa flödet och korrigera syntax/tekniskt fel innan omsändning.'
         : classification.profile === 'PRODAT_16_B'
           ? `BGM ${input.parsed.messageFunctionCode}. Korrigera PRODAT-felet innan eventuell omsändning.`

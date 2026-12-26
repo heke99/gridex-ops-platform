@@ -1,3 +1,4 @@
+import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import { supabaseService } from '@/lib/supabase/service'
 import { requestMissingFacilityInformation } from '@/lib/customer-operations/requestMissingFacilityInformation'
 import {
@@ -208,7 +209,7 @@ export async function evaluateSiteFacilityIdentity(input: {
 
   const meter = await supabaseService
     .from('metering_points')
-    .select('id,metering_point_id,ediel_metering_point_id,meter_point_id,ediel_reference')
+    .select('id,metering_point_id,ediel_metering_point_id,meter_point_id,normalized_metering_point_id,ediel_reference,product_direction,measurement_type')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .or(`site_id.eq.${siteId},customer_site_id.eq.${siteId}`)
@@ -216,13 +217,9 @@ export async function evaluateSiteFacilityIdentity(input: {
     .limit(20)
   if (meter.error && !missingSchema(meter.error)) throw meter.error
   const rows = (meter.data ?? []) as JsonRecord[]
-  const candidate = rows.find((row) => clean(row.ediel_reference) || clean(row.ediel_metering_point_id) || clean(row.metering_point_id) || clean(row.meter_point_id)) ?? null
   const facilityId = clean(site.normalized_facility_id) ?? clean(site.facility_id)
-  const meteringPointIdentity =
-    clean(candidate?.ediel_reference) ??
-    clean(candidate?.ediel_metering_point_id) ??
-    clean(candidate?.metering_point_id) ??
-    clean(candidate?.meter_point_id)
+  // Mätpunktens eget id. En egen referens eller förbrukningens id får aldrig stå för anläggningen.
+  const meteringPointIdentity = rows.map((row) => clean(statedPointId(row)) ?? clean(row.metering_point_id)).find(Boolean) ?? null
 
   return {
     siteId,

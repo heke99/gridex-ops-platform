@@ -17,10 +17,10 @@ const read = (n = 1, actor = id(10 + n), month = '2026-01', supply = id(n+50)) =
 const save = (b: StatementBasis, n = 1, result = calculateStatement(b)) =>
   value<{id: string; supersedesId: string | null; invoiceable: boolean; replayed: boolean; alert: string | null; holds: unknown[]}>(
     'select public.ediel_save_production_compensation_v1($1,$2,$3,$4,$5,$6)', [id(n), b.periodMonth, id(10+n), b.supplyPeriodId, JSON.stringify(b), JSON.stringify(result)])
-export function setupSelfBillingDocuments(extraMigrations: string[] = []) {
+export function setupSelfBillingDocuments(extraMigrations: string[] = [], extraPermissions: string[] = []) {
   beforeAll(async () => {
     db = await createFullCanonicalDatabase()
-    for (const n of [1,3]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) }, ['billing_underlay.read','billing_underlay.write','customers.read','masterdata.write'])
+    for (const n of [1,3]) await seedTwoTenants(db, { companyA: id(n), companyB: id(n+1), adminA: id(n+10), adminB: id(n+11) }, ['billing_underlay.read','billing_underlay.write','customers.read','masterdata.write',...extraPermissions])
     await db.exec(addProductionConstraints(false))
     await db.exec(`insert into gridex_correction_process.epochs(table_name) select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid
       where t.tgname='e035_process_after_write' on conflict do nothing`)

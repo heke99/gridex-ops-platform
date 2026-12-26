@@ -1,4 +1,4 @@
-import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
+import { ACTOR_FORBIDDEN_MESSAGE, closeMonthlyBillingActorCase, closeSettledMonthlyBillingActorCases, isMonthlyBillingActorForbidden, openMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
@@ -11,6 +11,7 @@ import { AutomationAlreadyRunningError, releaseAutomationLock } from '@/lib/auto
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { parseBillingMonth, previousStockholmBillingMonth } from '@/lib/time/stockholm'
 import { prepareProductionMonth } from '@/lib/production/compensationMonth'
+import { productionFunctionMissing, productionOffsetEnabled } from '@/lib/production/invoiceOffset'
 import { runMeteringMarketDataAutopilot, type MeteringAutopilotResult } from '@/lib/metering/monthlyAutopilot'
 
 type JsonRecord = Record<string, unknown>
@@ -35,20 +36,37 @@ function billingMonth(value: unknown): string { return parseBillingMonth(text(va
 
 async function listCompanies(companyId?: string | null): Promise<JsonRecord[]> {
   const select = 'id,status,is_active,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment'
+  const query = () => supabaseService.from('companies').select(select)
   if (companyId) {
-    const response = await supabaseService.from('companies').select(select).eq('id', companyId).maybeSingle()
+    const response = await query().eq('id', companyId).maybeSingle()
     if (response.error) throw response.error
     if (!response.data) throw new Error('Tenant saknas.')
     return [response.data as JsonRecord]
   }
   const rows: JsonRecord[] = []
   for (let from = 0; ; from += 200) {
-    const response = await supabaseService.from('companies').select(select).eq('billing_automation_enabled', true).eq('is_active', true).eq('status', 'active').order('id', { ascending: true }).range(from, from + 199)
+    const response = await query().eq('billing_automation_enabled', true).eq('is_active', true).eq('status', 'active').order('id', { ascending: true }).range(from, from + 199)
     if (response.error) throw response.error
     const page = (response.data ?? []) as JsonRecord[]
     rows.push(...page)
     if (page.length < 200) return rows
   }
+}
+
+/** Bolaget som väntat längst sedan sin senaste start kommer först. Ett bolag som aldrig körts är allra först. */
+async function longestWaitingFirst(companies: JsonRecord[]): Promise<JsonRecord[]> {
+  if (companies.length < 2) return companies
+  const started = new Map<string, string>()
+  for (let from = 0; from < companies.length; from += 25) {
+    await Promise.all(companies.slice(from, from + 25).map(async company => {
+      const latest = await supabaseService.from('billing_automation_runs').select('started_at').eq('company_id', String(company.id))
+        .order('started_at', { ascending: false }).limit(1).maybeSingle()
+      if (latest.error) throw latest.error
+      if (latest.data?.started_at) started.set(String(company.id), new Date(latest.data.started_at).toISOString())
+    }))
+  }
+  const waited = (company: JsonRecord) => started.get(String(company.id)) ?? ''
+  return [...companies].sort((a, b) => waited(a).localeCompare(waited(b)) || String(a.id).localeCompare(String(b.id)))
 }
 
 function validateCompany(company: JsonRecord) {
@@ -93,6 +111,23 @@ async function finishRun(input: {
   if (result.data !== input.automationRunId) throw new Error('Faktureringskörningen kunde inte slutföras atomiskt.')
 }
 
+/** Sena och rättade värden i äldre månader. Bara underlaget räknas om; en skickad elfaktura ändras aldrig. */
+async function refreshOlderProductionMonths(input: { companyId: string; periodMonth: string; actorUserId: string; run: { id: string; lockToken: string } }) {
+  if (!productionOffsetEnabled()) return null
+  const { data, error } = await supabaseService.rpc('ediel_stale_production_periods_v1' as never, {
+    p_company_id: input.companyId, p_run_month: input.periodMonth, p_actor_user_id: input.actorUserId, p_run_id: input.run.id, p_lock_token: input.run.lockToken,
+  } as never)
+  if (error && productionFunctionMissing(error, 'ediel_stale_production_periods_v1')) return null
+  if (error) throw error
+  const months = data as unknown as string[]
+  if (!Array.isArray(months) || months.some(month => !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month >= input.periodMonth)) throw new Error('production_month_scope_invalid')
+  let blocked = 0
+  for (const billingMonth of months) {
+    blocked += (await prepareProductionMonth({ companyId: input.companyId, billingMonth, actorUserId: input.actorUserId, automationRun: input.run })).blocked
+  }
+  return { months, blocked }
+}
+
 export async function runMonthlyBillingAutomationForCompany(input: { companyId: string; billingMonth?: string | null; actorUserId?: string | null; companyConfig?: JsonRecord | null; retryRunId?: string }): Promise<MonthlyBillingAutomationCompanyResult> {
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
@@ -119,10 +154,12 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
       result: MonthlyBillingAutomationCompanyResult
     }> => {
       try {
+        const olderProduction = await refreshOlderProductionMonths({ companyId: input.companyId, periodMonth, actorUserId, run: { id: automationRunId, lockToken } })
+        const older = olderProduction?.months.length ? { older_production: olderProduction } : {}
         const periodLock = await getBillingPeriodLock({ companyId: input.companyId, billingMonth: periodMonth })
         if (periodLock && ['locked', 'exported', 'closed'].includes(String(periodLock.status))) {
           return {
-            terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status } },
+            terminal: { status: 'completed', totalPrepared: 0, metadata: { source: 'monthly_billing_prepare_only_v3', no_op: true, reason: 'billing_period_locked', period_lock_status: periodLock.status, ...older } },
             result: { companyId: input.companyId, billingMonth: periodMonth, status: 'completed', automationRunId, prepared: 0, blocked: 0, failed: 0 },
           }
         }
@@ -161,11 +198,11 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
         // to preparation; stored review underlays are already counted there.
         const unsavedReviewUnderlays = underlayResult.results.filter(row =>
           row.status === 'needs_review' && !row.underlayId).length
-        const blocked = brp.blocked + preparation.blocked + meteringBlockers + production.blocked +
+        const blocked = brp.blocked + preparation.blocked + meteringBlockers + production.blocked + (olderProduction?.blocked ?? 0) +
           (preparation.timelineReviewsWithoutUnderlays ?? 0) + unsavedReviewUnderlays
         const status: MonthlyBillingAutomationStatus = blocked > 0 || preparation.failed > 0 ? 'completed_with_blockers' : 'completed'
         return {
-          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), ...(brp.missingReviewTasks.length ? { brp_review_tasks_failed: brp.missingReviewTasks } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
+          terminal: { status, totalUnderlays: preparation.underlays, totalBlocked: blocked, totalPrepared: preparation.created, metadata: { source: 'monthly_billing_prepare_only_v3', approval_required: true, metering_autopilot: metering, production: production.receipts, ...older, ...(brp.receipts.length ? { brp_days: brp.receipts } : {}), ...(brp.missingReviewTasks.length ? { brp_review_tasks_failed: brp.missingReviewTasks } : {}), held_points: underlayResult.heldPoints ?? [], underlay_result: underlayResult, preparation } },
           result: { companyId: input.companyId, billingMonth: periodMonth, status, automationRunId, metering, underlayResult, preparation, prepared: preparation.created, blocked, failed: preparation.failed },
         }
       } catch {
@@ -187,20 +224,26 @@ export async function runMonthlyBillingAutomationForCompany(input: { companyId: 
   }
 }
 
-export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null } = {}) {
+export async function runMonthlyBillingAutomation(input: { companyId?: string | null; billingMonth?: string | null; actorUserId?: string | null; startBefore?: number } = {}) {
   await assertPlatformSchemaReady()
   const periodMonth = billingMonth(input.billingMonth)
-  const companies = await listCompanies(input.companyId)
+  const companies = await longestWaitingFirst(await listCompanies(input.companyId))
   const results: MonthlyBillingAutomationCompanyResult[] = []
+  let postponed = 0
+  if (!text(input.actorUserId)) await closeSettledMonthlyBillingActorCases({
+    runningCompanyIds: new Set(companies.filter(company => company.is_active === true && company.status === 'active' && company.billing_automation_enabled === true).map(company => String(company.id))),
+    actorUserId: text(process.env.GRIDEX_AUTOMATION_USER_ID), companyId: text(input.companyId),
+  })
   for (const company of companies) {
     const companyId = text(company.id)
     if (!companyId) continue
+    if (input.startBefore !== undefined && Date.now() >= input.startBefore) { postponed += 1; continue }
     try {
       const result = await runMonthlyBillingAutomationForCompany({
         companyId, billingMonth: periodMonth, actorUserId: input.actorUserId, companyConfig: company,
       })
       results.push(result)
-      // Bara automationskontots egen start visar att behörigheten är ordnad.
+      // Bara automationskontots egen start visar att kontot får köra för bolaget.
       if (!text(input.actorUserId)) await closeMonthlyBillingActorCase(companyId)
     } catch (error) {
       // A refused claim must never finish or replace the current owner's run.
@@ -220,6 +263,7 @@ export async function runMonthlyBillingAutomation(input: { companyId?: string | 
   return {
     billingMonth: periodMonth,
     processed: results.length,
+    postponed,
     completed: results.filter(row => row.status === 'completed').length,
     completedWithBlockers: results.filter(row => row.status === 'completed_with_blockers').length,
     busy: results.filter(row => row.status === 'busy').length,

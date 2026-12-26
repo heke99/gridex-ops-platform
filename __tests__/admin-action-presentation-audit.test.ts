@@ -126,6 +126,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === '@/lib/admin/supplyEndTaskReview') return load('lib/admin/supplyEndTaskReview.ts')
     if (name === '@/lib/billing/monthRecovery') return load('lib/billing/monthRecovery.ts')
     if (name === '@/lib/billing/monthIncomplete') return load('lib/billing/monthIncomplete.ts')
+    if (name === '@/lib/billing/monthlyBillingActorCase') return { readMonthlyBillingActorCase: async () => null }
     if (name === '@/lib/billing/invoiceGroupPreparationFeedback') return load('lib/billing/invoiceGroupPreparationFeedback.ts')
     if (name === '@/lib/billing/invoicePaymentPeriod') return load('lib/billing/invoicePaymentPeriod.ts')
     if (name === '@/lib/facility/facilityLookupStatus') return load('lib/facility/facilityLookupStatus.ts')
@@ -170,6 +171,7 @@ function load(relative: string): Record<string, (...args: never[]) => unknown> {
     if (name === './correctionActions') return actions
     if (name === '@/lib/ediel/sla/actorTestWatch') return load('lib/ediel/sla/actorTestWatch.ts')
     if (name === './TaskGuide') return load('app/admin/operations/tasks/TaskGuide.tsx')
+    if (name === '@/app/admin/ediel/outbox/RequeueForm') return { default: () => null }
     if (name === '@/lib/operations/taskGuide') return load('lib/operations/taskGuide.ts')
     if (name === './ActorTestCase') return load('app/admin/operations/tasks/ActorTestCase.tsx')
     if (name === './actorTestActions') return actions

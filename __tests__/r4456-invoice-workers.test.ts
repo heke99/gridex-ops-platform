@@ -67,6 +67,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120652001_e66_request_point_delivery')
   await applyForwardMigration(stack.db(), '20270120653001_e66_stuck_delivery_decisions')
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
+  await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-01-01'`)

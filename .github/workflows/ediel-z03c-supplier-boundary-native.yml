@@ -586,6 +586,11 @@ jobs:
           path: z03c-clock-preflight-evidence
           if-no-files-found: error
           retention-days: 14
+      - name: Report a failed clean replay
+        if: failure()
+        uses: ./.github/actions/replay-failure
+        with:
+          name: ${{ github.job }}
 
   z03c-supplier-boundary-native:
     name: Ediel Z03C supplier boundary / z03c-supplier-boundary-native
@@ -632,3 +637,8 @@ jobs:
             z03c-supplier-boundary-native-evidence
           if-no-files-found: error
           retention-days: 14
+      - name: Report a failed clean replay
+        if: failure()
+        uses: ./.github/actions/replay-failure
+        with:
+          name: ${{ github.job }}

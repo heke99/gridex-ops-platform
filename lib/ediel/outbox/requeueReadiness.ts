@@ -21,12 +21,19 @@ const TEXT = {
   ediel_requeue_message_not_found: 'Det ursprungliga meddelandet finns inte i valt bolag.',
   ediel_requeue_status_not_requeueable: 'Sändningens status tillåter ingen omsändning.',
   ediel_requeue_rule_pack_basis_required: 'Meddelandet saknar det regelunderlag som en omsändning kräver. Skapa ett nytt meddelande i stället.',
+  ediel_requeue_deadline_passed: 'Sändfristen för meddelandet har passerat. Kontrollera datumet och gör ett nytt underlag.',
   ediel_requeue_failed: 'Omsändningen kunde inte bekräftas. Kontrollera utkorgen innan du försöker igen.',
 } as const
 export type RequeueCode = keyof typeof TEXT
 const isCode = (value: string): value is RequeueCode => Object.hasOwn(TEXT, value)
 
 export type RequeueReadiness = { denied: true } | { denied: false; blocker: RequeueCode | null; correctionMessageId: string | null }
+
+/** Fel som en ny sändning av samma innehåll inte rättar. De har ett eget ärende eller kräver ett nytt underlag. */
+const CONTENT_FAULT = /ediel_own_send_deadline_passed|prodat_edition_expired|ediel_permission_(?:termination|correction)_date_not_today/
+/** En misslyckad rad vars fil säkert är kvar hos oss får knappen "Köa om". Kan filen ha lämnat oss går vägen via sändningsförsöket. */
+export const canRequeueFailedRow = (row: { id?: unknown; status?: unknown; last_error?: unknown }, possiblyDelivered: ReadonlySet<string> | null): boolean =>
+  typeof row.id === 'string' && row.status === 'failed' && possiblyDelivered !== null && !possiblyDelivered.has(row.id) && !CONTENT_FAULT.test(String(row.last_error ?? ''))
 
 export const requeueText = (code: RequeueCode): string => TEXT[code]
 /** Texten för ett svar från omsändningen; null när koden hör till en annan åtgärd. */

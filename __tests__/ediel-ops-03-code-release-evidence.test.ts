@@ -111,6 +111,16 @@ const importedPdfReplayPin = reservedPortsReplayPin.replace(
   '34aba4d2cd37df3fb71444ac1a54753480fa6d9b7fb38a330071c42c4074a2f3',
   '07dfdada1b06641bfdebb4aaa2fd920cc313c8f9e6a3a9a86d8d918cc493789d',
 )
+// The replay reports why it stopped and may restart only the empty local stack, so only the two wrapper digests differ again.
+const startRetryReplayPin = importedPdfReplayPin.replace(
+  '07dfdada1b06641bfdebb4aaa2fd920cc313c8f9e6a3a9a86d8d918cc493789d',
+  '6a4c16c9c4bf84fdfc24363893e4c6e77cd919371b9b19ccd0478f31d834f92e',
+)
+// Only the final start error decides, so only the two wrapper digests differ again.
+const finalErrorReplayPin = startRetryReplayPin.replace(
+  '6a4c16c9c4bf84fdfc24363893e4c6e77cd919371b9b19ccd0478f31d834f92e',
+  'd8bdc7952fd96add1a348f6ab2e544a4e93285ac4a8efd9265db45c44f0d4561',
+)
 // Den vanliga provsviten körs i fyra delar. Bara det nya deljobbet, beroendet och provsteget skiljer.
 const unitPartsWorkflowSteps: [string, string][] = [
   ["  # The ordinary suite outgrew one job (run 51719735653 reached the 100 minute ceiling).\n  # Each file belongs to exactly one part; quality-release-gates verifies the union.\n  ordinary-unit-part:\n    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4]\n    env:\n      NODE_OPTIONS: --max-old-space-size=6144\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha || github.sha }}\n          fetch-depth: 0\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: npm\n      - run: npm ci\n      - name: Run this part of the ordinary unit tests with per-file evidence\n        id: ordinary-unit-part\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs --part=${{ matrix.part }}/4\n      - name: Upload this part's evidence\n        if: ${{ always() && steps.ordinary-unit-part.outcome != 'skipped' && steps.ordinary-unit-part.outcome != '' }}\n        uses: actions/upload-artifact@v4\n        with:\n          name: gridex-ordinary-unit-part-${{ github.run_id }}-${{ matrix.part }}\n          path: e2e-artifacts/ordinary-unit/*.json\n          if-no-files-found: error\n\n", ''],
@@ -118,7 +128,25 @@ const unitPartsWorkflowSteps: [string, string][] = [
   ["      - name: Download the ordinary unit parts\n        uses: actions/download-artifact@v4\n        with:\n          pattern: gridex-ordinary-unit-part-${{ github.run_id }}-*\n          path: e2e-artifacts/ordinary-unit-parts\n      - name: Require every ordinary unit part and the complete file list\n        id: ordinary-unit-tests\n        env:\n          PARTS_RESULT: ${{ needs.ordinary-unit-part.result }}\n        run: |\n          node scripts/gridex-ci-ordinary-unit-receipt.cjs --merge=e2e-artifacts/ordinary-unit-parts\n          [[ \"$PARTS_RESULT\" == success ]] || { echo \"Ordinary unit parts ended as: $PARTS_RESULT\" >&2; exit 1; }\n",
     "      - name: Run ordinary unit tests with per-file evidence\n        id: ordinary-unit-tests\n        run: NODE_OPTIONS=\"$NODE_OPTIONS --require=./scripts/lib/unit-loopback-network-boundary.cjs\" node scripts/gridex-ci-ordinary-unit-receipt.cjs\n"],
 ]
+function reviewedFinalErrorReplayWorkflow(bytes: Buffer) {
+  if (sha256(bytes) !== 'd5b408727f8b17ea7d8a7faac613a4134c5cfdf048abb43a3945515dd815bb18') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(finalErrorReplayPin).length !== 3) throw Error('fixture_final_error_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(finalErrorReplayPin, startRetryReplayPin))
+  if (sha256(restored) !== '21fe23d1e31c48b650f7a416cb8476b71f74ca905bad9f137f70547702abcb70') throw Error('fixture_final_error_replay_pin_digest')
+  return restored
+}
+function reviewedStartRetryReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedFinalErrorReplayWorkflow(bytes)
+  if (sha256(bytes) !== '21fe23d1e31c48b650f7a416cb8476b71f74ca905bad9f137f70547702abcb70') return bytes
+  const source = bytes.toString('utf8')
+  if (source.split(startRetryReplayPin).length !== 3) throw Error('fixture_start_retry_replay_pin_count')
+  const restored = Buffer.from(source.replaceAll(startRetryReplayPin, importedPdfReplayPin))
+  if (sha256(restored) !== 'e5e1a8f90e8e50a8ef04763c86283188a587c864ce7b2766b85056a41bc1b393') throw Error('fixture_start_retry_replay_pin_digest')
+  return restored
+}
 function reviewedImportedPdfReplayWorkflow(bytes: Buffer) {
+  bytes = reviewedStartRetryReplayWorkflow(bytes)
   if (sha256(bytes) !== 'e5e1a8f90e8e50a8ef04763c86283188a587c864ce7b2766b85056a41bc1b393') return bytes
   const source = bytes.toString('utf8')
   if (source.split(importedPdfReplayPin).length !== 3) throw Error('fixture_imported_pdf_replay_pin_count')
@@ -1207,10 +1235,14 @@ it.each([
   ['unreviewed compiler memory', (source: string) => source.replace('--max-old-space-size=8192', '--max-old-space-size=9000')],
   ['missing test compiler', (source: string) => source.replace('npm run typecheck:tests', 'true')],
   ['foreign storage wrapper pin', (source: string) => {
-    const pin = [importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
+    const pin = [finalErrorReplayPin, startRetryReplayPin, importedPdfReplayPin, reservedPortsReplayPin, valueConstraintReplayPin, workspaceReplayPin, reviewedWhiteLabelReplayPinCurrent, reviewedCleanReplayPinCurrent, reviewedReplayPinCurrent].find((candidate) => source.includes(candidate))!
     return source.replaceAll(pin, pin.replace(/[0-9a-f]{64}/, 'c'.repeat(64)))
   }],
-  ['only one storage wrapper pin', (source: string) => source.includes(importedPdfReplayPin)
+  ['only one storage wrapper pin', (source: string) => source.includes(finalErrorReplayPin)
+    ? source.replace(finalErrorReplayPin, startRetryReplayPin)
+    : source.includes(startRetryReplayPin)
+    ? source.replace(startRetryReplayPin, importedPdfReplayPin)
+    : source.includes(importedPdfReplayPin)
     ? source.replace(importedPdfReplayPin, reservedPortsReplayPin)
     : source.includes(reservedPortsReplayPin)
     ? source.replace(reservedPortsReplayPin, valueConstraintReplayPin)

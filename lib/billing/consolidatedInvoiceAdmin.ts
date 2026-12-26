@@ -47,6 +47,7 @@ type Review = {
   status: keyof typeof consolidatedInvoiceStatuses
   currency: string
   totalAmount: number
+  amountToPay?: number
   sources: ReviewSource[]
 }
 
@@ -86,6 +87,7 @@ function isReview(row: Partial<Review> | null, selection: ReviewSelection): row 
     typeof row.reviewHash === 'string' && /^[a-f0-9]{64}$/.test(row.reviewHash) &&
     typeof row.status === 'string' && Object.hasOwn(consolidatedInvoiceStatuses, row.status) &&
     typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) && Number.isFinite(row.totalAmount) &&
+    (row.amountToPay == null || (Number.isFinite(row.amountToPay) && row.amountToPay >= 0)) &&
     (row.customerName === null || typeof row.customerName === 'string') &&
     (row.reviewType === undefined || (row.reviewType === 'test_price_series' && isPriceSeriesState(row))) &&
     typeof row.canIssue === 'boolean' && (row.invoiceNumber === null || typeof row.invoiceNumber === 'string') &&
@@ -112,9 +114,10 @@ export async function readConsolidatedInvoiceReviewsForAdmin(selection: ReviewSe
   })
   const rows = data as Array<Partial<Review> | null> | null
   if (error || !Array.isArray(rows) || rows.length > 21 || !rows.every(row => isReview(row, selection))) return null
-  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, sources, reviewType }) => ({
+  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, amountToPay, sources, reviewType }) => ({
     companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount,
     ...(reviewType ? { reviewType } : {}),
+    ...(amountToPay == null ? {} : { amountToPay }),
     sources: sources.map(({ underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount }) => ({
       underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount,
     })),
@@ -205,6 +208,8 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     const message = result.error?.message
     if (message === 'invoice_group_review_missing') throw new Error('Samlingsfakturan finns inte i valt bolag.')
     if (message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
+    if (message === 'production_offset_changed') throw new Error('Produktionen har räknats om. Förbered fakturan igen.')
+    if (message === 'production_offset_plan_failed') throw new Error('Kundens produktion kunde inte räknas in. Se uppgiften om produktion och förbered fakturan igen.')
     const paymentPeriod = readPaymentPeriodTooShort(result.error, invoiceId)
     if (paymentPeriod) return { success: false, paymentPeriod } as const
     const groupError = readInvoiceGroupMutationErrorCode(result.error)

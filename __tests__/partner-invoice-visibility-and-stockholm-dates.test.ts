@@ -115,6 +115,15 @@ describe('Partner invoices never expose draft or failed invoices', () => {
     m.tables.customer_invoice_documents = m.tables.customer_invoices.map((row) => ({ id: id(), company_id: m.companyId, invoice_id: row.id, document_type: 'invoice_pdf', file_path: `companies/${m.companyId}/x.pdf`, public_url: 'https://files.example.invalid/x.pdf', metadata: {}, created_at: '2026-10-05T00:00:00Z' }))
   })
 
+  it('shows the amount to pay only on an invoice with a deduction for production', async () => {
+    m.tables.customer_invoices[1].amount_to_pay = 0
+    const list = (await (await simple([...sitePath, 'invoice']))!.json()).invoices as Row[]
+    expect(list.find(r => r.entity_id === 'inv_paid')).toMatchObject({ amount: 1, amount_to_pay: 0 })
+    expect(list.find(r => r.entity_id === 'inv_issued')).not.toHaveProperty('amount_to_pay')
+    expect(await (await simple(['invoice', 'inv_paid']))!.json()).toMatchObject({ amount: 1, amount_to_pay: 0 })
+    expect(await (await simple(['invoice', 'inv_issued']))!.json()).not.toHaveProperty('amount_to_pay')
+  })
+
   it('simple: list, detail and PDF', async () => {
     const list = await (await simple([...sitePath, 'invoice']))!.json()
     expect(list.invoices.map((r: Row) => r.entity_id).sort()).toEqual(['inv_issued', 'inv_paid'])

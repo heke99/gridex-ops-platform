@@ -18,7 +18,13 @@ function definition(name:string){
 const erasures=/^CREATE TABLE gridex_unattributed_intake\.wrong_recipient_erasures \([\s\S]*?\n\);/m.exec(schema)?.[0]
 if(!erasures)throw Error('actual_erasure_table_required')
 const definitions=names.map(definition),registeredId='00000000-0000-4000-8000-000000000001',unregisteredId='00000000-0000-4000-8000-000000000002'
-const general=definitions[0],registered=definitions[1]
+// 647001 lets a CONTRL answer an original without an application reference. Once the
+// combined schema includes it, only that recorded edit is undone; the forward's SHA-256 proves the result.
+const withoutReference=/\('gridex_validate_ediel_message_contract',\$t\$([\s\S]*?)\$t\$,\s*\$t\$([\s\S]*?)\$t\$\)/.exec(
+ fs.readFileSync(new URL('../supabase/migrations/20270120647001_contrl_without_application_reference.sql',import.meta.url),'utf8'))
+if(!withoutReference)throw Error('actual_reference_edit_required')
+const generalAtForward=definitions[0].replace(withoutReference[2],()=>withoutReference[1])
+const general=generalAtForward,registered=definitions[1]
 // The forward pins the guard as it was when it ran (its own SHA-256 check proves
 // this text). The erasure reader was added to the same function by a later forward.
 const erasureReader="\n OR gridex_unattributed_intake.is_wrong_recipient_erasure_v1('ediel_messages',to_jsonb(oldrow),to_jsonb(newrow))"
