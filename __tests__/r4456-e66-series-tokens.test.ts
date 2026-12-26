@@ -112,7 +112,7 @@ it('färdiga läsningar före låset är samma serier, och gäller bara exakt de
         const ready = await one<Token[]>(sql('gridex_utilts_binding.series_of_v1($1,$2,$3)'), [raw, rawHash, own])
         const whole = await one<Token[]>(sql('gridex_utilts_binding.series_tokens_v1(gridex_utilts_binding.wire_tokens_v1($1),$2)'), [raw, own])
         // Finns serien inte i filen läses hela filen, och kontrollen avgör själv.
-        if (raw === broken && own === reference(5)) expect(ready.length).toBeGreaterThan(500)
+        if (!raw.includes(`IDE+24+${own}'`)) expect(ready.length).toBeGreaterThan(500)
         else expect(ready).toEqual(whole)
       }
       // Ett ofullständigt beslut lämnar inget godkänt utfall.
