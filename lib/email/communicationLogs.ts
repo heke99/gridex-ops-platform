@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
 
 export type CommunicationLog = {
   id: string
@@ -95,9 +96,7 @@ export function communicationLogValues(input: CreateCommunicationLogInput) {
 }
 
 export async function createCommunicationLog(input: CreateCommunicationLogInput) {
-  const { data, error } = await supabaseService
-    .from('communication_logs')
-    .insert(communicationLogValues(input))
+  const { data, error } = await tenantInsert(input.companyId, 'communication_logs', communicationLogValues(input))
     .select('*')
     .single()
 
@@ -106,10 +105,7 @@ export async function createCommunicationLog(input: CreateCommunicationLogInput)
 }
 
 export async function findCommunicationLogByIdempotencyKey(companyId: string, idempotencyKey: string): Promise<CommunicationLog | null> {
-  const { data, error } = await supabaseService
-    .from('communication_logs')
-    .select('*')
-    .eq('company_id', companyId)
+  const { data, error } = await tenantSelect(companyId, 'communication_logs')
     .eq('idempotency_key', idempotencyKey)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -175,8 +171,8 @@ async function guardedStatusUpdate(
 // A successful retry supersedes a local failure, even if the earlier failure
 // reached the log after the retry. Provider receipts and outcomes are final here.
 async function finishOutboxLog(logId: string, companyId: string, patch: Record<string, unknown>, outboxId?: string) {
-  const query = supabaseService.from('communication_logs')
-    .update(patch).eq('company_id', companyId).eq('id', logId)
+  const query = tenantUpdate(companyId, 'communication_logs', patch)
+    .eq('id', logId)
     .in('status', patch.status === 'sent' ? ['queued', 'failed'] : ['queued'])
     .is('provider_message_id', null).is('sent_at', null)
     .is('delivered_at', null).is('bounced_at', null).is('complained_at', null)

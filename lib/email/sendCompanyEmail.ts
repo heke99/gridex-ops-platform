@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { getEffectiveSender } from './companyEmailSettings'
 import {
   type CommunicationLog,
@@ -61,10 +62,7 @@ export function isLegalOrCritical(input: Pick<SendCompanyEmailInput, 'legalOrCri
 }
 
 async function communicationLogOutboxState(companyId: string, logId: string) {
-  const { data, error } = await supabaseService
-    .from('tenant_email_outbox')
-    .select('id,status,provider_message_id,sent_at')
-    .eq('company_id', companyId)
+  const { data, error } = await tenantSelect(companyId, 'tenant_email_outbox', 'id,status,provider_message_id,sent_at')
     .eq('communication_log_id', logId)
     .in('status', ['delivery_uncertain', 'queued', 'processing', 'sent'])
     // Uncertain sorts first; one snapshot also covers processing becoming uncertain.
@@ -76,7 +74,7 @@ async function communicationLogOutboxState(companyId: string, logId: string) {
     throw error
   }
 
-  return data?.[0] ?? null
+  return (data?.[0] as { id: string; status: string; provider_message_id: string | null; sent_at: string | null } | undefined) ?? null
 }
 
 export async function isEventRuleEnabled(companyId: string, eventKey: string | null | undefined, templateKey: string) {

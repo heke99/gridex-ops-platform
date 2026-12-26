@@ -1,4 +1,4 @@
-import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
+import { tenantInsert, tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery';
 import { randomUUID } from "node:crypto";
 import { supabaseService } from "@/lib/supabase/service";
 import {
@@ -87,6 +87,7 @@ type ContractSignatureEmailScope = {
 
 class CancelledSignatureEmail extends Error {}
 class UncertainSignatureEmail extends Error {}
+class AmbiguousEmailDelivery extends Error {}
 class CustomerResendStopped extends Error {}
 class AlarmDeliveryStopped extends Error {}
 class UncertainWithdrawalEmail extends Error {}
@@ -99,6 +100,9 @@ class BlockedWithdrawalEmail extends Error {
 const SIGNATURE_EMAIL_TYPE = 'contract.signature_requested';
 const WITHDRAWAL_EMAIL_TYPE = 'withdrawal_received';
 const OPS_ALARM_EMAIL_TYPE = 'ops.alarm';
+const REVIEW_REQUIRED = 'email_delivery_uncertain_requires_reconciliation';
+const REVIEWED = 'email_delivery_uncertain_requeued';
+const REVIEW_MESSAGE = 'Granska mottagare, övriga köposter och leveransbesked för samma utskick innan omtag. Ingen ny leverans gjordes.';
 
 async function requireCurrentWithdrawalEmail(row: TenantEmailOutboxRow) {
   const { data, error } = await supabaseService.rpc('gridex_reserve_withdrawal_email_provider_entry_v1', {
@@ -318,13 +322,12 @@ export async function enqueueTenantEmail(
   input: EnqueueTenantEmailInput,
 ): Promise<TenantEmailOutboxRow> {
   const mail = prepareTenantEmail(input);
-  const { data, error } = await supabaseService.from("tenant_email_outbox").insert(mail).select("*").single();
+  const { data, error } = await tenantInsert(input.companyId, "tenant_email_outbox", mail).select("*").single();
   if (error) {
     // The INSERT may have committed even when its reply was lost. Never
     // replace that row with another provider idempotency key.
     if (input.communicationLogId) {
-      const saved = await supabaseService.from("tenant_email_outbox").select("*")
-        .eq("company_id", input.companyId).eq("id", mail.id)
+      const saved = await tenantSelect(input.companyId, "tenant_email_outbox", "*").eq("id", mail.id)
         .eq("communication_log_id", input.communicationLogId)
         .eq("provider_idempotency_key", mail.provider_idempotency_key).maybeSingle();
       if (!saved.error && saved.data) return saved.data as TenantEmailOutboxRow;
@@ -381,8 +384,8 @@ async function loadDueRows(input: ProcessTenantEmailOutboxInput, skipAlarmRetrie
 // The tenant check can outlive an entire attempt. The row can already be
 // queued (or failed) again, with another retry time, before the check returns.
 function updateBeforeDelivery(row: TenantEmailOutboxRow, changes: Record<string, unknown>) {
-  let query = supabaseService.from("tenant_email_outbox").update(changes)
-    .eq("id", row.id).eq("company_id", row.company_id)
+  let query = tenantUpdate(row.company_id, "tenant_email_outbox", changes)
+    .eq("id", row.id)
     .eq("email_type", row.email_type).eq("status", row.status);
   if (row.status === "processing") {
     if (!row.lock_token) throw new Error("Leveransförsöket saknar lås.");
@@ -437,24 +440,48 @@ async function checkAlarmClaim(
   return data as TenantEmailOutboxRow | null;
 }
 
-async function isCurrentManualRetry(row: TenantEmailOutboxRow) {
-  const { data: log, error } = await supabaseService.from('communication_logs')
-    .select('recipient_email,metadata,status,provider_message_id,sent_at,delivered_at,bounced_at,complained_at')
-    .eq('company_id', row.company_id).eq('id', row.communication_log_id).maybeSingle();
+function usesCompanyEmailLog(row: TenantEmailOutboxRow) {
+  // These other delivery paths have their own reservations and recipient checks.
+  return row.communication_log_id && row.email_type !== SIGNATURE_EMAIL_TYPE &&
+    row.email_type !== WITHDRAWAL_EMAIL_TYPE && row.email_type !== OPS_ALARM_EMAIL_TYPE &&
+    row.branding_snapshot?.customer_card_resend !== true;
+}
+
+async function deliveryEligibility(row: TenantEmailOutboxRow): Promise<'current' | 'review' | 'conflict'> {
+  const { data, error } = await tenantSelect(row.company_id, 'communication_logs',
+    'customer_id,recipient_email,metadata,status,provider_message_id,sent_at,delivered_at,bounced_at,complained_at')
+    .eq('id', row.communication_log_id).maybeSingle();
   if (error) throw error;
-  if (!log || clean(log.recipient_email)?.toLowerCase() !== clean(row.to_email)?.toLowerCase()) return false;
+  const log = data as CommunicationLog | null;
+  if (!log || (log.customer_id ?? null) !== (row.customer_id ?? null) ||
+      clean(log.recipient_email)?.toLowerCase() !== clean(row.to_email)?.toLowerCase()) return 'conflict';
   const revision = log.metadata?.company_email_revision;
-  if (revision != null) return revision === row.id;
+  if (revision != null) return revision === row.id ? 'current' : 'conflict';
 
   // Older log rows were reused without an outbox revision. A matching
   // address alone does not establish that this is the remaining attempt.
   if (log.provider_message_id || log.sent_at || log.delivered_at || log.bounced_at || log.complained_at ||
-      ['sent', 'delivered', 'bounced', 'complained'].includes(log.status)) return false;
-  const sibling = await supabaseService.from('tenant_email_outbox').select('id')
-    .eq('company_id', row.company_id).eq('communication_log_id', row.communication_log_id)
-    .neq('id', row.id).in('status', ['queued', 'processing', 'delivery_uncertain', 'sent']).limit(1).maybeSingle();
-  if (sibling.error) throw sibling.error;
-  return !sibling.data;
+      ['sent', 'delivered', 'bounced', 'complained', 'cancelled'].includes(log.status)) return 'conflict';
+  const siblings = await tenantSelect(row.company_id, 'tenant_email_outbox',
+    'status,failure_reason,provider_message_id,sent_at', { count: 'exact' })
+    .eq('communication_log_id', row.communication_log_id).neq('id', row.id);
+  if (siblings.error) throw siblings.error;
+  const others = (siblings.data ?? []) as TenantEmailOutboxRow[];
+  if (siblings.count != null && others.length !== siblings.count) return 'conflict';
+  // A receipt on an older row is evidence even if its status was overwritten.
+  if (others.some(other => other.provider_message_id || other.sent_at)) return 'conflict';
+  const active = others.filter(other => other.failure_reason === REVIEWED ||
+    ['queued', 'processing', 'delivery_uncertain', 'sent'].includes(other.status));
+  if (!active.length) return 'current';
+  // Only an explicit operator choice may proceed past other copies held
+  // by this check before transport. Never ignore an actual transport attempt.
+  return active.every(other => other.status === 'delivery_uncertain' && other.failure_reason === REVIEW_REQUIRED)
+    ? 'review' : 'conflict';
+}
+
+async function isCurrentDelivery(row: TenantEmailOutboxRow) {
+  const eligibility = await deliveryEligibility(row);
+  return eligibility === 'current' || (eligibility === 'review' && row.failure_reason === REVIEWED);
 }
 
 async function claimRow(
@@ -471,7 +498,7 @@ async function claimRow(
   const lockToken = randomUUID();
   if (row.email_type === OPS_ALARM_EMAIL_TYPE) return checkAlarmClaim(row, expectedStatus, lockToken);
   const retry = expectedStatus !== 'queued' && row.communication_log_id;
-  if (retry && !await isCurrentManualRetry(row)) return null;
+  if (retry && !await isCurrentDelivery(row)) return null;
   const { data, error } = await updateBeforeDelivery(row, {
     status: "processing",
     locked_at: now,
@@ -486,12 +513,12 @@ async function claimRow(
     // While processing, the queue transaction cannot replace the log.
     let current = false;
     try {
-      current = await isCurrentManualRetry(row);
+      current = await isCurrentDelivery(row);
     } finally {
       if (!current) {
-        const release = await supabaseService.from('tenant_email_outbox')
-          .update({ status: expectedStatus, locked_at: null, locked_by: null, lock_token: null, updated_at: new Date().toISOString() })
-          .eq('company_id', row.company_id).eq('id', row.id).eq('status', 'processing').eq('lock_token', lockToken);
+        const release = await tenantUpdate(row.company_id, 'tenant_email_outbox', {
+          status: expectedStatus, locked_at: null, locked_by: null, lock_token: null, updated_at: new Date().toISOString(),
+        }).eq('id', row.id).eq('status', 'processing').eq('lock_token', lockToken);
         if (release.error) throw release.error;
       }
     }
@@ -511,8 +538,8 @@ type StoredReceipt = {
 const LOG_PENDING = 'Leverantören har tagit emot utskicket. Kommunikationsloggen kunde inte uppdateras.';
 
 async function hasStoredReceipt(receipt: Omit<StoredReceipt, 'communication_log_id'> & { communication_log_id?: string | null }) {
-  const query = supabaseService.from('tenant_email_outbox').select('id')
-    .eq('company_id', receipt.company_id).eq('id', receipt.id).eq('status', 'sent')
+  const query = tenantSelect(receipt.company_id, 'tenant_email_outbox', 'id')
+    .eq('id', receipt.id).eq('status', 'sent')
     .eq('provider_message_id', receipt.provider_message_id).eq('sent_at', receipt.sent_at);
   if (receipt.communication_log_id) query.eq('communication_log_id', receipt.communication_log_id);
   else query.is('communication_log_id', null);
@@ -531,8 +558,8 @@ async function linkReceipt(receipt: StoredReceipt) {
     // Retry only the local projection, and only while this exact receipt
     // is still current. The log write may itself have lost its response.
     if (!await hasStoredReceipt(receipt)) throw error;
-    const saved = await supabaseService.from('communication_logs').select('*')
-      .eq('company_id', companyId).eq('id', logId).eq('status', 'sent')
+    const saved = await tenantSelect(companyId, 'communication_logs', '*')
+      .eq('id', logId).eq('status', 'sent')
       .eq('provider_message_id', messageId).eq('sent_at', sentAt).maybeSingle();
     if (saved.error) throw saved.error;
     if (saved.data) return saved.data as CommunicationLog;
@@ -547,8 +574,8 @@ async function linkReceipt(receipt: StoredReceipt) {
   } else {
     // A previous attempt can have saved the log but failed to apply an early
     // webhook. Resume only this receipt, without emitting another sent event.
-    const linked = await supabaseService.from('communication_logs').select('id')
-      .eq('company_id', companyId).eq('id', logId).eq('provider', 'resend')
+    const linked = await tenantSelect(companyId, 'communication_logs', 'id')
+      .eq('id', logId).eq('provider', 'resend')
       .eq('provider_message_id', messageId).maybeSingle();
     if (linked.error) throw linked.error;
     if (!linked.data) return;
@@ -605,9 +632,7 @@ async function markOutboxSent(
 
   if (!row.lock_token) return false;
   const now = new Date().toISOString();
-  const { data, error } = await supabaseService
-    .from("tenant_email_outbox")
-    .update({
+  const { data, error } = await tenantUpdate(row.company_id, "tenant_email_outbox", {
       status: "sent",
       provider_message_id: providerMessageId,
       failure_reason: null,
@@ -623,7 +648,6 @@ async function markOutboxSent(
       ...sensitiveStorageMask(row, now),
     })
     .eq("id", row.id)
-    .eq("company_id", row.company_id)
     .eq("status", "processing")
     .eq("lock_token", row.lock_token)
     .select("id")
@@ -642,22 +666,22 @@ async function markOutboxDeliveryUncertain(
   row: TenantEmailOutboxRow,
   providerMessageId: string | null,
   errorMessage: string,
+  reason = "delivery_uncertain_after_provider_send",
 ) {
   if (!row.lock_token) return;
   const now = new Date().toISOString();
   try {
-    const { error } = await supabaseService.from("tenant_email_outbox").update({
+    const { error } = await tenantUpdate(row.company_id, "tenant_email_outbox", {
       status: "delivery_uncertain",
       ...(providerMessageId ? { provider_message_id: providerMessageId } : {}),
-      failure_reason: "delivery_uncertain_after_provider_send",
+      failure_reason: reason,
       last_error: errorMessage,
       delivery_uncertain_at: now,
       locked_at: null,
       locked_by: null,
       lock_token: null,
       updated_at: now,
-    }).eq("id", row.id).eq("company_id", row.company_id)
-      .eq("status", "processing").eq("lock_token", row.lock_token);
+    }).eq("id", row.id).eq("status", "processing").eq("lock_token", row.lock_token);
     if (error) throw error;
   } catch {
     // Transport may already be complete. Leave the claim for stale-lock
@@ -697,12 +721,12 @@ async function markOutboxFailed(
     Date.now() + retryDelayMinutes(attempts) * 60_000,
   ).toISOString();
 
-  const { data, error } = await supabaseService
-    .from("tenant_email_outbox")
-    .update({
+  const { data, error } = await tenantUpdate(row.company_id, "tenant_email_outbox", {
       status: deadLetter ? "failed" : "queued",
       attempts,
-      failure_reason: errorMessage,
+      // Retain which copy was approved through backoff. The transport
+      // error still belongs in last_error.
+      failure_reason: row.failure_reason === REVIEWED ? REVIEWED : errorMessage,
       last_error: errorMessage,
       failed_at: deadLetter ? now : null,
       delivery_uncertain_at: null,
@@ -715,7 +739,6 @@ async function markOutboxFailed(
       ...(deadLetter ? sensitiveStorageMask(row, now) : {}),
     })
     .eq("id", row.id)
-    .eq("company_id", row.company_id)
     .eq("status", "processing")
     .eq("lock_token", row.lock_token)
     .select("id")
@@ -774,6 +797,22 @@ export async function sendTenantEmailOutboxRow(row: TenantEmailOutboxRow) {
     const current = row.lock_token && await checkAlarmClaim(row, 'processing', row.lock_token);
     if (!current) throw new AlarmDeliveryStopped('Larmmejlet är inte längre aktuellt.');
     row = current;
+  }
+
+  // Check under the actual claim, including when two workers reserved
+  // different legacy copies of the same communication.
+  if (usesCompanyEmailLog(row) && !await isCurrentDelivery(row)) {
+    await markOutboxDeliveryUncertain(row, null, REVIEW_MESSAGE, REVIEW_REQUIRED);
+    throw new AmbiguousEmailDelivery(REVIEW_MESSAGE);
+  }
+  if (row.failure_reason === REVIEWED) {
+    // The operator's choice is not a transport lease. A stalled worker
+    // must not use it after the lock expired or was taken over.
+    const active = await tenantSelect(row.company_id, 'tenant_email_outbox', 'id')
+      .eq('communication_log_id', row.communication_log_id).eq('id', row.id)
+      .eq('status', 'processing').eq('lock_token', row.lock_token).eq('failure_reason', REVIEWED).maybeSingle();
+    if (active.error) throw active.error;
+    if (!active.data) throw new AmbiguousEmailDelivery(REVIEW_MESSAGE);
   }
 
   // Resolving the provider happens before this kind of email can enter transport.
@@ -887,7 +926,7 @@ async function processDueRows(rows: TenantEmailOutboxRow[]) {
         if (error.verificationUnavailable) result.errors.push({ id: claimed.id, error: error.message });
         continue;
       }
-      if (error instanceof UncertainWithdrawalEmail) {
+      if (error instanceof UncertainWithdrawalEmail || error instanceof AmbiguousEmailDelivery) {
         result.skipped += 1;
         result.errors.push({ id: claimed.id, error: error.message });
         continue;
@@ -970,8 +1009,9 @@ export async function requeueUncertainTenantEmail(input: {
   actorUserId: string
   reviewedWithdrawalAttemptId?: string | null
 }) {
-  let source = supabaseService.from("tenant_email_outbox")
-    .select("company_id,email_type").eq("id", input.outboxId).eq("status", "delivery_uncertain");
+  const fields = 'id,company_id,customer_id,email_type,communication_log_id,branding_snapshot,to_email,failure_reason,last_error,status,updated_at,delivery_uncertain_at,attempts,next_attempt_at';
+  let source = supabaseService.from("tenant_email_outbox").select(fields)
+    .eq("id", input.outboxId).eq("status", "delivery_uncertain");
   if (input.companyId) source = source.eq("company_id", input.companyId);
   const current = await source.maybeSingle();
   if (current.error) throw current.error;
@@ -997,13 +1037,15 @@ export async function requeueUncertainTenantEmail(input: {
     return { ok: false as const, error: 'Transportförsöket har ändrats. Ladda om och granska det nya utfallet.' };
   }
 
+  const selected = current.data as TenantEmailOutboxRow;
+  const eligibility = usesCompanyEmailLog(selected) ? await deliveryEligibility(selected) : 'current';
+  if (eligibility === 'conflict') return { ok: false as const, error: REVIEW_MESSAGE };
+  const reviewing = eligibility === 'review';
   const now = new Date().toISOString();
-  let query = supabaseService
-    .from("tenant_email_outbox")
-    .update({
+  let query = tenantUpdate(selected.company_id, "tenant_email_outbox", {
       status: "queued",
       last_error: null,
-      failure_reason: null,
+      failure_reason: reviewing ? REVIEWED : null,
       delivery_uncertain_at: null,
       next_attempt_at: now,
       locked_at: null,
@@ -1014,11 +1056,23 @@ export async function requeueUncertainTenantEmail(input: {
     .eq("id", input.outboxId)
     .eq("status", "delivery_uncertain")
     .eq("email_type", current.data.email_type);
-  if (input.companyId) query = query.eq("company_id", input.companyId);
+  if (selected.updated_at) query = query.eq('updated_at', selected.updated_at);
+  if (selected.delivery_uncertain_at) query = query.eq('delivery_uncertain_at', selected.delivery_uncertain_at);
 
-  const { data, error } = await query.select("id").maybeSingle();
+  const { data, error } = await query.select(fields).maybeSingle();
   if (error) throw error;
   if (!data) return { ok: false as const, error: "Utskicket är inte i osäkert leveransläge längre." };
+  if (reviewing && !await isCurrentDelivery(data as TenantEmailOutboxRow)) {
+    // Two operators can have read the same pair before either committed.
+    // Withdraw only this decision if it is still our untouched queued row.
+    const restored = await updateBeforeDelivery(data as TenantEmailOutboxRow, {
+      status: 'delivery_uncertain', last_error: selected.last_error, failure_reason: selected.failure_reason,
+      next_attempt_at: selected.next_attempt_at,
+      delivery_uncertain_at: selected.delivery_uncertain_at, updated_at: new Date().toISOString(),
+    });
+    if (restored.error) throw restored.error;
+    return { ok: false as const, error: REVIEW_MESSAGE };
+  }
   return { ok: true as const, outboxId: String((data as { id: string }).id) };
 }
 
@@ -1068,7 +1122,7 @@ export async function sendTenantEmailNow(outboxId: string, options?: { initialAt
       if (error.verificationUnavailable) await releaseWithdrawalVerificationClaim(claimed);
       return { ok: false, error: error.message };
     }
-    if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail) {
+    if (error instanceof AlarmDeliveryStopped || error instanceof CancelledSignatureEmail || error instanceof UncertainSignatureEmail || error instanceof CustomerResendStopped || error instanceof UncertainWithdrawalEmail || error instanceof AmbiguousEmailDelivery) {
       return { ok: false, error: error.message };
     }
     const message = safeError(error);
