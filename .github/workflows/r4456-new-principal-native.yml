@@ -47,8 +47,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 0: no verified history from the grid company. 1: a synthetic external
-        # issuer has documented the history of the received file.
+        # 0: only the checks of the received mail identify the grid company.
+        # 1: a synthetic external issuer has also documented the history.
+        # Both must reach the invoice underlay.
         issuer: [0, 1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
