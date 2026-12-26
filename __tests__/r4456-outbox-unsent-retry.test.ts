@@ -325,10 +325,96 @@ it('ett bundet meddelande sänds om som samma fil: först när filen saknas, och
     expect(server.calls).toHaveLength(1)
     expect(await queue()).toMatchObject([{ id: row.id, message: row.message, status: 'sent', reference: row.reference }])
     expect(await s.rows(`select classification from gridex_ediel_transport.attempts where message_id='${row.message}' order by entered_at`)).toEqual([{ classification: 'explicit_negative' }, { classification: 'unknown' }, { classification: 'accepted' }])
-    await expect(again()).rejects.toThrow('ediel_requeue_accepted_by_server')
+    await expect(again()).rejects.toThrow('ediel_requeue_contact_required')
     expect(await run()).toMatchObject({ claimed: 0 })
   } finally { await s.seed(real) }
 }, 180_000)
+
+/** En fil som vår e-postserver tog emot, som motparten saknar och som är köad igen. */
+async function missingAfterAcceptance(work: (item: { row: Row; again: () => Promise<unknown>; missing: () => Promise<unknown>; attempts: () => Promise<Array<{ classification: string; id: string }>> }) => Promise<void>) {
+  const real = (await s.rows<{ f: string }>(`select pg_get_functiondef('gridex_ediel_transport.bound_to_origin_v1(uuid,uuid)'::regprocedure) f`))[0].f
+  await s.seed(`create or replace function gridex_ediel_transport.bound_to_origin_v1(p_company_id uuid,p_message_id uuid) returns boolean language sql stable as 'select true'`)
+  try {
+    const [row] = await answers(ID_A)
+    const again = () => requeueEdielOutboundWithNewInterchange({ companyId: A, outboxId: row.id, actorUserId: MEMBER_A, reason: 'Motparten saknar filen' })
+    const missing = () => s.seed(`delete from ediel_manual_review_items where ediel_message_id='${row.message}'; insert into ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,payload) select company_id,ediel_message_id,'ediel_resend_contact','Kontakt',jsonb_build_object(
+      'attempts',jsonb_build_array(jsonb_build_object('outboxId',id,'attemptId',current_send_attempt_id)),'contact',jsonb_build_object('recordedBy',updated_by,'channel','phone','confirmation','Filen saknas','outcome','missing','contactedAt',clock_timestamp())) from ediel_outbox where id='${row.id}'`)
+    const attempts = () => s.rows<{ classification: string; id: string }>(`select classification,id from gridex_ediel_transport.attempts where message_id='${row.message}' order by observed_at`)
+    expect(await run()).toMatchObject({ sent: 1 })
+    await expect(again()).rejects.toThrow('ediel_requeue_contact_required')
+    await missing()
+    expect(await again()).toMatchObject({ messageId: row.message, outboxId: row.id, sameMessage: true })
+    await expect(again()).rejects.toThrow('ediel_requeue_status_not_requeueable')
+    server.calls = []; server.contacts = 0
+    await work({ row, again, missing, attempts })
+  } finally { await s.seed(real) }
+}
+const receipt = (message: string) => s.rows<{ attempt: string; same: boolean }>(`select p->>'attemptId' attempt,(p->>'observedAt')::timestamptz=m.message_sent_at same from ediel_messages m cross join lateral gridex_ediel_transport.accepted_source_projection_current_v1(m) p where m.id='${message}'`)
+
+it('en mottagen fil som motparten saknar sänds en gång till med eget försök och eget kvitto', async () => missingAfterAcceptance(async ({ row, again, missing, attempts }) => {
+  const [first] = await attempts(), before = await s.rows(`select * from gridex_ediel_transport.attempts where id='${first.id}'`)
+  expect(await receipt(row.message)).toEqual([{ attempt: first.id, same: true }])
+  expect(await run()).toMatchObject({ claimed: 1, sent: 1 })
+  expect(server.calls).toHaveLength(1)
+  const all = await attempts()
+  expect(all.map(item => item.classification)).toEqual(['accepted', 'accepted'])
+  expect(await s.rows(`select * from gridex_ediel_transport.attempts where id='${first.id}'`)).toEqual(before)
+  expect(await receipt(row.message)).toEqual([{ attempt: all[1].id, same: true }])
+  expect(await queue()).toMatchObject([{ id: row.id, status: 'sent', reference: row.reference }])
+  // Beskedet gällde den första sändningen. Den nya kräver ett nytt.
+  await expect(again()).rejects.toThrow('ediel_requeue_contact_required')
+  expect(await run()).toMatchObject({ claimed: 0 })
+  await missing(); await again()
+  expect(await run()).toMatchObject({ sent: 1 })
+  expect(await attempts()).toHaveLength(3)
+}), 180_000)
+
+it('når vi inte e-postservern efter beskedet försöks filen igen och syns som osänd', async () => missingAfterAcceptance(async ({ row, attempts }) => {
+  server.mode = 'connect'
+  for (let i = 0; i < 3; i++) {
+    expect(await run()).toMatchObject({ claimed: 1, sent: 0, failed: 0, deliveryUncertain: 0 })
+    expect(await queue()).toMatchObject([{ id: row.id, status: 'queued' }])
+    await later()
+  }
+  // En server som är borta larmar plattformen, precis som för andra filer.
+  expect(await mailbox()).toMatchObject([{ status: 'open', severity: 'critical' }])
+  server.mode = 'accept'
+  expect(await run()).toMatchObject({ claimed: 1, sent: 1 })
+  expect(server.calls).toHaveLength(1)
+  expect((await attempts()).filter(item => item.classification === 'accepted')).toHaveLength(2)
+}), 180_000)
+
+it('nekar e-postservern filen efter beskedet syns den som osänd post i bolaget', async () => missingAfterAcceptance(async ({ row }) => {
+  server.mode = 'refuse'; server.refusal = { command: 'RCPT TO', code: 550 }
+  expect(await run()).toMatchObject({ claimed: 1, sent: 0, failed: 1, deliveryUncertain: 0 })
+  expect(await queue()).toMatchObject([{ id: row.id, status: 'failed' }])
+  expect(await cases()).toMatchObject([{ company_id: A, status: 'open' }]); expect(await alarms()).toMatchObject([{ company_id: A, status: 'open' }])
+}), 180_000)
+
+it('försvinner anslutningen efter beskedet är filen osäker igen och kräver ett nytt besked', async () => missingAfterAcceptance(async ({ again, missing }) => {
+  server.mode = 'lost'
+  expect(await run()).toMatchObject({ deliveryUncertain: 1 })
+  await expect(again()).rejects.toThrow('ediel_requeue_contact_required')
+  await missing()
+  expect(await again()).toMatchObject({ sameMessage: true })
+}), 180_000)
+
+it.each(['före körningen', 'prepare', 'enter'])('motpartens svar %s stoppar den nya sändningen utan fel eller ärende', async when => missingAfterAcceptance(async ({ row, attempts }) => {
+  const [first] = await attempts(), answer = () => s.rows(`update ediel_messages set contrl_status='accepted' where id='${row.message}'`)
+  let answered: Promise<unknown> | null = null
+  if (when === 'före körningen') await answer()
+  else server.fault = (name, args) => { if (name === 'gridex_ediel_transport_attempt_v1' && (args.p_input as { action: string }).action === when) answered ??= answer(); return null }
+  expect(await run()).toMatchObject({ claimed: 1, sent: 0, failed: 0, deliveryUncertain: 0 })
+  await answered
+  expect(server.contacts).toBe(0)
+  expect(await queue()).toMatchObject([{ id: row.id, status: 'sent', last_error: 'Motparten har svarat. Filen sändes inte igen.' }])
+  // Den första sändningen och dess kvitto gäller.
+  expect(await receipt(row.message)).toEqual([{ attempt: first.id, same: true }])
+  expect(await s.rows(`select o.sent_at is not null sent,r.state from ediel_outbox o join gridex_ediel_transport.reservations r on r.message_id=o.ediel_message_id where o.id='${row.id}'`)).toEqual([{ sent: true, state: 'released' }])
+  expect(await cases()).toEqual([]); expect(await alarms()).toEqual([])
+  expect(await s.rows(`select issue_type from ediel_manual_review_items where issue_type<>'ediel_resend_contact'`)).toEqual([])
+  expect(await run()).toMatchObject({ claimed: 0 })
+}), 180_000)
 
 it('ett tillfälligt databasfel före sändningen försöks fem gånger inom svarstiden och blir sedan ett ärende', async () => {
   const [row] = await answers(ID_B)

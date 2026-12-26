@@ -8,6 +8,7 @@ const labels: Readonly<Record<string, string>> = {
   ediel_actor_test_watch: 'Aktörstest inte godkänt',
   ediel_response_risk: 'Hotad svarstid i Ediel',
   ediel_outbox_unsent: 'Ediel-meddelande som inte har sänts',
+  ediel_contrl_after_resend: 'Nekande CONTRL efter ny sändning',
   ediel_brp_loss_obstacle: 'Hinder för återställt balansansvar',
   ediel_brp_loss_restore: 'Återställ balansansvar',
   ediel_brp_loss_overdue: 'Fristen för återställt balansansvar har passerat',
@@ -60,6 +61,8 @@ export function taskTarget(task: Source): TaskTarget | null {
   if (type.startsWith('ediel_brp_loss_')) return link('/admin/ediel/brp-bortfall', 'Öppna balansansvar')
   if (type === 'grid_termination_notice' || type === 'assigned_supply_quarterly_info') return link('/admin/operations/lagkrav', 'Öppna lagkrav')
   if (type.startsWith('last_resort_') || type === 'ediel_supply_reception') return null // Dedicated decision links on this task.
+  if (type === 'ediel_contrl_after_resend' && isUuid(data?.outboxId) && isUuid(data?.sendAttemptId))
+    return link(`/admin/ediel/outbox/${data.outboxId}/attempt/${data.sendAttemptId}#nekande-svar`, 'Avgör svaret')
   if ((type.startsWith('ediel_') || type === 'inbound_ediel_mail_review') && isUuid(data?.edielMessageId))
     return link('/admin/messages/'+data.edielMessageId, 'Öppna meddelandet')
   if (type.startsWith('energy_sharing_')) return link('/admin/ediel/energy-sharing', 'Öppna energidelning')
@@ -75,6 +78,7 @@ export function taskTarget(task: Source): TaskTarget | null {
 export function taskResponsibility(type: string) {
   if (type === 'billing_underlay_correction_review' || type === 'production_credit_review') return 'Handläggare som får ändra fakturaunderlag'
   if (type.startsWith('ediel_brp_loss_')) return 'Handläggare som får ändra grunddata. Åtgärder för balansansvar kräver rätt att hantera kommunikation'
+  if (type === 'ediel_contrl_after_resend') return 'Handläggare som får sända Ediel-meddelanden'
   if (type === 'ediel_actor_test_watch') return 'Handläggare som får hantera kommunikation'
   if (type === 'ediel_supply_reception') return 'Handläggare som får ändra grunddata och hantera kommunikation'
   if (type.startsWith('last_resort_')) return 'Ansvarig handläggare i ärendet om sistahandsleverans'

@@ -226,6 +226,16 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_record_self_billing_response_v1: { args: pick => ({ p_document_id: pick('gridex_production_settings.self_billing_documents'), p_response: 'accepted', p_received_on: '2026-12-10' }) },
   ediel_record_supply_reception_v1: { prepare: () => message('PRODAT', 'Z04') },
   gridex_ediel_resend_evidence_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
+  gridex_ediel_outbox_possibly_delivered_v1: { args: pick => ({ p_outbox_ids: [pick('ediel_outbox')] }), prepare: () => both('public.ediel_outbox', `status='sent',sent_at=now(),current_send_attempt_id='${LOCK}'`) },
+  gridex_ediel_accepted_transport_projection_v1: { args: () => ({ p_environment: 'test' }), prepare: () => message('PRODAT', 'Z09', 'outbound') },
+  gridex_settle_ediel_requeue_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_send_attempt_id: LOCK, p_worker_id: 'prov' }),
+    prepare: () => both('public.ediel_outbox', `status='sending',locked_by='prov',locked_at=now(),current_send_attempt_id='${LOCK}'`) },
+  // Provets rad är både svaret och det omköade meddelandet.
+  gridex_hold_contrl_after_resend_v1: { args: pick => ({ p_ack_message_id: pick('ediel_messages'), p_message_id: pick('ediel_messages'), p_outbound_request_id: null, p_context: {} }),
+    prepare: () => `${message('CONTRL', 'CONTRL', 'inbound', "message_sent_at=now()+interval '1 hour'")};
+      insert into gridex_ediel_transport.same_file_requeues_v1(company_id,message_id,outbox_id,may_have_left,actor_user_id) select company_id,ediel_message_id,id,true,'${LOCK}' from public.ediel_outbox` },
+  gridex_decide_contrl_after_resend_v1: { args: pick => ({ p_ack_message_id: pick('ediel_messages'), p_outcome: 'first_received', p_note: 'Provets besked' }),
+    prepare: () => `insert into public.ediel_manual_review_items(company_id,ediel_message_id,issue_type,title,status,payload) select company_id,id,'ediel_contrl_after_resend','Prov','open','{}' from public.ediel_messages` },
   ediel_requeue_bound_outbound_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox') }) },
   ediel_requeue_outbound_new_interchange_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_owner_witness_id: null }) },
   ediel_open_test_system_reply_routes_v1: platform(), ediel_production_activation_options_v1: platform(), ediel_save_compensation_settings_v1: platform(),

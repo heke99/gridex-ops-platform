@@ -11,6 +11,7 @@ import type {ProdatTransportRetryBasis} from '@/lib/ediel/recovery/transportRetr
 import type {EdielSourceRulePackEvidence} from '@/lib/ediel/core/sourceRulePackEvidence'
 import type {TechnicalSyntaxAckEvidence} from '@/lib/ediel/ack/technicalSyntaxAuthority'
 import type {ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
+import {isRequeueAnswered} from '@/lib/ediel/outbox/requeueSettlement'
 import {isMailboxRefusal,isSmtpConnectFailure,SmtpCertificateRejectedBeforeSmtpError,SmtpDeliveryUncertainError,SmtpUnsentError} from '@/lib/ediel/transport/smtpOutcome'
 import {smtpErrorEvidence,smtpResultEvidence} from '@/lib/ediel/transport/smtpEvidence'
 import {isTemporaryFault} from '@/lib/ediel/transport/temporaryFault'
@@ -98,7 +99,7 @@ export async function sendCorrectionFencedEmail(input:SendEdielEmailInput,contex
    let entered:Receipt
    try{entered=await call('enter')}
    // NY.68, J10: spärrens nej, eller en PRODAT-utgåva som gick ut vid midnatt, rullar tillbaka anropet. Försöket är bara reserverat och släpps.
-   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error)||isCancelledProdatTransport(error,message))entryAttempted=false;else if(isTemporaryFault(error))throw new SmtpUnsentError('before_provider_call',error);throw error}
+   catch(error){if(edielNewBusinessRefusal(error)||prodatEditionExpired(error)||isCancelledProdatTransport(error,message)||isRequeueAnswered(error))entryAttempted=false;else if(isTemporaryFault(error))throw new SmtpUnsentError('before_provider_call',error);throw error}
    if(entered.proceed!==true)throw Error('outbound_dispatch_entry_denied')
    await witness(entered)
    assertEdielAdmissionDateCurrent(context.admissionDecision)

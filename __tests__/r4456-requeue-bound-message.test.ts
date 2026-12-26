@@ -18,6 +18,9 @@ vi.mock('@/lib/supabase/service', () => {
 })
 vi.mock('@/lib/ediel/core/outboundOwnerWitness', () => ({ prepareEdielOutboundOwnerWitness: async () => ({ witnessId: '00000000-0000-4000-8000-000000000040' }) }))
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
+import { decideContrlAfterResend, readContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
+import { applyCanonicalInboundAckStatusUpdate } from '@/lib/inbound-mail/canonicalInboundAckStatusUpdater'
+import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { isRequeued, requeueRefusal, requeueText } from '@/lib/ediel/outbox/requeueReadiness'
 
 const id = (n: number) => `66500000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -155,11 +158,109 @@ it('kan filen ha lämnat oss krävs att motparten har bekräftat att den saknas'
   expect(await rows(`select metadata#>>'{contact,outcome}' outcome from audit_logs where action='ediel_outbox.requeue_same_message' and entity_id=$1`, [m.outbox])).toEqual([{ outcome: 'missing' }])
 })
 
-it('har e-postservern tagit emot filen stoppas omkön med ett begripligt skäl', async () => {
+const requeues = (m: Made) => rows(`select company_id,may_have_left,previous_attempt_id,actor_user_id,previous_sent_at is not null sent from gridex_ediel_transport.same_file_requeues_v1 where message_id=$1`, [m.message])
+it('har e-postservern tagit emot filen köas samma fil igen när motparten saknar den', async () => {
+  const m = await z09b(), first = await attempt(m, 'accepted'), old = await rows('select * from gridex_ediel_transport.attempts where id=$1', [first])
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_contact_required')
+  await contact(m)
+  const clicks = await Promise.allSettled([requeue(m), requeue(m)])
+  expect(clicks.map(click => click.status).sort()).toEqual(['fulfilled', 'rejected'])
+  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'queued' }]); expect(await bound(m)).toBe(true)
+  expect(await rows('select * from gridex_ediel_transport.attempts where id=$1', [first])).toEqual(old)
+  expect(await requeues(m)).toEqual([{ company_id: company(1), may_have_left: true, previous_attempt_id: first, actor_user_id: actor(1), sent: true }])
+  // Meddelandet är fortfarande sänt, så ett sent svar på den första filen kan kopplas.
+  expect(await rows('select status,message_sent_at is not null sent from ediel_messages where id=$1', [m.message])).toEqual([{ status: 'sent', sent: true }])
+})
+it('ett besked från före det senaste försöket räcker inte', async () => {
   const m = await z09b(); await attempt(m, 'accepted'); await contact(m)
+  await seed(`update ediel_manual_review_items set payload=jsonb_set(payload,'{contact,contactedAt}',to_jsonb(now()-interval '2 hours')) where ediel_message_id=$1`, [m.message])
+  await expect(requeue(m)).rejects.toThrow('ediel_requeue_contact_required')
+})
+it('en UTILTS-fil kräver också att motparten har godkänt en ny sändning', async () => {
+  const m = await failed('E73', 1, { data: randomUUID(), app: '23-DGI-E66-T' }); await attempt(m, 'accepted'); await contact(m)
   const error = await requeue(m).catch((cause: unknown) => cause)
-  expect(requeueText(requeueRefusal(error))).toMatch(/^E-postservern har tagit emot filen/)
-  expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'sent' }])
+  expect(requeueText(requeueRefusal(error))).toMatch(/^En UTILTS-fil får sändas om bara efter överenskommelse/)
+  await seed(`update ediel_manual_review_items set payload=jsonb_set(payload,'{contact,resendAgreed}','true') where ediel_message_id=$1`, [m.message])
+  expect(await requeue(m)).toMatchObject({ messageId: m.message, sameMessage: true })
+})
+
+describe('nekande CONTRL efter en ny sändning', () => {
+  /** Samma fil är sänd två gånger, och mottagaren nekar en av dem. */
+  async function rejectedTwice(n = 1, resent = true) {
+    const m = await z09b(n); await attempt(m, 'accepted')
+    if (resent) {
+      await contact(m); await requeue(m)
+      await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
+        values(gen_random_uuid(),$1,$2,'production',$3,'{"kind":"worker"}','{}',clock_timestamp(),clock_timestamp(),'{}','accepted')`, [m.message, company(n), actor(n)])
+      await seed(`update ediel_outbox set status='sent',sent_at=clock_timestamp(),current_send_attempt_id=gen_random_uuid() where id=$1`, [m.outbox])
+    }
+    const mail = randomUUID(), raw = `UNB+UNOC:3+54321:ZZ+4000:ZZ+270121:0800+C${m.reference}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${m.reference}+4000:ZZ+54321:ZZ+4'UNT+3+1'UNZ+1+C${m.reference}'`
+    await seed(`insert into inbound_email_messages(id,company_id,environment) values($1,$2,'production')`, [mail, company(n)]).catch(() => undefined)
+    await seed(`insert into customers(id,company_id) values($1,$2) on conflict do nothing`, [id(200 + n), company(n)]).catch(() => undefined)
+    const receive = () => applyCanonicalInboundAckStatusUpdate({ companyId: company(n), environment: 'production', parsed: parseEdifactPayload(raw), inboundEmailMessageId: mail, meteringPointMatch: { status: 'unmatched', entityType: null, entityId: null } as never,
+      outboundMatch: { status: 'matched', entityType: 'ediel_message', entityId: m.message, candidates: [{ id: m.message, customer_id: null }] } as never })
+    return { m, receive }
+  }
+  const state = (m: Made) => rows(`select status,contrl_status,ack_outcome from ediel_messages where id=$1`, [m.message])
+  const open = { status: 'sent', ack_outcome: null }
+  it('avvisar inget förrän en person har avgjort att innehållet avvisas', async () => {
+    const { m, receive } = await rejectedTwice(), before = await state(m)
+    expect(before).toMatchObject([open])
+    const got = await receive()
+    expect(got).toMatchObject({ status: 'manual_review', matchStatus: 'negative_contrl_after_resend' })
+    expect(await state(m)).toEqual(before)
+    // Uppgiften syns i bolaget även utan kund, och bara en gång.
+    await receive()
+    const tasks = () => rows(`select company_id,customer_id,status,priority,metadata->>'outboxId' outbox from customer_operation_tasks where task_type='ediel_contrl_after_resend' and metadata->>'edielMessageId'=$1`, [m.message])
+    expect(await tasks()).toEqual([{ company_id: company(1), customer_id: null, status: 'open', priority: 'urgent', outbox: m.outbox }])
+    const [item] = await readContrlAfterResend({ companyId: company(1), outboxId: m.outbox })
+    expect(item).toMatchObject({ ackMessageId: got.inboundEdielMessageId, originalMessageId: m.message, decision: null })
+    expect(await readContrlAfterResend({ companyId: company(2), outboxId: m.outbox })).toEqual([])
+    const decide = (outcome: 'first_received' | 'rejected', c = 1, a = 1) => decideContrlAfterResend({ companyId: company(c), actorUserId: actor(a), ackMessageId: item.ackMessageId, outcome, note: 'Motparten svarade i telefon' })
+    expect(await decide('rejected', 2, 2)).toBe('ediel_contrl_decision_not_found')
+    expect(await decide('rejected', 1, 2)).toBe('ediel_contrl_decision_forbidden')
+    expect(await state(m)).toEqual(before)
+    expect(await decide('rejected')).toBe('contrl_rejected')
+    expect(await state(m)).toMatchObject([{ contrl_status: 'rejected', ack_outcome: 'negative' }])
+    expect(await decide('rejected')).toBe('contrl_rejected')
+    expect(await tasks()).toMatchObject([{ status: 'done' }])
+    // Kraschade avvisningen efter beslutet går den att slutföra.
+    const [finished] = await readContrlAfterResend({ companyId: company(1), outboxId: m.outbox })
+    expect(finished).toMatchObject({ decision: { outcome: 'rejected' }, unfinished: false })
+    await seed(`update ediel_messages set contrl_status=null where id=$1`, [m.message])
+    expect((await readContrlAfterResend({ companyId: company(1), outboxId: m.outbox }))[0].unfinished).toBe(true)
+    expect(await decide('rejected')).toBe('contrl_rejected')
+    expect((await readContrlAfterResend({ companyId: company(1), outboxId: m.outbox }))[0].unfinished).toBe(false)
+    expect(await decide('first_received')).toBe('ediel_contrl_decision_made')
+  })
+  it('togs den första filen emot är meddelandet inte avvisat, inte heller när svaret läses igen', async () => {
+    const { m, receive } = await rejectedTwice(2), before = await state(m), got = await receive()
+    expect(await decideContrlAfterResend({ companyId: company(2), actorUserId: actor(2), ackMessageId: got.inboundEdielMessageId!, outcome: 'first_received', note: 'Den första finns' })).toBe('contrl_first_received')
+    expect(await receive()).toMatchObject({ matchStatus: 'negative_contrl_after_resend' })
+    expect(await state(m)).toEqual(before)
+  })
+  it('utan ny sändning avvisar en nekande CONTRL som förut', async () => {
+    const { m, receive } = await rejectedTwice(1, false)
+    expect(await receive()).toMatchObject({ matchStatus: 'negative_contrl' })
+    expect(await state(m)).toMatchObject([{ contrl_status: 'rejected', ack_outcome: 'negative' }])
+  })
+  it('den andra vägen för kvittenser stannar också utan beslut', async () => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    await expect(rows(`select gridex_ediel_transport.require_decided_contrl_v1($1,$2,$3)`, [company(1), got.inboundEdielMessageId, m.message])).rejects.toThrow('ediel_contrl_after_resend_undecided')
+  })
+})
+
+it('bevakningen av affärssvaret räknas om från den nya sändningen', async () => {
+  const m = await failed('Z13'), first = await attempt(m, 'accepted'), expectation = randomUUID()
+  await link('gridex_service_permission.origins', 'message_id', m); await contact(m); await requeue(m)
+  const plan = { version: '1', sourceCode: 'Z13', expectedFamily: 'PRODAT', anchor: 'actual_accepted_smtp_observed_at', timerKind: 'internal_sender_watch', unit: 'minutes', offset: 60, policy: {} }
+  await seed(`insert into ediel_business_expectations(id,company_id,environment,source_message_id,source_operation_id,expected_family,expected_code,due_at,status,metadata) values($1,$2,'production',$3,'prov','PRODAT','Z14',now(),'manual_review',jsonb_build_object('anchorAt',now()-interval '1 hour','transportAttemptId',$4::text,'expiredAt',now()))`, [expectation, company(1), m.message, first])
+  const call = () => rows(`select gridex_business_expectations.reanchor_after_resend_v1(x,$2) from ediel_messages x where id=$1`, [m.message, expectation])
+  const next = randomUUID(), hash = `encode(sha256(convert_to($4::text,'UTF8')),'hex')`
+  await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
+    values($1,$2,$3,'production',$5,'{"kind":"worker"}',jsonb_build_object('originalHash',${hash},'to','motpart@example.invalid','businessExpectationPlan',$6::jsonb),clock_timestamp(),clock_timestamp(),'{"accepted":["motpart@example.invalid"],"rejected":[]}','accepted')`, [next, m.message, company(1), m.raw, actor(1), JSON.stringify(plan)])
+  await call()
+  expect(await rows(`select e.status,e.metadata->>'transportAttemptId' attempt,e.due_at=a.observed_at+interval '1 hour' due,(e.metadata->>'anchorAt')::timestamptz=a.observed_at anchor from ediel_business_expectations e join gridex_ediel_transport.attempts a on a.id=$2 where e.id=$1`, [expectation, next])).toEqual([{ status: 'pending', attempt: next, due: true, anchor: true }])
 })
 
 it('ett svar från motparten stoppar alltid', async () => {
@@ -212,7 +313,7 @@ it('ett obundet meddelande går den gamla vägen', async () => {
   expect(await outbox(m)).toEqual([{ id: m.outbox, status: 'failed' }])
 })
 it('är stängd för alla utom servern, och texterna är klara', async () => {
-  expect(await rows(`select r.rolname from pg_proc p cross join pg_roles r where p.proname in ('ediel_requeue_bound_outbound_v1','bound_to_origin_v1','accepted_by_server_v1') and r.rolname in ('anon','authenticated') and has_function_privilege(r.oid,p.oid,'execute')`)).toEqual([])
-  expect([isRequeued('requeued'), isRequeued('requeued_same'), isRequeued('ediel_requeue_accepted_by_server')]).toEqual([true, true, false])
+  expect(await rows(`select r.rolname from pg_proc p cross join pg_roles r where p.proname in ('ediel_requeue_bound_outbound_v1','bound_to_origin_v1','accepted_by_server_v1','confirmed_missing_at_v1','uncertain_since_confirmed_v1','resend_pending_v1','current_receipts_v1','require_requeue_unanswered_v1','require_decided_contrl_v1','reanchor_after_resend_v1','gridex_settle_ediel_requeue_v1','gridex_hold_contrl_after_resend_v1','gridex_decide_contrl_after_resend_v1') and r.rolname in ('anon','authenticated') and has_function_privilege(r.oid,p.oid,'execute')`)).toEqual([])
+  expect([isRequeued('requeued'), isRequeued('requeued_same'), isRequeued('ediel_requeue_agreement_required')]).toEqual([true, true, false])
   expect(requeueText('requeued_same')).toMatch(/samma fil/)
 })

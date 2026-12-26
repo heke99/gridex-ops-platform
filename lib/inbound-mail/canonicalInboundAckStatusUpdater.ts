@@ -14,6 +14,8 @@ import { supabaseService } from '@/lib/supabase/service'
 import type { OutboundRequestStatus } from '@/lib/cis/types'
 import { SWITCH_AWAITING_CONFIRMATION, switchAckRejectionReason } from '@/lib/operations/types'
 import { tenantSelect } from '@/lib/supabase/tenantQuery'
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
+import { parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { commitRetainedSmimeAck, type RetainedSmimeAck } from './retainedSmimeRecovery'
 
 function nowIso(): string {
@@ -589,6 +591,34 @@ async function createAckOutcomeConflictTask(input: {
   })
 }
 
+type AckHoldInput = Pick<Parameters<typeof applyCanonicalInboundAckStatusUpdate>[0], 'companyId' | 'outboundMatch' | 'outboundMessageId' | 'recovery'>
+/** Samma fil kan ha sänts två gånger. Då väntar en nekande CONTRL på en persons beslut. */
+function heldAfterResend(input: AckHoldInput, classification: ReturnType<typeof classifyAckForPersistence>, ackMessageId: string, receivedAt: string): Promise<boolean> {
+  if (classification.outcome !== 'negative' || classification.family !== 'CONTRL') return Promise.resolve(false)
+  const match = input.outboundMatch
+  return holdContrlAfterResend({
+    companyId: input.companyId, ackMessageId,
+    messageId: match.correlatedOutboundMessageId ?? (match.entityType === 'ediel_message' ? match.entityId : input.outboundMessageId) ?? null,
+    outboundRequestId: match.entityType === 'outbound_request' ? match.entityId : null,
+    context: { outboundMatch: match, outboundMessageId: input.outboundMessageId ?? null, receivedAt, recoveredSmime: Boolean(input.recovery) },
+  })
+}
+
+/** En person har avgjort att motparten avvisar meddelandet. Avvisningen får då samma verkan som en vanlig nekande CONTRL. */
+export async function applyDecidedContrlRejection(input: { companyId: string; ackMessageId: string; context: Record<string, unknown> }): Promise<void> {
+  const { data, error } = await tenantSelect(input.companyId, 'ediel_messages', 'id,raw_payload,message_received_at')
+    .eq('id', input.ackMessageId).eq('direction', 'inbound').eq('message_family', 'CONTRL').maybeSingle()
+  if (error) throw error
+  const ack = data as { raw_payload?: string | null; message_received_at?: string | null } | null
+  if (!ack?.raw_payload) throw new Error('canonical_inbound_ack_original_persistence_required')
+  await updateOutboundAck({
+    companyId: input.companyId, inboundEdielMessageId: input.ackMessageId, receivedAt: ack.message_received_at ?? String(input.context.receivedAt),
+    outboundMessageId: typeof input.context.outboundMessageId === 'string' ? input.context.outboundMessageId : null,
+    parsed: parseEdifactPayload(ack.raw_payload), outboundMatch: input.context.outboundMatch as InboundEntityMatch,
+    recoveredSmime: input.context.recoveredSmime === true, replay: true,
+  })
+}
+
 export async function applyCanonicalInboundAckStatusUpdate(input: {
   companyId: string
   environment?: string | null
@@ -641,6 +671,9 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   if (persistence?.status === 'exact_replay') {
     // The original e-mail may have persisted the inbound ACK and failed before the
     // outbound update; a replay re-applies the same idempotent outbound transition.
+    if (safelyCorrelated && inboundEdielMessageId && await heldAfterResend(input, classification, inboundEdielMessageId, persistence.receivedAt ?? receivedAt)) {
+      return { status: 'manual_review', matchStatus: 'negative_contrl_after_resend', inboundEdielMessageId }
+    }
     if (safelyCorrelated && inboundEdielMessageId
         && (classification.outcome === 'positive' || classification.outcome === 'negative')) {
       const replayed = await updateOutboundAck({
@@ -693,6 +726,9 @@ export async function applyCanonicalInboundAckStatusUpdate(input: {
   }
 
   if (!inboundEdielMessageId || !persistence) throw new Error('canonical_inbound_ack_original_persistence_required')
+  if (await heldAfterResend(input, classification, inboundEdielMessageId, persistence.receivedAt)) {
+    return { status: 'manual_review', matchStatus: 'negative_contrl_after_resend', inboundEdielMessageId }
+  }
   const applied = await updateOutboundAck({
     companyId: input.companyId,
     inboundEdielMessageId,
