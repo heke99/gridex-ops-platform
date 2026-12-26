@@ -10,6 +10,34 @@ import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenize
 import {prodatDocumentState} from '@/lib/ediel/prodat/prodatDocumentFields'
 import {nameableProdatErrors,otherProdatObjectLineIndices,prodatAckObjectScopes,resolveProdatAckMessageFunction} from '@/lib/ediel/prodat/prodatAckMessageFunction'
 
+/** The file answer precedes every batch. Recheck the protected original and
+ * its queue entry instead of spending each new turn preparing it again.
+ * Every outbox status, including failed and delivery_uncertain, records a
+ * previous transport decision. A missing row still requires normal repair. */
+export async function readRetainedE66FileAck(input: {
+  actorUserId: string
+  sourceMessage: EdielMessageRow
+  ackFamily: 'CONTRL' | 'APERAK'
+  outcome: 'positive' | 'negative'
+  expired: () => boolean
+  savedAnswers: NonNullable<Parameters<typeof readExistingAckBeforeDraft>[0]['savedAnswers']>
+}) {
+  const { actorUserId, sourceMessage, ackFamily, outcome, savedAnswers } = input
+  const companyId = sourceMessage.company_id
+  if (!companyId || sourceMessage.message_family !== 'UTILTS' || sourceMessage.message_code !== 'E66' ||
+      (ackFamily === 'CONTRL' ? outcome !== 'positive' : outcome !== 'negative')) return null
+  if (ackFamily === 'APERAK') {
+    const wire = tokenizeEdifact(sourceMessage.raw_payload)
+    if (segmentComposite(wire.segments.find(token => token.tag === 'UNH'), 2, wire.una)[0] !== 'UTILTS') return null
+  }
+  const ack = await readExistingAckBeforeDraft({
+    actorUserId, sourceMessage, ackFamily, outcome, savedAnswers,
+    ackScope: ackFamily === 'CONTRL' ? 'interchange' : 'message', acknowledgedReferences: [],
+  })
+  if (!ack || input.expired()) return null
+  return { kind: 'existing' as const, message: ack, queueRepair: await isUnqueuedOwnDraftAck(ack, sourceMessage) }
+}
+
 /** Fynd 025: a non-PRODAT own ACK that was persisted as `draft` but never got
  * its outbox row (enqueue failed after creation) may be queued on replay.
  * PRODAT APERAK originals (protected P27/P34 replay and document holds) never

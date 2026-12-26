@@ -9,7 +9,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: io.rpc } }))
 vi.mock('@/lib/ediel/db', () => ({ getEdielMessageById: io.message }))
 vi.mock('@/lib/ediel/ack/durableE66TechnicalRejection', () => ({ prepareDurableE66TechnicalRejection: io.technical }))
 vi.mock('@/lib/ediel/flows/durableE66Contrl', () => ({ draftDurableE66Contrl: io.contrl }))
-vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft: io.prepare }))
+vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', () => ({ prepareSourceAckDraft: io.prepare, readRetainedE66FileAck: vi.fn(async () => null) }))
 vi.mock('@/lib/ediel/utilts/transactionPersistence', async original => ({ ...await original<Record<string, unknown>>(), finalizeUtiltsTransactionAck: io.finalize }))
 
 const input = { environment: 'test' as const, actorUserId: randomUUID(), companyId: randomUUID(), mailboxIds: [randomUUID()] }

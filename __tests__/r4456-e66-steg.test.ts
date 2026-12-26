@@ -24,7 +24,7 @@ vi.mock('next/server', async (importOriginal) => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 // Klockan går framåt för varje mätvärde eller svar när provet begär det.
-const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0 }))
+const slow = vi.hoisted(() => ({ value: 0, reply: 0, values: 0, stopAfter: 0, drafts: [] as string[] }))
 const wait = (ms: number) => { if (ms) vi.setSystemTime(new Date(Date.now() + ms)) }
 vi.mock('@/lib/billing/meterValueBillingMatcher', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/billing/meterValueBillingMatcher')>()
@@ -43,6 +43,7 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
   return {
     ...actual,
     prepareSourceAckDraft: async (input: Parameters<typeof actual.prepareSourceAckDraft>[0]) => {
+      if (slow.reply) slow.drafts.push(input.ackFamily)
       wait(slow.reply)
       return actual.prepareSourceAckDraft(input)
     },
@@ -212,6 +213,7 @@ beforeEach(async () => {
   for (const table of ['gridex_e66_metering_stage.mixed_effects', 'gridex_e66_metering_stage.effects', 'public.ediel_messages', 'public.grid_owner_data_requests'])
     await stack.db().exec(`drop trigger if exists prov_avbrott on ${table}`)
   Object.assign(slow, { value: 0, reply: 0, values: 0, stopAfter: 0 })
+  slow.drafts.length = 0
   linked.request = null
   await parkAll()
   // Provdatabasen samlar aldrig egen statistik, som en riktig databas gör. Utan den blir frågorna långsammare för varje prov som har
@@ -373,6 +375,18 @@ it.each([
   expect(await values(a.id)).toEqual(day(5))
 }, 300000)
 
+const expectOneQueueEntry = async (payload: string, count: number, contrlStatus = 'queued') => {
+  const receipts = await rows(`select a.id,count(o.id)::int queued,
+    bool_and(o.source_message_id=m.id and o.company_id=m.company_id and o.environment=m.environment
+      and o.status=case when a.message_family='CONTRL' then $2 else 'queued' end) correct from ediel_messages m
+    join ediel_messages a on a.related_message_id=m.id and a.direction='outbound'
+    left join ediel_outbox o on o.ediel_message_id=a.id
+    where m.raw_payload=$1 group by a.id`, [payload, contrlStatus])
+  expect(receipts).toHaveLength(count)
+  expect(receipts.map(row => row.queued)).toEqual(Array(count).fill(1))
+  expect(receipts.map(row => row.correct)).toEqual(Array(count).fill(true))
+}
+
 it('G: omtaget börjar där det slutade och håller låset vid liv', async () => {
   const a = await register(newId()), b = await register(newId()), unknown = newId()
   const payload = file(wire(a.external), wire(b.external), wire(unknown))
@@ -391,6 +405,42 @@ it('G: omtaget börjar där det slutade och håller låset vid liv', async () =>
   expect(await run()).toBe('[]')
   expect(slow.values).toBe(16)
   expect(await state(payload)).toMatchObject(complete([APERAK, APERAK, CONTRL, ERR]))
+  expect(slow.drafts).toEqual([ERR])
+  await expectOneQueueEntry(payload, 4)
+  for (const point of [a, b]) expect(await values(point.id)).toEqual(day())
+}, 300000)
+
+it.each([
+  { header: false, contrlStatus: 'queued' }, { header: true, contrlStatus: 'queued' },
+  { header: false, contrlStatus: 'failed' }, { header: true, contrlStatus: 'delivery_uncertain' },
+])('G2: varje återstående svar tar 25 s, huvudfel $header, CONTRL $contrlStatus', async ({ header, contrlStatus }) => {
+  const a = await register(newId()), b = await register(newId())
+  const payload = header ? file(wire(a.external), wire(b.external)).replace('MKS+23+', 'MKS+99+')
+    : file(wire(a.external), wire(b.external), wire(newId()))
+  const release = await interruptAt('public.ediel_messages', "new.direction='outbound' and new.message_family='APERAK'")
+  send(payload)
+  expect(await run()).toContain('interrupted_test_step')
+  await release()
+  await expire(payload)
+  expect(await state(payload)).toMatchObject({ phase: 'qualification', replies: [CONTRL] })
+  if (contrlStatus !== 'queued') await stack.db().transaction(async tx => {
+    await tx.exec('set local session_replication_role=replica')
+    const result = await tx.query(`update ediel_outbox o set status=$2 from ediel_messages m, ediel_messages a
+      where m.raw_payload=$1 and a.related_message_id=m.id and a.message_family='CONTRL'
+      and o.ediel_message_id=a.id and o.source_message_id=m.id returning o.id`, [payload, contrlStatus])
+    expect(result.rows).toHaveLength(1)
+  })
+  const drafts = header ? [APERAK] : [APERAK, APERAK, ERR]
+  const start = Date.now(), calls = stack.calls.length
+  Object.assign(slow, { values: 0, reply: 25_000 })
+  expect(await run()).toBe('[]')
+  expect(slow.values).toBe(0)
+  expect(slow.drafts).toEqual(drafts)
+  expect(Date.now() - start).toBe(drafts.length * 25_000)
+  expect(stack.calls.slice(calls).filter(call => call.path.endsWith('gridex_yield_e66_point_delivery_v1'))).toHaveLength(drafts.length)
+  expect(await state(payload)).toMatchObject(complete([...drafts, CONTRL].sort()))
+  for (const p of [a, b]) expect(await values(p.id)).toEqual(header ? [] : day())
+  await expectOneQueueEntry(payload, drafts.length + 1, contrlStatus)
 }, 300000)
 
 it('flera kända punkter och ingen okänd', async () => {

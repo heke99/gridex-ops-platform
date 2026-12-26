@@ -1,6 +1,6 @@
 import { settlementRecipientReview } from '@/lib/ediel/utilts/settlementRecipientReview'
 import { matchesSentE73Reply } from '@/lib/ediel/utilts/e73ReplyBinding'
-import {prepareSourceAckDraft} from '@/lib/ediel/ack/prepareSourceAckDraft'
+import {prepareSourceAckDraft, readRetainedE66FileAck} from '@/lib/ediel/ack/prepareSourceAckDraft'
 // Extracted from utiltsDataRequest.ts; keep public imports on the facade module.
 
 
@@ -611,7 +611,7 @@ async function e66ReplyMayQueue(source: EdielMessageRow): Promise<boolean> {
   return data === true
 }
 
-export async function createAckIfMissing(params: {
+type UtiltsAckRequest = {
   actorUserId: string
   sourceMessage: EdielMessageRow
   ackFamily: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
@@ -623,7 +623,9 @@ export async function createAckIfMissing(params: {
   utiltsHeaderRejected?: boolean
   /** Answers already read for this file, family and actor. */
   savedAnswers?: Parameters<typeof prepareSourceAckDraft>[0]['savedAnswers']
-}) {
+}
+
+export async function createAckIfMissing(params: UtiltsAckRequest) {
   // A prior draft can enter the outbox before the database finalizer is called.
   const source = params.sourceMessage
   const code = source.message_code
@@ -633,12 +635,16 @@ export async function createAckIfMissing(params: {
     && settlementRecipientReview(source.raw_payload ?? '', code)) {
     throw new Error('utilts_settlement_recipient_review')
   }
-  const prepared=await prepareSourceAckDraft(params)
+  return persistUtiltsAck(params, await prepareSourceAckDraft(params))
+}
+
+async function persistUtiltsAck(params: UtiltsAckRequest, prepared: Awaited<ReturnType<typeof prepareSourceAckDraft>>) {
+  const source = params.sourceMessage
   // Fynd 025: only an own unqueued draft (queueRepair) re-enters the queue
   // branch; every other existing original is returned untouched.
   if(prepared.kind==='existing'&&prepared.queueRepair!==true)return prepared.message
   // An E66 reply drafted before the transport step existed is never sent by a rerun.
-  if(prepared.kind==='existing'&&code==='E66'&&!await e66ReplyMayQueue(source))return prepared.message
+  if(prepared.kind==='existing'&&source.message_code==='E66'&&!await e66ReplyMayQueue(source))return prepared.message
 
   const ackMessage = prepared.kind==='existing' ? prepared.message : await createCanonicalAckMessage({
     actorUserId: params.actorUserId,
@@ -812,6 +818,17 @@ export async function createUtiltsRuntimeAcks(params: {
 }) {
   const createdIds: string[] = []
   const expired = () => params.waitingReplyDeadline !== undefined && Date.now() >= params.waitingReplyDeadline
+  const fileReply = async (input: UtiltsAckRequest & {
+    ackFamily: 'CONTRL' | 'APERAK'; outcome: 'positive' | 'negative'
+  }) => {
+    if (params.waitingReplyDeadline === undefined || input.sourceMessage.message_code !== 'E66') return createAckIfMissing(input)
+    // This reading belongs only to this source, actor and file-level reply.
+    const savedAnswers = {}
+    const retained = await readRetainedE66FileAck({ ...input, expired, savedAnswers })
+    if (expired()) return null
+    if (retained) return persistUtiltsAck(input, retained)
+    return createAckIfMissing({ ...input, savedAnswers })
+  }
   const mayStartSeries = async () => {
     if (expired()) return false
     // Saving a checkpoint can itself consume the remaining time.
@@ -830,13 +847,14 @@ export async function createUtiltsRuntimeAcks(params: {
 
   if (expired()) return createdIds
   if (params.ackPlan.shouldSendContrl && params.ackPlan.contrlOutcome) {
-    const contrl = await createAckIfMissing({
+    const contrl = await fileReply({
       actorUserId: params.actorUserId,
       sourceMessage: params.sourceMessage,
       ackFamily: 'CONTRL',
       outcome: params.ackPlan.contrlOutcome,
       messageText: params.ackPlan.reason,
     })
+    if (!contrl) return createdIds
     createdIds.push(contrl.id)
   }
 
@@ -844,12 +862,13 @@ export async function createUtiltsRuntimeAcks(params: {
   if (headerRejection) {
     const companyId = stringOrNull(params.sourceMessage.company_id)
     if (!companyId) throw new Error('UTILTS huvudkvittens saknar tenantkoppling')
-    const aperak = await createAckIfMissing({
+    const aperak = await fileReply({
       actorUserId: params.actorUserId, sourceMessage: params.sourceMessage,
       ackFamily: 'APERAK', outcome: 'negative', messageText: params.ackPlan.reason,
       applicationErrors: headerRejection.applicationErrors, ackScope: 'message',
       relatedTransactionReference: null, utiltsHeaderRejected: true,
     })
+    if (!aperak) return createdIds
     createdIds.push(aperak.id)
     // A resumed turn reuses this message-level APERAK. Only unfinished
     // series are linked to it, and each link has its own durable receipt.
