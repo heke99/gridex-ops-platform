@@ -159,6 +159,8 @@ export default async function probe({db,id,incoming,permission}){
   // M-06: ombearbetning av hållna DGI-E66 efter uppdragsbeslut. SC-016 har inga hållna E66;
   // porten är ett avgränsat nej-svar som inte ändrar kommandots utfall.
   './heldDgiE66Reprocess':{reprocessHeldDgiE66AfterAssignmentDecision:async()=>({status:'skipped',reprocessed:[],failed:[],claimedElsewhere:[],alreadySettled:[]})},
+  // 25.21: filer i de vanliga stegen prövas i samma schemalagda körning, som inte sker här.
+  './releaseDecidedE66':{releaseDecidedE66:()=>{throw Error('unexpected E66 release')}},
   // Ombearbetningen schemaläggs efter svaret; SC-016 godkänner inget uppdrag, så schemaläggning är oväntad.
   'next/server':{after:()=>{throw Error('unexpected held DGI-E66 reprocess schedule')}},
  }).executeEdielServiceAdministration

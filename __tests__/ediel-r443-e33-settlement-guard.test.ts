@@ -4,6 +4,7 @@
 // Finite external authority ports (actor, ESCO, inbound context) are stubbed below;
 // they do not prove native RLS, provider transport or legal eSett certification.
 import { installResponseActor, responseActor } from './helpers/r443ResponseActor'
+import { utiltsReadingSql } from './helpers/utiltsReadingSql'
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, afterAll, afterEach, describe, expect, it } from 'vitest'
@@ -100,6 +101,7 @@ async function boot() {
     alter table gridex_utilts_binding.contracts add primary key(series_id);`)
   await db.query(`insert into public.grid_owners(company_id,environment,owner_code,name,ediel_id)
     values ($1,'test','TES','Synthetic','SYNTHETIC'),($1,'production','TES','Synthetic','SYNTHETIC')`, [company])
+  await db.exec(utiltsReadingSql(schema))
   for (const routine of routines) await db.exec(definition('gridex_utilts_binding.' + routine))
   for (const name of ['gridex_guard_meter_reading_series_tenant','gridex_guard_immutable_meter_reading_series','gridex_guard_meter_reading_value_tenant','gridex_guard_immutable_meter_reading_value']) await db.exec(definition('public.' + name))
   await db.exec(`create trigger meter_reading_series_tenant_guard before insert or update on public.meter_reading_series for each row execute function public.gridex_guard_meter_reading_series_tenant();

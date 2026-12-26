@@ -610,7 +610,8 @@ describe('mixed E66 per IDE',()=>{
       CREATE TABLE ediel_mailboxes AS SELECT mailbox_id id,company_id,environment,false is_shared_platform_mailbox,
         'worker'::text locked_by,now() locked_at FROM gridex_e66_intake.work;
       CREATE TABLE inbound_email_messages AS SELECT source_id id,mailbox_id,company_id,environment,'account'::text imap_account_scope,
-        'INBOX'::text imap_folder,1::bigint imap_uid_validity,2::bigint imap_uid,repeat('a',64) raw_mailbox_bytes_sha256
+        'INBOX'::text imap_folder,1::bigint imap_uid_validity,2::bigint imap_uid,repeat('a',64) raw_mailbox_bytes_sha256,
+        'received'::text processing_status,'not_checked'::text match_status
         FROM gridex_e66_intake.work;
       CREATE TABLE gridex_ediel_transport.legacy_imap_job_recoveries(inbound_email_message_id uuid,mailbox_id uuid,
         account_scope text,folder text,uid_validity bigint,uid bigint,physical_sha256 text);
@@ -673,9 +674,10 @@ describe('mixed E66 per IDE',()=>{
     await db.exec(`
       CREATE SCHEMA gridex_ediel_services;
       CREATE FUNCTION gridex_ediel_services.lock_periodic_reason_graph_v1() RETURNS void LANGUAGE sql AS 'SELECT';
-      CREATE FUNCTION gridex_ediel_services.periodic_reason_projection_v1(uuid,text,uuid) RETURNS jsonb
-        LANGUAGE sql AS $$SELECT jsonb_build_object('expectedReasons',
-          jsonb_build_array(jsonb_build_object('transactionId','${firstIde}','reasonCode','E23','receivedReasonCode','E88')))$$;
+      CREATE FUNCTION gridex_ediel_services.periodic_reason_series_v1(uuid,text,uuid) RETURNS jsonb
+        LANGUAGE sql AS $$SELECT jsonb_build_object('status','judged','series',
+          jsonb_build_array(jsonb_build_object('transactionId','${firstIde}','holdReason',null,'reasonCode','E23','receivedReasonCode','E88')))$$;
+      ${routine('gridex_ediel_services.require_own_periodic_reason_v1')}
       ${routine('gridex_ediel_services.require_periodic_outcome_v1')}
       CREATE OR REPLACE FUNCTION gridex_utilts_binding.require_current_esco_storage_v1(uuid,text,uuid,jsonb)
         RETURNS void LANGUAGE sql AS $$ SELECT gridex_ediel_services.require_periodic_outcome_v1(
