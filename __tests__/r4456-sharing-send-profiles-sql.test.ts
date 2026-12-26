@@ -56,5 +56,5 @@ it('utan föregångaren stoppas migreringen i stället för att gissa', async ()
   await db.exec(`begin; delete from public.ediel_field_rules where subtype='S'; delete from public.ediel_ack_rules where transaction_subtype='S';
     delete from public.ediel_runtime_capabilities where transaction_subtype='S'; delete from public.ediel_message_profiles where transaction_subtype='S';
     update public.ediel_message_profiles set is_enabled=false where profile_key='PRODAT:Z18:V:27.A:r1'`)
-  try { await expect(db.exec(migration.slice(migration.indexOf('DO $profiles$'), migration.lastIndexOf('COMMIT;')))).rejects.toThrow('sharing_send_profile_predecessor_missing:Z18') } finally { await db.exec('rollback') }
+  try { await expect(db.exec(migration.slice(migration.indexOf('WITH pack AS'), migration.lastIndexOf('COMMIT;')))).rejects.toThrow('sharing_send_profiles_incomplete:Z18') } finally { await db.exec('rollback') }
 }, 120_000)
