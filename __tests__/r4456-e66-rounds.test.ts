@@ -38,7 +38,7 @@ it('ett bolag med tusen filer får en fil per varv och de andra blir klara direk
 })
 it('slutar när inget är kvar', async () => {
   expect(await setup({ a: 2, b: 1 })).toMatchObject({ rounds: 2, order: ['a', 'b', 'a'], errors: [] })
-  expect(await setup({})).toMatchObject({ rounds: 0, log: [] })
+  expect(await setup({})).toMatchObject({ rounds: 0, log: ['svar'] })
 })
 it('ett bolag som felar eller saknar arbete tas en gång per körning och stoppar ingen annan', async () => {
   expect(await setup({ a: 3, trasig: 5, b: 1 }, { broken: 'trasig' })).toMatchObject({ order: ['a', 'trasig', 'b', 'a', 'a'], errors: ['stopp'] })

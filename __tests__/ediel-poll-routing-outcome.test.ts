@@ -156,8 +156,10 @@ describe('durable E66 peak review in platform history', () => {
     const scopes = [6, 7, 8, 9].map(n => ({ companyId, mailboxId: `00000000-0000-4000-8000-00000000000${n}` }))
     ports.mailboxes.mockResolvedValue(scopes.map(({ mailboxId }) => ({ id: mailboxId, environment: 'test' })))
     ports.diagnosticMessageIds.mockResolvedValue([heldId])
+    // Each run asks for work, and asks again after the round. By then every file has had its turn.
+    let asked = 0
     ports.rpc.mockImplementation(async name => {
-      if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes, ownedSources: [heldId] }, error: null }
+      if (name === 'gridex_prepare_e66_scheduler_v1') return { data: { scopes: asked++ % 2 === 0 ? scopes : [], ownedSources: [heldId] }, error: null }
       if (name === 'gridex_drain_sealed_e66_request_v1') return { data: null, error: null }
       if (name === 'gridex_set_e66_stop_v1') return { data: null, error: null }
       if (name === 'gridex_e66_without_contrl_v1') return { data: [], error: null }

@@ -21,6 +21,8 @@ export async function runE66Rounds<S extends Scope>(input: {
   const done = new Set<string>()
   const key = (scope: Scope) => `${scope.companyId}:${scope.mailboxId}`
   let scopes = input.first, rounds = 0
+  // Drafts from an earlier run are queued also when no file has any work left.
+  if (scopes.length === 0) await input.queueReplies()
   while (scopes.length > 0) {
     const queue = [...scopes]
     await Promise.all(Array.from({ length: Math.min(input.concurrency, queue.length) }, async () => {
