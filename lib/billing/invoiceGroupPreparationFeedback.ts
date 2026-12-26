@@ -22,6 +22,7 @@ export const invoiceGroupPreparationMessages = {
   invoice_group_changed_replay: 'En samlingsfaktura finns redan för ett annat urval under faktureringscykeln.',
   invoice_group_source_busy: 'Ett valt underlag bereds redan. Läs om urvalet och försök igen.',
   billing_source_correction_required: 'En anläggning har nya rättade mätvärden. Kontrollera underlaget och granska samlingsfakturan igen.',
+  invoice_fee_locked: 'Priset är låst med en avgift för fakturan, och den får inte tas ut (12 kap. 28 § elmarknadslagen). Fakturan stoppas. Makulera utkastet nedan och beräkna sedan månadens underlag på nytt.',
   invoice_correction_source_busy: 'Ett underlag ändras just nu. Vänta tills ändringen är klar och läs om samlingsfakturan.',
 } as const
 

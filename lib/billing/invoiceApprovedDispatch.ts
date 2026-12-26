@@ -262,6 +262,7 @@ async function approveItem(companyId: string, entry: InvoiceApprovalSelectionEnt
   if (result.error?.code === '40001' && result.error.message === 'invoice_approval_selection_changed') {
     throw new InvoiceApprovalSelectionChangedError()
   }
+  if (result.error?.message === 'invoice_fee_locked') throw new Error(LOCKED_INVOICE_FEE_MESSAGE)
   if (result.error?.message === 'production_offset_changed') throw new Error('Produktionen har räknats om. Förbered fakturan igen.')
   if (result.error?.message === 'production_offset_plan_failed') throw new Error('Kundens produktion kunde inte räknas in. Se uppgiften om produktion och förbered fakturan igen.')
   if (result.error?.code === '23514' && result.error.message === 'invoice_approval_provider_scope_changed') {

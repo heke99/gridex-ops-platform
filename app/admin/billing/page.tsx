@@ -38,6 +38,8 @@ type PageProps = {
     sent?: string
     failed?: string
     group_error?: string | string[]
+    fee_invoice?: string | string[]
+    fee_draft_voided?: string | string[]
     approved?: string
     approval_busy?: string | string[]
     approval_price_review?: string | string[]
@@ -357,6 +359,11 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
+        {companyId && canExport && params.fee_draft_voided === '1' ? (
+          <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+            Utkastet är makulerat och priset är släppt. Beräkna månadens underlag på nytt och förbered sedan fakturorna igen.
+          </p>
+        ) : null}
         {companyId && canExport && otherGroupErrors.length > 0 ? (
           <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
             <h2 className="font-semibold">Samlingsfakturor som behöver åtgärdas</h2>
@@ -701,6 +708,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canApproveGroupInvoices}
           paymentPeriod={readPaymentPeriodNotice(params)}
+          feeLockedInvoiceId={typeof params.fee_invoice === 'string' ? params.fee_invoice.toLowerCase() : null}
           canPrepareCorrection={canApproveGroupInvoices && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 
