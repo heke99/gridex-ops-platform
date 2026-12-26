@@ -1,6 +1,5 @@
-/** What the UTILTS storage functions in the captured schema call since 20270120663101 and 20270120673101: the store for readings
- * already made in the transaction, with its key and its deferred removal, and the overload of stored_contract_tokens_v1 that does
- * the actual checks. Tests that install single functions need the real ones too, after their tables and before the routines. */
+/** Install the captured UTILTS readers after their tables and before the storage routines.
+ * Since 20270120678001 even a transaction-local lookup may refer to a versioned reading kept for the file. */
 export function utiltsReadingSql(schema: string): string {
   const take = (start: string, end: string | ((rest: string) => string)) => {
     const at = schema.indexOf(start)
@@ -13,10 +12,20 @@ export function utiltsReadingSql(schema: string): string {
   const routine = (signature: string) => take(`CREATE FUNCTION gridex_utilts_binding.${signature}`, rest => /\bAS\s+(\$\w*\$)/.exec(rest)![1])
   return [
     'SET check_function_bodies=off;',
+    // reader_version_v1 resolves these namespaces along with the ones the fixtures install themselves.
+    take('CREATE SCHEMA gridex_ack_authority;', ';'),
+    take('CREATE SCHEMA gridex_ediel_ack_guide;', ';'),
     take('CREATE UNLOGGED TABLE gridex_utilts_binding.prepared_readings (', '\n);'),
     take('ALTER TABLE ONLY gridex_utilts_binding.prepared_readings\n    ADD CONSTRAINT', ';'),
-    ...['drop_prepared_reading_v1(', 'readings_key_v1(', 'prepared_reading_v1(', 'remember_reading_v1(', 'source_hash_v1(', 'series_tokens_v1(',
+    take('CREATE UNLOGGED TABLE gridex_utilts_binding.kept_readings (', '\n);'),
+    take('ALTER TABLE ONLY gridex_utilts_binding.kept_readings\n    ADD CONSTRAINT kept_readings_pkey ', ';'),
+    take('ALTER TABLE ONLY gridex_utilts_binding.kept_readings\n    ADD CONSTRAINT kept_readings_source_id_fkey ', ';'),
+    take('ALTER TABLE gridex_utilts_binding.kept_readings ENABLE ROW LEVEL SECURITY', ';'),
+    ...['drop_prepared_reading_v1(', 'readings_key_v1(', 'reader_version_v1(', 'prepared_reading_v1(', 'remember_reading_v1(',
+      'kept_version_v1(', 'use_kept_reading_v1(', 'kept_reading_v1(', 'source_hash_v1(', 'series_tokens_v1(',
       'series_of_v1(', 'series_checked_v1(', 'stored_contract_tokens_v1(p_company uuid, p_source uuid, p_transaction text, p_with_tokens boolean,'].map(routine),
+    ...['reader_version_v1', 'kept_version_v1', 'use_kept_reading_v1', 'kept_reading_v1']
+      .map(name => take(`REVOKE ALL ON FUNCTION gridex_utilts_binding.${name}(`, ';')),
     take('CREATE CONSTRAINT TRIGGER prepared_reading_ends ', ';'),
     'RESET check_function_bodies;',
   ].join('\n')
