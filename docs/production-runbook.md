@@ -34,7 +34,7 @@ The table lists the committed UTC cron schedules. [vercel.json](../vercel.json)
 
 | Path | Cron (UTC) | Lock / idempotency | Notes |
 | --- | --- | --- | --- |
-| `/api/internal/inbound-mail/cron?environment=production` | `0-58/2 * * * *` | mailbox lease 120 s with heartbeat; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED), released after 6 min | batch 10 mailboxes / 100 msgs |
+| `/api/internal/inbound-mail/cron?environment=production` | `0-58/2 * * * *` | mailbox lease 120 s with heartbeat; job claim RPC `claim_inbound_processing_jobs` (SKIP LOCKED), released after 6 min | batch 10 mailboxes / 200 msgs |
 | `/api/internal/inbound-mail/cron?environment=test` | `3-58/5 * * * *` | same lease and job claim as production | environment gate: a test original is only stored and acknowledged, never a business effect |
 | `/api/ediel/outbox/process` | `1-59/2 * * * *` | claim RPC / CAS `prepared→sending`; `lock_key` upsert; stale `sending` → `delivery_uncertain` (10 min) | batch 25, 4 lanes (`EDIEL_OUTBOX_LANES`), 100 s admission |
 | `/api/internal/email/outbox/process` | `2-57/5 * * * *` | `queued→processing` + `lock_token`; stale 15 min → `delivery_uncertain` | retry ≤5, auth mails 1 |

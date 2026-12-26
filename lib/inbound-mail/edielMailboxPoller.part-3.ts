@@ -106,7 +106,7 @@ export async function runInboundEdielMailEngine(
       workerId,
       maxMessages:
         input.messageLimitPerMailbox ??
-        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", scheduled ? 100 : 25),
+        envInt("EDIEL_INBOUND_MESSAGE_LIMIT_PER_MAILBOX", scheduled ? 200 : 25),
       ...(scheduled ? { fetchUntil: engineStarted + 90_000 } : {}),
       markSeen,
       includeSeenRecent: input.includeSeenRecent,
@@ -127,9 +127,11 @@ export async function runInboundEdielMailEngine(
     allowTestEnvironmentBusinessEffects: input.allowTestEnvironmentBusinessEffects === true,
   });
   const queueResult = await processQueue();
-  // Hämtningen kan ge fler mejl än en omgång klarar. En full första omgång följs av en till om tiden räcker.
-  if (scheduled && input.processLimit === undefined && queueResult.processed + queueResult.failed >= 50 && Date.now() < engineStarted + 130_000) {
+  // Hämtningen kan ge fler mejl än en omgång klarar. En full omgång följs av en till så länge tiden räcker.
+  let jobs = queueResult.processed + queueResult.failed;
+  while (scheduled && input.processLimit === undefined && jobs >= 50 && Date.now() < engineStarted + 130_000) {
     const more = await processQueue();
+    jobs = more.processed + more.failed;
     queueResult.processed += more.processed;
     queueResult.failed += more.failed;
     queueResult.recoveredAckOriginals = [...(queueResult.recoveredAckOriginals ?? []), ...(more.recoveredAckOriginals ?? [])];

@@ -119,7 +119,8 @@ beforeEach(async () => {
   server.mode = 'accept'; server.calls = []; server.contacts = 0; server.gate = null; server.refusal = { command: 'AUTH PLAIN', code: 535 }; server.fault = null; server.archiveDown = false
   vi.stubEnv('EDIEL_SMTP_HOST', SMTP_ENV.EDIEL_SMTP_HOST); vi.stubEnv('EDIEL_SMTP_PORT', SMTP_ENV.EDIEL_SMTP_PORT)
   await s.clear()
-  await s.seed(`delete from ediel_outbound_requeues; delete from gridex_ediel_transport.mailbox_hold_v1; delete from ediel_unresolved_items; delete from customer_operation_tasks; delete from ediel_drift_alarms; delete from ediel_smtp_throttle_waits; delete from gridex_ediel_transport.reservations; delete from gridex_ediel_transport.attempts`)
+  await s.seed(`delete from ediel_outbound_requeues; delete from gridex_ediel_transport.mailbox_hold_v1; delete from ediel_unresolved_items; delete from customer_operation_tasks; delete from ediel_drift_alarms; delete from ediel_smtp_throttle_waits; delete from gridex_ediel_transport.reservations; delete from gridex_ediel_transport.attempts;
+    delete from gridex_ediel_outbox_batches.items; delete from gridex_ediel_outbox_batches.runs`)
 }, 60_000)
 
 it.each(['nekad anslutning', 'DNS-fel'])('%s köar om samma fil, avslutar körningen och sänder en gång när servern svarar', async kind => {
