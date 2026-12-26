@@ -1339,7 +1339,7 @@ it('25.9b: samma tid i två filer med olika period avgör inget: värdet står k
 
 it('25.9b: en nyare fil med annan period rör aldrig timmar som ligger på en annan kund eller ett annat bolag', async () => {
   const a = await register(newId()), b = await register(newId()), x = await register(newId())
-  const owner = await formerOwner({ ...a, day: 14 })
+  const owner = await formerOwner(a)
   send(unique(file(wire(a.external, 3), wire(b.external))))
   expect(await run(3)).toBe('[]')
   expect(await values(a.id)).toEqual([{ customer_id: owner.customer, hours: 24, kwh: 72 }])

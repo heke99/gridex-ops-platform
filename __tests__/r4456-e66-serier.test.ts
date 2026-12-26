@@ -729,7 +729,7 @@ it('pausat bolag: svaren tas ur kön, bolagets egna Z03 och E73 stoppas', async 
     // Provets E73 saknar regelprofil. Den kontrollen är en egen regel; här prövas bara bolagets status.
     await stack.db().exec('alter table ediel_outbox disable trigger user')
     const claim = await claimEdielOutboxItemsWithProgress({ workerId: 'prov', companyId: c.id, environment: 'test', limit: 25 })
-    expect(claim.items.map(item => item.message_family).sort()).toEqual(['APERAK', 'CONTRL'])
+    expect((claim.items as unknown as Array<{ message_family: string }>).map(item => item.message_family).sort()).toEqual(['APERAK', 'CONTRL'])
     const stopped = await rows<{ code: string; blocked_reason: string }>('select message_code code,blocked_reason from ediel_outbox where ediel_message_id=any($1) order by 1', [own])
     expect(stopped).toEqual([{ code: 'E73', blocked_reason: 'tenant_paused' }, { code: 'Z03', blocked_reason: 'tenant_paused' }])
   } finally {

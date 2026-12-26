@@ -738,8 +738,8 @@
       "table": "inbound_email_messages",
       "count": 1,
       "reason": "BOLAGSUPPLOSNING_FORE_KANT_BOLAG",
-      "note": "Råposten saknar bolag före första tilldelning. Uppdateringen kräver fortfarande tomt bolag. Samma mejl som läses igen känns bara igen på mejlets id och dess egna bytes.",
-      "kommenterade": 2
+      "note": "Råposten saknar bolag före första tilldelning. Uppdateringen kräver fortfarande tomt bolag.",
+      "kommenterade": 1
     },
     {
       "file": "lib/inbound-mail/edielMailboxPoller.part-1.ts",

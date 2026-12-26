@@ -46,7 +46,7 @@ import { answeredFileIdentity, HeldPackagingContrlError, queueHeldFileContrl } f
 import { conflictingFileReason, heldContentReason, missingFileReplyReason, rejectedFileReason, type FileReply } from './interchangeFileCase'
 import { addEdielAckDeadline } from '@/lib/ediel/ackDeadline'
 import { persistProdatParse } from './duplicateContrlPlan'
-import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { findInterchangeReferenceReuse, isSameMailAgain } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { parseInterchange, splitInterchangePerMessage, splitMessageSegments } from '@/lib/ediel/core/parsedInterchange'
 
 type TestCenterTenantBinding = {
@@ -281,17 +281,6 @@ function describeInterchangeFile(rawPayload: string): { messageCount: number; an
 function repeatsReference(service: Record<string, unknown>): boolean {
   const { rejectingDefectIds } = objectValue(service.ombudContrl)
   return Array.isArray(rejectingDefectIds) && rejectingDefectIds.includes('A-UNB-DUBBLETT')
-}
-
-/** Samma Message-ID och samma innehåll finns redan: brevlådan är läst igen, eller mejlet kom till två brevlådor. */
-async function isSameMailAgain(row: Record<string, unknown>, environment: EdielEnvironment): Promise<boolean> {
-  const messageId = text(row.internet_message_id), payload = text(row.raw_edifact_payload)
-  if (!messageId || !payload) return false
-  // service-role-undantag BOLAGSUPPLOSNING_FORE_KANT_BOLAG: jämför bara mejlets tekniska identitet och dess egna bytes.
-  const { data, error } = await supabaseService.from('inbound_email_messages').select('id,internet_message_id,raw_edifact_payload')
-    .eq('environment', environment).eq('internet_message_id', messageId).neq('id', String(row.id)).limit(10)
-  if (error) throw error
-  return (data ?? []).some(other => other.internet_message_id === messageId && other.raw_edifact_payload === payload)
 }
 
 type FileOriginalQuery = { eq: (column: string, value: string) => { maybeSingle: () => PromiseLike<{ data: { raw_payload: string | null } | null; error: unknown }> } }
@@ -693,7 +682,7 @@ async function processStoredInboundEmail(input: InboundProcessingInput, readable
   // tekniskt original och svar, precis som en fil med flera meddelanden, och rör aldrig det första originalet.
   const reused = repeatsReference(observed)
   // Samma mejl läst en gång till är ingen ny överföring (T 24-A-7 s. 43). Den första läsningen har filens enda svar.
-  if (file && reused && await isSameMailAgain(row, environment)) {
+  if (file && reused && await isSameMailAgain({ id: String(row.id), messageId: text(row.internet_message_id), payload: text(row.raw_edifact_payload) }, environment)) {
     await updateInboundEmailProcessingStatus({ inboundEmailMessageId: input.inboundEmailMessageId, companyId: text(row.company_id), status: 'processed',
       matchStatus: 'same_mail_again', matchPayload: { ...objectValue(row.match_payload), authorizesBusinessEffect: false } })
     return { status: 'processed', companyId: text(row.company_id), parseResultId: null }
