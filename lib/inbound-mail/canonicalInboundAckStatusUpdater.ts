@@ -387,7 +387,8 @@ async function updateOutboundAck(input: {
       if (data === 'superseded_send') return 'superseded_send'
       if (data === 'status_mismatch' && negativeReplay) return 'stale_replay'
       if (data !== 'applied') throw new Error('canonical_inbound_ack_request_update_required', { cause: { result: data } })
-      if (decidedMessage) return 'applied'
+      // Fil, eventuell begäran och dess väntande källa avgörs tillsammans i databasen.
+      if (input.decidedContrl) return 'applied'
     } else if (correlatedSendId) {
       // Atomic counterpart for a positive ACK: a superseded send never moves the request;
       // business responses and rejections keep their existing late-ACK/conflict handling.
@@ -495,8 +496,7 @@ async function updateOutboundAck(input: {
     return 'applied'
   }
 
-  // Ett manuellt beslut skrev redan filen under samma lås som försöket och eventuell begäran.
-  if (!input.decidedContrl && (outboundRequestId || input.outboundMatch.entityType === 'ediel_message')) {
+  if (outboundRequestId || input.outboundMatch.entityType === 'ediel_message') {
     const outboundMessages = supabaseService.from('ediel_messages').update({
       ...columns,
       related_message_id: input.inboundEdielMessageId,

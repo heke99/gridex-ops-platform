@@ -19,18 +19,33 @@ BEGIN
      OR cardinality(string_to_array(body, guard)) <> 2 THEN
     RAISE EXCEPTION 'decided_contrl_prerequisite_changed' USING ERRCODE = '55000';
   END IF;
+  wanted := replace(body, '  v_latest uuid;', $new$  v_latest uuid;
+  v_manual boolean := p_response_payload ? 'decidedContrlId';
+  v_contrl record;
+  v_reject_source boolean := false;$new$);
   -- När målet är filen själv är målets id och filens id samma. Även då krävs alla tre id,
   -- och beslutets sparade mål måste vara exakt den filen.
-  wanted := replace(body, '  SELECT r.status INTO v_status', $new$  IF p_response_payload ? 'decidedContrlId' AND p_outbound_request_id = p_outbound_message_id THEN
+  wanted := replace(wanted, '  SELECT r.status INTO v_status', $new$  IF v_manual AND p_outbound_request_id = p_outbound_message_id THEN
     v_latest := p_outbound_message_id;
   ELSE
+  IF v_manual THEN
+    BEGIN
+      PERFORM FROM public.outbound_requests r WHERE r.company_id = p_company_id AND r.id = p_outbound_request_id FOR UPDATE NOWAIT;
+      IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
+    EXCEPTION WHEN lock_not_available THEN RETURN 'status_mismatch';
+    END;
+  END IF;
   SELECT r.status INTO v_status$new$);
   wanted := replace(wanted, guard, $new$  END IF;
 
-  IF p_response_payload ? 'decidedContrlId' THEN
+  IF v_manual THEN
     -- När målet är en begäran är den redan låst. Lås även filen fram till avvisningen.
     BEGIN
-    SELECT a.message_received_at INTO p_failed_at
+    SELECT a.message_received_at, r.source_type, r.source_id, r.request_type, r.created_at, r.sent_at,
+           r.customer_id, r.site_id, r.metering_point_id, m.switch_request_id, m.grid_owner_data_request_id,
+           i.payload #> '{context,outboundMatch,candidates}' AS candidates,
+           m.contrl_status = 'rejected' AND m.ack_outcome = 'negative' AND m.related_message_id = a.id AS applied
+      INTO v_contrl
       FROM public.ediel_messages m
       LEFT JOIN public.outbound_requests r ON v_status IS NOT NULL AND r.company_id = m.company_id AND r.id = m.outbound_request_id
       JOIN public.ediel_messages a ON a.company_id = m.company_id AND a.environment = m.environment
@@ -79,6 +94,42 @@ BEGIN
        ) = ARRAY[m.id]
      FOR UPDATE OF m NOWAIT FOR SHARE OF a, i, o NOWAIT;
     IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
+    -- Samma beslut får slutföras igen men får inte återställa ett senare affärsbeslut.
+    IF v_contrl.applied AND (v_status IS NULL OR v_status = 'syntax_rejected') THEN RETURN 'applied'; END IF;
+    p_failed_at := v_contrl.message_received_at;
+
+    -- Bara en träff på begäran har en följdändring. Den sparade och den nuvarande
+    -- kopplingen måste stämma, också om källan har fått ett nytt utskick.
+    IF v_status IS NOT NULL AND (v_contrl.source_type IN ('supplier_switch_request','grid_owner_data_request')
+       OR v_contrl.candidates #>> '{0,source_type}' IN ('supplier_switch_request','grid_owner_data_request')) THEN
+      IF v_contrl.source_id IS NULL OR jsonb_array_length(v_contrl.candidates) IS DISTINCT FROM 1
+         OR v_contrl.candidates #>> '{0,id}' IS DISTINCT FROM p_outbound_request_id::text
+         OR v_contrl.candidates #>> '{0,source_type}' IS DISTINCT FROM v_contrl.source_type
+         OR v_contrl.candidates #>> '{0,source_id}' IS DISTINCT FROM v_contrl.source_id::text
+      THEN RETURN 'status_mismatch'; END IF;
+      IF v_contrl.source_type = 'supplier_switch_request' THEN
+        SELECT s.status IN ('draft','prepared','queued','submitted','manual_followup_required')
+               AND s.confirmed_start_date IS NULL AND s.inbound_z04_message_id IS NULL
+          INTO v_reject_source FROM public.supplier_switch_requests s
+         WHERE s.company_id = p_company_id AND s.id = v_contrl.source_id
+           AND (s.customer_id,s.site_id,s.metering_point_id) IS NOT DISTINCT FROM (v_contrl.customer_id,v_contrl.site_id,v_contrl.metering_point_id)
+           AND (v_contrl.switch_request_id IS NULL OR v_contrl.switch_request_id = s.id)
+           AND (s.outbound_z03_message_id IS NULL OR s.outbound_z03_message_id = v_latest)
+         FOR UPDATE NOWAIT;
+      ELSE
+        SELECT g.status IN ('pending','sent') AND g.received_at IS NULL
+          INTO v_reject_source FROM public.grid_owner_data_requests g
+         WHERE g.company_id = p_company_id AND g.id = v_contrl.source_id
+           AND (g.customer_id,g.site_id,g.metering_point_id) IS NOT DISTINCT FROM (v_contrl.customer_id,v_contrl.site_id,v_contrl.metering_point_id)
+           AND (v_contrl.grid_owner_data_request_id IS NULL OR v_contrl.grid_owner_data_request_id = g.id)
+         FOR UPDATE NOWAIT;
+      END IF;
+      IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
+      IF EXISTS (SELECT FROM public.outbound_requests n WHERE n.company_id = p_company_id
+          AND n.source_type = v_contrl.source_type AND n.source_id = v_contrl.source_id AND n.request_type = v_contrl.request_type
+          AND n.id <> p_outbound_request_id AND (n.created_at > v_contrl.created_at OR n.sent_at > v_contrl.sent_at))
+      THEN RETURN 'superseded_send'; END IF;
+    END IF;
     EXCEPTION WHEN lock_not_available THEN
       -- Sändningen kan redan ha låst filen och vänta på begäran. Beslutet går att slutföra senare.
       RETURN 'status_mismatch';
@@ -87,7 +138,7 @@ BEGIN
   END IF;
 
 $new$ || guard);
-  wanted := replace(wanted, '  UPDATE public.outbound_requests', $new$  IF p_response_payload ? 'decidedContrlId' THEN
+  wanted := replace(wanted, '  UPDATE public.outbound_requests', $new$  IF v_manual THEN
     -- Samma utfall som för en nekande CONTRL via mejl. Försöket får inte bytas mellan kontroll och skrivning.
     UPDATE public.ediel_messages
        SET contrl_status = 'rejected', syntax_check_status = 'failed', ack_outcome = 'negative',
@@ -96,10 +147,26 @@ $new$ || guard);
      WHERE company_id = p_company_id AND id = v_latest AND direction = 'outbound';
     IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
     IF v_status IS NULL THEN RETURN 'applied'; END IF;
+    IF v_reject_source THEN
+      IF v_contrl.source_type = 'supplier_switch_request' THEN
+        UPDATE public.supplier_switch_requests
+           SET status = 'rejected', failed_at = p_failed_at, failure_reason = 'CONTRL avvisade Ediel-meddelandet.', updated_at = now()
+         WHERE company_id = p_company_id AND id = v_contrl.source_id;
+      ELSE
+        UPDATE public.grid_owner_data_requests
+           SET status = 'failed', failed_at = p_failed_at, failure_reason = 'CONTRL avvisade Ediel-meddelandet.', updated_at = now()
+         WHERE company_id = p_company_id AND id = v_contrl.source_id;
+      END IF;
+      IF NOT FOUND THEN RAISE EXCEPTION 'decided_contrl_source_update_required'; END IF;
+    END IF;
     p_response_payload := p_response_payload - 'decidedContrlId';
   END IF;
 
   UPDATE public.outbound_requests$new$);
+  wanted := replace(wanted, $old$  RETURN 'applied';
+END$old$, $new$  IF v_manual AND NOT FOUND THEN RAISE EXCEPTION 'decided_contrl_request_update_required'; END IF;
+  RETURN 'applied';
+END$new$);
   EXECUTE replace(definition, body, wanted);
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_proc p WHERE p.oid = target AND p.prosrc = wanted AND to_jsonb(p)-'prosrc' = metadata) THEN
     RAISE EXCEPTION 'decided_contrl_function_changed' USING ERRCODE = '55000';
