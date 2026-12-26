@@ -47,6 +47,15 @@ const WINDOWS: Readonly<Record<string, Window | readonly Window[]>> = {
   'Z13:S18': { qualifier: '90', earliest: registryWindow('Z13VH-PERIODFONSTER'), text: 'Periodens start ligger mer än tre år bakåt.' },
 }
 
+/** Z09B, bytet av balansansvarig. Databasen vet om det är ett vanligt byte eller följer en ny leverans (ownSendStop). */
+export function isBalanceChangeNotice(message: Pick<EdielMessageRow, 'raw_payload'>): boolean {
+  if (!message.raw_payload) return false
+  const { segments, una } = tokenizeEdifact(message.raw_payload)
+  const header = segments.find(segment => segment.tag === 'BGM')
+  const code = header ? segmentComposite(header, 1, una)[0]?.trim().toUpperCase() ?? null : null
+  return code === 'Z09' && prodatMessageSubtype(segments, una, code) === 'Z27'
+}
+
 export const OWN_SEND_DEADLINE_PASSED = 'ediel_own_send_deadline_passed'
 
 /** Texten till handläggaren när fönstret var öppet dagen då meddelandet skrevs men är stängt i dag. Annars null. */
