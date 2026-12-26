@@ -10,6 +10,7 @@ const causes: Record<string, string> = {
   e66_newer_value_missing: 'En nyare fil har ersatt perioden, men dess värden saknas.',
   e66_older_file_not_stored: 'Den nyare filen avvisades. Den här äldre filen gäller, men dess värden är inte lagrade och kan inte köras om. Begär mätvärdena igen från nätägaren.',
   e66_request_not_updated: 'Mätvärdena är inlästa men begäran kunde inte uppdateras. Kontrollera att mätpunkten och kunden stämmer med begäran.',
+  e66_file_too_large_unsupported: 'Filen är större än 1 MB och läses inte in. Be nätägaren skicka mätvärdena i flera mindre filer.',
   e66_readiness_unavailable: 'Mätvärdena är inlästa men kan inte användas för fakturering. Kontrollera avtal och leveransperiod.',
 }
 

@@ -855,9 +855,12 @@ export async function createUtiltsRuntimeAcks(params: {
     // The answers to the other series of the file are read once per call. A series that is
     // answered here is read again, and the database refuses a second answer in any case.
     const read = new Map<string, { savedAnswers: NonNullable<Parameters<typeof createAckIfMissing>[0]['savedAnswers']>; answered: Set<string> }>()
+    // A file that is answered a few series at a time does not read the answers to all its other series.
+    const references = params.pointCheckpoint
+      ? transactionDispositions.map((item, index) => resolveUtiltsTransactionId(item.transactionId, index)) : undefined
     const savedAnswersFor = (family: 'APERAK' | 'UTILTS_ERR', reference: string) => {
       let own = read.get(family)
-      if (!own || own.answered.has(reference)) read.set(family, own = { savedAnswers: {}, answered: new Set() })
+      if (!own || own.answered.has(reference)) read.set(family, own = { savedAnswers: { references }, answered: new Set() })
       own.answered.add(reference)
       return own.savedAnswers
     }

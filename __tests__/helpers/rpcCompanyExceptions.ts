@@ -56,7 +56,7 @@ export const CHANGED_IN_PLACE = [
   'gridex_prepare_onboarding_routes_v1', 'gridex_prodat_received_value_reviews_v1', 'gridex_producer_candidates_v1', 'gridex_producer_handler_eligible_v1',
   'gridex_producer_handlers_v1', 'gridex_producer_mandate_basis_v1', 'gridex_production_proposal_v1', 'gridex_queue_ops_alarm_mail_v1',
   'gridex_read_billing_underlay_source_basis_v1', 'gridex_read_e66_request_response_history_v1', 'gridex_read_held_packaging_originals_v1',
-  'gridex_read_interval_pricing_snapshot_v1', 'gridex_read_metering_archive_v1', 'gridex_read_outbound_acks_for_source_v2', 'gridex_read_protected_identities_v1',
+  'gridex_read_interval_pricing_snapshot_v1', 'gridex_read_metering_archive_v1', 'gridex_read_outbound_acks_for_source_v2', 'gridex_read_outbound_acks_for_series_v1', 'gridex_read_protected_identities_v1',
   'gridex_read_utilts_area_series_v1', 'gridex_rebuild_company_analytics_month', 'gridex_rebuild_metering_monthly_consumption', 'gridex_reconcile_brp_days_v1',
   'gridex_record_customer_disconnection_review_v1', 'gridex_record_early_start_v1', 'gridex_record_energy_sharing_pair_v1', 'gridex_record_prodat_source_validation_v6',
   'gridex_refresh_metering_permission_locks_v1', 'gridex_register_bilateral_prodat_agreement_v1', 'gridex_register_e66_av10_terms_v1',
