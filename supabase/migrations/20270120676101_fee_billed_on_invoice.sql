@@ -52,9 +52,10 @@ LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
    '|((administrations)?(avgift|tillägg|kostnad|porto)\s(för|per)\s)?((en|ett|den|de|din|er|vår|dina|era|våra|alla|varje|extra|elektronisk|elektroniska|månatlig|månatliga|att|få|skicka|(kopi[a-zåäö]*|utskrift|utskick|specifikation|papper)\s(av|på)|skickad|skickade|utskickad|utskickade)\s)*(' || fee_name || '|(e-?|slut)?faktur[a-zåäö]+))', '#', 'g') AS named_fees
   FROM words
  ), assessed AS (
-  -- En påminnelse kan nämnas på samma rad som en fakturaavgift. Avgränsa bara ordet som avser påminnelsen.
+  -- Håll ihop påminnelsen med fakturan den gäller även över fältgränser. Lämna nästa avgift kvar.
   SELECT charges.*, CASE WHEN concat(codes,' ',raw_names) ~ other_fee THEN
-   regexp_replace(regexp_replace(named_fees, '(?<![a-zåäö])([a-zåäö-]+\s(för|vid)\s((en|ett)\s)?)?[a-zåäö]*(' || other_fee || ')[a-zåäö]*', '@', 'g'),
+   regexp_replace(regexp_replace(named_fees, '(?<![a-zåäö])([a-zåäö-]+\s(för|vid)\s((en|ett)\s)?)?[a-zåäö]*(' || other_fee || ')[a-zåäö]*' ||
+    '(\s(om|av)\s((en|den|de|din|dina|er|era|vår|våra|elektronisk|elektroniska|obetald|obetalda|förfallen|förfallna)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))?', '@', 'g'),
     ' ?\((ej|inte|ingen|inga|utan)\s((en|ett)\s)?@\)', '', 'g')
    ELSE named_fees END AS lines
   FROM charges

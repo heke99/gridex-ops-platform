@@ -47,9 +47,11 @@ const EXPLICIT_FEE_WORDS = new RegExp(
 )
 const ADDON_FEE_WORDS = new RegExp(`(${FEE_WORDS.source}|${DELIVERY_FEE_WORDS.source})${FEE_END.source}`)
 const OTHER_FEE_WORDS = /påminn|paminn|krav|inkass|dröjsm|drojsm|reminder|collection|dunning|overdue|late[ _\n-]?(fee|payment)/
-// Avgränsa hela påminnelseordet, även "fakturapåminnelse" eller "avgift för påminnelse".
+// En påminnelse om en faktura kan vara delad över fält. Avsluta vid fakturan så att
+// ett eget avgiftsnamn efter den fortfarande bedöms för sig.
+const REMINDER_INVOICE = /(\s(om|av)\s((en|den|de|din|dina|er|era|vår|våra|elektronisk|elektroniska|obetald|obetalda|förfallen|förfallna)\s)*(e-?|pappers)?faktur(a|an|or|orna)(?![a-zåäö]))?/
+const OTHER_FEE_TERM = new RegExp(String.raw`(?<![a-zåäö])([a-zåäö-]+\s(för|vid)\s((en|ett)\s)?)?[a-zåäö]*(${OTHER_FEE_WORDS.source})[a-zåäö]*${REMINDER_INVOICE.source}`, 'g')
 // En negation i parentes ska inte skilja avgiften från exempelvis "ingår" eller "0 kr".
-const OTHER_FEE_TERM = new RegExp(String.raw`(?<![a-zåäö])([a-zåäö-]+\s(för|vid)\s((en|ett)\s)?)?[a-zåäö]*(${OTHER_FEE_WORDS.source})[a-zåäö]*`, 'g')
 const OTHER_FEE_NOTE = / ?\((ej|inte|ingen|inga|utan)\s((en|ett)\s)?@\)/g
 
 // Andra kända avgifter. Administrationsavgiften är inte med: vad den avser framgår bara av namnet.
