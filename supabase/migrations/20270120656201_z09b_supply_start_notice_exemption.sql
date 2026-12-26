@@ -7,7 +7,9 @@
 -- 2. The Z04 came earlier, and the company has a planned change on or before the start: the last day is the day
 --    before that calendar month. After it the answer is 'plan_notice_passed' and a person decides.
 -- 3. A Z04D is always answered at once with its own start. Restoration after a loss is unchanged.
--- 4. No planned change in the area: sent at once with the start of the delivery. The handbook has no example of it.
+-- 4. No planned change: the limit is counted from the date of the Z09B itself, by the main rule in 4.2.2. A Z04 from
+--    the calendar month before it, or later, is sent at once. For an earlier Z04 the ordinary last day applies.
+-- The grid area does not matter: the handbook speaks of the company's change, not of a change in one area.
 SET lock_timeout = '5s';
 SET statement_timeout = '60s';
 
@@ -38,16 +40,14 @@ RETURNS TABLE (received_at timestamptz, starts_at timestamptz) LANGUAGE sql STAB
      AND sp.metering_point_id = p_metering_point_id AND (sp.source_message_id IS NULL OR sp.source_message_id = m.id)
 $$;
 
--- The company's planned changes to the same balance responsible party in the same area, on deliveries that were already running.
+-- The company's planned changes to the same balance responsible party, in any grid area, on deliveries that were already running.
 CREATE FUNCTION gridex_brp_changes.planned_changes_v1(p_company_id uuid, p_environment text, p_metering_point_id uuid, p_supply_period_id uuid, p_effective_at timestamptz)
 RETURNS TABLE (event_id uuid, change_at timestamptz) LANGUAGE sql STABLE SET search_path = 'pg_catalog' AS $$
   SELECT e.id, e.effective_at FROM gridex_brp_changes.events e
     JOIN gridex_brp_changes.registry_grounds g ON g.id = e.registry_ground_id AND g.company_id = e.company_id
     JOIN public.customer_supply_periods sp ON sp.id = e.supply_period_id AND sp.company_id = e.company_id
-    JOIN public.metering_points mp ON mp.id = p_metering_point_id AND mp.company_id = e.company_id
     WHERE e.company_id = p_company_id AND e.environment = p_environment AND e.effective_at <= p_effective_at
       AND e.metering_point_id <> p_metering_point_id
-      AND g.grid_area_code = mp.grid_area_code AND g.dso_ediel_id = mp.grid_owner_ediel_id
       AND coalesce(sp.market_start_at, sp.start_date::timestamp AT TIME ZONE 'Etc/GMT-1') < e.effective_at
       AND NOT EXISTS (SELECT FROM gridex_brp_changes.revocations r WHERE r.target_kind = 'event' AND r.target_id = e.id)
       AND EXISTS (SELECT FROM gridex_brp_changes.events own JOIN gridex_brp_changes.registry_grounds og ON og.id = own.registry_ground_id AND og.company_id = own.company_id
@@ -55,12 +55,14 @@ RETURNS TABLE (event_id uuid, change_at timestamptz) LANGUAGE sql STABLE SET sea
           AND own.supply_period_id = p_supply_period_id AND own.effective_at = p_effective_at AND og.brp_ediel_id = g.brp_ediel_id)
 $$;
 
--- The Z04 came before the calendar month of notice, and that month has begun. The latest planned change counts.
+-- The Z04 came before the calendar month of notice, and that month has begun. The latest planned change counts. A change
+-- that had already happened when the Z04 came is not planned. Without a planned change the date of the Z09B counts.
 CREATE FUNCTION gridex_brp_changes.plan_notice_passed_v1(p_company_id uuid, p_environment text, p_metering_point_id uuid, p_supply_period_id uuid, p_message_id uuid, p_effective_at timestamptz, p_at timestamptz)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = 'pg_catalog' AS $$
   SELECT EXISTS (SELECT FROM gridex_brp_changes.supply_z04_v1(p_company_id, p_environment, p_metering_point_id, p_supply_period_id, p_message_id) z
-    CROSS JOIN LATERAL (SELECT gridex_brp_changes.notice_month_v1(max(c.change_at)) AS begins
-      FROM gridex_brp_changes.planned_changes_v1(p_company_id, p_environment, p_metering_point_id, p_supply_period_id, p_effective_at) c) month
+    CROSS JOIN LATERAL (SELECT gridex_brp_changes.notice_month_v1(coalesce(max(c.change_at), p_effective_at)) AS begins
+      FROM gridex_brp_changes.planned_changes_v1(p_company_id, p_environment, p_metering_point_id, p_supply_period_id, p_effective_at) c
+      WHERE c.change_at > z.received_at) month
     WHERE z.starts_at = p_effective_at AND z.received_at < month.begins AND p_at >= month.begins
       AND NOT gridex_brp_changes.received_z04d_v1(p_company_id, p_message_id, p_metering_point_id, p_effective_at))
 $$;
@@ -86,12 +88,15 @@ BEGIN
   SELECT * INTO z04 FROM gridex_brp_changes.supply_z04_v1(c, p_environment, p_metering_point_id, p_supply_period_id, p_supply_source_message_id);
   IF NOT FOUND OR z04.starts_at > p_effective_at THEN RETURN NULL; END IF;
   -- b) The delivery starts before the change, and its Z04 came during the calendar month before it. The change must
-  --    have been notified in time for another installation in the area. Otherwise the change itself is late.
+  --    have been sent in time for another installation, in any area. A draft, a stopped message or one that the
+  --    grid owner has rejected is not a notification.
   IF z04.starts_at < p_effective_at THEN
     month_begins := gridex_brp_changes.notice_month_v1(p_effective_at);
     IF z04.received_at >= month_begins AND EXISTS (SELECT FROM gridex_brp_changes.planned_changes_v1(c, p_environment, p_metering_point_id, p_supply_period_id, p_effective_at) p
       JOIN gridex_brp_changes.origins o ON o.event_id = p.event_id AND o.company_id = c
-      JOIN public.ediel_messages m ON m.id = o.message_id AND m.company_id = c AND m.direction = 'outbound' AND m.created_at < month_begins
+      JOIN public.ediel_messages m ON m.id = o.message_id AND m.company_id = c AND m.environment = p_environment
+        AND m.direction = 'outbound' AND m.message_sent_at < month_begins
+        AND (m.contrl_status IN ('rejected', 'failed') OR m.aperak_status IN ('rejected', 'failed') OR m.ack_outcome = 'negative') IS NOT TRUE
       WHERE p.change_at = p_effective_at) THEN
       RETURN 'z04_before_change';
     END IF;
