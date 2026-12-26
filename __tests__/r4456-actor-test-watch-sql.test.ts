@@ -344,7 +344,9 @@ describe('kunden avslutas medan ett ärende är öppet', () => {
   const arrange = async () => {
     await db.exec(`select set_config('request.jwt.claim.role','service_role',true),set_config('request.jwt.claims','{"role":"service_role"}',true)`)
     await seed(db, `insert into customers(id,company_id,status) values ('${CUSTOMER}','${GRIDEX}','active');
-      insert into customer_operation_tasks(company_id,customer_id,task_type,status,priority,title) values ('${GRIDEX}','${CUSTOMER}','annan_uppgift','open','normal','Vanlig uppgift')`)
+      insert into customer_operation_tasks(company_id,customer_id,task_type,status,priority,title) values
+        ('${GRIDEX}','${CUSTOMER}','annan_uppgift','open','normal','Okänd uppgift'),
+        ('${GRIDEX}','${CUSTOMER}','power_of_attorney_missing','open','normal','Fullmakt saknas för leverantörsbytet')`)
     await setGate(db, true, ALL)
     await held(971, GRIDEX, 'Z08', 'H', {}, 'blocked', { updated_at: 'clock_timestamp()' }); await message(db, 972, GRIDEX, { code: 'Z03', variant: 'L' })
     await seed(db, `update ediel_messages set customer_id='${CUSTOMER}' where id in ('${uid(971)}','${uid(972)}')`)
@@ -359,14 +361,21 @@ describe('kunden avslutas medan ett ärende är öppet', () => {
     ['avslut', LIFECYCLE, 'terminate'], ['flytt', LIFECYCLE, 'move_out'],
     ['ånger', "select public.gridex_register_customer_lifecycle_decision_v1($1,$2,$3,$4,'customer',$2,now(),$5)", 'withdrawal'],
     ['arkivering', 'select public.gridex_archive_customer_v1($1,$2,$3,$5||left($4,0))', 'archive'],
-  ])('%s lämnar ärendena och larmen kvar', async (name, sql, mode) => {
+  ])('%s lämnar aktörstestärendena, larmen och en okänd uppgift kvar', async (name, sql, mode) => {
     await arrange(); const before = await cases()
+    // 677001 behåller okända uppgifter. Fullmakten behövs bara för att starta en ny leverans.
+    const cancelled = name === 'avslut' || name === 'flytt'
+    const otherTasks = () => rows(`select company_id,customer_id,task_type,status,resolved_at is not null as resolved
+      from customer_operation_tasks where task_type in ('annan_uppgift','power_of_attorney_missing') order by task_type`)
+    const expected = [
+      { company_id: GRIDEX, customer_id: CUSTOMER, task_type: 'annan_uppgift', status: 'open', resolved: false },
+      { company_id: GRIDEX, customer_id: CUSTOMER, task_type: 'power_of_attorney_missing', status: cancelled ? 'cancelled' : 'open', resolved: cancelled },
+    ]
     await rows(sql, [GRIDEX, CUSTOMER, PLATFORM_ADMIN, mode, 'Prov av avslut'])
     expect(await cases()).toEqual(before); expect(await kinds()).toEqual(both)
+    expect(await otherTasks()).toEqual(expected)
     expect(await sweep()).toMatchObject({ opened: 0, closed: 0 }); expect((await cases()).map((c) => c.status)).toEqual(['open', 'open'])
-    // Kundens vanliga uppgifter avbryts som förut.
-    const cancelled = name === 'avslut' || name === 'flytt'
-    expect(await rows(`select status from customer_operation_tasks where task_type='annan_uppgift'`)).toEqual([{ status: cancelled ? 'cancelled' : 'open' }])
+    expect(await otherTasks()).toEqual(expected)
   })
 
   it('ett ärende som ändå avbröts utan resultat öppnas på nytt, en gång, och larmar igen', async () => {
