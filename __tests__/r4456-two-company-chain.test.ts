@@ -303,7 +303,7 @@ it('villkor: utan mottagningsvillkor blir det ett ärende och inget pris gissas'
       set session_replication_role=origin`)
     await stack.db().query(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,mandate,created_by) values ($1,'production_contract','2026-11-01',$2,$3)`, [c.id, JSON.stringify(Object.fromEntries(MANDATE_STEPS.map(([step]) => [step, { included: true }]))), c.actor])
     const month = { companyId: c.id, billingMonth: NOVEMBER, actorUserId: c.actor }
-    for (const again of [false, true]) expect(await prepareProductionMonth(month)).toEqual([expect.objectContaining({ invoiceable: false, replayed: again })])
+    for (const again of [false, true]) expect(await prepareProductionMonth(month)).toMatchObject({ blocked: 1, receipts: [{ invoiceable: false, replayed: again }] })
     expect(await rows(`select customer_id,status from customer_operation_tasks where company_id=$1 and task_type='production_compensation_review'`, [c.id])).toEqual([{ customer_id: a.customer, status: 'open' }])
     expect(await rows(`select result->'holds'->0->>'code' code,result->>'amountSekExVat' amount from gridex_production_settings.compensation_statements where company_id=$1`, [c.id])).toEqual([{ code: 'model_invalid', amount: null }])
     await stack.db().exec(`insert into gridex_production_settings.term_versions(company_id,kind,valid_from,price_model,created_by,self_billing_terms) values ('${c.id}','receipt_terms','2026-11-01','{"name":"Fast","kind":"fixed","adjustmentOrePerKwh":"0","fixedOrePerKwh":"50","monthlyFeeSekExVat":"0","negativePrice":"floor_zero"}','${c.actor}','Avtalad rutin')`)
@@ -333,7 +333,10 @@ async function month(c: Company, billingMonth: string) {
   const booked = await ledger(c)
   await expect(approve()).rejects.toThrow('Urvalet av fakturor har ändrats')
   expect(await ledger(c)).toEqual(booked)
-  expect(changed(untouched, await companyRows(other))).toEqual([])
+  // Kodgranskningen av mottagna filer körs i bakgrunden och kan bli klar här. Den ska ändå ligga hos meddelandets eget bolag.
+  expect(changed(untouched, await companyRows(other)).filter(row => !/^public\.ediel_rule_(log_measurements|reviews|review_events) /.test(row))).toEqual([])
+  expect(await rows(`select l.id from ediel_rule_log_measurements l left join ediel_messages m on m.id=l.ediel_message_id and m.company_id=l.company_id where m.id is null`)).toEqual([])
+  expect(await rows(`select r.id from ediel_rule_reviews r left join ediel_messages m on m.id::text=r.input_refs->>'edielMessageId' and m.company_id=r.company_id where r.subject_type='utilts_code_review' and m.id is null`)).toEqual([])
 }
 const kronor = (c: Company) => ({ electricity: c.n === 2 ? 294 : 480, production: c.n === 2 ? 36 : 72, december: c.n === 2 ? 252 : 432, fed: c.n === 2 ? 360 : 540 })
 const offsets = (c: Company) => rows(`select electricity_ore::int electricity,production_ore::int production,applied_ore::int applied,carry_out_ore::int saved,amount_to_pay_ore::int pay from gridex_production_settings.invoice_offsets where company_id=$1 order by frozen_at`, [c.id])
@@ -348,8 +351,8 @@ it('november: fakturan har bara elen, avdraget för produktionen och ett underla
     expect(await rows(`select l->>'componentCode' code,(l->>'amountIncVat')::float8 total from customer_invoices i,jsonb_array_elements(i.calculation_snapshot->'pricing_lines') l where i.company_id=$1`, [c.id])).toEqual([{ code: 'base_price', total: k.electricity }])
     expect(await offsets(c)).toEqual([{ electricity: k.electricity * 100, production: k.production * 100, applied: k.production * 100, saved: 0, pay: (k.electricity - k.production) * 100 }])
     expect(await ledger(c)).toEqual([['credited', k.production * 100], ['applied', -k.production * 100]])
-    // Villkoren finns nu, så ärendet om saknat pris är stängt.
-    expect(await rows(`select 1 from customer_operation_tasks where company_id=$1 and task_type='production_compensation_review' and status in ('open','in_progress','blocked','action_required')`, [c.id])).toEqual([])
+    // Fortfarande bara ett ärende om det saknade priset, också efter att månaden räknats om med villkor.
+    expect(await rows(`select count(*)::int n from customer_operation_tasks where company_id=$1 and task_type='production_compensation_review'`, [c.id])).toEqual([{ n: 1 }])
 
     const provider = providerOf(c), scope = { companyId: c.id, billingMonth: NOVEMBER, provider, environment: 'production' as const }
     const intent = { companyId: c.id, billingMonth: NOVEMBER, actorUserId: c.actor, exportIntentId: randomUUID(), exportIntentScope: { provider, environment: 'production', selection: await previewInvoiceFileSelection(scope) } } as Parameters<typeof createInvoiceFile>[0]
@@ -413,8 +416,8 @@ it('kredit och slutavräkning: avdraget går tillbaka till saldot och betalas ut
   await credit(credited)
   expect(await rows('select count(*)::int n,sum(amount_inc_vat)::float8 total from gridex_invoice_groups.single_credit_notes where company_id=$1', [credited.id])).toEqual([{ n: 1, total: -294 }])
   expect((await invoices(credited))[0].status).toBe('credited')
-  expect(await ledger(credited)).toEqual([...before, ['reversed', 3600]])
-  expect(changed(untouched, await companyRows(other))).toEqual([])
+  expect(await ledger(credited)).toEqual([...before, ['correction', 3600]])
+  expect(changed(untouched, await companyRows(other)).filter(row => !/^public\.ediel_rule_/.test(row))).toEqual([])
 
   // Inget betalas ut medan slutfakturan är öppen.
   expect(await runProductionFinalPayouts()).toMatchObject({ failed: 0, created: 0 })
