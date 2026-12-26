@@ -10,6 +10,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { from: (table: stri
   const query: Record<string, unknown> = {}
   query.select = () => query
   query.eq = (column: string, value: unknown) => { io.filters.push([column, value]); return query }
+  query.maybeSingle = async () => ({ data: null, error: null })
   query.limit = async () => (table === 'inbound_email_messages' ? { data: io.rows, error: io.error } : { data: [], error: null })
   return query
 } } }))
@@ -94,7 +95,7 @@ describe('A-UNB-DUBBLETT on the ombud level', () => {
   it('a reused UNB/0020 from the same sender in the same environment is a transport duplicate', async () => {
     io.rows = [{ id: 'mail-1' }, { id: 'mail-2' }]
     expect((await findInterchangeReferenceReuse(input)).map(item => item.defectId)).toEqual(['A-UNB-DUBBLETT'])
-    expect(io.filters).toEqual([['environment', 'production'], ['sender_ediel_id', '7350000000001'], ['interchange_reference', 'ICREF1']])
+    expect(io.filters).toEqual([['environment', 'production'], ['sender_ediel_id', '7350000000001'], ['interchange_reference', 'ICREF1'], ['environment', 'production'], ['id', 'mail-2']])
   })
 
   it('the first reception is not a duplicate, and an unreadable store never invents one', async () => {
