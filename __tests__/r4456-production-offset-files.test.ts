@@ -130,6 +130,11 @@ it('shows the document facts for self-billing, and none of its words for a deduc
   const only = text(productionOffset({ form: 'deduction_only' }))
   expect(only).not.toMatch(/självfaktur/i); expect(only).toContain('100 kWh à 80 öre/kWh'); expect(only).toContain('Säljaren är undantagen från moms')
 })
+it('never tells the customer to send an own invoice', () => {
+  const notice = { code: 'hold_own_invoice', periodMonth: '2026-01', kwh: '100' }
+  const text = JSON.stringify(productionInvoiceSummary({ ...productionOffset(), notices: [notice] } as ProductionOffset))
+  expect(text).toContain('Ersättningen är inte avräknad'); expect(text).not.toMatch(/egen faktura/)
+})
 it('shows a payout beside the invoice as its own row', () => {
   expect(productionInvoiceLines(productionOffset({ mode: 'pay_out' })).map(l => [l.line_type, l.description.split(' ')[0], l.amount_inc_vat])).toEqual([['production', 'Produktion', -80], ['production_balance', 'Ersättning', 80]])
 })

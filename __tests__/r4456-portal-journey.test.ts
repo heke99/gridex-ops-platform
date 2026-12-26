@@ -3,6 +3,7 @@ import type { PGlite } from '@electric-sql/pglite'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CLIENT_A, CLIENT_B, GRIDEX, createNewBusinessDatabase, seed, uid } from './helpers/newBusinessGateDatabase'
+import { applyProductionOffset } from './helpers/productionOffsetMigrations'
 import { loadRetentionCatalogs } from './helpers/registeredSupplyBasisFixture'
 import { getPortalOverviewData } from '@/lib/customer-portal/db'
 import Portal from '@/app/portal/page'
@@ -38,6 +39,7 @@ const companies = [CLIENT_A, CLIENT_B, GRIDEX].map((company, n) => {
 
 beforeAll(async () => {
   io.db = await createNewBusinessDatabase()
+  await applyProductionOffset(io.db)
   await loadRetentionCatalogs(io.db)
   await seed(io.db, `insert into gridex_correction_process.epochs(table_name)
     select distinct c.relname from pg_trigger t join pg_class c on c.oid=t.tgrelid

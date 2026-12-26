@@ -97,7 +97,7 @@ const percentText = (percent: number | string | null) => `Moms ${decimal(String(
 export type ProductionDocumentPart = { title: string; rows: string[] }
 const WAITS_FOR: Record<string, string> = {
   vat_status_missing: 'din momsuppgift är klar', hold_vat_status: 'din momsuppgift är klar', hold_agreement: 'villkoren för självfakturering är godkända',
-  hold_own_invoice: 'din egen faktura är registrerad', objected: 'din invändning är behandlad',
+  objected: 'din invändning är behandlad',
 }
 /** NY.64: kunden ser sin inmatning även när ersättningen ännu inte får avräknas. Inget belopp och ingen dag utlovas. */
 const waitingParts = (notices: readonly ProductionNotice[] = []): ProductionDocumentPart[] => notices.filter(n => n.periodMonth).map(n => ({

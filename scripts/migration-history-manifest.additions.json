@@ -913,7 +913,7 @@
     "20270120650001_company_scope_in_service_functions.sql": "66393b1e120577c4e108682f6f889eb9949106c1f6f2c83c7817399f68db9622",
     "20270120651001_billing_blocker_reads_service_only.sql": "c72a247578bd1918c94aec67c38ebb11f0c058cb46c706a9b628f0adfa94ada1",
     "20270120652001_e66_request_point_delivery.sql": "a5204d8c39c2c72991d21eab5debae95e1e429eed3647fc2ee39335d64c76253",
-    "20270120657001_production_invoice_offset.sql": "ffd5d1b21968108075ba586029ca1bb4f151cd6e676dbffa5bdbb9e1e319cbaf",
-    "20270120658001_production_offset_settlement.sql": "f3b89427d4314b003e8037472d7edd3d69856135466fe216f1e2906dde9485ba"
+    "20270120657001_production_invoice_offset.sql": "476f7ee8df47f3abc8d7bed951e542af4eeb757ca0bfee4d8a2e77e1766dc0d4",
+    "20270120658001_production_offset_settlement.sql": "5a884453dc215e52fc4fa5936686546a475cec0be3c1ee6b0957a458775b5945"
   }
 }

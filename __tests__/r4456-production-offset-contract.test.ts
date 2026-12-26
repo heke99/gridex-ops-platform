@@ -160,7 +160,15 @@ describe('how the amount reaches the customer', () => {
     const taxable = await calculated(true)
     expect(await form(taxable)).toBe('hold_agreement')
     await db.query(`insert into ${S}.self_billing_agreements(company_id,customer_id,agreed_on,choice,evidence_reference,created_by) values ($1,$2,'2026-01-01','own_invoice','Brev',$3)`, [id(1), id(21), id(11)])
-    expect(await form(taxable)).toBe('hold_own_invoice')
+    // En konsument skickar aldrig en egen faktura. Företag som har tackat nej väntar på bolaget.
+    expect(await form(taxable)).toBe('hold_agreement')
+    await type('business'); expect(await form(taxable)).toBe('hold_own_invoice')
+  })
+  it('gives a private customer who declined self-billing only the deduction', async () => {
+    await type('private')
+    const exempt = await calculated(false)
+    await db.query(`insert into ${S}.self_billing_agreements(company_id,customer_id,agreed_on,choice,evidence_reference,created_by) values ($1,$2,'2026-01-01','own_invoice','Brev',$3)`, [id(1), id(21), id(11)])
+    expect(await form(exempt)).toBe('deduction_only')
   })
 })
 

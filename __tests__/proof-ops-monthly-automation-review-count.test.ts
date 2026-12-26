@@ -14,7 +14,7 @@ vi.mock('@/lib/metering/monthlyAutopilot', () => ({ runMeteringMarketDataAutopil
 vi.mock('@/lib/billing/underlayEngine', () => ({ generateBillingUnderlaysForMonth: vi.fn(async () => ({ results: io.underlayResults, priceTimelineReviewContractIds: [] })) }))
 vi.mock('@/lib/billing/invoiceReviewPrepare', () => ({ prepareInvoiceDraftsForReview: vi.fn(async () => ({ underlays: 1, created: 1, blocked: 0, failed: 0 })) }))
 vi.mock('@/lib/supabase/service', () => ({ renewMonthlyBillingLease: vi.fn(async () => true), supabaseService: {
-  rpc: async (_name: string, args: Record<string, unknown>) => { io.finish(args); return { data: 'run-1', error: null } },
+  rpc: async (name: string, args: Record<string, unknown>) => { if (name === 'ediel_stale_production_periods_v1') return { data: [], error: null }; io.finish(args); return { data: 'run-1', error: null } },
 } }))
 
 import { runMonthlyBillingAutomationForCompany } from '@/lib/billing/monthlyAutomation'

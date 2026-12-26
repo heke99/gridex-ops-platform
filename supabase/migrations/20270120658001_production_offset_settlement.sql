@@ -601,6 +601,9 @@ END $$;
 CREATE FUNCTION gridex_production_settings.stopped_invoice_offset_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog AS $$
 BEGIN
+ -- Our own credit notes cover only the electricity. An amount that production added to the invoice is then still to be paid there, so it must not also be put on the balance.
+ IF NEW.status = 'credited' AND EXISTS (SELECT FROM gridex_production_settings.invoice_offsets o WHERE o.company_id = NEW.company_id AND o.invoice_id = NEW.id AND o.applied_ore < 0)
+  AND (SELECT -sum(n.amount_inc_vat) FROM gridex_invoice_groups.single_credit_notes n WHERE n.company_id = NEW.company_id AND n.original_invoice_id = NEW.id) >= NEW.amount_inc_vat THEN RETURN NEW; END IF;
  IF gridex_production_settings.release_invoice_offset_v1(NEW.company_id, NEW.id, NEW.updated_by,
   CASE NEW.status WHEN 'credited' THEN 'Fakturan krediterades' ELSE 'Fakturan stoppades' END) THEN NEW.amount_to_pay := NULL; END IF;
  RETURN NEW;

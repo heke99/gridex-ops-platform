@@ -12,6 +12,7 @@ import { BUILD, FINGERPRINT } from './productionActivationDatabase'
 import { APPROVER, GRIDEX_ACTOR, PLATFORM_ADMIN, REGISTRAR, SHARED_ADDRESS, seed, uid } from './newBusinessGateDatabase'
 import { BRP, OTHER_BRP, GRID, OTHER_GRID, loadRetentionCatalogs } from './registeredSupplyBasisFixture'
 import { applyForwardMigration, topLevelStatements } from './forwardMigration'
+import { applyProductionOffset } from './productionOffsetMigrations'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { installSendLockFunctions } from './pendingMigrations'
 import { addProductionConstraints } from './r443ProductionForm'
@@ -104,6 +105,7 @@ export async function platform(db: PGlite) {
     '20270120639001_imported_contract_price_hash',
     '20270120640001_shared_grid_owner_scope',
   ]) await applyForwardMigration(db, name)
+  await applyProductionOffset(db)
 
   await insertMigrationReferenceRows(db, [
     'gridex_correction_process.epochs', 'gridex_contract_source_intake.kinds',
