@@ -16,7 +16,7 @@ import {
   portalInvoiceAmount,
   isSettledByProduction,
   invoiceStatusTone,
-  isCancelledOrCreditedInvoice,
+  isClosedInvoice,
   portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
@@ -45,7 +45,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
   const creditLine = portalInvoiceCreditLine(invoice)
 
-  const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
+  const paymentClosed = isClosedInvoice(invoice)
   // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
   // reports a settled or partly settled state (the row stores the original total only).
   const invoicedTotal = portalInvoiceAmount(invoice)

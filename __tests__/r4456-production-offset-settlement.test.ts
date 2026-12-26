@@ -6,7 +6,7 @@ import { productionInvoiceSummary } from '@/lib/production/invoiceSection'
 import { agreement, db, id, issue, read, save, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, ownInvoiceSeries, plan, refused } from './helpers/productionInvoice'
 
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 const type = (t: string, n = 1) => db.query('update public.customers set customer_type=$2 where id=$1', [id(n + 20), t])
 const invoice = async (n = 1, k = 0) => (await db.query<{ ex: number; vat: number; inc: number; pay: number | null; status: string }>(
   'select amount_ex_vat::float ex,vat_amount::float vat,amount_inc_vat::float inc,amount_to_pay::float pay,status from public.customer_invoices where id=$1', [invoiceId(n, k)])).rows[0]
@@ -230,6 +230,55 @@ describe('changes', () => {
   it.each([[0, -3000], [10, -2000]])('puts the raise back on the balance when the partner credits everything, with %s kr saved before', async (saved, expected) => {
     await raised(saved)
     await db.query(`update public.customer_invoices set status='credited' where id=$1`, [invoiceId(1, 1)]); expect(await balance()).toBe(expected)
+  })
+  const partnerCredits = () => db.query(`update public.invoice_export_items set provider_status='credited' where id=$1`, [itemId(1, 1)])
+  const review = async () => (await db.query<{ id: string; company_id: string; customer_id: string; status: string }>(`select id,company_id,customer_id,status from public.customer_operation_tasks where task_type='production_credit_review'`)).rows
+  const decide = (task: string, decision: string, n = 1, actor = id(n + 10), reason = 'Kontrollerat hos partnern') =>
+    value<{ kind: string }>('select public.ediel_decide_production_credit_v1($1,$2,$3,$4,$5)', [id(n), task, actor, decision, reason])
+  const left = async () => (await db.query<{ left: number; credited: number }>('select remaining_amount_inc_vat::float "left",credited_amount_inc_vat::float credited from public.gridex_invoice_credit_totals_v1($1,$2)', [id(1), [invoiceId(1, 1)]])).rows[0]
+  it('asks a person when the partner credits after our own whole credit, and never moves money by itself', async () => {
+    await raised(); await creditAll(); expect(await review()).toEqual([])
+    await partnerCredits(); await partnerCredits()
+    await db.query(`update public.invoice_export_items set provider_status='sent' where id=$1`, [itemId(1, 1)]); await partnerCredits()
+    expect(await review()).toEqual([{ id: expect.any(String), company_id: id(1), customer_id: id(21), status: 'open' }])
+    expect(await balance()).toBe(0); expect(await left()).toEqual({ left: 30, credited: 500 })
+  })
+  it('asks also when the partner status came before our own credit', async () => {
+    await raised(); await partnerCredits(); expect(await review()).toEqual([]); await creditAll(); expect(await review()).toHaveLength(1)
+  })
+  it('puts the raise back on the balance once when the partner credited the whole invoice', async () => {
+    await raised(); await creditAll(); await partnerCredits(); const [task] = await review()
+    expect((await decide(task.id, 'whole')).kind).toBe('whole')
+    expect(await balance()).toBe(-3000); expect(await left()).toEqual({ left: 0, credited: 500 })
+    expect((await review())[0].status).toBe('done')
+    expect(await refused(() => decide(task.id, 'whole'))).toBe('production_credit_already_decided'); expect(await balance()).toBe(-3000)
+    // Uppgiften öppnas igen för hand: höjningen kan ändå inte återföras två gånger.
+    await db.query(`update public.customer_operation_tasks set status='open' where id=$1`, [task.id])
+    expect(await refused(() => decide(task.id, 'whole'))).toBe('production_credit_already_decided')
+    expect((await db.query(`select company_id,actor_user_id,entity_id from public.audit_logs where action='production_credit.whole'`)).rows).toEqual([{ company_id: id(1), actor_user_id: id(11), entity_id: invoiceId(1, 1) }])
+  })
+  it('keeps the raise on the invoice when the partner only recorded our own credit', async () => {
+    await raised(); await creditAll(); await partnerCredits(); const [task] = await review()
+    await decide(task.id, 'own'); expect(await balance()).toBe(0); expect(await left()).toEqual({ left: 30, credited: 500 }); expect((await review())[0].status).toBe('done')
+  })
+  it('refuses another company, a person without the permission, a bad choice and a missing reason', async () => {
+    await raised(); await creditAll(); await partnerCredits(); const [task] = await review()
+    await db.query(`update public.companies set status='active',is_active=true where id=$1`, [id(2)])
+    expect(await refused(() => decide(task.id, 'whole', 2))).toBe('production_credit_task_not_found')
+    expect(await refused(() => decide(task.id, 'whole', 1, id(12)))).toBe('production_credit_decision_forbidden')
+    expect(await refused(() => decide(task.id, 'kanske'))).toBe('production_credit_decision_invalid')
+    expect(await refused(() => decide(task.id, 'own', 1, id(11), ' '))).toBe('production_credit_decision_invalid')
+    expect(await balance()).toBe(0); expect((await review())[0].status).toBe('open')
+    expect((await db.query(`select has_function_privilege('authenticated','public.ediel_decide_production_credit_v1(uuid,uuid,uuid,text,text)','execute') a,
+      has_function_privilege('anon','public.ediel_decide_production_credit_v1(uuid,uuid,uuid,text,text)','execute') b`)).rows).toEqual([{ a: false, b: false }])
+  })
+  it('has nothing left to pay when the partner credited everything first or the credited invoice was paid', async () => {
+    await raised(); await db.exec('savepoint s1')
+    await db.query(`update public.customer_invoices set status='credited' where id=$1`, [invoiceId(1, 1)]); await partnerCredits()
+    expect((await left()).left).toBe(0); expect(await review()).toEqual([])
+    await db.exec('rollback to savepoint s1'); await creditAll(); await db.exec('savepoint s2')
+    await db.query('update public.customer_invoices set paid_at=now() where id=$1', [invoiceId(1, 1)]); expect((await left()).left).toBe(0)
+    await db.exec('rollback to savepoint s2'); await db.query(`update public.invoice_export_items set provider_status='paid' where id=$1`, [itemId(1, 1)]); expect((await left()).left).toBe(0)
   })
   it('keeps the money used and leaves one urgent case when the partner has refused the invoice', async () => {
     await ready(); await partnerStatus('failed'); await partnerStatus('sent'); await partnerStatus('failed')

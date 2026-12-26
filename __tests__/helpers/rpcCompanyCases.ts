@@ -149,6 +149,12 @@ const invoiceItem = `update public.invoice_export_items i set status='pending',e
   update public.invoice_export_runs set environment='test',provider='capway_aptic'; update public.customer_invoices v set status='draft',metadata='{}',partner_invoice_reference=v.id::text,invoice_export_item_id=(select i.id from public.invoice_export_items i where i.company_id=v.company_id limit 1)`
 const specification = `delete from public.customer_operation_tasks where task_type='production_specification';
   insert into public.customer_operation_tasks(company_id,customer_id,task_type,title,metadata) select distinct on (i.company_id) i.company_id,i.customer_id,'production_specification','Prov',jsonb_build_object('itemId',i.id,'invoiceId',i.id,'documentIds','[]'::jsonb,'billingMonth','2026-12') from public.customer_invoices i where i.customer_id is not null order by i.company_id,i.id`
+/** Partnern har krediterat en faktura som produktionen hade höjt. Alla uppgifter i bolaget gäller den fakturan. */
+const raisedCredit = `${invoiceItem}; update public.invoice_export_items set provider_status='credited'; update public.customer_invoices set status='credited';
+  delete from gridex_production_settings.invoice_offsets o where o.invoice_id<>(select i.id from public.customer_invoices i where i.company_id=o.company_id and i.customer_id is not null order by i.id limit 1);
+  update gridex_production_settings.invoice_offsets set mode='deduct',electricity_ore=0,production_ore=-100,fee_ore=0,carry_in_ore=0,carry_out_ore=0,applied_ore=-100,amount_to_pay_ore=100,frozen_by=company_id,frozen_at=now(),reversed_by=null,reversed_at=null,reversal_reason=null;
+  delete from public.customer_operation_tasks where task_type='production_credit_review';
+  update public.customer_operation_tasks t set task_type='production_credit_review',status='open',customer_id=o.customer_id,metadata=jsonb_build_object('invoiceId',o.invoice_id,'n',t.id) from gridex_production_settings.invoice_offsets o where o.company_id=t.company_id and t.id=(select x.id from public.customer_operation_tasks x where x.company_id=t.company_id order by x.id limit 1)`
 /** Ett underlag för ersättning som inte är bokat och ingen faktura som väntar. */
 const unbooked = `delete from gridex_production_settings.settled_invoices; delete from gridex_production_settings.credit_ledger; delete from gridex_production_settings.invoice_offsets;
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
@@ -363,6 +369,7 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_read_portal_production_day_v1: statement,
   ediel_stale_production_periods_v1: { args: () => ({ p_run_month: '2026-12' }), prepare: () => run() },
   gridex_read_invoice_production_offsets_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
+  ediel_decide_production_credit_v1: { args: () => ({ p_decision: 'own', p_reason: 'Kontrollerat' }), prepare: () => raisedCredit },
   gridex_invoice_credit_totals_v1: { args: pick => ({ p_invoice_ids: [pick('customer_invoices')] }) },
   gridex_approve_consolidated_invoice_draft_v1: { args: () => ({ p_review_hash: 'a'.repeat(64) }), prepare: () => 'delete from gridex_billing_source.price_series_invoice_drafts' },
   gridex_list_consolidated_invoice_reviews_v1: { args: () => ({ p_billing_month: '2026-12', p_after_invoice_id: null }), prepare: () => both('gridex_invoice_groups.drafts', "billing_month='2026-12'") },

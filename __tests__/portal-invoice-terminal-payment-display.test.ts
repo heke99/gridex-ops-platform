@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   id: '00000000-0000-4000-8000-000000000082',
   total: 337.50,
   toPay: undefined as number | undefined,
+  credit: undefined as { credited_amount: number; remaining_amount: number } | undefined,
   currency: 'SEK',
 }))
 
@@ -53,6 +54,7 @@ function invoice() {
     vat_amount: 67.5,
     amount_inc_vat: fixture.total,
     ...(fixture.toPay === undefined ? {} : { amount_to_pay: fixture.toPay }),
+    ...fixture.credit,
   }
 }
 
@@ -110,6 +112,7 @@ afterEach(() => {
   fixture.currency = 'SEK'
   fixture.sourceSystem = 'file_export'
   fixture.toPay = undefined
+  fixture.credit = undefined
 })
 
 // r4456: PB.07
@@ -125,6 +128,22 @@ describe('an invoice with a deduction for production', () => {
     const { list, detail } = await renderInvoice('paid')
     for (const html of [list, detail]) { expect(html).toContain('Reglerad med produktion'); expect(html).toContain(formatSek(0)); expect(html).not.toContain('Förfallodatum') }
     expect(detail).toContain('Du behöver inte betala något'); expect(detail).toContain(`/portal/fakturor/${fixture.id}/faktura`)
+  })
+})
+
+// r4456: PB.07, PF.17
+describe('a credited invoice with an amount left to pay', () => {
+  it('is partly credited and shows what is left and the due date on every page', async () => {
+    fixture.toPay = 367.5; fixture.credit = { credited_amount: 337.5, remaining_amount: 30 }
+    const { list, detail } = await renderInvoice('credited')
+    const start = renderToStaticMarkup(await CustomerPortalPage({ searchParams: Promise.resolve({}) }))
+    for (const html of [list, detail, start]) { expect(html).toContain('Delvis krediterad'); expect(html).toContain(formatSek(30)); expect(html).toContain('Förfallodatum'); expect(html).toMatch(/kvar att betala/i) }
+    for (const html of [list, start]) expect(html).not.toContain(formatSek(367.5))
+  })
+  it('is credited, with nothing to pay, when nothing is left', async () => {
+    fixture.credit = { credited_amount: 337.5, remaining_amount: 0 }
+    const { list, detail } = await renderInvoice('credited')
+    for (const html of [list, detail]) { expect(html).toContain('Krediterad'); expect(html).not.toContain('Delvis krediterad'); expect(html).not.toContain('Förfallodatum') }
   })
 })
 
