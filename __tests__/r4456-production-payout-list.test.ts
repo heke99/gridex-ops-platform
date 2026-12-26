@@ -57,6 +57,15 @@ it('läser om när något ändras medan sidorna läses, och lämnar ingen fil n�
   const once = await file(); expect(once.lines).toHaveLength(599); expect(once.ore).toBe((await inDatabase()).ore)
   io.between = pay; const never = await file(); expect(never.status).toBe(409); expect(never.text).toContain('Ingen fil har skapats')
 }, 120_000)
+it('märker att en betald utbetalning har bytts mot en ny på samma belopp', async () => {
+  await payouts(600, 'approved'); const before = await inDatabase()
+  const lowest = await value<string>(`select min(id::text) from gridex_production_settings.production_payouts where status='approved'`)
+  io.between = async call => { if (call !== 1) return
+    await raw(`insert into gridex_production_settings.production_payouts(id,company_id,customer_id,amount_ore,reason,status,proposed_by,approved_by,approved_at,account_last_digits) select 'ffffffff-ffff-4fff-8fff-ffffffffffff',company_id,customer_id,amount_ore,reason,status,proposed_by,approved_by,approved_at,'9999' from gridex_production_settings.production_payouts where id=$1`, [lowest])
+    await raw(`update gridex_production_settings.production_payouts set status='confirmed',completed_by=$1,completed_at=now() where id=$2`, [id(11), lowest]) }
+  const list = await readApprovedPayouts(id(1), id(11)); expect(await inDatabase()).toEqual(before); expect(list).toMatchObject({ count: before.count, ore: before.ore }); expect(io.calls).toBeGreaterThan(2)
+  expect(list.payouts.map(row => row.id)).not.toContain(lowest); expect(list.payouts.map(row => row.accountLastDigits)).toContain('9999')
+}, 120_000)
 it('säger till när skyddade kunder saknas i filen', async () => {
   await payouts(5, 'approved')
   await db.exec(`create or replace function public.gridex_protected_customer_access_v1(p_company_id uuid,p_actor_user_id uuid,p_customer_id uuid,p_subject text default 'card') returns text language sql as $f$ select case when right(p_customer_id::text,1)='2' then 'denied' else 'none' end $f$`)

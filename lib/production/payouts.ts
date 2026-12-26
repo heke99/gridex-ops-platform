@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { selfBillingRpc } from './selfBilling'
 import { kronorFromOre } from './oreText'
 
@@ -66,21 +67,24 @@ export async function readPayoutOverview(companyId: string, actorUserId: string)
   if (value.companyId !== companyId || !Array.isArray(value.customers) || !Array.isArray(value.payouts) || [...value.customers, ...value.payouts].some(row => row.companyId !== companyId)) throw new Error('production_balance_scope_invalid')
   return value
 }
-type ApprovedPage = { companyId: string; totalCount: number; totalOre: string; rows: Payout[]; hiddenCount: number; hiddenOre: string; next: string | null }
-/** Alla godkända utbetalningar, sida för sida. Antal och summa måste stämma med databasen, annars lämnas ingen lista ut. */
+type ApprovedPage = { companyId: string; totalCount: number; totalOre: string; totalIds: string; ids: string[]; rows: Payout[]; hiddenCount: number; hiddenOre: string; next: string | null }
+/** Alla godkända utbetalningar, sida för sida. Antal, summa och vilka det är måste stämma med databasen, annars lämnas ingen lista ut. */
 export async function readApprovedPayouts(companyId: string, actorUserId: string): Promise<ApprovedPayouts> {
   // Någon kan godkänna eller betala medan sidorna läses. Då läses allt om från början.
   for (let attempt = 0; attempt < 3; attempt++) {
     const payouts = new Map<string, Payout>()
-    let after: string | null = null, seen = 0, ore = BigInt(0), hiddenCount = 0, count = 0, total = '0', steady = true
+    let after: string | null = null, seen = 0, ore = BigInt(0), hiddenCount = 0, count = 0, total = '0', checksum = '', steady = true
+    const ids: string[] = []
     do {
       const page: ApprovedPage = await selfBillingRpc<ApprovedPage>('ediel_production_approved_payouts_v1', { p_company_id: companyId, p_actor_user_id: actorUserId, p_after_id: after })
       if (page.companyId !== companyId || !Array.isArray(page.rows) || page.rows.some(row => row.companyId !== companyId || row.status !== 'approved') || (page.next !== null && after !== null && page.next <= after)) throw new Error('production_balance_scope_invalid')
-      if (after === null) { count = page.totalCount; total = page.totalOre } else if (page.totalCount !== count || page.totalOre !== total) steady = false
+      if (after === null) { count = page.totalCount; total = page.totalOre; checksum = page.totalIds } else if (page.totalCount !== count || page.totalOre !== total || page.totalIds !== checksum) steady = false
       for (const row of page.rows) { payouts.set(row.id, row); ore += BigInt(row.amountOre) }
-      seen += page.rows.length + page.hiddenCount; hiddenCount += page.hiddenCount; ore += BigInt(page.hiddenOre); after = page.next
+      ids.push(...page.ids); seen += page.rows.length + page.hiddenCount; hiddenCount += page.hiddenCount; ore += BigInt(page.hiddenOre); after = page.next
     } while (after !== null && steady)
-    if (steady && seen === count && payouts.size + hiddenCount === count && String(ore) === total) return { payouts: [...payouts.values()], count, ore: total, hiddenCount }
+    if (steady && seen === count && payouts.size + hiddenCount === count && String(ore) === total
+      // Samma utbetalningar, inte bara lika många med samma summa. En betald rad kan aldrig följa med i en annans ställe.
+      && createHash('sha256').update(ids.join(',')).digest('hex') === checksum) return { payouts: [...payouts.values()], count, ore: total, hiddenCount }
   }
   throw new Error('production_payout_list_incomplete')
 }

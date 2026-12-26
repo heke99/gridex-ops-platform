@@ -158,7 +158,7 @@ describe('självfaktura utan godkänd elektronisk faktura', () => {
 
 describe('en specifikation per självfaktura', () => {
   const early = async (consent = false) => { await vat(1); await agreement(1, consent); const s = await statement(); await value('select public.ediel_issue_production_self_billing_v1($1,$2,$3,$4,$5)', [id(1), id(11), id(21), s, consent]); await run() }
-  const invoice = async () => { await invoiceDraft({ n: 1 }); await plan(1); await approveInvoice(1); await sent() }
+  const invoice = async (amount = 1000) => { await invoiceDraft({ n: 1, amount }); await plan(1); await approveInvoice(1); await sent() }
   it('fakturans uppgift tar över när självfakturan inte är skickad', async () => {
     await early(); await invoice(); expect(await run()).toMatchObject({ created: 1, closed: 1 }); expect(await run()).toMatchObject({ created: 0, closed: 0 })
     const { rows, total } = await readSpecifications(scope()); expect(total).toBe(1); expect(rows).toMatchObject([{ invoiceId: invoiceId(1), documents: [{ id: expect.any(String) }] }])
@@ -168,6 +168,32 @@ describe('en specifikation per självfaktura', () => {
   })
   it('ger ingen ny uppgift när självfakturan redan är skickad eller är på väg', async () => {
     await early(); await markSpecificationPosted(scope(), (await readSpecifications(scope())).rows[0].itemId); await invoice(); expect(await run()).toMatchObject({ created: 0, closed: 0 }); expect(await tasks()).toHaveLength(1)
+  })
+  it('säger vad som sparas och betalas ut när självfakturan redan är skickad, utan att skicka den igen', async () => {
+    await early(); const [first] = (await readSpecifications(scope())).rows; await markSpecificationPosted(scope(), first.itemId)
+    const [{ number }] = first.documents; await invoice(10); expect(await run()).toMatchObject({ created: 1, closed: 0 }); expect(await run()).toMatchObject({ created: 0, closed: 0 })
+    const { rows } = await readSpecifications(scope()); expect(rows).toMatchObject([{ invoiceId: invoiceId(1), documents: [] }])
+    const { text } = await specificationDocument(rows[0]); expect(text).toContain('Sparas till nästa faktura: '); expect(text).toContain(`Självfaktura ${number}`); expect(text).toContain('Självfakturor du redan har fått'); expect(text).not.toContain('Köpare:'); expect(text).not.toContain('momsnummer')
+    const paid = { ...rows[0], payouts: [{ amountOre: '24000', status: 'approved' as const, dueOn: '2027-02-26', accountLastDigits: '4321', completedAt: null }] }; expect((await specificationDocument(paid)).text).toContain('Utbetalas 2027-02-26: 240,00 kr')
+    const delivered = async () => (await db.query('select document_id,sent_at from gridex_production_settings.self_billing_deliveries')).rows, before = await delivered()
+    await markSpecificationPosted(scope(), invoiceId(1)); expect(await delivered()).toEqual(before); expect(before).toHaveLength(1); expect(await run()).toMatchObject({ created: 0, closed: 0 })
+  })
+  it('skickar inget extra till en kund som ser utbetalningen på Mina sidor', async () => {
+    await early(); await markSpecificationPosted(scope(), (await readSpecifications(scope())).rows[0].itemId); await portal(); await invoice(10); expect(await run()).toMatchObject({ created: 0 })
+  })
+  it('känner igen ett mejl i kön som uppgiften inte fick veta om, och sparar dagen det skickades', async () => {
+    await early(true); await raw(`update public.customers set invoice_email='kund@example.test' where id=$1`, [id(21)]); const [{ itemId: document }] = (await readSpecifications(scope())).rows
+    io.breakAfterQueue = true; await expect(sendSpecification(scope(), document)).rejects.toThrow('avbrott'); expect(io.mails).toHaveLength(1)
+    // Fakturan får inte ta över: mejlet är på väg.
+    await invoice(); expect(await run()).toMatchObject({ created: 0, closed: 0 }); expect(await tasks()).toMatchObject([{ status: 'in_progress', metadata: { itemId: document, emailState: 'queued', emailLogId: expect.any(String) } }])
+    await raw(`update public.tenant_email_outbox set status='sent',sent_at='2026-12-20 10:00+01'`); expect(await run()).toMatchObject({ closed: 1 }); expect(await run()).toMatchObject({ created: 0 })
+    expect((await db.query('select document_id,method,sent_at from gridex_production_settings.self_billing_deliveries')).rows).toEqual([{ document_id: document, method: 'email', sent_at: new Date('2026-12-20T09:00:00Z') }])
+    expect(io.mails).toHaveLength(1); expect(await tasks()).toMatchObject([{ status: 'completed', metadata: { closedBy: 'email' } }])
+  })
+  it('tar inte ett annat bolags mejl för sitt', async () => {
+    await early(true); const [{ itemId: document }] = (await readSpecifications(scope())).rows, log = await value<string>(`insert into public.communication_logs(company_id,channel,recipient_email,status,idempotency_key) values ($1,'email','x@example.test','queued',$2) returning id`, [id(2), `production-specification:${document}:0`])
+    await raw(`insert into public.tenant_email_outbox(company_id,communication_log_id,email_type,to_email,from_email,subject,html_body,status) values ($1,$2,'x','x@example.test','y@example.test','x','x','sent')`, [id(2), log])
+    expect(await run()).toMatchObject({ closed: 0 }); expect(await tasks()).toMatchObject([{ status: 'open' }])
   })
   it('väntar med fakturans uppgift medan någon skickar eller mejlet är på väg', async () => {
     await early(true); const [{ itemId: document }] = (await readSpecifications(scope())).rows; await invoice()
