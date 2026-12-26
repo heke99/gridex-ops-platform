@@ -1,9 +1,7 @@
--- r4456, 25.28b: samlingsfakturans priser räknas och låses av beredningen, och ett makulerat utkast går att räkna om helt.
+-- r4456, 25.28b: samlingsfakturans priser räknas och låses av beredningen, och även ett avbrutet utkast går att makulera.
 --
 -- * Alla priser i gruppen låses i samma transaktion. Stoppas en anläggning låses ingen.
--- * En engångsavgift tas ut en gång per avtal. Har en annan beräkning hunnit ta ut den låses inget, och nästa körning räknar utan den.
--- * När ett utkast med en låst fakturaavgift makuleras släpps också engångsavgifterna i de priser som släpps. De blev aldrig fakturerade,
---   och utan detta skulle de försvinna vid omräkningen.
+-- * En engångsavgift tas ut en gång per avtal. gridex_lock_pricing_run nekar en andra, och då låses inget i gruppen.
 -- * Ett sådant utkast kan makuleras även när det är avbrutet. Annars gick månaden aldrig att släppa.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -37,23 +35,13 @@ BEGIN
  FOREACH run IN ARRAY runs LOOP PERFORM pg_advisory_xact_lock(hashtextextended(p_company_id::text||':'||run::text, 0)); END LOOP;
  FOREACH run IN ARRAY runs LOOP PERFORM public.gridex_lock_pricing_run(p_company_id, run, p_actor_user_id); END LOOP;
  PERFORM gridex_billing_source.refuse_locked_invoice_fee_v1(p_company_id, runs);
- IF EXISTS (SELECT FROM public.pricing_preview_lines l
-   JOIN public.pricing_runs r ON r.company_id = l.company_id AND r.id = l.pricing_run_id
-   JOIN public.billing_underlays u ON u.company_id = r.company_id AND u.id = r.billing_underlay_id
-   WHERE l.company_id = p_company_id AND l.pricing_run_id = ANY (runs) AND l.metadata->>'lifecycle' IN ('once_per_contract','one_time')
-    AND NOT EXISTS (SELECT FROM public.contract_charge_ledger charge WHERE charge.company_id = p_company_id AND charge.customer_contract_id = u.contract_id
-     AND charge.event_key = 'contract' AND charge.pricing_run_id = l.pricing_run_id
-     AND charge.component_key = coalesce(nullif(l.metadata->>'component_key',''), l.line_type||':'||encode(extensions.digest(lower(l.description),'sha256'),'hex')))) THEN
-  RAISE EXCEPTION 'invoice_group_once_fee_already_charged' USING ERRCODE = '23514';
- END IF;
  RETURN jsonb_build_object('lockedPricingRuns', cardinality(runs));
 END $$;
 REVOKE ALL ON FUNCTION public.gridex_lock_invoice_group_pricing_v1(uuid,uuid,text,uuid,uuid[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.gridex_lock_invoice_group_pricing_v1(uuid,uuid,text,uuid,uuid[]) TO service_role;
 
 ALTER TABLE gridex_invoice_groups.voided_drafts
- ADD COLUMN cancellation jsonb,
- ADD COLUMN released_charges jsonb NOT NULL DEFAULT '[]';
+ ADD COLUMN cancellation jsonb;
 
 DO $migration$
 DECLARE change record; body text := pg_get_functiondef('public.gridex_void_invoice_fee_group_draft_v1(uuid,uuid,uuid,text,text)'::regprocedure);
@@ -62,14 +50,10 @@ BEGIN
   ($old$WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id)$old$,
    $new$WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.outcome <> 'cancelled')$new$),
   ($old$approval, payment_period_corrections, reason, voided_by, voided_at)$old$,
-   $new$approval, payment_period_corrections, cancellation, released_charges, reason, voided_by, voided_at)$new$),
+   $new$approval, payment_period_corrections, cancellation, reason, voided_by, voided_at)$new$),
   ($old$    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);$old$,
    $new$    WHERE c.company_id = p_company_id AND c.invoice_id = p_invoice_id),
-  (SELECT to_jsonb(o) FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id),
-  (SELECT coalesce(jsonb_agg(to_jsonb(l) ORDER BY l.id), '[]') FROM public.contract_charge_ledger l
-    WHERE l.company_id = p_company_id AND l.pricing_run_id = ANY (fee_runs)), reason_value, p_actor_user_id, clock);
- -- Engångsavgifterna i de släppta priserna blev aldrig fakturerade och räknas med igen.
- DELETE FROM public.contract_charge_ledger l WHERE l.company_id = p_company_id AND l.pricing_run_id = ANY (fee_runs);$new$),
+  (SELECT to_jsonb(o) FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id), reason_value, p_actor_user_id, clock);$new$),
   ($old$ DELETE FROM gridex_invoice_groups.approvals a$old$,
    $new$ DELETE FROM gridex_invoice_groups.issue_outcomes o WHERE o.company_id = p_company_id AND o.invoice_id = p_invoice_id AND o.outcome = 'cancelled';
  DELETE FROM gridex_invoice_groups.approvals a$new$)

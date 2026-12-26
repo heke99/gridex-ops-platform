@@ -1065,7 +1065,8 @@ export async function loadInvoiceFilePeriodReconciliation(companyId: string, fil
     throw new Error('invoice_file_invalid_period_reconciliation')
   }
   return { status, currentPeriodStatus, retryingAfterFailure: status === 'pending' && receipt.reason === 'reconcile_failed',
-    awaitingHandoff: status === 'pending' && receipt.reason === 'awaiting_verified_handoff' }
+    awaitingHandoff: status === 'pending' && receipt.reason === 'awaiting_verified_handoff',
+    awaitingUndo: status === 'pending' && receipt.reason === 'awaiting_undo_window' }
 }
 
 export async function loadInvoiceFile(companyId: string, fileId: string) {

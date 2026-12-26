@@ -3,6 +3,7 @@ import { requireTenantInvoiceProvider } from '@/lib/billing/providers/registry'
 import { randomUUID } from 'node:crypto'
 import { maintainBillingLease, renewMonthlyBillingLease } from './monthLease'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { generateBillingUnderlaysForMonth } from '@/lib/billing/underlayEngine'
 import { reviewBrpDays } from './brpDayReview'
 import { getBillingPeriodLock } from '@/lib/billing/invoiceReadiness'
@@ -59,8 +60,8 @@ async function longestWaitingFirst(companies: JsonRecord[]): Promise<JsonRecord[
   const started = new Map<string, string>()
   for (let from = 0; from < companies.length; from += 25) {
     await Promise.all(companies.slice(from, from + 25).map(async company => {
-      const latest = await supabaseService.from('billing_automation_runs').select('started_at').eq('company_id', String(company.id))
-        .order('started_at', { ascending: false }).limit(1).maybeSingle()
+      const latest = await tenantSelect(String(company.id), 'billing_automation_runs', 'started_at')
+        .order('started_at', { ascending: false }).limit(1).maybeSingle<{ started_at: string | null }>()
       if (latest.error) throw latest.error
       if (latest.data?.started_at) started.set(String(company.id), new Date(latest.data.started_at).toISOString())
     }))

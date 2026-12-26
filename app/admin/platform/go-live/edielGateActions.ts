@@ -9,7 +9,7 @@ import { requireAdminActionAccess, requirePlatformAdminActionAccess } from '@/li
 import { logAdminActionAndUsage } from '@/lib/audit/actionLogger'
 import { adminSetEdielActorIdentifier, adminSetEdielMessageCapability } from '@/lib/ediel/capabilityGates'
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
-import { requeueRefusal, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
+import { isRequeued, requeueRefusal, requeueText, type RequeueCode } from '@/lib/ediel/outbox/requeueReadiness'
 import { adminSetEdielSmtpThrottleLimit } from '@/lib/ediel/transport/smtpThrottle'
 
 function text(formData: FormData, key: string): string {
@@ -59,7 +59,7 @@ export async function setEdielActorIdentifierAction(formData: FormData) {
 
 /** Operatörsåtgärden "köa om" med nytt UNB/0020. Bolaget är sessionens; SQL
  * prövar dessutom operatörens medlemskap och sändbehörighet i bolaget. */
-export async function requeueEdielOutboundAction(formData: FormData) {
+export async function requeueEdielOutboundAction(formData: FormData): Promise<'requeued' | 'requeued_same'> {
   const actor = await requireAdminActionAccess({ allOf: ['communication.read', 'communication.send'] })
   const companyId = text(formData, 'company_id')
   if (!actor.companyId || actor.companyId !== companyId) throw new Error('Åtgärden gäller bara det egna bolaget.')
@@ -67,12 +67,13 @@ export async function requeueEdielOutboundAction(formData: FormData) {
   const reason = text(formData, 'reason')
   const result = await requeueEdielOutboundWithNewInterchange({ companyId, outboxId, actorUserId: actor.userId, reason })
   await logAdminActionAndUsage({
-    companyId, actorUserId: actor.userId, action: 'ediel_outbox.requeue_new_interchange',
-    label: `Ediel-sändning köad om med nytt UNB/0020 ${result.interchangeReference}`,
+    companyId, actorUserId: actor.userId, action: result.sameMessage ? 'ediel_outbox.requeue_same_message' : 'ediel_outbox.requeue_new_interchange',
+    label: result.sameMessage ? `Ediel-sändning köad om som samma fil, UNB/0020 ${result.interchangeReference}` : `Ediel-sändning köad om med nytt UNB/0020 ${result.interchangeReference}`,
     entityType: 'ediel_outbox', entityId: result.outboxId, source: 'ediel_operator',
     metadata: { reason, original_outbox_id: outboxId, new_message_id: result.messageId, requeue_id: result.requeueId },
   })
   revalidatePath(`/admin/platform/go-live/${companyId}`)
+  return result.sameMessage ? 'requeued_same' : 'requeued'
 }
 
 /** NY.03: formuläret på bolagets sida. Databasens nekande visas som text på sidan i stället för ett kastat fel. */
@@ -83,14 +84,14 @@ export async function requeueEdielOutboundFormAction(formData: FormData) {
   if (!admin.companyId || admin.companyId !== companyId) outcome = 'ediel_requeue_wrong_company'
   else {
     try {
-      await requeueEdielOutboundAction(formData)
+      outcome = await requeueEdielOutboundAction(formData)
     } catch (error) {
       unstable_rethrow(error)
       outcome = requeueRefusal(error)
       if (outcome === 'ediel_requeue_failed') console.error('[ediel-requeue] not confirmed', { outboxId, error: (error as { message?: string } | null)?.message ?? 'unknown' })
     }
   }
-  const query = new URLSearchParams({ status: outcome === 'requeued' ? 'live' : 'blocked', message: requeueText(outcome) })
+  const query = new URLSearchParams({ status: isRequeued(outcome) ? 'live' : 'blocked', message: requeueText(outcome) })
   redirect(`/admin/platform/go-live/${encodeURIComponent(companyId)}?${query}`)
 }
 

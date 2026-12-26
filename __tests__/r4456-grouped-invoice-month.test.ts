@@ -24,7 +24,7 @@ vi.mock('@/lib/billing/brpDayReview', () => ({ reviewBrpDays: async () => ({ rec
 vi.setConfig({ testTimeout: 120_000 })
 setupSelfBillingDocuments(['20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer',
   '20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit',
-  '20270120667001_locked_invoice_fee_stops_issue', '20270120667101_invoice_group_prices_locked_together'], ['billing_underlay.export', 'billing_underlay.write'])
+  '20270120661031_once_fee_on_replacement_invoice', '20270120667001_locked_invoice_fee_stops_issue', '20270120668001_once_fee_locked_on_one_run', '20270120670001_one_charge_per_event', '20270120674001_invoice_group_prices_locked_together'], ['billing_underlay.export', 'billing_underlay.write'])
 
 function nested(): PGlite {
   let queue: Promise<unknown> = Promise.resolve()
@@ -147,7 +147,7 @@ describe('prislåset för gruppen', () => {
     expect(await refused(() => lock([own[0], own[0]]))).toBe('invoice_group_input_invalid')
     await db.exec('savepoint s')
     await outside(`insert into public.contract_charge_ledger(company_id,customer_contract_id,component_key,event_key,amount_ex_vat) values ($1,$2,'start','contract',100)`, [id(1), site(1, 2).contract])
-    expect(await refused(() => lock(own))).toBe('invoice_group_once_fee_already_charged')
+    expect(await refused(() => lock(own))).toBe('once_fee_already_charged')
     expect(await lockedRuns()).toEqual([])
     await db.exec('rollback to savepoint s')
     expect(await lock(own)).toEqual({ lockedPricingRuns: 2 }); expect(await lock(own)).toEqual({ lockedPricingRuns: 2 })
@@ -179,9 +179,7 @@ describe('ett utkast med låst fakturaavgift', () => {
     expect(await recalculate()).toMatchObject({ priced: 2, failed: 0, errors: [], results: [{ warnings: [text] }, { warnings: [text] }] })
 
     await voidDraft(review); await voidDraft(review)
-    expect(await charges()).toEqual([{ contract: site(1, 2).contract, key: 'start', amount: 100 }])
-    const [saved] = await rows<{ charges: unknown[]; cancellation: { reason: string } | null }>('select released_charges charges,cancellation from gridex_invoice_groups.voided_drafts where company_id=$1', [id(1)])
-    expect(saved.charges).toEqual([expect.objectContaining({ component_key: 'start', amount_ex_vat: 100 })])
+    const [saved] = await rows<{ cancellation: { reason: string } | null }>('select cancellation from gridex_invoice_groups.voided_drafts where company_id=$1', [id(1)])
     expect(saved.cancellation?.reason ?? null).toBe(cancelled ? 'Fel avgift' : null)
 
     const month = await recalculate()
@@ -191,7 +189,9 @@ describe('ett utkast med låst fakturaavgift', () => {
     expect(await prepare()).toMatchObject({ created: 1, failed: 0, production: { planned: 1 } })
     await approveAndIssue()
     expect(await invoices()).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'void', number: null }), expect.objectContaining({ status: 'issued', inc: 750, pay: 690, number: 'F1-0001' })]))
+    // Kvittensen för engångsavgiften följer med till den nya beräkningen.
     expect(await charges()).toHaveLength(2)
+    expect(await value<number>(`select count(*)::int from public.contract_charge_ledger l join public.pricing_runs r on r.id=l.pricing_run_id and r.status='locked' where l.company_id=$1`, [id(1)])).toBe(2)
   })
   it('kan inte makuleras av ett annat bolag eller när fakturan är utfärdad', async () => {
     const [first] = await twoSites()

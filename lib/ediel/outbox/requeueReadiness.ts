@@ -6,6 +6,8 @@ import { readResendEvidence } from '@/lib/ediel/sla/withdrawalWatch'
 
 const TEXT = {
   requeued: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.',
+  requeued_same: 'Meddelandet är köat igen. Det är samma fil med samma referens, eftersom den inte kom fram.',
+  ediel_requeue_agreement_required: 'En UTILTS-fil får sändas om bara efter överenskommelse. Registrera en kontakt där motparten både saknar filen och har godkänt att den sänds igen.',
   ediel_requeue_contact_required: 'Registrera först en kontakt med motparten, tagen efter det senaste sändningsförsöket.',
   contact_received: 'Motparten har tagit emot meddelandet. Det ska inte sändas om.',
   contact_unknown: 'Motparten har inte bekräftat att meddelandet saknas.',
@@ -36,6 +38,8 @@ const CONTENT_FAULT = /ediel_own_send_deadline_passed|prodat_edition_expired|edi
 export const canRequeueFailedRow = (row: { id?: unknown; status?: unknown; last_error?: unknown }, possiblyDelivered: ReadonlySet<string> | null): boolean =>
   typeof row.id === 'string' && row.status === 'failed' && possiblyDelivered !== null && !possiblyDelivered.has(row.id) && !CONTENT_FAULT.test(String(row.last_error ?? ''))
 
+/** Omkön lyckades, med ny referens eller som samma fil. */
+export const isRequeued = (code: RequeueCode): boolean => code === 'requeued' || code === 'requeued_same'
 export const requeueText = (code: RequeueCode): string => TEXT[code]
 /** Texten för ett svar från omsändningen; null när koden hör till en annan åtgärd. */
 export const requeueFeedback = (code: string | null): string | null => code && isCode(code) ? TEXT[code] : null

@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
-const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, calls: [] as Array<[string, Row]>, writes: 0, result: {} as Row }))
+const io = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, calls: [] as Array<[string, Row]>, writes: 0, result: {} as Row, refusal: null as Error | null }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
   from: (table: string) => {
@@ -22,18 +22,19 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: {
 } }))
 vi.mock('@/lib/pricing/engine', () => ({
   calculatePricingPreviewForUnderlay: async (input: Row) => { io.calls.push(['calculate', input]); return io.result },
-  lockPricingPreview: async (input: Row) => { io.calls.push(['lock', input]) },
+  lockPricingPreview: async (input: Row) => { io.calls.push(['lock', input]); if (io.refusal) throw io.refusal },
 }))
 vi.mock('@/lib/ediel/retention/financeCopyRetention', () => ({ requireInvoiceSourceCopiesAvailable: async () => undefined }))
 
 import { LOCKED_INVOICE_FEE_MESSAGE } from '@/lib/customer-contracts/invoiceFeeRule'
+import { ONCE_FEE_ALREADY_CHARGED_MESSAGE, PricingLockRefusedError } from '@/lib/pricing/lockRefusal'
 import { lockFreshPricingPreview } from '@/lib/pricing/lockFreshPreview'
 import { withTemplateConditions } from '@/lib/pricing/templateConditions'
 
 const run = (id: string, company: string, status: string) => ({ id, company_id: company, billing_underlay_id: `underlag-${id}`, status })
 const line = (runId: string, company: string, more: Row = {}) => ({ company_id: company, pricing_run_id: runId, line_type: 'fixed_monthly_fee', description: 'Månadsavgift', amount_ex_vat: 49, metadata: {}, ...more })
 beforeEach(() => {
-  io.calls = []; io.writes = 0; io.result = { status: 'success', pricingRunId: 'ny', errors: [] }
+  io.calls = []; io.writes = 0; io.refusal = null; io.result = { status: 'success', pricingRunId: 'ny', errors: [] }
   io.tables = { pricing_runs: [run('r1', 'A', 'success'), run('r2', 'A', 'locked'), run('r3', 'A', 'locked'), run('r4', 'B', 'success')],
     pricing_preview_lines: [line('r1', 'A'), line('r1', 'A', { line_type: 'invoice_fee', description: 'Fakturaavgift', amount_ex_vat: 19 }), line('r2', 'A'), line('r2', 'A', { line_type: 'invoice_fee', description: 'Fakturaavgift', amount_ex_vat: 19 }), line('r3', 'A')] }
 })
@@ -50,6 +51,12 @@ describe('priset låses först när det har räknats om', () => {
     io.result = { status: 'failed', pricingRunId: 'ny', errors: ['Spotpris saknas.'] }
     expect(await lock('r1')).toEqual({ ok: false, message: expect.stringContaining('Spotpris saknas.') })
     expect(io.calls.map(([name]) => name)).toEqual(['calculate'])
+  })
+  it('visar texten om att räkna om när engångsavgiften redan är låst på en annan beräkning', async () => {
+    io.refusal = new PricingLockRefusedError(ONCE_FEE_ALREADY_CHARGED_MESSAGE)
+    expect(await lock('r1')).toEqual({ ok: false, message: expect.stringMatching(/engångsavgift.*Räkna om priset/) })
+    io.refusal = new Error('databasen svarar inte')
+    await expect(lock('r1')).rejects.toThrow('databasen svarar inte')
   })
   it('säger till när priset redan är låst med en fakturaavgift, och ändrar inget', async () => {
     expect(await lock('r2')).toEqual({ ok: false, message: LOCKED_INVOICE_FEE_MESSAGE })

@@ -290,7 +290,8 @@ describe('grouped preparation freezes payment terms and invoice profile first', 
   })
 
   it.each([
-    ['invoice_group_once_fee_already_charged', 'invoice_group_once_fee_already_charged'],
+    ['once_fee_already_charged', 'once_fee_already_charged'],
+    ['once_fee_duplicate_key', 'once_fee_duplicate_key'],
     ['pricing_money_receipt_changed', 'invoice_group_price_not_locked'],
   ])('writes no invoice when the group lock is refused: %s', async (message, code) => {
     fixture.lockError = { code: '23514', message }

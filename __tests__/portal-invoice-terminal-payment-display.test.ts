@@ -10,7 +10,7 @@ const fixture = vi.hoisted(() => ({
   id: '00000000-0000-4000-8000-000000000082',
   total: 337.50,
   toPay: undefined as number | undefined,
-  credit: undefined as { credited_amount: number; remaining_amount: number } | undefined,
+  credit: undefined as { credited_amount: number | null; remaining_amount: number | null } | undefined,
   currency: 'SEK',
 }))
 
@@ -139,6 +139,13 @@ describe('a credited invoice with an amount left to pay', () => {
     const start = renderToStaticMarkup(await CustomerPortalPage({ searchParams: Promise.resolve({}) }))
     for (const html of [list, detail, start]) { expect(html).toContain('Delvis krediterad'); expect(html).toContain(formatSek(30)); expect(html).toContain('Förfallodatum'); expect(html).toMatch(/kvar att betala/i) }
     for (const html of [list, start]) expect(html).not.toContain(formatSek(367.5))
+  })
+  it('says that the credit could not be read, and gives no amount in the lists as if it were certain', async () => {
+    fixture.credit = { credited_amount: null, remaining_amount: null }
+    const { list, detail } = await renderInvoice('credited')
+    const start = renderToStaticMarkup(await CustomerPortalPage({ searchParams: Promise.resolve({}) }))
+    for (const html of [list, detail, start]) { expect(html).toContain('Krediterat belopp kunde inte läsas'); expect(html).not.toContain('>Krediterad<') }
+    for (const html of [list, start]) expect(html).not.toContain(formatSek(fixture.total))
   })
   it('is credited, with nothing to pay, when nothing is left', async () => {
     fixture.credit = { credited_amount: 337.5, remaining_amount: 0 }

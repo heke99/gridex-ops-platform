@@ -251,6 +251,8 @@ describe('operatörsåtgärden köa om', () => {
     try {
       io.rpc.mockImplementation(async (name: string) => name === 'ediel_prepare_outbound_owner_witness_v1'
         ? { data: { version: 1, witnessId, evidence }, error: null }
+        // Meddelandet är inte bundet till ett underlag, så det får en kopia med ny referens.
+        : name === 'ediel_requeue_bound_outbound_v1' ? { data: { state: 'not_applicable' }, error: null }
         : { data: { requeueId: 'q', messageId: 'new', outboxId: 'newbox', interchangeReference: 'NEWREF' }, error: null })
       await requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })())
       expect(io.rpc).toHaveBeenCalledWith('ediel_requeue_outbound_new_interchange_v1', expect.objectContaining({
@@ -258,20 +260,21 @@ describe('operatörsåtgärden köa om', () => {
         p_owner_witness_id: witnessId }))
       // Ersättaren får ett eget ägarvittne för exakt den nya payloaden, förberett före databasanropet.
       const newRaw = raw.replaceAll('OLDREF', 'NEWREF').replace('UNH+1+', 'UNH+NEWUNH+').replace('UNT+2+1', 'UNT+2+NEWUNH')
-      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_prepare_outbound_owner_witness_v1', 'ediel_requeue_outbound_new_interchange_v1'])
-      expect(io.rpc.mock.calls[0][1]).toEqual({ p_input: { companyId: company, actorUserId: actorUser, environment: 'production', rawPayload: newRaw, rulePackEvidence: evidence, relatedMessageId: null } })
+      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_requeue_bound_outbound_v1', 'ediel_prepare_outbound_owner_witness_v1', 'ediel_requeue_outbound_new_interchange_v1'])
+      expect(io.rpc.mock.calls[1][1]).toEqual({ p_input: { companyId: company, actorUserId: actorUser, environment: 'production', rawPayload: newRaw, rulePackEvidence: evidence, relatedMessageId: null } })
       // Utan regelunderlag på originalet förbereds inget vittne och inget köas om.
       io.rpc.mockClear()
       rows.ediel_messages = { ...rows.ediel_messages, rule_pack_snapshot: null }
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })()))
         .rejects.toThrow('ediel_requeue_rule_pack_basis_required')
-      expect(io.rpc).not.toHaveBeenCalled()
+      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_requeue_bound_outbound_v1'])
+      io.rpc.mockClear()
       // Ett vittne som ägaren vägrar stoppar omköningen före databasens omköningsanrop.
       rows.ediel_messages = { ...rows.ediel_messages, rule_pack_snapshot: evidence.snapshot }
-      io.rpc.mockImplementation(async () => ({ data: null, error: { message: 'ediel_outbound_owner_witness_required' } }))
+      io.rpc.mockImplementation(async (name: string) => name === 'ediel_requeue_bound_outbound_v1' ? { data: { state: 'not_applicable' }, error: null } : { data: null, error: { message: 'ediel_outbound_owner_witness_required' } })
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, (() => { const refs = ['NEWREF', 'NEWUNH']; return () => refs.shift() ?? 'EXTRA' })()))
         .rejects.toThrow('ediel_outbound_owner_witness_required')
-      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_prepare_outbound_owner_witness_v1'])
+      expect(io.rpc.mock.calls.map(call => call[0])).toEqual(['ediel_requeue_bound_outbound_v1', 'ediel_prepare_outbound_owner_witness_v1'])
       rows.ediel_outbox = { ...rows.ediel_outbox, status: 'sending' }
       await expect(requeueEdielOutboundWithNewInterchange({ companyId: company, outboxId, actorUserId: actorUser, reason: 'Ingen kvittens' }, () => 'NEWREF'))
         .rejects.toThrow('ediel_requeue_status_not_requeueable')

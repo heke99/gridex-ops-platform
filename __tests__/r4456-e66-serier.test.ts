@@ -849,5 +849,5 @@ it('koderna i ett negativt APERAK läses ur den installerade anvisningen', async
   }
   expect(await check('42', 'INCORRECT DATA - 209')).toBe('ok')
   // Ett positivt svar, och en kod som anvisningen inte har för UTILTS.
-  for (const [code, text] of [['100', 'OK'], ['42', 'OK'], ['40', 'INCORRECT DATA - 209'], ['', 'INCORRECT DATA - 209']]) expect(await check(code, text)).toBe('e66_point_rejection_required')
+  for (const [code, text] of [['100', 'INCORRECT DATA - 209'], ['100', 'OK'], ['42', 'OK'], ['40', 'INCORRECT DATA - 209'], ['', 'INCORRECT DATA - 209']]) expect(await check(code, text)).toBe('e66_point_rejection_required')
 }, 60_000)

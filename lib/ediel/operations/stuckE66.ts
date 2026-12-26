@@ -8,6 +8,7 @@ const causes: Record<string, string> = {
   metering_ownership_changed: 'Mätpunktens kund, anläggning eller nätägare har ändrats sedan filen togs emot.',
   e66_newer_file_pending: 'Filen väntar på en nyare fil för samma mätpunkt och period. Åtgärda den nyare filen först.',
   e66_newer_value_missing: 'En nyare fil har ersatt perioden, men dess värden saknas.',
+  e66_older_file_not_stored: 'Den nyare filen avvisades. Den här äldre filen gäller, men dess värden är inte lagrade och kan inte köras om. Begär mätvärdena igen från nätägaren.',
   e66_request_not_updated: 'Mätvärdena är inlästa men begäran kunde inte uppdateras. Kontrollera att mätpunkten och kunden stämmer med begäran.',
   e66_readiness_unavailable: 'Mätvärdena är inlästa men kan inte användas för fakturering. Kontrollera avtal och leveransperiod.',
 }
@@ -25,6 +26,7 @@ const outcomes: Record<string, string> = {
   busy: 'Filen behandlas just nu. Vänta en minut och försök igen.',
   not_found: 'Filen är redan klar eller har ändrats. Läs in sidan igen.',
   already_answered: 'Nätägaren har redan fått ett positivt svar. Inget nytt svar skickas. Kontakta nätägaren på annat sätt.',
+  already_received: 'Serien är redan mottagen. Nätägaren begärde inget kvitto, så inget svar skickas. Kontakta nätägaren på annat sätt.',
   values_stored: 'Värden från filen är redan lagrade. Filen kan inte besvaras med fel.',
   code_changed: 'Uppgifterna har ändrats, så felkoden är en annan. Kontrollera den och försök igen.',
   invalid: 'Kontrollera bolag och skäl.',
@@ -45,7 +47,7 @@ export const stuckE66Notice = (code: unknown) => typeof code === 'string' && Obj
 type Row = {
   sourceId: string; transactionId: string | null; environment: string; cause: string | null; since: string | null
   waiting: boolean; canRetry: boolean; canClose: boolean; externalPoint: string | null
-  answered: boolean; replyDueAt: string | null; rejectCode: string | null
+  answered: boolean; replyRequested: boolean; replyDueAt: string | null; rejectCode: string | null
 }
 
 export async function listStuckE66(companyId: string) {
