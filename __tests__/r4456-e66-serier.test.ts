@@ -78,6 +78,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120653101_e66_newer_file_other_period')
   await applyForwardMigration(stack.db(), '20270120653201_e66_reply_after_unrequested_file')
   await applyForwardMigration(stack.db(), '20270120654001_e66_series_outcomes')
+  await applyForwardMigration(stack.db(), '20270120654101_e66_reply_before_use')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`update gridex_e66_intake.reply_transport_start set started_at='2026-12-01'`)
   for (const c of productionForm.checks.filter((row) =>
@@ -840,3 +841,13 @@ it('gamla vägen: positivt APERAK köas aldrig utan att seriens värden är spar
     await stack.db().exec('drop trigger prov_utfardare on gridex_utilts_issuer.source_admissions')
   }
 }, 300000)
+
+it('koderna i ett negativt APERAK läses ur den installerade anvisningen', async () => {
+  const check = async (ercCode: string, text: string) => {
+    const tx = { transactionId: 'PROV', disposition: 'guide_rejected', responseType: 'negative_aperak', rejection: { scope: 'transaction', applicationErrors: [{ ercCode, fieldCode: '209', text }] } }
+    return rows('select gridex_e66_intake.require_point_rejection_v1($1,$1,$2::jsonb,$3::jsonb)', [randomUUID(), JSON.stringify(tx), JSON.stringify([tx])]).then(() => 'ok', (error: Error) => error.message)
+  }
+  expect(await check('42', 'INCORRECT DATA - 209')).toBe('ok')
+  // Ett positivt svar, och en kod som anvisningen inte har för UTILTS.
+  for (const [code, text] of [['100', 'OK'], ['42', 'OK'], ['40', 'INCORRECT DATA - 209'], ['', 'INCORRECT DATA - 209']]) expect(await check(code, text)).toBe('e66_point_rejection_required')
+}, 60_000)

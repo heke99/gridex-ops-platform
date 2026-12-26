@@ -17,7 +17,8 @@ import { listStuckE66, stuckE66Notice } from '@/lib/ediel/operations/stuckE66'
 
 const id = (n: number) => '25900000-0000-4000-8000-' + String(n).padStart(12, '0')
 const row = { sourceId: id(5), transactionId: 'IDE1', environment: 'production', cause: 'metering_ownership_changed', since: '2026-12-11T09:00:00Z',
-  waiting: false, canRetry: true, canClose: true, externalPoint: '735999888000000017' }
+  waiting: false, canRetry: true, canClose: true, externalPoint: '735999888000000017',
+  answered: false, replyDueAt: null as string | null, rejectCode: null as string | null }
 const form = (values: Record<string, string>) => {
   const data = new FormData()
   for (const [key, value] of Object.entries({ companyId: id(1), sourceId: id(5), transactionId: 'IDE1', decision: 'retry', ...values })) data.set(key, value)
@@ -45,7 +46,7 @@ it('25.12: äldre svar som inte är skickade räknas, även när ingen fil har s
 
 it('ett okänt fel visar inte databasens kod, och en väntande fil visas som väntande', () => {
   const html = renderToStaticMarkup(React.createElement(StuckE66, { companyId: id(1), notice: null, items: [
-    { ...row, label: 'Filen väntar på en nyare fil', waiting: true, canRetry: false, canClose: false }] }))
+    { ...row, label: 'Filen väntar på en nyare fil', rejectText: null, waiting: true, canRetry: false, canClose: false }] }))
   expect(html).toContain('Väntar sedan')
   expect(html).not.toContain('<form')
 })
@@ -67,4 +68,28 @@ it('kräver plattformsadministratör och sparar aldrig ett fel som ett beslut', 
   await expect(decideStuckE66Action(form({}))).rejects.toThrow('?e66=failed#stannade')
   io.access.mockRejectedValue(new Error('forbidden'))
   await expect(decideStuckE66Action(form({}))).rejects.toThrow('forbidden')
+})
+
+// 25.12c
+it('visar svarstiden, felkoden och orsaken före beslutet, och skickar koden som visades', async () => {
+  io.rpc.mockResolvedValueOnce({ data: [{ ...row, replyDueAt: '2026-12-11T09:30:00Z', rejectCode: 'E50' }], error: null })
+  const items = await listStuckE66(id(1))
+  const html = renderToStaticMarkup(React.createElement(StuckE66, { items, companyId: id(1), notice: null }))
+  for (const text of ['Svaret ska skickas senast', 'Värdet kan inte lagras', 'UTILTS-ERR med koden E50, mätpunkten är känd, men perioden är fel', 'value="E50"', 'Pröva om filen']) expect(html).toContain(text)
+  // Serien ska besvaras. Den kan inte avslutas utan svar när felsvaret är möjligt.
+  expect(html).not.toContain('Avsluta med skäl')
+  await expect(decideStuckE66Action(form({ decision: 'reject', code: 'E50', note: 'Utan leverans' }))).rejects.toThrow('?e66=ok#stannade')
+  expect(io.rpc).toHaveBeenLastCalledWith('gridex_reject_stuck_e66_v1',
+    { p_company: id(1), p_source: id(5), p_transaction: 'IDE1', p_actor: id(77), p_code: 'E50', p_note: 'Utan leverans' })
+})
+it('ett redan besvarat ärende visar inget felsvar och hänvisar till kontakt på annat sätt', async () => {
+  io.rpc.mockResolvedValueOnce({ data: [{ ...row, answered: true }], error: null })
+  const html = renderToStaticMarkup(React.createElement(StuckE66, { items: await listStuckE66(id(1)), companyId: id(1), notice: stuckE66Notice('already_answered') }))
+  expect(html).toContain('måste nätägaren kontaktas på annat sätt')
+  expect(html).not.toContain('Värdet kan inte lagras')
+  expect(html).toContain('Svaret till nätägaren ändras inte.')
+})
+it.each([[{ decision: 'reject', code: 'E99', note: 'x' }], [{ decision: 'reject', code: 'E14', note: '' }], [{ decision: 'reject', note: 'x' }]])('stoppar felsvaret %j före databasen', async values => {
+  await expect(decideStuckE66Action(form(values as unknown as Record<string, string>))).rejects.toThrow('?e66=invalid#stannade')
+  expect(io.rpc).not.toHaveBeenCalled()
 })
