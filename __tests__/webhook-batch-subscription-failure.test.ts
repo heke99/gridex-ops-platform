@@ -179,6 +179,47 @@ describe('25.30b: a later delivery waits for the earlier one about the same invo
     await dispatchDueWebhookDeliveries()
     expect(sentTo()).toEqual(['sent', 'paid'])
   })
+  it.each(['sent', 'paid'])('25.30c: a manual resend after ignore keeps its place even when %s is claimed first', async first => {
+    m.subscriptions[1].metadata = { source: 'partner_api' }
+    m.subscriptions[1].event_types = ['invoice.updated']
+    const earlier = invoice('earlier', 1, { status: 'sent' })
+    // At payment the confirmation was ignored, so both deliveries point at the same predecessor.
+    const sent = invoice('sent', 2, { waits_for: 'earlier', manual_status: 'resend_requested' })
+    const paid = invoice('paid', 3, { waits_for: 'earlier' })
+    m.deliveries = first === 'sent' ? [earlier, sent, paid] : [earlier, paid, sent]
+    down()
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 0, failed: 1, released: 1 })
+    expect(sentTo()).toEqual(['sent'])
+    expect(sent).toMatchObject({ status: 'failed', attempts: 1, response_status: 503 })
+    expect(paid).toMatchObject({ status: 'queued', attempts: 0, waits_for: 'earlier' })
+    paid.next_attempt_at = new Date().toISOString()
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ released: 1, sent: 0 })
+    expect(at(paid)).toBeGreaterThan(at(sent))
+    sent.next_attempt_at = '2026-01-01T00:15:00Z'
+    paid.next_attempt_at = new Date().toISOString()
+    await dispatchDueWebhookDeliveries()
+    expect(sentTo()).toEqual(['sent', 'sent', 'paid'])
+  })
+  it('25.30c: a resend holds only a live sibling for its own invoice, company and receiver', async () => {
+    const earlier = invoice('earlier', 1, { status: 'sent' })
+    const paid = invoice('paid', 2, { waits_for: 'earlier' })
+    const resend = { waits_for: 'earlier', manual_status: 'resend_requested', status: 'blocked_tenant_state' }
+    const otherInvoice = invoice('other-invoice', 3, resend)
+    Object.assign(otherInvoice.domain_events as object, { aggregate_id: 'invoice_other' })
+    m.deliveries = [earlier, paid, otherInvoice,
+      invoice('other-company', 4, { ...resend, company_id: 'other' }),
+      invoice('other-subscription', 5, { ...resend, webhook_subscription_id: 'other' }),
+      invoice('other-link', 6, { ...resend, waits_for: 'paid' }),
+      invoice('stopped', 7, { ...resend, status: 'dead_letter' })]
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1, released: 0 })
+    expect(sentTo()).toEqual(['paid'])
+  })
+  it('25.30c: two manual resends sharing a predecessor cannot hold one another indefinitely', async () => {
+    const resend = { waits_for: 'earlier', manual_status: 'resend_requested' }
+    m.deliveries = [invoice('earlier', 1, { status: 'sent' }), invoice('one', 2, resend), invoice('two', 3, resend)]
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 2, released: 0 })
+    expect(sentTo().sort()).toEqual(['one', 'two'])
+  })
   it('25.30c: finds an earlier hold past 50 ignored updates and still sees a manual resend on the next run', async () => {
     m.subscriptions[1].metadata = { source: 'partner_api' }
     m.subscriptions[1].event_types = ['invoice.updated']
