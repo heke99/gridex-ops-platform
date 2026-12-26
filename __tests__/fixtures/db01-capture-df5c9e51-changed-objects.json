@@ -3688,6 +3688,11 @@
   [
    "public",
    "ACL",
+   "FUNCTION gridex_apply_decided_contrl_v1(p_company_id uuid, p_environment text, p_ack_message_id uuid, p_source_message_id uuid, p_actor_user_id uuid)"
+  ],
+  [
+   "public",
+   "ACL",
    "FUNCTION gridex_case_outlives_customer_v1(p_task_type text)"
   ],
   [
@@ -4289,6 +4294,16 @@
    "public",
    "FUNCTION",
    "gridex_admin_set_ediel_transport_agent_status_v1(uuid, uuid, boolean, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_decided_contrl_v1(uuid, text, uuid, uuid, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_negative_ack_to_latest_send_v1(uuid, uuid, uuid, text, text[], jsonb, text, timestamp with time zone)"
   ],
   [
    "public",
@@ -5786,6 +5801,11 @@
    "public",
    "FUNCTION",
    "gridex_admin_set_ediel_transport_agent_status_v1(uuid, uuid, boolean, text, uuid)"
+  ],
+  [
+   "public",
+   "FUNCTION",
+   "gridex_apply_negative_ack_to_latest_send_v1(uuid, uuid, uuid, text, text[], jsonb, text, timestamp with time zone)"
   ],
   [
    "public",

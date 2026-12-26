@@ -292,9 +292,9 @@ READER_SCOPE_BY_SCHEMA = {
     # Capture 51807160921: collection 14 (20270120632001 to 20270120640001). Same reader scope.
     '46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84':
         '0999452715ee9303e67a234f001a63fed3d70e0badb023f1426e80fc299d237d',
-    # Capture 51989067374: collection 15 (20270120641001 to 20270120679001). The projection now reads the receipt
+    # Capture 52014627034: collection 15 (20270120641001 to 20270120679001). The projection now reads the receipt
     # after a confirmed loss (20270120665001); nothing else in the reader scope changes.
-    'e4d9a55934e09931543624b18049804837e7afe069fa4fa9db494f90c6541a5a':
+    'df5c9e516960c653b74024be76de5e88d1baf10f67215ccf2847708001b515f7':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
