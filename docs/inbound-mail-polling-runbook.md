@@ -7,7 +7,7 @@ codebase 2026-07-03 for the historical Ediel notes; the manual pipeline section 
 
 | Pipeline | Mailbox table | Cron | Engine |
 | --- | --- | --- | --- |
-| Ediel/EDIFACT | `ediel_mailboxes` | `/api/internal/inbound-mail/cron?environment=test\|production` every 5 min | `lib/inbound-mail/edielMailboxPoller.ts` → `runInboundEdielMailEngine` |
+| Ediel/EDIFACT | `ediel_mailboxes` | `/api/internal/inbound-mail/cron?environment=test\|production` every 5 min in test, every 2 min in production | `lib/inbound-mail/edielMailboxPoller.ts` → `runInboundEdielMailEngine` |
 | Manual grid-owner | `manual_communication_mailboxes` | `/api/internal/manual-inbound/cron?environment=production` every minute | `lib/inbound-mail/manualMailboxPoller.ts` → `runManualInboundMailEngine` |
 
 Auth: `Authorization: Bearer <CRON_SECRET>` (Vercel-injected) or

@@ -299,7 +299,7 @@ it('includes the UTC schedules between quarter hours, with no midnight gap', asy
     109, 108, 54, 108, 108, 541, 541, 9, 1, 1, 9, 541, 541, 541, 1, 1, 109, 108, 1, 54, 1, 36, 54, 54, 1, 1, 0, 0, 1, 1, 1, 1, 1,
     1, 1, 54,
   ])
-  expect(jobs.flat()).toHaveLength(3694)
+  expect(jobs.flat()).toHaveLength(4018)
   expect(due('/api/cron/billing/monthly')).toEqual([200])
   expect(due('/api/cron/pricing/spot-settlement')).toEqual([395])
   expect(due('/api/cron/analytics/monthly')).toEqual([470])

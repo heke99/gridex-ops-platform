@@ -2,7 +2,7 @@
 
 ## Polling
 
-Shared Ediel mailbox should be polled automatically approximately every 5 minutes per environment.
+Shared Ediel mailbox should be polled automatically every other minute in production and every 5 minutes in test.
 
 Manual import/sync button may exist for superadmin/debug, but normal operations should be automatic.
 

@@ -12,11 +12,12 @@ import { A, ACTOR, B, file, ID_A, ID_B, MEMBER_A, prepareSharedAddress, prodat, 
 type Socket = { getSocket: (options: object, done: (error: Error | null) => void) => void }
 const stack = createNativeRestStack()
 const inbox = vi.hoisted(() => ({ sources: [] as Array<{ uid: number; source: Buffer }> }))
-const server = vi.hoisted(() => ({ mode: 'accept' as 'accept' | 'connect' | 'lost' | 'refuse', refusal: { command: 'AUTH PLAIN', code: 535 }, contacts: 0, calls: [] as string[], fault: null as null | ((name: string, args: Record<string, unknown>) => object | null), archive: new Map<string, Buffer>(), archiveDown: false }))
+const server = vi.hoisted(() => ({ mode: 'accept' as 'accept' | 'connect' | 'lost' | 'refuse', refusal: { command: 'AUTH PLAIN', code: 535 }, contacts: 0, gate: null as null | Promise<void>, calls: [] as string[], fault: null as null | ((name: string, args: Record<string, unknown>) => object | null), archive: new Map<string, Buffer>(), archiveDown: false }))
 vi.mock('nodemailer', () => ({ default: { createTransport: (options: Socket) => ({ sendMail: async (mail: { envelope?: { to: unknown }; raw?: Buffer; to?: string }) => {
   // Samma ordning som biblioteket: först anslutningen, sedan SMTP.
   if (server.mode === 'connect') await new Promise((resolve, reject) => options.getSocket(options, error => error ? reject(error) : resolve(null)))
   server.contacts += 1
+  if (server.gate && server.contacts === 1) await server.gate
   if (server.mode === 'refuse') throw Object.assign(new Error('nej'), { code: 'EPROV', command: server.refusal.command, responseCode: server.refusal.code, response: `${server.refusal.code} nej` })
   server.calls.push(String(mail.raw ?? ''))
   if (server.mode === 'lost') throw Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET', syscall: 'read', command: 'DATA' })
@@ -62,6 +63,7 @@ import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/reque
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
 import { isMailboxRefusal } from '@/lib/ediel/transport/smtpOutcome'
 import { processEdielOutbox } from '@/lib/ediel/outbox/processEdielOutbox'
+import { drainEdielOutbox } from '@/lib/ediel/outbox/drainEdielOutbox'
 
 const s = sharedAddress(stack, inbox, request => POST(request as NextRequest))
 type Row = { id: string; company_id: string; message: string; status: string; last_error: string | null; attempts: number; wait: number | null; reference: string }
@@ -100,6 +102,7 @@ beforeAll(async () => {
     await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog', 'gridex_ediel_common_header.source_editions', 'gridex_ediel_header_negative_birth.guide_extensions'])
     await applyForwardMigration(db, '20270120656001_ediel_unsent_outbox_retry')
     await applyForwardMigration(db, '20270120656101_ediel_smtp_mailbox_hold')
+    await applyForwardMigration(db, '20270120663001_ediel_outbox_turns')
     // PGlite saknar omvandlingen till LATIN1. Provets filer är ren ASCII, så bytena är desamma i UTF8.
     await db.exec(`do $$ declare f record; begin for f in select oid from pg_proc where prosrc ~ 'convert_(to|from)' and prosrc ~ '''LATIN1''' loop
       execute regexp_replace(pg_get_functiondef(f.oid), '''LATIN1''', '''UTF8''', 'g'); end loop; end $$`)
@@ -113,7 +116,7 @@ beforeAll(async () => {
 }, 600_000)
 afterAll(async () => { vi.unstubAllEnvs(); await stack.stop() })
 beforeEach(async () => {
-  server.mode = 'accept'; server.calls = []; server.contacts = 0; server.refusal = { command: 'AUTH PLAIN', code: 535 }; server.fault = null; server.archiveDown = false
+  server.mode = 'accept'; server.calls = []; server.contacts = 0; server.gate = null; server.refusal = { command: 'AUTH PLAIN', code: 535 }; server.fault = null; server.archiveDown = false
   vi.stubEnv('EDIEL_SMTP_HOST', SMTP_ENV.EDIEL_SMTP_HOST); vi.stubEnv('EDIEL_SMTP_PORT', SMTP_ENV.EDIEL_SMTP_PORT)
   await s.clear()
   await s.seed(`delete from ediel_outbound_requeues; delete from gridex_ediel_transport.mailbox_hold_v1; delete from ediel_unresolved_items; delete from customer_operation_tasks; delete from ediel_drift_alarms; delete from ediel_smtp_throttle_waits; delete from gridex_ediel_transport.reservations; delete from gridex_ediel_transport.attempts`)
@@ -432,3 +435,29 @@ it('kod och databas har samma regel för vad som gäller hela brevlådan', async
   expect(verdicts).toEqual(results.map(isMailboxRefusal))
   expect(verdicts.filter(Boolean)).toHaveLength(76)
 })
+
+it('två schemalagda körningar samtidigt sänder varje meddelande en gång', async () => {
+  const rows = await answers(ID_A, ID_B, ID_A, ID_B)
+  const scheduled = () => drainEdielOutbox({ actorUserId: ACTOR, environment: 'production', lanes: 3 })
+  const runs = await Promise.all([scheduled(), scheduled()])
+  expect(runs.map(own => own.stoppedBy)).toEqual(['queue_empty', 'queue_empty'])
+  expect(runs[0].sent + runs[1].sent).toBe(4)
+  expect(server.calls).toHaveLength(4)
+  expect(new Set(await sentOrder()).size).toBe(4)
+  expect((await queue()).map(row => [row.id, row.status, row.attempts]).sort()).toEqual(rows.map(row => [row.id, 'sent', 1]).sort())
+}, 240_000)
+
+it('en körning som står still hos e-postservern hindrar inte nästa, och dess eget meddelande sänds en gång', async () => {
+  const rows = await answers(ID_A, ID_B, ID_A)
+  let release = () => {}
+  server.gate = new Promise<void>(resolve => { release = resolve })
+  const slow = drainEdielOutbox({ actorUserId: ACTOR, environment: 'production', lanes: 1 })
+  await vi.waitFor(() => expect(server.contacts).toBe(1), { timeout: 60_000, interval: 50 })
+  const next = await drainEdielOutbox({ actorUserId: ACTOR, environment: 'production', lanes: 3 })
+  expect(next).toMatchObject({ claimed: 2, sent: 2, stoppedBy: 'queue_empty' })
+  expect((await queue()).filter(row => row.status === 'sending')).toHaveLength(1)
+  release()
+  expect(await slow).toMatchObject({ claimed: 1, sent: 1, stoppedBy: 'queue_empty' })
+  expect(server.calls).toHaveLength(3)
+  expect((await queue()).map(row => [row.id, row.status, row.attempts]).sort()).toEqual(rows.map(row => [row.id, 'sent', 1]).sort())
+}, 240_000)

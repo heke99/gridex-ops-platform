@@ -10,10 +10,10 @@ Larmmejl för en händelse går i första hand till den registrerade ansvariga n
 
 | Jobb | När i UTC | Uppgift | Följd vid avbrott | Uppföljning |
 | --- | --- | --- | --- | --- |
-| `/api/internal/inbound-mail/cron?environment=production` | Var femte minut från minut 00 | Hämtar och fördelar inkommande Ediel i drift. | Filer väntar och svarstiden krymper. | Driftlarm i OPS för utebliven hämtning, fel eller kö. |
+| `/api/internal/inbound-mail/cron?environment=production` | Varannan minut från minut 00 | Hämtar och fördelar inkommande Ediel i drift. | Filer väntar och svarstiden krymper. | Driftlarm i OPS för utebliven hämtning, fel eller kö. |
 | `/api/internal/inbound-mail/cron?environment=test` | Var femte minut från minut 03 | Hämtar post för Edieltest. | Prov och kvittenser försenas. | Inget separat uteblivandelarm för test i schemat. |
 | `/api/cron/ediel/drift-alarms?environment=production` | Var tionde minut från minut 06 | Kontrollerar inkorg, köer, kvittenser och kvarhållna ärenden. Rensar driftloggar. | Nya avvikelser och återgångar blir osynliga längre. | OPS visar driftlarmen. Försenad kvittens kan ge larmmejl. |
-| `/api/ediel/outbox/process` | Var femte minut från minut 01 | Behandlar Edielutkorgen och tar hand om gamla reservationer. | Meddelanden väntar. Kontrollera leverans före omsändning. | Kölarm i OPS. Osäker leverans kan ge larmmejl. |
+| `/api/ediel/outbox/process` | Varannan minut från minut 01 | Behandlar Edielutkorgen och tar hand om gamla reservationer. | Meddelanden väntar. Kontrollera leverans före omsändning. | Kölarm i OPS. Osäker leverans kan ge larmmejl. |
 | `/api/internal/email/outbox/process` | Var femte minut från minut 02 | Förbereder ångerbekräftelser och går igenom bolagens mejlkö. | Brev och bekräftelser dröjer. | Utkorgens status och körlogg. |
 | `/api/internal/manual-email/outbox/process` | Varje minut | Tar hand om manuella nätägarmejl och osäkra leveranser. | Förfrågningar försenas. | Länkad begäran vid osäker leverans. |
 | `/api/internal/manual-inbound/cron?environment=production` | Varje minut | Läser svar på manuella nätägarförfrågningar. | Kundärenden kan stå still. | Postlådans status. |

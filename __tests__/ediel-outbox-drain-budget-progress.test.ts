@@ -64,7 +64,7 @@ vi.mock('@/lib/ediel/outbox/sendOutboxItem', () => ({ sendOutboxItem: io.send })
 vi.mock('@/lib/ediel/automationActor', () => ({ resolveConfiguredEdielAutomationActorId: async () => 'automation' }))
 import { GET } from '@/app/api/ediel/outbox/process/route'
 import { NextRequest } from 'next/server'
-import { drainEdielOutbox } from '@/lib/ediel/outbox/drainEdielOutbox'
+import { drainEdielOutbox, edielOutboxLanes } from '@/lib/ediel/outbox/drainEdielOutbox'
 import { processEdielOutbox } from '@/lib/ediel/outbox/processEdielOutbox'
 import { claimEdielOutboxItems, releaseUnsentEdielOutboxClaim } from '@/lib/ediel/outbox/claimOutboxItems'
 const row = (id: string, company_id = 'allowed') => ({ id, company_id, environment: 'test', status: 'queued', locked_by: null, current_send_attempt_id: null })
@@ -204,4 +204,32 @@ it('keeps a single-company run on its company and the generic drain on the expli
   expect(io.claims[0].p_company_id).toBe('allowed')
   io.queue = [row('any', 'other-company')]
   expect(await drain({ limit: 1, maxBatches: 1 })).toMatchObject({ claimed: 1 })
+})
+
+it('sends in several lanes at once, keeps the batch limit and lets the others finish when one lane finds nothing', async () => {
+  io.queue = Array.from({ length: 30 }, (_, i) => row(`row-${i}`))
+  let active = 0, most = 0
+  io.send.mockImplementation(async ({ outboxItemId }: { outboxItemId: string }) => {
+    most = Math.max(most, active += 1)
+    await new Promise(resolve => setTimeout(resolve, 2))
+    active -= 1
+    io.queue.find(own => own.id === outboxItemId)!.status = 'sent'; return { status: 'sent', messageId: 'fixture', delivery: 'new_acceptance' }
+  })
+  expect(await drain({ lanes: 4 })).toMatchObject({ claimed: 30, sent: 30, batches: 2, stoppedBy: 'queue_empty' })
+  expect(most).toBe(4)
+  expect(new Set(io.send.mock.calls.map(([call]) => call.outboxItemId)).size).toBe(30)
+})
+
+it('a server that is gone stops every lane after the message it holds', async () => {
+  io.queue = Array.from({ length: 30 }, (_, i) => row(`row-${i}`))
+  io.send.mockImplementation(async ({ outboxItemId }: { outboxItemId: string }) => {
+    await new Promise(resolve => setTimeout(resolve, 2))
+    io.queue.find(own => own.id === outboxItemId)!.status = 'held'; return { status: 'blocked', messageId: null, serverUnavailable: true }
+  })
+  expect(await drain({ lanes: 4 })).toMatchObject({ claimed: 4, sent: 0, stoppedBy: 'smtp_unavailable' })
+  expect(io.queue.filter(own => own.status === 'queued')).toHaveLength(26)
+})
+
+it('reads the number of lanes from the setting and keeps it within its limits', () => {
+  expect([undefined, '1', '8', '500', '0', '-3', 'many'].map(value => edielOutboxLanes(value))).toEqual([4, 1, 8, 20, 4, 4, 4])
 })

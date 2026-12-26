@@ -336,7 +336,7 @@ export async function upsertSystemTestMailbox(params: {
     email_address: params.email,
     environment: "test",
     is_active: true,
-    poll_interval_minutes: 5,
+    poll_interval_minutes: 1,
     mailbox_type: "platform_shared",
     transport_mode: "smtp_imap",
     tls_required: true,
