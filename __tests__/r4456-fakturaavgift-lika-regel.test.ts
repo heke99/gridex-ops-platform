@@ -10,6 +10,16 @@ function feeDefinition() {
 
 it('prövar avgiftens ändamål även när prisraden har flera namn', async () => {
   const cases: Array<[Record<string, unknown>, boolean]> = [
+    [{ component_code: 'extra_1', name: 'Avgift per faktura' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Pappersavgift' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Er faktura', customer_name: 'Avgift' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Avgift per e-faktura' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Avgift för', invoice_line_name: 'Fakturan' }, true],
+    [{ component_type: 'fixed_monthly_fee', name: 'Pappersfaktura ingår' }, false],
+    [{ component_type: 'fixed_monthly_fee', name: 'Månadsavgift utan pappersavgift' }, false],
+    [{ component_type: 'fixed_monthly_fee', name: 'Din faktura', label: 'Avgift för flytt' }, false],
+    [{ component_type: 'fixed_monthly_fee', name: 'Rad på fakturan', label: 'Avgift' }, false],
+    [{ component_type: 'fixed_monthly_fee', name: 'Administrationsavgift', unit: 'sek_invoice' }, false],
     [{ name: 'Avgift för betalning på e-faktura' }, true],
     [{ name: 'Avgift för betalning', invoice_line_name: 'på faktura' }, true],
     [{ label: 'Avgift för att betala på faktura' }, true],
