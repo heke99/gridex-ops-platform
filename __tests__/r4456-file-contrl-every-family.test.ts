@@ -325,6 +325,53 @@ describe('samma mejl i två brevlådor', () => {
     expect(await answers()).toHaveLength(1)
   }, 240_000)
 
+  it('när tiden tar slut under läsning av kopior väntar svaret till nästa tomma hämtning', async () => {
+    const source = mail(file([prodat('1', ID_A)]))
+    for (let n = 0; n < 10; n++) inbox.sources.push({ uid: ++uid, source, at: at(10 + n), box: OTHER_BOX })
+    await s.runJob()
+    const originals = await s.inbound()
+    inbox.sources.push({ uid: ++uid, source, at: at(25) })
+    const responder = await import('@/lib/inbound-mail/answerSameMail')
+    const skip = vi.spyOn(responder, 'answerSameMail').mockResolvedValueOnce([])
+    let scope
+    try {
+      await s.runJob()
+      scope = skip.mock.calls[0][3]
+    } finally { skip.mockRestore() }
+    expect(scope?.mailboxId).toBeTruthy()
+    expect(await answers()).toEqual([])
+
+    // Stoppa före listan, efter listan, efter kopian, mellan sidorna och efter sista sidan.
+    for (const reads of [0, 1, 2, 3, 4]) {
+      const start = stack.calls.length, now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => stack.calls.length < start + reads ? now : now + 1)
+      try {
+        expect(await responder.answerSameMail([], ACTOR, now + 1, scope)).toEqual([])
+      } finally { clock.mockRestore() }
+      expect(stack.calls.slice(start).map(call => call.path)).toEqual(Array(reads).fill('inbound_email_messages'))
+    }
+
+    // Uppslaget kan också bli klart i samma ögonblick som tiden går ut.
+    const identity = await import('@/lib/inbound-mail/interchangeReferenceReuse')
+    const read = identity.originalOfSameMail, now = Date.now()
+    let expired = false
+    const late = vi.spyOn(identity, 'originalOfSameMail').mockImplementationOnce(async (...args) => {
+      const result = await read(...args)
+      expired = true
+      return result
+    })
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => expired ? now + 1 : now)
+    try { expect(await responder.answerSameMail([], ACTOR, now + 1, scope)).toEqual([]) }
+    finally { clock.mockRestore(); late.mockRestore() }
+    expect(expired).toBe(true)
+    expect(await answers()).toEqual([])
+    expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+    expect((await answers()).map(row => row.slice(1))).toEqual([uci('1').slice(1)])
+    await s.runJob()
+    expect(await answers()).toHaveLength(1)
+    expect(await s.inbound()).toEqual(originals)
+  }, 240_000)
+
   // Körningarna är åtskilda: den ena brevlådan är läst och mejlet behandlat innan samma mejl kommer till den andra.
   const summary = async () => ({ contrl: (await answers()).map(row => [row[1], row[2]]), sent: (await s.outbound()).map(row => `${row.message_family}:${row.ack_outcome}`).sort(),
     originals: (await s.inbound()).map(row => [row.message_family, row.company_id]), cases: (await open()).map(item => item.cause ?? item.issue_type), business: await business(),

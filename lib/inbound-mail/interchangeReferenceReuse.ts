@@ -30,10 +30,12 @@ async function copiesOfMail(id: string, environment: 'test' | 'production'): Pro
 }
 
 // Sidstorleken begränsar bara mängden data i ett anrop. Varje fråga sorterar på id som sista nyckel.
-async function* pages<T>(size: number, read: (first: number, last: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+async function* pages<T>(size: number, read: (first: number, last: number) => PromiseLike<{ data: T[] | null; error: unknown }>, checkTime?: () => void) {
   for (let first = 0; ; first += size) {
+    checkTime?.()
     const { data, error } = await read(first, first + size - 1)
     if (error) throw error
+    checkTime?.()
     if (!data) throw new Error('interchange_reception_unproven')
     yield data
     if (data.length < size) return
@@ -41,10 +43,12 @@ async function* pages<T>(size: number, read: (first: number, last: number) => Pr
 }
 
 type Copy = { id: string; matchStatus: string | null; inSendingMailbox: boolean; originals: { id: string }[] }
-async function readCopies(id: string, environment: 'test' | 'production'): Promise<Copy[]> {
+async function readCopies(id: string, environment: 'test' | 'production', checkTime?: () => void): Promise<Copy[]> {
   const alone = [{ id, matchStatus: null, inSendingMailbox: false, originals: [] }]
+  checkTime?.()
   const read = await receivedMail(environment, `${SAME_MAIL},raw_email`).eq('id', id).maybeSingle()
   if (read.error) throw read.error
+  checkTime?.()
   const own = read.data as unknown as SameMail | null
   if (!own) return alone
   const byId = own.internet_message_id && own.raw_edifact_payload
@@ -56,7 +60,7 @@ async function readCopies(id: string, environment: 'test' | 'production'): Promi
     : receivedMail(environment, SAME_MAIL).eq('raw_mailbox_bytes_sha256', own.raw_mailbox_bytes_sha256!))
     .order('created_at').order('imap_uid', { nullsFirst: true }).order('id')
   // Släpp de stora filerna efter varje sida. Samma Message-ID räcker inte utan samma innehåll.
-  for await (const page of pages(10, (start, end) => candidates().range(start, end))) {
+  for await (const page of pages(10, (start, end) => candidates().range(start, end), checkTime)) {
     for (const row of page as unknown as SameMail[]) {
       const matches = byId
         ? row.internet_message_id === own.internet_message_id && (row.raw_edifact_payload === own.raw_edifact_payload
@@ -75,7 +79,7 @@ async function readCopies(id: string, environment: 'test' | 'production'): Promi
     for (let i = 0; i < copies.length; i += 100) {
       const ids = copies.slice(i, i + 100).map(row => row.id)
       for await (const page of pages(100, (start, end) => db.from('ediel_messages').select('id,inbound_email_message_id')
-        .eq('direction', 'inbound').in('inbound_email_message_id', ids).order('id').range(start, end))) {
+        .eq('direction', 'inbound').in('inbound_email_message_id', ids).order('id').range(start, end), checkTime)) {
         for (const row of page) {
           const key = row.inbound_email_message_id
           if (!key) continue
@@ -96,9 +100,10 @@ async function readCopies(id: string, environment: 'test' | 'production'): Promi
 /**
  * Raden som bär originalet när samma mejl är sparat flera gånger, annars null. Den har mejlets enda svar.
  * `answersFor` är sant när bara den här radens brevlåda kan sända svaret.
+ * Om svarstiden är slut avbryter `checkTime` hela läsningen. Ett ofullständigt urval får aldrig avgöra vilket mejl som är originalet.
  */
-export async function originalOfSameMail(id: string, environment: 'test' | 'production'): Promise<(Copy & { answersFor: boolean }) | null> {
-  const copies = await readCopies(id, environment), [first] = copies
+export async function originalOfSameMail(id: string, environment: 'test' | 'production', checkTime?: () => void): Promise<(Copy & { answersFor: boolean }) | null> {
+  const copies = await readCopies(id, environment, checkTime), [first] = copies
   if (first.id === id) return null
   return { ...first, answersFor: !first.inSendingMailbox && copies.some(copy => copy.id === id && copy.inSendingMailbox) }
 }

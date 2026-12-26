@@ -15,27 +15,34 @@ type HeldRow = { mailbox_id: string | null; received_at: string | null; raw_edif
 type HeldRead = { eq: (column: string, value: string) => { maybeSingle: () => PromiseLike<{ data: HeldRow | null; error: unknown }> } }
 
 /** En fil som hölls i sin helhet har sitt svar planerat. Det köas som det är, och ärendet säger att svaret är köat. */
-async function answerHeldOriginal(inboundEmailMessageId: string, environment: 'test' | 'production', actorUserId: string): Promise<void> {
+async function answerHeldOriginal(inboundEmailMessageId: string, environment: 'test' | 'production', actorUserId: string, checkTime: () => void): Promise<void> {
   await queueHeldFileContrl({ inboundEmailMessageId, actorUserId })
   // Har en person avslutat ärendet öppnas det inte igen.
+  checkTime()
   if (!await hasOpenFileCase(inboundEmailMessageId)) return
+  checkTime()
   const { data: held, error } = await (unattributedDb().from('inbound_email_messages').select('mailbox_id,received_at,raw_edifact_payload,match_payload') as unknown as HeldRead)
     .eq('id', inboundEmailMessageId).maybeSingle()
   if (error) throw error
   const service = held?.match_payload?.interchangeService
   if (!held?.raw_edifact_payload || !service) return
-  await describeHeldFile(inboundEmailMessageId, await recordHeldFileCase({ mailId: inboundEmailMessageId, mailboxId: held.mailbox_id, environment, receivedAt: held.received_at,
+  checkTime()
+  const description = await recordHeldFileCase({ mailId: inboundEmailMessageId, mailboxId: held.mailbox_id, environment, receivedAt: held.received_at,
     messageCount: describeInterchangeFile(held.raw_edifact_payload).messageCount, interchangeService: service, cause: 'interchange_file_content_held',
-    reply: { state: 'queued', outcome: service.ombudContrl?.outcome === 'positive' ? 'positive' : 'negative' } }))
+    reply: { state: 'queued', outcome: service.ombudContrl?.outcome === 'positive' ? 'positive' : 'negative' } })
+  checkTime()
+  await describeHeldFile(inboundEmailMessageId, description)
 }
 
 type Copy = Awaited<ReturnType<typeof listSameMail>>[number]
 
 /** Kvittensmotorn kan logga ett stopp utan att kasta fel. Först när utkorgen har tagit över är svaret klart här. */
-async function answerOriginal(id: string, environment: SameMailScope['environment'], actorUserId: string): Promise<void> {
+async function answerOriginal(id: string, environment: SameMailScope['environment'], actorUserId: string, checkTime: () => void): Promise<void> {
   await processInboundEdielMessage({ actorUserId, edielMessageId: id, answerOnly: true })
+  checkTime()
   const endpoint = await readEdielTechnicalSourceEndpoint(id, { actorUserId, phase: 'prepare' })
   if (!endpoint || endpoint.environment !== environment) throw new Error('same_mail_endpoint_unavailable')
+  checkTime()
   const { data, error } = await tenantSelect(endpoint.companyId, 'ediel_outbox', 'id')
     .eq('source_message_id', id).eq('environment', environment).eq('message_family', 'CONTRL').limit(1)
   if (error) throw error
@@ -59,23 +66,33 @@ async function finishAttempt(copy: Copy, done: boolean): Promise<void> {
 
 /** Även om körningen bryts efter Seen finns det väntande svaret kvar. Originalets kvittens och köplats återanvänds. */
 export async function answerSameMail(inboundEmailMessageIds: string[], actorUserId: string, until = Infinity, scope?: SameMailScope): Promise<string[]> {
+  if (Date.now() >= until) return []
   const failures: string[] = []
+  // Avbryt även mellan två sidor eller två original. Låt kopian behålla sin plats och sin markering för nästa körning.
+  const expired = Symbol('same_mail_deadline')
+  const checkTime = () => { if (Date.now() >= until) throw expired }
   for (const copy of await listSameMail(inboundEmailMessageIds, scope)) {
-    if (Date.now() >= until) { failures.push(`same-mail ${copy.id}: tiden tog slut innan svaret köades`); continue }
     let done = false
     try {
-      const original = await originalOfSameMail(copy.id, copy.environment)
+      checkTime()
+      const original = await originalOfSameMail(copy.id, copy.environment, checkTime)
+      checkTime()
       if (!original?.answersFor) throw new Error('same_mail_original_unavailable')
       if (original.matchStatus === INTERCHANGE_FILE_REJECTED || original.matchStatus === 'utilts_packaging_review') {
-        await answerHeldOriginal(original.id, copy.environment, actorUserId)
+        await answerHeldOriginal(original.id, copy.environment, actorUserId, checkTime)
       } else {
         if (!original.originals.length) throw new Error('same_mail_original_unavailable')
-        for (const { id } of original.originals) await answerOriginal(id, copy.environment, actorUserId)
+        for (const { id } of original.originals) {
+          checkTime()
+          await answerOriginal(id, copy.environment, actorUserId, checkTime)
+        }
       }
       done = true
     } catch (cause) {
+      if (cause === expired) break
       failures.push(`same-mail ${copy.id}: ${cause instanceof Error ? cause.message : 'failed'}`)
     }
+    if (Date.now() >= until) break
     await finishAttempt(copy, done).catch(() => failures.push(`same-mail ${copy.id}: svarsförsöket kunde inte sparas`))
   }
   return failures
