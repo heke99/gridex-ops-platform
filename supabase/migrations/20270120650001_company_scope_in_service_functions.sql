@@ -1,7 +1,7 @@
 -- r4456: 24.3, 25.6
--- Elva funktioner som bara tjänsten får köra prövar nu bolaget själva.
+-- Tio funktioner som bara tjänsten får köra prövar nu bolaget själva.
 --
--- * Sju svarar lika för ett id som hör till ett annat bolag och ett id som inte finns. Bolagets egna fel är oförändrade.
+-- * Sex svarar lika för ett id som hör till ett annat bolag och ett id som inte finns. Bolagets egna fel är oförändrade.
 -- * Fyra prövar handläggaren. Ombudets avtal och status kräver plattformens administratör, som sidan redan gör.
 --   Månadskörningen och regelprövningen kräver aktivt medlemskap i bolaget eller plattformens administratör.
 -- * Regelprövningens larm och tidsstyrda körningar saknar handläggare. De anger null och tar bolaget ur den egna raden.
@@ -22,7 +22,6 @@ DECLARE item record; edit record; body text; definition text; metadata jsonb; wa
 BEGIN
  FOR item IN SELECT * FROM (VALUES
   ('public.ediel_read_business_ack_status_v1(uuid,uuid,uuid,text,text)'::regprocedure,'854ec0bfc972873c86821a4351562ac1039ee4b75c907e89f0a9f1232fa34dda'),
-  ('public.gridex_read_outbound_acks_for_source_v2(uuid,text,uuid,text)'::regprocedure,'fb435c77b62ca23099bf677e3736f8d63aeb394a4efd6eba4f1035863afafbf8'),
   ('public.ediel_capture_technical_syntax_ack_basis_v2(uuid,uuid,uuid,text)'::regprocedure,'ee2013f33b3d583e29035db0f0cf07b76513e360d861ab672781744cc3d66722'),
   ('public.ediel_record_technical_syntax_facet_v2(uuid,uuid,text,text,uuid,text)'::regprocedure,'bdc1fa7ccdb4d4a105d778d04bffd8f1f99c0b2184d4aa0866dee7ffcf1cfdf2'),
   ('public.ediel_require_technical_syntax_ack_basis_v2(uuid,uuid,uuid,text)'::regprocedure,'9c0107c1f10feeae9944c61c7a450a19dead4b942bd21d01d05976b9d63c417e'),
@@ -45,9 +44,6 @@ $t$,$t$ -- Ett annat bolags meddelande ger samma svar som ett som inte finns. Ut
   THEN RAISE EXCEPTION 'ediel_business_ack_status_source_required';END IF;
  IF company IS NULL
 $t$),
-   ('gridex_read_outbound_acks_for_source_v2',$t$IF s.id IS NULL THEN RAISE EXCEPTION 'ack_original_inbound_source_required';END IF;$t$,
-    $t$-- Samma svar som när handläggaren saknar rätt i det bolag som äger meddelandet.
- IF s.id IS NULL THEN RAISE EXCEPTION 'ediel_ack_replay_actor_not_authorized' USING ERRCODE='42501';END IF;$t$),
    ('ediel_capture_technical_syntax_ack_basis_v2',$t$SELECT environment INTO env FROM public.ediel_messages WHERE id=p_message_id;$t$,
     $t$env:=gridex_ediel_technical_ack.message_environment_v1(p_company_id,p_message_id);$t$),
    ('ediel_require_technical_syntax_ack_basis_v2',$t$SELECT environment INTO env FROM public.ediel_messages WHERE id=p_message_id;$t$,
