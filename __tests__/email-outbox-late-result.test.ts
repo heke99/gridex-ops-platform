@@ -7,7 +7,7 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 
 const io = vi.hoisted(() => ({
   db: null as unknown as PGlite, send: vi.fn(), policy: vi.fn(), event: vi.fn(), replay: vi.fn(),
-  sender: vi.fn(), failWrites: 0, failLogs: 0, onInsert: vi.fn(), onLogRead: vi.fn(),
+  sender: vi.fn(), failWrites: 0, failLogs: 0, onInsert: vi.fn(), onLogRead: vi.fn(), onOutboxWrite: vi.fn(),
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -24,6 +24,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(
     if (kind === 'insert') io.onInsert(target)
     if (kind === 'rpc' && target === 'gridex_queue_company_email_v1') io.onInsert(target)
     if (kind === 'select' && target === 'communication_logs') io.onLogRead()
+    if (kind === 'update' && target === 'tenant_email_outbox') io.onOutboxWrite()
     if (kind === 'update' && target === 'tenant_email_outbox' && io.failWrites > 0) {
       io.failWrites--
       throw new Error('synthetic_write_failure')
@@ -44,7 +45,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { sendCompanyTestEmailAction } from '@/app/admin/companies/[id]/email-actions'
 import { sendCompanyEmail } from '@/lib/email/sendCompanyEmail'
 import { markCommunicationFailed } from '@/lib/email/communicationLogs'
-import { processTenantEmailOutbox, requeueUncertainTenantEmail, sendContractSignatureEmailNow, sendTenantEmailNow } from '@/lib/email/emailOutbox'
+import { enqueueTenantEmail, processTenantEmailOutbox, requeueUncertainTenantEmail, sendContractSignatureEmailNow, sendTenantEmailNow } from '@/lib/email/emailOutbox'
 
 const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const scope = { companyId: id(1), customerId: id(2), contractId: id(3), signatureRequestId: id(4), communicationLogId: id(5) }
@@ -76,6 +77,7 @@ beforeEach(async () => {
   io.sender.mockReset().mockResolvedValue(sender)
   io.onInsert.mockReset()
   io.onLogRead.mockReset()
+  io.onOutboxWrite.mockReset()
   io.policy.mockReset().mockResolvedValue({ allowed: true })
   io.send.mockReset().mockResolvedValue(receipt)
   io.failWrites = 0
@@ -769,4 +771,174 @@ it.each(['email.delivered', 'email.failed'])('skyddar äldre loggens leverantör
   expect((await sendTenantEmailNow(old.rows[0].id)).ok).toBe(false)
   expect(io.send).toHaveBeenCalledTimes(2)
   expect(await testState()).toEqual([{ status: 'failed', log_status: type.split('.')[1], log_receipt: receipt.providerMessageId }])
+})
+
+async function legacyPair(changedAddress: boolean) {
+  const first = await sendCompanyEmail({ ...testInput, customerId: scope.customerId })
+  const logId = first.log.id
+  const old = await io.db.query<{id: string,provider_idempotency_key: string}>(
+    'select id,provider_idempotency_key from tenant_email_outbox where communication_log_id=$1', [logId])
+  const to = changedAddress ? 'current@example.invalid' : testInput.to
+  // Before the atomic queue operation, two INSERTs could share a log while
+  // carrying independent provider keys, even after an address change.
+  await io.db.query("update communication_logs set metadata=metadata-'company_email_revision',recipient_email=$1 where id=$2", [to,logId])
+  const latest = await enqueueTenantEmail({
+    companyId: scope.companyId, customerId: scope.customerId, communicationLogId: logId,
+    emailType: testInput.eventKey, to, from: sender.from, subject: 'Test', html: 'Updated',
+  })
+  expect(latest.provider_idempotency_key).not.toEqual(old.rows[0].provider_idempotency_key)
+  return { logId, oldId: old.rows[0].id, latest, to }
+}
+
+it.each(['tick','changed','two_ticks','overlap','direct'])('lämnar två äldre samtidiga köposter för samma logg till granskning (%s)', async mode => {
+  const pair = await legacyPair(mode === 'changed' || mode === 'overlap')
+  const history = () => io.db.query('select * from communication_logs where id=$1', [pair.logId])
+  const before = (await history()).rows
+  const notifications: string[] = []
+  const run = async () => {
+    const batch = await testTick()
+    notifications.push(...batch.errors.map(({ id }) => id))
+  }
+  if (mode === 'overlap') {
+    io.policy.mockResolvedValueOnce({ allowed: true }).mockImplementationOnce(async () => { await run(); return { allowed: true } })
+  }
+  if (mode === 'two_ticks') await Promise.all([run(), run()])
+  else if (mode === 'direct') {
+    const both = await Promise.all([sendTenantEmailNow(pair.oldId), sendTenantEmailNow(pair.latest.id)])
+    for (const result of both) expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/granska/i) })
+  } else await run()
+  expect(io.send).not.toHaveBeenCalled()
+  if (mode !== 'direct') expect(new Set(notifications)).toEqual(new Set([pair.oldId, pair.latest.id]))
+  expect((await history()).rows).toEqual(before)
+  const held = await io.db.query(`select status,attempts,delivery_uncertain_at is not null review,last_error,lock_token
+    from tenant_email_outbox where communication_log_id=$1`, [pair.logId])
+  expect(held.rows).toEqual(Array(2).fill({ status: 'delivery_uncertain', attempts: 0, review: true, last_error: expect.stringMatching(/granska/i), lock_token: null }))
+  expect(await testTick()).toMatchObject({ scanned: 0, errors: [] })
+  expect(io.send).not.toHaveBeenCalled()
+})
+
+it('bevarar ett redan lagrat kvitto när en äldre köpost saknar version', async () => {
+  const { logId, oldId, latest } = await legacyPair(false)
+  await io.db.query("update tenant_email_outbox set status='sent',sent_at=now(),provider_message_id='saved' where id=$1", [latest.id])
+  await io.db.query("update communication_logs set status='delivered',sent_at=now(),delivered_at=now(),provider_message_id='saved' where id=$1", [logId])
+  const before = await io.db.query('select * from communication_logs where id=$1', [logId])
+  const result = await testTick()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(result).toMatchObject({ sent: 0, skipped: 1, errors: [{ id: oldId }] })
+  expect((await io.db.query('select * from communication_logs where id=$1', [logId])).rows).toEqual(before.rows)
+  expect((await io.db.query('select status from tenant_email_outbox where id=$1', [oldId])).rows).toEqual([{ status: 'delivery_uncertain' }])
+})
+
+const review = (outboxId: string, actor = 7) =>
+  requeueUncertainTenantEmail({ outboxId, companyId: scope.companyId, actorUserId: id(actor) })
+
+it('låter en handläggare välja rätt mottagare och behåller den valda nyckeln vid omförsök', async () => {
+  const { oldId, latest, to } = await legacyPair(true)
+  await testTick()
+  expect(await review(oldId)).toMatchObject({ ok: false })
+  expect(await review(latest.id)).toMatchObject({ ok: true })
+  io.send.mockRejectedValueOnce(new Error('temporary_error'))
+  expect(await testTick()).toMatchObject({ retried: 1 })
+  await io.db.query("update tenant_email_outbox set next_attempt_at=now()-interval '1 minute' where id=$1", [latest.id])
+  expect(await testTick()).toMatchObject({ sent: 1 })
+  expect(io.send).toHaveBeenCalledTimes(2)
+  for (const [sent] of io.send.mock.calls) expect(sent).toMatchObject({ to, idempotencyKey: latest.provider_idempotency_key })
+  expect(await review(oldId)).toMatchObject({ ok: false })
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(2)
+  expect(io.event).toHaveBeenCalledTimes(1)
+})
+
+it('två samtidiga handläggarval av olika rader ger högst en leverans', async () => {
+  const { oldId, latest } = await legacyPair(false)
+  await testTick()
+  const choices = await Promise.all([review(oldId), review(latest.id, 8)])
+  const approved = choices.filter(choice => choice.ok)
+  expect(approved.length).toBeLessThanOrEqual(1)
+  await Promise.all([testTick(), testTick()])
+  expect(io.send).toHaveBeenCalledTimes(approved.length)
+  if (!approved.length) {
+    expect(await review(latest.id)).toMatchObject({ ok: true })
+    await testTick()
+  }
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(io.event).toHaveBeenCalledTimes(1)
+  const before = await testState()
+  expect(before).toContainEqual({ status: 'sent', log_status: 'sent', log_receipt: receipt.providerMessageId })
+  expect(await review(oldId)).toMatchObject({ ok: false })
+  expect(await review(latest.id, 8)).toMatchObject({ ok: false })
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(await testState()).toEqual(before)
+})
+
+it('ett sparat handläggarval håller för svarsförlust före leveransen', async () => {
+  const { oldId, latest } = await legacyPair(false)
+  await testTick()
+  const commit = io.db.transaction.bind(io.db)
+  io.onOutboxWrite.mockImplementationOnce(() => {
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      await commit(callback)
+      throw new Error('lost_review_response')
+    })
+  })
+  try {
+    await expect(review(latest.id)).rejects.toMatchObject({ message: 'lost_review_response' })
+    expect(await review(oldId, 8)).toMatchObject({ ok: false })
+    expect(io.send).not.toHaveBeenCalled()
+    await Promise.all([testTick(), testTick()])
+    expect(io.send).toHaveBeenCalledTimes(1)
+    expect(io.send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: latest.provider_idempotency_key }))
+    expect(io.event).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it('en verklig transportosäkerhet på en annan köpost får aldrig tolkas som en orörd dubblett', async () => {
+  const { oldId, latest } = await legacyPair(false)
+  await io.db.query(`update tenant_email_outbox set status='delivery_uncertain',
+    failure_reason='delivery_uncertain_after_provider_send',provider_message_id='prior' where id=$1`, [oldId])
+  await testTick()
+  expect(await review(latest.id)).toMatchObject({ ok: false })
+  expect(io.send).not.toHaveBeenCalled()
+  expect((await io.db.query('select provider_message_id from tenant_email_outbox where id=$1', [oldId])).rows)
+    .toEqual([{ provider_message_id: 'prior' }])
+})
+
+it('avbruten reservation efter beslut ger ingen transport på den gamla handläggarens försök', async () => {
+  const { oldId, latest } = await legacyPair(false)
+  await testTick()
+  expect(await review(latest.id)).toMatchObject({ ok: true })
+  io.policy.mockResolvedValueOnce({ allowed: true }).mockImplementationOnce(async () => {
+    await io.db.query("update tenant_email_outbox set locked_at=now()-interval '16 minutes' where id=$1 and status='processing'", [latest.id])
+    await testTick()
+    return { allowed: true }
+  })
+  await testTick()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(await review(oldId, 8)).toMatchObject({ ok: false })
+  expect(await review(latest.id)).toMatchObject({ ok: true })
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+  expect(io.send).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: latest.provider_idempotency_key }))
+})
+
+it('lämnar vanliga godkända omtag utan dubblettmarkering', async () => {
+  await sendCompanyEmail(testInput)
+  const pending = await io.db.query<{id: string}>(`update tenant_email_outbox set status='delivery_uncertain',
+    failure_reason='delivery_uncertain_after_stale_processing_lock' where email_type='test_email' returning id`)
+  expect(await review(pending.rows[0].id)).toMatchObject({ ok: true })
+  expect((await io.db.query('select status,failure_reason from tenant_email_outbox where id=$1', [pending.rows[0].id])).rows)
+    .toEqual([{ status: 'queued', failure_reason: null }])
+  await testTick()
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
+it('respekterar ett sparat leverantörskvitto på en äldre rad trots status failed', async () => {
+  const { oldId, latest } = await legacyPair(false)
+  await io.db.query("update tenant_email_outbox set status='failed',provider_message_id='prior' where id=$1", [oldId])
+  await testTick()
+  expect(io.send).not.toHaveBeenCalled()
+  expect(await review(latest.id)).toMatchObject({ ok: false })
+  expect((await io.db.query('select provider_message_id from tenant_email_outbox where id=$1', [oldId])).rows)
+    .toEqual([{ provider_message_id: 'prior' }])
 })
