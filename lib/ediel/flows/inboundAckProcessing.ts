@@ -561,7 +561,20 @@ export async function processInboundAckMessage(params: {
     outcome,
   });
 
-  await linkSourceMessage(actorUserId, sourceMessage, ackMessage);
+  await linkEdielMessage({
+    actorUserId,
+    edielMessageId: ackMessage.id,
+    relatedMessageId: sourceMessage.id,
+    outboundRequestId: sourceMessage.outbound_request_id,
+    switchRequestId: sourceMessage.switch_request_id,
+    gridOwnerDataRequestId: sourceMessage.grid_owner_data_request_id,
+    partnerExportId: sourceMessage.partner_export_id,
+    customerId: sourceMessage.customer_id,
+    siteId: sourceMessage.site_id,
+    meteringPointId: sourceMessage.metering_point_id,
+    gridOwnerId: sourceMessage.grid_owner_id,
+    communicationRouteId: sourceMessage.communication_route_id,
+  });
 
   const allowBusinessTransition = sourcePatch.wholeSourceRejected || sourcePatch.sourceAccepted;
   const outboundRequest = allowBusinessTransition ? await syncOutboundRequestFromInboundAck({
@@ -601,40 +614,6 @@ export async function processInboundAckMessage(params: {
     finalAckReached: sourcePatch.finalAckReached,
   }) : null;
 
-  return finishMatchedAck({ actorUserId, sourceMessage, ackMessage, outcome, sourcePatch,
-    outboundRequest, switchResult, gridOwnerDataRequest, customerCase });
-}
-
-async function linkSourceMessage(actorUserId: string, sourceMessage: EdielMessageRow, ackMessage: EdielMessageRow) {
-  await linkEdielMessage({
-    actorUserId,
-    edielMessageId: ackMessage.id,
-    relatedMessageId: sourceMessage.id,
-    outboundRequestId: sourceMessage.outbound_request_id,
-    switchRequestId: sourceMessage.switch_request_id,
-    gridOwnerDataRequestId: sourceMessage.grid_owner_data_request_id,
-    partnerExportId: sourceMessage.partner_export_id,
-    customerId: sourceMessage.customer_id,
-    siteId: sourceMessage.site_id,
-    meteringPointId: sourceMessage.metering_point_id,
-    gridOwnerId: sourceMessage.grid_owner_id,
-    communicationRouteId: sourceMessage.communication_route_id,
-  });
-}
-
-async function finishMatchedAck(input: {
-  actorUserId: string;
-  sourceMessage: EdielMessageRow;
-  ackMessage: EdielMessageRow;
-  outcome: InboundAckOutcome;
-  sourcePatch: Awaited<ReturnType<typeof patchSourceMessageFromAck>>;
-  outboundRequest: OutboundRequestRow | null;
-  switchResult: { id: string } | null;
-  gridOwnerDataRequest: { id: string } | null;
-  customerCase: { id: string } | null;
-}): Promise<AckProcessResult> {
-  const { actorUserId, sourceMessage, ackMessage, outcome, sourcePatch, outboundRequest,
-    switchResult, gridOwnerDataRequest, customerCase } = input;
   await updateEdielMessageStatus({
     actorUserId,
     edielMessageId: ackMessage.id,
@@ -725,31 +704,26 @@ async function applyDecidedContrl(actorUserId: string, ackMessage: EdielMessageR
   if (error) throw error;
   const receipt = data as { version: number; sourceMessage: EdielMessageRow; outboundRequest: OutboundRequestRow | null;
     outcome: string; wholeSourceRejected: boolean; sourceAccepted: boolean; finalAckReached: boolean;
-    idempotent: boolean; failureReason: string | null; cancellationCaseId: string | null } | null;
+    idempotent: boolean; ackFinalized: boolean; cancellationCaseId: string | null } | null;
   const updated = receipt?.sourceMessage, outboundRequest = receipt?.outboundRequest ?? null;
   if (!receipt || receipt.version !== 1 || receipt.outcome !== 'negative' || receipt.wholeSourceRejected !== true
       || receipt.sourceAccepted !== false || typeof receipt.finalAckReached !== 'boolean' || typeof receipt.idempotent !== 'boolean'
-      || !updated || updated.id !== sourceMessage.id || updated.company_id !== companyId || updated.environment !== ackMessage.environment
+      || typeof receipt.ackFinalized !== 'boolean' || !updated || updated.id !== sourceMessage.id || updated.company_id !== companyId || updated.environment !== ackMessage.environment
       || updated.direction !== 'outbound' || updated.outbound_request_id !== sourceMessage.outbound_request_id
       || (outboundRequest?.id ?? null) !== updated.outbound_request_id
       || (outboundRequest && (outboundRequest.company_id !== companyId || outboundRequest.status !== 'failed'))) {
     throw new Error('ediel_contrl_decision_failed');
   }
-  const outcome = 'negative' as const;
-  const sourcePatch = { updated, finalAckReached: receipt.finalAckReached, wholeSourceRejected: true,
-    sourceAccepted: false, failureReason: receipt.failureReason };
-  // The request and its linked switch or grid-owner request were handled
-  // together in SQL. Only a pending cancellation notice may need finishing.
-  const switchRequestId = resolveSwitchRequestId({ sourceMessage: updated, outboundRequest });
-  const gridOwnerDataRequestId = resolveGridOwnerDataRequestId({ sourceMessage: updated, outboundRequest });
-  const customerCase = receipt.cancellationCaseId
-    ? await finishDecidedContrlCancellation(receipt.cancellationCaseId, updated, ackMessage) : null;
-  if (receipt.idempotent) {
-    return { ackMessage, sourceMessage: updated, outcome, finalAckReached: receipt.finalAckReached, wholeSourceRejected: true,
-      sourceAccepted: false, outboundRequestId: updated.outbound_request_id, switchRequestId, gridOwnerDataRequestId };
+  // SQL finalizes both messages, links and history. Only the existing
+  // cancellation job and the optional test hook are external to that write.
+  if (receipt.cancellationCaseId) {
+    await finishDecidedContrlCancellation(receipt.cancellationCaseId, updated, ackMessage);
   }
-  await linkSourceMessage(actorUserId, sourceMessage, ackMessage);
-  return finishMatchedAck({ actorUserId, sourceMessage, ackMessage, outcome, sourcePatch, outboundRequest, customerCase,
-    switchResult: switchRequestId ? { id: switchRequestId } : null,
-    gridOwnerDataRequest: gridOwnerDataRequestId ? { id: gridOwnerDataRequestId } : null });
+  if (receipt.ackFinalized) {
+    await syncActorTestingAckSafely({ actorUserId, message: ackMessage, phase: "matched_ack" });
+  }
+  return { ackMessage, sourceMessage: updated, outcome: 'negative', finalAckReached: receipt.finalAckReached, wholeSourceRejected: true,
+    sourceAccepted: false, outboundRequestId: updated.outbound_request_id,
+    switchRequestId: resolveSwitchRequestId({ sourceMessage: updated, outboundRequest }),
+    gridOwnerDataRequestId: resolveGridOwnerDataRequestId({ sourceMessage: updated, outboundRequest }) };
 }

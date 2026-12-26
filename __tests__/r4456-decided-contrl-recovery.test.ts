@@ -9,8 +9,15 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite }))
-vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db) }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, failNextJob: false }))
+vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(() => io.db, {
+  fault({ kind, target }) {
+    if (io.failNextJob && kind === 'insert' && target === 'customer_operation_jobs') {
+      io.failNextJob = false
+      throw Object.assign(new Error('job conflict'), { code: '23505' })
+    }
+  },
+}) }))
 
 import { decideContrlAfterResend, readContrlAfterResend } from '@/lib/ediel/outbox/contrlAfterResend'
 import { getEdielMessageById } from '@/lib/ediel/db'
@@ -60,6 +67,7 @@ async function fixture(committed = true, followup?: 'supplier_switch_request' | 
       communication_route_id=gen_random_uuid(),route_profile_id=gen_random_uuid(),source_operation_id=gen_random_uuid()::text,
       application_reference='23-DDQ-PRODAT',sender_ediel_id='4000',receiver_ediel_id='54321',interchange_reference='${ref}',
       transaction_reference='T1',created_by='${actor}' where id='${original}';
+    update public.ediel_messages set validation_report='{"retained":true}' where id='${ack}';
     insert into public.ediel_outbox(id,company_id,ediel_message_id,status,environment,current_send_attempt_id,lock_key)
       values ('${outbox}','${company}','${original}','sent','test','${attempt}','${outbox}');
     insert into gridex_ediel_transport.same_file_requeues_v1(company_id,message_id,outbox_id,may_have_left,actor_user_id,created_at)
@@ -130,6 +138,33 @@ async function fixture(committed = true, followup?: 'supplier_switch_request' | 
   return { request, original, ack, outbox, decide, unfinished, state, events, apply, followupId, readSwitch, readOwner }
 }
 
+async function readAck(f: Awaited<ReturnType<typeof fixture>>) {
+  const result = await io.db.query(`select status,processing_status,related_message_id,outbound_request_id,customer_id,
+      switch_request_id,validated_at,updated_at,updated_by,validation_report,failure_reason
+    from public.ediel_messages where id=$1 and company_id=$2`, [f.ack, company])
+  const events = await io.db.query(`select id,event_type,event_status,created_by,payload,event_payload
+    from public.ediel_message_events where company_id=$1 and ediel_message_id=$2
+      and event_type in ('linked','failed','contrl_received') order by event_type`, [company, f.ack])
+  return { message: result.rows[0], events: events.rows }
+}
+
+async function expectCompletedAck(f: Awaited<ReturnType<typeof fixture>>) {
+  const completed = await readAck(f)
+  const outcome = { ackOutcome: 'negative', finalAckReached: false, wholeSourceRejected: true, sourceAccepted: false }
+  const receipt = { sourceEdielMessageId: f.original, outboundRequestId: f.request, ...outcome }
+  expect(completed.message).toMatchObject({
+    status: 'failed', processing_status: 'failed', related_message_id: f.original, outbound_request_id: f.request,
+    customer_id: customer, validated_at: expect.anything(), updated_by: actor, failure_reason: expect.any(String),
+    validation_report: { retained: true, matchedOutboundEdielMessageId: f.original, ...outcome },
+  })
+  expect(completed.events).toMatchObject([
+    { event_type: 'contrl_received', event_status: 'error', created_by: actor, payload: receipt, event_payload: receipt },
+    { event_type: 'failed', event_status: 'error', payload: { failureReason: expect.any(String) } },
+    { event_type: 'linked', event_status: 'success', payload: { relatedMessageId: f.original, outboundRequestId: f.request } },
+  ])
+  return completed
+}
+
 it('visar beslutet som ofärdigt medan bara kvittensen är sparad', async () => {
   const f = await fixture()
   expect(await f.unfinished()).toBe(true)
@@ -153,17 +188,77 @@ it('slutför begäran med det lagrade kvittot endast vid manuellt omtag och enda
 it('skriver en enda händelse om kvittot fanns vid avbrottet', async () => {
   const f = await fixture()
   expect(await f.apply()).toMatchObject({ error: null, data: { idempotent: true, requestRecovered: true, outboundRequest: { status: 'failed' } } })
+  const completed = await expectCompletedAck(f)
   expect(await f.apply()).toMatchObject({ error: null, data: { idempotent: true, requestRecovered: false } })
+  expect(await f.decide()).toBe('contrl_rejected')
+  expect(await readAck(f)).toEqual(completed)
   expect(await f.events()).toHaveLength(1)
 })
 
 it('sparar avvisning och begäran i samma anrop även första gången', async () => {
   const f = await fixture(false)
   expect(await f.apply()).toMatchObject({ error: null, data: { idempotent: false, outboundRequest: { status: 'failed' } } })
+  const completed = await expectCompletedAck(f)
   expect(await f.state()).toMatchObject({ status: 'failed', response_payload: { inboundAckMessageId: f.ack } })
   expect(await f.unfinished()).toBe(false)
   expect(await f.decide()).toBe('contrl_rejected')
   expect(await f.events()).toHaveLength(1)
+  expect(await readAck(f)).toEqual(completed)
+})
+
+it.each(['parsed', 'failed'])('visar äldre avbrott med färdig begäran och kvittens i %s utan sluthändelse', async status => {
+  const f = await fixture()
+  await seed(`update public.outbound_requests set status='failed',
+    response_payload='{"inboundAckMessageId":"${f.ack}","inboundAckFamily":"CONTRL","inboundAckOutcome":"negative"}' where id='${f.request}'`)
+  if (status === 'failed') await seed(`update public.ediel_messages set status='failed',processing_status='failed',
+    outbound_request_id='${f.request}',validated_at=now(),failure_reason='CONTRL negative whole-source acknowledgement',
+    validation_report='{"retained":true,"matchedOutboundEdielMessageId":"${f.original}","ackOutcome":"negative",
+      "wholeSourceRejected":true,"sourceAccepted":false,"finalAckReached":false}' where id='${f.ack}'`)
+  expect(await f.unfinished()).toBe(true)
+  expect(await f.decide()).toBe('contrl_rejected')
+  const completed = await expectCompletedAck(f)
+  expect(await f.unfinished()).toBe(false)
+  expect(await f.decide()).toBe('contrl_rejected')
+  expect(await readAck(f)).toEqual(completed)
+  expect(await f.events()).toHaveLength(0)
+})
+
+it('bevarar inkommande kvittens med annan bekräftad koppling', async () => {
+  const f = await fixture()
+  await seed(`update public.ediel_messages set validation_report='{"matchedOutboundEdielMessageId":"${randomUUID()}"}' where id='${f.ack}'`)
+  const before = await readAck(f)
+  expect(await f.apply()).toMatchObject({ error: { code: '23514' } })
+  expect(await readAck(f)).toEqual(before)
+  expect(await f.state()).toMatchObject({ status: 'waiting_attention' })
+})
+
+it('bevarar tidigare länk vid avbrott och slutför återstående logg en gång', async () => {
+  const f = await fixture()
+  await seed(`
+    update public.ediel_messages set outbound_request_id='${f.request}' where id='${f.ack}';
+    insert into public.ediel_message_events(company_id,ediel_message_id,message_id,event_type,event_status,payload)
+      values ('${company}','${f.ack}','${f.ack}','linked','success','{"relatedMessageId":"${f.original}","outboundRequestId":"${f.request}"}')
+  `)
+  const earlier = await readAck(f)
+  expect(await f.decide()).toBe('contrl_rejected')
+  const completed = await expectCompletedAck(f)
+  expect(completed.events[2]).toEqual(earlier.events[0])
+  expect(await f.decide()).toBe('contrl_rejected')
+  expect(await readAck(f)).toEqual(completed)
+})
+
+it('sparar referenser vid beslutet även efter ett avbrott', async () => {
+  const f = await fixture()
+  await seed(`update public.ediel_messages set interchange_reference='A1',correlation_reference='C1', parsed_payload='{"references":[{"qualifier":"TN","value":"T1"}]}' where id='${f.ack}'`)
+  expect(await f.apply()).toMatchObject({ error: null })
+  expect(await f.decide()).toBe('contrl_rejected')
+  const refs = await io.db.query(`select reference_type,reference_value from public.ediel_business_references where company_id=$1
+    and source_message_id=$2 and business_object_type='outbound_request' and business_object_id=$3 order by reference_type`, [company, f.ack, f.request])
+  expect(refs.rows).toEqual([
+    { reference_type: 'RFF_ACW', reference_value: 'C1' },
+    { reference_type: 'RFF_TN', reference_value: 'T1' },
+    { reference_type: 'UNB_REF', reference_value: 'A1' },
+  ])
 })
 
 it.each(['confirmed', 'business_response_received', 'syntax_accepted', 'failed', 'waiting_attention'])(
@@ -205,6 +300,7 @@ it.each([true, false])('avbrott direkt efter SQL lämnar inget halvfärdigt byte
   const f = await fixture(committed, 'supplier_switch_request')
   expect(await f.apply()).toMatchObject({ error: null, data: { idempotent: committed } })
   expect(await f.readSwitch()).toMatchObject({ status: 'failed' })
+  expect((await expectCompletedAck(f)).message).toMatchObject({ switch_request_id: f.followupId })
   expect(await f.unfinished()).toBe(false)
   expect(await f.decide()).toBe('contrl_rejected')
   expect((await io.db.query(`select id from supplier_switch_events where switch_request_id=$1 and event_type='ediel_ack_received'`, [f.followupId])).rows).toHaveLength(1)
@@ -266,6 +362,7 @@ it('första manuella beslutet går hela vägen med en enda ändring av bytet', a
   const f = await fixture(false, 'supplier_switch_request')
   expect(await f.decide()).toBe('contrl_rejected')
   expect(await f.readSwitch()).toMatchObject({ status: 'failed' })
+  expect((await expectCompletedAck(f)).message).toMatchObject({ switch_request_id: f.followupId })
   expect(await f.unfinished()).toBe(false)
   expect((await io.db.query(`select id from supplier_switch_events where switch_request_id=$1 and event_type='ediel_ack_received'`, [f.followupId])).rows).toHaveLength(1)
 })
@@ -303,4 +400,37 @@ it('ett senare avslut efter Z03C-avbrottet får inget aviseringsjobb', async () 
   expect(await f.decide()).toBe('contrl_rejected')
   expect((await io.db.query("select id from customer_operation_jobs where company_id=$1 and payload->>'source_event_id'=$2",
     [company, 'z03c_rejected:' + f.original])).rows).toHaveLength(0)
+})
+
+it.each(['cancelled_before_start', 'completed', 'rejected', 'failed'])('ny Z03C-avvisning ändrar inte avgjort byte (%s)', async status => {
+  const f = await fixture(true, 'cancellation')
+  await seed(`update supplier_switch_requests set status='${status}' where id='${f.followupId}'`)
+  expect(await f.decide()).toBe('contrl_rejected')
+  expect((await io.db.query('select cancellation_status,status from customer_cases where cancellation_ediel_message_id=$1', [f.original])).rows)
+    .toEqual([{ cancellation_status: 'draft_created', status: 'awaiting_external_response' }])
+  expect((await io.db.query("select id from customer_operation_jobs where company_id=$1 and payload->>'source_event_id'=$2",
+    [company, 'z03c_rejected:' + f.original])).rows).toHaveLength(0)
+})
+
+it('avbryter hela Z03C-avvisningen om två aktiva kundärenden har samma koppling', async () => {
+  const f = await fixture(true, 'cancellation')
+  await seed(`insert into public.customer_cases(company_id,customer_id,supplier_switch_request_id,cancellation_ediel_message_id,cancellation_required,cancellation_status,status,title)
+    values ('${company}','${customer}','${f.followupId}','${f.original}',true,'sent','awaiting_external_response','Ytterligare prov')`)
+  expect(await f.apply()).toMatchObject({ error: { code: '23514' } })
+  expect(await f.state()).toMatchObject({ status: 'waiting_attention' })
+  expect(await f.events()).toHaveLength(0)
+  expect((await io.db.query("select id from customer_cases where cancellation_ediel_message_id=$1 and cancellation_status='rejected'", [f.original])).rows).toHaveLength(0)
+})
+
+it('behåller väntande avisering för redan avvisat kundärende även när bytet senare avslutats', async () => {
+  const f = await fixture(true, 'cancellation')
+  expect(await f.apply()).toMatchObject({ error: null })
+  await seed(`update supplier_switch_requests set status='completed' where id='${f.followupId}'`)
+  io.failNextJob = true
+  expect(await f.decide()).toBe('ediel_contrl_decision_failed')
+  expect(await f.unfinished()).toBe(true)
+  expect(await f.decide()).toBe('contrl_rejected')
+  expect(await f.unfinished()).toBe(false)
+  expect((await io.db.query("select id from customer_operation_jobs where company_id=$1 and payload->>'source_event_id'=$2",
+    [company, 'z03c_rejected:' + f.original])).rows).toHaveLength(1)
 })

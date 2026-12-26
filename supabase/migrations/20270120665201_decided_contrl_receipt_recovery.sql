@@ -26,6 +26,11 @@ DECLARE
   receipt jsonb;
   patch jsonb;
   changed boolean := false;
+  ack_finalized boolean := false;
+  summary jsonb;
+  refs jsonb;
+  business_id uuid;
+  business_type text;
 BEGIN
   IF current_user <> 'service_role' OR p_company_id IS NULL OR p_actor_user_id IS NULL THEN
     RAISE EXCEPTION 'ediel_contrl_decision_forbidden' USING ERRCODE = '42501';
@@ -66,6 +71,13 @@ BEGIN
       AND o.current_send_attempt_id::text IS NOT DISTINCT FROM decision->>'sendAttemptId'
     FOR SHARE NOWAIT;
   IF NOT FOUND OR src.acknowledged_at IS NOT NULL OR src.ack_outcome IS NOT NULL
+     OR ack.status NOT IN ('received','parsed','failed') OR ack.acknowledged_at IS NOT NULL
+     OR jsonb_typeof(ack.validation_report)<>'object'
+     OR ack.validation_report->>'matchedOutboundEdielMessageId'<>src.id::text
+     OR ack.validation_report->>'ackOutcome'<>'negative'
+     OR (ack.customer_id IS NOT NULL AND ack.customer_id IS DISTINCT FROM src.customer_id)
+     OR (ack.site_id IS NOT NULL AND ack.site_id IS DISTINCT FROM src.site_id)
+     OR (ack.metering_point_id IS NOT NULL AND ack.metering_point_id IS DISTINCT FROM src.metering_point_id)
      OR (ack.related_message_id IS NOT NULL AND ack.related_message_id<>src.id)
      OR (ack.outbound_request_id IS NOT NULL AND ack.outbound_request_id IS DISTINCT FROM src.outbound_request_id)
      OR src.aperak_status NOT IN ('pending','not_required','sent')
@@ -162,14 +174,25 @@ BEGIN
   END IF;
   -- A Z03C can already be bound to a withdrawal case. Its own original
   -- is the first Z03, not the cancellation. Record the rejection only once.
-  IF src.message_code='Z03' AND src.original_message_id=sw.outbound_z03_message_id::text THEN
-    SELECT * INTO cancellation FROM public.customer_cases c
-      WHERE c.company_id=p_company_id AND c.customer_id=src.customer_id
-        AND c.cancellation_ediel_message_id=src.id AND c.supplier_switch_request_id=sw.id
-        AND (c.site_id IS NULL OR c.site_id=src.site_id) AND (c.metering_point_id IS NULL OR c.metering_point_id=src.metering_point_id)
-        AND c.cancellation_required AND c.status NOT IN ('closed','cancelled','resolved')
-        AND c.closed_at IS NULL AND c.resolved_at IS NULL
-      FOR UPDATE NOWAIT;
+  IF src.message_code='Z03' AND src.switch_request_id=sw.id AND src.original_message_id=sw.outbound_z03_message_id::text THEN
+    BEGIN
+      SELECT * INTO STRICT cancellation FROM public.customer_cases c
+        WHERE c.company_id=p_company_id AND c.customer_id=src.customer_id
+          AND c.cancellation_ediel_message_id=src.id AND c.supplier_switch_request_id=sw.id
+          AND (c.site_id IS NULL OR c.site_id=src.site_id) AND (c.metering_point_id IS NULL OR c.metering_point_id=src.metering_point_id)
+          AND c.cancellation_required AND c.status NOT IN ('closed','cancelled','resolved')
+          AND c.closed_at IS NULL AND c.resolved_at IS NULL
+          AND ((c.cancellation_status IN ('draft_created','sent')
+              AND sw.status NOT IN ('cancelled_before_start','completed','rejected','failed')
+              AND NOT EXISTS (SELECT FROM public.ediel_message_events e
+                WHERE e.company_id=p_company_id AND e.ediel_message_id=ack.id AND e.event_type='contrl_received'))
+            -- A later switch outcome cannot erase a previously committed notice.
+            OR (c.cancellation_status='rejected' AND c.status='manual_follow_up'
+              AND c.metadata->'cancellationAck' @> jsonb_build_object('ackMessageId',ack.id,'manualContrl',true)))
+        FOR UPDATE NOWAIT;
+    EXCEPTION WHEN no_data_found THEN NULL;
+              WHEN too_many_rows THEN RAISE EXCEPTION 'ediel_contrl_decision_failed' USING ERRCODE = '23514';
+    END;
     IF cancellation.cancellation_status IN ('draft_created','sent') THEN
       notice := jsonb_build_object('ackMessageId',ack.id,'ackFamily','CONTRL','outcome','negative',
         'finalAckReached',receipt->'finalAckReached','processedAt',clock_timestamp(),'manualContrl',true);
@@ -184,14 +207,92 @@ BEGIN
       VALUES (p_company_id,p_actor_user_id,'customer_case',cancellation.id::text,'cancellation_ack_rejected',
         jsonb_build_object('customerCaseId',cancellation.id,'cancellationEdielMessageId',src.id,'ackMessageId',ack.id,
           'outcome','negative','finalAckReached',receipt->'finalAckReached'),jsonb_build_object('customer_id',cancellation.customer_id));
-      cancellation_case_id := cancellation.id;
-    ELSIF cancellation.cancellation_status='rejected' AND cancellation.status='manual_follow_up'
-      AND cancellation.metadata->'cancellationAck' @> jsonb_build_object('ackMessageId',ack.id,'manualContrl',true) THEN
-      cancellation_case_id := cancellation.id;
     END IF;
+    cancellation_case_id := cancellation.id;
   END IF;
+  -- A committed source receipt proves neither the inbound link nor the
+  -- validation and events. Complete all three while holding the ACK row.
+  summary := jsonb_build_object('ackOutcome','negative','finalAckReached',receipt->'finalAckReached',
+    'wholeSourceRejected',true,'sourceAccepted',false);
+  IF EXISTS (SELECT FROM public.ediel_message_events e
+      WHERE e.company_id=p_company_id AND e.ediel_message_id=ack.id AND e.event_type='contrl_received'
+        AND (e.payload->>'sourceEdielMessageId' IS DISTINCT FROM src.id::text OR e.event_status<>'error'))
+  THEN RAISE EXCEPTION 'ediel_contrl_decision_failed' USING ERRCODE = '23514'; END IF;
+
+  UPDATE public.ediel_messages a SET
+    related_message_id=src.id, outbound_request_id=src.outbound_request_id,
+    switch_request_id=coalesce(src.switch_request_id,a.switch_request_id),
+    grid_owner_data_request_id=coalesce(src.grid_owner_data_request_id,a.grid_owner_data_request_id),
+    partner_export_id=coalesce(src.partner_export_id,a.partner_export_id),
+    customer_id=src.customer_id, site_id=src.site_id, metering_point_id=src.metering_point_id,
+    grid_owner_id=coalesce(src.grid_owner_id,a.grid_owner_id),
+    communication_route_id=coalesce(src.communication_route_id,a.communication_route_id),
+    status='failed', processing_status='failed', failure_reason=failure, validated_at=coalesce(a.validated_at,clock_timestamp()),
+    validation_report=coalesce(a.validation_report,'{}')||summary||jsonb_build_object('matchedOutboundEdielMessageId',src.id),
+    updated_by=p_actor_user_id, updated_at=clock_timestamp()
+  WHERE a.company_id=p_company_id AND a.id=ack.id AND (
+    a.status<>'failed' OR a.processing_status IS DISTINCT FROM 'failed' OR a.validated_at IS NULL
+    OR a.failure_reason IS DISTINCT FROM failure OR a.outbound_request_id IS DISTINCT FROM src.outbound_request_id
+    OR (a.customer_id,a.site_id,a.metering_point_id) IS DISTINCT FROM (src.customer_id,src.site_id,src.metering_point_id)
+    OR (src.switch_request_id IS NOT NULL AND a.switch_request_id IS DISTINCT FROM src.switch_request_id)
+    OR (src.grid_owner_data_request_id IS NOT NULL AND a.grid_owner_data_request_id IS DISTINCT FROM src.grid_owner_data_request_id)
+    OR (src.partner_export_id IS NOT NULL AND a.partner_export_id IS DISTINCT FROM src.partner_export_id)
+    OR (src.grid_owner_id IS NOT NULL AND a.grid_owner_id IS DISTINCT FROM src.grid_owner_id)
+    OR (src.communication_route_id IS NOT NULL AND a.communication_route_id IS DISTINCT FROM src.communication_route_id)
+    OR (a.validation_report @> summary) IS NOT TRUE OR a.validation_report->>'matchedOutboundEdielMessageId' IS DISTINCT FROM src.id::text
+  );
+
+  -- The same references as linkEdielMessage for a non-PRODAT receipt.
+  -- Repeated writes keep the original business reference owner.
+  business_id := coalesce(src.switch_request_id,src.grid_owner_data_request_id,src.outbound_request_id,src.partner_export_id);
+  IF business_id IS NOT NULL THEN
+    business_type := CASE WHEN src.switch_request_id IS NOT NULL THEN 'supplier_switch_request'
+      WHEN src.grid_owner_data_request_id IS NOT NULL THEN 'grid_owner_data_request'
+      WHEN src.outbound_request_id IS NOT NULL THEN 'outbound_request' ELSE 'partner_export' END;
+    SELECT jsonb_object_agg(v->>'qualifier',v->>'value' ORDER BY n DESC) INTO refs
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(ack.parsed_payload->'references')='array'
+        THEN ack.parsed_payload->'references' ELSE '[]' END) WITH ORDINALITY AS r(v,n)
+      WHERE v->>'qualifier' IN ('LI','ACW','Z07','TN') AND jsonb_typeof(v->'value')='string';
+    INSERT INTO public.ediel_business_references(company_id,source_message_id,reference_type,reference_value,
+      message_family,message_code,business_object_type,business_object_id,customer_id,customer_site_id,metering_point_id)
+    SELECT p_company_id,ack.id,r.kind,btrim(r.val),'CONTRL',ack.message_code,business_type,business_id,
+      src.customer_id,src.site_id,src.metering_point_id
+    FROM (VALUES
+      ('UNB_REF',ack.interchange_reference),('BGM_REF',ack.external_reference),
+      ('RFF_LI',coalesce(refs->>'LI',ack.external_reference)),('RFF_ACW',coalesce(refs->>'ACW',ack.correlation_reference)),
+      ('RFF_Z07',refs->>'Z07'),('RFF_TN',coalesce(refs->>'TN',ack.transaction_reference)),
+      ('DOC_REF',CASE WHEN jsonb_typeof(ack.parsed_payload->'documentReference')='string' THEN ack.parsed_payload->>'documentReference' END),
+      ('IDE',CASE WHEN jsonb_typeof(ack.parsed_payload->'transactionReference')='string' THEN ack.parsed_payload->>'transactionReference' ELSE ack.transaction_reference END),
+      ('PERMISSION_ID',CASE WHEN jsonb_typeof(ack.parsed_payload->'permissionId')='string' THEN ack.parsed_payload->>'permissionId' END),
+      ('METERING_POINT_ID',CASE WHEN jsonb_typeof(ack.parsed_payload->'meteringPointId')='string' THEN ack.parsed_payload->>'meteringPointId' END)
+    ) r(kind,val) WHERE nullif(btrim(r.val),'') IS NOT NULL
+    ON CONFLICT(company_id,reference_type,reference_value,business_object_type,business_object_id) DO NOTHING;
+  END IF;
+
+  -- Each historical step may already have succeeded. Do not duplicate its
+  -- event on retry or count an unrelated actor-test link as the source link.
+  WITH added AS (
+    INSERT INTO public.ediel_message_events(company_id,ediel_message_id,message_id,event_type,event_status,message,payload,event_payload,created_by)
+    SELECT p_company_id,ack.id,ack.id,v.kind,v.state,v.message,v.details,v.details,p_actor_user_id
+    FROM (VALUES
+      ('linked','success','Ediel message länkat till processobjekt.',
+        jsonb_build_object('outboundRequestId',src.outbound_request_id,'switchRequestId',src.switch_request_id,
+          'gridOwnerDataRequestId',src.grid_owner_data_request_id,'partnerExportId',src.partner_export_id,
+          'customerId',src.customer_id,'siteId',src.site_id,'meteringPointId',src.metering_point_id,
+          'gridOwnerId',src.grid_owner_id,'relatedMessageId',src.id,'communicationRouteId',src.communication_route_id)),
+      ('failed','error','Status uppdaterad till failed.',jsonb_build_object('failureReason',failure)),
+      ('contrl_received','error','CONTRL kopplad till outbound men innehåller negativ kvittens.',
+        summary||jsonb_build_object('sourceEdielMessageId',src.id,'outboundRequestId',req.id,'switchRequestId',switch_id,
+          'gridOwnerDataRequestId',owner_id,'customerCaseId',cancellation_case_id))
+    ) v(kind,state,message,details)
+    WHERE NOT EXISTS (SELECT FROM public.ediel_message_events e WHERE e.company_id=p_company_id
+      AND e.ediel_message_id=ack.id AND e.event_type=v.kind
+      AND (v.kind<>'linked' OR e.payload->>'relatedMessageId'=src.id::text)
+      AND (v.kind<>'failed' OR e.payload->>'failureReason'=failure))
+    RETURNING event_type
+  ) SELECT EXISTS (SELECT FROM added WHERE event_type='contrl_received') INTO ack_finalized;
   RETURN receipt || jsonb_build_object('outboundRequest',CASE WHEN req.id IS NOT NULL THEN to_jsonb(req) END,
-    'requestRecovered',changed,'cancellationCaseId',cancellation_case_id);
+    'requestRecovered',changed,'cancellationCaseId',cancellation_case_id,'ackFinalized',ack_finalized);
 EXCEPTION WHEN lock_not_available THEN
   RAISE EXCEPTION 'ediel_contrl_decision_failed' USING ERRCODE = '23514';
 END;
