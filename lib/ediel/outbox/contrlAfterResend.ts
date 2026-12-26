@@ -9,7 +9,7 @@ export type ContrlDecision = 'first_received' | 'rejected'
 export type ContrlAfterResend = {
   ackMessageId: string; originalMessageId: string; outboxId: string; sendAttemptId: string | null
   context: Record<string, unknown>; decision: { outcome: ContrlDecision; note: string } | null
-  /** Beslutet om avvisning är sparat men har inte fått verkan på meddelandet än. */
+  /** Beslutet om avvisning är sparat men meddelandet eller en följdåtgärd återstår. */
   unfinished: boolean
 }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -33,13 +33,23 @@ export async function readContrlAfterResend(input: { companyId: string; outboxId
   const items = (Array.isArray(data) ? data : []).map(readCase).filter((item): item is ContrlAfterResend => item !== null)
   const rejected = items.filter(item => item.decision?.outcome === 'rejected')
   if (rejected.length === 0) return items
-  const messages = await tenantSelect(input.companyId, 'ediel_messages', 'id,direction,message_family,contrl_status,related_message_id,outbound_request_id,message_code,original_message_id')
+  const messages = await tenantSelect(input.companyId, 'ediel_messages', 'id,direction,message_family,status,contrl_status,related_message_id,outbound_request_id,message_code,original_message_id,validation_report')
     .in('id', rejected.flatMap(item => [item.originalMessageId, item.ackMessageId]))
   if (messages.error) throw messages.error
   const byId = new Map((messages.data ?? []).map(record).map(row => [row.id, row]))
-  const requestIds = rejected.flatMap(item => {
+  const stored = rejected.filter(item => !item.context.outboundMatch)
+  const events = new Set<string>()
+  if (stored.length) {
+    const result = await tenantSelect(input.companyId, 'ediel_message_events', 'ediel_message_id,payload')
+      .eq('event_type', 'contrl_received').in('ediel_message_id', stored.map(item => item.ackMessageId))
+    if (result.error) throw result.error
+    for (const event of (result.data ?? []).map(record)) {
+      events.add(`${event.ediel_message_id}:${record(event.payload).sourceEdielMessageId}`)
+    }
+  }
+  const requestIds = stored.flatMap(item => {
     const id = byId.get(item.originalMessageId)?.outbound_request_id
-    return !item.context.outboundMatch && typeof id === 'string' ? [id] : []
+    return typeof id === 'string' ? [id] : []
   })
   const appliedRequests = new Map<string, string>()
   if (requestIds.length) {
@@ -53,21 +63,25 @@ export async function readContrlAfterResend(input: { companyId: string; outboxId
   }
   const cancellations = rejected.filter(item => {
     const source = byId.get(item.originalMessageId)
-    return !item.context.outboundMatch && source?.message_code === 'Z03' && source.original_message_id
+    return source?.message_code === 'Z03' && source.original_message_id
   })
   const pending = cancellations.length
     ? await (await import('@/lib/customer-cases/db')).pendingDecidedContrlCancellations(input.companyId, cancellations.map(item => item.originalMessageId))
     : null
   function applied(item: ContrlAfterResend) {
     const original = byId.get(item.originalMessageId)
-    if (original?.direction !== 'outbound') return false
+    if (original?.direction !== 'outbound' || pending?.get(item.originalMessageId)?.ackId === item.ackMessageId) return false
     // Mejlvägen länkar från fil till svar. Den lagrade kvittensvägen länkar i andra riktningen.
     if (item.context.outboundMatch) return original.contrl_status === 'rejected' && original.related_message_id === item.ackMessageId
     const ack = byId.get(item.ackMessageId)
     const requestId = text(original.outbound_request_id)
-    return pending?.get(item.originalMessageId)?.ackId !== item.ackMessageId
-      && (!requestId || appliedRequests.get(requestId) === item.ackMessageId)
-      && original.contrl_status === 'failed' && ack?.direction === 'inbound' && ack.message_family === 'CONTRL' && ack.related_message_id === item.originalMessageId
+    const report = record(ack?.validation_report)
+    return (!requestId || appliedRequests.get(requestId) === item.ackMessageId)
+      && original.status === 'failed' && original.contrl_status === 'failed'
+      && ack?.direction === 'inbound' && ack.message_family === 'CONTRL' && ack.related_message_id === item.originalMessageId
+      && ack.status === 'failed' && ack.outbound_request_id === original.outbound_request_id
+      && report.wholeSourceRejected === true && report.matchedOutboundEdielMessageId === item.originalMessageId && report.ackOutcome === 'negative'
+      && events.has(`${item.ackMessageId}:${item.originalMessageId}`)
   }
   return items.map(item => ({ ...item, unfinished: item.decision?.outcome === 'rejected' && !applied(item) }))
 }
@@ -98,6 +112,27 @@ export async function decideContrlAfterResend(input: { companyId: string; ackMes
     const { applyDecidedContrlRejection } = await import('@/lib/inbound-mail/canonicalInboundAckStatusUpdater')
     const applied = await applyDecidedContrlRejection({ companyId: input.companyId, ackMessageId: input.ackMessageId, originalMessageId, context })
     if (!applied) return 'ediel_contrl_decision_failed'
+    // Fil och eventuellt annulleringsärende har redan fått verkan i samma transaktion.
+    // Efter ett avbrott kan bara det här beslutets aviseringsjobb återstå.
+    try {
+      const { pendingDecidedContrlCancellations, finishDecidedContrlCancellation } = await import('@/lib/customer-cases/db')
+      const readPending = async () => (await pendingDecidedContrlCancellations(input.companyId, [originalMessageId])).get(originalMessageId)
+      const pending = await readPending()
+      if (pending?.ackId === input.ackMessageId) {
+        const { getEdielMessageById } = await import('@/lib/ediel/db')
+        const [source, ack] = await Promise.all([originalMessageId, input.ackMessageId].map(id => getEdielMessageById(id, { companyId: input.companyId })))
+        if (!source || !ack || source.message_code !== 'Z03' || !source.original_message_id
+          || source.customer_id !== pending.row.customer_id || source.switch_request_id !== pending.row.supplier_switch_request_id
+          || (pending.row.site_id && pending.row.site_id !== source.site_id)
+          || (pending.row.metering_point_id && pending.row.metering_point_id !== source.metering_point_id)) {
+          return 'ediel_contrl_decision_failed'
+        }
+        await finishDecidedContrlCancellation(pending.row.id, source, ack)
+        if ((await readPending())?.ackId === input.ackMessageId) return 'ediel_contrl_decision_failed'
+      }
+    } catch {
+      return 'ediel_contrl_decision_failed'
+    }
   } else {
     const [{ processInboundAckMessage }, { getEdielMessageById }] = await Promise.all([import('@/lib/ediel/flows/inboundAckProcessing'), import('@/lib/ediel/db')])
     const message = await getEdielMessageById(input.ackMessageId, { companyId: input.companyId })
