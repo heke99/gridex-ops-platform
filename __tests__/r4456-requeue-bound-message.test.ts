@@ -1,6 +1,7 @@
 // r4456: NY.03, TR-05, TF-15
 // Ett affärsmeddelande som är bundet till sitt underlag köas om som samma fil. Databasen är riktig, uppgifterna påhittade.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyForwardMigration, isCaptured } from './helpers/forwardMigration'
@@ -9,6 +10,7 @@ import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteServiceClient'
 
 const MIGRATION = '20270120665001_ediel_requeue_keeps_origin'
+const DECISION = '20270120665101_decided_contrl_after_ack_deadline.sql'
 const io = vi.hoisted(() => ({ db: null as unknown as PGlite, before: false }))
 vi.mock('@/lib/supabase/service', () => {
   const client = pgliteServiceClient(() => io.db)
@@ -34,16 +36,17 @@ let serial = 0
 const PARTIES = `'NAD+FR+4000:160:SVK'NAD+DO+54321:160:SVK`
 const body: Record<string, string> = { Z09: `DTM+157:203001010000:203'CCI++Z13'CAV+Z27`, Z03: `DTM+92:203001010000:203'CCI++Z13'CAV+Z22`, Z08: `DTM+93:203001010000:203'CCI++Z13'CAV+Z23`,
   Z13: `CCI++Z13'CAV+S17`, Z18: `CCI++Z13'CAV+S17`, E73: `DTM+735:?+0100:406` }
-type Made = { n: number; message: string; outbox: string; intent: string; request: string; event: string; reference: string; raw: string; code: string }
+type Made = { n: number; message: string; outbox: string; intent: string; request: string; event: string; reference: string; raw: string; code: string; scope: string }
+const unh = (reference: string) => '1' + reference.slice(-13)
 /** Ett eget meddelande vars rad i utkorgen har misslyckats, utan att filen har lämnat oss. */
-async function failed(code: string, n = 1, over: { data?: string; app?: string } = {}): Promise<Made> {
-  const reference = `R${++serial}X${String(serial).padStart(4, '0')}`, family = code === 'E73' ? 'UTILTS' : 'PRODAT'
-  const raw = `UNB+UNOC:3+4000:ZZ+54321:ZZ+270120:0800+${reference}++23-DDQ-PRODAT'UNH+1${reference}+${family}:D:97A:UN:E2SE6A'BGM+${code}+D${reference}+9${PARTIES}'LIN+1++735999100000000001:::9'${body[code]}'UNT+9+1${reference}'UNZ+1+${reference}'`
-  const m = { n, message: randomUUID(), outbox: randomUUID(), intent: randomUUID(), request: randomUUID(), event: randomUUID(), reference, raw, code }
+async function failed(code: string, n = 1, over: { data?: string; app?: string; reference?: string; scope?: string } = {}): Promise<Made> {
+  const reference = over.reference ?? `R${++serial}X${String(serial).padStart(4, '0')}`, family = code === 'E73' ? 'UTILTS' : 'PRODAT'
+  const raw = `UNB+UNOC:3+4000:ZZ+54321:ZZ+270120:0800+${reference}++23-DDQ-PRODAT'UNH+${unh(reference)}+${family}:D:97A:UN:E2SE6A'BGM+${code}+D${reference}+9${PARTIES}'LIN+1++735999100000000001:::9'${body[code]}'UNT+9+${unh(reference)}'UNZ+1+${reference}'`
+  const m = { n, message: randomUUID(), outbox: randomUUID(), intent: randomUUID(), request: randomUUID(), event: randomUUID(), reference, raw, code, scope: over.scope ?? id(90) }
   await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,immutable_rendered_at,immutable_payload_hash,intent_id,outbound_request_id,source_operation_id,
       customer_id,site_id,metering_point_id,communication_route_id,route_profile_id,sender_ediel_id,receiver_ediel_id,interchange_reference,transaction_reference,application_reference,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot,grid_owner_data_request_id,created_by)
     values($1,$2,'production','outbound','edifact',$3,$4,'queued',$5::text,now(),encode(sha256(convert_to($5::text,'UTF8')),'hex'),$6,$7,$8::uuid::text,$9,$9,$9,$9,$9,'4000','54321',$10,'T1',$11,$9,$9,'PROV','1',repeat('a',64),'{}',$12,$13)`,
-  [m.message, company(n), family, code, raw, m.intent, m.request, m.event, id(90), reference, over.app ?? '23-DDQ-PRODAT', over.data ?? null, actor(n)])
+  [m.message, company(n), family, code, raw, m.intent, m.request, m.event, m.scope, reference, over.app ?? '23-DDQ-PRODAT', over.data ?? null, actor(n)])
   await seed(`insert into ediel_outbox(id,company_id,ediel_message_id,status,last_error,lock_key,message_family,message_code,environment,intent_id) values($1,$2,$3,'failed','prov','prov:'||$1::uuid::text,$4,$5,'production',$6)`, [m.outbox, company(n), m.message, family, code, m.intent])
   return m
 }
@@ -51,8 +54,8 @@ async function failed(code: string, n = 1, over: { data?: string; app?: string }
 const bindBrp = (m: Made) => seed(`insert into gridex_brp_changes.origins(event_id,company_id,intent_id,outbound_request_id,actor_user_id,message_id,payload_hash,basis,intent_binding)
   values($1,$2,$3,$4,$5,$6,encode(sha256(convert_to($7::text,'UTF8')),'hex'),jsonb_build_object('environment','production','customerId',$8::text,'siteId',$8::text,'meteringPointId',$8::text),
     jsonb_build_object('route',$8::text,'routeProfile',$8::text,'sender','4000','receiver','54321','interchange',$9::text,'transaction','T1'))`,
-[m.event, company(m.n), m.intent, m.request, actor(m.n), m.message, m.raw, id(90), m.reference])
-const z09b = async (n = 1) => { const m = await failed('Z09', n); await bindBrp(m); return m }
+[m.event, company(m.n), m.intent, m.request, actor(m.n), m.message, m.raw, m.scope, m.reference])
+const z09b = async (n = 1, over?: { reference?: string; scope?: string }) => { const m = await failed('Z09', n, over); await bindBrp(m); return m }
 const requeue = (m: Made, own: { companyId?: string; actorUserId?: string } = {}) =>
   requeueEdielOutboundWithNewInterchange({ companyId: company(m.n), outboxId: m.outbox, actorUserId: actor(m.n), reason: 'Adressen är rättad', ...own })
 const bound = async (m: Made) => (await rows<{ ok: boolean }>(`select gridex_brp_changes.message_binding_v1(m,o) ok from ediel_messages m join gridex_brp_changes.origins o on o.message_id=m.id where m.id=$1`, [m.message]))[0]?.ok
@@ -79,6 +82,11 @@ beforeAll(async () => {
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20270120656001_ediel_unsent_outbox_retry')
   await applyForwardMigration(io.db, '20270120656201_z09b_supply_start_notice_exemption')
+  // Den första bilden med 679001 togs före rättningen av kvittenslarmet.
+  const schema = createHash('sha256').update(readFileSync('supabase/schema.sql')).digest('hex')
+  if (schema === 'e4d9a55934e09931543624b18049804837e7afe069fa4fa9db494f90c6541a5a') {
+    await io.db.exec(readFileSync(`supabase/migrations/${DECISION}`, 'utf8'))
+  }
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   for (const n of [1, 2]) {
     await seed(`insert into companies(id,name,status) values($1,$2,'active')`, [company(n), `Bolag ${n}`])
@@ -104,6 +112,7 @@ it('före ändringen kan en Z09B inte köas om', async () => {
   } finally {
     io.before = false
     await applyForwardMigration(io.db, MIGRATION)
+    await applyForwardMigration(io.db, DECISION)
     await applyForwardMigration(io.db, '20270120675001_method_watch_after_resend')
   }
 }, 180_000)
@@ -186,24 +195,168 @@ it('en UTILTS-fil kräver också att motparten har godkänt en ny sändning', as
 })
 
 describe('nekande CONTRL efter en ny sändning', () => {
+  type Answer = { reference?: string; sender?: string; receiver?: string; ucm?: string; shared?: boolean | 'wrapped' | 'escaped' }
   /** Samma fil är sänd två gånger, och mottagaren nekar en av dem. */
-  async function rejectedTwice(n = 1, resent = true) {
-    const m = await z09b(n); await attempt(m, 'accepted')
+  async function rejectedTwice(n = 1, resent = true, overdue?: Answer) {
+    const m = await z09b(n, overdue && { scope: id(200 + n), reference: overdue.reference }); await attempt(m, 'accepted')
+    if (overdue) {
+      await seed('insert into customers(id,company_id) values($1,$2) on conflict do nothing', [m.scope, company(n)])
+      await seed(`insert into outbound_requests(id,company_id,customer_id,site_id,metering_point_id,communication_route_id,request_type,message_family,message_code,status,sent_at,source_type,source_id,operation_id,payload)
+        values($1,$2,$3,$3,$3,$3,'customer_masterdata','PRODAT','Z09','sent',now()-interval '1 hour','manual',$4,$5,'{"environment":"production"}')`, [m.request, company(n), m.scope, m.intent, m.event])
+      expect(await rows('select gridex_brp_changes.request_binding_v1(r,o) ok from outbound_requests r join gridex_brp_changes.origins o on r.id=o.outbound_request_id where r.id=$1', [m.request])).toEqual([{ ok: true }])
+      expect(await rows(`select gridex_record_inbound_overdue_task_v1($1,$2,'ack_overdue',now(),30) made`, [company(n), m.request])).toEqual([{ made: true }])
+    }
     if (resent) {
       await contact(m); await requeue(m)
       await seed(`insert into gridex_ediel_transport.attempts(id,message_id,company_id,environment,actor_user_id,owner,binding,entered_at,observed_at,provider_result,classification)
         values(gen_random_uuid(),$1,$2,'production',$3,'{"kind":"worker"}','{}',clock_timestamp(),clock_timestamp(),'{}','accepted')`, [m.message, company(n), actor(n)])
       await seed(`update ediel_outbox set status='sent',sent_at=clock_timestamp(),current_send_attempt_id=gen_random_uuid() where id=$1`, [m.outbox])
     }
-    const mail = randomUUID(), raw = `UNB+UNOC:3+54321:ZZ+4000:ZZ+270121:0800+C${m.reference}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${m.reference}+4000:ZZ+54321:ZZ+4'UNT+3+1'UNZ+1+C${m.reference}'`
+    const ref = m.reference.slice(0, 14), answerRef = 'C' + m.reference.slice(-13)
+    if (overdue?.shared) {
+      const peer = await failed('Z09', n, { reference: ref + 'B' })
+      if (overdue.shared !== true) {
+        const wire = peer.raw.replace(ref, ref.slice(0, 5) + (overdue.shared === 'wrapped' ? '\r\n' : '?') + ref.slice(5))
+        await seed(`update ediel_messages set raw_payload=$2,immutable_payload_hash=encode(sha256(convert_to($2,'UTF8')),'hex') where id=$1`, [peer.message, wire])
+      }
+      await attempt(peer, 'accepted')
+    }
+    const ucm = overdue?.ucm ? `UCM+${overdue.ucm}+PRODAT:D:97A:UN:E2SE6A+4'` : ''
+    const mail = randomUUID(), raw = `UNB+UNOC:3+54321:ZZ+4000:ZZ+270121:0800+${answerRef}'UNH+1+CONTRL:2:2:UN:EDIEL2'UCI+${ref}+${overdue?.sender ?? '4000'}:ZZ+${overdue?.receiver ?? '54321'}:ZZ+4'${ucm}UNT+${ucm ? 4 : 3}+1'UNZ+1+${answerRef}'`
     await seed(`insert into inbound_email_messages(id,company_id,environment) values($1,$2,'production')`, [mail, company(n)]).catch(() => undefined)
     await seed(`insert into customers(id,company_id) values($1,$2) on conflict do nothing`, [id(200 + n), company(n)]).catch(() => undefined)
     const receive = () => applyCanonicalInboundAckStatusUpdate({ companyId: company(n), environment: 'production', parsed: parseEdifactPayload(raw), inboundEmailMessageId: mail, meteringPointMatch: { status: 'unmatched', entityType: null, entityId: null } as never,
-      outboundMatch: { status: 'matched', entityType: 'ediel_message', entityId: m.message, candidates: [{ id: m.message, customer_id: null }] } as never })
+      outboundMatch: (overdue
+        ? { status: 'matched', entityType: 'outbound_request', entityId: m.request, correlatedOutboundMessageId: m.message, candidates: [{ id: m.request, customer_id: m.scope }] }
+        : { status: 'matched', entityType: 'ediel_message', entityId: m.message, candidates: [{ id: m.message, customer_id: null }] }) as never })
     return { m, receive }
   }
   const state = (m: Made) => rows(`select status,contrl_status,ack_outcome from ediel_messages where id=$1`, [m.message])
   const open = { status: 'sent', ack_outcome: null }
+  const request = (m: Made) => rows('select status,failure_reason from outbound_requests where id=$1 and company_id=$2', [m.request, company(m.n)])
+  async function overdueDecision(answer: Answer = {}) {
+    const { m, receive } = await rejectedTwice(1, true, answer)
+    const got = await receive()
+    expect(got).toMatchObject({ status: 'manual_review', matchStatus: 'negative_contrl_after_resend' })
+    expect(await request(m)).toEqual([{ status: 'waiting_attention', failure_reason: 'Ediel-kvittens saknas' }])
+    const decide = (outcome: 'rejected' | 'first_received' = 'rejected') => decideContrlAfterResend({
+      companyId: company(m.n), actorUserId: actor(m.n), ackMessageId: got.inboundEdielMessageId!, outcome, note: 'Besked per telefon',
+    })
+    return { m, decide, receive, ack: got.inboundEdielMessageId! }
+  }
+  it.each([
+    { reference: '12345678901234A' },
+    { reference: '12345678901235A', shared: true, ucm: unh('12345678901235A') },
+  ])('UCI med de första 14 tecknen identifierar en enda fil, med UCM vid behov ($reference)', async answer => {
+    const { m, decide } = await overdueDecision(answer)
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await request(m)).toMatchObject([{ status: 'syntax_rejected' }])
+    expect(await state(m)).toMatchObject([{ ack_outcome: 'negative' }])
+  })
+  it.each<Answer>([{ sender: '4999' }, { receiver: '59999' }, { ucm: 'FEL' }, { reference: '12345678901236A', shared: true },
+    { reference: '12345678901237A', shared: 'wrapped' }, { reference: '12345678901238A', shared: 'escaped' }])(
+    'UCI med fel part, fel UCM eller flera möjliga original avvisar inget (%j)', async answer => {
+      const { m, decide } = await overdueDecision(answer)
+      expect(await decide()).toBe('ediel_contrl_decision_failed')
+      expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
+      expect(await state(m)).toMatchObject([open])
+    })
+  it('ett produktionssvar i en testmiljö avvisar inget även när de sparade miljöerna är lika', async () => {
+    const { m, ack, decide } = await overdueDecision()
+    await seed(`update ediel_messages set environment='test' where id in ($1,$2)`, [m.message, ack])
+    expect(await decide()).toBe('ediel_contrl_decision_failed')
+    expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
+    expect(await state(m)).toMatchObject([open])
+  })
+  it('ett beslut om avvisning efter kvittenslarm och omsändning avvisar både begäran och rätt fil', async () => {
+    const { m, decide, ack, receive } = await overdueDecision()
+    // Avbrott direkt efter beslutet. En vanlig omläsning får fortfarande inte passera larmet.
+    await rows(`select gridex_decide_contrl_after_resend_v1($1,$2,$3,'rejected','Besked per telefon')`, [company(m.n), ack, actor(m.n)])
+    expect(await receive()).toMatchObject({ matchStatus: 'ack_exact_replay' })
+    expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
+    expect(await state(m)).toMatchObject([open])
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await request(m)).toMatchObject([{ status: 'syntax_rejected' }])
+    expect(await state(m)).toMatchObject([{ contrl_status: 'rejected', ack_outcome: 'negative' }])
+    // Ett omtag kan också slutföra avvisningen om bara begäran hann uppdateras.
+    await seed('update ediel_messages set contrl_status=null,ack_outcome=null,related_message_id=null where id=$1', [m.message])
+    expect(await decide()).toBe('contrl_rejected')
+    expect(await state(m)).toMatchObject([{ contrl_status: 'rejected', ack_outcome: 'negative' }])
+    expect(await decide()).toBe('contrl_rejected')
+  })
+  it('första filen mottagen ger ingen avvisning ens vid kvittenslarm eller nytt försök direkt mot databasen', async () => {
+    const { m, decide, ack } = await overdueDecision()
+    const attempt = () => rows(`select gridex_apply_negative_ack_to_latest_send_v1($1,$2,$3,'syntax_rejected',
+      array['queued','prepared','sent','syntax_rejected'],jsonb_build_object('decidedContrlId',$4::text),'prov',now()) result`, [company(m.n), m.request, m.message, ack])
+    expect(await attempt()).toEqual([{ result: 'status_mismatch' }])
+    expect(await decide('first_received')).toBe('contrl_first_received')
+    expect(await attempt()).toEqual([{ result: 'status_mismatch' }])
+    expect(await decide()).toBe('ediel_contrl_decision_made')
+    expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
+    expect(await state(m)).toMatchObject([open])
+  })
+  it.each([
+    ['waiting_attention', 'Z04 saknas'], ['waiting_attention', null], ['waiting_attention', 'Manuell utredning'],
+    ['confirmed', 'Ediel-kvittens saknas'], ['business_response_received', null], ['syntax_accepted', null],
+  ])('ett senare besked eller annat vänteskäl (%s, %s) lämnas kvar och beslutet visas inte som tillämpat', async (status, reason) => {
+    const { m, decide } = await overdueDecision()
+    await seed('update outbound_requests set status=$2,failure_reason=$3 where id=$1', [m.request, status, reason])
+    const before = await request(m)
+    expect(await decide()).toBe('ediel_contrl_decision_failed')
+    expect(await request(m)).toEqual(before)
+    expect(await state(m)).toMatchObject([open])
+    expect((await readContrlAfterResend({ companyId: company(m.n), outboxId: m.outbox }))[0].unfinished).toBe(true)
+  })
+  it.each(['ny fil', 'nytt försök', 'positiv kvittens'])('beslutet blir inaktuellt efter %s', async change => {
+    const { m, decide } = await overdueDecision()
+    if (change === 'ny fil') {
+      const next = await failed('Z09')
+      await seed(`update ediel_messages set outbound_request_id=$2,requeue_of_message_id=$3,status='sent',message_sent_at=now() where id=$1`, [next.message, m.request, m.message])
+    } else if (change === 'nytt försök') {
+      await seed('update ediel_outbox set current_send_attempt_id=gen_random_uuid() where id=$1', [m.outbox])
+    } else {
+      await seed(`update ediel_messages set ack_outcome='positive',contrl_status='accepted' where id=$1`, [m.message])
+    }
+    const before = await state(m)
+    expect(await decide()).toBe('ediel_contrl_decision_failed')
+    expect(await request(m)).toMatchObject([{ status: 'waiting_attention' }])
+    expect(await state(m)).toEqual(before)
+  })
+  it.each(['accepted', 'received'])('en direkt träff med ett senare positivt svar (%s) får inte ge sken av avvisning', async status => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    await seed(`update ediel_messages set ack_outcome=$2,contrl_status=$3 where id=$1`, [m.message, status === 'received' ? null : 'positive', status])
+    const before = await state(m)
+    expect(await decideContrlAfterResend({ companyId: company(1), actorUserId: actor(1), ackMessageId: got.inboundEdielMessageId!, outcome: 'rejected', note: 'Besked per telefon' })).toBe('ediel_contrl_decision_failed')
+    expect(await state(m)).toEqual(before)
+  })
+  it('ett mejlbesked kan inte slutföra två avvisningar för samma fil', async () => {
+    const { m, receive } = await rejectedTwice(), got = await receive(), second = randomUUID()
+    const c = company(m.n), ack = got.inboundEdielMessageId!
+    await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at)
+      select $2,company_id,environment,direction,message_standard,message_family,message_code,status,replace(raw_payload,$3,$4),now()
+      from ediel_messages where id=$1`, [ack, second, 'C' + m.reference, 'D' + m.reference])
+    await rows(`select gridex_hold_contrl_after_resend_v1($1,$2,$3,null,payload->'context') from ediel_manual_review_items
+      where company_id=$1 and ediel_message_id=$4 and issue_type='ediel_contrl_after_resend'`, [c, second, m.message, ack])
+    const decide = (ackMessageId: string) => decideContrlAfterResend({ companyId: c, actorUserId: actor(m.n), ackMessageId, outcome: 'rejected', note: 'Besked per telefon' })
+    expect(await decide(ack)).toBe('contrl_rejected')
+    expect(await decide(second)).toBe('ediel_contrl_decision_failed')
+    const items = await readContrlAfterResend({ companyId: c, outboxId: m.outbox })
+    expect(items.find(item => item.ackMessageId === ack)?.unfinished).toBe(false)
+    expect(items.find(item => item.ackMessageId === second)?.unfinished).toBe(true)
+  })
+  it('på den lagrade kvittensvägen krävs failed och just den inkommande kvittensens länk till filen', async () => {
+    const { m, receive } = await rejectedTwice(), got = await receive()
+    const c = company(m.n), ack = got.inboundEdielMessageId!
+    await seed(`update ediel_manual_review_items set payload=jsonb_set(payload,'{context}','{}') where ediel_message_id=$1`, [ack])
+    await rows(`select gridex_decide_contrl_after_resend_v1($1,$2,$3,'rejected','Besked per telefon')`, [c, ack, actor(m.n)])
+    const unfinished = async () => (await readContrlAfterResend({ companyId: c, outboxId: m.outbox }))[0].unfinished
+    // Den lagrade kvittensvägen länkar svaret till originalet och sätter failed på originalet.
+    expect(await unfinished()).toBe(true)
+    await seed(`update ediel_messages set status='failed',contrl_status='failed' where id=$1`, [m.message])
+    expect(await unfinished()).toBe(false)
+    await seed('update ediel_messages set related_message_id=null where id=$1', [ack])
+    expect(await unfinished()).toBe(true)
+  })
   it('avvisar inget förrän en person har avgjort att innehållet avvisas', async () => {
     const { m, receive } = await rejectedTwice(), before = await state(m)
     expect(before).toMatchObject([open])
