@@ -221,6 +221,14 @@ it('mätvärden: flera filer och en rättad serie ger ett gällande värde per t
     .toEqual(companies.flatMap(c => [{ company_id: c.id, direction: 'consumption', n: 72, kwh: 72 * c.n + 24, billing_status: 'billable', billing_gate_status: 'eligible' },
       { company_id: c.id, direction: 'production', n: 288, kwh: 72 * (c.n - 1), billing_status: 'billable', billing_gate_status: 'eligible' }]))
   expect(await rows('select issue_type from ediel_unresolved_items')).toEqual([])
+  // De fyra filerna har fått var sitt CONTRL och de sju serierna var sitt APERAK. Varje svar ligger en gång i utkorgen.
+  for (const c of companies) {
+    expect(await replies(c, 'E66')).toEqual([{ family: 'APERAK', outcome: 'positive', n: 7, foreign: 0 }, { family: 'CONTRL', outcome: 'positive', n: 4, foreign: 0 }])
+    expect(await rows(`select count(distinct substring(a.raw_payload from 'RFF[+]ACW:([^'']+)'))::int series from ediel_messages a join ediel_messages m on m.id=a.related_message_id
+      where a.company_id=$1 and a.message_family='APERAK' and a.direction='outbound' and m.message_code='E66'`, [c.id])).toEqual([{ series: 7 }])
+    expect(await rows(`select count(*)::int n,count(distinct o.ediel_message_id)::int messages from ediel_outbox o join ediel_messages a on a.id=o.ediel_message_id join ediel_messages m on m.id=a.related_message_id
+      where o.company_id=$1 and a.direction='outbound' and m.message_code='E66'`, [c.id])).toEqual([{ n: 11, messages: 11 }])
+  }
   const before = await Promise.all(companies.map(companyRows))
   await engine(2)
   expect(await Promise.all(companies.map(companyRows))).toEqual(before)
