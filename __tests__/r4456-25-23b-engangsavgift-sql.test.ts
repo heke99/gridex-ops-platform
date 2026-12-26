@@ -25,6 +25,7 @@ beforeAll(async () => {
   await applyForwardMigration(db, '20270120661031_once_fee_on_replacement_invoice')
   await applyForwardMigration(db, '20270120668001_once_fee_locked_on_one_run')
   await applyForwardMigration(db, '20270120670001_one_charge_per_event')
+  await applyForwardMigration(db, '20270120670301_zero_fee_needs_no_receipt')
 }, 180_000)
 afterAll(closeUnderlayDatabase)
 beforeEach(async () => { await seed('delete from public.contract_charge_ledger'); await resetUnderlays() })
@@ -159,5 +160,26 @@ describe('25.30: två avgifter med samma kod', () => {
     await expect(lock(run)).rejects.toMatchObject({ code: '23514', message: 'once_fee_duplicate_key' })
     await expect(lockPricingPreview({ companyId: A, pricingRunId: run })).rejects.toMatchObject({ name: 'PricingLockRefusedError', message: DUPLICATE_ONCE_FEE_LOCK_MESSAGE })
     expect([await runStatus(run), await ledger()]).toEqual(['success', []])
+  })
+})
+
+describe('25.30b: en avgift på 0 kr', () => {
+  const line = (amount: number, lifecycle = 'once_per_contract') => ({ type: 'start_fee', name: `Startavgift ${amount}`, amount, metadata: { lifecycle, component_key: 'start_fee', event: 'x' } })
+  it.each(['once_per_contract', 'event_only'])('stoppar inte låsningen och tar inte kvittensen från den riktiga avgiften (%s)', async lifecycle => {
+    const first = await save(await month(11), 11, [line(0, lifecycle), line(100, lifecycle), line(0, lifecycle)]); await lock(first)
+    expect(await ledger()).toEqual([{ component_key: 'start_fee', pricing_run_id: first, amount: 100 }])
+    // En ny 0-rad nekas inte av den gamla kvittensen, men en riktig avgift gör det.
+    await lock(await save(await month(12), 12, [line(0, lifecycle)]))
+    await expect(lock(await save(await month(10), 10, [line(100, lifecycle)]))).rejects.toMatchObject({ message: 'once_fee_already_charged' })
+    expect(await ledger()).toHaveLength(1)
+  })
+  it('hindrar inte ett annat bolags avgift och visas inte igen efter första perioden', async () => {
+    const config = async (first: boolean) => (await resolvePricingConfiguration({ companyId: A, contract: null, underlay: { companyId: A, contractId: own.contract, priceArea: 'SE3', quantityKwh: 100, periodStart: '2026-11-01', periodEnd: '2026-12-01', isFirstContractPeriod: first,
+      pricingSnapshot: { base_price_components: [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: 1 }], price_components: [{ component_code: 'koppling', component_reference: 'koppling_ref', component_type: 'addon', name: 'Koppling', amount: 0, unit: 'sek_once', calculation_type: 'fixed_once', metadata: { lifecycle: 'once_per_contract' } }] } } as unknown as BillingUnderlayInput })).priceComponents.length
+    expect([await config(true), await config(false)]).toEqual([1, 0])
+    await lock(await save(await month(11), 11, [line(0)]))
+    const theirs = await price(await month(11, foreign), 11, 'recurring', foreign); await lock(theirs.run, foreign.company)
+    expect(await ledger()).toEqual([])
+    expect(await rows(`select company_id, amount_ex_vat::float8 amount from public.contract_charge_ledger`)).toEqual([{ company_id: foreign.company, amount: 199 }])
   })
 })

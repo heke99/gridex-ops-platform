@@ -99,3 +99,39 @@ it('25.30: delivers in the order the events were due, whatever order the claim r
   await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 2 })
   expect(m.transport.mock.calls.map(([call]) => JSON.parse(call.body).data.status)).toEqual(['sent', 'paid'])
 })
+
+// r4456: 25.30b
+describe('25.30b: a later delivery waits for the earlier one about the same invoice', () => {
+  const at = (row: Record<string, unknown>) => Date.parse(String(row.next_attempt_at))
+  const row = (id: string, second: number, more: Record<string, unknown> = {}) => ({ ...m.deliveries[1], id, next_attempt_at: `2026-01-01T00:15:0${second}Z`, waits_for: null,
+    payload: { ...m.deliveries[1].payload as object, data: { status: id } }, ...more }) as Record<string, unknown>
+  const sentTo = () => m.transport.mock.calls.map(([call]) => JSON.parse(call.body).data.status)
+  const down = () => m.transport.mockResolvedValueOnce({ status: 503, ok: false, body: 'down' })
+
+  it('is held when the earlier one fails in the same run, and goes when that one is delivered', async () => {
+    m.deliveries = [row('sent', 0), row('paid', 1, { waits_for: 'sent' }), row('other', 2)]
+    down()
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ processed: 2, sent: 1, failed: 1, released: 1 })
+    expect(sentTo()).toEqual(['sent', 'other'])
+    expect(m.deliveries[1]).toMatchObject({ status: 'queued', attempts: 0, locked_by: null, locked_at: null })
+    expect(at(m.deliveries[1])).toBeGreaterThan(at(m.deliveries[0]))
+    for (const delivery of m.deliveries.slice(0, 2)) delivery.next_attempt_at = `2026-01-01T00:20:0${delivery.id === 'sent' ? 0 : 1}Z`
+    await dispatchDueWebhookDeliveries()
+    expect(sentTo()).toEqual(['sent', 'other', 'sent', 'paid'])
+  })
+  it.each([['processing', 0], ['failed', 1], ['queued', 0]])('is held while the earlier one is %s elsewhere, and does not become due at once', async (status, attempts) => {
+    m.deliveries = [row('sent', 0, { status, attempts, next_attempt_at: status === 'processing' ? '2026-01-01T00:00:00Z' : new Date(Date.now() + 300_000).toISOString(), locked_at: new Date().toISOString() }), row('paid', 1, { waits_for: 'sent' })]
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ processed: 0, released: 1 })
+    expect(sentTo()).toEqual([])
+    expect(at(m.deliveries[1])).toBeGreaterThan(Date.now() + 50_000)
+  })
+  it.each(['sent', 'dead_letter', 'skipped', 'delivery_uncertain'])('goes when the earlier one is %s', async status => {
+    m.deliveries = [row('sent', 0, { status }), row('paid', 1, { waits_for: 'sent' })]
+    await expect(dispatchDueWebhookDeliveries()).resolves.toMatchObject({ sent: 1, released: 0 })
+  })
+  it('keeps its own attempts when it is held on a retry', async () => {
+    m.deliveries = [row('sent', 0, { status: 'processing', locked_at: new Date().toISOString() }), row('paid', 1, { waits_for: 'sent', status: 'failed', attempts: 2 })]
+    await dispatchDueWebhookDeliveries()
+    expect(m.deliveries[1]).toMatchObject({ status: 'failed', attempts: 2 })
+  })
+})

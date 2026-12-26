@@ -324,6 +324,8 @@ async function filterComponentsForBillingLifecycle(input: {
     if (!componentRunsInPeriod(component, input.underlay)) return false;
     const lifecycle = stringValue(component.metadata?.lifecycle);
     if (isOnceComponent(component) && alreadyCharged.has(componentChargeKey(component))) return false;
+    // En avgift på 0 kr har ingen kvittens. Raden visas bara i avtalets första period.
+    if (isOnceComponent(component) && component.amount === 0 && input.underlay.isFirstContractPeriod === false) return false;
     if (lifecycle === "event_only") {
       const event = stringValue(component.metadata?.event);
       return Boolean(event && events.has(event));
