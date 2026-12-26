@@ -10,7 +10,7 @@ import { invoiceFileHandoffMessage } from '@/lib/billing/invoiceFileHandoff'
 import InvoiceFileHandoffControl from '@/app/admin/billing/InvoiceFileHandoffControl'
 
 vi.mock('@/app/admin/billing/invoice-files/handoffActions', () => ({ changeInvoiceFileHandoffAction: async () => undefined }))
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120664001_invoice_file_handoff', '20270120670101_partner_invoice_event_order'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 beforeEach(async () => { await openInvoiceGates(); await db.exec("update public.customers set customer_type='private'") })
 
 const PROVIDERS = ['file_export', 'nordfin'] as const
@@ -82,6 +82,9 @@ async function partner(n = 1) {
 }
 const deliveries = async (n = 1) => (await db.query<{ status: string; wait: number; invoice: string }>(`select status,round(extract(epoch from next_attempt_at-now())/60)::int wait,payload#>>'{data,status}' invoice
   from public.webhook_deliveries where company_id=$1 and event_type='invoice.updated' order by created_at,id`, [id(n)])).rows
+const pay = (n: number) => db.query(`update public.customer_invoices set status='paid',paid_at=now(),updated_at=now()+interval '1 second' where id=$1`, [invoiceId(n)])
+/** Ordningen som partnern får händelserna i. */
+const order = async (n = 1) => (await db.query<{ s: string }>(`select payload#>>'{data,status}' s from public.webhook_deliveries where company_id=$1 and event_type='invoice.updated' and status='queued' order by next_attempt_at`, [id(n)])).rows.map(r => r.s)
 
 describe('two files in the same month', () => {
   const two = async () => {
@@ -156,14 +159,40 @@ describe('the event to a partner', () => {
     expect(await deliveries()).toEqual([{ status: 'skipped', wait: 15, invoice: 'sent' }])
     expect(await deliveries(2)).toEqual([{ status: 'queued', wait: 15, invoice: 'sent' }])
   })
-  it('that has been delivered closes undo, and later changes go out at once', async () => {
+  it('that has been delivered closes undo, and a change made while it waits comes after it', async () => {
     await approved(); const f = await file(); await partner(); await fetch(f); await confirm(f)
     await db.exec('savepoint start_point')
     await db.query(`update public.webhook_deliveries set status='sent',attempts=1 where company_id=$1`, [id(1)])
     expect(await refused(() => undo(f))).toBe('invoice_file_handoff_undo_closed')
     await db.exec('rollback to savepoint start_point')
-    await db.query(`update public.customer_invoices set status='paid',paid_at=now(),updated_at=now()+interval '1 second' where id=$1`, [invoiceId(1)])
+    await pay(1)
+    expect(await order()).toEqual(['sent', 'paid'])
+    // Nästa ändring kommer sist, och en betalning efter ångertiden väntar inte.
+    await db.query(`update public.customer_invoices set due_date='2026-04-01',updated_at=now()+interval '2 seconds' where id=$1`, [invoiceId(1)])
+    expect((await order()).slice(0, 2)).toEqual(['sent', 'paid'])
+    expect(await order()).toHaveLength(3)
+    await db.exec('rollback to savepoint start_point')
+    await db.query(`update public.webhook_deliveries set next_attempt_at=now()-interval '1 minute' where company_id=$1`, [id(1)])
+    await pay(1)
     expect(await deliveries()).toContainEqual({ status: 'queued', wait: 0, invoice: 'paid' })
+    expect(await order()).toEqual(['sent', 'paid'])
+  })
+  it('a payment in another company is not held by it', async () => {
+    await approved(); await approved(2)
+    const f = await file(), other = await file(2); await partner(); await partner(2)
+    await fetch(f); await confirm(f); await fetch(other, 2); await confirm(other, 2)
+    await db.query(`update public.webhook_deliveries set next_attempt_at=now()-interval '1 minute' where company_id=$1`, [id(2)])
+    await pay(2)
+    expect(await deliveries(2)).toContainEqual({ status: 'queued', wait: 0, invoice: 'paid' })
+    expect(await deliveries()).toEqual([{ status: 'queued', wait: 15, invoice: 'sent' }])
+  })
+  it('undo also stops a change made while it waits', async () => {
+    await approved(); const f = await file(); await partner(); await fetch(f); await confirm(f)
+    await db.query(`update gridex_invoice_file_archive.handoffs set confirmed_at=now()-interval '1 second'`)
+    await db.query(`update public.customer_invoices set due_date='2026-04-01',updated_at=now()+interval '1 second' where id=$1`, [invoiceId(1)])
+    expect((await deliveries()).map(d => d.status)).toEqual(['queued', 'queued'])
+    await undo(f)
+    expect((await deliveries()).map(d => d.status)).toEqual(['skipped', 'skipped'])
   })
 })
 

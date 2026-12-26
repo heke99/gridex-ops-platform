@@ -1,12 +1,12 @@
 // r4456, 25.23b: engångsavgiften tas ut exakt en gång även när första fakturan krediteras eller priset släpps.
 // Prismotorn läser kvittensen i samma databas som låsningen skriver den i.
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { A, ACTOR, bootUnderlayDatabase, closeUnderlayDatabase, db, foreign, manual, own, resetUnderlays, rows, seed, service, uuid } from './helpers/billingUnderlayFixture'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { pgliteServiceClient } from './helpers/pgliteServiceClient'
 import { calculatePriceComponents } from '@/lib/pricing/priceComponentCalculator'
 import { lockPricingPreview } from '@/lib/pricing/engine'
-import { ONCE_FEE_ALREADY_CHARGED_MESSAGE } from '@/lib/pricing/lockRefusal'
+import { DUPLICATE_ONCE_FEE_LOCK_MESSAGE, ONCE_FEE_ALREADY_CHARGED_MESSAGE } from '@/lib/pricing/lockRefusal'
 import { resolvePricingConfiguration } from '@/lib/pricing/priceSourceResolver'
 import type { BillingUnderlayInput } from '@/lib/pricing/types'
 
@@ -24,6 +24,7 @@ beforeAll(async () => {
   await db.exec(`select set_config('request.jwt.claims', '{"role":"service_role"}', false)`)
   await applyForwardMigration(db, '20270120661031_once_fee_on_replacement_invoice')
   await applyForwardMigration(db, '20270120668001_once_fee_locked_on_one_run')
+  await applyForwardMigration(db, '20270120670001_one_charge_per_event')
 }, 180_000)
 afterAll(closeUnderlayDatabase)
 beforeEach(async () => { await seed('delete from public.contract_charge_ledger'); await resetUnderlays() })
@@ -106,4 +107,57 @@ it('25.23c: två låsningar för samma avtal väntar på varandra', async () => 
     expect(await rows(`with key as (select hashtextextended('contract_charge:' || $1::text || ':' || $2::text, 0) k)
       select mode, granted from pg_locks, key where locktype = 'advisory' and objsubid = 1 and classid::bigint = ((k >> 32) & 4294967295) and objid::bigint = (k & 4294967295)`, [A, own.contract])).toEqual([{ mode: 'ExclusiveLock', granted: true }])
   } finally { await db.exec('rollback') }
+})
+
+/** En brytavgift på ett underlag där händelsen har inträffat. Raderna sparas och låses som ovan. */
+async function eventPrice(underlayId: string, m: number, event = 'early_termination', codes = ['break_fee']) {
+  const underlay = { companyId: A, contractId: own.contract, billingUnderlayId: underlayId, priceArea: 'SE3', quantityKwh: 100, periodStart: `2026-${m}-01`, periodEnd: `2026-${m + 1}-01`, contractEvent: event,
+    pricingSnapshot: { billing_event: event, base_price_components: [{ source_type: 'fixed', weight_percent: 100, fixed_price_sek_per_kwh: 1 }], price_components: codes.map(code => (
+      { component_code: code, component_reference: code, component_type: 'break_fee', name: 'Brytavgift', amount: 500, unit: 'sek_event', calculation_type: 'event_only', lifecycle: 'event_only', metadata: { lifecycle: 'event_only', event, conditions: {} } })) } } as unknown as BillingUnderlayInput
+  const config = await resolvePricingConfiguration({ companyId: A, underlay, contract: null })
+  const { lines } = calculatePriceComponents({ underlay, components: config.priceComponents, baseAmountExVat: 100, vatRate: 0.25 })
+  return { run: await save(underlayId, m, lines.map(line => ({ type: line.lineType, name: line.description, amount: line.amountExVat, metadata: line.metadata }))), amounts: lines.map(line => line.amountExVat) }
+}
+async function save(underlayId: string, m: number, lines: Array<{ type: string; name: string; amount: number; metadata: unknown }>) {
+  const run = uuid(serial++)
+  await seed(`insert into public.pricing_runs(id, company_id, billing_underlay_id, customer_id, status, billing_period_start, billing_period_end) values ($1, $2, $3, $4, 'success', $5, $6)`, [run, A, underlayId, own.id, `2026-${m}-01`, `2026-${m}-30`])
+  for (const line of lines) await seed(`insert into public.pricing_preview_lines(company_id, pricing_run_id, billing_underlay_id, line_type, description, quantity, unit, unit_price_ex_vat, amount_ex_vat, vat_rate, vat_amount, amount_inc_vat, sort_order, metadata)
+    values ($1, $2, $3, $4, $5, 1, 'st', $6::numeric, $6::numeric, 0.25, $6::numeric * 0.25, $6::numeric * 1.25, 1, $7)`, [A, run, underlayId, line.type, line.name, line.amount, JSON.stringify(line.metadata)])
+  return run
+}
+
+describe('25.30: en händelse ger en avgift', () => {
+  it('inte en till på nästa underlag, men en annan händelse har sin egen', async () => {
+    const first = await eventPrice(await month(11), 11); await lock(first.run)
+    expect(first.amounts).toEqual([500])
+    expect((await eventPrice(await month(12), 12)).amounts).toEqual([])
+    const other = await eventPrice(await month(10), 10, 'other_event'); await lock(other.run)
+    expect(other.amounts).toEqual([500])
+    expect(await ledger()).toHaveLength(2)
+  })
+  it('inte två när båda underlagen räknades före låsningen', async () => {
+    const first = await eventPrice(await month(11), 11), second = await eventPrice(await month(12), 12)
+    expect([first.amounts, second.amounts]).toEqual([[500], [500]])
+    await lock(first.run)
+    await expect(lock(second.run)).rejects.toMatchObject({ code: '23514', message: 'once_fee_already_charged' })
+  })
+  it('en gång på ersättningen när fakturan är krediterad', async () => {
+    const original = await month(11)
+    await lock((await eventPrice(original, 11)).run)
+    await seed(`select gridex_billing_source.replace_underlay_v1($1, $2, null, 'invoice_credited', $3)`, [A, original, ACTOR])
+    const second = await eventPrice(await month(11), 11); await lock(second.run)
+    expect(second.amounts).toEqual([500])
+    expect(await ledger()).toEqual([{ component_key: 'break_fee', pricing_run_id: second.run, amount: 500 }])
+    expect((await eventPrice(await month(12), 12)).amounts).toEqual([])
+  })
+})
+
+describe('25.30: två avgifter med samma kod', () => {
+  it('ger en begriplig text när en äldre beräkning låses, och inget sparas', async () => {
+    const line = (name: string) => ({ type: 'addon', name, amount: 100, metadata: { lifecycle: 'once_per_contract', component_key: 'optional_1' } })
+    const run = await save(await month(11), 11, [line('Koppling'), line('Besök')])
+    await expect(lock(run)).rejects.toMatchObject({ code: '23514', message: 'once_fee_duplicate_key' })
+    await expect(lockPricingPreview({ companyId: A, pricingRunId: run })).rejects.toMatchObject({ name: 'PricingLockRefusedError', message: DUPLICATE_ONCE_FEE_LOCK_MESSAGE })
+    expect([await runStatus(run), await ledger()]).toEqual(['success', []])
+  })
 })
