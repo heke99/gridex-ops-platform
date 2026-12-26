@@ -601,13 +601,22 @@ assert e['price_series_inspection_schema'] is (sys.argv[1] in ('3','4','5','6','
 assert e['s1_identity_schema'] is s1_profile
 functions,relations,objects,readers=(549,22,1223,312) if collection15_profile else (517,22,1151,301) if collection14_profile else (515,22,1145,300) if collection13_profile else (491,22,1097,289) if collection12_profile else (476,22,1065,282) if collection11_profile else (423,22,953,265) if replies_profile else (420,22,947,262) if corrected_profile else (414,22,935,259) if recipient_profile else (409,22,925,255) if basis_profile else (395,22,893,241) if reception_profile else (390,22,883,240) if z02_profile else (389,22,881,239) if s1_profile else (386,22,875,236) if bgm_profile else (384,22,871,235) if guard_profile else (383,18,864,235)
 assert e['declaration_guard_schema'] is guard_profile
-assert len(e['reader_names'])==readers and len(e['relation_keys'])==relations and len(e['names'])==functions and len(e['function_keys'])==functions+(1 if collection12_profile else 0)
+# Require each approved overload by signature, including the original versions.
+overloads={}
 if collection12_profile:
- # The only name with two definitions, and exactly these two.
- twice={}
- for key in e['function_keys']:twice.setdefault(key[0]+'.'+key[2].split('(')[0],set()).add(key[2])
- assert {name:keys for name,keys in twice.items() if len(keys)>1}=={'gridex_ack_authority.prodat_physical_source_projection_version_v1':
-  {'prodat_physical_source_projection_version_v1()','prodat_physical_source_projection_version_v1(text)'}}
+ overloads['gridex_ack_authority.prodat_physical_source_projection_version_v1']={
+  'prodat_physical_source_projection_version_v1()','prodat_physical_source_projection_version_v1(text)'}
+if collection15_profile:
+ overloads['gridex_utilts_issuer.read_v1']={'read_v1(uuid, uuid)','read_v1(uuid, uuid, text)'}
+ overloads['gridex_ack_authority.read_outbound_originals_v1']={
+  'read_outbound_originals_v1(uuid, text)','read_outbound_originals_v1(uuid, text, uuid)'}
+ overloads['gridex_utilts_binding.stored_contract_tokens_v1']={
+  'stored_contract_tokens_v1(uuid, uuid, text)','stored_contract_tokens_v1(uuid, uuid, text, boolean)'}
+assert len(e['reader_names'])==readers and len(e['relation_keys'])==relations and len(e['names'])==functions
+assert len(e['function_keys'])==functions+len(overloads)
+signatures={}
+for key in e['function_keys']:signatures.setdefault(key[0]+'.'+key[2].split('(')[0],set()).add(key[2])
+assert {name:keys for name,keys in signatures.items() if len(keys)>1}==overloads
 assert len(e['canonical_selection'])==objects
 assert e['sha'](e['json'].dumps(e['canonical_selection'],sort_keys=True,separators=(',',':'))) == sys.argv[2]
 assert 'gridex_ediel_transport.accepted_source_projection_current_v1' in e['reader_names']
@@ -744,14 +753,23 @@ if guard_profile:
   assert compare({**expected,key:expected[key]+'\nchanged guard object'})
 dependency_fingerprint=e['dependency_catalog_fingerprint']
 baseline_dependency_hash=dependency_fingerprint(expected)
-assert baseline_dependency_hash==('03e58bab8ebc81626bacd12b8a5f6d05df0f0a791e83f21634e658951000b2c3' if collection14_profile
+assert baseline_dependency_hash==('c3330bc7511214f1e6e56e9d41d58a5581cdd680705c0236fe839f36020a0d41' if collection15_profile
+ else '03e58bab8ebc81626bacd12b8a5f6d05df0f0a791e83f21634e658951000b2c3' if collection14_profile
  else '9d45a84c1e6a2ddf653e3131670a22f3f425a512d89be3fb9886d31506a40360' if collection13_profile
  else 'd361e2abad5336de57313ae7d082b48ace6501483598d10d9deccf0bef0378fc')
 rejection_table=e['e50_rejection_table']
 assert rejection_table in e['e66_dependency_keys']
 old_table=expected[rejection_table].replace(", 'UTILTS_E66_DELIVERY_END_AFTER_REGISTRATION'::text",'')
 assert old_table!=expected[rejection_table]
-before_14=dict(expected)
+before_15=dict(expected)
+if collection15_profile:
+ # Only these three additional rejection reasons differ from the collection 14 table.
+ reasons=", 'UTILTS_DGI_OBJECT_NOT_ASSIGNED'::text, 'UTILTS_DGI_PRODUCT_NOT_ASSIGNED'::text, 'UTILTS_DGI_PERIOD_NOT_ASSIGNED'::text"
+ assert before_15[rejection_table].count(reasons)==1
+ before_15[rejection_table]=before_15[rejection_table].replace(reasons,'')
+ assert dependency_fingerprint(before_15)=='03e58bab8ebc81626bacd12b8a5f6d05df0f0a791e83f21634e658951000b2c3'
+ old_table=old_table.replace(reasons,'')
+before_14=dict(before_15)
 if collection14_profile:
  # Exactly the two reasons for a number that the same sender has already used differ from the preceding capture.
  reasons=", 'UTILTS_ISSUER_MESSAGE_REFERENCE_DUPLICATE'::text, 'UTILTS_ISSUER_TRANSACTION_REFERENCE_DUPLICATE'::text"
