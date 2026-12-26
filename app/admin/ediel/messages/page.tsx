@@ -152,8 +152,8 @@ function messageListHref(filters: MessageFilters, cursor?: MessageCursor) {
 const messageListColumns = 'id,company_id,direction,status,message_family,message_code,message_version,application_reference,external_reference,transaction_reference,interchange_reference,created_at'
 const factKeys = ['messageVersion', 'transactionReference', 'transactionId', 'interchangeReference'] as const
 const factColumns = ['id',
- ...factKeys.map((key) => `runtime_${key}:parsed_payload->utiltsRuntimeFacts->>${key}`),
- ...factKeys.map((key) => `metering_${key}:parsed_payload->normalizedMeteringPayload->>${key}`),
+ ...factKeys.map((key) => `runtime_${key.toLowerCase()}:parsed_payload->utiltsRuntimeFacts->>${key}`),
+ ...factKeys.map((key) => `metering_${key.toLowerCase()}:parsed_payload->normalizedMeteringPayload->>${key}`),
 ].join(',')
 
 /** Äldre meddelanden saknar version eller referens i egna kolumner. Bara för dem läses uppgiften ur det tolkade innehållet. */
@@ -167,7 +167,7 @@ async function withParsedReferences(companyId: string | null, messages: EdielMes
  return messages.map((message) => {
   const row = facts.get(message.id)
   if (!row) return message
-  const read = (prefix: string) => Object.fromEntries(factKeys.map((key) => [key, row[`${prefix}_${key}`]]))
+  const read = (prefix: string) => Object.fromEntries(factKeys.map((key) => [key, row[`${prefix}_${key.toLowerCase()}`]]))
   return { ...message, parsed_payload: { utiltsRuntimeFacts: read('runtime'), normalizedMeteringPayload: read('metering') } }
  })
 }

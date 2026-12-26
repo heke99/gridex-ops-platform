@@ -64,7 +64,7 @@ export async function readyNextDurableE66(
   const sourceId = claim.sourceId
   onClaim?.(sourceId, claim.leaseToken)
   const lease = { ...nativeScope, p_source: sourceId, p_lease: claim.leaseToken }
-  if (claim.replaced === true) return { state: await finishReplacedE66(lease), sourceId }
+  if (claim.replaced === true) return { state: await finishReplacedE66(lease, Date.now() + limits.budgetMs - (performance.now() - started)), sourceId }
   const loaded = await rpc('gridex_read_e66_readiness_batch_v1', { ...lease, p_limit: limits.maxValues })
   if (loaded.error) throw new Error(`e66_readiness_batch_failed:${loaded.error.message}`)
   const batch = asRecord(loaded.data)
