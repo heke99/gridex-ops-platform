@@ -282,7 +282,7 @@ export default async function ContractSigningPage({
             ) : null}
             {newAgreementNeeded ? (
               <p role="alert" className="mt-4 rounded-2xl bg-red-100 p-3 text-sm text-red-900">
-                Avtalet är inte signerat. Det innehåller en fakturaavgift som inte får finnas i nya avtal från den 1 januari 2027. Be din elhandlare om ett nytt avtal.
+                Avtalet är inte signerat. Det innehåller en fakturaavgift som inte får finnas i nya avtal. Be din elhandlare om ett nytt avtal.
               </p>
             ) : null}
             {outcomeUnknown ? (
