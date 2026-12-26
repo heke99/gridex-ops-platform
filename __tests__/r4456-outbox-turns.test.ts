@@ -116,6 +116,31 @@ it('den äldsta filens CONTRL går först också när svaren skapades i en annan
   expect(await drain()).toEqual([3, 1, 2])
 })
 
+it.each(['är låst', 'väntar på nytt försök'])('en CONTRL som %s får inte ge bolagets senare svar förtur', async mode => {
+  await put([{ n: 1, family: 'CONTRL' }, { n: 2, company: 2, family: 'CONTRL' }, { n: 3, family: 'CONTRL' }])
+  if (mode === 'är låst') await seed(`update ediel_outbox set locked_at=now(), locked_by='annan' where id='${id(1)}'`)
+  else await seed(`insert into ediel_smtp_throttle_waits(outbox_id,company_id,environment,counterparty,not_before)
+    values('${id(1)}','${company(1)}','production','ediel:91100',now()+interval '1 minute')`)
+  expect(await drain()).toEqual([2, 3])
+})
+
+it.each([21, 200, 201])('jämför samma 200 tillgängliga CONTRL för bolagsval och hämtning, brådskande svar på plats %i', async position => {
+  await put([...Array.from({ length: position }, (_, i): Item =>
+    ({ n: i + 2, family: 'CONTRL', source: i === position - 1 ? 1 : undefined })),
+    { n: 1, company: 2, family: 'CONTRL' }])
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at)
+    values('${id(200001)}','${company(1)}','production','inbound','edifact','PRODAT','Z03','received','prov','2027-07-05T09:59:00Z')`)
+  expect(await claim()).toBe(position <= 200 ? position + 1 : 1)
+})
+
+it('fel i ett bolags regeluppslag lämnar övriga bolags svarstider intakta', async () => {
+  await put([{ n: 1, family: 'CONTRL', source: 1 }, { n: 2, company: 2, family: 'CONTRL' }, { n: 3, company: 2, family: 'CONTRL', source: 3 }])
+  await seed(`insert into ediel_messages(id,company_id,environment,direction,message_standard,message_family,message_code,status,raw_payload,message_received_at)
+    values('${id(200001)}','${company(1)}','production','inbound','edifact','PRODAT','Z03','received','prov','-infinity'),
+          ('${id(200003)}','${company(2)}','production','inbound','edifact','PRODAT','Z03','received','prov','2027-07-05T09:59:00Z')`)
+  expect(await drain()).toEqual([3, 1, 2])
+})
+
 it('bara servicerollen når de nya funktionerna', async () => {
   for (const role of ['anon', 'authenticated']) for (const call of [`gridex_ediel_outbox_claim.next_v1('production',null,true,'{}',now())`, `gridex_ediel_outbox_claim.last_turn_v1('production',null)`])
     await expect(db.transaction(async tx => { await tx.exec(`set local role ${role}`); await tx.query(`select ${call}`) })).rejects.toThrow(/permission denied/)
