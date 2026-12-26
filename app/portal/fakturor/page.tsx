@@ -11,9 +11,12 @@ import {
   formatKwh,
   formatPeriod,
   formatInvoiceMoney,
-  invoiceStatusLabel,
+  portalInvoiceListAmount,
+  portalInvoiceStatusLabel,
+  isSettledByProduction,
   invoiceStatusTone,
-  isCancelledOrCreditedInvoice,
+  isClosedInvoice,
+  isPartlyCreditedInvoice,
   portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
@@ -81,17 +84,17 @@ export default async function PortalInvoicesPage({
 
                 <div className="text-sm text-slate-600">{formatPeriod(invoice.period_start, invoice.period_end)}</div>
                 <div className="text-sm text-slate-600">
-                  {isCancelledOrCreditedInvoice(invoice.status) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
+                  {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>
                 <div className="text-sm font-semibold text-slate-950">
-                  {formatInvoiceMoney(invoice.amount_inc_vat, invoice.currency)}
+                  {isPartlyCreditedInvoice(invoice) ? 'Kvar att betala ' : null}{formatInvoiceMoney(portalInvoiceListAmount(invoice), invoice.currency)}
                   {portalInvoiceCreditLine(invoice) ? (
                     <div className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceCreditLine(invoice)}</div>
                   ) : null}
                 </div>
                 <div className="flex items-center gap-3">
                   <span className={`rounded-full border px-2.5 py-1 text-xs font-medium ${invoiceStatusTone(invoice.status)}`}>
-                    {invoiceStatusLabel(invoice.status)}
+                    {portalInvoiceStatusLabel(invoice)}
                   </span>
                   <span className="text-xs text-slate-500">{formatKwh(invoice.total_kwh)}</span>
                 </div>

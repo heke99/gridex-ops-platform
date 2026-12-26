@@ -668,9 +668,17 @@ async function hasPortalActiveContract({ companyId, customerIds }: CustomerPorta
   return data.length === 1
 }
 
+/** Startsidan visar det som är kvar att betala på en krediterad faktura. Andra fakturor behöver ingen läsning. */
+async function withCreditedRemainder(companyId: string | null, rows: CustomerInvoiceRow[]): Promise<CustomerInvoiceRow[]> {
+  const credited = rows.filter(row => row.status === 'credited')
+  if (!companyId || credited.length === 0) return rows
+  const read = new Map((await withInvoiceCreditTotals(companyId, credited)).map(row => [row.id, row]))
+  return rows.map(row => read.get(row.id) ?? row)
+}
+
 async function loadPortalDashboardBasis(context: CustomerPortalContext) {
   const [invoices, sites, contracts, hasActiveContract, powersOfAttorney, legalAcceptances, websiteApplications, consumptionMonths] = await Promise.all([
-    listPortalInvoices(context),
+    listPortalInvoices(context).then(rows => withCreditedRemainder(context.companyId, rows)),
     listPortalSites(context),
     listPortalContracts(context),
     hasPortalActiveContract(context),
@@ -751,7 +759,7 @@ function portalContractQuery(
 ) {
   let query = supabaseService
     .from('customer_contracts')
-    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at,withdrawal_deadline_at')
+    .select('id,company_id,customer_id,site_id,contract_name,contract_type,status,starts_at,ends_at,signed_at,monthly_fee_sek,invoice_fee_sek,energy_direction,start_fee_sek,admin_fee_sek,break_fee_sek,spot_markup_ore_per_kwh,variable_fee_ore_per_kwh,fixed_price_ore_per_kwh,green_fee_mode,green_fee_value,binding_months,notice_months,created_at,withdrawal_deadline_at')
     .eq('company_id', companyId)
     .in('customer_id', customerIds)
   if (site) query = query.eq('site_id', site.id).eq('customer_id', site.customer_id)

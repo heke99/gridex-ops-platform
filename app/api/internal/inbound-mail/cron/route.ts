@@ -2,6 +2,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { resolveConfiguredEdielAutomationActorId } from '@/lib/ediel/automationActor'
+import { e66RequestRetryEnabled } from '@/lib/inbound-mail/e66Steps'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -83,8 +84,8 @@ export async function POST(request: NextRequest) {
       force,
       sharedOnly: !mailboxId,
       allowMissingMailboxConfig: true,
-      ...(process.env.GRIDEX_EDIEL_DURABLE_E66 === '1' ? { resumeDurableE66: true } : {}),
-      ...(process.env.GRIDEX_EDIEL_DURABLE_E66_REQUEST_RETRY === '1' ? { resumeDurableE66RequestRetry: true } : {}),
+      resumeDurableE66: true,
+      resumeDurableE66RequestRetry: e66RequestRetryEnabled(),
       actorUserId,
     })
     return NextResponse.json({ ok: true, result })

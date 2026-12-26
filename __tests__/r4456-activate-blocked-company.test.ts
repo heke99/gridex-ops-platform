@@ -1,6 +1,7 @@
 // r4456: 20.1, NY.68, NY.41, TR.11
 // Allt körs med syntetiska roller i PGlite. Nätet ersätts av en lokal
 // PostgREST-brygga och mottagarens certifikatsvar av ett lokalt provsvar.
+import { applyForwardMigration } from './helpers/forwardMigration'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { renderToReadableStream } from 'react-dom/server'
 import { createNativeRestStack } from './helpers/nativeRestStack'
@@ -64,6 +65,8 @@ beforeAll(async () => {
       application_reference=case message_family when 'PRODAT' then '23-DDQ-PRODAT' else '23-DDQ-E66-T' end
       where id in ('${PRODAT_ROUTE}','${UTILTS_ROUTE}');`)
   await registerSource(db)
+  await applyForwardMigration(db, '20270120655001_production_attestation')
+  await applyForwardMigration(db, '20270120655701_attestation_lock_order')
   // Sessionsbryggan ska använda den befintliga databasen med spärrat bolag.
   vi.spyOn(schema, 'createFullCanonicalDatabase').mockResolvedValueOnce(db)
   await stack.start()
@@ -146,6 +149,28 @@ it('nekar obehörig användare i varje steg, även med giltigt bolags-id', async
   for (const [action,values] of denied) await expect(action(form(values)),action.name).rejects.toThrow(/platform admin|Behörighetskontrollen nekades/)
   for (const view of [ready,routes,go]) await expect(view()).rejects.toThrow('redirect')
   await blocked()
+},120000)
+
+it('superadmins intyg via sidans formulär sparas, visar vad som saknas och kan tas tillbaka', async () => {
+  const {attestCompanyProductionAction: attest, withdrawProductionAttestationAction: withdraw} = await import('@/app/admin/platform/go-live/approval-actions')
+  stack.signIn(PLATFORM_ADMIN)
+  expect(await go()).not.toContain('>Godkänn för produktion</button>')
+  stack.signIn(APPROVER)
+  const fields = inputs(await go(),'Godkänn för produktion',{selection:'supplier|PRODAT',attest:'yes'})
+  stack.signIn(PLATFORM_ADMIN)
+  expect(await submit(attest,fields)).toMatchObject({status:'blocked',message:expect.stringContaining('superadmin')})
+  stack.signIn(APPROVER)
+  // Systemet saknas, det gemensamma provet är inte intygat och certifikatet går inte att använda än.
+  expect(await submit(attest,fields)).toMatchObject({status:'prepared',message:expect.stringContaining('återstår')})
+  const waiting = (await go()).replaceAll('<!-- -->','')
+  expect(waiting).toContain('intygat av superadmin utan bilaga')
+  expect(waiting).toContain('Det här återstår innan bolaget blir aktivt')
+  expect(waiting).toContain('href="/admin/ediel/readiness#nya-affarer"')
+  await blocked()
+  expect(await submit(withdraw,inputs(waiting,'Ta tillbaka godkännandet',{reason:'Fortsätter med bevis'}))).toMatchObject({status:'prepared'})
+  expect(await sql('select 1 from gridex_ediel_readiness.production_attestations where ended_at is null')).toEqual([])
+  await blocked()
+  expect(stack.unsupported).toEqual([])
 },120000)
 
 it('går från ändrad konfiguration till egen produktion utan att aktivera uppdragsbolagen', async () => {

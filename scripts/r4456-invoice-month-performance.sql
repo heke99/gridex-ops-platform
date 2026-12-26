@@ -25,6 +25,8 @@ pg_temp.uid(104+i*10) ct,pg_temp.uid(105+i*10) pr,pg_temp.uid(106+i*10) msg,pg_t
 case when i%2=1 then 15 else 60 end mins from generate_series(1,100) i where (i-1)%3 = current_setting('bench.company')::integer-1;
 insert into public.companies(id,name,status,is_active,billing_automation_enabled,invoice_export_enabled,invoice_export_target_system,billing_provider_environment)
 select distinct c,c::text,'active',true,true,true,'file_export','test' from cohort;
+insert into public.company_memberships(company_id,user_id,status,is_active)
+select distinct c,pg_temp.uid(3),'active',true from cohort;
 insert into public.customers(id,company_id,customer_number) select u,c,(1000+i)::text from cohort;
 insert into public.customer_sites(id,company_id,customer_id) select site,c,u from cohort;
 insert into public.metering_points(id,company_id,customer_id,site_id,customer_site_id,metering_point_id,measurement_type)

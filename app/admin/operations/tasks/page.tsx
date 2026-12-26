@@ -1,6 +1,6 @@
 import {
  ACTIVE_SUPPLY_END_TASK_STATUSES, SUPPLY_END_REVIEW_READ, SUPPLY_END_TASK_CONFIRMATION_COPY,
- SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, SUPPLY_END_TASK_UNVERIFIED_COPY,
+ SUPPLY_END_TASK_REVIEW_COPY, SUPPLY_END_TASK_TYPE, finalInvoiceDeadline, SUPPLY_END_TASK_UNVERIFIED_COPY,
  readSupplyEndTaskReviewIds,
 } from '@/lib/admin/supplyEndTaskReview'
 import { InvalidReadModelResponseError, readResult } from '@/lib/read-models/readResult'
@@ -25,6 +25,8 @@ import { needsUnderlayCorrectionDecision, UNDERLAY_CORRECTION_TASK_TYPE, UNDERLA
 import { readCorrectedUnderlayExits } from '@/lib/billing/correctedInvoiceHolds'
 import { ACTOR_TEST_CASE_MESSAGES, ACTOR_TEST_CASE_SAVED, ACTOR_TEST_TASK_TYPE } from '@/lib/ediel/sla/actorTestWatch'
 import UnderlayCorrectionDecision from './UnderlayCorrectionDecision'
+import ProductionCreditDecision from './ProductionCreditDecision'
+import { needsProductionCreditDecision, PRODUCTION_CREDIT_MESSAGES, PRODUCTION_CREDIT_SAVED } from '@/lib/billing/productionCreditDecision'
 import ActorTestCase from './ActorTestCase'
 import TaskGuide from './TaskGuide'
 import { operationTaskLabel } from '@/lib/operations/taskGuide'
@@ -218,6 +220,11 @@ function taskMeteringPointLabel(
  )
 }
 
+function FinalInvoiceDeadline({ task }: { task: CustomerOperationTaskRow }) {
+  const deadline = task.task_type === SUPPLY_END_TASK_TYPE && ACTIVE_SUPPLY_END_TASK_STATUSES.includes(task.status) ? finalInvoiceDeadline(task.due_at) : null
+  return deadline ? <p className={`mt-1 text-sm font-semibold ${deadline.urgent ? 'text-red-800' : 'text-slate-800'}`}>{deadline.text}</p> : null
+}
+
 export default async function AdminOperationsTasksPage({
  searchParams,
 }: TasksPageProps) {
@@ -279,8 +286,9 @@ export default async function AdminOperationsTasksPage({
  const selectedCompany = await resolveAdminSelectedCompanyReadScope(context, { allowMissing: true })
  const canEditTasks = await canPresentAdminAction(['masterdata.write'])
  const decisionCode = resolvedSearchParams.decision ?? ''
- const decisionMessage = Object.hasOwn(UNDERLAY_DECISION_MESSAGES, decisionCode) ? UNDERLAY_DECISION_MESSAGES[decisionCode] : null
- const decisionSaved = UNDERLAY_DECISION_SAVED.includes(decisionCode)
+ const decisionMessages = { ...UNDERLAY_DECISION_MESSAGES, ...PRODUCTION_CREDIT_MESSAGES }
+ const decisionMessage = Object.hasOwn(decisionMessages, decisionCode) ? decisionMessages[decisionCode] : null
+ const decisionSaved = [...UNDERLAY_DECISION_SAVED, ...PRODUCTION_CREDIT_SAVED].includes(decisionCode)
  const actorTestCode = resolvedSearchParams.actorTest ?? ''
  const actorTestMessage = Object.hasOwn(ACTOR_TEST_CASE_MESSAGES, actorTestCode) ? ACTOR_TEST_CASE_MESSAGES[actorTestCode] : null
  const canWriteCommunication = await canPresentAdminAction(['communication.write'])
@@ -529,6 +537,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-1 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
@@ -558,11 +567,12 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
- {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
+ {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) && !needsProductionCreditDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)} taskId={task.id} status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined} label={reviewCopy ? "Markera uppgiften som klar" : "Klar"} />
  ) : null}
  </div>
  <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
+ <ProductionCreditDecision task={task} canDecide={canDecideCorrection} />
  </div>
  )
  })}
@@ -723,6 +733,7 @@ export default async function AdminOperationsTasksPage({
  <div className="mt-2 whitespace-pre-line text-sm text-slate-700 ">
  {reviewCopy?.description ?? task.description ?? '—'}
  </div>
+ <FinalInvoiceDeadline task={task} />
  <TaskGuide task={task} access={{ permissions: context.permissions, isPlatformAdmin: tenantScope.isPlatformAdmin, userId: context.userId }} />
  <ResponseRiskNote task={task} userId={context.userId} />
  <ActorTestCase task={task} userId={context.userId} canClose={canWriteCommunication} />
@@ -794,7 +805,7 @@ export default async function AdminOperationsTasksPage({
  />
  ) : null}
  <SupplyNoticeLinks task={task} canWrite={canWriteCommunication && canWriteTask(task)} />
- {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) ? (
+ {task.task_type === 'grid_termination_notice' ? <TerminationNoticeLink /> : lastResortCaseId(task) ? <LastResortCaseLink id={lastResortCaseId(task)} /> : task.status !== 'done' && task.task_type !== ACTOR_TEST_TASK_TYPE && !needsUnderlayCorrectionDecision(task) && !needsProductionCreditDecision(task) ? (
  <ActionButton canWrite={canWriteTask(task)}
  taskId={task.id}
  status="done" editionVersion={task.task_type==='ediel_prodat_edition_expired' ? task.updated_at : undefined}
@@ -803,6 +814,7 @@ export default async function AdminOperationsTasksPage({
  ) : null}
  </div></details> : <span className="text-xs text-slate-600">Läsbehörighet</span>}
  <UnderlayCorrectionDecision task={task} canDecide={canDecideCorrection} exit={correctionExits?.get(task.id)} />
+ <ProductionCreditDecision task={task} canDecide={canDecideCorrection} />
  </td>
  </tr>
  )

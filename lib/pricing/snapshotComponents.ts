@@ -1,3 +1,4 @@
+import { storedLifecycle } from "@/lib/pricing/componentPeriods";
 import type { PriceComponent } from "@/lib/pricing/types";
 
 // Shared unchanged billing normalization for accepted snapshot components.
@@ -73,6 +74,9 @@ function legacyComponentShape(row: Record<string, unknown>): {
   return { componentType: null, calculationType: null, unit: null };
 }
 
+export const isDiscountRow = (amount: number, componentType: string, calculationType: string): boolean =>
+  amount < 0 || `${componentType} ${calculationType}`.includes("discount");
+
 export function normalizePriceComponent(
   row: Record<string, unknown>,
 ): PriceComponent | null {
@@ -96,8 +100,12 @@ export function normalizePriceComponent(
   const calculationInclusion =
     stringValue(row.calculation_inclusion) ??
     stringValue(metadata.calculation_inclusion);
-  const lifecycle =
+  const unit = stringValue(row.unit) ?? legacy.unit ?? calculationType;
+  const savedLifecycle =
     stringValue(row.lifecycle) ?? stringValue(metadata.lifecycle);
+  // En äldre rabatt ändras inte: den skulle ge kunden ett högre pris än i dag.
+  const isDiscount = isDiscountRow(amount, componentType, calculationType);
+  const lifecycle = isDiscount ? savedLifecycle : storedLifecycle(unit, savedLifecycle);
   const selectionSource =
     stringValue(row.selection_source) ??
     stringValue(metadata.selection_source);
@@ -117,7 +125,7 @@ export function normalizePriceComponent(
       stringValue(row.calculation_base) ??
       stringValue(metadata.calculation_base),
     amount,
-    unit: stringValue(row.unit) ?? legacy.unit ?? calculationType,
+    unit,
     vatApplicable:
       typeof row.vat_applicable === "boolean" ? row.vat_applicable : true,
     invoiceLineVisible:
@@ -194,6 +202,13 @@ export function normalizePriceComponent(
             | "paper"
             | "direct_debit")
         : undefined,
-    metadata: isObject(row.metadata) ? row.metadata : {},
+    metadata: {
+      ...metadata,
+      // Kvittensen på en uttagen engångsavgift läser livscykeln här (contract_charge_ledger).
+      ...(lifecycle && lifecycle !== savedLifecycle ? { lifecycle } : {}),
+      // Villkoren och kundens namn avgör om raden är en avgift för fakturan (invoiceFeeRule).
+      ...(isObject(row.conditions) ? { conditions: row.conditions } : {}),
+      ...(stringValue(row.customer_name) ? { customer_name: stringValue(row.customer_name) } : {}),
+    },
   };
 }

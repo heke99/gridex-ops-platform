@@ -10,8 +10,8 @@ const holdText: Record<string,string> = {
   model_invalid:'Kontrollera prismodellen.',contract_price_unconfirmed:'Prisuppgifterna för avtalet behöver granskas.',
   legacy_underlay_exists:'Det finns redan ett annat underlag för perioden.', fee_vat_unconfirmed:'Bekräfta momsen på avgiften.',
 }
-export default async function SelfBillingSection({actorUserId,companyId,customerId,canWrite}:{
-  actorUserId:string;companyId:string;customerId:string;canWrite:boolean
+export default async function SelfBillingSection({actorUserId,companyId,customerId,canWrite,privateCustomer=false}:{
+  actorUserId:string;companyId:string;customerId:string;canWrite:boolean;privateCustomer?:boolean
 }) {
   const scope = {companyId,customerId}
   const card = await readSelfBillingCard({...scope,actorUserId}).catch(()=>null)
@@ -31,7 +31,7 @@ export default async function SelfBillingSection({actorUserId,companyId,customer
       {accepted && config.settings?.id!==agreement.settingsId && <p>Kundens avtal avser en tidigare version. Kontrollera villkoren före en ändring.</p>}
       {agreement && <p>Registrerat beslut från {agreement.agreedOn} · {agreement.evidenceReference}</p>}
       {!config.settings && <p>Bolaget behöver först ange villkoren för självfakturering.</p>}
-      <AgreementForm {...scope} configuration={config}/>
+      <AgreementForm {...scope} configuration={config} privateCustomer={privateCustomer}/>
     </details>}
     {card.statements.filter(s=>!s.issued).map(s=><div key={s.id} className="space-y-2 border-t pt-3">
       <p className="font-semibold">{s.periodMonth} · {s.facilityId} {s.totalOre!==null && '· '+kronor(s.totalOre)+' inklusive moms'}</p>

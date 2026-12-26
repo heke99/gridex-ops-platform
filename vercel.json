@@ -11,7 +11,7 @@
   "crons": [
     {
       "path": "/api/internal/inbound-mail/cron?environment=production",
-      "schedule": "0-55/5 * * * *"
+      "schedule": "0-58/2 * * * *"
     },
     {
       "path": "/api/internal/inbound-mail/cron?environment=test",
@@ -23,7 +23,7 @@
     },
     {
       "path": "/api/ediel/outbox/process",
-      "schedule": "1-56/5 * * * *"
+      "schedule": "1-59/2 * * * *"
     },
     {
       "path": "/api/internal/email/outbox/process",

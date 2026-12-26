@@ -301,7 +301,7 @@ async function getCanonicalSiteInvoices(
     const to = request.nextUrl.searchParams.get('to_date')
     let invoiceQuery = supabaseService
       .from('customer_invoices')
-      .select('invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,currency,due_date,issued_at,paid_at,status,contract_id,customer_contract_id')
+      .select('invoice_reference,invoice_number,period_start,period_end,amount_inc_vat,amount_to_pay,currency,due_date,issued_at,paid_at,status,contract_id,customer_contract_id')
       .eq('company_id', context.client.company_id)
       .eq('customer_id', context.customer.id)
       // A draft has not been issued: its quantity can still be corrected or voided.
@@ -326,6 +326,7 @@ async function getCanonicalSiteInvoices(
         period_start: row.period_start,
         period_end: row.period_end,
         amount: row.amount_inc_vat,
+        ...(row.amount_to_pay == null ? {} : { amount_to_pay: row.amount_to_pay }),
         currency: row.currency,
         due_date: row.due_date,
         invoice_date: row.issued_at,

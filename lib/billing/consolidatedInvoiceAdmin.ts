@@ -47,6 +47,9 @@ type Review = {
   status: keyof typeof consolidatedInvoiceStatuses
   currency: string
   totalAmount: number
+  amountToPay?: number
+  /** Utkastets låsta pris har en avgift för fakturan, så det kan inte utfärdas. */
+  invoiceFeeLocked?: boolean
   sources: ReviewSource[]
 }
 
@@ -86,6 +89,7 @@ function isReview(row: Partial<Review> | null, selection: ReviewSelection): row 
     typeof row.reviewHash === 'string' && /^[a-f0-9]{64}$/.test(row.reviewHash) &&
     typeof row.status === 'string' && Object.hasOwn(consolidatedInvoiceStatuses, row.status) &&
     typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) && Number.isFinite(row.totalAmount) &&
+    (row.amountToPay == null || (Number.isFinite(row.amountToPay) && row.amountToPay >= 0)) &&
     (row.customerName === null || typeof row.customerName === 'string') &&
     (row.reviewType === undefined || (row.reviewType === 'test_price_series' && isPriceSeriesState(row))) &&
     typeof row.canIssue === 'boolean' && (row.invoiceNumber === null || typeof row.invoiceNumber === 'string') &&
@@ -112,16 +116,19 @@ export async function readConsolidatedInvoiceReviewsForAdmin(selection: ReviewSe
   })
   const rows = data as Array<Partial<Review> | null> | null
   if (error || !Array.isArray(rows) || rows.length > 21 || !rows.every(row => isReview(row, selection))) return null
-  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, sources, reviewType }) => ({
+  return rows.map(({ companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount, amountToPay, sources, reviewType, invoiceFeeLocked }) => ({
     companyId, customerId, customerName, invoiceId, invoiceNumber, canIssue, billingMonth, reviewHash, status, currency, totalAmount,
     ...(reviewType ? { reviewType } : {}),
+    ...(invoiceFeeLocked === true ? { invoiceFeeLocked } : {}),
+    ...(amountToPay == null ? {} : { amountToPay }),
     sources: sources.map(({ underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount }) => ({
       underlayId, siteId, facilityReference, priceArea, periodStart, periodEnd, quantityKwh, totalAmount,
     })),
   }))
 }
 
-async function consolidatedInvoiceActionInput(input: { invoiceId: string; reviewHash: string }) {
+/** Inloggad person med ändringsbehörighet i det valda bolaget. Bolaget kommer aldrig från formuläret. */
+export async function requireInvoiceActionScope() {
   const supabase = await createSupabaseServerClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Du måste vara inloggad.')
@@ -132,6 +139,11 @@ async function consolidatedInvoiceActionInput(input: { invoiceId: string; review
     throw new Error('Du saknar aktiv ändringsbehörighet för valt bolag.')
   }
   await requireCompanyOperationalForWrites(companyId)
+  return { user, companyId }
+}
+
+async function consolidatedInvoiceActionInput(input: { invoiceId: string; reviewHash: string }) {
+  const { user, companyId } = await requireInvoiceActionScope()
   const invoiceId = input.invoiceId.toLowerCase()
   const reviewHash = input.reviewHash
   if (!uuid.test(invoiceId) ||
@@ -162,6 +174,8 @@ function readPaymentPeriodTooShort(
   return { invoiceId, requiredDueDate, message }
 }
 
+const SOURCE_BUSY = 'Underlaget ändras just nu. Försök igen om en stund.'
+
 const paymentPeriodUpdateErrors: Record<string, string> = {
   invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
   invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
@@ -185,10 +199,34 @@ export async function applyRequiredPaymentPeriodForAdmin(input: { invoiceId: str
   const receipt = data as { invoiceId?: string; reviewHash?: string; requiredDueDate?: string } | null
   if (error || receipt?.invoiceId !== invoiceId || typeof receipt.reviewHash !== 'string' || !/^[0-9a-f]{64}$/.test(receipt.reviewHash)) {
     const known = error?.message && Object.hasOwn(paymentPeriodUpdateErrors, error.message) ? paymentPeriodUpdateErrors[error.message] : null
-    throw new Error(known ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : null) ?? 'Utkastet kunde inte uppdateras. Läs om samlingsfakturan.')
   }
   return { success: true, invoiceId, reviewHash: receipt.reviewHash,
     requiredDueDate: typeof receipt.requiredDueDate === 'string' && civilDate.test(receipt.requiredDueDate) ? receipt.requiredDueDate : null } as const
+}
+
+const voidErrors: Record<string, string> = {
+  invoice_group_void_forbidden: 'Du saknar behörighet att makulera fakturautkast i valt bolag.',
+  invoice_group_void_input_invalid: 'Ange en motivering på 5 till 1000 tecken.',
+  invoice_group_review_missing: 'Samlingsfakturan finns inte i valt bolag.',
+  invoice_group_review_changed: 'Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.',
+  invoice_group_not_reviewable: 'Fakturan är redan utfärdad eller skickad och kan inte makuleras.',
+  invoice_group_issue_period_locked: 'Fakturaperioden är låst. Öppna perioden och makulera sedan utkastet.',
+  invoice_group_period_busy: SOURCE_BUSY,
+  invoice_group_source_busy: SOURCE_BUSY,
+  protected_customer_handler_required: 'Kundens uppgifter är begränsade. Åtgärden kräver en handläggare med särskild behörighet.',
+}
+
+/** Makulerar ett outfärdat utkast, med eller utan låst fakturaavgift. Databasen prövar allt och släpper underlagen och priset. */
+export async function voidInvoiceFeeGroupDraftForAdmin(input: { invoiceId: string; reviewHash: string; reason: string }) {
+  const { user, companyId, invoiceId, reviewHash } = await consolidatedInvoiceActionInput(input)
+  const { data, error } = await supabaseService.rpc('gridex_void_invoice_fee_group_draft_v1' as never, {
+    p_company_id: companyId, p_invoice_id: invoiceId, p_actor_user_id: user.id, p_review_hash: reviewHash, p_reason: input.reason,
+  } as never)
+  if (error || (data as { invoiceId?: string } | null)?.invoiceId !== invoiceId) {
+    const known = error?.message && Object.hasOwn(voidErrors, error.message) ? voidErrors[error.message] : null
+    throw new Error(known ?? (error?.code === '40P01' ? SOURCE_BUSY : 'Utkastet kunde inte makuleras. Läs om samlingsfakturan.'))
+  }
 }
 
 export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId: string; reviewHash: string }): Promise<ConsolidatedInvoiceCommandResult> {
@@ -205,10 +243,13 @@ export async function approveConsolidatedInvoiceDraftForAdmin(input: { invoiceId
     const message = result.error?.message
     if (message === 'invoice_group_review_missing') throw new Error('Samlingsfakturan finns inte i valt bolag.')
     if (message === 'invoice_group_review_changed') throw new Error('Samlingsfakturans underlag har ändrats. Läs om och granska fakturan igen.')
+    if (message === 'production_offset_changed') throw new Error('Produktionen har räknats om. Förbered fakturan igen.')
+    if (message === 'production_offset_plan_failed') throw new Error('Kundens produktion kunde inte räknas in. Se uppgiften om produktion och förbered fakturan igen.')
     const paymentPeriod = readPaymentPeriodTooShort(result.error, invoiceId)
     if (paymentPeriod) return { success: false, paymentPeriod } as const
     const groupError = readInvoiceGroupMutationErrorCode(result.error)
     if (groupError) return { success: false, groupError } as const
+    if (result.error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Samlingsfakturan kunde inte attesteras. Kontrollera kundens underlag och fakturauppgifter.')
   }
   return { success: true } as const
@@ -244,6 +285,7 @@ export async function issueConsolidatedInvoiceForAdmin(input: { invoiceId: strin
     }
     const groupError = readInvoiceGroupMutationErrorCode(error)
     if (groupError) return { success: false, groupError } as const
+    if (error?.code === '40P01') throw new Error(SOURCE_BUSY)
     throw new Error('Utfärdandekvittot kunde inte bekräftas. Läs om fakturans status.')
   }
   return { success: true } as const

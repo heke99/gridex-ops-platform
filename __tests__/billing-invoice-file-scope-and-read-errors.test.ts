@@ -12,6 +12,7 @@ const ports = vi.hoisted(() => ({
   fileReceipt: vi.fn(),
   fileHistory: vi.fn<() => Promise<unknown[]>>(async () => []),
   rows: vi.fn(),
+  actorCase: vi.fn<(companyId: string) => Promise<{ title: string; message: string } | null>>(async () => null),
   fileSelection: vi.fn(),
   providerSelection: vi.fn(async () => ({
     invoice_export_target_system: 'file_export',
@@ -54,6 +55,7 @@ vi.mock('@/lib/billing/invoiceReviewData', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/billing/invoiceReviewData')>(),
   listInvoiceReviewRows: ports.rows,
 }))
+vi.mock('@/lib/billing/monthlyBillingActorCase', () => ({ readMonthlyBillingActorCase: ports.actorCase }))
 vi.mock('@/app/admin/billing/actions', () => ({
   approveAndSendReadyInvoicesAction: vi.fn(),
   prepareInvoiceDraftsAction: vi.fn(),
@@ -153,5 +155,26 @@ describe('OPS-1711-39 invoice file read failures', () => {
     expect(html).toContain('(0 valda)')
     expect(html).not.toContain('Tidigare fakturafiler kunde inte läsas.')
     expect(html).not.toContain('Godkända fakturor kunde inte hämtas just nu.')
+  })
+})
+
+describe('ärendet när månadskörningen nekas', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    ports.rows.mockResolvedValue([])
+    ports.fileSelection.mockResolvedValue([])
+    ports.fileHistory.mockResolvedValue([])
+  })
+
+  it('visar det valda bolagets ärende, inget när det saknas och säger till när det inte kunde läsas', async () => {
+    ports.actorCase.mockResolvedValueOnce({ title: 'Månadskörningen stoppades', message: 'Be plattformsadministratören.' })
+    const open = await renderBillingFeedback({})
+    expect(ports.actorCase).toHaveBeenCalledWith('company-delivery')
+    expect(open).toContain('<h2 class="font-semibold">Månadskörningen stoppades</h2><p class="mt-1">Be plattformsadministratören.</p>')
+    expect(await renderBillingFeedback({})).not.toMatch(/Månadskörningen stoppades|öppet ärende/)
+    ports.actorCase.mockRejectedValueOnce(new Error('test internal details'))
+    const failed = await renderBillingFeedback({})
+    expect(failed).toContain('Det gick inte att kontrollera om månadskörningen har ett öppet ärende.')
+    expect(failed).not.toContain('test internal details')
   })
 })

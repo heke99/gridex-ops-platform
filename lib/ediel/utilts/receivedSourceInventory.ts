@@ -1,3 +1,4 @@
+import { PRODAT_MAX_SEGMENTS } from '@/lib/ediel/prodat/prodatLargeMessage'
 import { createHash } from 'node:crypto'
 import { segmentComposite, tokenizeEdifact, type EdifactTokenizedSegment } from '@/lib/ediel/core/edifactTokenizer'
 import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
@@ -7,7 +8,6 @@ import type { EdifactServiceStringAdvice } from '@/lib/ediel/core/una'
 const MAX_SOURCES = 1000
 const MAX_WIRE_BYTES = 256 * 1024
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024
-const MAX_WIRE_SEGMENTS = 8192
 const MAX_TOTAL_SEGMENTS = 32768
 const CONTEXT_KEYS = ['version', 'contextOrigin', 'sourceMessageId', 'companyId', 'environment', 'messageCode', 'payloadHash', 'sourceReceivedAt', 'capturedAt']
 
@@ -169,7 +169,7 @@ function inspectOne(row: SourceRow): { source: InventoriedReceivedSource; segmen
   }
   try {
     const { una, segments } = tokenizeEdifact(raw)
-    if (segments.length > MAX_WIRE_SEGMENTS) return finish(segments.length, true)
+    if (segments.length > PRODAT_MAX_SEGMENTS) return finish(segments.length, true)
     const separators = [una.componentDataElementSeparator, una.dataElementSeparator, una.decimalMark,
       una.releaseCharacter, una.repetitionSeparator, una.segmentTerminator]
     if (new Set(separators).size !== separators.length || !terminated(raw, una)) issues.add('source_envelope_unresolved')

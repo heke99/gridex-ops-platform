@@ -289,3 +289,32 @@ describe("canonical commercial selection", () => {
     ).toBe(false);
   });
 });
+
+describe("the stored row of an addition (25.23)", () => {
+  const rows = () => JSON.parse(JSON.stringify(select("email", []).components)) as Array<Record<string, unknown>>;
+  /** Only the engine's own names, as every addition was stored before the fix. */
+  const legacy = (row: Record<string, unknown>) => Object.fromEntries(Object.entries(row).filter(([key]) => !key.includes("_")));
+  const price = async (stored: unknown[]) => (await import("@/lib/pricing/priceSourceResolver")).resolvePricingConfiguration({
+    companyId: "company-1", underlay: { priceArea: "SE3", periodStart: "2026-08-01", periodEnd: "2026-08-31", totalKwh: 100 } as never,
+    contract: { price_snapshot: { base_price_components: [{ source_type: "fixed", weight_percent: 100, fixed_price_sek_per_kwh: 1, label: "Fast pris" }], price_components: stored } },
+  });
+
+  it("is read by the price engine and the agreement text", async () => {
+    const setup = rows().filter((row) => row.componentCode === "contract_setup_fee");
+    expect(setup).toHaveLength(1);
+    const { frozenPriceSummary } = await import("@/lib/customer-contracts/frozenPriceDisplay");
+    expect((await price(setup)).priceComponents.map((row) => [row.componentCode, row.amount])).toEqual([["contract_setup_fee", 199]]);
+    expect(frozenPriceSummary({ price_components: setup })).toContain("contract_setup_fee: 199 kr/avtal");
+  });
+
+  it("an older row was never shown to the customer, so it is not charged but reported", async () => {
+    const setup = rows().filter((row) => row.componentCode === "contract_setup_fee").map(legacy);
+    const priced = await price(setup);
+    expect(priced.priceComponents).toEqual([]);
+    expect(priced.warnings).toEqual([expect.stringMatching(/^Tillägget tas inte ut.*contract_setup_fee/)]);
+  });
+
+  it("a standard fee keeps its single row", () => {
+    expect(rows().filter((row) => row.componentCode === "monthly_fee").every((row) => !("component_type" in row))).toBe(true);
+  });
+});

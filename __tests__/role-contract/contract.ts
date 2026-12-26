@@ -102,6 +102,7 @@ export const PAGE_GUARDS: Readonly<Record<string, PageGuard>> = {
   '/admin/audit': pageKey('audit.log'),
   '/admin/billing': { kind: 'requirement', via: 'requirePermissionServer', requirement: { allOf: ['billing_underlay.read'] } },
   '/admin/billing/integrations': pageKey('billing.workspace'),
+  '/admin/billing/production': { kind: 'requirement', via: 'requireAnyPermissionServer', requirement: { anyOf: ['billing_underlay.read', 'billing.settings.manage'] } },
   '/admin/billing/settings': { kind: 'requirement', via: 'requireAnyPermissionServer', requirement: { anyOf: ['billing_underlay.read', 'billing.settings.manage'] } },
   '/admin/companies': platform,
   '/admin/company-settings': pageKey('company.settings'),
@@ -316,6 +317,7 @@ export const PAGE_PATH_ACCESS: Readonly<Record<string, AccessRow>> = {
   '/admin/audit': row('x x x . x . . x x x x x x x . x'),
   '/admin/billing': row('x x x x x x . x . . x x x . . x'),
   '/admin/billing/integrations': row('x x x x x x . x . . x x x . . x'),
+  '/admin/billing/production': row('x x x x x x . x . . x x x . . x'),
   '/admin/billing/settings': row('x x x x x x . x . . x x x . . x'),
   '/admin/companies': row('. . . . . . . . . . . . . . . x'),
   '/admin/company-settings': row('x x . . x . x . . . x . x x . x'),
@@ -439,6 +441,7 @@ export const COMPANY_MENU_ACCESS: Readonly<Record<string, AccessRow>> = {
   'gdpr_erasure': row('x x x x x . . . . . . . . . . x'),
   'billing': row('x x x x x x . x . . x x x . . x'),
   'billing_integrations': row('x x x x x x . x . . x x x . . x'),
+  'billing_production': row('x x x x x x . x . . x x x . . x'),
   'billing_settings': row('x x x x x x . x . . x x x . . x'),
   'switches': row('x x x x x x . x . . x . x . . x'), // B18: SÄ
   'metering': row('x x x x x x . x . . x . x . . x'),

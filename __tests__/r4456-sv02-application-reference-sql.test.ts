@@ -6,7 +6,7 @@ import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { insertMigrationReferenceRows } from './helpers/migrationReferenceRows'
 import { createNativeRestStack } from './helpers/nativeRestStack'
-import { topLevelStatements } from './helpers/forwardMigration'
+import { applyForwardMigration, topLevelStatements } from './helpers/forwardMigration'
 import { A, B, AGENT, ADDRESS, ACTOR, SENDER, file, ID_A, ID_B, id, MEMBER_A, MEMBER_B, prepareSharedAddress, prodat, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
 
 const stack = createNativeRestStack()
@@ -65,6 +65,7 @@ beforeAll(async () => {
     const { rows: [{ present }] } = await db.query<{ present: boolean }>(`select to_regprocedure('${SCHEMA}.application_process_v1(text,text)') is not null present`)
     if (!present) await db.exec(readFileSync(`supabase/migrations/${MIGRATION}`, 'utf8'))
     after = await read()
+    await applyForwardMigration(db, '20270120647001_contrl_without_application_reference')
   })
 }, 600_000)
 afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
@@ -244,8 +245,8 @@ it.each([
   expect(await s.visibleTo(company === B ? MEMBER_A : MEMBER_B, 'customer_operation_tasks')).not.toContain(message.id)
 }, 120_000)
 
-// r4456: 12.4b, 13.2b
-it('Z04A med fel i 311 och avsändarens land behåller båda uppgifterna och bevakar utebliven CONTRL', async () => {
+// r4456: 12.4b, 13.2b, F-037
+it('Z04A med fel i 311 och avsändarens land behåller båda uppgifterna och får sin CONTRL', async () => {
   const raw = wire(ID_A, 'Z04', 'Z26', '').split("'").map(part => part.startsWith('NAD+FR+') ? part.replace(/\+SE$/, '+  ') : part).join("'")
   expect(raw).not.toBe(wire(ID_A, 'Z04', 'Z26', ''))
   // Uppgifter från proven före ligger kvar i tabellen.
@@ -259,10 +260,14 @@ it('Z04A med fel i 311 och avsändarens land behåller båda uppgifterna och bev
     from customer_operation_tasks where not (id = any($1::uuid[])) order by task_type`, [earlier])
   const common = { company_id: A, source: message.id, status: 'open' }
   expect(tasks).toMatchObject([
-    { ...common, task_type: 'ediel_answer_review', missing: true, lines: [], description: expect.stringContaining('CONTRL') },
     { ...common, task_type: 'ediel_response_risk', description: expect.stringContaining('avsändarens land (FR)') },
     { ...common, task_type: 'ediel_supply_reception', description: expect.stringContaining('311') },
   ])
-  expect(await s.contrl()).toEqual([])
+  expect(tasks.every(task => (task as { missing: unknown }).missing !== true)).toBe(true)
+  // CONTRL följer originalet: samma referens i UCI och samma tomma 0026.
+  const answers = await s.contrl()
+  expect(answers).toMatchObject([{ company_id: A, ack_outcome: 'positive', related_message_id: message.id }])
+  expect(segments(answers[0].raw_payload, 'UCI')).toEqual([`UCI+FIL1+${SENDER}:ZZ+${ADDRESS}:ZZ+1`])
+  expect(segments(answers[0].raw_payload, 'UNB')[0].split('+')[7] ?? '').toBe('')
   expect(await aperak()).toEqual([])
 }, 120_000)

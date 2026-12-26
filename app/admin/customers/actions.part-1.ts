@@ -25,6 +25,7 @@ import {
   type ContractSigningMethod,
   type ResolvedSigningChoice,
 } from "@/lib/customer-contracts/signingMethod"
+import { INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule"
 
 import type { SupplierSwitchRequestType } from "@/lib/operations/types"
 import { isValidEmailAddress, isValidFacilityId, isValidMeterPointId, isValidSwedishOrganizationNumber, isValidSwedishPersonalNumber, isValidSwedishPhoneNumber, isValidSwedishPostalCode } from "@/lib/validation/customerFields"
@@ -729,6 +730,11 @@ export function validateContractSigningChoice(
     ["fixed", "variable_monthly", "variable_hourly", "variable_quarterly"].includes(params.contractTypeOverride ?? "")
   ) {
     errors.invoiceFeeSek = "Ange fakturaavgiften i det undertecknade avtalet. Skriv 0 om det saknar fakturaavgift.";
+  }
+  if (choice?.ok && invoiceFeeRefused({
+    energyDirection: params.siteType, invoiceFeeSek: params.invoiceFeeSek, components: params.optionalFeeLines, agreedOn: choice.signedDate,
+  })) {
+    errors.invoiceFeeSek = INVOICE_FEE_REFUSED_MESSAGE;
   }
   // "Send for signing" on a brand-new customer needs an address to send to.
   // Without it the customer would be created and the link silently skipped.

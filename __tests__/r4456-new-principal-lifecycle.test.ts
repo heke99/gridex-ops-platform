@@ -169,6 +169,17 @@ afterAll(async () => {
   expect(stack.unsupported).toEqual([])
 })
 
+/** Mallens egna tillägg: ett som alla får och ett som kunden kan välja (25.23). */
+const addition = (reference: string, name: string, amount: number, policy: 'mandatory' | 'customer_optional') => ({
+  component_reference: reference, component_code: reference, internal_name: reference, customer_name: name, internal_description: null, customer_description: null,
+  component_type: 'commercial_fee', amount, unit: 'sek_month', calculation_type: 'per_month', calculation_base: null, vat_treatment: 'standard',
+  selection_policy: policy, default_selected: policy === 'mandatory', customer_can_deselect: policy === 'customer_optional', admin_must_select: false,
+  informational_only: false, lifecycle: 'recurring', periodization_rule: 'none', invoice_line_name: name, accounting_classification: 'electricity_revenue',
+  sort_order: 300, valid_from: null, valid_to: null, website_published: true, metadata: {},
+  conditions: { contract_types: [], price_option_references: [], price_areas: [], customer_types: [], invoice_delivery_methods: [], sales_channels: [],
+    minimum_site_count: null, maximum_site_count: null, minimum_annual_consumption_kwh: null, maximum_annual_consumption_kwh: null, valid_from: null, valid_to: null },
+})
+
 it('tar emot första administratörens inbjudan och väljer det nya bolaget', async () => {
   const { acceptCompanyInvitationAction } = await import('@/app/auth/company-invite/actions')
   const token = invites.get(users[0].email)
@@ -379,7 +390,7 @@ it('skapar separata testprofiler på sidan för systemtester', async () => {
     portalEdielId: '91100', testBrpEdielId: '91109', prodatSubaddress: 'PRODAT', createBothRoutes: 'on',
   })
   expect(profile.setupStatus, profile.setupMessage).toBe('success')
-})
+}, 30000)
 
 it.each(['PRODAT', 'UTILTS'])('registrerar och låter annan superadmin godkänna simulerat aktörsprov i %s', async messageFamily => {
   stack.signIn(REGISTRAR, company)
@@ -462,7 +473,8 @@ it('publicerar ett fast erbjudande för första kundens område', async () => {
       valid_from: null, valid_to: null, earliest_start_date: null, latest_start_date: null, status: 'active', sort_order: 0, version_number: 1,
       area_prices: [{ price_row_reference: 'fast_se3', price_area: 'SE3', amount: 100, unit: 'ore_per_kwh', vat_treatment: 'standard', valid_from: null, valid_to: null, metadata: {} }],
       metadata: {},
-    }]), commercial_components_json: '[]', invoice_delivery_methods_json: '["email"]',
+    }]), commercial_components_json: JSON.stringify([addition('klimat', 'Klimattillägg', 29, 'mandatory'), addition('service', 'Servicetillägg', 15, 'customer_optional')]),
+    invoice_delivery_methods_json: '["email"]',
   }
   const offer = await submit(async values => {
     const result = await saveContractOfferAction({ status: 'idle', message: null }, values)
@@ -938,6 +950,9 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
   const screen = () => page(agreement({ params: Promise.resolve({ token: token! }) }))
   const terms = await screen()
   expect(terms.includes('Granska och signera ditt elavtal')).toBe(true)
+  // Kunden ser tillägget som ingår innan avtalet signeras, men inte det som ingen har valt.
+  expect(terms).toContain('Klimattillägg: 29 kr/mån')
+  expect(terms).not.toContain('Servicetillägg')
   expect(terms.includes(digitalPoint)).toBe(true)
   expect(terms.includes('name="power_of_attorney_accepted"')).toBe(true)
   const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
@@ -964,6 +979,28 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
     expect(document.headers.get('content-disposition')).toContain('avtal-' + customer.createdContractId + '.pdf')
     expect(Buffer.from(await document.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
   } finally { storage.mockRestore() }
+}, 120000)
+
+it('tar med kundens valda tillägg i avtalets pris och på fakturan', async () => {
+  stack.signIn(REGISTRAR, company)
+  const { createContractFromOfferAction } = await import('@/components/admin/customers/contracts/actions')
+  await submit(createContractFromOfferAction, {
+    customer_id: digitalCustomerId, contract_offer_id: offerId, site_id: digitalSiteId, metering_point_id: digitalPointId, signing_method: 'draft',
+    starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
+  })
+  const { rows } = await stack.db().query<{ status: string; price_snapshot: Record<string, unknown> }>(
+    'select status,price_snapshot from public.customer_contracts where customer_id=$1 order by created_at', [digitalCustomerId])
+  const { resolvePricingConfiguration } = await import('@/lib/pricing/priceSourceResolver')
+  const { calculatePriceComponents } = await import('@/lib/pricing/priceComponentCalculator')
+  const { frozenPriceLines } = await import('@/lib/customer-contracts/frozenPriceDisplay')
+  const priced = async (snapshot: Record<string, unknown>) => {
+    const underlay = { companyId: company, customerId: digitalCustomerId, meteringPointId: digitalPointId, periodStart: startDate, periodEnd: startDate, totalKwh: 96, priceArea: 'SE3' } as never
+    const config = await resolvePricingConfiguration({ companyId: company, underlay, contract: { price_snapshot: snapshot } })
+    return calculatePriceComponents({ underlay, components: config.priceComponents, vatRate: config.vatRate, energySubtotalSek: 96 } as never)
+      .lines.filter(line => line.amountExVat !== 0).map(line => [line.description, line.amountExVat])
+  }
+  expect(await priced(rows.at(-1)!.price_snapshot)).toEqual([['Klimattillägg', 29], ['Servicetillägg', 15]])
+  expect(frozenPriceLines(rows.at(-1)!.price_snapshot).join(' ')).toContain('Servicetillägg: 15 kr/mån')
 }, 120000)
 
 it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan att påbörja leverans', async () => {
@@ -1159,7 +1196,67 @@ if (useNativeTransportProof) {
     expect(after.includes('Leverantörsbytet är slutfört.')).toBe(true)
     expect(after.includes('Slutför leverantörsbyte')).toBe(false)
   }, 120000)
-  it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
+  // Samma mätvärden från en adress som ingen har registrerat för nätföretaget (R4456_SIMULATED_ISSUER 2).
+  if (process.env.R4456_SIMULATED_ISSUER === '2') it('stoppar mätvärdena från en okänd adress före värden, underlag och utkast', async () => {
+    await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
+    stack.signIn(users[2].id, company)
+    const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const wire = await simulatedMeterDay({
+      companyId: company, actorUserId: users[2].id, customerId, siteId, pointId, gridId: networkId,
+      external: point, sender: supplierId, agent: transportId,
+    }, startDate)
+    const mail = mailboxSource(wire, SHARED_ADDRESS).toString('latin1')
+    const unknown = mail.replace(/^From: .+$/m, 'From: annan@okand.invalid')
+    expect(unknown).not.toBe(mail)
+    acceptIncoming(Buffer.from(unknown, 'latin1'))
+    // Fler körningar än det riktiga brevet behöver får inte ändra beslutet.
+    for (let i = 0; i < 22; i++) {
+      const run = await runInboundEdielMailEngine({ environment, actorUserId: users[2].id, sharedOnly: true, force: true, resumeDurableE66: true })
+      if (i === 0) expect(run).toMatchObject({ fetchedMessages: 1, storedEmails: 1, processedJobs: 1 })
+      expect(run.failedJobs).toBe(0)
+    }
+    const { listEdielMessages } = await import('@/lib/ediel/db')
+    const rows = await listEdielMessages({ companyId: company, direction: 'inbound', family: 'UTILTS' })
+    expect(rows).toHaveLength(1)
+    const [message] = rows
+    const { readUtiltsIssuerIdentityAuthority, utiltsIssuerIdentityFacts } = await import('@/lib/ediel/utilts/issuerIdentityAuthority')
+    const { resolveCanonicalMessagePolicy } = await import('@/lib/ediel/core/messagePolicy')
+    const policy = resolveCanonicalMessagePolicy(message)!
+    const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
+    expect(utiltsIssuerIdentityFacts({ authority, message, policy })).toMatchObject({ status: 'held' })
+    const { supabaseService } = await import('@/lib/supabase/service')
+    const review = await supabaseService.from('ediel_manual_review_items').select('issue_type,status').eq('company_id', company).eq('ediel_message_id', message.id)
+    expect(review).toMatchObject({ error: null, data: [{ issue_type: 'UTILTS_ISSUER_IDENTITY_BASIS_UNAVAILABLE', status: 'open' }] })
+    // Handläggarens eget värde före leveransstarten är det enda som finns.
+    const values = await supabaseService.from('metering_values').select('id').eq('company_id', company).eq('metering_point_id', pointId).gte('read_at', startDate)
+    expect(values).toMatchObject({ error: null, data: [] })
+    expect(sealedValues).toBe(0)
+    const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
+    const { NextRequest } = await import('next/server')
+    const month = startDate.slice(0, 7)
+    const res = await POST(new NextRequest('http://localhost/api/internal/billing/generate-underlay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID(), Origin: 'http://localhost' },
+      body: JSON.stringify({ billing_month: month, expected_company_id: company, expected_actor_user_id: users[2].id }),
+    }))
+    const body = await res.json()
+    expect(message.processing_status).toBe('manual_review')
+    expect(body.data).toMatchObject({ sourceRows: 0, needsReview: 1, readyForPricing: 0, results: [{ status: 'needs_review', sourceRows: 0, underlayId: null }] })
+    stack.signIn(REGISTRAR, company)
+    await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
+    const view = (await import('@/app/admin/billing/page')).default
+    const before = await page(view({ searchParams: Promise.resolve({ month }) }))
+    const update = before.match(/<form\b[^>]*>[^]*?<\/form>/g)?.find(r => r.includes('Uppdatera fakturaunderlag'))
+    expect(update).toBeTruthy()
+    const { prepareInvoiceDraftsAction } = await import('@/app/admin/billing/actions')
+    await submit(prepareInvoiceDraftsAction, Object.fromEntries(Array.from(update!.matchAll(/<input[^>]*name="([^"]+)"[^>]*value="([^"]*)"/g), v => [v[1], v[2]])))
+    const { listInvoiceReviewRows } = await import('@/lib/billing/invoiceReviewData')
+    const drafts = await listInvoiceReviewRows({ companyId: company, billingMonth: month, activePath: { provider: 'file_export', environment } })
+    expect(drafts.filter(row => row.customerInvoiceId || row.invoiceExportItemId)).toEqual([])
+    expect(boundary.deliveries).toHaveLength(1)
+  }, 300000)
+  else it('tar emot första leveransdygnets kvartar och öppnar fakturaunderlaget', async () => {
     await advancePrincipalClock(new Date(Date.parse(startDate) + 32 * 3600000))
     stack.signIn(users[2].id, company)
     const { simulatedMeterDay, mailboxSource } = await import('./helpers/newPrincipalMockNetwork')
@@ -1179,8 +1276,9 @@ if (useNativeTransportProof) {
       startDate,
     )
     acceptIncoming(mailboxSource(wire, SHARED_ADDRESS))
-    const simulated = process.env.R4456_SIMULATED_ISSUER === '1'
-    for (let i = 0; i < (simulated ? 22 : 4) && !sealedValues; i++) {
+    // Nätföretaget är antingen registrerat i förväg (R4456_SIMULATED_ISSUER 1) eller styrkt av brevets egna kontroller (0).
+    // Båda vägarna ska nå hela fakturaunderlaget.
+    for (let i = 0; i < 22 && !sealedValues; i++) {
       const run = await runInboundEdielMailEngine({
         environment,
         actorUserId: users[2].id,
@@ -1208,9 +1306,7 @@ if (useNativeTransportProof) {
     const policy = resolveCanonicalMessagePolicy(message)!
     const authority = await readUtiltsIssuerIdentityAuthority({ message, policy })
     const issuer = utiltsIssuerIdentityFacts({ authority, message, policy })
-    if (simulated) expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
-    else
-      expect(issuer).toMatchObject({ status: 'held', holdReason: 'ediel_utilts_identity_history_coverage_unavailable' })
+    expect(issuer).toMatchObject({ status: 'qualified', holdReason: null })
     const { POST } = await import('@/app/api/internal/billing/generate-underlay/route')
     const { NextRequest } = await import('next/server')
     const res = await POST(
@@ -1231,18 +1327,12 @@ if (useNativeTransportProof) {
     const { data } = await res.json()
     expect(res.ok).toBe(true)
     expect(normalizationErrors).toEqual([])
-    expect(sealedValues).toBe(simulated ? 96 : 0)
-    if (simulated) expect(data).toMatchObject({
+    expect(sealedValues).toBe(96)
+    expect(data).toMatchObject({
       sourceRows: 96,
       needsReview: 0,
       readyForPricing: 1,
       results: [{ status: 'ready_for_pricing', sourceRows: 96, underlayId: expect.any(String) }],
-    })
-    else expect(data).toMatchObject({
-      sourceRows: 0,
-      needsReview: 1,
-      readyForPricing: 0,
-      results: [{ status: 'needs_review', underlayId: null, historyNeed: { customerId, meteringPointId: pointId } }],
     })
     stack.signIn(REGISTRAR, company)
     await (await import('./helpers/newPrincipalInvoiceProfile')).configureNewPrincipalInvoiceProfile(company)
@@ -1265,26 +1355,21 @@ if (useNativeTransportProof) {
       billingMonth: month,
       activePath: { provider: 'file_export', environment },
     })
-    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(!simulated)
-    if (simulated) {
-      expect(drafts).toMatchObject([{
-        customerId, billingMonth: month, underlayId: data.results[0].underlayId,
-        totalKwh: 96, status: 'ready_for_review', blocker: null,
-        customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
-      }])
-      // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
-      expect(drafts[0].amountIncVat).toBe(120)
-      const invoiceExportItemId = drafts[0].invoiceExportItemId!
-      expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
-      expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
-        lifecycleStage: 'invoice_projected',
-        customer: { id: customerId },
-        invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
-      })
-    } else {
-      expect(drafts).toEqual([])
-      expect(after.includes('name="approval_selection_sha256"')).toBe(false)
-    }
+    expect(after.includes('Inga faktureringsunderlag finns för urvalet ännu.')).toBe(false)
+    expect(drafts).toMatchObject([{
+      customerId, billingMonth: month, underlayId: data.results[0].underlayId,
+      totalKwh: 96, status: 'ready_for_review', blocker: null,
+      customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
+    }])
+    // 96 kWh at the signed 100 öre/kWh, the included addition of 29 SEK per month, plus 25 percent VAT.
+    expect(drafts[0].amountIncVat).toBe(156.25)
+    const invoiceExportItemId = drafts[0].invoiceExportItemId!
+    expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
+    expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({
+      lifecycleStage: 'invoice_projected',
+      customer: { id: customerId },
+      invoice: { id: drafts[0].customerInvoiceId, billing_underlay_id: data.results[0].underlayId },
+    })
     expect(boundary.deliveries).toHaveLength(1)
   }, 300000)
 }

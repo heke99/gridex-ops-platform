@@ -10,8 +10,9 @@
 // SERIES_CURRENT_T3017=1 asserts the withdrawn T3-017 body and outcome on a
 // stack where only 20261202060700 is applied (never applied by this test).
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
+import { committedSeriesChecks } from './helpers/utiltsPersistenceCatalog'
 import { cleanE30SourceFixture } from './helpers/utiltsConsumptionSourceFixture'
 import { energyHandoffMessage } from '../__tests__/helpers/utiltsObservationHandoff'
 import { utiltsNativeSourceFixture, utiltsRecountUnt, utiltsTestEnvironmentWire } from '../__tests__/helpers/utiltsNativeSourceFixture'
@@ -124,9 +125,12 @@ const coverage = (company: string, facility: string, product: string) => sql<str
  ROLLBACK;`)
 
 it('equal-532 v3 with other content: readers keep the 600 head (claude-track3/017)', async () => {
-  const body = sql<string>(`SELECT to_jsonb(encode(sha256(convert_to(prosrc,'UTF8')),'hex')) FROM pg_proc WHERE oid='gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)'::regprocedure`)
-  if (BASELINE) expect(body).toBe(PREIMAGE)
-  else expect(body, 'migration_20261202060700_only_applied_to_stack').not.toBe(PREIMAGE)
+  const owner = 'gridex_utilts_binding.persist_series_v2(uuid,text,uuid,text,jsonb)'
+  const source = sql<string>(`SELECT to_jsonb(prosrc) FROM pg_proc WHERE oid=${lit(owner)}::regprocedure`)
+  const hash = (body: string) => createHash('sha256').update(body).digest('hex')
+  // 20270120673101 only narrows which tokens the regulating object check reads. Undoing its exact text pairs must give the same body as before.
+  if (BASELINE) expect(hash(committedSeriesChecks('HEAD', owner).predecessor(source))).toBe(PREIMAGE)
+  else expect(hash(source), 'migration_20261202060700_only_applied_to_stack').not.toBe(PREIMAGE)
   const f = await seed()
   const v1 = await f.version(1, '202607010020', 500)
   const p1 = await persistUtiltsTransactionResults(await f.prepare(v1))

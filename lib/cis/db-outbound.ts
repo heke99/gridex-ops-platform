@@ -15,6 +15,7 @@ import { decideCommunicationRoute, routeDecisionPayload } from '@/lib/routes/rou
 import type { BusinessProcess } from '@/lib/routes/routeDecisionTypes'
 import { requireCompanyOperationalForWrites } from '@/lib/tenant/governance'
 import { makeCustomerOperationBlocker } from '@/lib/customer-operations/blockers'
+import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import { heldBasisMessage } from '@/lib/ediel/production/registeredBasisText'
 import {
   buildBatchKey,
@@ -244,7 +245,7 @@ export async function createOutboundRequest(input: {
       siteWithNormalized?.facility_id,
       siteWithNormalized?.normalized_facility_id,
       context.meteringPoint?.meter_point_id,
-      context.meteringPoint?.ediel_reference,
+      statedPointId(context.meteringPoint),
       context.meteringPoint?.site_facility_id,
     )
   const facilityBlocker = facilityIdentityMissing

@@ -84,6 +84,7 @@ const COMPANY_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'billing', label: 'Fakturor', href: '/admin/billing', description: 'Underlag till fakturering/export', pageKey: 'billing.workspace' },
       { key: 'billing_integrations', label: 'Fakturapartner', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
       { key: 'billing_settings', label: 'Fakturainställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
+      { key: 'billing_production', label: 'Produktion', href: '/admin/billing/production', description: 'Kundernas elproduktion: avdrag på fakturan, pris, sparat överskott och utbetalningar', pageKey: 'billing.workspace' },
     ],
   },
   {
@@ -197,6 +198,7 @@ const PLATFORM_NAVIGATION: AdminNavigationGroup[] = [
       { key: 'billing', label: 'Fakturor', href: '/admin/billing', description: 'Underlag och exportberedskap', pageKey: 'billing.workspace' },
       { key: 'billing_integrations', label: 'Fakturapartner', href: '/admin/billing/integrations', description: 'Koppling till ert faktureringssystem och test av anslutningen', pageKey: 'billing.workspace' },
       { key: 'billing_settings', label: 'Fakturainställningar', href: '/admin/billing/settings', description: 'Betalvillkor och fakturaprofil för bolagets fakturor', pageKey: 'billing.workspace' },
+      { key: 'billing_production', label: 'Produktion', href: '/admin/billing/production', description: 'Kundernas elproduktion: avdrag på fakturan, pris, sparat överskott och utbetalningar', pageKey: 'billing.workspace' },
       { key: 'partner_exports', label: 'Partnerexporter', href: '/admin/partner-exports', description: 'Exportkö och status mot faktureringspartner', pageKey: 'partner_exports.workspace' },
       { key: 'data_quality', label: 'Datakvalitet', href: '/admin/data-quality', description: 'Datakvalitet, fullmakter, webhooks och e-postdomäner', pageKey: 'operations.integrity' },
     ],

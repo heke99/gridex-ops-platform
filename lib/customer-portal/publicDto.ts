@@ -95,6 +95,15 @@ export function contractResponseOptions(request: Request) {
   return { includeStartDates, separateVariableFee, headers }
 }
 
+/**
+ * Avgiften som tas ut. Ett äldre avtal kan ha en fakturaavgift i sin text, men den tas inte ut på elavtal (invoiceFeeRule).
+ * Ett produktionsavtal berörs inte.
+ */
+function chargedInvoiceFee(row: JsonRecord): number | null {
+  const stated = numberOrNull(row.invoice_fee_sek)
+  return stated !== null && stated > 0 && row.energy_direction !== 'production' ? 0 : stated
+}
+
 export function publicPortalContract(
   companyId: string,
   value: unknown,
@@ -131,7 +140,7 @@ export function publicPortalContract(
     signature_snapshot_sha256: text(row.signature_snapshot_sha256),
     price_area: text(row.price_area_used),
     monthly_fee_sek: numberOrNull(row.monthly_fee_sek),
-    invoice_fee_sek: numberOrNull(row.invoice_fee_sek),
+    invoice_fee_sek: chargedInvoiceFee(row),
     fixed_price_ore_per_kwh: numberOrNull(row.fixed_price_ore_per_kwh),
     markup_ore_per_kwh: separateVariableFee ? markup : markup ?? variableFee,
     ...(separateVariableFee ? { variable_fee_ore_per_kwh: variableFee } : {}),
@@ -250,6 +259,8 @@ export function publicPortalInvoice(
     // Inc. VAT, from issued credit notes; null only while the credit read model is unavailable.
     credited_amount: numberOrNull(row.credited_amount),
     remaining_amount: numberOrNull(row.remaining_amount),
+    // Only when compensation for the customer's own production has been deducted.
+    ...(numberOrNull(row.amount_to_pay) === null ? {} : { amount_to_pay: numberOrNull(row.amount_to_pay) }),
     currency: text(row.currency) ?? 'SEK',
     issued_at: text(row.issued_at),
     due_date: text(row.due_date),

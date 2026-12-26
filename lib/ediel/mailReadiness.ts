@@ -2,6 +2,7 @@ import { promises as dns } from 'dns'
 import net from 'net'
 
 import type { RelayTraceVerdict } from './transport/relayTrace'
+import { SmtpConfigurationError } from '@/lib/ediel/transport/smtpOutcome'
 
 export type MailReadinessRecord = {
   type: 'MX' | 'TXT' | 'CNAME'
@@ -130,28 +131,28 @@ export function assertEdielSmtpReadiness() {
   if (!config.from) missing.push('EDIEL_SMTP_FROM')
 
   if (String(process.env.EMAIL_PROVIDER ?? '').toLowerCase() === 'strato') {
-    throw new Error('Ediel mail readiness stoppad: EMAIL_PROVIDER får inte sättas till strato globalt. Resend ska vara default för applikationsmail; använd EDIEL_EMAIL_PROVIDER=strato för Ediel.')
+    throw new SmtpConfigurationError('Ediel mail readiness stoppad: EMAIL_PROVIDER får inte sättas till strato globalt. Resend ska vara default för applikationsmail; använd EDIEL_EMAIL_PROVIDER=strato för Ediel.')
   }
 
   if (config.provider.toLowerCase() === 'resend') {
-    throw new Error('Ediel mail readiness stoppad: Ediel send path får inte använda Resend. Sätt EDIEL_EMAIL_PROVIDER=strato och EDIEL_SMTP_*.')
+    throw new SmtpConfigurationError('Ediel mail readiness stoppad: Ediel send path får inte använda Resend. Sätt EDIEL_EMAIL_PROVIDER=strato och EDIEL_SMTP_*.')
   }
 
   if (config.provider.toLowerCase() !== 'strato') {
-    throw new Error(`Ediel mail readiness stoppad: okänd EDIEL_EMAIL_PROVIDER=${config.provider}. För Ediel ska provider vara strato.`)
+    throw new SmtpConfigurationError(`Ediel mail readiness stoppad: okänd EDIEL_EMAIL_PROVIDER=${config.provider}. För Ediel ska provider vara strato.`)
   }
 
   if (missing.length > 0) {
-    throw new Error(`Ediel SMTP saknar miljövariabler: ${missing.join(', ')}`)
+    throw new SmtpConfigurationError(`Ediel SMTP saknar miljövariabler: ${missing.join(', ')}`)
   }
 
   const expectedMailbox = firstNonBlank(process.env.EDIEL_SHARED_MAILBOX_ADDRESS)
   if (expectedMailbox && (config.from.toLowerCase() !== expectedMailbox.toLowerCase() || String(config.user ?? '').toLowerCase() !== expectedMailbox.toLowerCase())) {
-    throw new Error('Ediel SMTP måste använda den konfigurerade shared mailbox-adressen som user/from.')
+    throw new SmtpConfigurationError('Ediel SMTP måste använda den konfigurerade shared mailbox-adressen som user/from.')
   }
 
   if (config.appLevelDkimEnabled) {
-    throw new Error('Ediel send readiness stoppad: app-level DKIM är aktiverad. Låt Strato/provider DKIM-signera Ediel SMTP.')
+    throw new SmtpConfigurationError('Ediel send readiness stoppad: app-level DKIM är aktiverad. Låt Strato/provider DKIM-signera Ediel SMTP.')
   }
 
   return config

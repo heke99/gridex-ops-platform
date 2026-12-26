@@ -1,4 +1,5 @@
 // Internal module extracted from customerApplications.ts to keep handwritten production files bounded.
+import { stockholmDayOf } from "@/lib/customers/poaReadiness";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import { supabaseService } from "@/lib/supabase/service";
 import { customerIntakeStatusForReadiness, type WebsiteApplicationReadiness } from "@/lib/website/applicationReview";
@@ -499,7 +500,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
           status: poaVerification.status,
           signed_at: null,
           accepted_at: input.structuredPoa.acceptedAt ?? now,
-          valid_from: (input.structuredPoa.acceptedAt ?? now).slice(0, 10),
+          valid_from: stockholmDayOf(input.structuredPoa.acceptedAt ?? now),
           legal_text_version_id: poaLegal?.id ?? input.structuredPoa.textVersionId ?? null,
           fullmakt_snapshot: {
             legal_text: { id: poaLegal?.id ?? null, type: poaLegal?.type ?? 'power_of_attorney',

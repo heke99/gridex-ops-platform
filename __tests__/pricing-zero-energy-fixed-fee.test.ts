@@ -383,3 +383,100 @@ describe("OPS-1811C-01 interval-weighted spot line carries its own source", () =
     expect(spot.metadata).not.toHaveProperty("sek_per_kwh");
   });
 });
+
+// r4456: 25.18
+describe("elmarknadslagen 12 kap. 28 §: ingen fakturarad för faktura- eller pappersfakturaavgift", () => {
+  const NOTICE = "Fakturaavgift 0 kr enligt lag";
+  const invoiceFee = { componentType: "invoice_fee", name: "Fakturaavgift enligt avtal", calculationType: "fixed_once", amount: 19, unit: "sek_invoice", vatApplicable: true };
+  const paperFee = { componentType: "custom_addon", name: "Pappersfaktura", calculationType: "fixed_once", amount: 39, unit: "sek_invoice", vatApplicable: true };
+  const reminderFee = { componentType: "custom_addon", name: "Påminnelseavgift", calculationType: "fixed_once", amount: 60, unit: "sek_invoice", vatApplicable: false };
+
+  it("leaves the fees of an existing agreement out, says so, and keeps every other charge", async () => {
+    fixture.underlay.total_kwh = 100;
+    fixture.priceComponents = [monthlyFee, markup];
+    const without = await preview();
+    fixture.priceComponents = [monthlyFee, invoiceFee, paperFee, markup];
+    fixture.contract.invoice_fee_sek = 19;
+    const result = await preview();
+    expect(result.status).toBe("success");
+    expect(result.lines.map((line) => line.description).join()).not.toMatch(/faktura/i);
+    expect([result.totalExVat, result.vatAmount, result.totalIncVat]).toEqual([without.totalExVat, without.vatAmount, without.totalIncVat]);
+    expect(result.warnings.filter((warning) => warning === NOTICE)).toHaveLength(1);
+    expect(without.warnings).not.toContain(NOTICE);
+    expect(fixture.contract.invoice_fee_sek).toBe(19);
+  });
+
+  it("keeps a reminder fee", async () => {
+    fixture.priceComponents = [monthlyFee, reminderFee];
+    const result = await preview();
+    expect(result.lines.find((line) => line.description === "Påminnelseavgift")?.amountExVat).toBe(60);
+    expect(result.warnings).not.toContain(NOTICE);
+  });
+
+  it("does not mention a fee that is 0 kr or not chosen", async () => {
+    fixture.priceComponents = [monthlyFee, { ...invoiceFee, amount: 0 }, { ...paperFee, selected: false }];
+    const result = await preview();
+    expect(result.warnings).not.toContain(NOTICE);
+    expect(result.lines.map((line) => line.lineType)).toEqual(["fixed_monthly_fee"]);
+  });
+
+  // r4456: 25.18c
+  it("keeps a monthly fee and a discount whatever they are called", async () => {
+    fixture.underlay.total_kwh = 100;
+    const discount = { componentType: "custom_addon", name: "Avdrag pappersfaktura", calculationType: "fixed_once", amount: -10, unit: "sek_invoice", vatApplicable: true };
+    fixture.priceComponents = [{ ...monthlyFee, name: "Månadsavgift inkl. fakturaavgift" }, discount];
+    const result = await preview();
+    expect(result.lines.filter((line) => line.lineType !== "base_price").map((line) => line.amountExVat)).toEqual([49, -10]);
+    expect(result.warnings).not.toContain(NOTICE);
+  });
+
+  it("leaves out an addition that only applies to paper invoices, whatever it is called", async () => {
+    fixture.priceComponents = [monthlyFee, { ...paperFee, name: "Utskick", metadata: { conditions: { invoice_delivery_methods: ["paper"] } } }];
+    const result = await preview();
+    expect(result.lines.map((line) => line.lineType)).toEqual(["fixed_monthly_fee"]);
+    expect(result.warnings).toContain(NOTICE);
+  });
+
+  it.each([["no other charge", []], ["a charge per kWh", [markup]]])("prices 0 kWh at 0 kr when the waived fee was the only cost, with %s", async (_name, others) => {
+    fixture.priceComponents = [invoiceFee, ...others];
+    fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };
+    const result = await preview(true);
+    expect(result).toMatchObject({ status: "success", errors: [], totalExVat: 0, vatAmount: 0, totalIncVat: 0 });
+    // The stored price needs at least one row, and no row is about the fee.
+    expect(result.lines.length).toBeGreaterThan(0);
+    expect(result.lines.map((line) => line.description).join()).not.toMatch(/avgift/i);
+    expect(result.warnings).toContain(NOTICE);
+    expect(fixture.storedResult.mock.calls[0][0]).toMatchObject({ status: "success", total_inc_vat: 0 });
+  });
+
+  it("stores the notice with the pricing run", async () => {
+    fixture.priceComponents = [monthlyFee, invoiceFee];
+    fixture.sourceBasis = { id: "unit-underlay", sourceBasisHash: null, qualified: false, correctionRequired: false };
+    await preview(true);
+    expect(fixture.storedResult.mock.calls[0][0]).toMatchObject({ status: "success", warnings: expect.arrayContaining([NOTICE]) });
+  });
+});
+
+// r4456: 25.30
+describe("25.30: two once-only fees with the same code", () => {
+  const fee = (name: string, key: string, amount = 100) => ({
+    componentType: "start_fee", name, calculationType: "fixed_once", amount, unit: "sek_once", vatApplicable: true,
+    metadata: { lifecycle: "once_per_contract", component_key: key },
+  });
+  it("stop the price with a text that names both", async () => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee"), fee("Startavgift enligt avtal", "start_fee")];
+    const result = await preview();
+    expect(result.status).not.toBe("success");
+    expect(result.errors).toEqual([expect.stringContaining("Avgifterna Startavgift och Startavgift enligt avtal har samma kod")]);
+  });
+  it.each([[0, 100, 149], [100, 0, 149], [0, 0, 49]])("25.30b: a fee of 0 kr stops nothing (%s and %s)", async (first, second, total) => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee", first), fee("Startavgift enligt avtal", "start_fee", second)];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: total });
+  });
+  it("do not stop it when the codes differ or the fee is not charged in the period", async () => {
+    fixture.priceComponents = [monthlyFee, fee("Startavgift", "start_fee"), fee("Administrativ avgift", "administration_fee")];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: 249 });
+    fixture.priceComponents = [monthlyFee, ...["Startavgift", "Startavgift enligt avtal"].map((name) => ({ ...fee(name, "start_fee"), lifecycle: "once_per_contract" }))];
+    expect(await preview()).toMatchObject({ status: "success", errors: [], totalExVat: 49 });
+  });
+});

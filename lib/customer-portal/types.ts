@@ -56,6 +56,8 @@ export type CustomerInvoiceRow = {
   credited_amount?: number | null
   remaining_amount?: number | null
   metering_credit?: boolean
+  /** Det kunden ska betala när fakturan har ett avdrag för produktion, annars tomt. */
+  amount_to_pay?: number | null
 }
 
 export type CustomerInvoiceLineRow = {
@@ -194,6 +196,7 @@ export type CustomerPortalContractRow = {
   signed_at: string | null
   monthly_fee_sek: number | null
   invoice_fee_sek: number | null
+  energy_direction?: string | null
   start_fee_sek: number | null
   admin_fee_sek: number | null
   break_fee_sek: number | null

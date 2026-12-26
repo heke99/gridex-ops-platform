@@ -1,3 +1,5 @@
+import ProductionInvoiceSection from '@/components/production/ProductionInvoiceSection'
+import { hasProductionOffset, readProductionOffsets } from '@/lib/production/invoiceOffset'
 import { portalInvoiceDueDateLabel, portalInvoiceLineTypeLabel, portalInvoiceTitle } from '@/lib/customer-portal/labels'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
@@ -10,9 +12,11 @@ import {
   formatKwh,
   formatPeriod,
   formatInvoiceMoney,
-  invoiceStatusLabel,
+  portalInvoiceStatusLabel,
+  portalInvoiceAmount,
+  isSettledByProduction,
   invoiceStatusTone,
-  isCancelledOrCreditedInvoice,
+  isClosedInvoice,
   portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
@@ -35,13 +39,16 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
     : null
   const isPriceSeries = invoice.source_system === PRICE_SERIES_TEST_INVOICE_SOURCE
   const priceSeriesDocument = isPriceSeries ? await readPriceSeriesInvoiceDocument(context, invoice.id) : null
+  const offset = context.companyId && hasProductionOffset(invoice)
+    ? (await readProductionOffsets(context.companyId, [invoice.id])).get(invoice.id) : undefined
+  const settled = isSettledByProduction(invoice)
   const invoiceMoney = (value: number | null) => formatInvoiceMoney(value, invoice.currency)
   const creditLine = portalInvoiceCreditLine(invoice)
 
-  const paymentClosed = isCancelledOrCreditedInvoice(invoice.status)
+  const paymentClosed = isClosedInvoice(invoice)
   // Sent/overdue invoices with no recorded payment still owe the total, unless the provider
   // reports a settled or partly settled state (the row stores the original total only).
-  const invoicedTotal = invoice.amount_inc_vat
+  const invoicedTotal = portalInvoiceAmount(invoice)
   const providerSettled = providerStatus !== null
     && ['paid', 'partially_paid', 'credited', 'cancelled'].includes(providerStatus)
   const paymentDue = !paymentClosed
@@ -57,8 +64,8 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
   const partlyCredited = typeof creditedAmount === 'number' && Number.isFinite(creditedAmount) && creditedAmount > 0
     && typeof remainingAmount === 'number' && Number.isFinite(remainingAmount)
   const paymentDueAfterCredit = paymentDue && (!partlyCredited || remainingAmount > 0)
-  const headlineAmount = paymentDueAfterCredit && partlyCredited ? remainingAmount : invoice.amount_inc_vat
-  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit ? 'Att betala' : 'Fakturabelopp'
+  const headlineAmount = paymentDueAfterCredit && partlyCredited ? remainingAmount : invoicedTotal
+  const amountLabel = isPriceSeries ? 'Fakturabelopp (TEST)' : paymentDueAfterCredit || settled ? 'Att betala' : 'Fakturabelopp'
   const hasRetiredCopy = invoiceFileAvailability === 'retired'
     || documents.some((document) => document.fileAvailability === 'retired')
 
@@ -72,7 +79,7 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
         <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
           <div>
             <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${invoiceStatusTone(invoice.status)}`}>
-              {invoiceStatusLabel(invoice.status)}
+              {portalInvoiceStatusLabel(invoice)}
             </span>
             <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-950">
               {portalInvoiceTitle(invoice)}
@@ -82,14 +89,14 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
             ) : null}
             <p className="mt-3 text-sm text-slate-500">
               Period {formatPeriod(invoice.period_start, invoice.period_end)}
-              {paymentClosed ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
+              {paymentClosed || settled ? null : <> · {portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
             </p>
           </div>
 
           <div className="rounded-3xl border border-slate-200 bg-slate-50 p-5 text-right">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">{amountLabel}</p>
             <p className="mt-2 text-3xl font-bold text-slate-950">{invoiceMoney(headlineAmount)}</p>
-            <p className="mt-1 text-sm text-slate-500">inkl. moms</p>
+            <p className="mt-1 text-sm text-slate-500">{settled ? 'Reglerad med din elproduktion. Du behöver inte betala något.' : 'inkl. moms'}</p>
           </div>
         </div>
       </section>
@@ -174,13 +181,14 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
         </div>
 
         <aside className="space-y-6">
+          {offset ? <ProductionInvoiceSection offset={offset} /> : null}
           <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-950">Sammanfattning</h2>
             <div className="mt-4 space-y-3 text-sm text-slate-600">
               <div className="flex justify-between gap-4"><span>Förbrukning</span><strong>{formatKwh(invoice.total_kwh)}</strong></div>
               <div className="flex justify-between gap-4"><span>Exkl. moms</span><strong>{invoiceMoney(invoice.amount_ex_vat)}</strong></div>
               <div className="flex justify-between gap-4"><span>Moms</span><strong>{invoiceMoney(invoice.vat_amount)}</strong></div>
-              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>Totalt</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
+              <div className="flex justify-between gap-4 border-t border-slate-200 pt-3"><span>{offset ? 'Summa el' : 'Totalt'}</span><strong>{invoiceMoney(invoice.amount_inc_vat)}</strong></div>
               {creditLine ? <p data-testid="invoice-credit-line" className="text-right text-slate-700">{creditLine}</p> : null}
               <div className="flex justify-between gap-4"><span>Utfärdad</span><strong>{formatDate(invoice.issued_at)}</strong></div>
               <div className="flex justify-between gap-4"><span>Betald</span><strong>{formatDate(invoice.paid_at)}</strong></div>
@@ -196,7 +204,11 @@ export default async function PortalInvoiceDetailPage({ params }: PageProps) {
               </div>
             ) : null}
 
-            {pdfSource ? (
+            {settled ? (
+              <a href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/faktura`} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
+                Öppna hela fakturan
+              </a>
+            ) : pdfSource ? (
               <a href={`/portal/fakturor/${encodeURIComponent(invoice.id)}/pdf`} target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-2xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">
                 Öppna faktura-PDF
               </a>

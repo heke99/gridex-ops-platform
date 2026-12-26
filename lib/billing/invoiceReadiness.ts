@@ -289,7 +289,7 @@ export async function lockBillingPeriodForInvoiceExport(input: {
 type InvoiceReadinessScope = {
   companyId: string
   billingMonth: string
-  /** Selected single drafts in a locked preparation. No effect on invoice eligibility. */
+  /** Underlays a locked preparation prices after the freeze, single or grouped. No effect on invoice eligibility. */
   freezeBeforePricingFor?: ReadonlySet<string>
 }
 

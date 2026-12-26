@@ -6,6 +6,10 @@ import { supabaseService } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const maxDuration = 300
+
+/** Så länge får den schemalagda körningen börja på ett nytt parti. */
+const DRAIN_BUDGET_MS = 120_000
 
 function clean(value: string | null | undefined): string | null {
   const trimmed = String(value ?? '').trim()
@@ -54,6 +58,33 @@ async function logRun(payload: Record<string, unknown>) {
   })
 }
 
+type OutboxResult = Awaited<ReturnType<typeof processTenantEmailOutbox>>
+
+/**
+ * 25.31: en lång kö skickades med 25 brev var femte minut, så brev nummer 500 väntade över en och en halv timme.
+ * Nu tas nästa parti direkt så länge hela förra partiet gick iväg. Breven skickas fortfarande ett i taget, i samma
+ * takt mot leverantören, och minsta fel eller överhoppat brev avslutar körningen som förut.
+ */
+async function drainOutbox(companyId: string | null, limit: number, drain: boolean): Promise<OutboxResult> {
+  const startedAt = Date.now()
+  const total = await processTenantEmailOutbox({ companyId, limit })
+  let last = total
+  while (drain && last.sent === limit && last.errors.length === 0 && Date.now() - startedAt < DRAIN_BUDGET_MS) {
+    try {
+      last = await processTenantEmailOutbox({ companyId, limit })
+    } catch (error) {
+      // De tidigare partierna är skickade och ska synas i körningsloggen.
+      const traceId = randomUUID()
+      console.error('[tenant-email-outbox-cron] Next batch failed', { traceId, error })
+      total.errors.push({ id: 'next_batch', error: `email_outbox_next_batch_failed trace_id=${traceId}` })
+      break
+    }
+    for (const key of ['scanned', 'claimed', 'sent', 'retried', 'failed', 'skipped'] as const) total[key] += last[key]
+    total.errors.push(...last.errors)
+  }
+  return total
+}
+
 async function run(request: NextRequest, body: Record<string, unknown> = {}) {
   if (expectedSecrets().length === 0) {
     await logRun({ status: 'blocked', error_message: 'Email outbox cron secret is not configured.', metadata: { reason: 'missing_secret' } })
@@ -67,7 +98,8 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
 
   const searchParams = request.nextUrl.searchParams
   const companyId = clean(String(body.companyId ?? body.company_id ?? '')) ?? clean(searchParams.get('companyId')) ?? clean(searchParams.get('company_id'))
-  const limit = parseLimit(String(body.limit ?? searchParams.get('limit') ?? '25'))
+  const requestedLimit = body.limit ?? searchParams.get('limit')
+  const limit = parseLimit(String(requestedLimit ?? '25'))
 
   try {
     let withdrawalConfirmations
@@ -87,7 +119,7 @@ async function run(request: NextRequest, body: Record<string, unknown> = {}) {
         message: error instanceof Error ? error.message : String((error as { message?: unknown } | null)?.message ?? error),
       })
     }
-    const result = await processTenantEmailOutbox({ companyId, limit })
+    const result = await drainOutbox(companyId, limit, requestedLimit === null || requestedLimit === undefined)
     await logRun({
       company_id: companyId ?? null,
       status: result.errors.length > 0 || !withdrawalConfirmations || withdrawalConfirmations.deferred > 0 ? 'completed_with_errors' : 'completed',

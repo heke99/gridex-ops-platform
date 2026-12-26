@@ -1,6 +1,8 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
+import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,
@@ -243,6 +245,7 @@ function ContractOfferSummary({ offer }: { offer: ContractOfferOption }) {
           </div>
         ))}
       </dl>
+      {offer.invoice_fee_sek !== null && offer.invoice_fee_sek > 0 ? <p className="mt-2 text-xs text-amber-900">{INVOICE_FEE_NOTICE}</p> : null}
       <p className="mt-2 text-xs text-emerald-800">
         Mallens villkor används. Behöver kunden ett annat pris eller andra villkor, öppna Ändra pris och villkor nedan.
       </p>
@@ -1257,6 +1260,7 @@ export default function CustomerIntakeForm({
               <LabeledInput state={state} name="monthlyFeeSek" label="Månadsavgift (kr)" inputMode="decimal" />
               <LabeledInput state={state} name="invoiceFeeSek" label="Fakturaavgift (kr/faktura)" type="number"
                 placeholder={selectedOfferId ? "Enligt avtalsmallen" : "Signerat avtal utan avgift? Skriv 0"} />
+              <InvoiceFeeNotice field="invoiceFeeSek" />
               <LabeledInput state={state} name="startFeeSek" label="Startavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="adminFeeSek" label="Administrationsavgift (kr)" type="number" placeholder="0" />
               <LabeledInput state={state} name="breakFeeSek" label="Brytavgift (kr)" type="number" placeholder="0" />

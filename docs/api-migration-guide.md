@@ -42,6 +42,10 @@ Responses carry `X-Gridex-Contract-Version` and `contract_schema_version` with t
 
 Legal and price versions are a different thing: the exact legal document the customer accepted (for example `textVersionId`), its hash and the selected offer and quote must still match exactly.
 
+## Release 2026-12-25.1 (one optional field)
+
+`CustomerInvoice` can carry `amount_to_pay`. It is present only when compensation for the customer's own electricity production has been deducted. Show it as the amount to pay. `amount_inc_vat` is still the electricity invoice before the deduction, and `remaining_amount` follows `amount_to_pay`. The v1 invoice does not list the deduction: `total_kwh` and any invoice lines show the electricity only. Invoices without a deduction are unchanged. Validators generated from an earlier document with closed objects must be regenerated from this one before the first deduction. The default response contract and the minimum supported revision are unchanged.
+
 ## Release 2026-12-10.1 (documentation only)
 
 This release corrects descriptions of behaviour that the API already has. The default wire representation stays `2026-10-09.1` and the minimum stays `2026-10-02.3`. No request, header or field becomes required, and earlier immutable documents keep their bytes.

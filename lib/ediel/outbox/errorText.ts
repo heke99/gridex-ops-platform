@@ -19,6 +19,7 @@ const advice: Record<string, string> = {
   missing_company_scope_for_production_send: 'Bolag saknas för utskicket. Kontrollera valt bolag.',
   first_live_send_approval_required: 'Det första produktionsutskicket kräver godkännande. Kontakta administratören.',
   ediel_smtp_throttled: 'Gränsen för utskick har nåtts. Meddelandet väntar i kön.',
+  ediel_own_send_check_unavailable: 'Sändfristen kunde inte kontrolleras. Meddelandet väntar i kön och prövas igen.',
   ediel_smtp_throttle_unavailable: 'Sändningsgränsen kunde inte läsas. Meddelandet väntar i kön.',
   ediel_smtp_throttle_invalid_response: 'Sändningsgränsen kunde inte verifieras. Meddelandet väntar i kön.',
   receiver_ediel_id_missing: 'Mottagarens Ediel-ID saknas. Kontrollera mottagaren.',
@@ -90,8 +91,15 @@ export function outboxErrorText(lastError: unknown, blocked = false): string | n
   if (isReviewDenialReason(lastError)) return lastError
   if (typeof lastError !== 'string') return null
   if (lastError.includes('ediel_permission_termination_date_not_today')) return 'Uppsägningen skickades inte: den bär ett tidigare datum. Begär uppsägningen igen, så skapas en ny med dagens datum.'
+  if (lastError.includes('ediel_smode_end_date_not_today')) return 'Avslutet av energidelningen skickades inte: det bär ett tidigare datum. Lämna avslutet på nytt på sidan för energidelning, så skapas ett nytt med dagens datum.'
+  if (lastError.includes('ediel_smode_end_not_pending')) return 'Avslutet skickades inte. Energidelningen är redan avslutad.'
+  if (/ediel_smode_(?:message|end)_replaced/.test(lastError)) return 'Meddelandet är ersatt av ett nyare och skickas aldrig.'
   if (lastError.includes('ediel_permission_correction_date_not_today')) return 'Rättelsen skickades inte: den bär ett tidigare datum. Gör om rättelsen med dagens datum.'
   if (lastError === 'Ersatt av en senare Z08H för samma avtal. Den här sänds aldrig.') return lastError
+  if (lastError.startsWith('ediel_own_send_deadline_passed: ')) return lastError.slice(lastError.indexOf(': ') + 2)
+  if (lastError.startsWith('ediel_smtp_mailbox_refused_wait: ')) return 'E-postservern nekar vår brevlåda. Meddelandet är osänt och sänds av sig självt när brevlådan fungerar. Köa inte om det.'
+  if (lastError.startsWith('ediel_smtp_connection_retry_wait: ')) return 'E-postservern gick inte att nå. Meddelandet är osänt och försöks igen av sig självt.'
+  if (lastError.startsWith('ediel_unsent_retry_wait: ')) return 'Ett tillfälligt fel stoppade sändningen. Meddelandet är osänt och försöks igen av sig självt.'
   const edition = 'outbound_dispatch_prodat_edition_expired: '
   if (lastError.startsWith(edition)) {
     const hint = lastError.slice(edition.length).trim()

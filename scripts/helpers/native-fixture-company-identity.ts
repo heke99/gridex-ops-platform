@@ -1,5 +1,53 @@
 // Local native-fixture allocation only. Production identity constraints stay authoritative.
+import {setTimeout as delay} from 'node:timers/promises'
 import {isValidSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
+
+type Sql=<T>(query:string)=>T
+/** The native fixtures sign contracts with an invoice fee and stand for agreements made earlier.
+ * The database refuses such an agreement when it is signed today or later (gridex_consumer_invoice_fee_refused_v1), and the signing
+ * command stamps the real time. That single rule is therefore off while the agreement is signed, and only then. Everything
+ * after the signing runs with the rule on, as in production, and the schema snapshot sees the original function.
+ * Returns the original definition, or null while another signing has the rule off. */
+export const SUSPEND_INVOICE_FEE_RULE_SQL = `BEGIN;
+ DO $lock$ BEGIN PERFORM pg_catalog.pg_advisory_xact_lock(2027010101); END $lock$;
+ SELECT to_jsonb((SELECT pg_catalog.pg_get_functiondef(p.oid) FROM pg_catalog.pg_proc p
+  WHERE p.oid='public.gridex_consumer_invoice_fee_refused_v1(public.customer_contracts,timestamptz)'::regprocedure AND p.prosrc<>'SELECT false'));
+ CREATE OR REPLACE FUNCTION public.gridex_consumer_invoice_fee_refused_v1(p_contract public.customer_contracts, p_agreed_at timestamptz) RETURNS boolean
+  LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS 'SELECT false';
+ COMMIT;`
+/** Puts the original function back and answers whether it is exactly the same again. */
+export const restoreInvoiceFeeRuleSql = (definition:string):string => `BEGIN;
+ DO $lock$ BEGIN PERFORM pg_catalog.pg_advisory_xact_lock(2027010101); END $lock$;
+ ${definition};
+ SELECT to_jsonb(pg_catalog.pg_get_functiondef('public.gridex_consumer_invoice_fee_refused_v1(public.customer_contracts,timestamptz)'::regprocedure)='${definition.replaceAll("'","''")}');
+ COMMIT;`
+
+// A second signing in the same process shares the open window. One in another process waits until the rule is back.
+let users=0,original:Promise<string>|null=null
+async function suspended(sql:Sql):Promise<string>{
+ for(let attempt=0;attempt<600;attempt++){
+  const definition=sql<string|null>(SUSPEND_INVOICE_FEE_RULE_SQL)
+  if(definition)return definition
+  await delay(200)
+ }
+ throw Error('native_invoice_fee_rule_left_off')
+}
+export async function suspendInvoiceFeeRule(sql:Sql):Promise<void>{
+ users++
+ try{await(original??=suspended(sql))}catch(error){users--;original=null;throw error}
+}
+export async function restoreInvoiceFeeRule(sql:Sql):Promise<void>{
+ if(users===0||--users>0||!original)return
+ // Closed before the wait, so that a new signing waits for its own window.
+ const window=original
+ original=null
+ const definition=await window
+ if(sql<boolean>(restoreInvoiceFeeRuleSql(definition))!==true)throw Error('native_invoice_fee_rule_not_restored')
+}
+export async function withEarlierAgreement<T>(sql:Sql,sign:()=>Promise<T>):Promise<T>{
+ await suspendInvoiceFeeRule(sql)
+ try{return await sign()}finally{await restoreInvoiceFeeRule(sql)}
+}
 
 /** Apply the original synthetic legal fields once and return the actual stored
  * organisation number. Only the exact occupied-company-org constraint permits

@@ -37,6 +37,7 @@ import {meterChangeSendIssue} from '@/lib/ediel/prodat/prodatMeterChangeAuthorit
 import {hasReportingPermissionMessage} from '@/lib/ediel/prodat/prodatReportingPermissionAuthority'
 import {loadTgtReportingValidationContext} from '@/lib/ediel/testing/tgtReportingPermissionContext'
 import {loadServiceReportingValidationContext} from '@/lib/ediel/services/reporting'
+import { loadSModeReportingContext } from '@/lib/ediel/energySharing/sModeReporting'
 import {hasProdatDateEventMessage} from '@/lib/ediel/prodat/prodatDateEventAuthority'
 import {loadProdatDateEventValidationContext} from '@/lib/ediel/production/dateEventContext'
 import {assertRulebookAllowsSend, assertRegistryRulebookAllowsSend} from '@/lib/ediel/rulebook/sendGuards'
@@ -108,7 +109,7 @@ export function buildInboundProdatMessageInput(params: {
     messageStandard: 'edifact',
     messageFamily: 'PRODAT',
     messageCode,
-    messageVersion: parsed.messageVersion ?? envelope.messageVersion ?? 'E2SE6A',
+    messageVersion: parsed.messageVersion ?? envelope.messageVersion ?? null, // Saknas utgåvan i filen gissas den inte.
     status: 'received',
     transportType: 'imap',
     mailbox: params.mailbox ?? null,
@@ -364,6 +365,8 @@ const recipientMailbox = z.email()
 export async function sendEdielMessageViaSmtp(
   message: EdielMessageRow,
   params?: { actorUserId?: string | null; smtpMimeMode?: EdielSmtpMimeMode | string | null; dispatchOwner?: OutboundDispatchOwner; temporarySecurityExceptionId?: string | null
+    /** NY.03: motparten saknar filen. Databasen prövar beskedet igen när försöket börjar. */
+    confirmedMissing?: boolean
     /** OPS-04: minted only by sendControlledLiveEdielMessage; verified by the guard. */
     controlledBinding?: ControlledLiveBinding }
 ): Promise<{
@@ -386,7 +389,7 @@ export async function sendEdielMessageViaSmtp(
         dispatchObservedAt: repaired.observedAt, delivery: 'repaired_projection' }
     } catch (error) { throw new SmtpDeliveryUncertainError(error, established.providerReceipt.messageId) }
   }
-  if (['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
+  if (!params?.confirmedMissing && ['provider_accepted','sent','delivered','acknowledged'].includes(String(message.status))) {
     throw new Error('ediel_historical_transport_receipt_unavailable')
   }
   if (cancelledOutboundProdat(message)) throw new Error(CANCELLED_PRODAT_TRANSPORT)
@@ -463,6 +466,7 @@ export async function sendEdielMessageViaSmtp(
     ? recoveryReporting?.status === 'qualified' ? recoveryReporting.context
       : message.parsed_payload?.sourcePermissionBasis
         ? await loadServiceReportingValidationContext(message, actorUserId)
+        : message.parsed_payload?.sModeRequestId ? await loadSModeReportingContext(message)
         : await loadTgtReportingValidationContext(message)
     : undefined
   const dateEventContext = hasProdatDateEventMessage(message) ? await loadProdatDateEventValidationContext(message, actorUserId) : undefined

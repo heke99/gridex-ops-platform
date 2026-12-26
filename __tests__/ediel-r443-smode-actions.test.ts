@@ -11,7 +11,7 @@ import {
   seedCases, serial, z13s, z18sWire, type Row,
 } from './helpers/smodeDb'
 
-const io = vi.hoisted(() => ({ db: null as unknown as PGlite, now: '', actor: '', company: '', guardCompany: '' }))
+const io = vi.hoisted(() => ({ db: null as unknown as PGlite, now: '', actor: '', company: '', guardCompany: '', assignment: { environment: 'production' } as { environment: string } | null }))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
 vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`REDIRECT:${url}`) } }))
 vi.mock('@/lib/admin/guards', () => ({
@@ -41,6 +41,13 @@ vi.mock('@/lib/ediel/db', () => ({
     return (await serial(() => io.db.query(`SELECT * FROM public.ediel_messages WHERE id = $1 AND company_id = $2`, [id, options.companyId]))).rows[0] ?? null
   }),
 }))
+vi.mock('@/lib/supabase/tenantQuery', () => ({
+  tenantSelect: (company: string, table: string) => {
+    if (table !== 'ediel_service_assignments' || company !== io.company) throw Error(table)
+    return { eq: () => ({ maybeSingle: async () => ({ data: io.assignment, error: null }) }) }
+  },
+}))
+vi.mock('@/lib/ediel/energySharing/sModeRequest', async original => ({ ...await original<typeof import('@/lib/ediel/energySharing/sModeRequest')>() }))
 vi.mock('@/lib/supabase/tenantDb', () => ({
   tenantDb: (company: string) => ({
     from(table: string) {
@@ -81,6 +88,7 @@ const actions = await import('@/app/admin/ediel/energy-sharing/s-mode-actions')
 
 const BEFORE = '2027-03-31T21:59:59Z'
 const MIDNIGHT = '2027-03-31T22:00:00Z'
+const SEND_OPEN = '2027-03-31T23:00:00Z' // 1 april 00:00 i UTC+1: då får Z13S och Z18S lämnas
 const AFTER = '2027-04-10T08:00:00Z'
 const OK = 'REDIRECT:/admin/ediel/energy-sharing?ok=1'
 const ERR = (code: string) => `REDIRECT:/admin/ediel/energy-sharing?error=${code}`
@@ -96,6 +104,14 @@ async function act(run: (data: FormData) => Promise<unknown>, values: Record<str
   io.actor = actor; io.company = company; io.guardCompany = guardCompany; io.now = now
   vi.setSystemTime(new Date(now))
   return run(form({ environment: 'test', ...values })).then(() => 'no-redirect', (error: Error) => error.message)
+}
+/** Överlämningen med de verkliga beroendena. Sidan bygger meddelandet själv; här ges ett färdigt för att pröva spärrarna. */
+async function hand(kind: 'request' | 'relation', id: string, preparedMessageId: string, now = AFTER, actor = operatorA, company = companyA) {
+  io.actor = actor; io.company = company; io.now = now
+  vi.setSystemTime(new Date(now))
+  const deps = await sMode.defaultSModeOutboxDeps(), base = { companyId: company, actorUserId: actor, environment: 'test' as const, preparedMessageId }
+  return (kind === 'request' ? sMode.handOffSModeRequestToOutbox(deps, { ...base, requestId: id }) : sMode.handOffSModeEndToOutbox(deps, { ...base, relationId: id }))
+    .then(result => result.result as string, (error: Error) => error.message)
 }
 const rpcAt = (now: string) => async (fn: string, args: Record<string, unknown>) => {
   const keys = Object.keys(args)
@@ -180,19 +196,19 @@ describe('serveråtgärderna för egna S-begäranden', { timeout: 30_000 }, () =
     const entry = await prepared('A-4', '202705010000', MIDNIGHT)
     expect(entry).toMatchObject({ status: 'ready' })
     const otherCustomer = await preparedMessage(db, companyA, { customer_id: customerB }, { requestId: String(entry.id) })
-    expect(await act(actions.handOffSModeRequestAction, { request_id: String(entry.id), prepared_message_id: otherCustomer }))
-      .toBe(ERR('ediel_smode_outbox_message_mismatch'))
+    expect(await hand('request', String(entry.id), otherCustomer))
+      .toBe('ediel_smode_outbox_message_mismatch')
     const message = await preparedMessage(db, companyA, {}, { requestId: String(entry.id) })
-    expect(await act(actions.handOffSModeRequestAction, { request_id: String(entry.id), prepared_message_id: message }, BEFORE))
-      .toBe(ERR('ediel_smode_before_effective_date'))
+    expect(await hand('request', String(entry.id), message, BEFORE))
+      .toBe('ediel_smode_before_effective_date')
     expect(await rows(db, 'ediel_outbox')).toHaveLength(0)
-    expect(await act(actions.handOffSModeRequestAction, { request_id: String(entry.id), prepared_message_id: message }, MIDNIGHT)).toBe(OK)
-    expect(await act(actions.handOffSModeRequestAction, { request_id: String(entry.id), prepared_message_id: message }, AFTER)).toBe(OK)
+    expect(await hand('request', String(entry.id), message, SEND_OPEN)).toBe('sent')
+    expect(await hand('request', String(entry.id), message, AFTER)).toBe('existing')
     expect(await rows(db, 'ediel_outbox')).toEqual([expect.objectContaining({ company_id: companyA, ediel_message_id: message, status: 'queued' })])
     expect(await request(entry.id)).toMatchObject({ status: 'sent', outbox_message_id: message })
     // Bolag B kan inte lämna över A:s post.
-    expect(await act(actions.handOffSModeRequestAction, { request_id: String(entry.id), prepared_message_id: message }, AFTER, operatorB, companyB))
-      .toMatch(/error=ediel_smode_/)
+    expect(await hand('request', String(entry.id), message, AFTER, operatorB, companyB))
+      .toMatch(/^ediel_smode_/)
   })
 
   it('överlämning av Z18S: bara meddelandet som stämmer med avslutet köas, en gång', async () => {
@@ -207,10 +223,43 @@ describe('serveråtgärderna för egna S-begäranden', { timeout: 30_000 }, () =
     const requestRow = (await serial(() => db.query<Row>(`SELECT * FROM public.ediel_energy_sharing_s_requests WHERE id = $1`, [entry.id]))).rows[0]
     const wrong = await preparedMessage(db, companyA, { message_code: 'Z18', raw_payload: z18sWire(relation, requestRow, { end: '202707010000' }),
       customer_id: String(requestRow.customer_id) })
-    expect(await act(actions.handOffSModeEndAction, { relation_id: String(relation.id), prepared_message_id: wrong })).toBe(ERR('ediel_smode_outbox_message_mismatch'))
+    expect(await hand('relation', String(relation.id), wrong)).toBe('ediel_smode_outbox_message_mismatch')
     const z18 = await preparedMessage(db, companyA, {}, { relationId: String(relation.id) })
-    expect(await act(actions.handOffSModeEndAction, { relation_id: String(relation.id), prepared_message_id: z18 })).toBe(OK)
-    expect(await act(actions.handOffSModeEndAction, { relation_id: String(relation.id), prepared_message_id: z18 })).toBe(OK)
+    expect(await hand('relation', String(relation.id), z18)).toBe('sent')
+    expect(await hand('relation', String(relation.id), z18)).toBe('existing')
     expect((await rows(db, 'ediel_outbox')).filter(row => row.ediel_message_id === z18)).toHaveLength(1)
+  })
+  it('sidans knappar: bolaget är det valda, miljön är uppdragets, och ett fel visas som en kod', async () => {
+    const asked: [string, unknown][] = [], send = await import('@/lib/ediel/energySharing/sModeRequest')
+    const watch = (name: 'createSModeRequest' | 'sendSModeRequest' | 'sendSModeEnd' | 'withdrawSModeRequest', fail?: string) =>
+      vi.spyOn(send, name).mockImplementation(async (_deps: unknown, input: unknown) => { asked.push([name, input]); if (fail) throw new Error(fail); return {} as never })
+    watch('createSModeRequest', 'energy_sharing_network_start_missing'); watch('sendSModeRequest'); watch('sendSModeEnd'); watch('withdrawSModeRequest')
+    vi.spyOn(send, 'defaultSModeRequestDeps').mockResolvedValue({} as never)
+    const own = { companyId: companyA, actorUserId: operatorA }
+    expect(await act(actions.createSModeRequestAction, { assignment_id: 'u-1', company_id: companyB, environment: 'test' })).toBe(ERR('energy_sharing_network_start_missing'))
+    expect(await act(actions.handOffSModeRequestAction, { request_id: 'r-1', company_id: companyB })).toBe(OK)
+    expect(await act(actions.handOffSModeEndAction, { relation_id: 't-1', reason: 'B79' })).toBe(OK)
+    expect(await act(actions.withdrawSModeRequestAction, { request_id: 'r-1', reason: 'Fel start' })).toBe(OK)
+    expect(asked).toEqual([
+      ['createSModeRequest', { ...own, environment: 'production', assignmentId: 'u-1' }],
+      ['sendSModeRequest', { ...own, environment: 'test', requestId: 'r-1' }],
+      ['sendSModeEnd', { ...own, environment: 'test', relationId: 't-1', reason: 'B79' }],
+      ['withdrawSModeRequest', { ...own, environment: 'test', requestId: 'r-1', reason: 'Fel start' }],
+    ])
+    io.assignment = null
+    expect(await act(actions.createSModeRequestAction, { assignment_id: 'u-2' })).toBe(ERR('energy_sharing_assignment_not_found'))
+    expect(asked).toHaveLength(4)
+    vi.restoreAllMocks()
+  })
+  it('ett andra tryck säger att den redan är lämnad, inte att något sparades', async () => {
+    const send = await import('@/lib/ediel/energySharing/sModeRequest')
+    vi.spyOn(send, 'defaultSModeRequestDeps').mockResolvedValue({} as never)
+    vi.spyOn(send, 'sendSModeRequest').mockResolvedValueOnce({ result: 'sent' } as never).mockResolvedValue({ result: 'existing' } as never)
+    vi.spyOn(send, 'sendSModeEnd').mockResolvedValue({ result: 'existing' } as never)
+    const already = OK.replace('ok=1', 'ok=already_handed')
+    expect(await act(actions.handOffSModeRequestAction, { request_id: 'r-1' })).toBe(OK)
+    expect(await act(actions.handOffSModeRequestAction, { request_id: 'r-1' })).toBe(already)
+    expect(await act(actions.handOffSModeEndAction, { relation_id: 't-1', reason: 'B79' })).toBe(already)
+    vi.restoreAllMocks()
   })
 })

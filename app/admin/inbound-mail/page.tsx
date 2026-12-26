@@ -334,7 +334,7 @@ export default async function InboundMailPage(props: {
                 Hämta mejl och bearbeta kön
               </h2>
               <p className="mt-1 text-sm text-slate-700">
-                Den delade brevlådan kontrolleras automatiskt var femte minut. För
+                Den delade brevlådan i drift kontrolleras automatiskt varannan minut och testbrevlådan var femte. För
                 AGT/aktörstest mot Edielportalen ska du använda
                 knappen för AGT/produktion. Manuell import tar även med nyligen
                 lästa mejl och lämnar läsmarkeringen oförändrad.
@@ -571,7 +571,7 @@ export default async function InboundMailPage(props: {
               </h2>
             </div>
             <span className="rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
-              Delade Ediel-brevlådor kontrolleras var femte minut
+              Delade Ediel-brevlådor kontrolleras varannan minut i drift och var femte i test
             </span>
           </div>
 

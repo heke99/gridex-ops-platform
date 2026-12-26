@@ -225,6 +225,8 @@ export async function findE66GridOwnerDataRequest(params: {
   reference: string | null
   hasAmbiguousReferences: boolean
   meteringPointId: string | null
+  /** The points of a file with several series. One of them has to be the requested point. */
+  meteringPointIds?: readonly string[]
 }) {
   const pending = supabaseService.from('grid_owner_data_requests').select('*')
     .eq('company_id', params.companyId)
@@ -232,9 +234,10 @@ export async function findE66GridOwnerDataRequest(params: {
   if (params.hasAmbiguousReferences) return {request: null, issue: 'ambiguous_reference' as const}
   if (!params.reference) {
     if (!params.meteringPointId) return {request: null, issue: null}
+    // En fil utan hänvisning är en vanlig leverans. En öppen begäran för punkten hindrar aldrig att den lagras.
     const {data, error} = await pending.eq('metering_point_id', params.meteringPointId).in('status',['pending','sent']).limit(1)
     if (error) throw error
-    return {request: null, issue: data?.length ? 'missing_reference' as const : null}
+    return {request: null, issue: null, openRequest: Boolean(data?.length)}
   }
 
   const match = await supabaseService.rpc('gridex_match_e66_to_sent_e73_reference_v1',{
@@ -250,7 +253,8 @@ export async function findE66GridOwnerDataRequest(params: {
   if (error) throw error
   if (!data) return {request:null,issue:'unknown_reference' as const}
   const request = data as GridOwnerDataRequestRow
-  if (!params.meteringPointId || request.metering_point_id !== params.meteringPointId) {
+  const points = params.meteringPointIds ?? (params.meteringPointId ? [params.meteringPointId] : [])
+  if (!request.metering_point_id || !points.includes(request.metering_point_id)) {
     return {request: null, issue: 'point_mismatch' as const}
   }
   if (request.status !== 'sent' && request.status !== 'received') {

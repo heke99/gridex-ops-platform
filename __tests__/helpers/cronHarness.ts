@@ -5,6 +5,7 @@ import { vi } from 'vitest'
 import { createNativeRestStack } from './nativeRestStack'
 import { loadRetentionCatalogs } from './registeredSupplyBasisFixture'
 import { applyForwardMigration } from './forwardMigration'
+import { applyProductionOffset } from './productionOffsetMigrations'
 import { insertMigrationReferenceRows } from './migrationReferenceRows'
 import { addProductionConstraints } from './r443ProductionForm'
 import { A, B, C, ADMIN } from './alarmMailDatabase'
@@ -105,6 +106,13 @@ async function start(time: Date) {
     }
     if (existsSync(`supabase/migrations/${recipient}.sql`)) await applyForwardMigration(db, recipient)
     await applyForwardMigration(db, '20270120571001_last_resort_area_retry')
+    // Jobben anropar funktionerna för godkännande och utbetalning vid varje start.
+    await applyForwardMigration(db, '20270120655001_production_attestation')
+    await applyProductionOffset(db)
+    await applyForwardMigration(db, '20270120660001_production_settings_balance_payouts')
+    for (const name of ['20270120656001_ediel_unsent_outbox_retry', '20270120656101_ediel_smtp_mailbox_hold', '20270120663001_ediel_outbox_turns',
+      '20270120673001_inbound_answers_waiting'])
+      await applyForwardMigration(db, name)
     await db.exec(
       readFileSync('supabase/migrations/20260819070622_pr164_review_remediation_v2.sql', 'utf8').split(
         'create or replace function private.gridex_normalize_fixed_area_snapshot_v1',

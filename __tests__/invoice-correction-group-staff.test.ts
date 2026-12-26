@@ -16,7 +16,7 @@ vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: 
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: port.scope }))
 vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: port.rpc } }))
 vi.mock('@/app/admin/billing/actions', () => ({
-  approveConsolidatedInvoiceDraftAction: vi.fn(), issueConsolidatedInvoiceAction: vi.fn(),
+  approveConsolidatedInvoiceDraftAction: vi.fn(), issueConsolidatedInvoiceAction: vi.fn(), voidInvoiceFeeGroupDraftAction: vi.fn(),
 }))
 vi.mock('@/app/admin/billing/group-invoice-files/actions', () => ({ createConsolidatedInvoiceNeutralFileAction: vi.fn() }))
 

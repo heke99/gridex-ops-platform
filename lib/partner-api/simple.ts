@@ -21,6 +21,7 @@ import {
 } from '@/lib/integrations/apiAuth'
 import { assertPublicWebhookTarget } from '@/lib/integrations/publicWebhookTransport'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { isCompanyPrefixedStorageObject, normalizedStorageObjectName } from '@/lib/tenant/storageObjectScope'
 import { buildPortalDatabasePage, decodePortalCursor, encodePortalCursor, PortalCursorError } from '@/lib/customer-portal/keysetPagination'
 import { readDefaultPartnerOfferReferences } from './defaultOffer'
@@ -1035,12 +1036,14 @@ async function getInvoices(request: NextRequest, customerReference: string, site
       ...row,
       cursor_order_value: row.issued_at ?? NULL_ISSUED_AT_CURSOR,
     })), { ...cursorScope, limit: SITE_INVOICE_PAGE_SIZE, orderColumn: 'cursor_order_value' })
+    const toPay = await readAmountsToPay(context.client.company_id, page.items.map(row => row.id))
     const invoices = page.items.map((row) => ({
       entity_id: row.invoice_reference,
       invoice_number: row.invoice_number,
       invoice_date: stockholmInvoiceDate(row.issued_at),
       due_date: row.due_date,
       amount: row.amount_inc_vat,
+      ...(toPay.has(row.id) ? { amount_to_pay: toPay.get(row.id) } : {}),
       currency: row.currency ?? 'SEK',
       status: row.status,
     }))
@@ -1051,10 +1054,19 @@ async function getInvoices(request: NextRequest, customerReference: string, site
   }
 }
 
+/** Bara fakturor med avdrag för produktion. */
+async function readAmountsToPay(companyId: string, ids: string[]) {
+  if (ids.length === 0) return new Map<string, number>()
+  const { data, error } = await tenantSelect(companyId, 'customer_invoices', 'id,amount_to_pay').in('id', ids)
+  if (error) throw error
+  const rows = (data ?? []) as Array<{ id: string; amount_to_pay: number | string | null }>
+  return new Map(rows.filter(row => row.amount_to_pay != null).map(row => [String(row.id), Number(row.amount_to_pay)]))
+}
+
 async function resolveInvoice(companyId: string, invoiceReference: string) {
   const result = await supabaseService
     .from('customer_invoices')
-    .select('id,customer_id,invoice_reference,invoice_number,amount_inc_vat,currency,due_date,issued_at,status')
+    .select('id,customer_id,invoice_reference,invoice_number,amount_inc_vat,amount_to_pay,currency,due_date,issued_at,status')
     .eq('company_id', companyId)
     .eq('invoice_reference', invoiceReference)
     .in('status', [...PARTNER_VISIBLE_INVOICE_STATUSES])
@@ -1076,6 +1088,7 @@ async function getInvoice(request: NextRequest, invoiceReference: string) {
       invoice_date: stockholmInvoiceDate(invoice.issued_at),
       due_date: invoice.due_date,
       amount: invoice.amount_inc_vat,
+      ...(invoice.amount_to_pay == null ? {} : { amount_to_pay: invoice.amount_to_pay }),
       currency: invoice.currency ?? 'SEK',
       status: invoice.status,
     }, 200, context.id)

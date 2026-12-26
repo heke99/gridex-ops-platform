@@ -15,8 +15,10 @@ export type EdielOutboxRun = {
   deliveryUncertain: number
   staleDeliveryUncertain: number
   results: Array<Record<string, unknown>>
-  stoppedBy: 'queue_empty' | 'budget' | 'repeated_rows' | 'dependency_failure' | null
+  stoppedBy: 'queue_empty' | 'budget' | 'repeated_rows' | 'dependency_failure' | 'smtp_unavailable' | null
 }
+
+export const EDIEL_OUTBOX_MAX_LANES = 20
 
 export async function processEdielOutbox(params: {
   actorUserId: string
@@ -29,6 +31,8 @@ export async function processEdielOutbox(params: {
   now?: () => number
   seenIds?: ReadonlySet<string>
   journal?: EdielOutboxBatch
+  /** Sends that may run at the same time. The claim keeps each counterparty in order. */
+  lanes?: number
 }): Promise<EdielOutboxRun> {
   const hasCompany = typeof params.companyId === 'string' && params.companyId.length > 0
   if (hasCompany === (params.allCompanies === true)) {
@@ -41,17 +45,12 @@ export async function processEdielOutbox(params: {
   const seen = new Set(params.seenIds)
   const journal = params.journal ?? await openEdielOutboxBatch(params)
   const run: EdielOutboxRun = { runId: journal.runId, remainingReady: null, claimed: 0, processed: 0, sent: 0, repaired: 0, failed: 0, blocked: 0, deliveryUncertain: 0, staleDeliveryUncertain: 0, results: [], stoppedBy: null }
-  try {
-    // The company entry point resolves the current actor and scope. An open
-    // global batch never supplies authority for an automatic old-lease retake.
-    if (!params.journal && params.companyId && (params.environment === 'test' || params.environment === 'production') && !expired()) {
-      await journal.note({ kind: 'recover_unstarted' })
-      // The sealed owner must see a commit before witnessing its release.
-      if (!expired()) await journal.note({ kind: 'release_prepared' })
-      if (!expired()) await journal.note({ kind: 'requeue_prepared' })
-    }
-    while (run.claimed < limit) {
+  let reserved = 0
+  // A lane that finds nothing leaves the others working: a message behind one on its way out is claimed after it.
+  async function lane(): Promise<void> {
+    while (!run.stoppedBy && reserved < limit) {
       if (expired()) { run.stoppedBy = 'budget'; break }
+      reserved += 1
       // Claim just the next item. Unstarted rows stay available if a send is slow.
       const claim = await claimEdielOutboxItemsWithProgress({ workerId, companyId: params.companyId ?? null,
         environment: params.environment ?? null, limit: 1, batchRunId: journal.runId })
@@ -59,7 +58,7 @@ export async function processEdielOutbox(params: {
       run.blocked += claim.blocked
       run.staleDeliveryUncertain += claim.staleTransitionCount
       run.deliveryUncertain += claim.staleTransitionCount
-      if (claim.claimed === 0) { run.stoppedBy = 'queue_empty'; break }
+      if (claim.claimed === 0) { reserved -= 1; break }
       for (const item of claim.items) {
         const claimBinding={outboxId:item.id,attemptId:item.current_send_attempt_id??null,workerId}
         const repeated = seen.has(item.id)
@@ -99,13 +98,35 @@ export async function processEdielOutbox(params: {
         await journal.note({kind:'outcome',...claimBinding,
           status:result.status==='delivery_uncertain' && result.transportVerified ? 'transport_verified_local_followup_failed' : result.status,
           ...(result.status==='sent' ? {delivery:result.delivery} : {})})
+        // Every message goes through the same mail server. The rest of the queue keeps its tries until it answers.
+        if (result.status !== 'sent' && result.serverUnavailable) {
+          run.stoppedBy = 'smtp_unavailable'
+          break
+        }
         if (result.status==='delivery_uncertain' && result.persistenceFailed) {
           run.stoppedBy='dependency_failure'
           break
         }
       }
-      if (run.stoppedBy) break
     }
+  }
+  try {
+    // The company entry point resolves the current actor and scope. An open
+    // global batch never supplies authority for an automatic old-lease retake.
+    if (!params.journal && params.companyId && (params.environment === 'test' || params.environment === 'production') && !expired()) {
+      await journal.note({ kind: 'recover_unstarted' })
+      // The sealed owner must see a commit before witnessing its release.
+      if (!expired()) await journal.note({ kind: 'release_prepared' })
+      if (!expired()) await journal.note({ kind: 'requeue_prepared' })
+    }
+    const lanes = Array.from({ length: Math.max(1, Math.min(params.lanes ?? 1, EDIEL_OUTBOX_MAX_LANES)) }, () => lane().catch((error: unknown) => {
+      // The other lanes finish the message they hold before the run ends.
+      run.stoppedBy = 'dependency_failure'
+      throw error
+    }))
+    const failed = (await Promise.allSettled(lanes)).find(result => result.status === 'rejected')
+    if (failed) throw failed.reason
+    if (!run.stoppedBy && run.claimed < limit) run.stoppedBy = expired() ? 'budget' : 'queue_empty'
   } catch {
     run.stoppedBy = 'dependency_failure'
   }

@@ -1,4 +1,4 @@
-// r4456: NY.42, NY.46
+// r4456: NY.42, NY.46, D43, M07
 // ediel-defect: G2-DGI-HOLD (steg 9)
 // AGT UTILTS UE1/UE2 och matris v55 E14: E66 till energitjänsteföretaget för en
 // anläggning utan uppdrag ger positivt CONTRL och negativ UTILTS-ERR (E10), och
@@ -53,5 +53,17 @@ describe('G2-DGI-HOLD: E66 för anläggning utan uppdrag',()=>{
   const authority=await readPeriodicReasonAuthority({message:row,policy:selected}),runtime=runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})
   expect(runtime.transactionDispositions[0]).toMatchObject({disposition:'internal_review',responseType:'none'})
   expect(runtime.ackPlan.shouldSendUtiltsErr).toBe(false)
+ })
+ it('energidelning (S19) kvalificerar E23 på nätägarens godkännande, utan avtal, och väntar när svaret saknas',async()=>{
+  const row=source(),selected=policy(row),good=native(row).expectedReasons[0]
+  const run=async(changes:Record<string,unknown>)=>{io.rpc.mockResolvedValue({data:native(row,'E23',changes),error:null})
+   const authority=await readPeriodicReasonAuthority({message:row,policy:selected});return runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})}
+  expect((await run({expectedReasons:[{...good,agreementReviewIds:[],basis:'energy_sharing_s19'}]})).transactionDispositions[0].disposition).toBe('accepted')
+  for(const own of [{...good,agreementReviewIds:[]},{...good,basis:'energy_sharing_s19'},{...good,agreementReviewIds:[],basis:'annat'},{...good,agreementReviewIds:[],basis:'energy_sharing_s19',reasonCode:'E88'}])
+   await expect(run({expectedReasons:[own]})).rejects.toThrow('ediel_periodic_reason_read_scope_invalid')
+  const waiting=await run({status:'held',expectedReasons:[],holdReason:'ediel_periodic_reason_sharing_permission_pending'})
+  expect(waiting.transactionDispositions[0]).toMatchObject({disposition:'internal_review',responseType:'none'})
+  expect(waiting.ackPlan).toMatchObject({shouldSendUtiltsErr:false,shouldSendAperak:false})
+  expect(waiting.validation.issues.map(x=>x.code)).toContain('UTILTS_DGI_SHARING_PERMISSION_PENDING')
  })
 })

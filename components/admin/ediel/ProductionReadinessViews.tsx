@@ -498,9 +498,9 @@ export function ProductionReadinessPanel({
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
             <h4 className="font-semibold text-slate-950">Sätt i drift eller återuppta</h4>
             <p className="mt-2">
-              Görs på ett ställe, av en superadmin:{" "}
-              <Link href={`/admin/platform/go-live/${readiness.companyId}#godkann-bolaget`} className="underline">
-                Godkänn bolaget för produktion
+              Görs på bolagets driftsida, av en superadmin:{" "}
+              <Link href={`/admin/platform/go-live/${readiness.companyId}`} className="underline">
+                Godkänn för produktion
               </Link>
             </p>
           </div>

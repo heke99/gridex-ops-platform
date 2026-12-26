@@ -19,6 +19,15 @@ export type CreateEdielOutboxItemInput = {
   queueOnlyIfInserted?: boolean
 }
 
+/** Raden har redan misslyckats. Ett nytt försök på samma rad kan inte skiljas från det förra i sändjournalen och blir
+ * "osäker" fast inget skickats. Köa på nytt prövar bevisen och ger filen egna referenser (NY.03, TR-10). */
+export class EdielOutboxFailedRowError extends Error {
+  constructor(readonly outboxId: string) {
+    super('Meddelandet kunde inte skickas tidigare. Öppna raden i utkorgen och välj Köa på nytt.')
+    this.name = 'EdielOutboxFailedRowError'
+  }
+}
+
 function isAcknowledgement(message: EdielMessageRow): boolean {
   return ['CONTRL', 'APERAK', 'UTILTS_ERR'].includes(message.message_family)
 }
@@ -116,11 +125,12 @@ export async function createOutboxItem(input: CreateEdielOutboxItemInput): Promi
   }
   if (!newlyQueued) {
     const prior = saved
-    if (!input.queueOnlyIfInserted && row.status === 'queued' && ['draft', 'prepared', 'failed'].includes(String(prior.status))) {
+    if (!input.queueOnlyIfInserted && row.status === 'queued' && prior.status === 'failed') throw new EdielOutboxFailedRowError(String(prior.id))
+    if (!input.queueOnlyIfInserted && row.status === 'queued' && ['draft', 'prepared'].includes(String(prior.status))) {
       const { data: updated, error: updateError } = await outbox
         .update({ status: 'queued', queued_at: row.queued_at, last_error: null, updated_by: input.actorUserId })
         .eq('id', prior.id as string)
-        .in('status', ['draft', 'prepared', 'failed'])
+        .in('status', ['draft', 'prepared'])
         .select('*').maybeSingle()
       if (updateError) throw updateError
       if (updated) { saved = updated as Record<string, unknown>; newlyQueued = true }

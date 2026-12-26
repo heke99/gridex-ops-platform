@@ -68,7 +68,7 @@ must(
 )
 must(
   /isReservedStandardComponentCode/.test(adminUi) &&
-    /pappersfakturaavgift/.test(adminUi),
+    /En avgift för fakturan, även på papper, kan\s+inte läggas till/.test(adminUi),
   'standard fees cannot be duplicated as advanced conditional components',
 )
 must(/buildCanonicalContractPricingCommand/.test(internalAction) && /invoiceFeeSek/.test(internalSchema) && /Fakturaavgift måste anges/.test(internalSchema) && /gridex_publish_contract_channel/.test(tenantAction) && !/parseCanonicalInvoiceFee/.test(tenantAction), 'canonical admin preserves zero and company page cannot create parallel invoice fee')

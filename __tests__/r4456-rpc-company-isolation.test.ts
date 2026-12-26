@@ -9,9 +9,10 @@ import type { PGlite } from '@electric-sql/pglite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createFullCanonicalDatabase } from './helpers/fullCanonicalSchemaDatabase'
 import { applyPendingMigrations, createIsolationDatabase } from './helpers/companyIsolationDatabase'
-import { IsolationProbe, isEmpty, outcomeKey, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
+import { IsolationProbe, isEmpty, outcomeKey, UNKNOWN_ID, type Outcome, type Role, type Signature } from './helpers/companyIsolationProbe'
 import { argumentsFor, CASES } from './helpers/rpcCompanyCases'
-import { CHANGED_IN_PLACE, CROSS_COMPANY, EXISTENCE_REVEALED, TRUSTS_CALLER, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
+import { CHANGED_IN_PLACE, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID } from './helpers/rpcCompanyExceptions'
+import { COMPANY, MEMBER, PLATFORM_ADMIN, type Row, type SeedGraph } from './helpers/twoCompanySeedGraph'
 
 // Filerna däremellan, 20261230–20270102, fanns redan före samling 11.
 const inScope = (file: string) => /^\d{14}_.*\.sql$/.test(file) && (file.startsWith('20261229') || file >= '20270103')
@@ -27,7 +28,7 @@ function namedInMigrations(): string[] {
 const NAMES = [...new Set([...namedInMigrations(), ...CHANGED_IN_PLACE])].sort()
 
 type Run = { role: Role; result: Awaited<ReturnType<IsolationProbe['probe']>> }
-let db: PGlite, probe: IsolationProbe
+let db: PGlite, probe: IsolationProbe, graph: SeedGraph
 let surface: Signature[] = []
 const done = new Map<string, Promise<Run[]>>()
 
@@ -35,7 +36,7 @@ beforeAll(async () => {
   db = await createFullCanonicalDatabase()
   await applyPendingMigrations(db)
   await db.exec(`select pg_catalog.set_config('search_path', 'public, extensions', false)`)
-  const graph = await createIsolationDatabase(db)
+  graph = await createIsolationDatabase(db)
   probe = await IsolationProbe.create(db, graph)
   await probe.captureBaseline()
   surface = await probe.signatures(NAMES)
@@ -69,7 +70,7 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const present = new Set(surface.map(item => item.name))
     expect(CHANGED_IN_PLACE.filter(name => !present.has(name))).toEqual([])
     expect(present.size).toBeGreaterThanOrEqual(254)
-    const listed = [CASES, CROSS_COMPANY, EXISTENCE_REVEALED, TRUSTS_CALLER, WEAK_CONTROL, WITHOUT_ID].flatMap(list => Object.keys(list))
+    const listed = [CASES, CROSS_COMPANY, WEAK_CONTROL, WITHOUT_ID].flatMap(list => Object.keys(list))
     expect(listed.filter(name => !present.has(name))).toEqual([])
   })
 
@@ -77,6 +78,15 @@ describe('bolagsgränsen i databasfunktionerna', () => {
     const { rows } = await db.query<{ name: string }>(`select distinct proname as name from pg_proc where pronamespace='public'::regnamespace and proname=any($1::text[])
       and prorettype not in ('trigger'::regtype,'event_trigger'::regtype) and (has_function_privilege('authenticated',oid,'execute') or has_function_privilege('service_role',oid,'execute')) order by 1`, [NAMES])
     expect(rows.map(row => row.name)).toEqual([...new Set(surface.map(item => item.name))].sort())
+  })
+
+  it('låter bara service_role hämta ur kön för inkommande post', async () => {
+    const claim = 'public.claim_inbound_processing_jobs(text,integer,text,interval)'
+    const { rows } = await db.query(`select r.rolname as role, has_function_privilege(r.oid,'${claim}','execute') as allowed
+      from pg_roles r where r.rolname in ('anon','authenticated','service_role') order by 1`)
+    expect(rows).toEqual([{ role: 'anon', allowed: false }, { role: 'authenticated', allowed: false }, { role: 'service_role', allowed: true }])
+    const everyone = await db.query(`select 1 from pg_proc p, aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where p.oid='${claim}'::regprocedure and a.grantee=0`)
+    expect(everyone.rows, 'PUBLIC ska inte ha körrätt').toEqual([])
   })
 
   // Namnen är kända före databasen. Ett namn som rollerna inte får köra har inga körningar att pröva.
@@ -101,10 +111,10 @@ describe('bolagsgränsen i databasfunktionerna', () => {
       nothingFromB(own)
       for (const { label, foreign, unknown } of probes) {
         nothingFromB(foreign)
-        if (!(name in EXISTENCE_REVEALED)) expect(outcomeKey(foreign), `${label} från bolag B ska ge samma utfall som ett id som inte finns`).toBe(outcomeKey(unknown))
+        expect(outcomeKey(foreign), `${label} från bolag B ska ge samma utfall som ett id som inte finns`).toBe(outcomeKey(unknown))
         if (label !== 'alla') (outcomeKey(own) === outcomeKey(unknown) ? weak : strong).add(label)
       }
-      if (company && !(name in TRUSTS_CALLER)) {
+      if (company) {
         nothingFromB(company)
         expect(isEmpty(company), `bolag A med bolag B angivet: ${company.error ?? company.result.slice(0, 300)}`).toBe(true)
       }
@@ -118,14 +128,75 @@ describe('bolagsgränsen i databasfunktionerna', () => {
   }, 120_000)
 })
 
-describe('kända avvikelser: felet skiljer B:s id från ett id som inte finns', () => {
-  // Kravet står kvar och är rött. När funktionen rättas slår it.fails om och posten ska tas bort.
-  it.fails.each(Object.keys(EXISTENCE_REVEALED))('%s', async name => {
-    for (const { result } of await run(name)) for (const { foreign, unknown } of result.probes) expect(outcomeKey(foreign)).toBe(outcomeKey(unknown))
+// Fallen ovan byter ett id i taget. Här prövas de lägen som de inte når i de elva funktionerna från 20270120650001.
+describe('bolagsprövningen i tjänstens egna funktioner', () => {
+  const call = async (name: string, args: Row, prepare = '') => {
+    const signature = surface.find(item => item.name === name)!
+    await db.exec('begin')
+    try {
+      if (prepare) await db.exec(`set local session_replication_role = replica; ${prepare}; set local session_replication_role = origin`)
+      return (await probe.call(signature, 'service_role', args, [])).error
+    } finally { await db.exec('rollback') }
+  }
+  const messageOf = (side: 'A' | 'B') => String(graph.value('ediel_messages', side, 'id'))
+  /** Brevet saknar bolag, och B är den tekniska mottagaren. */
+  const technicalB = () => `update public.ediel_messages set company_id=null,direction='inbound',environment='test',raw_payload='PROV' where id='${messageOf('B')}';
+    delete from gridex_ediel_technical_ack.sources where source_message_id='${messageOf('B')}';
+    insert into gridex_ediel_technical_ack.sources(source_message_id,company_id,environment,payload_sha256,observed_at,status,evidence)
+      values ('${messageOf('B')}','${COMPANY.B}','test',encode(sha256(convert_to('PROV','UTF8')),'hex'),now(),'ready','{}')`
+  const syntax = { p_company_id: COMPANY.A, p_actor_user_id: MEMBER.A, p_phase: 'prepare' }
+
+  it.each([
+    ['ediel_capture_technical_syntax_ack_basis_v2', 'p_message_id', {}],
+    ['ediel_require_technical_syntax_ack_basis_v2', 'p_message_id', {}],
+    ['ediel_record_technical_syntax_facet_v2', 'p_source_message_id', { p_source_payload_hash: 'a'.repeat(64), p_facts_text: '{}' }],
+  ])('%s skiljer inte ut ett brev utan bolag som ett annat bolag tar emot', async (name, key, more) => {
+    const foreign = await call(name, { ...syntax, ...more, [key]: messageOf('B') }, technicalB())
+    expect(foreign).toBe(await call(name, { ...syntax, ...more, [key]: UNKNOWN_ID }, technicalB()))
+    expect(foreign).toContain('ediel_technical_ack_current_actor_required')
+    // Bolagets eget brev utan sparat underlag ger som förut felet som koden känner igen.
+    expect(await call(name, { ...syntax, ...more, [key]: messageOf('A') }, `delete from gridex_ediel_technical_ack.sources; update public.ediel_messages set company_id=null,direction='inbound',environment='test' where id='${messageOf('A')}'`))
+      .toMatch(/ediel_historical_technical_ack_basis_unavailable|ediel_technical_ack_basis_required/)
   }, 120_000)
-})
-describe('kända avvikelser: funktionen litar på att anroparen har prövat bolaget', () => {
-  it.fails.each(Object.keys(TRUSTS_CALLER))('%s', async name => {
-    for (const { result: { company } } of await run(name)) if (company) { nothingFromB(company); expect(isEmpty(company)).toBe(true) }
+
+  it('läser kvittensstatus utan angivet bolag bara för den som har läsrätt', async () => {
+    const read = (source: string, company: string | null, actor: string, prepare = '') => call('ediel_read_business_ack_status_v1', { p_source_message_id: source, p_actor_user_id: actor, p_company_id: company }, prepare)
+    const missing = await read(UNKNOWN_ID, null, MEMBER.A)
+    expect(missing).toContain('ediel_business_ack_status_source_required')
+    expect(await read(messageOf('B'), null, MEMBER.A)).toBe(missing)
+    expect(await read(messageOf('B'), COMPANY.A, MEMBER.A, technicalB())).toBe(missing)
+    // I det angivna bolaget syns det fortfarande att läsrätten saknas.
+    expect(await read(messageOf('B'), COMPANY.B, MEMBER.A, `update public.ediel_messages set direction='outbound'`)).toContain('ediel_business_ack_status_reader_required')
+  }, 120_000)
+
+  it('behåller felet för bolagets eget brev som inte går att dela', async () => {
+    const mail = (side: 'A' | 'B') => String(graph.value('inbound_email_messages', side, 'id'))
+    const split = (id: string) => call('gridex_ediel_split_interchange_child_v1', { p_parent_id: id, p_company_id: COMPANY.A, p_raw_payload: 'UNH+1', p_unh_message: 'UNH+1' })
+    expect(await split(mail('A'))).toContain('ediel_split_parent_not_splittable')
+    expect(await split(mail('B'))).toContain('ediel_split_parent_missing')
+  }, 120_000)
+
+  it('kräver plattformens administratör för ombudets avtal och status', async () => {
+    const relation = String(graph.value('tenant_counterparty_relations', 'A', 'id'))
+    const status = { p_company_id: COMPANY.A, p_relation_id: relation, p_enabled: false, p_reason: 'Prov' }
+    const agreement = { p_company_id: COMPANY.A, p_relation_id: relation, p_edi_agreement_reference: 'PROV', p_edi_agreement_signed_on: '2026-12-01', p_mandate_roles: [], p_mandate_scope: null, p_svk_approved_on: null, p_svk_approval_reference: null }
+    for (const actor of [MEMBER.A, null]) {
+      expect(await call('gridex_admin_set_ediel_transport_agent_status_v1', { ...status, p_actor_user_id: actor })).toBe('42501 agent_evidence_forbidden  ')
+      expect(await call('gridex_admin_set_ediel_transport_agent_agreement_v1', { ...agreement, p_actor_user_id: actor })).toBe('42501 agent_evidence_forbidden  ')
+    }
+    expect(await call('gridex_admin_set_ediel_transport_agent_status_v1', { ...status, p_actor_user_id: MEMBER.A, p_enabled: true })).toContain('agent_activation_forbidden')
+    expect(await call('gridex_admin_set_ediel_transport_agent_status_v1', { ...status, p_actor_user_id: PLATFORM_ADMIN, p_enabled: false }, `update public.tenant_counterparty_relations set is_enabled=false`)).toBeNull()
+  }, 120_000)
+
+  it('låter medlemmar och plattformens konto starta månadskörningen och spara prövningar, men inte andra', async () => {
+    const inactive = `update public.company_memberships set is_active=false where user_id='${MEMBER.A}'`
+    const month = (actor: string, prepare = '') => call('gridex_begin_monthly_billing_run_v1', { p_company_id: COMPANY.A, p_period_month: '2026-11', p_actor_user_id: actor, p_lock_token: '70000000-0000-4000-8000-000000000001' }, prepare)
+    const review = (actor: string | null, prepare = '') => call('gridex_ediel_rule_review_record_v1', { p_company_id: COMPANY.A, p_actor_user_id: actor, p_review: { environment: 'test', ruleId: 'KQ7', subjectType: 'prov_rad', subjectKey: 'PROV', status: 'watch', inputRefs: {}, outcome: {}, ruleEdition: 'PROV-1' } }, prepare)
+    for (const actor of [MEMBER.A, PLATFORM_ADMIN]) { expect(await month(actor)).toBeNull(); expect(await review(actor)).toBeNull() }
+    expect(await review(null), 'larm och tidsstyrda körningar saknar handläggare').toBeNull()
+    for (const [actor, prepare] of [[MEMBER.B, ''], [MEMBER.A, inactive]]) {
+      expect(await month(actor, prepare)).toContain('monthly_billing_actor_forbidden')
+      expect(await review(actor, prepare)).toContain('ediel_rule_review_forbidden')
+    }
   }, 120_000)
 })

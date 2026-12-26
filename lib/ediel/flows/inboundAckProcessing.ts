@@ -1,5 +1,6 @@
 // lib/ediel/flows/inboundAckProcessing.ts
 
+import { holdContrlAfterResend } from '@/lib/ediel/outbox/holdContrlAfterResend';
 import { qualifyInboundAckSourceCandidates, readInboundAckSourceCorrelation } from '@/lib/ediel/ack/sourceCorrelation';
 import {readCommittedInboundAck} from '@/lib/ediel/ack/committedInboundAck';
 import { supabaseService } from "@/lib/supabase/service";
@@ -30,7 +31,7 @@ import {
   createSupplierSwitchEvent,
   updateSupplierSwitchRequestStatus,
 } from "@/lib/operations/db";
-import type { SupplierSwitchRequestRow } from "@/lib/operations/types";
+import { switchAwaitsConfirmation, switchRejectedByAck, type SupplierSwitchRequestRow } from "@/lib/operations/types";
 import { syncCustomerCaseCancellationAck } from "@/lib/customer-cases/db";
 import { syncActorTestingForMessage } from "@/lib/ediel/actorTestingEngine";
 
@@ -319,6 +320,25 @@ async function syncSwitchFromInboundAck(params: {
   const supabase = supabaseService;
 
   if (params.outcome === "negative") {
+    // Mottagningen har redan satt bytet till avvisat för samma slags kvittens. Det slutar här som misslyckat.
+    if (!switchAwaitsConfirmation(current) && !switchRejectedByAck(current)) {
+      // Bytet är redan bekräftat, återtaget eller avslutat. Kvittensen sparas i historiken och ändrar inte läget.
+      await createSupplierSwitchEvent(supabase, {
+        switchRequestId: current.id,
+        companyId: current.company_id,
+        eventType: "ediel_ack_received",
+        eventStatus: current.status,
+        message: `${params.ackMessage.message_family} negativ kvittens mottagen. Bytets läge ändras inte.`,
+        payload: {
+          sourceEdielMessageId: params.sourceMessage.id,
+          ackEdielMessageId: params.ackMessage.id,
+          outboundRequestId: params.outboundRequest?.id ?? null,
+          outcome: params.outcome,
+          failureReason: params.failureReason,
+        },
+      });
+      return current;
+    }
     const updated = await updateSupplierSwitchRequestStatus(supabase, {
       requestId: current.id,
       status: "failed",
@@ -333,6 +353,7 @@ async function syncSwitchFromInboundAck(params: {
 
     await createSupplierSwitchEvent(supabase, {
       switchRequestId: current.id,
+      companyId: current.company_id,
       eventType: "ediel_ack_received",
       eventStatus: "failed",
       message: `${params.ackMessage.message_family} negativ kvittens mottagen. Switch markerad som failed.`,
@@ -520,6 +541,13 @@ export async function processInboundAckMessage(params: {
       switchRequestId: null,
       gridOwnerDataRequestId: null,
     };
+  }
+
+  // Samma fil kan ha sänts två gånger. Då väntar en nekande CONTRL på en persons beslut, och inget avvisas.
+  if (outcome === 'negative' && ackMessage.message_family === 'CONTRL' && ackMessage.company_id && await holdContrlAfterResend({
+    companyId: ackMessage.company_id, ackMessageId: ackMessage.id, messageId: sourceMessage.id, outboundRequestId: null, context: {} })) {
+    return { ackMessage, sourceMessage, outcome, finalAckReached: false, wholeSourceRejected: false, sourceAccepted: false,
+      outboundRequestId: sourceMessage.outbound_request_id, switchRequestId: sourceMessage.switch_request_id, gridOwnerDataRequestId: sourceMessage.grid_owner_data_request_id };
   }
 
   const sourcePatch = await patchSourceMessageFromAck({

@@ -98,6 +98,13 @@ describe.each(routes)('$path', ({ path, fallback, success }) => {
     expect(ports.price).toHaveBeenCalledTimes(1)
   })
 
+  it('says that an already locked price is not calculated again', async () => {
+    ports.price.mockRejectedValue({ code: '55000', message: 'pricing_run_locked' })
+    const response = await post(path)
+    expect(response.status).toBe(409)
+    expect(await response.json()).toMatchObject({ code: 'pricing_run_locked', error: 'Priset är redan låst och räknas inte om.' })
+  })
+
   it('keeps the successful result and authorized company', async () => {
     ports.price.mockResolvedValue({ status: 'success', pricingRunId: 'fixture-run' })
     const response = await post(path)

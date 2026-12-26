@@ -332,3 +332,13 @@ it('keeps a letter whose bytes differ and reports the failed removal', async () 
   expect(io.messages.map(m=>m.uid)).toEqual([1,2,3])
   expect(JSON.stringify(io.metadata)).toContain('"2":{"attempts"')
 })
+
+// r4456: 25.18
+it('stannar vid 25 brev när hämtningstiden är slut och tar resten nästa gång', async () => {
+  io.messages=Array.from({length:60},(_,i)=>({uid:i+1,seen:false}))
+  const options={mailbox,trackUids:true,maxMessages:100}
+  expect(await pollEdielMailbox({...options,fetchUntil:Date.now()-1})).toMatchObject({fetched:25,stored:25,errors:[]})
+  expect(await pollEdielMailbox({...options,fetchUntil:Date.now()+60_000})).toMatchObject({fetched:35,stored:35,errors:[]})
+  expect((await pollEdielMailbox(options)).fetched).toBe(0)
+  expect([...io.receipts].sort((a,b)=>a-b)).toEqual(io.messages.map(m=>m.uid))
+})

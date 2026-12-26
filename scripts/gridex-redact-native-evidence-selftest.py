@@ -1009,6 +1009,19 @@ with tempfile.TemporaryDirectory(prefix='native-redactor-HTMLXML-report-CLI-') a
           and html5_marker not in html5_member(report.read_bytes())
           and htmlxml_marker not in completed.stdout + completed.stderr)
 
+bearer = b'SYNTHETIC-opaque.token_01~+/='
+for name, payload in {
+    'plain': b'> Authorization: Bearer ' + bearer + b'\r\npublic diagnostic\n',
+    'quoted': b"curl -H 'authorization: bearer " + bearer + b"' https://example.invalid/public diagnostic\n",
+    'coloured': b'\x1b[36mAuthorization\x1b[0m: Basic \x1b[1m' + bearer + b'\x1b[0m public diagnostic\n',
+    'json_message': b'{"message":"Authorization: Bearer ' + bearer + b' public diagnostic"}\n',
+    'xml_text': b'<out>Authorization: Bearer ' + bearer + b' public diagnostic</out>',
+}.items():
+    clean = module.scrub(payload)
+    check('AUTHORIZATION_' + name, bearer not in clean and module.REDACTED.encode() in clean
+          and b'public diagnostic' in clean and module.scrub(clean) == clean)
+identity('AUTHORIZATION_words_without_header', b'The bearer of this letter. authorization failed: Bearer\nBearer authentication is required\n')
+
 failed = [name for name, okay in checks if not okay]
 for name in failed:
     print('NATIVE_EVIDENCE_SELFTEST_FAIL: ' + name)

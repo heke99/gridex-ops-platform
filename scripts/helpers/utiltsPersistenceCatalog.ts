@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { expect } from 'vitest'
+import { reviewedPredecessors } from './utiltsPersistenceCatalogFixture'
 
 // Shared by the UTILTS native consumption suite: checksum-bound committed
 // migration bodies and the installed persistence catalog receipt shape.
@@ -145,6 +146,171 @@ export function committedMixedE66SealBody(revision: string, baseBody: string) {
   expect(baseBody.split(previous), `${migration}:replacement anchor`).toHaveLength(2)
   return baseBody.replace(previous, () => replacement)
 }
+// The stepwise point delivery lets a late older version through the mixed qualification owner. The
+// expected body is the predecessor with the one replacement that the checksum-bound migration declares.
+export function committedPointDeliveryMixedBody(revision: string, baseBody: string) {
+  const migration = '20270120646001_e66_point_delivery.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split("target:='").filter(block => block.startsWith('gridex_e66_intake.commit_mixed_qualification_v1('))
+  expect(blocks, migration).toHaveLength(1)
+  const guardHash = blocks[0].match(/IF md5\(body\)<>'([0-9a-f]{32})'/)?.[1]
+  const anchor = blocks[0].match(/anchor:='((?:[^']|'')+)';/)?.[1].replaceAll("''", "'")
+  const replacement = blocks[0].match(/EXECUTE replace\(def,body,replace\(body,anchor,'((?:[^']|'')+)'\)\);/)?.[1].replaceAll("''", "'")
+  if (!guardHash || !anchor || !replacement) throw Error('native_e66_point_delivery_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:predecessor`).toBe(guardHash)
+  expect(baseBody.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
+  return baseBody.replace(anchor, () => replacement)
+}
+// A stepwise source that answers one own request passes the private owners. The migration declares
+// the predecessor hash and every replacement. The hash binds the full text before the patch.
+export function committedPointRequestPatch(revision: string, signature: string) {
+  const migration = '20270120652001_e66_request_point_delivery.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, list] = blocks[1].match(/^'([0-9a-f]{32})',ARRAY\[([\s\S]*?\])\]\)/) ?? []
+  const pairs = [...(list ?? '').matchAll(/\['((?:[^']|'')+)',\s*'((?:[^']|'')+)'\]/g)]
+    .map(([, before, after]) => [before.replaceAll("''", "'"), after.replaceAll("''", "'")] as const)
+  if (!guardHash || !pairs.length) throw Error('native_e66_point_request_source_chain_conflict')
+  const swap = (body: string, from: 0 | 1) => pairs.reduce((text, pair) => {
+    expect(text.split(pair[from]), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return text.replace(pair[from], () => pair[from ? 0 : 1])
+  }, body)
+  const bound = (body: string) => {
+    expect(createHash('md5').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return body
+  }
+  return { apply: (body: string) => swap(bound(body), 0), predecessor: (body: string) => bound(swap(body, 1)) }
+}
+// The request owner after the stepwise patch above accounts for the hours that a newer file owns.
+export function committedReplacedHourPatch(revision: string, signature: string) {
+  const migration = '20270120653001_e66_stuck_delivery_decisions.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, before, after] = blocks[1].match(/^'([0-9a-f]{32})',\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+  if (!guardHash || !before || !after) throw Error('native_e66_replaced_hour_source_chain_conflict')
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  return { predecessor: (body: string) => {
+    const restored = swap(body, after.replaceAll("''", "'"), before.replaceAll("''", "'"))
+    expect(createHash('md5').update(restored).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return restored
+  } }
+}
+// A file where only some series are accepted passes the owners. The migration declares the
+// predecessor hash and the exact replacement.
+export function committedSeriesOutcomePatch(revision: string, signature: string) {
+  const migration = '20270120654001_e66_series_outcomes.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const blocks = source.replaceAll(',public.ediel_messages,', ',ediel_messages,').split(`('${signature}',`)
+  expect(blocks, `${migration}:${signature}`).toHaveLength(2)
+  const [, guardHash, before, after] = blocks[1].match(/^'([0-9a-f]{32})',\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+  if (!guardHash || !before || !after) throw Error('native_e66_series_outcome_source_chain_conflict')
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  const [anchor, replacement] = [before, after].map(text => text.replaceAll("''", "'"))
+  const bound = (body: string) => {
+    expect(createHash('md5').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(guardHash)
+    return body
+  }
+  return { apply: (body: string) => swap(bound(body), anchor, replacement), predecessor: (body: string) => bound(swap(body, replacement, anchor)) }
+}
+// A newer file for another period replaces the hour. The migration declares the predecessor hash
+// and every replacement in order.
+export function committedOtherPeriodMeterBody(revision: string, signature: string, baseBody: string) {
+  const migration = '20270120653101_e66_newer_file_other_period.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block =>
+    block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
+  if (patches.length !== 4 || !patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_other_period_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:predecessor`).toBe(patches[0][1])
+  return patches.reduce((body, [, , before, after]) => {
+    const anchor = before.replaceAll("''", "'")
+    expect(body.split(anchor), `${migration}:replacement anchor`).toHaveLength(2)
+    return body.replace(anchor, () => after.replaceAll("''", "'"))
+  }, baseBody)
+}
+// The migration that answers our own request after an unrequested file patches owners in place. It
+// declares the hit count and the exact replacement. Every other function is returned unchanged.
+export function committedUnrequestedFilePatch(revision: string, signature: string) {
+  const migration = '20270120653201_e66_reply_after_unrequested_file.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block => {
+    const [, count, before, after] = block.match(/^(\d+),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? []
+    if (!count || !before || !after) throw Error('native_e66_unrequested_file_source_chain_conflict')
+    return { count: Number(count), before: before.replaceAll("''", "'"), after: after.replaceAll("''", "'") }
+  })
+  const swap = (body: string, from: string, to: string, count: number) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(count + 1)
+    return body.replaceAll(from, () => to)
+  }
+  return {
+    apply: (body: string) => patches.reduce((text, patch) => swap(text, patch.before, patch.after, patch.count), body),
+    predecessor: (body: string) => patches.reduceRight((text, patch) => swap(text, patch.after, patch.before, patch.count), body),
+  }
+}
+// The replies of waiting series patch owners in place. The migration declares the predecessor hash and
+// the exact replacement. Every other function is returned unchanged.
+export function committedWaitingReplyBody(revision: string, signature: string, baseBody: string) {
+  return ['20270120654101_e66_reply_before_use.sql', '20270120672101_e66_older_file_after_decisions.sql']
+    .reduce((body, migration) => committedDeclaredBody(revision, migration, signature, body), baseBody)
+}
+/** The body must be the reviewed predecessor of a migration that patches it in place, and the migration must still guard that same body. */
+function expectReviewedPredecessor(migration: string, signature: string, guard: string, body: string) {
+  const reviewed = reviewedPredecessors[migration]?.[signature]
+  if (!reviewed) throw Error(`native_e66_predecessor_not_reviewed:${migration}:${signature}`)
+  expect(guard, `${migration}:${signature}:guard`).toBe(reviewed[0])
+  expect(createHash('sha256').update(body).digest('hex'), `${migration}:${signature}:predecessor`).toBe(reviewed[1])
+}
+function committedDeclaredBody(revision: string, migration: string, signature: string, baseBody: string) {
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.replaceAll(',public.meter_reading_series,', ',meter_reading_series,').split(`('${signature}',`).slice(1).map(block =>
+    block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
+  if (!patches.length) return baseBody
+  if (!patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_waiting_reply_source_chain_conflict')
+  expectReviewedPredecessor(migration, signature, patches[0][1], baseBody)
+  return patches.reduce((body, [, , before, after]) => {
+    const anchor = before.replaceAll("''", "'")
+    expect(body.split(anchor), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(anchor, () => after.replaceAll("''", "'"))
+  }, baseBody)
+}
+// Large files are read once per step. The migration declares the predecessor hash and the exact
+// replacement, and gives the two public steps a longer statement time. Every other function is unchanged.
+export const largeFileMigration = '20270120663101_e66_large_files.sql'
+export function committedLargeFileStep(revision: string, signature: string, baseBody: string, baseConfig = ['search_path=pg_catalog']) {
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${largeFileMigration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), largeFileMigration).toBe(manifest.files[largeFileMigration])
+  const time = source.includes(`ALTER FUNCTION ${signature} SET statement_timeout TO '120s';`)
+  const config = time ? [...baseConfig, 'statement_timeout=120s'] : baseConfig
+  const block = source.split(`('${signature}',`)[1]
+  if (!block) return { body: baseBody, config }
+  const [, hash, before, after] = block.match(/^'([0-9a-f]{32})',\s*\$o\$([\s\S]+?)\$o\$,\s*\$n\$([\s\S]+?)\$n\$\)/) ?? []
+  if (!hash) throw Error('native_e66_large_file_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${largeFileMigration}:${signature}:predecessor`).toBe(hash)
+  expect(baseBody.split(before), `${largeFileMigration}:${signature}:anchor`).toHaveLength(2)
+  return { body: baseBody.replace(before, () => after), config }
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.
@@ -253,4 +419,32 @@ export type PersistenceCatalogReceipt = {
   roleMatrix: { root: string; effectiveRole: string; signature: string; execute: boolean; schemaUsage: boolean }[];
   dependencies: PersistenceCatalogDependency[]; triggers: Record<string, unknown>[]; policies: Record<string, unknown>[];
   migrations: { version: string; name: string }[];
+}
+/** 20270120673101 reads one series instead of the whole file. Each owner is bound to its guarded predecessor and the exact text pairs. */
+export function committedSeriesChecks(revision: string, signature: string) {
+  const migration = '20270120673101_e66_checks_before_lock.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const checks = source.split('DO $checks$')[1]?.split('END $checks$;')[0] ?? ''
+  const entries = checks.split(`('${signature}',`).slice(1)
+  const guards = entries.flatMap(entry => entry.match(/^'([0-9a-f]{32})'\)/)?.[1] ?? [])
+  const pairs = entries.flatMap(entry => { const pair = entry.match(/^\s*\$o\$([\s\S]*?)\$o\$,\s*\$o\$([\s\S]*?)\$o\$\)/); return pair ? [[pair[1], pair[2]] as const] : [] })
+  if (guards.length + pairs.length !== entries.length || guards.length !== (pairs.length ? 1 : 0)) throw Error('native_e66_series_checks_source_chain_conflict')
+  const settings = [...source.split('END $checks$;')[1].matchAll(/^ALTER FUNCTION (.+) SET (statement_timeout|lock_timeout) TO '(\d+s)';$/gm)]
+    .filter(([, owner]) => owner === signature).map(([, , name, value]) => [name, value] as const)
+  const bound = (body: string) => {
+    if (pairs.length) expectReviewedPredecessor(migration, signature, guards[0], body)
+    return body
+  }
+  const swap = (body: string, from: string, to: string) => {
+    expect(body.split(from), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(from, () => to)
+  }
+  return {
+    apply: (body: string) => pairs.reduce((text, [before, after]) => swap(text, before, after), bound(body)),
+    predecessor: (body: string) => bound(pairs.reduceRight((text, [before, after]) => swap(text, after, before), body)),
+    config: (config: string[]) => settings.reduce((list, [name, value]) => list.some(setting => setting.startsWith(`${name}=`))
+      ? list.map(setting => setting.startsWith(`${name}=`) ? `${name}=${value}` : setting) : [...list, `${name}=${value}`], config),
+  }
 }

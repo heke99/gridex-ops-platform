@@ -6,11 +6,13 @@ import {EdielExecutionFailure} from '@/lib/ediel/core/failureDisposition'
 import {observeAssignedProdatHeaderNegative} from '@/lib/inbound-mail/prodatAssignedHeaderRejectionIntake'
 import {noteFailedAnswer} from '@/lib/ediel/core/interruptedAnswers'
 import {readProdatCommonHeaderRejectionEvidence,commonHeaderRejectionFields,type ProdatCommonHeaderRejectionEvidence} from '@/lib/ediel/ack/prodatCommonHeaderRejectionAuthority'
-import {tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
+import {segmentComposite,tokenizeEdifact} from '@/lib/ediel/core/edifactTokenizer'
 import {prodatFieldDiagnostic} from './prodatFieldDiagnostic'
 import {projectProdatDiagnostics,isQualifiedProdatApplicationError} from './prodatDiagnosticProjection'
 import {hasProdatSubtypeProblem} from './prodatSubtypeProblem'
 import {evaluateProdatTransactionReason} from './prodatTransactionReason'
+import {prodatCharacteristicValues} from './prodatCharacteristicFields'
+import {prodatEditionKnowsEnergySharing} from '@/lib/ediel/rulebook/prodatEnergySharingSubtype'
 import {evidenceHash,isEvidenceRecord,isEvidenceUuid} from '@/lib/ediel/utilts/durableSourceDiscovery'
 import {parseSourceReceiptInstant} from '@/lib/ediel/utilts/receivedSourceInventory'
 import type {EdielAperakApplicationError} from '@/lib/ediel/ack'
@@ -51,6 +53,13 @@ export function observeReceivedProdatHeaderRejection(raw:string):EdielAperakAppl
  if(!observed)return []
  const field=observed.field,wrong=observed.field==='311'&&observed.originalApplicationReference!==null
  const wire=tokenizeEdifact(raw),input={rawSegments:wire.segments.map(row=>row.raw),una:wire.una,code:field==='202'?'PRODAT_UNKNOWN':observed.field==='311'?observed.process.code:null}
+ // D43: S19 är en riktig transaktionstyp i den utgåva som har energidelning. Saknar bolaget bevis för energidelning
+ // avgör en person svaret; S19 är aldrig ett fel som avvisas av sig självt.
+ if(field==='223'){
+  const unh=wire.segments.find(row=>row.tag==='UNH'),bgm=wire.segments.find(row=>row.tag==='BGM')
+  if(unh&&bgm&&prodatCharacteristicValues('223',wire.segments,wire.una).includes('S19')
+   &&prodatEditionKnowsEnergySharing(segmentComposite(unh,2,wire.una)[4]??'',segmentComposite(bgm,1,wire.una)[0]))return []
+ }
  if(field==='223')return evaluateProdatTransactionReason(input).applicationErrors
  const sourceRule=`PRODAT26A:§2.2:ALL:${field}`
  const diagnostic=prodatFieldDiagnostic(field,wrong?'invalid':'missing',input,input.rawSegments,sourceRule,undefined,'header')

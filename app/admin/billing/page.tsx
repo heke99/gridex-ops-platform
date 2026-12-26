@@ -1,4 +1,6 @@
+import { INVOICE_DRAFT_VOIDED, INVOICE_DRAFT_VOID_MESSAGES } from '@/lib/billing/invoiceDraftVoidMessages'
 import { interruptedBillingRun, restartBillingPermissions } from '@/lib/billing/monthRecovery'
+import { readMonthlyBillingActorCase } from '@/lib/billing/monthlyBillingActorCase'
 import { monthIncompleteMessage } from '@/lib/billing/monthIncomplete'
 import { invoiceGroupPreparationMessages, readInvoiceGroupPreparationCode } from '@/lib/billing/invoiceGroupPreparationFeedback'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +10,8 @@ import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import { listCorrectedInvoiceHolds } from '@/lib/billing/correctedInvoiceHolds'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
+import InvoiceFileHandoffControl from './InvoiceFileHandoffControl'
+import { invoiceFileHandoffMessage, listInvoiceFileHandoffs, type InvoiceFileHandoff } from '@/lib/billing/invoiceFileHandoff'
 import CorrectedInvoiceHolds from './CorrectedInvoiceHolds'
 import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -37,6 +41,9 @@ type PageProps = {
     sent?: string
     failed?: string
     group_error?: string | string[]
+    fee_invoice?: string | string[]
+    fee_draft_voided?: string | string[]
+    draft_void?: string | string[]
     approved?: string
     approval_busy?: string | string[]
     approval_price_review?: string | string[]
@@ -62,6 +69,8 @@ type PageProps = {
     payment_period_invoice?: string | string[]
     payment_period_due?: string | string[]
     payment_period_updated?: string | string[]
+    handoff?: string | string[]
+    handoff_error?: string | string[]
   }>
 }
 
@@ -239,6 +248,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
     ? await listInvoiceExportRestrictionHolds({ companyId, actorUserId: user.id }).catch(() => null)
     : undefined
   const customerFilter = params.customer?.trim() || null
+  const actorCase = companyId ? await readMonthlyBillingActorCase(companyId).catch(() => undefined) : null
   // Customer view: only that customer's rows are read. The month counters, batch approval and
   // file creation that need the whole company month are shown only without a customer filter.
   const interrupted = companyId && canExport && !customerFilter && activePath &&
@@ -307,11 +317,17 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const archiveVersion = archivedFile?.artifact_archive_version
   const isLegacyArchive = archiveVersion === null
   const isVersionedExport = archiveVersion === 2 && archivedFile?.preparation_kind !== 'mixed_neutral_v1'
-  const handoffPending = archivedFile?.handoff_phase === 'created'
+  // null when the handoffs cannot be read, never shown as "not handed over".
+  const newFileIds = [...invoiceFiles, ...(archivedFile ? [archivedFile] : [])].filter(file => file.handoff_phase === 'created').map(file => file.id)
+  const handoffs: Map<string, InvoiceFileHandoff> | null = companyId && newFileIds.length
+    ? await listInvoiceFileHandoffs(companyId, newFileIds).catch(() => null) : new Map()
+  const handoffOf = (id: string) => newFileIds.includes(id) ? handoffs?.get(id) ?? null : undefined
+  const archivedHandoff = archivedFile ? handoffOf(archivedFile.id) : undefined
+  const handoffPending = archivedFile?.handoff_phase === 'created' && !archivedHandoff?.confirmedAt
   const [period, effects] = companyId && archivedFile && isVersionedExport
     ? await Promise.all([
         loadInvoiceFilePeriodReconciliation(companyId, archivedFile).catch(() => null),
-        handoffPending ? Promise.resolve(null) : loadInvoiceFileEffects(companyId, archivedFile.id, archivedFile.row_count).catch(() => null),
+        handoffPending ? Promise.resolve(null) : loadInvoiceFileEffects(companyId, archivedFile.id, archivedFile.row_count, archivedFile.environment).catch(() => null),
       ])
     : [null, null]
   const legacyLockNotice = companyId && user && archivedFile && isLegacyArchive && archivedFile.billing_month === selectedMonth
@@ -355,6 +371,14 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </section>
         ) : null}
 
+        {companyId && canExport && typeof params.draft_void === 'string' && INVOICE_DRAFT_VOIDED.includes(params.draft_void) ? (
+          <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">{INVOICE_DRAFT_VOID_MESSAGES[params.draft_void]}</p>
+        ) : null}
+        {companyId && canExport && params.fee_draft_voided === '1' ? (
+          <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
+            Utkastet är makulerat och priset är släppt. Beräkna månadens underlag på nytt och förbered sedan fakturorna igen.
+          </p>
+        ) : null}
         {companyId && canExport && otherGroupErrors.length > 0 ? (
           <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
             <h2 className="font-semibold">Samlingsfakturor som behöver åtgärdas</h2>
@@ -382,6 +406,14 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           </p>
         ) : null}
 
+        {actorCase === undefined ? (
+          <p role="status">Det gick inte att kontrollera om månadskörningen har ett öppet ärende. Läs in sidan igen.</p>
+        ) : actorCase ? (
+          <section role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-900">
+            <h2 className="font-semibold">{actorCase.title}</h2>
+            <p className="mt-1">{actorCase.message}</p>
+          </section>
+        ) : null}
         {interrupted === undefined ? (
           <p role="alert">Det gick inte att kontrollera månadskörningen. Läs in sidan igen.</p>
         ) : interrupted && companyId ? (
@@ -480,6 +512,10 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
         {correctedHolds !== undefined ? <CorrectedInvoiceHolds holds={correctedHolds} /> : null}
 
+        {typeof params.handoff_error === 'string' ? (
+          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">{invoiceFileHandoffMessage(params.handoff_error)}</p>
+        ) : null}
+
         {receipt?.file ? (
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900" aria-labelledby="invoice-file-receipt-heading">
             <h2 id="invoice-file-receipt-heading" className="font-semibold">{isLegacyArchive ? 'Äldre fakturafil' : 'Arkiverad fakturafil'}</h2>
@@ -487,7 +523,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               {receipt.file.billing_month} · {receipt.file.row_count} fakturor{receipt.file.environment === 'test' ? ' · test' : ''}
             </p>
             <p className="mt-1 break-all">Fil-ID {receipt.file.id}</p>
-            <p>{handoffPending ? 'Fil skapad. Leveranskvitto saknas.' : 'Överlämning ej styrkt.'}</p>
+            <p>{handoffPending ? 'Fil skapad. Leveranskvitto saknas.' : archivedHandoff?.confirmedAt ? 'Filen är lämnad. Fakturorna räknas som skickade.' : 'Överlämning ej styrkt.'}</p>
+            <div className="mt-2"><InvoiceFileHandoffControl fileId={receipt.file.id} billingMonth={receipt.file.billing_month} handoff={archivedHandoff} canChange={canExport} /></div>
             {receipt.file.handoff_recipient ? <p>Fryst mottagarkonto {receipt.file.handoff_recipient}</p> : null}
             <p className="mt-1">Kontrollsumma för fakturaraderna <code className="break-all">{receipt.file.rows_sha256}</code></p>
             {isLegacyArchive ? <p className="mt-1">När filen kan hämtas återskapas den från sparade fakturarader.</p> : null}
@@ -506,7 +543,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             <p className="mt-1" role={period.retryingAfterFailure ? 'alert' : undefined}>
               {period.retryingAfterFailure
                 ? 'Senaste avstämningen kunde inte slutföras. Den väntar på ett nytt försök.'
-                : period.awaitingHandoff ? 'Månadslåsningen väntar på verifierad överlämning.' : RECONCILIATION_LABELS[period.status]}
+                : period.awaitingHandoff ? 'Månadslåsningen väntar på att någon bekräftar att filen är lämnad.'
+                : period.awaitingUndo ? 'Månadslåsningen väntar tills ingen fil i månaden går att ångra längre.' : RECONCILIATION_LABELS[period.status]}
             </p>
           </section>
         ) : isVersionedExport || legacyLockNotice ? (
@@ -525,7 +563,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                 ? 'Äldre exportstatus kunde inte uppdateras. Den väntar på ett nytt försök.'
                 : EXPORT_EFFECTS_LABELS[effects.status]}
             </p>
-            <p className="mt-1">Sparade fakturahändelser {effects.eventCount} av {effects.expectedEventCount}.</p>
+            <p className="mt-1">{effects.expectedEventCount ? `Sparade fakturahändelser ${effects.eventCount} av ${effects.expectedEventCount}.` : 'Testfil: inga händelser skickas till bolagets system.'}</p>
             {effects.missingFanoutCount > 0 ? (
               <p role="alert" className="mt-1">
                 Köpost saknas för {effects.missingFanoutCount} {effects.missingFanoutCount === 1 ? 'fakturahändelse' : 'fakturahändelser'}.
@@ -603,6 +641,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       <span className="ml-2 text-xs text-slate-500">{new Date(file.created_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}{file.environment === 'test' ? ' · test' : ''}</span>
                       {file.artifact_archive_version === null ? <span className="ml-2 text-xs text-slate-600">Äldre format</span> : null}
                     </span>
+                    <InvoiceFileHandoffControl fileId={file.id} billingMonth={file.billing_month} handoff={handoffOf(file.id)} canChange={canExport} />
                     {canDownloadFiles ? (
                       <AdminActionsMenu label="Ladda ner" ariaLabel={`Ladda ner fakturafil för ${file.billing_month}`}>
                         {(file.preparation_kind === 'mixed_neutral_v1' ? (['json'] as const) : file.provider === 'nordfin' ? (['nordfin_xml', 'xlsx', 'csv'] as const) : (['csv', 'xlsx', 'json'] as const)).map((format) => (
@@ -691,6 +730,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
           companyId={companyId} billingMonth={selectedMonth} customerId={customerFilter}
           afterInvoiceId={params.group_after} canApprove={canApproveGroupInvoices}
           paymentPeriod={readPaymentPeriodNotice(params)}
+          feeLockedInvoiceId={typeof params.fee_invoice === 'string' ? params.fee_invoice.toLowerCase() : null}
           canPrepareCorrection={canApproveGroupInvoices && canDownloadFiles && user?.id === admin.userId}
         /> : null}
 
@@ -757,7 +797,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       <td className="px-4 py-4 text-slate-700"><span className="mb-1 block text-xs font-medium text-slate-600 xl:hidden">Avtal</span>{productLabel(row.contractType, row.contractName)}</td>
                       <td className="px-4 py-4 font-medium text-slate-700"><span className="mb-1 block text-xs font-medium text-slate-600 xl:hidden">Elområde</span>{row.priceArea ?? '—'}</td>
                       <td className="px-4 py-4 tabular-nums text-slate-700 xl:text-right"><span className="mb-1 block text-xs font-medium text-slate-600 xl:hidden">Förbrukning</span>{quantity(row.totalKwh)}</td>
-                      <td className="px-4 py-4 font-semibold tabular-nums text-slate-950 xl:text-right"><span className="mb-1 block text-xs font-medium text-slate-600 xl:hidden">Att fakturera</span>{money(row.amountIncVat)}</td>
+                      <td className="px-4 py-4 font-semibold tabular-nums text-slate-950 xl:text-right"><span className="mb-1 block text-xs font-medium text-slate-600 xl:hidden">Att fakturera</span>{money(row.amountToPay ?? row.amountIncVat)}{row.amountToPay == null ? null : <span className="block text-xs font-normal text-slate-600">{row.amountToPay === 0 ? 'Reglerad med produktion' : 'Efter produktion'}, el {money(row.amountIncVat)}</span>}</td>
                       <td className="px-5 py-4 text-right">
                         {row.invoiceExportItemId ? (
                           <Link href={`/admin/billing/invoices/${row.invoiceExportItemId}${row.reservationReview ? '#reservation' : ''}`} className="inline-flex rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50">{row.reservationReview ? 'Stäm av reservation' : 'Visa faktura'}</Link>

@@ -1,3 +1,4 @@
+import { statedPointId } from '@/lib/ediel/prodat/productDirection'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { supabaseService } from '@/lib/supabase/service'
 import { requireUuid } from '@/lib/validation/uuid'
@@ -526,10 +527,8 @@ export async function resolveCustomerSiteProcessContext(input: {
 
   const facilityId = clean(site.normalized_facility_id) ?? clean(site.facility_id)
   const meteringPointExternalId =
-    clean(meteringPoint?.ediel_reference) ??
-    clean(meteringPoint?.ediel_metering_point_id) ??
-    clean(meteringPoint?.metering_point_id) ??
-    clean(meteringPoint?.meter_point_id)
+    clean(statedPointId(meteringPoint)) ??
+    clean(meteringPoint?.metering_point_id)
   const facilityReady = Boolean(facilityId || meteringPointExternalId)
 
   const requiredAuthorizationScope: RequiredAuthorizationOperation = facilityReady ? 'supplier_switch' : 'facility_information'

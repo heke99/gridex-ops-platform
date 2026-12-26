@@ -218,6 +218,13 @@
       "owner": "postgres",
       "acl": "{postgres=X/postgres}",
       "bodyMD5": "e5b54a3d8f9f3b46354383672d288831"
+    },
+    {
+      "identity": "public.gridex_guard_consumer_invoice_fee_v1()",
+      "ddl": "CREATE OR REPLACE FUNCTION public.gridex_guard_consumer_invoice_fee_v1()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\nDECLARE v_contract public.customer_contracts%ROWTYPE; v_agreed_at timestamptz;\nBEGIN\n IF TG_TABLE_NAME='customer_contracts' THEN\n  IF NEW.status IS NULL OR NEW.status NOT IN ('signed','active') THEN RETURN NEW; END IF;\n  -- Ett avtal som redan är tecknat ändras inte av regeln.\n  IF TG_OP='UPDATE' AND OLD.status NOT IN ('draft','pending_signature','signature_failed') THEN RETURN NEW; END IF;\n  v_contract:=NEW; v_agreed_at:=NEW.signed_at;\n ELSE\n  SELECT * INTO v_contract FROM public.customer_contracts WHERE id=NEW.customer_contract_id AND company_id=NEW.company_id;\n  v_agreed_at:=now();\n END IF;\n IF v_contract.id IS NOT NULL AND public.gridex_consumer_invoice_fee_refused_v1(v_contract,v_agreed_at) THEN\n  RAISE EXCEPTION USING ERRCODE='23514', MESSAGE='consumer_contract_invoice_fee_not_allowed',\n   HINT='Fakturaavgiften ska vara 0 kr för alla elavtal, även för pappersfaktura.';\n END IF;\n RETURN NEW;\nEND $function$\n",
+      "owner": "postgres",
+      "acl": "{postgres=X/postgres}",
+      "bodyMD5": "dcc14e9f6f4f6c0901558206fc4fcb8b"
     }
   ],
   "triggers": [
@@ -465,6 +472,13 @@
       "enabled": "O",
       "function": "gridex_production_settings.require_open_offer_v1()",
       "bodyMD5": "e5b54a3d8f9f3b46354383672d288831"
+    },
+    {
+      "name": "zzz_consumer_invoice_fee",
+      "ddl": "CREATE TRIGGER zzz_consumer_invoice_fee BEFORE INSERT OR UPDATE ON customer_contracts FOR EACH ROW EXECUTE FUNCTION gridex_guard_consumer_invoice_fee_v1()",
+      "enabled": "O",
+      "function": "public.gridex_guard_consumer_invoice_fee_v1()",
+      "bodyMD5": "dcc14e9f6f4f6c0901558206fc4fcb8b"
     }
   ],
   "candidateSQLSHA256": "83b072dfedbe98813b848caebdd2578231934b893169b5ae77f8cc97d4702e8d",

@@ -2,6 +2,8 @@
 // En blockerad, misslyckad eller osäker sändning köas om som ett nytt
 // meddelande och en ny outbox-post med samma affärsinnehåll och nytt UNB/0020.
 // Originalet ändras aldrig; ersättningen journalförs av databasen.
+// Ett affärsmeddelande som är bundet till sitt underlag köas om som samma fil,
+// eftersom underlaget gäller exakt den filen.
 // Kan filen ha lämnat oss kräver databasen att motparten har bekräftat att den saknas, och ett
 // mottaget svar stoppar alltid (NY.03, IN.14, E10).
 import { supabaseService } from '@/lib/supabase/service'
@@ -9,6 +11,7 @@ import { buildEdielInterchangeReference } from '@/lib/ediel/core/referenceRegist
 import { isRequeueableOutboundStatus, readEdifactInterchangeReference, renewEdifactWireReferences } from '@/lib/ediel/outbox/interchangeReissue'
 import { prepareEdielOutboundOwnerWitness } from '@/lib/ediel/core/outboundOwnerWitness'
 import { requireEdielSourceRulePackEvidence, type EdielSourceRulePackEvidence } from '@/lib/ediel/core/sourceRulePackEvidence'
+import { ownSendStop } from '@/lib/ediel/outbox/ownSendStop'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>
@@ -47,7 +50,7 @@ async function prepareRequeueOwnerWitness(input: { companyId: string; actorUserI
   return witness.witnessId
 }
 
-export type RequeueResult = { requeueId: string; messageId: string; outboxId: string; interchangeReference: string }
+export type RequeueResult = { requeueId: string; messageId: string; outboxId: string; interchangeReference: string; sameMessage?: boolean }
 
 export async function requeueEdielOutboundWithNewInterchange(input: {
   companyId: string; outboxId: string; actorUserId: string; reason: string
@@ -62,11 +65,26 @@ export async function requeueEdielOutboundWithNewInterchange(input: {
   if (outboxError) throw outboxError
   if (!outbox) throw new Error('ediel_requeue_outbox_not_found')
   const { data: message, error: messageError } = await supabaseService
-    .from('ediel_messages').select('id,company_id,environment,direction,status,raw_payload,interchange_reference,message_family,message_code,related_message_id,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot')
+    .from('ediel_messages').select('id,company_id,created_at,environment,direction,status,raw_payload,interchange_reference,message_family,message_code,related_message_id,canonical_rule_pack_id,rule_profile_version_id,rule_profile_key,rule_profile_version,rule_pack_checksum,rule_pack_snapshot')
     .eq('id', String(outbox.ediel_message_id)).eq('company_id', input.companyId).maybeSingle()
   if (messageError) throw messageError
   if (!message || message.direction !== 'outbound' || typeof message.raw_payload !== 'string') throw new Error('ediel_requeue_message_not_found')
   if (!isRequeueableOutboundStatus(outbox.status) && message.status !== 'delivery_uncertain') throw new Error('ediel_requeue_status_not_requeueable')
+
+  // Kopian får en ny skapandetid. Fristen prövas därför mot originalet, så att en omsändning inte öppnar ett stängt fönster.
+  const stop = await ownSendStop(message as Parameters<typeof ownSendStop>[0])
+  if (stop) throw new Error(stop.kind === 'deadline' ? 'ediel_requeue_deadline_passed' : 'ediel_requeue_deadline_unknown')
+
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
+  const { data: bound, error: boundError } = await rpc('ediel_requeue_bound_outbound_v1', {
+    p_company_id: input.companyId, p_outbox_id: input.outboxId, p_actor_user_id: input.actorUserId, p_reason: reason,
+  })
+  if (boundError) throw new Error(boundError.message ?? 'ediel_requeue_failed')
+  const kept = bound as (RequeueResult & { state: string }) | null
+  if (kept?.state === 'queued' && kept.messageId === message.id && kept.outboxId === input.outboxId) {
+    return { requeueId: kept.requeueId, messageId: kept.messageId, outboxId: kept.outboxId, interchangeReference: kept.interchangeReference, sameMessage: true }
+  }
+  if (kept?.state !== 'not_applicable') throw new Error('ediel_requeue_unconfirmed')
 
   // Alla egna reserverade referenser förnyas (UNB, UNH, BGM, IDE, RFF+DM);
   // databasen kontrollerar att innehållet i övrigt är originalets.
@@ -76,7 +94,6 @@ export async function requeueEdielOutboundWithNewInterchange(input: {
   // exactly the new payload, prepared the same way as an ordinary outbound send.
   // The database consumes it on insert; the original's witness is never reused.
   const ownerWitnessId = await prepareRequeueOwnerWitness({ companyId: input.companyId, actorUserId: input.actorUserId, message: message as RequeueSourceMessage, rawPayload })
-  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as Rpc
   const { data, error } = await rpc('ediel_requeue_outbound_new_interchange_v1', {
     p_company_id: input.companyId, p_outbox_id: input.outboxId, p_actor_user_id: input.actorUserId,
     p_new_raw_payload: rawPayload, p_new_interchange_reference: reference, p_reason: reason,

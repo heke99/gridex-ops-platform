@@ -20,7 +20,7 @@ export type EdielDriftAlarm = {
 }
 
 export type EdielDriftThresholds = {
-  /** The inbound cron runs every 5 minutes; three missed runs raise the alarm. */
+  /** The inbound cron runs every other minute. Half of the 30-minute time limit for receipts is left when the alarm is raised. */
   cronMissedAfterMinutes: number
   pollStaleAfterMinutes: number
   queueMaxItems: number

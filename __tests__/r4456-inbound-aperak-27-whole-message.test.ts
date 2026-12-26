@@ -9,7 +9,7 @@ import {createProdatSourceValidationSql} from './helpers/prodatSourceValidationS
 // one installation. Table storage and the protected RPC transport are finite test doubles; the
 // inbound flow and the SQL that decides the scope of the answer are the real ones.
 const io=vi.hoisted(()=>({from:vi.fn(),rpc:vi.fn()}))
-vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from,rpc:io.rpc}}))
+vi.mock('@/lib/supabase/service',()=>({supabaseService:{from:io.from,rpc:io.rpc,auth:{getUser:async()=>({data:{user:null}})}}}))
 
 import {EdifactEnvelopeCodec} from '@/lib/ediel/core/edifactEnvelopeCodec'
 import {qualifyInboundAckSourceCandidates,readInboundAckSourceCorrelation} from '@/lib/ediel/ack/sourceCorrelation'
@@ -73,4 +73,26 @@ it('BGM 34 still answers one installation at a time and refuses an error without
  expect(readInboundAckSourceCorrelation(answer(reply('34',sequence)))).toMatchObject({scope:'object',scopedOutcomes:[{reference:'CASE-2',outcome:'negative'}]})
  expect(readInboundAckSourceCorrelation(answer(reply('34',sequence)))).not.toHaveProperty('wholeSourceOutcome')
  expect(()=>readInboundAckSourceCorrelation(answer(reply('34',[...header,...sequence])))).toThrow('ack_processed_negative_scope_unavailable')
+})
+
+// r4456: 25.18. En sen nekande kvittens ändrar inte ett byte som nätägaren redan har bekräftat.
+// Mottagningen sätter bytet till avvisat först. Samma kvittens ska ändå sluta som misslyckat, men aldrig ändra nätägarens eget nej.
+const byAck='APERAK avvisade Ediel-meddelandet.',byContrl='CONTRL avvisade Ediel-meddelandet.'
+it.each([['accepted',0,null,null],['completed',0,null,null],['submitted',1,null,null],['rejected',1,byAck,null],['rejected',1,byContrl,null],
+ ['rejected',0,'Nätägaren nekade bytet.',null],['rejected',0,null,null],['rejected',0,byContrl,'2026-11-01'],['failed',0,byContrl,null]] as const)('ett nekande svar på hela meddelandet när bytet är %s (%s skrivning, orsak %s, bekräftat %s)',async(status,writes,failure_reason,confirmed_start_date)=>{
+ const SWITCH=id(9),source={...original(),switch_request_id:SWITCH},message=answer(reply('27',sequence))
+ const tables:Record<string,Row[]>={ediel_messages:[source as unknown as Row,message as unknown as Row],ediel_message_events:[],customer_cases:[],customer_case_events:[],audit_logs:[],
+  supplier_switch_requests:[{id:SWITCH,company_id:COMPANY,status,failure_reason,confirmed_start_date}],supplier_switch_events:[]}
+ const db=createFakeSupabase({tables}).client;io.from.mockImplementation((table:string)=>{const query=db.from(table);return Object.assign(query,{single:()=>query.maybeSingle()})})
+ io.rpc.mockImplementation(async(name:string)=>{
+  if(name==='gridex_read_committed_inbound_ack_v2')return {data:null,error:null}
+  if(name==='gridex_read_inbound_ack_source_v1')return {data:{version:1,sourceMessage:source},error:null}
+  if(name==='gridex_apply_inbound_ack_source_v1')return {data:{version:1,sourceMessage:{...source,status:'failed',aperak_status:'rejected'},outcome:'negative',finalAckReached:true,wholeSourceRejected:true,sourceAccepted:false,failureReason:null},error:null}
+  if(name==='gridex_transition_supplier_switch_v1')return {data:{request:{id:SWITCH,status:'failed'}},error:null}
+  return {data:null,error:null}
+ })
+ await processInboundAckMessage({actorUserId:ACTOR,message})
+ expect(io.rpc.mock.calls.filter(([name])=>name==='gridex_transition_supplier_switch_v1')).toHaveLength(writes)
+ if(writes)expect(io.rpc).toHaveBeenCalledWith('gridex_transition_supplier_switch_v1',expect.objectContaining({p_company_id:COMPANY,p_patch:expect.objectContaining({status:'failed'})}))
+ expect(tables.supplier_switch_events).toEqual([expect.objectContaining({company_id:COMPANY,event_status:writes?'failed':status,payload:expect.objectContaining({ackEdielMessageId:ACK})})])
 })

@@ -8,6 +8,7 @@ const data = vi.hoisted(() => ({
   detail: vi.fn(),
   user: vi.fn(),
   access: vi.fn(),
+  totals: vi.fn(),
 }))
 
 // No customer in this file is protected; that answer comes from the database (ediel-r443-protected-read-mask).
@@ -23,6 +24,7 @@ vi.mock('@/lib/auth/requirePermissionServer', () => ({ requirePermissionServer: 
 vi.mock('@/lib/tenant/adminScope', () => ({ resolveAdminSelectedCompanyReadScope: data.scope }))
 vi.mock('@/lib/supabase/server', () => ({ createSupabaseServerClient: async () => ({ auth: { getUser: data.user } }) }))
 vi.mock('@/lib/billing/invoiceReviewData', () => ({ getInvoiceReviewDetail: data.detail }))
+vi.mock('@/lib/customer-portal/invoiceCreditTotals', () => ({ readInvoiceCreditTotals: data.totals }))
 vi.mock('@/lib/billing/providers/registry', () => ({ isFileProvider: (provider: string) => ['file_export', 'nordfin'].includes(provider) }))
 
 const id = (suffix: string) => '46e00105-0000-4000-8000-0000000000' + suffix
@@ -43,7 +45,7 @@ function detail() {
     underlay: { id: original, company_id: company, total_kwh: 123 },
     lifecycleStage: 'file_created', exportStatus: { label: 'Fil skapad', needsAction: false },
     fileExport: { id: file, label: 'Fil skapad', needsAction: false },
-    pricingLines: [], pricingRun: {}, approval: { status: 'approved' }, contract: {}, customer: {},
+    pricingLines: [], priceWarnings: [], pricingRun: {}, approval: { status: 'approved' }, contract: {}, customer: {},
   }
 }
 async function render() {
@@ -56,6 +58,26 @@ beforeEach(() => {
   data.user.mockResolvedValue({ data: { user: { id: actor, email: 'synthetic@example.invalid' } } })
   data.access.mockResolvedValue(true)
   data.detail.mockResolvedValue(detail())
+  data.totals.mockResolvedValue(null)
+})
+
+// r4456: PB.07, PF.17
+it.each([[30, 'Delvis krediterad'], [0, 'Krediterad']])('shows a credited invoice with %s left as %s', async (remaining, label) => {
+  const view = detail()
+  data.detail.mockResolvedValue({ ...view, invoice: { ...view.invoice, status: 'credited', due_date: '2026-11-30' } })
+  data.totals.mockResolvedValue(new Map([[invoice, { credited_amount: 120, remaining_amount: remaining }]]))
+  const html = await render()
+  expect(html).toContain('>' + label + '<')
+  expect(html.includes('Kvar att betala')).toBe(remaining > 0)
+  if (remaining > 0) { expect(html).toMatch(/30,00/); expect(html).toContain('Förfallodag 2026-11-30') }
+  expect(data.totals).toHaveBeenCalledExactlyOnceWith(company, [invoice])
+})
+
+it('says that the credit could not be read', async () => {
+  const view = detail()
+  data.detail.mockResolvedValue({ ...view, invoice: { ...view.invoice, status: 'credited' } })
+  const html = await render()
+  expect(html).toContain('Krediterat belopp kunde inte läsas'); expect(html).not.toContain('>Krediterad<'); expect(html).not.toContain('Kvar att betala')
 })
 
 it('renders an on-demand read in the ordinary invoice detail for the exact stored invoice and original', async () => {
@@ -126,4 +148,13 @@ it.each([true, false])('shows a draft’s measured peaks and whether a compariso
   expect(html).toContain('Största dygn')
   expect(html).toContain('90 kWh')
   expect(html.includes('Ingen uppgift att pröva rimlighet mot')).toBe(noReference)
+})
+
+// r4456: 25.23
+it('visar varningen om manuell kontroll bara när en låst rad behöver den', async () => {
+  expect(await render()).not.toContain('id="price-warning"')
+  data.detail.mockResolvedValue({ ...detail(), priceWarnings: ['Kontrollera raden manuellt.'] })
+  const html = await render()
+  expect(html).toContain('id="price-warning"')
+  expect(html).toContain('Kontrollera raden manuellt.')
 })

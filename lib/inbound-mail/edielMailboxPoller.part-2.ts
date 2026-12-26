@@ -6,7 +6,7 @@ import { IMAP_BUSINESS_RECEIPT_PENDING, nextEdielImapRetry, openEdielImapScan, r
 import { z } from "zod"
 import { ImapFlow } from "imapflow"
 import { resolveImapTls } from "./imapTls"
-import { receiverChecks, receivingHost } from '@/lib/ediel/transport/receiverChecks'
+import { receiverChecks, receivingServer } from '@/lib/ediel/transport/receiverChecks'
 import { verifyEmbeddedInboundSignature } from '@/lib/ediel/transport/inboundSignature'
 import { rawSourceToText } from "./mimeCharset"
 import { createHash } from "crypto"
@@ -321,7 +321,7 @@ export async function storeMailboxFetchMessage(input: {
   const parsedMime = splitMimeParts(source)
   if (verifiedTransport && signature) {
     verifiedTransport.senderChecks = {
-      ...receiverChecks(rawEmail ?? '', receivingHost(input.mailbox.imap_host, input.mailbox.environment)),
+      ...receiverChecks(rawEmail ?? '', receivingServer(input.mailbox.imap_host, input.mailbox.environment)),
       smime: signature.status,
       signer: signature.fingerprintSha256,
       signedPayload: signature.status === 'verified' && parsedMime.rawEdifactPayload
@@ -432,6 +432,8 @@ export async function pollEdielMailbox(input: {
   actorUserId?:string|null;
   workerId?: string;
   maxMessages?: number;
+  /** När tiden är slut hämtas bara de första 25 i varje del. Resten hämtas nästa gång. */
+  fetchUntil?: number;
   markSeen?: boolean;
   forceLock?: boolean;
   includeSeenRecent?: boolean;
@@ -810,15 +812,22 @@ export async function pollEdielMailbox(input: {
             : [];
           let nextUid=boundary;
           const selectedUids=candidates.slice(0,maxMessages);
+          const outOfTime=(done: number)=>done>=25 && input.fetchUntil!==undefined && Date.now()>=input.fetchUntil;
+          let completed=0;
           for (const uid of selectedUids) {
+            if (outOfTime(completed)) break;
             await processTracked(uid,maxMessages,unseen.has(uid),false);
             nextUid=Math.max(nextUid,uid);
+            completed++;
           }
-          if (selectedUids.length===candidates.length) nextUid=scan.upperUid;
+          if (completed===candidates.length) nextUid=scan.upperUid;
           requireSelectedEpoch();
           if (nextUid!==boundary || selectedUids.length>0 || removedHeldRetry) await scan.advance(nextUid,pending);
           if (dueTransport) await processTracked(Number(dueTransport[0]),maxMessages+1,false,true);
-          for (const [uid] of dueBusiness) await processTracked(Number(uid),2*maxMessages+1,false,true);
+          for (const [index,[uid]] of dueBusiness.entries()) {
+            if (outOfTime(index)) break;
+            await processTracked(Number(uid),2*maxMessages+1,false,true);
+          }
           if (dueTransport || dueBusiness.length>0) {
             requireSelectedEpoch();
             await scan.advance(nextUid,pending);
@@ -940,6 +949,9 @@ export async function pollEdielMailbox(input: {
   }
 }
 
+/** A run ends within five minutes (EDIEL_CRON_MAX_DURATION_SECONDS). A job that is still held after that has no owner. */
+export const EDIEL_INBOUND_STALE_JOB_MINUTES = 6;
+
 export async function claimQueuedInboundProcessingJobs(
   workerId: string,
   limit = 50,
@@ -950,7 +962,7 @@ export async function claimQueuedInboundProcessingJobs(
     p_environment: environment,
     p_limit: limit,
     p_worker_id: owner,
-    p_stale_after: `${envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15)} minutes`,
+    p_stale_after: `${envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES)} minutes`,
   });
 
   if (!error) {
@@ -982,7 +994,7 @@ export async function listQueuedInboundProcessingJobs(
   limit = 50,
 ): Promise<InboundProcessingJobRow[]> {
   const staleLockCutoff = new Date(
-    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15) * 60_000,
+    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES) * 60_000,
   ).toISOString();
   const { data, error } = await supabaseService
     .from("inbound_processing_jobs")
@@ -1005,7 +1017,7 @@ export async function markInboundProcessingJobStarted(
 ): Promise<InboundProcessingJobRow | null> {
   const owner = makeWorkerId(workerId);
   const staleLockCutoff = new Date(
-    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", 15) * 60_000,
+    Date.now() - envInt("EDIEL_INBOUND_STALE_JOB_LOCK_MINUTES", EDIEL_INBOUND_STALE_JOB_MINUTES) * 60_000,
   ).toISOString();
   const nextAttempts = Number(job.attempts_count ?? 0) + 1;
   const { data, error } = await supabaseService

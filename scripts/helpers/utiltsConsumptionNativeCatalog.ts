@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedPatchedBody, committedPersistenceBody, committedResponseActorBody, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedSeriesChecks, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -19,8 +19,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
   const tree = execFileSync('git', ['rev-parse', `${revision}^{tree}`], { encoding: 'utf8' }).trim()
   const {
-    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedSeal, durableOwners, privateE66Owners,
-    laterCallers, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
+    signatures, publicEntry, ownedPersistence, ownedMetering, scopedMetering, mixedQualification, mixedSeal, durableOwners, privateE66Owners,
+    laterCallers, pointDeliveryOwners, pointRequestPatches, seriesOutcomePatches, serviceEntries, baselineOwners, allowed, privateOwners, reviewedE66Calls, durableProducerNames,
   } = createUtiltsPersistenceCatalogFixture()
   const catalog = sql<PersistenceCatalogReceipt>(`WITH RECURSIVE
    app_roots AS (SELECT oid,rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','authenticator')),
@@ -73,7 +73,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     'policies',(SELECT coalesce(jsonb_agg(jsonb_build_object('table',n.nspname||'.'||c.relname,'name',p.polname,'command',p.polcmd,'roles',p.polroles,
       'using',pg_get_expr(p.polqual,p.polrelid),'check',pg_get_expr(p.polwithcheck,p.polrelid)) ORDER BY n.nspname,c.relname,p.polname),'[]'::jsonb)
       FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' OR n.nspname LIKE 'gridex\\_%' ESCAPE '\\'),
-    'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 32_000_000)
+    'migrations',(SELECT jsonb_agg(jsonb_build_object('version',version,'name',name) ORDER BY version) FROM supabase_migrations.schema_migrations));`, 64_000_000)
   const actual = new Map(catalog.functions.map(fn => [fn.signature, fn]))
   const expected = persistenceCatalogOwners.map(([signature, migration, functionName, manifest]) => {
     const committed = committedPersistenceBody(revision, migration, functionName, manifest)
@@ -94,7 +94,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     { signature: publicEntry, ...committedResponseActorBody(revision, publicEntry, committedSg11E66WrapperBody(revision, durableWrapper.body).body) },
     { signature: ownedPersistence, ...committedResponseActorBody(revision, ownedPersistence, predecessorBody.body) },
     ...expected.slice(1),
-  ]
+  ].map(owner => ({ ...owner, body: committedSeriesChecks(revision, owner.signature).apply(owner.body) }))
   // Conservative named-call discovery supplies the late-bound callsite review.
   // It neither parses PL/pgSQL nor proves dynamically assembled SQL absent.
   const privateNames = privateOwners.map(signature => signature.slice(signature.indexOf('.') + 1, signature.indexOf('(')))
@@ -120,12 +120,14 @@ export function assertUtiltsConsumptionNativeCatalog() {
   } : null
   const databasePhase = process.env.GRIDEX_NATIVE_DATABASE_PHASE
   const predecessor = actual.get(signatures[2])
+  // The renamed owner kept its body from before the upgrade until 20270120673101 patched it in place.
+  const preservedBody = committedSeriesChecks(revision, signatures[2]).predecessor(predecessor?.source ?? '')
   const databaseIdentityKeys = ['systemIdentifier', 'databaseOid', 'serverAddress', 'serverPort', 'postmasterStartedAt'] as const
   const beforeMatches = before !== null && before.format === 'gridex_utilts_pre_actor_catalog_v1'
     && before.codeSha === revision && before.codeTree === tree && before.beforeMigrationVersion === '20261001110500'
     && before.predecessorSignature === 'public.gridex_persist_utilts_consumption_v1(uuid,text,uuid,text,text,jsonb)'
     && Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0 && before.oldPublic6Oid === predecessor?.oid
-    && before.sourceHash === createHash('sha256').update(predecessor?.source ?? '').digest('hex')
+    && before.sourceHash === createHash('sha256').update(preservedBody).digest('hex')
     && before.serverVersionNumber === catalog.serverVersionNumber
     && databaseIdentityKeys.every(key => before.databaseIdentity?.[key] === catalog.databaseIdentity[key])
   const receiptPath = process.env.GRIDEX_UTILTS_CATALOG_RECEIPT_PATH || `/tmp/gridex-utilts-catalog-${revision}.json`
@@ -144,7 +146,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     expect(Number.isSafeInteger(before.oldPublic6Oid) && before.oldPublic6Oid > 0).toBe(true)
     expect(before.serverVersionNumber).toBe(catalog.serverVersionNumber)
     expect(before.databaseIdentity).toEqual(catalog.databaseIdentity)
-    expect(before.sourceHash).toBe(createHash('sha256').update(predecessor?.source ?? '').digest('hex'))
+    expect(before.sourceHash).toBe(createHash('sha256').update(preservedBody).digest('hex'))
   }
   expect(catalog.functions.length).toBeGreaterThan(signatures.length)
   expect(receipt.oldPublic6Absent).toBe(true)
@@ -173,12 +175,52 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const fn = actual.get(signature)!
     const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0],
       manifest ?? 'migration-history-manifest.additions.json')
-    expect(fn.source, signature).toBe(signature === mixedSeal ? committedMixedE66SealBody(revision, body)
-      : signature === scopedMetering ? committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body : body)
+    const settled = signature === mixedSeal ? committedMixedE66SealBody(revision, body)
+      : signature === mixedQualification ? committedPointDeliveryMixedBody(revision, body)
+      : signature === scopedMetering ? committedUnrequestedFilePatch(revision, signature).apply(committedOtherPeriodMeterBody(revision, signature,
+        committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body)) : body
+    const requested = pointRequestPatches.includes(signature) ? committedPointRequestPatch(revision, signature).apply(settled) : settled
+    const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature, seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).apply(requested) : requested))
+    const checks = committedSeriesChecks(revision, signature)
+    expect(fn.source, signature).toBe(checks.apply(installed.body))
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || signature === ownedMetering)
+    if (signature.startsWith('public.gridex_commit_e66_point_delivery_v1(')) expect(fn.config, signature).toEqual(checks.config(installed.config))
     const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
     if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
+    expect(fn.acl, signature).toEqual(acl)
+  }
+  for (const [signature, migration] of pointDeliveryOwners) {
+    const fn = actual.get(signature)!
+    const body = committedUnrequestedFilePatch(revision, signature).apply(
+      committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json').body)
+    const installed = committedLargeFileStep(revision, signature, committedWaitingReplyBody(revision, signature,
+      seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body))
+    const checks = committedSeriesChecks(revision, signature)
+    expect(fn.source, signature).toBe(checks.apply(installed.body))
+    expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
+    expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
+    expect(fn.config, signature).toContain('search_path=pg_catalog')
+    expect(fn.config!.filter(setting => /^(statement|lock)_timeout=/.test(setting)), signature).toEqual(checks.config(installed.config.slice(1)))
+    expect(fn.config!.every(setting => setting.startsWith('search_path=') || /^(statement|lock)_timeout=/.test(setting) || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
+    const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
+    if (serviceEntries.has(signature)) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
+    expect(fn.acl, signature).toEqual(acl)
+  }
+  for (const signature of pointRequestPatches) {
+    const fn = catalog.functions.find(row => row.signature === signature)!
+    const patch = committedPointRequestPatch(revision, signature)
+    const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
+      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(fn.source)) : seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).predecessor(fn.source) : fn.source
+    expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
+    expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
+    expect(fn.securityDefiner, signature).toBe(signature.startsWith('public.'))
+    expect(fn.config, signature).toContain('search_path=pg_catalog')
+    expect(fn.config!.every(setting => setting.startsWith('search_path=') || setting.toLowerCase() === 'timezone=utc'), signature).toBe(true)
+    const acl = [{ grantee: fn.owner, privilege: 'EXECUTE', grantable: false }]
+    if (signature.startsWith('public.')) acl.push({ grantee: 'service_role', privilege: 'EXECUTE', grantable: false })
     expect(fn.acl, signature).toEqual(acl)
   }
   expect(actual.get(publicEntry)!.argumentNames).toEqual(['p_company_id', 'p_environment', 'p_source_message_id', 'p_message_code', 'p_raw_payload', 'p_transactions', 'p_actor_user_id'])

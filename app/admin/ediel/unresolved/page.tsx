@@ -3,12 +3,14 @@ import Link from 'next/link'
 import { closeWrongRecipientContrl } from './manualActions'
 import ManualResponses from './ManualResponses'
 import { listManualResponses } from '@/lib/ediel/operations/manualResponses'
+import { countOldE66Replies, listStuckE66, stuckE66Notice } from '@/lib/ediel/operations/stuckE66'
+import StuckE66 from './StuckE66'
 import AdminHeader from '@/components/admin/AdminHeader'
 import { isPlatformAdminContext, requirePlatformAdminAccess } from '@/lib/admin/guards'
 import { getOperationalCompanyScope } from '@/lib/tenant/scope'
 import { getEdielAutomationDashboard } from '@/lib/ediel/operations/automationDashboard'
 import { heldPackagingFeedback, listHeldPackagingContrls, type HeldPackagingContrl } from '@/lib/ediel/ack/heldPackagingContrl'
-import { listUnattributedCases, listUnattributedNotices, WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE, WRONG_RECIPIENT_NOTICE_ISSUE_TYPE, type UnattributedCase, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
+import { listUnattributedCases, listUnattributedNotices, SMTP_MAILBOX_DOWN_ISSUE_TYPE, WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE, WRONG_RECIPIENT_NOTICE_ISSUE_TYPE, type UnattributedCase, type UnattributedNotice } from '@/lib/ediel/operations/unattributedNotices'
 import { UNREADABLE_MAIL_ISSUE_TYPE } from '@/lib/inbound-mail/unreadableMailCase'
 import { readAlarmMailStatus } from '@/lib/ediel/operations/alarmMail'
 import { formatAdminDateTime, formatStatusLabel } from '@/lib/ui/format'
@@ -86,6 +88,7 @@ function UnattributedCases({ cases }: { cases: { items: UnattributedCase[]; tota
 function CaseLink({ issueType, mailId, messageId }: { issueType: unknown; mailId: unknown; messageId: unknown }) {
   const className = 'rounded-2xl bg-slate-950 px-4 py-2 text-sm font-bold text-white'
   if ((issueType === UNREADABLE_MAIL_ISSUE_TYPE || issueType === WRONG_RECIPIENT_MAIL_KEPT_ISSUE_TYPE || issueType === 'ediel_unmatched_ack') && typeof mailId === 'string' && mailId) return <Link className={className} href={`/admin/inbound-mail/${mailId}`}>Öppna mejlet</Link>
+  if (issueType === SMTP_MAILBOX_DOWN_ISSUE_TYPE) return <Link className={className} href="/admin/ediel/outbox">Öppna utkorgen</Link>
   return typeof messageId === 'string' && messageId ? <Link className={className} href={`/admin/ediel/messages/${messageId}`}>Öppna meddelande</Link> : null
 }
 
@@ -127,6 +130,9 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
   const selected = isPlatformAdmin && context.companyId && context.companyId === companyScope.companyId ? context.companyId : null
   const responsePage = typeof query?.responses === 'string' && /^[1-9]\d{0,6}$/.test(query.responses) ? Number(query.responses) : 1
   const responses = selected ? await listManualResponses(selected,responsePage).catch(() => null) : null
+  const [stuck, oldReplies] = selected ? await Promise.all([
+    listStuckE66(selected).catch(() => null), countOldE66Replies(selected).catch(() => null),
+  ]) : [null, 0]
   const dashboard = await getEdielAutomationDashboard({ companyId: companyScope.companyId, limit: 100 })
 
   // Utan valt bolag innehåller listan även raderna i avsnitten ovanför. Visa varje ärende en gång.
@@ -178,6 +184,7 @@ export default async function EdielUnresolvedPage({ searchParams }: { searchPara
         <UnattributedNotices items={notices} />
         <UnattributedCases cases={cases} />
         {selected ? <ManualResponses items={responses} companyId={selected} /> : <p>Välj ett bolag för att granska stoppade svar.</p>}
+        {selected ? <StuckE66 items={stuck} oldReplies={oldReplies} companyId={selected} notice={stuckE66Notice(query?.e66)} /> : null}
         <HeldPackaging items={held} feedback={heldPackagingFeedback(typeof query?.message === 'string' ? query.message : null)} ok={query?.status === 'ok'} />
 
         <section className="space-y-4">

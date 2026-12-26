@@ -28,6 +28,7 @@ vi.mock('@/lib/ediel/core/outboundOwnerWitness', () => ({ prepareEdielOutboundOw
 
 import { recordWithdrawalFactAction, requeueAttemptAction } from '@/app/admin/ediel/outbox/[id]/attempt/[attemptId]/actions'
 import EdielOutboxAttemptPage from '@/app/admin/ediel/outbox/[id]/attempt/[attemptId]/page'
+import { requeueOutboxRowAction } from '@/app/admin/ediel/outbox/requeueAction'
 import { requeueEdielOutboundFormAction } from '@/app/admin/platform/go-live/edielGateActions'
 import { readPossiblyDelivered } from '@/lib/ediel/sla/withdrawalWatch'
 import { requeueEdielOutboundWithNewInterchange } from '@/lib/ediel/outbox/requeueOutbound'
@@ -118,6 +119,8 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await prepareServiceRole(io.db)
   await applyForwardMigration(io.db, '20261230100000_ediel_resend_requires_proof_of_loss')
+  await applyForwardMigration(io.db, '20270120656001_ediel_unsent_outbox_retry')
+  await applyForwardMigration(io.db, '20270120665001_ediel_requeue_keeps_origin')
   // Granskningsloggens egen trigger ska gälla även när kopieringens radtriggrar är avstängda.
   await io.db.exec('alter table audit_logs enable always trigger audit_logs_normalize_context_v1')
   await io.db.exec(`set session_replication_role = replica;
@@ -162,7 +165,7 @@ describe('NY.03: omsändning efter osäker leverans', () => {
     expect(await rows(`select actor_user_id, new_values->>'channel' channel from audit_logs where action='ediel_withdrawal_contact_recorded'`)).toEqual([{ actor_user_id: ADMIN, channel: 'phone' }])
   }, 30_000)
 
-  it.each(['PRODAT', 'UTILTS'] as const)('%s: bara beskedet att filen saknas räcker; ett medgivande eller en mottagen fil gör det inte', async family => {
+  it.each(['PRODAT', 'UTILTS'] as const)('%s: filen måste saknas; ett medgivande eller en mottagen fil räcker inte, och UTILTS kräver båda', async family => {
     await seedMessage(family, family === 'PRODAT' ? PRODAT : UTILTS)
     await uncertain()
     await submit({ ...contact, outcome: 'unknown', confirmation: 'De vet inte, men ber oss sända filen på nytt' })
@@ -170,7 +173,15 @@ describe('NY.03: omsändning efter osäker leverans', () => {
     await submit({ ...contact, outcome: 'received', reportedReceivedAt: '2026-11-18T11:06', confirmation: 'Filen är inläst' })
     await expect(requeue()).rejects.toThrow('ediel_requeue_contact_not_sufficient')
     expect(await queue()).toHaveLength(1)
+    await submit({ ...contact, outcome: 'unknown', confirmation: 'De vet inte, men godkänner', resendAgreed: 'yes' })
+    await expect(requeue()).rejects.toThrow('ediel_requeue_contact_not_sufficient')
     await submit(contact)
+    if (family === 'UTILTS') {
+      // U avsnitt 3.6.14: en EDIFACT-fil sänds om bara efter överenskommelse.
+      await expect(requeue()).rejects.toThrow('ediel_requeue_agreement_required')
+      expect(await queue()).toHaveLength(1)
+      await submit({ ...contact, resendAgreed: 'yes' })
+    }
     await expect(requeue()).resolves.toMatchObject({ messageId: expect.any(String) })
   }, 30_000)
 
@@ -369,6 +380,22 @@ describe('NY.03: omsändning efter osäker leverans', () => {
     expect(await queue()).toHaveLength(1)
     io.user = ADMIN; await submit(contact); io.user = OPERATOR
     expect(await send()).toEqual({ status: 'live', message: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.' })
+  }, 30_000)
+
+  it('knappen på raden prövas som formuläret och visar svaret bredvid', async () => {
+    await uncertain()
+    io.user = OPERATOR
+    const press = (outboxId = OUTBOX) => replica(() => { const form = new FormData(); form.set('outboxId', outboxId); form.set('reason', 'Motparten saknar filen'); return requeueOutboxRowAction(null, form) })
+    expect(await press()).toEqual({ ok: false, message: 'Registrera först en kontakt med motparten, tagen efter det senaste sändningsförsöket.' })
+    expect(await press('rad')).toEqual({ ok: false, message: 'Sändningen finns inte i valt bolag.' })
+    const scope = io.scope
+    io.scope = OTHER
+    expect(await press()).toEqual({ ok: false, message: 'Välj det bolag som sändningen tillhör och försök igen.' })
+    io.scope = scope
+    expect(await queue()).toHaveLength(1)
+    io.user = ADMIN; await submit(contact); io.user = OPERATOR
+    expect(await press()).toEqual({ ok: true, message: 'Meddelandet är köat om som ett nytt meddelande med ny referens. Originalet är oförändrat.' })
+    expect(await press()).toMatchObject({ ok: false })
   }, 30_000)
 
   it('status kvitterad är ett svar och stoppar även med kontakt', async () => {

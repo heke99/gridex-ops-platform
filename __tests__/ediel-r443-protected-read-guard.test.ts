@@ -84,6 +84,12 @@ describe('vakt mot nya läsningar av kundens namn och adress (R19)', () => {
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/^ALTER TABLE public\.(\w+)\n([\s\S]*?);/gm)) if (/^\s*ADD COLUMN (IF NOT EXISTS )?customer_id /m.test(body)) tables.push(name)
       for (const [, name, body] of read(`supabase/migrations/${file}`).matchAll(/CREATE TABLE (?:IF NOT EXISTS )?public\.(\w+)\s*\(([\s\S]*?)\n\);/gi)) if (/^\s*customer_id /m.test(body)) tables.push(name)
     }
+    // NY.64, NY.65. Kundens elproduktion ligger i ett eget schema.
+    const production = fs.readdirSync(path.join(root, 'supabase/migrations')).filter(name => name.endsWith('.sql'))
+      .flatMap(name => [...read(`supabase/migrations/${name}`).matchAll(/^CREATE TABLE gridex_production_settings\.(\w+)\s*\(([\s\S]*?)\n\);/gm)])
+      .filter(([, , body]) => /^\s*customer_id /m.test(body)).map(([, name]) => name)
+    expect(production).toEqual(expect.arrayContaining(['credit_ledger', 'self_billing_documents', 'compensation_statements']))
+    tables.push(...production)
     // NY.42. Läsvyerna tillkom efter schemaexporten och bär kund-id även vid urval av enstaka kolumner.
     const locks = read('supabase/migrations/20270120170000_metering_permission_locks.sql')
       + read('supabase/migrations/20270120170003_metering_list_indexes.sql')

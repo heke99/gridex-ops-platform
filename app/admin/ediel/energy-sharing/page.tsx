@@ -12,13 +12,14 @@ import {
 import { PointTests } from './PointTests'
 import type { PointTest } from '@/lib/ediel/energySharing/pointTest'
 import { stockholmDateForInstant } from '@/lib/time/stockholm'
+import { sModeEffectiveAt } from '@/lib/ediel/energySharing/sMode'
 import { PairReview, type Review } from './PairReview'
 import { ServiceLinks, type ServiceLinkOverview } from './ServiceLinks'
 import { PointRegistration } from './PointRegistration'
 import { registerEnergySharingCaseAction, setEnergySharingStartAction, transitionEnergySharingCaseAction } from './actions'
 import { SModeActivationForm } from './SModeActivationForm'
 import { SModeInboundList, type SModeInboundRow } from './SModeInboundList'
-import { SModeRequestList, type SModeEndRow, type SModeRequestRow } from './SModeRequestList'
+import { SModeRequestList, type SModeActiveRow, type SModeEndRow, type SModeRequestRow } from './SModeRequestList'
 import { formatAdminDate, formatAdminDateTime } from '@/lib/ui/format'
 
 const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
@@ -54,6 +55,38 @@ const ENERGY_SHARING_ERROR_LABELS: Record<string, string> = {
   energy_sharing_link_scope_mismatch: 'Uppdraget passar inte ärendet. Kund, miljö och anläggning måste vara samma och uppdraget måste gälla löpande mätvärden.',
   energy_sharing_already_linked: 'Uppdraget är redan kopplat till ett annat öppet ärende.',
   energy_sharing_link_already_requested: 'Mätvärden är redan begärda för uppdraget. Det kan inte kopplas i efterhand.',
+  ediel_smode_before_effective_date: 'Den nya begäran kan göras från den 1 april 2027.',
+  ediel_smode_activation_evidence_missing: 'Bolaget är inte öppnat för energidelning från den 1 april 2027. En superadmin öppnar det på den här sidan.',
+  ediel_smode_forbidden: 'Du saknar behörighet att ändra energidelning i valt bolag.',
+  ediel_smode_duplicate: 'Det finns redan en begäran för kunden och anläggningen. Kontrollera den överst på sidan.',
+  ediel_smode_reference_conflict: 'Det finns redan en begäran med andra uppgifter. Dra tillbaka den först.',
+  ediel_smode_request_not_ready: 'Begäran är inte klar att lämna. Läs orsaken vid begäran.',
+  ediel_smode_request_not_withdrawable: 'Begäran kan inte dras tillbaka. Den kan redan vara lämnad till utkorgen.',
+  ediel_smode_outbox_message_conflict: 'Begäran är redan lämnad till utkorgen. Ladda om sidan.',
+  ediel_smode_relation_already_ending: 'Tillståndet håller redan på att avslutas. Ladda om sidan.',
+  ediel_smode_end_reason_invalid: 'Välj orsak till avslutet.',
+  energy_sharing_request_held: 'Begäran får inte sändas ännu. Läs orsaken vid begäran.',
+  energy_sharing_request_changed: 'Uppgifterna har ändrats sedan begäran gjordes. Dra tillbaka den och gör en ny.',
+  energy_sharing_request_review_required: 'Begäran stämmer inte med underlaget. Kontrollera avtal, nätavtal och startdag.',
+  energy_sharing_end_review_required: 'Avslutet stämmer inte med det godkända tillståndet. Kontrollera tillståndet.',
+  energy_sharing_assignment_evidence_required: 'Uppdragets avtal, nätavtal och övriga bevis är inte granskade och godkända. Granska dem först.',
+  energy_sharing_agreement_terms_required: 'Avtalets uppgifter är inte fullständiga. Ange syfte, hur ofta värden ska rapporteras, slut, kundtyp, avtalets nummer och mätning per kvart.',
+  energy_sharing_product_required: 'Uppdraget måste gälla aktiv energi och ingen annan produkt.',
+  energy_sharing_own_identity_required: 'Bolagets eget Ediel-id saknas, är inte entydigt eller är ett annat än det bolaget är öppnat med.',
+  energy_sharing_network_identity_required: 'Nätföretagets Ediel-id saknas eller är inte entydigt.',
+  energy_sharing_route_required: 'Det finns ingen godkänd väg till nätföretaget med bolagets eget Ediel-id.',
+  energy_sharing_customer_details_required: 'Kundens namn, land och person- eller organisationsnummer måste vara entydiga.',
+  energy_sharing_protected_customer: 'Kunden har skyddade uppgifter. Begäran får hanteras för hand.',
+  energy_sharing_activation_required: 'Bolaget är inte öppnat för energidelning från den 1 april 2027.',
+  energy_sharing_before_april: 'Den nya begäran kan göras från den 1 april 2027.',
+  energy_sharing_case_not_confirmed: 'Ärendet är inte bekräftat.',
+  energy_sharing_case_start_missing: 'Ärendet saknar startdatum. Fyll i det.',
+  energy_sharing_case_start_mismatch: 'Ärendet och uppdraget har olika startdatum. Rätta det som är fel.',
+  energy_sharing_start_outside_window: 'Starten är för tidig. Den får ligga högst tre år bakåt och varken före nätavtalets start eller före den 1 januari 2027.',
+  energy_sharing_waiting_for_start_day: 'Begäran får sändas först på startdagen.',
+  energy_sharing_network_start_missing: 'Nätavtalets startdag saknas i granskat underlag.',
+  energy_sharing_quarter_metering_required: 'Uppdraget måste gälla mätvärden per kvart.',
+  energy_sharing_role_unknown: 'Rollen är okänd. Lägg till anläggningen som uttags- eller inmatningspunkt.',
   energy_sharing_failed: 'Åtgärden kunde inte genomföras. Kontrollera uppgifterna och försök igen.',
 }
 
@@ -134,7 +167,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .limit(200)
   const { data: requestData, error: requestError } = await supabase
     .from('ediel_energy_sharing_s_requests' as never)
-    .select('id,environment,reference,status,hold_reason,hold_until,requested_start')
+    .select('id,environment,reference,status,hold_reason,hold_until,requested_start,counterpart,case_id,request_points')
     .eq('company_id', guard.companyId)
     .in('status', ['held', 'ready'])
     .order('prepared_at', { ascending: true })
@@ -147,19 +180,31 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
     .is('end_handed_off_at', null)
     .order('end_requested_at', { ascending: true })
     .limit(200)
+  const { data: activeData, error: activeError } = await supabase
+    .from('ediel_energy_sharing_s_relations' as never)
+    .select('id,environment,permission_ref,metering_point_id,relation_start')
+    .eq('company_id', guard.companyId)
+    .is('end_source', null)
+    .order('approved_at', { ascending: true })
+    .limit(200)
   const { data: linkData, error: linkError } = await supabase.rpc('gridex_energy_sharing_link_overview_v1' as never, { p_company_id: guard.companyId } as never)
   const pointsByCase = new Map<string, PointRow[]>()
   for (const point of (pointData ?? []) as PointRow[]) pointsByCase.set(point.case_id, [...(pointsByCase.get(point.case_id) ?? []), point])
+  // En begäran gäller delningens egen anläggning och kundens övriga punkter i ärendet.
+  const caseById = new Map(rows.map((row) => [row.id, row]))
+  const requests = ((requestData ?? []) as (SModeRequestRow & { case_id: string; request_points: string[] | null })[]).map((row) => ({
+    ...row, points: row.request_points ?? (caseById.has(row.case_id) ? [caseById.get(row.case_id)!.metering_point_id] : []) }))
+  const sModeOpen = sModeEffectiveAt(new Date())
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
       <p>Anmälningar om energidelning tas emot, granskas, kompletteras och bekräftas här för valt bolag. Avdrag per kvart görs inte automatiskt. Mätvärden begärs bara när bolaget har ett gällande aktiveringsbevis och ärendet är kopplat till ett uppdrag. Ligger starten framåt sänds begäran automatiskt på startdagen. Ärenden gallras 36 månader efter att de avslutats eller avvisats.</p>
       {params.error ? <p role="alert" className="text-red-700">{energySharingErrorLabel(String(params.error))}</p> : null}
-      {params.ok ? <p role="status">Sparat.</p> : null}
+      {params.ok ? <p role="status">{params.ok === 'already_handed' ? 'Den är redan lämnad till utkorgen. Inget nytt skapades.' : 'Sparat.'}</p> : null}
       {guard.isPlatformAdmin ? <SModeActivationForm /> : null}
       <SModeInboundList rows={(inboundData ?? []) as SModeInboundRow[]} failed={Boolean(inboundError)} />
-      <SModeRequestList requests={(requestData ?? []) as SModeRequestRow[]} ends={(endData ?? []) as SModeEndRow[]}
-        failed={Boolean(requestError || endError)} />
+      <SModeRequestList requests={requests} ends={(endData ?? []) as SModeEndRow[]} active={(activeData ?? []) as SModeActiveRow[]}
+        failed={Boolean(requestError || endError || activeError)} />
 
       <form action={registerEnergySharingCaseAction} className="grid gap-2 rounded border p-4 sm:grid-cols-2">
         <h2 className="text-lg font-medium sm:col-span-2">Registrera anmälan</h2>
@@ -226,7 +271,7 @@ export default async function EnergySharingPage({ searchParams }: { searchParams
                 ? <p role="alert">Prövningarna kunde inte läsas. Läs in sidan igen.</p>
                 : <PairReview companyId={guard.companyId!} caseId={row.id} points={pointsByCase.get(row.id) ?? []}
                     reviews={((reviews ?? []) as Review[]).filter(review => review.caseId === row.id)}/>)}
-              {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} />}
+              {closed(row.status) ? null : <ServiceLinks caseId={row.id} overview={linkData as ServiceLinkOverview | null} failed={Boolean(linkError)} open={sModeOpen} />}
               {isEnergySharingStatus(row.status) && energySharingNextStatuses(row.status).length > 0 ? (
                 <form action={transitionEnergySharingCaseAction} className="flex flex-wrap items-end gap-2">
                   <input type="hidden" name="case_id" value={row.id} />

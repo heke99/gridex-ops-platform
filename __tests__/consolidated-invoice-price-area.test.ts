@@ -93,6 +93,8 @@ function fixtureFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
         })))
         return Promise.resolve(json({ invoice_id: 'fixture-invoice', existing: false }))
       }
+      case 'ediel_plan_production_offsets_v1':
+        return Promise.resolve(json([]))
       default:
         throw new Error(`Unexpected fixture RPC ${name}`)
     }
@@ -247,7 +249,8 @@ describe('consolidated invoice pricing area', () => {
       },
       invoiceCalls: [],
     })
-    expect(fixture.calls.map(call => call.name)).toEqual([
+    // Planeringen av produktion körs alltid, men rör inga fakturor utan produktion.
+    expect(fixture.calls.map(call => call.name).filter(name => name !== 'ediel_plan_production_offsets_v1')).toEqual([
       'gridex_read_billing_underlay_source_basis_v1',
       'gridex_persist_pricing_run',
       'gridex_lock_pricing_run',
