@@ -265,6 +265,41 @@ export function committedUnrequestedFilePatch(revision: string, signature: strin
     predecessor: (body: string) => patches.reduceRight((text, patch) => swap(text, patch.after, patch.before, patch.count), body),
   }
 }
+// The replies of waiting series patch owners in place. The migration declares the predecessor hash and
+// the exact replacement. Every other function is returned unchanged.
+export function committedWaitingReplyBody(revision: string, signature: string, baseBody: string) {
+  const migration = '20270120654101_e66_reply_before_use.sql'
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${migration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), migration).toBe(manifest.files[migration])
+  const patches = source.split(`('${signature}',`).slice(1).map(block =>
+    block.match(/^(?:'([0-9a-f]{32})'|NULL),\s*'((?:[^']|'')+)',\s*'((?:[^']|'')+)'\)/) ?? [])
+  if (!patches.length) return baseBody
+  if (!patches[0][1] || patches.some(patch => !patch[2] || !patch[3])) throw Error('native_e66_waiting_reply_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${migration}:${signature}:predecessor`).toBe(patches[0][1])
+  return patches.reduce((body, [, , before, after]) => {
+    const anchor = before.replaceAll("''", "'")
+    expect(body.split(anchor), `${migration}:${signature}:anchor`).toHaveLength(2)
+    return body.replace(anchor, () => after.replaceAll("''", "'"))
+  }, baseBody)
+}
+// Large files are read once per step. The migration declares the predecessor hash and the exact
+// replacement, and gives the two public steps a longer statement time. Every other function is unchanged.
+export const largeFileMigration = '20270120663101_e66_large_files.sql'
+export function committedLargeFileStep(revision: string, signature: string, baseBody: string, baseConfig = ['search_path=pg_catalog']) {
+  const source = execFileSync('git', ['show', `${revision}:supabase/migrations/${largeFileMigration}`], { encoding: 'utf8' })
+  const manifest = JSON.parse(execFileSync('git', ['show', `${revision}:scripts/migration-history-manifest.additions.json`], { encoding: 'utf8' })) as { files: Record<string, string> }
+  expect(createHash('sha256').update(source).digest('hex'), largeFileMigration).toBe(manifest.files[largeFileMigration])
+  const time = source.includes(`ALTER FUNCTION ${signature} SET statement_timeout TO '120s';`)
+  const config = time ? [...baseConfig, 'statement_timeout=120s'] : baseConfig
+  const block = source.split(`('${signature}',`)[1]
+  if (!block) return { body: baseBody, config }
+  const [, hash, before, after] = block.match(/^'([0-9a-f]{32})',\s*\$o\$([\s\S]+?)\$o\$,\s*\$n\$([\s\S]+?)\$n\$\)/) ?? []
+  if (!hash) throw Error('native_e66_large_file_source_chain_conflict')
+  expect(createHash('md5').update(baseBody).digest('hex'), `${largeFileMigration}:${signature}:predecessor`).toBe(hash)
+  expect(baseBody.split(before), `${largeFileMigration}:${signature}:anchor`).toHaveLength(2)
+  return { body: baseBody.replace(before, () => after), config }
+}
 // Received UTILTS are stored and answered whatever the company status is. The
 // expected body is the predecessor with the exact replacement and hit count
 // that the checksum-bound migration itself declares for this signature.

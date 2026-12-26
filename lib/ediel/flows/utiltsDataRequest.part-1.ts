@@ -621,6 +621,8 @@ export async function createAckIfMissing(params: {
   ackScope?: EdielAckScope | null
   relatedTransactionReference?: string | null
   utiltsHeaderRejected?: boolean
+  /** Answers already read for this file, family and actor. */
+  savedAnswers?: Parameters<typeof prepareSourceAckDraft>[0]['savedAnswers']
 }) {
   // A prior draft can enter the outbox before the database finalizer is called.
   const source = params.sourceMessage
@@ -850,6 +852,16 @@ export async function createUtiltsRuntimeAcks(params: {
     const companyId = stringOrNull(params.sourceMessage.company_id)
     if (!companyId) throw new Error('UTILTS transaktionskvittens saknar tenantkoppling')
 
+    // The answers to the other series of the file are read once per call. A series that is
+    // answered here is read again, and the database refuses a second answer in any case.
+    const read = new Map<string, { savedAnswers: NonNullable<Parameters<typeof createAckIfMissing>[0]['savedAnswers']>; answered: Set<string> }>()
+    const savedAnswersFor = (family: 'APERAK' | 'UTILTS_ERR', reference: string) => {
+      let own = read.get(family)
+      if (!own || own.answered.has(reference)) read.set(family, own = { savedAnswers: {}, answered: new Set() })
+      own.answered.add(reference)
+      return own.savedAnswers
+    }
+
     for (const [dispositionIndex, disposition] of transactionDispositions.entries()) {
       if (params.pointCheckpoint) await params.pointCheckpoint()
       // Unknown internal evidence is not a national rejection and must never
@@ -872,6 +884,7 @@ export async function createUtiltsRuntimeAcks(params: {
           messageText: (codes.length > 0 ? codes : ['E14']).join('|'),
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('UTILTS_ERR', transactionReference),
         })
         createdIds.push(utiltsErr.id)
         await finalizeUtiltsTransactionAck({
@@ -896,6 +909,7 @@ export async function createUtiltsRuntimeAcks(params: {
           applicationErrors,
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('APERAK', transactionReference),
         })
         createdIds.push(aperak.id)
         await finalizeUtiltsTransactionAck({
@@ -918,6 +932,7 @@ export async function createUtiltsRuntimeAcks(params: {
           messageText: 'OK',
           ackScope: 'transaction',
           relatedTransactionReference: transactionReference,
+          savedAnswers: savedAnswersFor('APERAK', transactionReference),
         })
         createdIds.push(aperak.id)
         await finalizeUtiltsTransactionAck({

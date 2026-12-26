@@ -13,9 +13,16 @@ type Claim = {
   p_lease: string
 }
 export type E66PointDeliveryRpc = (
-  name: 'gridex_read_e66_point_delivery_v1' | 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1',
+  name: 'gridex_read_e66_point_delivery_v1' | 'gridex_step_e66_point_delivery_v1' | 'gridex_finish_e66_point_delivery_v1' | 'gridex_yield_e66_point_delivery_v1',
   args: Claim,
 ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
+
+/** A file with more work than this gives the next file a turn, and continues where it stopped. */
+export const E66_FILE_TURN_MS = 20_000
+const REPLIES_PER_BATCH = 10
+
+/** finished: every series is answered. set_aside: a series waits. paused: the time was up and the file is free for its next turn. */
+type E66TurnEnd = 'finished' | 'set_aside' | 'paused'
 
 type SavedTransaction = {
   transactionId: string; disposition: 'accepted' | 'guide_rejected' | 'processability_rejected'
@@ -44,8 +51,9 @@ async function readE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim): Pro
 /**
  * Store and evaluate everything that the saved decision allows. An IDE that
  * cannot be stored now is set aside by the database and is not answered.
+ * Each step is saved, so the work can stop after any of them when the time is up.
  */
-export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim) {
+export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim, until: number) {
   const step = async () => {
     const { data, error } = await rpc('gridex_step_e66_point_delivery_v1', claim)
     if (error) throw new Error(`e66_point_delivery_step_failed:${error.message}`)
@@ -60,56 +68,77 @@ export async function storeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cla
   // Each step stores or replaces at least one observation, sets one IDE
   // aside, or reports that this claim has nothing more to store.
   let remaining = before.observations + before.transactions.length + 1
+  let paused = false
   while (!await step()) {
+    if (Date.now() >= until) { paused = true; break }
     if (--remaining <= 0) throw new Error('e66_point_delivery_step_limit')
   }
   const saved = await readE66PointDelivery(rpc, claim)
   if (!saved) throw new Error('e66_point_delivery_receipt_invalid')
-  await readyE66PointDelivery(claim.p_company, claim.p_source,
-    saved.transactions.filter(row => row.stored).map(row => row.transactionId), checkpoint)
+  if (!paused) {
+    paused = !await readyE66PointDelivery(claim.p_company, claim.p_source,
+      saved.transactions.filter(row => row.stored).map(row => row.transactionId), checkpoint, until)
+  }
+  // One negative APERAK for the whole message answers every series at once.
+  const whole = saved.transactions.some(row => row.rejection?.scope === 'message')
+  const unanswered = paused ? [] : saved.transactions.filter(row => !row.finalized && (row.stored || row.disposition !== 'accepted'))
+  const size = whole ? Math.max(1, unanswered.length) : REPLIES_PER_BATCH
+  const batches = Array.from({ length: Math.ceil(unanswered.length / size) }, (_, index) => unanswered.slice(index * size, (index + 1) * size))
   return {
     checkpoint,
-    /** Transactions that can be answered now and have no final answer yet. */
-    replies: saved.transactions.filter(row => !row.finalized && (row.stored || row.disposition !== 'accepted')),
-    /** False when an IDE is set aside and the source comes back later. */
-    async finish() {
+    /** Transactions that can be answered now and have no final answer yet, a few at a time. */
+    batches,
+    /** Call when the first `answered` batches have their replies. */
+    async finish(answered: number): Promise<E66TurnEnd> {
+      if (paused || answered < batches.length) {
+        const { data, error } = await rpc('gridex_yield_e66_point_delivery_v1', claim)
+        if (error) throw new Error(`e66_point_yield_failed:${error.message}`)
+        if (data !== true) throw new Error('e66_point_yield_receipt_invalid')
+        return 'paused'
+      }
       const { data, error } = await rpc('gridex_finish_e66_point_delivery_v1', claim)
       if (error) throw new Error(`e66_point_finish_failed:${error.message}`)
       if (data !== null && data !== claim.p_source) throw new Error('e66_point_finish_receipt_invalid')
-      return data !== null
+      return data !== null ? 'finished' : 'set_aside'
     },
   }
 }
 
 /** Resume an open delivery from its saved decision. The file is never qualified again. */
-export async function resumeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim): Promise<boolean> {
+export async function resumeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim, until: number): Promise<E66TurnEnd> {
   try {
-    const { checkpoint, finish, replies } = await storeE66PointDelivery(rpc, claim)
+    const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claim, until)
     const message = await getEdielMessageById(claim.p_source, { companyId: claim.p_company })
     if (!message || message.company_id !== claim.p_company || message.environment !== claim.p_environment) {
       throw new Error('e66_point_delivery_scope_invalid')
     }
-    const rejected = replies.flatMap(row => row.rejection ? [{ ...row, rejection: row.rejection }] : [])
-    const errors = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection ? []
-      : rejection.applicationErrors.map(error => ({ ...error, referenceQualifier: 'ACW', referenceNumber: transactionId })))
-    const codes = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection
-      ? rejection.codes.map(code => ({ code, referenceQualifier: 'TN', referenceNumber: transactionId })) : [])
-    const header = rejected.find(row => row.rejection.scope === 'message')?.rejection
-    await createUtiltsRuntimeAcks({
-      actorUserId: claim.p_actor, sourceMessage: message, pointCheckpoint: checkpoint,
-      ackPlan: {
-        shouldSendContrl: true, contrlOutcome: 'positive',
-        shouldSendAperak: Boolean(header), aperakOutcome: header ? 'negative' : null,
-        shouldSendUtiltsErr: codes.length > 0, utiltsErrCodes: [...new Set(codes.map(row => row.code))], utiltsErrDetails: codes,
-        aperakApplicationErrors: errors, reason: 'Svar enligt det sparade beslutet.',
-        ...(header && 'applicationErrors' in header ? { utiltsHeaderRejection: { applicationErrors: header.applicationErrors } } : {}),
-      },
-      transactionDispositions: replies.map(({ transactionId, disposition }) => ({
-        transactionId, disposition, issueCodes: [],
-        responseType: disposition === 'accepted' ? 'positive_aperak' : disposition === 'guide_rejected' ? 'negative_aperak' : 'utilts_err',
-      })),
-    })
-    return await finish()
+    let answered = 0
+    // With every IDE set aside only CONTRL is due.
+    for (const replies of batches.length ? batches : [[]]) {
+      if (answered > 0 && Date.now() >= until) break
+      const rejected = replies.flatMap(row => row.rejection ? [{ ...row, rejection: row.rejection }] : [])
+      const errors = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection ? []
+        : rejection.applicationErrors.map(error => ({ ...error, referenceQualifier: 'ACW', referenceNumber: transactionId })))
+      const codes = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection
+        ? rejection.codes.map(code => ({ code, referenceQualifier: 'TN', referenceNumber: transactionId })) : [])
+      const header = rejected.find(row => row.rejection.scope === 'message')?.rejection
+      await createUtiltsRuntimeAcks({
+        actorUserId: claim.p_actor, sourceMessage: message, pointCheckpoint: checkpoint,
+        ackPlan: {
+          shouldSendContrl: true, contrlOutcome: 'positive',
+          shouldSendAperak: Boolean(header), aperakOutcome: header ? 'negative' : null,
+          shouldSendUtiltsErr: codes.length > 0, utiltsErrCodes: [...new Set(codes.map(row => row.code))], utiltsErrDetails: codes,
+          aperakApplicationErrors: errors, reason: 'Svar enligt det sparade beslutet.',
+          ...(header && 'applicationErrors' in header ? { utiltsHeaderRejection: { applicationErrors: header.applicationErrors } } : {}),
+        },
+        transactionDispositions: replies.map(({ transactionId, disposition }) => ({
+          transactionId, disposition, issueCodes: [],
+          responseType: disposition === 'accepted' ? 'positive_aperak' : disposition === 'guide_rejected' ? 'negative_aperak' : 'utilts_err',
+        })),
+      })
+      answered += 1
+    }
+    return await finish(answered)
   } catch (error) {
     await noteUtiltsNotSaved({ actorUserId: claim.p_actor, edielMessageId: claim.p_source, error, retried: true })
     throw error

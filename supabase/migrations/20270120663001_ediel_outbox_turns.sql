@@ -283,4 +283,23 @@ BEGIN
  INTO scopes,owned;
  RETURN jsonb_build_object('scopes',scopes,'ownedSources',owned);
 END $function$;
+
+-- 7. En fil med många serier lämnar plats åt nästa fil när dess tid är slut och fortsätter från det sparade läget.
+--    Låset förlängs bara av nytt arbete, så en fil som står still kan inte lämna tillbaka sig själv i det oändliga.
+CREATE FUNCTION public.gridex_yield_e66_point_delivery_v1(
+  p_company uuid,p_environment text,p_mailbox uuid,p_source uuid,p_actor uuid,p_lease uuid
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE w gridex_e66_intake.work;
+BEGIN
+  w:=gridex_e66_intake.require_registration_rejection_claim_v1(p_company,p_environment,p_mailbox,p_source,p_actor,p_lease);
+  IF NOT EXISTS(SELECT FROM gridex_e66_intake.point_deliveries d
+    WHERE (d.source_id,d.source_sha256)=(p_source,w.payload_sha256) AND d.completed_at IS NULL)
+  THEN RAISE EXCEPTION 'e66_point_delivery_receipt_required'; END IF;
+  UPDATE gridex_e66_intake.work SET lease_actor=NULL,lease_token=NULL,lease_until=NULL,ready_at=clock_timestamp()
+    WHERE source_id=p_source;
+  RETURN true;
+END $$;
+REVOKE ALL ON FUNCTION public.gridex_yield_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.gridex_yield_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid) TO service_role;
+
 COMMIT;

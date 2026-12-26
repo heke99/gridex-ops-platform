@@ -266,7 +266,19 @@ export async function runInboundEdielMailEngine(
         return { worked, errors };
       },
       // A run can hold more files than one batch of CONTRL.
-      queueReplies: async () => { await draftContrls(); await queueReplies(stopped); },
+      queueReplies: async () => {
+        // A series that waits for a person still gets its reply within the time limit.
+        if (!stopped) {
+          try {
+            const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
+            autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope));
+          } catch (error) {
+            autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
+          }
+        }
+        await draftContrls();
+        await queueReplies(stopped);
+      },
       until: engineStarted + E66_ROUNDS_BUDGET_MS,
       concurrency: 4,
     });

@@ -93,6 +93,12 @@ const qualification = `${e66.replace("phase='persistence'", "phase='qualificatio
 /** En fil utan arbetslås som väntar på en nyare fil. */
 const receivedE66 = `${qualification}; update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null;
   update gridex_e66_intake.reply_transport_start set started_at='2020-01-01'; update public.ediel_messages set message_received_at=now(),created_at=now()`
+/** En serie i varje bolag som en handläggare har avgjort men som inte är besvarad. */
+const waitingE66 = `${receivedE66}; delete from gridex_e66_intake.stopped_sources; update public.ediel_ack_transaction_results a set environment='test',source_message_id=w.source_id,source_transaction_id='PROV',
+  disposition='processability_rejected',planned_response_type='utilts_err',persistence_status='not_applicable',persisted_series_id=null,final_response_type=null,finalized_at=null,response_message_id=null
+  from gridex_e66_intake.work w where w.company_id=a.company_id;
+  insert into gridex_e66_intake.delivery_decisions(company_id,source_id,transaction_id,series_id,decision,reply_code,note,actor_id)
+  select company_id,source_id,'PROV',gen_random_uuid(),'reject','E14','PROV','${MEMBER.A}' from gridex_e66_intake.work`
 const pendingReplies = `${receivedE66}; insert into public.ediel_messages select (jsonb_populate_record(m,jsonb_build_object('id',gen_random_uuid(),'direction','outbound',
   'message_family','CONTRL','message_code','CONTRL','related_message_id',m.id,'status','draft'))).* from public.ediel_messages m join gridex_e66_intake.work w on w.source_id=m.id`
 // Raden är både filen och dess svar.
@@ -241,6 +247,8 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_pending_e66_replies_v1: { prepare: () => pendingReplies },
   gridex_record_e66_reply_transport_v1: { args: pick => ({ p_reply: pick('ediel_messages') }), prepare: () => ownReply },
   gridex_list_stuck_e66_v1: { actor: 'platform', prepare: () => stuck },
+  gridex_reject_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_code: 'E10' }), prepare: () => stuck },
+  gridex_e66_waiting_replies_v1: { prepare: () => waitingE66 },
   gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
