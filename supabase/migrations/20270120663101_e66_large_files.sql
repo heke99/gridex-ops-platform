@@ -240,7 +240,10 @@ $n$),
     ('public.gridex_commit_e66_point_delivery_v1(uuid,text,uuid,uuid,uuid,uuid,uuid,jsonb)','ee0b56b2cbf60dd6b941df2fc1caea36',
       $o$  tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
 $o$,
-      $n$  PERFORM gridex_utilts_binding.prepare_message_v1(p_source);
+      $n$  -- Raden är låst och kravet är prövat. En stor fil får lika lång tid som satsen.
+  UPDATE gridex_e66_intake.work SET lease_until=greatest(lease_until,clock_timestamp()+interval '120 seconds')
+    WHERE source_id=p_source RETURNING * INTO w;
+  PERFORM gridex_utilts_binding.prepare_message_v1(p_source);
   tokens:=gridex_utilts_binding.wire_tokens_v1(m.raw_payload);
 $n$)
   ) x(own,predecessor,old_text,new_text) LOOP
