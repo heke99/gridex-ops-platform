@@ -1,5 +1,6 @@
 import { LOCKED_INVOICE_FEE_MESSAGE, lockedLinesHaveInvoiceFee } from "@/lib/customer-contracts/invoiceFeeRule";
 import { calculatePricingPreviewForUnderlay, lockPricingPreview } from "@/lib/pricing/engine";
+import { PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { checkLockedAdditions } from "@/lib/pricing/templateConditions";
 import { tenantSelect } from "@/lib/supabase/tenantQuery";
 
@@ -33,6 +34,11 @@ export async function lockFreshPricingPreview(input: {
   if (fresh.status !== "success" || !fresh.pricingRunId) {
     return { ok: false, message: ["Priset kunde inte räknas om och är inte låst.", ...fresh.errors].join(" ") };
   }
-  await lockPricingPreview({ companyId: input.companyId, pricingRunId: fresh.pricingRunId, actorUserId: input.actorUserId ?? null });
+  try {
+    await lockPricingPreview({ companyId: input.companyId, pricingRunId: fresh.pricingRunId, actorUserId: input.actorUserId ?? null });
+  } catch (refused) {
+    if (refused instanceof PricingLockRefusedError) return { ok: false, message: refused.message };
+    throw refused;
+  }
   return { ok: true, pricingRunId: fresh.pricingRunId };
 }

@@ -44,6 +44,12 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   ...['Månadsavgift för pappersfaktura (ingår)', 'Månadsavgift för pappersfaktura är inkluderad', 'Månadsavgift för pappersfakturan ingår', 'Månadsavgift (pappersfaktura 0 kr)', 'Månadsavgift, pappersfaktura 0,00 kr', 'Månadsavgift (pappersfaktura utan kostnad)']
     .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_7', component_type: 'addon', customer_name: name }, false]]),
   [{ component_code: 'extra_8', component_type: 'addon', customer_name: 'Månadsavgift för pappersfaktura 10 kr' }, true],
+  // 25.23c: "inkl." och "utan" räknas bara när de gäller fakturan, och "ingår ej" är en avgift.
+  ...['Månadsavgift för pappersfaktura (inkl. moms)', 'Månadsavgift för pappersfaktura – inkl. moms', 'Månadsavgift för pappersfaktura (utan moms)', 'Månadsavgift för pappersfaktura (ingår ej)', 'Månadsavgift för pappersfaktura inkl. moms',
+    'Månadsavgift för pappersfaktura ingår inte', 'Månadsavgift för faktura på papper, inklusive 25 % moms', 'Månadsavgift för pappersfaktura exkl. moms', 'Månadsavgift för pappersfaktura är inkluderad ej', 'Månadsavgift för pappersfaktura inkl. porto', 'Månadsavgift pappersfaktura (moms ingår)']
+    .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, true], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, true]]),
+  ...['Månadsavgift (pappersfaktura inkl.)', 'Månadsavgift, pappersfaktura ingår', 'Månadsavgift – pappersfaktura inkluderas', 'Månadsavgift för pappersfaktura utan extra kostnad', 'Månadsavgift (pappersfaktura ingår) inkl. moms', 'Månadsavgift inkl. moms, pappersfaktura ingår', 'Månadsavgift (pappersfaktura ingår ej)', 'Månadsavgift – pappersfaktura är inte inkluderad']
+    .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, false]]),
   // En rabatt är ingen avgift.
   [{ component_code: 'extra_5', component_type: 'discount', customer_name: 'Rabatt utan pappersfaktura' }, false], [{ calculation_type: 'discount_fixed', name: 'Rabatt på fakturaavgift' }, false],
   [{ calculationType: 'discount_per_kwh', name: 'Fakturaavgift, avdrag' }, false],
@@ -106,6 +112,19 @@ describe('fakturaavgift på elavtal', () => {
     const offered = remade({ ...row, invoice_line_name: 'Rad på fakturan' }), billed = frozen(row)
     expect([isInvoiceFeeComponent(offered), await sql(offered)]).toEqual([isFee, isFee])
     expect([isInvoiceFeeComponent(billed), await sql(billed)]).toEqual([isFee, isFee])
+  })
+  it('databasen och prismotorn läser 4000 slumpade namn lika', async () => {
+    // Fast frö, så att ett fel går att köra om.
+    let state = 2523
+    const pick = <T>(items: readonly T[]): T => { state = (state * 1103515245 + 12345) % 2147483648; return items[state % items.length] }
+    const first = ['Månadsavgift', 'Manadsavgift', 'månadsavgift inkl. moms', 'Avgift', 'Pappersfaktura', 'Rabatt'], link = [' för ', ' för en ', ' för att få ', ' ', ', ', ' (', ': ', ' – ', '- ', '']
+    const paper = ['pappersfaktura', 'pappersfakturan', 'pappersfakturor', 'faktura på papper', 'elavtalet', 'e-faktura'], gap = [' ', ', ', ' (', ' – ', ' är ', ': ', '']
+    const tail = ['ingår', 'ingår ej', 'ingår inte', 'ingår i priset', 'inkl', 'inkl.', 'inkl. moms', 'inklusive moms', 'inkluderad', 'inkluderad inte', 'inkluderas', 'utan moms', 'utan kostnad', 'utan extra avgift', 'gratis', 'kostnadsfri', '0 kr', '0,00 kr', '0,50 kr', '10 kr', 'moms ingår', '']
+    const end = ['', ')', '), inkl. moms', ', 49 kr', ' månadsavgift', ' inkl. moms']
+    const names = Array.from({ length: 4000 }, () => pick(first) + pick(link) + pick(paper) + pick(gap) + pick(tail) + pick(end))
+    const read = await db.query<{ name: string; fee: boolean }>(`select name, gridex_is_invoice_fee_component_v1(jsonb_build_object('name', name)) as fee from unnest($1::text[]) with ordinality t(name, pos) order by pos`, [names])
+    expect(read.rows.filter(row => row.fee !== isInvoiceFeeComponent({ name: row.name }))).toEqual([])
+    expect(new Set(read.rows.map(row => row.fee)).size).toBe(2)
   })
   it('en äldre fryst rad utan villkor slås upp i avtalets mall, i samma bolag', async () => {
     const rows = [{ name: 'Utskick', component_type: 'addon', amount: 39, metadata: { component_reference: 'extra_ref_1', component_code: 'extra_1' } }]

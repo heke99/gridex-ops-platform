@@ -27,6 +27,7 @@ import {
   loadLockedUnderlayPricingWithCore,
 } from "@/lib/pricing/underlayPricingAdapter";
 import { lockPricingPreview } from "@/lib/pricing/engine";
+import { PricingLockRefusedError } from "@/lib/pricing/lockRefusal";
 import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { buildXlsxWorkbook } from "@/lib/billing/xlsx";
 import {
@@ -311,16 +312,22 @@ export async function createBillingExportRun(input: {
         persist: true,
       });
       if (pricing.status === "success" && pricing.pricingRunId) {
-        await lockPricingPreview({
-          companyId: input.companyId,
-          pricingRunId: pricing.pricingRunId,
-          actorUserId: input.actorUserId,
-        });
-        pricing =
-          (await loadLockedUnderlayPricingWithCore({
+        try {
+          await lockPricingPreview({
             companyId: input.companyId,
-            billingUnderlayId: underlay.id,
-          })) ?? pricing;
+            pricingRunId: pricing.pricingRunId,
+            actorUserId: input.actorUserId,
+          });
+          pricing =
+            (await loadLockedUnderlayPricingWithCore({
+              companyId: input.companyId,
+              billingUnderlayId: underlay.id,
+            })) ?? pricing;
+        } catch (refused) {
+          // Bara den här raden stoppas, med texten om att räkna om.
+          if (!(refused instanceof PricingLockRefusedError)) throw refused;
+          pricing = { ...pricing, errors: [...pricing.errors, refused.message] };
+        }
       }
     }
     const { data: canonicalReadiness, error: readinessError } =
