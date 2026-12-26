@@ -47,6 +47,17 @@ export async function listStuckE66(companyId: string) {
   }))
 }
 
+/** Replies drafted before 25.12. They are never sent by themselves, so they are only counted. */
+export async function countOldE66Replies(companyId: string): Promise<number> {
+  const actor = await requirePlatformAdminAccess()
+  if (!isUuid(companyId) || actor.companyId !== companyId) throw new Error('Välj rätt bolag.')
+  const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (name: string, args: Record<string, unknown>) =>
+    PromiseLike<{ data: unknown; error: unknown }>
+  const { data, error } = await rpc('gridex_count_old_e66_reply_drafts_v1', { p_company: companyId })
+  if (error || !Number.isSafeInteger(Number(data))) throw new Error('Äldre svar kunde inte räknas.')
+  return Number(data)
+}
+
 export async function decideStuckE66(input: {
   companyId: string; actorUserId: string; sourceId: string; transactionId: string | null; decision: string; note: string
 }): Promise<string> {

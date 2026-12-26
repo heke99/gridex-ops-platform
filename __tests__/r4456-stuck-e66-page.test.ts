@@ -36,6 +36,13 @@ it('visar orsaken och båda besluten för det valda bolaget', async () => {
   await expect(listStuckE66(id(2))).rejects.toThrow('Välj rätt bolag.')
   expect(stuckE66Notice('<b>annat</b>')).toBeNull()
 })
+it('25.12: äldre svar som inte är skickade räknas, även när ingen fil har stannat', () => {
+  const show = (oldReplies: number | null) => renderToStaticMarkup(React.createElement(StuckE66, { items: [], companyId: id(1), notice: null, oldReplies }))
+  expect(show(0)).toBe('')
+  expect(show(3)).toContain('3 svar på äldre mätvärdesfiler är inte skickade. De skickas inte automatiskt.')
+  expect(show(null)).toContain('Äldre svar på mätvärdesfiler kunde inte räknas.')
+})
+
 it('ett okänt fel visar inte databasens kod, och en väntande fil visas som väntande', () => {
   const html = renderToStaticMarkup(React.createElement(StuckE66, { companyId: id(1), notice: null, items: [
     { ...row, label: 'Filen väntar på en nyare fil', waiting: true, canRetry: false, canClose: false }] }))

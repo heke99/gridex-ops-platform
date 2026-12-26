@@ -1,6 +1,7 @@
 import { createUtiltsRuntimeAcks } from '@/lib/ediel/flows/utiltsDataRequest.part-1'
 import { noteUtiltsNotSaved } from '@/lib/ediel/flows/utiltsNotSaved'
 import { getEdielMessageById } from '@/lib/ediel/db'
+import type { PointRejection } from './preparePointDelivery'
 import { readyE66PointDelivery } from './readyE66PointDelivery'
 
 type Claim = {
@@ -16,7 +17,10 @@ export type E66PointDeliveryRpc = (
   args: Claim,
 ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
 
-type SavedTransaction = { transactionId: string; disposition: 'accepted' | 'processability_rejected'; finalized: boolean; stored: boolean }
+type SavedTransaction = {
+  transactionId: string; disposition: 'accepted' | 'guide_rejected' | 'processability_rejected'
+  finalized: boolean; stored: boolean; rejection?: PointRejection
+}
 type SavedDelivery = { observations: number; transactions: SavedTransaction[] }
 
 /** The decision saved with the delivery, or null when this source has no open delivery. */
@@ -28,7 +32,9 @@ async function readE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Claim): Pro
   if (saved.sourceId !== claim.p_source || !Number.isSafeInteger(saved.observations) ||
       !Array.isArray(saved.transactions) || saved.transactions.length < 2 ||
       saved.transactions.some(row => typeof row?.transactionId !== 'string' || !row.transactionId ||
-        (row.disposition !== 'accepted' && row.disposition !== 'processability_rejected') ||
+        (row.disposition === 'accepted' ? row.rejection !== undefined
+          : row.disposition === 'guide_rejected' ? !row.rejection || !('applicationErrors' in row.rejection)
+            : row.disposition !== 'processability_rejected' || !row.rejection || !('codes' in row.rejection)) ||
         typeof row.finalized !== 'boolean' || typeof row.stored !== 'boolean')) {
     throw new Error('e66_point_delivery_read_invalid')
   }
@@ -83,20 +89,25 @@ export async function resumeE66PointDelivery(rpc: E66PointDeliveryRpc, claim: Cl
     if (!message || message.company_id !== claim.p_company || message.environment !== claim.p_environment) {
       throw new Error('e66_point_delivery_scope_invalid')
     }
-    // Only accepted IDEs and unknown points (E10) can have an open delivery.
-    const rejected = replies.filter(row => row.disposition !== 'accepted')
+    const rejected = replies.flatMap(row => row.rejection ? [{ ...row, rejection: row.rejection }] : [])
+    const errors = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection ? []
+      : rejection.applicationErrors.map(error => ({ ...error, referenceQualifier: 'ACW', referenceNumber: transactionId })))
+    const codes = rejected.flatMap(({ transactionId, rejection }) => 'codes' in rejection
+      ? rejection.codes.map(code => ({ code, referenceQualifier: 'TN', referenceNumber: transactionId })) : [])
+    const header = rejected.find(row => row.rejection.scope === 'message')?.rejection
     await createUtiltsRuntimeAcks({
       actorUserId: claim.p_actor, sourceMessage: message, pointCheckpoint: checkpoint,
       ackPlan: {
-        shouldSendContrl: true, contrlOutcome: 'positive', shouldSendAperak: false, aperakOutcome: null,
-        shouldSendUtiltsErr: rejected.length > 0, utiltsErrCodes: rejected.length ? ['E10'] : [],
-        utiltsErrDetails: rejected.map(row => ({ code: 'E10', referenceQualifier: 'TN', referenceNumber: row.transactionId })),
-        aperakApplicationErrors: [], reason: 'Svar enligt det sparade beslutet.',
+        shouldSendContrl: true, contrlOutcome: 'positive',
+        shouldSendAperak: Boolean(header), aperakOutcome: header ? 'negative' : null,
+        shouldSendUtiltsErr: codes.length > 0, utiltsErrCodes: [...new Set(codes.map(row => row.code))], utiltsErrDetails: codes,
+        aperakApplicationErrors: errors, reason: 'Svar enligt det sparade beslutet.',
+        ...(header && 'applicationErrors' in header ? { utiltsHeaderRejection: { applicationErrors: header.applicationErrors } } : {}),
       },
-      transactionDispositions: replies.map(row => row.disposition === 'accepted'
-        ? { transactionId: row.transactionId, disposition: 'accepted', responseType: 'positive_aperak', issueCodes: [] }
-        : { transactionId: row.transactionId, disposition: 'processability_rejected', responseType: 'utilts_err',
-          issueCodes: ['UTILTS_E66_UNKNOWN_METERING_POINT'] }),
+      transactionDispositions: replies.map(({ transactionId, disposition }) => ({
+        transactionId, disposition, issueCodes: [],
+        responseType: disposition === 'accepted' ? 'positive_aperak' : disposition === 'guide_rejected' ? 'negative_aperak' : 'utilts_err',
+      })),
     })
     return await finish()
   } catch (error) {

@@ -82,6 +82,7 @@ import {
 import { createCanonicalAckMessage } from "@/lib/ediel/core/kernel";
 import { answerWrongRecipient } from '@/lib/ediel/ack/wrongRecipientAck'
 import type { PolledE66RequestScope } from '@/lib/inbound-mail/e66RequestRetry'
+import { holdE66WithSeveralSeries } from '@/lib/inbound-mail/e66Steps'
 import { processInboundUtiltsMessage } from "@/lib/ediel/flows/utiltsDataRequest";
 import { processInboundAckMessage } from "@/lib/ediel/flows/inboundAckProcessing";
 import { syncActorTestingGlobally } from "./inboundActorTestingSync";
@@ -1616,6 +1617,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   }
 
   if (runtimeMessage.message_family === "UTILTS") {
+    if (await holdE66WithSeveralSeries(runtimeMessage, actorUserId)) return runtimeMessage;
     const utiltsResult = await processInboundUtiltsMessage({
       actorUserId,
       edielMessageId: runtimeMessage.id,

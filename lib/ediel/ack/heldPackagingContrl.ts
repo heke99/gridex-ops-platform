@@ -73,7 +73,8 @@ function readRetainedPlan(row: Row): RetainedPlan {
   const projections = [row.raw_edifact_payload, row.body_text, mime.kind === 'verified' ? mime.mime.rawEdifactPayload : null, row.raw_email,
     ...(Array.isArray(row.attachments) ? row.attachments as unknown[] : [])]
   const original = projections.map(value => extractPhysicalEdifactCandidate(text(value))).find(value => value !== null && sha256(value) === sourceSha256)
-  if (!original || !(requiresUtiltsPackagingReview(original) || isInterchangeFile(original))) return stop('packaging_release_original_unavailable')
+  const reusedReference = plan.outcome === 'negative' && Array.isArray(plan.rejectingDefectIds) && plan.rejectingDefectIds.includes('A-UNB-DUBBLETT')
+  if (!original || !(requiresUtiltsPackagingReview(original) || isInterchangeFile(original) || reusedReference)) return stop('packaging_release_original_unavailable')
   return { row, environment: row.environment, plan, planPayload, planSha256, original }
 }
 

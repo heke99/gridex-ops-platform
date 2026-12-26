@@ -3,6 +3,7 @@ import { prepareSourceAckDraft } from '@/lib/ediel/ack/prepareSourceAckDraft'
 import { resolveCanonicalOutboundContext } from '@/lib/ediel/core/kernel'
 import { getEdielMessageById } from '@/lib/ediel/db'
 import { finalizeUtiltsTransactionAck } from '@/lib/ediel/utilts/transactionPersistence'
+import { e66Sg11ReviewEnabled } from '@/lib/inbound-mail/e66Steps'
 import type { DurableE66Scope } from '@/lib/inbound-mail/qualifyDurableE66'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -10,7 +11,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function runNextMixedDurableE66(scope: DurableE66Scope) {
   if (scope.environment !== 'test' || process.env.GRIDEX_EDIEL_DURABLE_E66_MIXED !== '1' ||
-      process.env.GRIDEX_EDIEL_DURABLE_E66_SG11_REVIEW !== '1') return {state: 'idle' as const}
+      !e66Sg11ReviewEnabled()) return {state: 'idle' as const}
 
   const step = async (action: string, args?: Record<string, unknown>) => {
     const {data,error}=await supabaseService.rpc('gridex_step_mixed_e66_worker_v1' as never,{
