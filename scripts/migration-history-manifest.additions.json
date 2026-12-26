@@ -973,7 +973,7 @@
     "20270120676301_void_any_unsent_invoice_draft.sql": "0128db8951cffde243de9560471de1f3dadcf9abee6c6d9383d303cd91c8c590",
     "20270120676401_e66_product_not_assigned.sql": "066a7f84beea543f5fb40bb2d63d232395fec8b5a7e8dc1bb809ce848cb6cdb7",
     "20270120677001_cases_stay_unless_pointless.sql": "5e367774b2dd3f7230fd2662b8ca3aa38f8df68f3b12559c5ca2e4b396d5aeff",
-    "20270120678001_e66_answers_per_series.sql": "72b48d50fdc8dfb6b616126e26961d336689d2c011ef3e85effa746f05df85e7",
+    "20270120678001_e66_answers_per_series.sql": "37164ceb6ffc8e901b7750bf2fd3c38d67df93d93de463cb21da1978db588269",
     "20270120679001_answers_in_arrival_order.sql": "03901091662bc16b51869cf08f7cd873f8cafb0e0e329edce6e6627f11d03456"
   }
 }

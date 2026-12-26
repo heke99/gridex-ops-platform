@@ -491,15 +491,18 @@ it('stor fil delar tiden med nästa fil och blir klar i samma körning', async (
 it('fil över 1 MB: CONTRL och ett tydligt ärende i första körningen, inget lagras och nästa fil väntar inte', async () => {
   const [a, b, d] = await points(3), one = wire(a.external)
   const copies = Array.from({ length: Math.ceil(1_100_000 / one.length * 1.6) }, (_, n) => one.replace(/IDE\+24\+([^']+)'/, `IDE+24+S${n}'`))
-  const big = file(...copies), small = file(wire(b.external), wire(d.external, 5, 15))
+  const next = [wire(b.external), wire(d.external, 5, 15)]
+  const big = file(...copies), small = file(...next)
   expect(Buffer.byteLength(big)).toBeGreaterThan(1024 * 1024)
   send(big)
   send(small)
-  await run()
+  expect(await run()).toBe('[]')
   expect(await answers(big)).toEqual([contrl])
   expect(await values(a.id)).toEqual([])
   expect(await cases(big)).toEqual([expect.objectContaining({ status: 'open', text: expect.stringContaining('större än 1 MB') })])
-  expect((await answers(small)).filter(row => row.family === APERAK)).toHaveLength(2)
+  await expectAnswers(small, ...next.map(positive))
+  expect(await values(b.id)).toEqual(day())
+  expect(await values(d.id)).toEqual(day(5))
 }, 600000)
 
 /** Samma serie med fler timmar i följd, som en månadsfil. */
