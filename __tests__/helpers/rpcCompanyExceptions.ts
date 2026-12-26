@@ -75,6 +75,8 @@ const each = (reason: string, ...names: string[]) => Object.fromEntries(names.ma
 
 /** Tar inget bolag och väljer själv rader i flera bolag. Får bara fungera för tjänsten. */
 export const CROSS_COMPANY: Record<string, string> = {
+  gridex_list_due_invoice_export_period_reconciliations_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
+  gridex_list_due_invoice_export_legacy_projections_v1: 'Nattjobbet hämtar väntande filer för alla bolag. Bara service_role har körrätt.',
   claim_inbound_processing_jobs: 'Jobbkön hämtar nästa jobb oavsett bolag. Bara service_role har körrätt sedan 20270120649001.',
   gridex_energy_sharing_watch_tasks_v1: 'Bevakningen går igenom alla bolag i miljön och lägger varje uppgift i radens eget bolag. Tar inget bolag eller id och svarar bara med antal. Bara service_role har körrätt.',
   claim_ediel_outbox_item: 'Sändningsjobbet tar en rad ur kön och får bolaget i svaret.',

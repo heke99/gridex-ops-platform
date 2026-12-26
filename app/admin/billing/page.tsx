@@ -9,6 +9,8 @@ import Link from 'next/link'
 import ConsolidatedInvoiceReview from './ConsolidatedInvoiceReview'
 import { listCorrectedInvoiceHolds } from '@/lib/billing/correctedInvoiceHolds'
 import RestrictedInvoiceHolds from './RestrictedInvoiceHolds'
+import InvoiceFileHandoffControl from './InvoiceFileHandoffControl'
+import { invoiceFileHandoffMessage, listInvoiceFileHandoffs, type InvoiceFileHandoff } from '@/lib/billing/invoiceFileHandoff'
 import CorrectedInvoiceHolds from './CorrectedInvoiceHolds'
 import { listInvoiceExportRestrictionHolds } from '@/lib/gdpr/invoiceExportRestriction'
 import AdminHeader from '@/components/admin/AdminHeader'
@@ -63,6 +65,8 @@ type PageProps = {
     payment_period_invoice?: string | string[]
     payment_period_due?: string | string[]
     payment_period_updated?: string | string[]
+    handoff?: string | string[]
+    handoff_error?: string | string[]
   }>
 }
 
@@ -309,7 +313,13 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
   const archiveVersion = archivedFile?.artifact_archive_version
   const isLegacyArchive = archiveVersion === null
   const isVersionedExport = archiveVersion === 2 && archivedFile?.preparation_kind !== 'mixed_neutral_v1'
-  const handoffPending = archivedFile?.handoff_phase === 'created'
+  // null when the handoffs cannot be read, never shown as "not handed over".
+  const newFileIds = [...invoiceFiles, ...(archivedFile ? [archivedFile] : [])].filter(file => file.handoff_phase === 'created').map(file => file.id)
+  const handoffs: Map<string, InvoiceFileHandoff> | null = companyId && newFileIds.length
+    ? await listInvoiceFileHandoffs(companyId, newFileIds).catch(() => null) : new Map()
+  const handoffOf = (id: string) => newFileIds.includes(id) ? handoffs?.get(id) ?? null : undefined
+  const archivedHandoff = archivedFile ? handoffOf(archivedFile.id) : undefined
+  const handoffPending = archivedFile?.handoff_phase === 'created' && !archivedHandoff?.confirmedAt
   const [period, effects] = companyId && archivedFile && isVersionedExport
     ? await Promise.all([
         loadInvoiceFilePeriodReconciliation(companyId, archivedFile).catch(() => null),
@@ -490,6 +500,10 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
 
         {correctedHolds !== undefined ? <CorrectedInvoiceHolds holds={correctedHolds} /> : null}
 
+        {typeof params.handoff_error === 'string' ? (
+          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">{invoiceFileHandoffMessage(params.handoff_error)}</p>
+        ) : null}
+
         {receipt?.file ? (
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900" aria-labelledby="invoice-file-receipt-heading">
             <h2 id="invoice-file-receipt-heading" className="font-semibold">{isLegacyArchive ? 'Äldre fakturafil' : 'Arkiverad fakturafil'}</h2>
@@ -497,7 +511,8 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
               {receipt.file.billing_month} · {receipt.file.row_count} fakturor{receipt.file.environment === 'test' ? ' · test' : ''}
             </p>
             <p className="mt-1 break-all">Fil-ID {receipt.file.id}</p>
-            <p>{handoffPending ? 'Fil skapad. Leveranskvitto saknas.' : 'Överlämning ej styrkt.'}</p>
+            <p>{handoffPending ? 'Fil skapad. Leveranskvitto saknas.' : archivedHandoff?.confirmedAt ? 'Filen är lämnad. Fakturorna räknas som skickade.' : 'Överlämning ej styrkt.'}</p>
+            <div className="mt-2"><InvoiceFileHandoffControl fileId={receipt.file.id} billingMonth={receipt.file.billing_month} handoff={archivedHandoff} canChange={canExport} /></div>
             {receipt.file.handoff_recipient ? <p>Fryst mottagarkonto {receipt.file.handoff_recipient}</p> : null}
             <p className="mt-1">Kontrollsumma för fakturaraderna <code className="break-all">{receipt.file.rows_sha256}</code></p>
             {isLegacyArchive ? <p className="mt-1">När filen kan hämtas återskapas den från sparade fakturarader.</p> : null}
@@ -516,7 +531,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
             <p className="mt-1" role={period.retryingAfterFailure ? 'alert' : undefined}>
               {period.retryingAfterFailure
                 ? 'Senaste avstämningen kunde inte slutföras. Den väntar på ett nytt försök.'
-                : period.awaitingHandoff ? 'Månadslåsningen väntar på verifierad överlämning.' : RECONCILIATION_LABELS[period.status]}
+                : period.awaitingHandoff ? 'Månadslåsningen väntar på att någon bekräftar att filen är lämnad.' : RECONCILIATION_LABELS[period.status]}
             </p>
           </section>
         ) : isVersionedExport || legacyLockNotice ? (
@@ -613,6 +628,7 @@ export default async function AdminBillingPage({ searchParams }: PageProps) {
                       <span className="ml-2 text-xs text-slate-500">{new Date(file.created_at).toLocaleString('sv-SE', { timeZone: 'Europe/Stockholm' })}{file.environment === 'test' ? ' · test' : ''}</span>
                       {file.artifact_archive_version === null ? <span className="ml-2 text-xs text-slate-600">Äldre format</span> : null}
                     </span>
+                    <InvoiceFileHandoffControl fileId={file.id} billingMonth={file.billing_month} handoff={handoffOf(file.id)} canChange={canExport} />
                     {canDownloadFiles ? (
                       <AdminActionsMenu label="Ladda ner" ariaLabel={`Ladda ner fakturafil för ${file.billing_month}`}>
                         {(file.preparation_kind === 'mixed_neutral_v1' ? (['json'] as const) : file.provider === 'nordfin' ? (['nordfin_xml', 'xlsx', 'csv'] as const) : (['csv', 'xlsx', 'json'] as const)).map((format) => (

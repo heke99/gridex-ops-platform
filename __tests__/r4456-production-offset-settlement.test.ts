@@ -6,7 +6,7 @@ import { productionInvoiceSummary } from '@/lib/production/invoiceSection'
 import { agreement, db, id, issue, read, save, setupSelfBillingDocuments, statement, value, vat } from './helpers/selfBillingDocuments'
 import { approveInvoice, balance, groupDraft, invoiceDraft, invoiceId, itemId, ledger, lockToken, offset, openInvoiceGates, ownInvoiceSeries, plan, refused } from './helpers/productionInvoice'
 
-setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
+setupSelfBillingDocuments(['20270120657001_production_invoice_offset', '20270120658001_production_offset_settlement', '20270120658101_production_offset_after_partner_credit', '20270120664101_production_credit_question_closed'], ['billing_underlay.export', 'billing_adjustment.full_credit_decide'])
 const type = (t: string, n = 1) => db.query('update public.customers set customer_type=$2 where id=$1', [id(n + 20), t])
 const invoice = async (n = 1, k = 0) => (await db.query<{ ex: number; vat: number; inc: number; pay: number | null; status: string }>(
   'select amount_ex_vat::float ex,vat_amount::float vat,amount_inc_vat::float inc,amount_to_pay::float pay,status from public.customer_invoices where id=$1', [invoiceId(n, k)])).rows[0]
@@ -242,6 +242,27 @@ describe('changes', () => {
     await db.query(`update public.invoice_export_items set provider_status='sent' where id=$1`, [itemId(1, 1)]); await partnerCredits()
     expect(await review()).toEqual([{ id: expect.any(String), company_id: id(1), customer_id: id(21), status: 'open' }])
     expect(await balance()).toBe(0); expect(await left()).toEqual({ left: 30, credited: 500 })
+  })
+  it.each([
+    ['the partner status changes', "update public.invoice_export_items set provider_status='sent' where id=$1", 'item'],
+    ['the partner reports a payment', "update public.invoice_export_items set provider_status='paid' where id=$1", 'item'],
+    ['the invoice is paid', "update public.customer_invoices set status='paid',paid_at=now() where id=$1", 'invoice'],
+  ])('closes the question by itself when %s, and never touches the other company', async (_reason, sql, on) => {
+    await raised(); await creditAll(); await partnerCredits(); const [task] = await review()
+    await db.exec('set session_replication_role=replica')
+    await db.query(`insert into public.customer_operation_tasks(company_id,customer_id,task_type,status,title,metadata) values ($1,$2,'production_credit_review','open','Annat bolag',$3)`, [id(2), id(22), JSON.stringify({ invoiceId: invoiceId(1, 1) })])
+    await db.exec('set session_replication_role=origin')
+    const before = await balance()
+    await db.query(sql, [on === 'item' ? itemId(1, 1) : invoiceId(1, 1)])
+    const rows = await review()
+    expect(rows.find(r => r.id === task.id)?.status).toBe('cancelled'); expect(rows.find(r => r.company_id === id(2))?.status).toBe('open')
+    expect(await balance()).toBe(before); expect(await refused(() => decide(task.id, 'whole'))).toBe('production_credit_already_decided')
+    if (on === 'item') { await partnerCredits(); expect((await review()).find(r => r.id === task.id)?.status).toBe('open'); await decide(task.id, 'whole'); expect(await balance()).toBe(-3000) }
+  })
+  it('never opens a question again after a decision by a person', async () => {
+    await raised(); await creditAll(); await partnerCredits(); const [task] = await review(); await decide(task.id, 'own')
+    await db.query(`update public.invoice_export_items set provider_status='sent' where id=$1`, [itemId(1, 1)]); await partnerCredits()
+    expect((await review())[0].status).toBe('done')
   })
   it('asks also when the partner status came before our own credit', async () => {
     await raised(); await partnerCredits(); expect(await review()).toEqual([]); await creditAll(); expect(await review()).toHaveLength(1)
