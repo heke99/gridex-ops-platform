@@ -106,7 +106,7 @@ export const WEAK_CONTROL: Record<string, string> = {
     'gridex_hold_z02_after_refusal_v1', 'gridex_ediel_header_edition_expired_v1', 'gridex_message_list_status_v1',
     'gridex_persist_utilts_consumption_v1', 'gridex_prodat_received_value_reviews_v1', 'gridex_record_prodat_source_validation_v6',
     'gridex_require_outbound_reply_basis_v1', 'gridex_step_mixed_e66_worker_v1', 'gridex_sync_current_e66_request_v1',
-    'gridex_read_sent_e73_period_v1', 'gridex_switch_follow_up_v1', 'gridex_find_scheduled_e66_request_retry_v1',
+    'gridex_read_sent_e73_period_v1', 'gridex_find_scheduled_e66_request_retry_v1',
     'gridex_finish_area_reply_v1', 'gridex_resolve_ediel_review_v1', 'gridex_commit_e66_point_delivery_v1',
     'gridex_finish_e66_technical_rejection_v1'),
   ediel_brp_change_notice_exemption_v1: 'Läser ändringen med bolag och id tillsammans. En ändring utan giltig Z04 ger samma svar som okänt id. Hela underlaget prövas i r4456-z09b-supply-start.',
