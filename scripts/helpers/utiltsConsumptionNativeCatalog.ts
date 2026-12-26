@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { expect } from 'vitest'
 import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
-  committedDurableE66WrapperBody, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, type PersistenceCatalogReceipt,
+  committedDurableE66WrapperBody, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
@@ -175,8 +175,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
       manifest ?? 'migration-history-manifest.additions.json')
     const settled = signature === mixedSeal ? committedMixedE66SealBody(revision, body)
       : signature === mixedQualification ? committedPointDeliveryMixedBody(revision, body)
-      : signature === scopedMetering ? committedOtherPeriodMeterBody(revision, signature,
-        committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body) : body
+      : signature === scopedMetering ? committedUnrequestedFilePatch(revision, signature).apply(committedOtherPeriodMeterBody(revision, signature,
+        committedSupplyOwnerMeterBody(revision, committedResponseActorBody(revision, signature, body).body).body)) : body
     const requested = pointRequestPatches.includes(signature) ? committedPointRequestPatch(revision, signature).apply(settled) : settled
     expect(fn.source, signature).toBe(seriesOutcomePatches.includes(signature)
       ? committedSeriesOutcomePatch(revision, signature).apply(requested) : requested)
@@ -189,7 +189,8 @@ export function assertUtiltsConsumptionNativeCatalog() {
   }
   for (const [signature, migration] of pointDeliveryOwners) {
     const fn = actual.get(signature)!
-    const { body } = committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json')
+    const body = committedUnrequestedFilePatch(revision, signature).apply(
+      committedPersistenceBody(revision, migration, signature.split('(')[0], 'migration-history-manifest.additions.json').body)
     expect(fn.source, signature).toBe(seriesOutcomePatches.includes(signature) ? committedSeriesOutcomePatch(revision, signature).apply(body) : body)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(serviceEntries.has(signature) || ['close_delivery_failure_v1', 'close_reply_failure_v1'].includes(fn.name))
@@ -203,7 +204,7 @@ export function assertUtiltsConsumptionNativeCatalog() {
     const fn = catalog.functions.find(row => row.signature === signature)!
     const patch = committedPointRequestPatch(revision, signature)
     const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
-      ? committedReplacedHourPatch(revision, signature).predecessor(fn.source) : seriesOutcomePatches.includes(signature)
+      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(fn.source)) : seriesOutcomePatches.includes(signature)
       ? committedSeriesOutcomePatch(revision, signature).predecessor(fn.source) : fn.source
     expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
