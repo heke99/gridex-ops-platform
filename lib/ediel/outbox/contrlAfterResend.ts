@@ -33,17 +33,41 @@ export async function readContrlAfterResend(input: { companyId: string; outboxId
   const items = (Array.isArray(data) ? data : []).map(readCase).filter((item): item is ContrlAfterResend => item !== null)
   const rejected = items.filter(item => item.decision?.outcome === 'rejected')
   if (rejected.length === 0) return items
-  const messages = await tenantSelect(input.companyId, 'ediel_messages', 'id,direction,message_family,contrl_status,related_message_id')
+  const messages = await tenantSelect(input.companyId, 'ediel_messages', 'id,direction,message_family,contrl_status,related_message_id,outbound_request_id,message_code,original_message_id')
     .in('id', rejected.flatMap(item => [item.originalMessageId, item.ackMessageId]))
   if (messages.error) throw messages.error
   const byId = new Map((messages.data ?? []).map(record).map(row => [row.id, row]))
+  const requestIds = rejected.flatMap(item => {
+    const id = byId.get(item.originalMessageId)?.outbound_request_id
+    return !item.context.outboundMatch && typeof id === 'string' ? [id] : []
+  })
+  const appliedRequests = new Map<string, string>()
+  if (requestIds.length) {
+    const result = await tenantSelect(input.companyId, 'outbound_requests', 'id,response_payload').in('id', requestIds).eq('status', 'failed')
+    if (result.error) throw result.error
+    for (const row of (result.data ?? []).map(record)) {
+      const ack = record(row.response_payload)
+      if (typeof row.id === 'string' && ack.inboundAckFamily === 'CONTRL' && ack.inboundAckOutcome === 'negative'
+        && typeof ack.inboundAckMessageId === 'string') appliedRequests.set(row.id, ack.inboundAckMessageId)
+    }
+  }
+  const cancellations = rejected.filter(item => {
+    const source = byId.get(item.originalMessageId)
+    return !item.context.outboundMatch && source?.message_code === 'Z03' && source.original_message_id
+  })
+  const pending = cancellations.length
+    ? await (await import('@/lib/customer-cases/db')).pendingDecidedContrlCancellations(input.companyId, cancellations.map(item => item.originalMessageId))
+    : null
   function applied(item: ContrlAfterResend) {
     const original = byId.get(item.originalMessageId)
     if (original?.direction !== 'outbound') return false
     // Mejlvägen länkar från fil till svar. Den lagrade kvittensvägen länkar i andra riktningen.
     if (item.context.outboundMatch) return original.contrl_status === 'rejected' && original.related_message_id === item.ackMessageId
     const ack = byId.get(item.ackMessageId)
-    return original.contrl_status === 'failed' && ack?.direction === 'inbound' && ack.message_family === 'CONTRL' && ack.related_message_id === item.originalMessageId
+    const requestId = text(original.outbound_request_id)
+    return pending?.get(item.originalMessageId)?.ackId !== item.ackMessageId
+      && (!requestId || appliedRequests.get(requestId) === item.ackMessageId)
+      && original.contrl_status === 'failed' && ack?.direction === 'inbound' && ack.message_family === 'CONTRL' && ack.related_message_id === item.originalMessageId
   }
   return items.map(item => ({ ...item, unfinished: item.decision?.outcome === 'rejected' && !applied(item) }))
 }
@@ -78,8 +102,13 @@ export async function decideContrlAfterResend(input: { companyId: string; ackMes
     const [{ processInboundAckMessage }, { getEdielMessageById }] = await Promise.all([import('@/lib/ediel/flows/inboundAckProcessing'), import('@/lib/ediel/db')])
     const message = await getEdielMessageById(input.ackMessageId, { companyId: input.companyId })
     if (!message) return 'ediel_contrl_decision_not_found'
-    const result = await processInboundAckMessage({ actorUserId: input.actorUserId, message })
-    if (result.sourceMessage?.id !== originalMessageId || result.outcome !== 'negative' || !result.wholeSourceRejected) return 'ediel_contrl_decision_failed'
+    try {
+      const result = await processInboundAckMessage({ actorUserId: input.actorUserId, message, decidedContrlMessageId: originalMessageId })
+      if (result.sourceMessage?.id !== originalMessageId || result.outcome !== 'negative' || !result.wholeSourceRejected) return 'ediel_contrl_decision_failed'
+    } catch (error) {
+      const code = text(record(error).message)
+      return code === 'ediel_contrl_decision_forbidden' || code === 'ediel_contrl_decision_not_found' ? code : 'ediel_contrl_decision_failed'
+    }
   }
   return 'contrl_rejected'
 }

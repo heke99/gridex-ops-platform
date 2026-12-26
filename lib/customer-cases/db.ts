@@ -553,6 +553,9 @@ export async function updateCustomerCaseStatus(input: {
 }
 
 
+type CancellationNoticeCase = Pick<CustomerCaseRow, 'id' | 'company_id' | 'customer_id' | 'customer_contract_id' |
+  'site_id' | 'metering_point_id' | 'supplier_switch_request_id' | 'cancellation_ediel_message_id' | 'metadata'>
+
 /**
  * EU 2026/855 bilaga tabell III.2 steg 2.10 (matris EU-III2-2.10): "Om
  * valideringen misslyckas informerar den nya leverantören slutkunden och anger
@@ -561,7 +564,7 @@ export async function updateCustomerCaseStatus(input: {
  * 2026-12-31. One durable notification job per tenant and Z03C message; the
  * worker sends it through the tenant's ordinary customer mail pipeline.
  */
-async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: EdielMessageRow, ack: EdielMessageRow) {
+async function notifyCustomerCancellationFailed(row: CancellationNoticeCase, z03c: EdielMessageRow, ack: EdielMessageRow) {
   if (z03c.company_id !== row.company_id) return
   await enqueueCustomerLifecycleNotification({
     companyId: row.company_id,
@@ -579,6 +582,41 @@ async function notifyCustomerCancellationFailed(row: CustomerCaseRow, z03c: Edie
       rule_source: CANCELLATION_NOTICE_RULE_SOURCE,
     },
   })
+}
+
+/** A manual rejection may stop after the case transaction but before its usual notification job. */
+export async function pendingDecidedContrlCancellations(companyId: string, messageIds: string[]) {
+  const cases = await supabaseService.from('customer_cases')
+    .select('id,company_id,customer_id,customer_contract_id,site_id,metering_point_id,supplier_switch_request_id,cancellation_ediel_message_id,metadata')
+    .eq('company_id', companyId).in('cancellation_ediel_message_id', messageIds)
+    .eq('cancellation_status', 'rejected').eq('status', 'manual_follow_up').eq('cancellation_required', true)
+    .is('resolved_at', null).is('closed_at', null)
+  if (cases.error) throw cases.error
+  const pending = new Map<string, { row: CancellationNoticeCase; ackId: string }>()
+  for (const row of (cases.data ?? []) as CancellationNoticeCase[]) {
+    const ack = row.metadata?.cancellationAck as Record<string, unknown> | undefined
+    if (row.cancellation_ediel_message_id && ack?.manualContrl === true && typeof ack.ackMessageId === 'string') {
+      pending.set(row.cancellation_ediel_message_id, { row, ackId: ack.ackMessageId })
+    }
+  }
+  if (!pending.size) return pending
+  const key = (id: string) => `lifecycle_notification:z03c_rejected:${id}:switch.cancellation_failed`
+  const jobs = await supabaseService.from('customer_operation_jobs').select('idempotency_key')
+    .eq('company_id', companyId).eq('job_type', 'dispatch_lifecycle_notification').in('idempotency_key', [...pending.keys()].map(key))
+  if (jobs.error) throw jobs.error
+  const queued = new Set((jobs.data ?? []).map(job => job.idempotency_key))
+  for (const id of pending.keys()) if (queued.has(key(id))) pending.delete(id)
+  return pending
+}
+
+export async function finishDecidedContrlCancellation(caseId: string, source: EdielMessageRow, ack: EdielMessageRow) {
+  if (!source.company_id || source.company_id !== ack.company_id) throw new Error('ediel_contrl_decision_failed')
+  const current = (await pendingDecidedContrlCancellations(source.company_id, [source.id])).get(source.id)
+  if (current && current.row.id === caseId && current.ackId === ack.id && current.row.customer_id === source.customer_id
+    && current.row.supplier_switch_request_id === source.switch_request_id) {
+    await notifyCustomerCancellationFailed(current.row, source, ack)
+  }
+  return { id: caseId }
 }
 
 export async function syncCustomerCaseCancellationAck(params: {
