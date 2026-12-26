@@ -29,6 +29,17 @@ async function copiesOfMail(id: string, environment: 'test' | 'production'): Pro
   return (await readCopies(id, environment)).map(copy => copy.id)
 }
 
+// Sidstorleken begränsar bara mängden data i ett anrop. Varje fråga sorterar på id som sista nyckel.
+async function* pages<T>(size: number, read: (first: number, last: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
+  for (let first = 0; ; first += size) {
+    const { data, error } = await read(first, first + size - 1)
+    if (error) throw error
+    if (!data) throw new Error('interchange_reception_unproven')
+    yield data
+    if (data.length < size) return
+  }
+}
+
 type Copy = { id: string; matchStatus: string | null; inSendingMailbox: boolean; originals: { id: string }[] }
 async function readCopies(id: string, environment: 'test' | 'production'): Promise<Copy[]> {
   const alone = [{ id, matchStatus: null, inSendingMailbox: false, originals: [] }]
@@ -38,31 +49,47 @@ async function readCopies(id: string, environment: 'test' | 'production'): Promi
   if (!own) return alone
   const byId = own.internet_message_id && own.raw_edifact_payload
   if (!byId && (own.internet_message_id || !own.raw_mailbox_bytes_sha256 || !stamped(own.raw_email))) return alone
-  const { data, error } = await (byId
+  const hash = own.raw_edifact_payload && createHash('sha256').update(own.raw_edifact_payload, 'utf8').digest('hex')
+  const copies: Pick<SameMail, 'id' | 'company_id' | 'ediel_mailboxes' | 'match_status'>[] = []
+  const candidates = () => (byId
     ? receivedMail(environment, SAME_MAIL).eq('internet_message_id', own.internet_message_id!)
     : receivedMail(environment, SAME_MAIL).eq('raw_mailbox_bytes_sha256', own.raw_mailbox_bytes_sha256!))
-    .order('created_at', { ascending: true }).order('imap_uid', { ascending: true, nullsFirst: true }).order('id', { ascending: true }).limit(10)
-  if (error) throw error
-  const hash = own.raw_edifact_payload && createHash('sha256').update(own.raw_edifact_payload, 'utf8').digest('hex')
-  const copies = ((data ?? []) as unknown as SameMail[]).filter(row => byId
-    ? row.internet_message_id === own.internet_message_id && (row.raw_edifact_payload === own.raw_edifact_payload
-      || (row.match_status === 'wrong_recipient_erased' && (row.match_payload as { payloadSha256?: unknown } | null)?.payloadSha256 === hash))
-    : !row.internet_message_id && row.raw_mailbox_bytes_sha256 === own.raw_mailbox_bytes_sha256)
+    .order('created_at').order('imap_uid', { nullsFirst: true }).order('id')
+  // Släpp de stora filerna efter varje sida. Samma Message-ID räcker inte utan samma innehåll.
+  for await (const page of pages(10, (start, end) => candidates().range(start, end))) {
+    for (const row of page as unknown as SameMail[]) {
+      const matches = byId
+        ? row.internet_message_id === own.internet_message_id && (row.raw_edifact_payload === own.raw_edifact_payload
+          || (row.match_status === 'wrong_recipient_erased' && (row.match_payload as { payloadSha256?: unknown } | null)?.payloadSha256 === hash))
+        : !row.internet_message_id && row.raw_mailbox_bytes_sha256 === own.raw_mailbox_bytes_sha256
+      if (matches) copies.push({ id: row.id, company_id: row.company_id, ediel_mailboxes: row.ediel_mailboxes, match_status: row.match_status })
+    }
+  }
   if (copies.length < 2 || !copies.some(row => row.id === id)) return alone
   // Ett original visar att mejlet är behandlat också när körningen avbröts innan mejlets utfall sparades.
   const companies = [...new Set(copies.flatMap(row => row.company_id ?? []))]
-  const storedOriginals = (db: Pick<typeof supabaseService, 'from'>) => db.from('ediel_messages').select('id,inbound_email_message_id').eq('direction', 'inbound')
-    .in('inbound_email_message_id', copies.map(row => row.id)).order('id').limit(100)
-  const originals = (await Promise.all([unattributedDb(), ...companies.map(company => tenantDb(company))].map(async db => {
-    const stored = await storedOriginals(db as unknown as Pick<typeof supabaseService, 'from'>)
-    if (stored.error) throw stored.error
-    return stored.data
-  }))).flat()
+  const originals = new Map<string, { id: string }[]>()
+  await Promise.all([unattributedDb(), ...companies.map(company => tenantDb(company))].map(async scoped => {
+    const db = scoped as unknown as Pick<typeof supabaseService, 'from'>
+    // Även listan i frågans URL ska rymmas när många UID hör till samma mejl.
+    for (let i = 0; i < copies.length; i += 100) {
+      const ids = copies.slice(i, i + 100).map(row => row.id)
+      for await (const page of pages(100, (start, end) => db.from('ediel_messages').select('id,inbound_email_message_id')
+        .eq('direction', 'inbound').in('inbound_email_message_id', ids).order('id').range(start, end))) {
+        for (const row of page) {
+          const key = row.inbound_email_message_id
+          if (!key) continue
+          if (!originals.has(key)) originals.set(key, [])
+          originals.get(key)!.push({ id: row.id })
+        }
+      }
+    }
+  }))
   const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase()
   const rank = (copy: Copy) => copy.originals.length ? 2 : Number(TREATED.has(copy.matchStatus ?? ''))
   return copies.map(row => ({ id: row.id, matchStatus: row.match_status,
     inSendingMailbox: Boolean(from) && row.ediel_mailboxes?.email_address?.trim().toLowerCase() === from,
-    originals: originals.filter(original => original.inbound_email_message_id === row.id) }))
+    originals: originals.get(row.id) ?? [] }))
     .sort((a, b) => rank(b) - rank(a) || Number(b.inSendingMailbox) - Number(a.inSendingMailbox))
 }
 
@@ -118,14 +145,10 @@ export async function findInterchangeReferenceReuse(input: {
   const sender = input.senderEdielId
   const reference = input.interchangeReference
   const mail = <Columns extends 'id,received_at,received_at_source' | 'id,imap_uid,split_parent_id'>(columns: Columns) => receivedMail(input.environment, columns)
-  const copies: string[] = []
-  const receipts = () => {
-    const query = mail('id,received_at,received_at_source')
-      .eq('sender_ediel_id', sender)
-      .eq('interchange_reference', reference)
-    return copies.length ? query.not('id', 'in', `(${copies.join(',')})`) : query
-  }
-  let { data, error } = await receipts().limit(3)
+  const receipts = () => mail('id,received_at,received_at_source')
+    .eq('sender_ediel_id', sender).eq('interchange_reference', reference)
+  const { data: sample, error } = await receipts().limit(3)
+  let data = sample, readAll = false
   const strict = input.requireSuccessfulRead || requireOwn
   if (error || !Array.isArray(data) || data.some(row => typeof row?.id !== 'string' || !row.id.trim())) {
     if (strict) throw new Error('interchange_reception_unproven')
@@ -136,9 +159,14 @@ export async function findInterchangeReferenceReuse(input: {
     const [first, ...others] = await copiesOfMail(input.inboundEmailMessageId, input.environment)
     if (first !== input.inboundEmailMessageId) return reusedReference()
     if (others.length) {
-      copies.push(...others)
-      ;({ data, error } = await receipts().limit(3))
-      if (error || !Array.isArray(data)) throw new Error('interchange_reception_unproven')
+      // Jämför övriga överföringar i mottagningsordning utan en obegränsad id-lista i frågans URL.
+      const ignored = new Set(others)
+      data = []
+      for await (const page of pages(100, (start, end) => receipts()
+        .order('received_at', { nullsFirst: true }).order('id').range(start, end))) {
+        data.push(...page.filter(row => !ignored.has(row.id)))
+      }
+      readAll = true
     }
   }
   if (!data.some(row => row.id === input.inboundEmailMessageId) && strict && !requireOwn && !input.allowUnindexedSource) {
@@ -153,7 +181,10 @@ export async function findInterchangeReferenceReuse(input: {
     if (source.imap_uid != null && data.length < 3) throw new Error('interchange_reception_unproven')
   }
   let candidates = data
-  if (data.length === 3) {
+  if (readAll && data.length >= 3) {
+    if (data.some(row => row.received_at_source !== 'imap_internal_date')) throw new Error('interchange_reception_unproven')
+    candidates = data.slice(0, 2)
+  } else if (data.length === 3) {
     // The sample may omit the first arrival or a receipt whose clock cannot
     // be compared. Check the complete scope before using a bounded pair.
     const uncertain = await receipts().or('received_at_source.is.null,received_at_source.neq.imap_internal_date').limit(1)
@@ -163,7 +194,7 @@ export async function findInterchangeReferenceReuse(input: {
     candidates = pair.data
   }
   let own = candidates.find(row => row.id === input.inboundEmailMessageId)
-  if (!own && data.length === 3) {
+  if (!own && data.length >= 3) {
     const match = await receipts().eq('id', input.inboundEmailMessageId).limit(1)
     if (match.error || match.data?.length !== 1 || match.data[0]?.id !== input.inboundEmailMessageId) {
       throw new Error('interchange_reception_unproven')

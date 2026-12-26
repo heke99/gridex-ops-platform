@@ -89,25 +89,39 @@ it('PROV.A09 retains both arrivals, holds one duplicate response and rejects cro
     await expect(intake(52, '14:35', {observed_mailbox_company_id:other})).rejects.toThrow('verified_imap_mailbox_scope_changed')
     await db.query("insert into public.ediel_messages values ($1,$2,'inbound','edifact','test',$3,'91100','21660','23-DDQ-E66-S','A09','UTILTS','E66',$4)", [message, company, raw, first])
     port.from.mockImplementation((table: string) => {
-      expect(table).toBe('inbound_email_messages')
       const filters = new Map<string,string>()
-      const excluded: string[] = []
+      if (table === 'ediel_messages') {
+        // This small fixture stores the link to the original under mailbox_message_id.
+        let ids: string[] = []
+        return {
+          select(columns: string) { expect(columns).toBe('id,inbound_email_message_id'); return this },
+          eq(key: string, value: string) { filters.set(key,value); return this },
+          is(key: string, value: null) { expect([key, value]).toEqual(['company_id', null]); return this },
+          in(key: string, values: string[]) { expect(key).toBe('inbound_email_message_id'); ids = values; return this },
+          order(key: string) { expect(key).toBe('id'); return this },
+          async range(from: number, to: number) {
+            const result = await db.query('select id, mailbox_message_id as inbound_email_message_id from ediel_messages where company_id is not distinct from $1 and direction=$2 and mailbox_message_id=any($3) order by id limit $4 offset $5',
+              [filters.get('company_id') ?? null, filters.get('direction'), ids, to - from + 1, from])
+            return { data: result.rows, error: null }
+          },
+        }
+      }
+      expect(table).toBe('inbound_email_messages')
       let columns = '', ordered = ''
-      const read = async (count: number) => (await db.query<Record<string, unknown>>(`select ${columns.replace('ediel_mailboxes(email_address)', 'null as ediel_mailboxes').replace('received_at,', 'to_jsonb(received_at) as received_at,')} from public.inbound_email_messages
-        where ${[...filters.keys()].map((key, i) => `${key}::text=$${i + 1}`).join(' and ')} ${ordered && `order by ${ordered}`} limit ${count}`, [...filters.values()])).rows
+      const read = async (count: number, offset = 0) => (await db.query<Record<string, unknown>>(`select ${columns.replace('ediel_mailboxes(email_address)', 'null as ediel_mailboxes').replace('received_at,', 'to_jsonb(received_at) as received_at,')} from public.inbound_email_messages
+        where ${[...filters.keys()].map((key, i) => `${key}::text=$${i + 1}`).join(' and ')} ${ordered && `order by ${ordered}`} limit ${count} offset ${offset}`, [...filters.values()])).rows
       return {
         select(selected: string) {
-          expect(['id,received_at,received_at_source', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload', 'id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload,raw_email']).toContain(selected)
+          const identity = 'id,company_id,ediel_mailboxes(email_address),internet_message_id,raw_edifact_payload,raw_mailbox_bytes_sha256,match_status,match_payload'
+          expect(['id,received_at,received_at_source', identity, identity + ',raw_email']).toContain(selected)
           columns = selected
           return this
         },
         order(key: string) { ordered += (ordered && ',') + key; return this },
-        not(key: string, operator: string, value: string) { expect([key, operator]).toEqual(['id', 'in']); excluded.push(...value.slice(1, -1).split(',')); return this },
         async maybeSingle() { return { data: (await read(2))[0] ?? null, error: null } },
         eq(key: string, value: string) { filters.set(key,value); return this },
-        async limit(count: number) {
-          return { data: (await read(100)).filter(row => !excluded.includes(String(row.id))).slice(0, count), error: null }
-        },
+        async limit(count: number) { return { data: await read(count), error: null } },
+        async range(from: number, to: number) { return { data: await read(to - from + 1, from), error: null } },
       }
     })
     async function checkEnvelope(mail:string, parse:string) {
