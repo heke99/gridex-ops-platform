@@ -58,6 +58,14 @@ const FEE_ROWS: Array<[Record<string, unknown>, boolean]> = [
   [{ component_code: 'monthly_fee', name: 'Pappersfaktura ingår' }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: 'Avgift för e-faktura' }, true],
   ...['Månadsavgift (pappersfaktura inkl.)', 'Månadsavgift, pappersfaktura ingår', 'Månadsavgift – pappersfaktura inkluderas', 'Månadsavgift för pappersfaktura utan extra kostnad', 'Månadsavgift (pappersfaktura ingår) inkl. moms', 'Månadsavgift inkl. moms, pappersfaktura ingår', 'Månadsavgift (pappersfaktura ingår ej)', 'Månadsavgift – pappersfaktura är inte inkluderad']
     .flatMap((name): Array<[Record<string, unknown>, boolean]> => [[{ component_code: 'monthly_fee', name }, false], [{ component_code: 'extra_9', component_type: 'addon', customer_name: name }, false]]),
+  // 25.23e: "faktureras" och "på slutfakturan" säger hur en avgift tas ut. Fakturan som avgiften gäller stoppas som förut.
+  ...['Startavgift för ny kund faktureras en gång', 'Avgift för tilläggstjänst faktureras månadsvis', 'Brytavgift för avtal på slutfakturan', 'Avgift för flytt faktureras på nästa faktura', 'Avgift för flytt på nästa faktura', 'Avgift för fakturerad period',
+    'Avgift för avläsning vid slutfaktura', 'Avgift för ny kund fakturerades i januari', 'Avgift för tilläggstjänst faktureras med e-faktura'].map((customer_name): [Record<string, unknown>, boolean] => [{ component_code: 'extra_9', component_type: 'addon', customer_name }, false]),
+  ...['Avgift för faktura', 'Avgift för varje faktura', 'Avgift för slutfakturan', 'Avgift för fakturering', 'Avgift för att fakturera dig', 'Avgift för fakturahantering', 'Avgift för din faktura faktureras månadsvis', 'Avgift för e-faktura faktureras på slutfakturan', 'Avgift för kopia på faktura',
+    'Avgift för utskick av faktura', 'Avgift för utskick på papper av faktura', 'Avgift för faktura på papper', 'Avgift för pappersfaktura på slutfakturan'].map((customer_name): [Record<string, unknown>, boolean] => [{ component_code: 'extra_9', component_type: 'addon', customer_name }, true]),
+  // Två namn på samma rad läses inte ihop till ett nytt ord, men ett delat namn är fortfarande en fakturaavgift.
+  [{ name: 'Avgift för flytt på nästa faktura', customer_name: 'Avgift för flytt på nästa faktura' }, false], [{ name: 'Rad på fakturan', customer_name: 'Avgift för ny kund faktureras en gång' }, false],
+  [{ name: 'Faktura', label: 'Avgift' }, true], [{ name: 'E-faktura', label: 'Administrationsavgift' }, true], [{ name: 'Avgift för utskick av', label: 'Faktura' }, true],
   // En rabatt är ingen avgift.
   [{ component_code: 'extra_5', component_type: 'discount', customer_name: 'Rabatt utan pappersfaktura' }, false], [{ calculation_type: 'discount_fixed', name: 'Rabatt på fakturaavgift' }, false],
   [{ calculationType: 'discount_per_kwh', name: 'Fakturaavgift, avdrag' }, false],
@@ -73,7 +81,7 @@ const REFUSED = { code: '23514', message: 'consumer_contract_invoice_fee_not_all
 beforeAll(async () => {
   db = await createNewBusinessDatabase()
   await prepareSigning(db)
-  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer', '20270120670201_monthly_fee_for_any_invoice']) await applyForwardMigration(db, name)
+  for (const name of ['20270120655201_confirmed_switch_never_failed', '20270120655301_confirmed_switch_before_customer_ending', '20270120655401_company_invoice_reference', '20270120655501_consumer_contract_without_invoice_fee', '20270120655801_no_invoice_fee_for_any_customer', '20270120670201_monthly_fee_for_any_invoice', '20270120676101_fee_billed_on_invoice']) await applyForwardMigration(db, name)
   await seed(db, `insert into permissions(key,name,is_active) values('switching.write','x',true),('billing.settings.manage','x',true) on conflict do nothing`)
   a = await seedSignable(db, 1000, CLIENT_A)
   b = await seedSignable(db, 2000, CLIENT_B)
@@ -125,8 +133,8 @@ describe('fakturaavgift på elavtal', () => {
     // Fast frö, så att ett fel går att köra om.
     let state = 2523
     const pick = <T>(items: readonly T[]): T => { state = (state * 1103515245 + 12345) % 2147483648; return items[state % items.length] }
-    const first = ['Månadsavgift', 'Manadsavgift', 'månadsavgift inkl. moms', 'Avgift', 'Pappersfaktura', 'Rabatt'], link = [' för ', ' för en ', ' för att få ', ' för varje ', ' för din ', ' för utskickad ', ' för varje utskickad ', ' ', ', ', ' (', ': ', ' – ', '- ', '']
-    const paper = ['pappersfaktura', 'pappersfakturan', 'pappersfakturor', 'faktura på papper', 'elavtalet', 'e-faktura', 'faktura', 'fakturan', 'elektronisk faktura', 'faktura per e-post', 'faktureras månadsvis', 'fakturerad el'], gap = [' ', ', ', ' (', ' – ', ' är ', ': ', '']
+    const first = ['Månadsavgift', 'Manadsavgift', 'månadsavgift inkl. moms', 'Avgift', 'Pappersfaktura', 'Rabatt'], link = [' för ', ' för en ', ' för att få ', ' för varje ', ' för din ', ' för utskickad ', ' för varje utskickad ', ' för tillägg ', ' för tillägg på nästa ', ' ', ', ', ' (', ': ', ' – ', '- ', '']
+    const paper = ['pappersfaktura', 'pappersfakturan', 'pappersfakturor', 'faktura på papper', 'elavtalet', 'e-faktura', 'faktura', 'fakturan', 'elektronisk faktura', 'faktura per e-post', 'faktureras månadsvis', 'fakturerad el', 'ny kund faktureras en gång', 'avtal på slutfakturan', 'kopia på faktura', 'fakturering'], gap = [' ', ', ', ' (', ' – ', ' är ', ': ', '']
     const tail = ['ingår', 'ingår ej', 'ingår inte', 'ingår i priset', 'inkl', 'inkl.', 'inkl. moms', 'inklusive moms', 'inkluderad', 'inkluderad inte', 'inkluderas', 'utan moms', 'utan kostnad', 'utan extra avgift', 'gratis', 'kostnadsfri', '0 kr', '0,00 kr', '0,50 kr', '10 kr', 'moms ingår', '']
     const end = ['', ')', '), inkl. moms', ', 49 kr', ' månadsavgift', ' inkl. moms']
     const names = Array.from({ length: 12000 }, () => pick(first) + pick(link) + pick(paper) + pick(gap) + pick(tail) + pick(end))
