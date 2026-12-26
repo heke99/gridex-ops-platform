@@ -84,6 +84,10 @@ export class IsolationProbe {
     let raw = ''
     await this.db.exec('savepoint prov')
     try {
+      // nextval rullas inte tillbaka av provets savepoint. Börja på samma
+      // lediga journalnummer så även radens id kan jämföras oförändrat.
+      await this.db.exec(`select setval('gridex_correction_process.facts_id_seq', coalesce(max(id), 0) + 1, false)
+        from gridex_correction_process.facts`)
       const before = await this.counters()
       await this.db.query(`select set_config('request.jwt.claims',$1,true),set_config('row_security','on',true)`, [JSON.stringify(claims)])
       await this.db.exec(`set local role ${role}`)

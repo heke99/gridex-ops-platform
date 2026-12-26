@@ -41,7 +41,7 @@ export const ROWS: RowOverrides = {
 }
 
 export async function createIsolationDatabase(db: PGlite) {
-  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs'])
+  await insertMigrationReferenceRows(db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   const graph = await seedTwoCompanyGraph(db, ROWS)
   const permissions = [...new Set([...getRoleProfilePermissions('super_admin'), ...getRoleProfilePermissions('company_admin'), ...getRoleProfilePermissions('operations_manager'), ...EXTRA_PERMISSIONS])]
   await db.exec('set session_replication_role = replica')
