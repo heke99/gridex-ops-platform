@@ -16,16 +16,41 @@ export async function readyE66PointDelivery(
   // From 32 values the database reads the whole series at once. Every read checks the whole decision of each series
   // that it meets: take a few short series at a time, but a series with a whole month alone and in larger parts.
   const long = valuesPerSeries > 100, size = long ? 128 : 32, together = long ? 1 : 4
-  const [near, rest] = [storedTransactions.slice(0, together), storedTransactions.slice(together)]
+  if (storedTransactions.length > together) {
+    // Re-reading every finished IDE can exhaust each turn before reaching
+    // the first unfinished one. Find only outstanding IDEs in this source.
+    const stored = new Set(storedTransactions)
+    let cursor: string | undefined
+    for (;;) {
+      if (Date.now() >= until) return false
+      let pending = tenantSelect(companyId, 'normalized_metering_values', 'source_transaction_reference')
+        .eq('source_message_id', sourceId).eq('revision_status', 'current').is('billing_gate_evaluated_at', null)
+        .not('source_transaction_reference', 'is', null)
+      if (cursor !== undefined) pending = pending.gt('source_transaction_reference', cursor)
+      const { data, error } = await pending.order('source_transaction_reference').limit(128)
+      if (error) throw error
+      if (!Array.isArray(data)) throw new Error('e66_point_delivery_values_required')
+      if (!data.length) return true
+      const references = (data as { source_transaction_reference: string }[]).map(row => row.source_transaction_reference)
+      if (references.some(id => typeof id !== 'string' || !id || id === cursor)) throw new Error('e66_point_delivery_reference_invalid')
+      cursor = references[references.length - 1]
+      // A held IDE may have partial values. Only storage receipts authorize
+      // evaluation. Finish each selected IDE even when the page ends mid-IDE.
+      const current = [...new Set(references)].filter(id => stored.has(id))
+      for (let i = 0; i < current.length; i += together) {
+        if (!await readyE66PointDelivery(companyId, sourceId, current.slice(i, i + together), checkpoint, until, valuesPerSeries)) return false
+      }
+    }
+  }
   let after = '00000000-0000-0000-0000-000000000000'
   for (;;) {
     if (Date.now() >= until) return false
     const { data, error } = await tenantSelect(companyId, 'normalized_metering_values', 'id,source_metering_value_id,metering_point_id,period_start,period_end').eq('source_message_id', sourceId).eq('revision_status', 'current')
-      .in('source_transaction_reference', near).is('billing_gate_evaluated_at', null).gt('id', after).order('id').limit(size)
+      .in('source_transaction_reference', storedTransactions).is('billing_gate_evaluated_at', null).gt('id', after).order('id').limit(size)
     if (error) throw error
     if (!data) throw new Error('e66_point_delivery_values_required')
     const values = data as Array<{ id: string; source_metering_value_id: string | null; metering_point_id: string; period_start: string; period_end: string }>
-    if (!values.length) break
+    if (!values.length) return true
     if (Date.now() >= until) return false
     after = values[values.length - 1].id
     const qualifiedValues = await loadQualifiedBillingValues(companyId, values.map(row => row.id))
@@ -57,8 +82,6 @@ export async function readyE66PointDelivery(
     }
     await checkpoint()
     if (Date.now() >= until) return false
-    if (values.length < size && !rest.length) return true
-    if (values.length < size) break
+    if (values.length < size) return true
   }
-  return readyE66PointDelivery(companyId, sourceId, rest, checkpoint, until, valuesPerSeries)
 }
