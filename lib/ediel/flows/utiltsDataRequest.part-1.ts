@@ -801,6 +801,8 @@ export function utiltsSeriesReplyErrors(
 }
 
 export async function createUtiltsRuntimeAcks(params: {
+  /** Only waiting E66 replies can stop between series. Their next read selects all unfinalized rows. */
+  waitingReplyDeadline?: number
   pointCheckpoint?: () => Promise<void>
   actorUserId: string
   sourceMessage: EdielMessageRow
@@ -866,6 +868,7 @@ export async function createUtiltsRuntimeAcks(params: {
     }
 
     for (const [dispositionIndex, disposition] of transactionDispositions.entries()) {
+      if (params.waitingReplyDeadline !== undefined && Date.now() >= params.waitingReplyDeadline) break
       if (params.pointCheckpoint) await params.pointCheckpoint()
       // Unknown internal evidence is not a national rejection and must never
       // fall through to positive APERAK, even when the sender requested one.

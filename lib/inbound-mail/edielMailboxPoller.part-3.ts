@@ -239,11 +239,12 @@ export async function runInboundEdielMailEngine(
     // received file gets it before any file is decided or stored.
     const { queueDraftedE66Replies } = await import("@/lib/inbound-mail/queueDraftedE66Replies");
     // Arbete får starta i 200 + 20 s. En sista lagring kan ta 45 s (20270120673101).
-    // Starta därefter inga fler köningar så att 35 s av körningens 300 s återstår för avslut.
+    // Starta därefter inga fler svar eller köningar så att 35 s av körningens 300 s återstår för avslut.
     const e66WorkUntil = engineStarted + E66_ROUNDS_BUDGET_MS + E66_FIRST_ROUND_EXTRA_MS;
+    const e66ReplyUntil = e66WorkUntil + 45_000;
     const queueReplies = async (contrlOnly: boolean) => {
       try {
-        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly, e66WorkUntil + 45_000));
+        autoProcessErrors.push(...await queueDraftedE66Replies(e66Scope, contrlOnly, e66ReplyUntil));
       } catch (error) {
         autoProcessErrors.push(`e66-replies: ${describeAutoProcessError(error)}`);
       }
@@ -251,7 +252,7 @@ export async function runInboundEdielMailEngine(
     const { draftE66Contrls } = await import("@/lib/inbound-mail/draftE66Contrls");
     const draftContrls = async () => {
       try {
-        autoProcessErrors.push(...await draftE66Contrls(e66Scope));
+        autoProcessErrors.push(...await draftE66Contrls(e66Scope, e66ReplyUntil));
       } catch (error) {
         autoProcessErrors.push(`e66-contrl: ${describeAutoProcessError(error)}`);
       }
@@ -279,7 +280,7 @@ export async function runInboundEdielMailEngine(
         if (!stopped) {
           try {
             const { draftWaitingE66Replies } = await import("@/lib/inbound-mail/draftWaitingE66Replies");
-            autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope));
+            autoProcessErrors.push(...await draftWaitingE66Replies(e66Scope, e66ReplyUntil));
           } catch (error) {
             autoProcessErrors.push(`e66-waiting: ${describeAutoProcessError(error)}`);
           }
