@@ -334,8 +334,10 @@ export async function createCanonicalAckMessage(params: {
   ackFamily: 'CONTRL' | 'APERAK' | 'UTILTS_ERR'
   outcome?: 'positive' | 'negative'
   draft: CreateEdielMessageInput
+  checkTime?: () => void
 }) {
   const actorUserId = ensureActorUserId(params.actorUserId)
+  const checkTime = params.ackFamily === 'CONTRL' ? params.checkTime : undefined
   let companyId = params.draft.companyId ?? params.sourceMessage.company_id ?? null
   const environment = params.draft.environment ?? params.sourceMessage.environment
   let prodatWire:ReturnType<typeof tokenizeEdifact>|null=null
@@ -347,11 +349,13 @@ export async function createCanonicalAckMessage(params: {
   if(params.ackFamily==='CONTRL'&&!companyId){
     // Only the protected actual source endpoint can supply an unattributed
     // technical tenant; a globally matched response never supplies authority.
+    checkTime?.()
     companyId=(await readEdielTechnicalSourceEndpoint(params.sourceMessage.id,{actorUserId,phase:'prepare'}))?.companyId ?? null
   }
   if (!companyId || params.ackFamily!=='CONTRL'&&params.sourceMessage.company_id !== companyId
       && !(commonNegative && params.sourceMessage.company_id===null) || params.sourceMessage.environment !== environment
       || params.sourceMessage.direction !== 'inbound') throw new Error('canonical_ack_source_scope_mismatch')
+  checkTime?.()
   await assertEdielTenantActor(environment==='test' && (params.ackFamily==='CONTRL' || commonNegative)
     ? {companyId,actorUserId,permissionAnyOf:['communication.write','ediel_testing.write']}
     : {companyId,actorUserId,permission:'communication.write'})
@@ -414,6 +418,7 @@ export async function createCanonicalAckMessage(params: {
     }
     return duplicate
   }
+  checkTime?.()
   const duplicate=await readReplay()
   if(params.sourceMessage.message_family==='PRODAT'&&params.ackFamily==='APERAK'){
     const desired=readPhysicalAckSourceCorrelation({id:'requested-own-ack',environment,direction:'outbound',message_family:'APERAK',raw_payload:params.draft.rawPayload??null})
@@ -423,11 +428,14 @@ export async function createCanonicalAckMessage(params: {
   // Fresh use of the actual source bytes is independently retention gated.
   // Established immutable ACK replay above never reconstructs purged content.
   const requireBytes=supabaseService.rpc.bind(supabaseService) as unknown as (name:string,args:Record<string,unknown>)=>PromiseLike<{error:unknown}>
+  checkTime?.()
   const bytes=await requireBytes('ediel_require_source_bytes_available_v1',{p_company_id:companyId,p_source_message_id:params.sourceMessage.id})
   if(bytes.error)throw bytes.error
   const persistAck=async(input:CreateEdielMessageInput,commonSmtp?:{from:string;host:string;port:number}):Promise<EdielMessageRow>=>{
-    try{return returnReplay(await persistAtomicOutboundAck(input,{companyId,environment,actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,sequenceField,sequenceValue:sequenceToken,outcome:params.outcome??input.ackOutcome??null,commonSmtp}))}catch(error){
+    checkTime?.()
+    try{return returnReplay(await persistAtomicOutboundAck(input,{companyId,environment,actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,sequenceField,sequenceValue:sequenceToken,outcome:params.outcome??input.ackOutcome??null,commonSmtp,checkTime}))}catch(error){
       if(isPostgresUniqueViolation(error)){
+        try { checkTime?.() } catch { throw error }
         const existing=await readReplay()
         if(existing)return returnReplay(existing)
       }
@@ -436,8 +444,10 @@ export async function createCanonicalAckMessage(params: {
   }
 
   if(params.ackFamily==='CONTRL'){
+    checkTime?.()
     const evidence=await requireEdielTechnicalSyntaxAckEvidence(companyId,params.sourceMessage.id,{actorUserId,phase:'prepare'})
     if(evidence.environment!==environment || evidence.sourceHash!==createHash('sha256').update(params.sourceMessage.raw_payload ?? '', 'utf8').digest('hex'))throw new Error('canonical_ack_actual_original_mismatch')
+    checkTime?.()
     const route=await readTechnicalSyntaxAckRoute({evidence,actorUserId})
     const input:CreateEdielMessageInput={...params.draft,actorUserId,companyId,environment,direction:'outbound',messageFamily:'CONTRL',messageCode:'CONTRL',
       messageStandard:'edifact',transportType:'smtp',communicationRouteId:route.route.id,routeProfileId:route.routeRuntime.route_profile_id,
@@ -448,6 +458,7 @@ export async function createCanonicalAckMessage(params: {
       canonicalRulePackId:null,ruleProfileKey:null,ruleProfileVersionId:null,ruleProfileVersion:null,rulePackChecksum:null,rulePackSnapshot:null,
       executionContextSnapshot:null,outboundRequestId:null,switchRequestId:null,gridOwnerDataRequestId:null,partnerExportId:null,
       customerId:null,siteId:null,meteringPointId:null,gridOwnerId:null}
+    checkTime?.()
     const validation=await validateRulebookMessageWithRegistry({family:'CONTRL',code:'CONTRL',rawPayload:input.rawPayload,
       direction:'outbound',mode:'send',companyId,environment,applicationReference:route.applicationReference,
       technicalSyntaxAckEvidence:evidence,version:input.messageVersion,parsedPayload:input.parsedPayload})

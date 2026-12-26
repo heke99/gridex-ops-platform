@@ -3,6 +3,7 @@ import { getEdielMessageById } from '@/lib/ediel/db'
 import { draftDurableE66Contrl } from '@/lib/ediel/flows/durableE66Contrl'
 import { E66_FILE_TURN_MS } from '@/lib/inbound-mail/continueE66PointDelivery'
 import { mapWithConcurrency } from '@/lib/inbound-mail/edielMailboxPoller.part-2'
+import { SAME_MAIL_DEADLINE } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { failureReason } from '@/lib/inbound-mail/recordE66Failure'
 import { supabaseService } from '@/lib/supabase/service'
 
@@ -19,6 +20,9 @@ export async function draftE66Contrls(input: {
 }, deadline: number): Promise<string[]> {
   const until = Math.min(deadline, Date.now() + E66_FILE_TURN_MS)
   if (Date.now() >= until) return []
+  const checkTime = () => {
+    if (Date.now() >= until) throw SAME_MAIL_DEADLINE
+  }
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_e66_without_contrl_v1', args: Record<string, unknown>,
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
@@ -37,13 +41,14 @@ export async function draftE66Contrls(input: {
       const message = await getEdielMessageById(sourceId, { companyId })
       if (!message) throw new Error('e66_contrl_source_missing')
       if (Date.now() >= until) return null
-      const scope = { message, actorUserId, companyId, environment, sourceId }
+      const scope = { message, actorUserId, companyId, environment, sourceId, checkTime }
       if (await prepareDurableE66TechnicalRejection(scope)) return null
       if (Date.now() >= until) return null
-      const { reuse } = await draftDurableE66Contrl(message, actorUserId)
+      const { reuse } = await draftDurableE66Contrl(message, actorUserId, checkTime)
       if (reuse && Date.now() < until) await prepareDurableE66TechnicalRejection({ ...scope, reuse })
       return null
     } catch (cause) {
+      if (cause === SAME_MAIL_DEADLINE) return null
       return `e66-contrl ${sourceId}: ${failureReason(cause)}`
     }
   })

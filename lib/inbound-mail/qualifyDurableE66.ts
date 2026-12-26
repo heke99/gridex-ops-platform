@@ -1,5 +1,6 @@
 import { E66_FILE_TURN_MS, resumeE66PointDelivery, storeE66PointDelivery } from './continueE66PointDelivery'
 import { e66Sg11ReviewEnabled } from '@/lib/inbound-mail/e66Steps'
+import { SAME_MAIL_DEADLINE } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { isUnassignedE66Issue } from '@/lib/ediel/utilts/periodicReasonGuide'
 import type { E66Claimed } from '@/lib/inbound-mail/recordE66Failure'
 import { prepareDurableE66TechnicalRejection } from '@/lib/ediel/ack/durableE66TechnicalRejection'
@@ -95,6 +96,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     if (contrlOnly) return { state: 'stopped', sourceId }
     return { state: turnState[await resumeE66PointDelivery(rpc, claimedSource, until)], sourceId }
   }
+  const hasContrlTime = () => Date.now() < until && (mayStart?.() ?? true)
+  const checkContrlTime = () => {
+    if (!hasContrlTime()) throw SAME_MAIL_DEADLINE
+  }
+  if (!hasContrlTime()) return { state: 'progress', sourceId }
   let technicalAckId: string | null = null
   let rejectedRegistration = false
   let rejection: 'registration' | 'e50' | 'e10' | 'unassigned' = 'registration'
@@ -188,8 +194,9 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
     },
     // Keep technical syntax and reference checks before any size decision.
     contrlOnly: contrlOnly || claim.data.fileTooLarge === true,
+    checkContrlTime,
     async tryDurableE66TechnicalRejection(message, reuse) {
-      technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId, reuse })
+      technicalAckId = await prepareDurableE66TechnicalRejection({ ...scope, message, sourceId, reuse, checkTime: checkContrlTime })
       return technicalAckId
     },
     ...(e66Sg11ReviewEnabled() ? {
@@ -310,7 +317,11 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
         throw new Error('e66_qualification_receipt_invalid')
       }
     },
+  }).catch((cause: unknown) => {
+    if (cause === SAME_MAIL_DEADLINE) return null
+    throw cause
   })
+  if (applicationResult === null) return { state: 'progress', sourceId }
   if (separateReview) return separateReview
   if (peakReview) return { state: peakReview, sourceId }
   if (heldForIssuerReview) return { state: 'issuer_review', sourceId }
@@ -318,6 +329,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   if (mixedResult) return { state: mixedResult, sourceId }
   if (technicalAckId) {
     if (!applicationResult.ackIds.includes(technicalAckId)) throw new Error('e66_technical_rejection_ack_receipt_invalid')
+    if (!hasContrlTime()) return { state: 'progress', sourceId }
     const finished = await rpc('gridex_finish_e66_technical_rejection_v1', { ...claimedSource, p_ack: technicalAckId })
     if (finished.error) throw new Error(`e66_technical_rejection_finish_failed:${finished.error.message}`)
     if (finished.data !== technicalAckId) throw new Error('e66_technical_rejection_receipt_invalid')
@@ -325,6 +337,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
   }
   if (contrlOnly) return { state: 'stopped', sourceId }
   if (claim.data.fileTooLarge === true) {
+    if (!hasContrlTime()) return { state: 'progress', sourceId }
     // A confirmed hold is progress, so the next round can take another file.
     // A lost claim or a failed case write must still stop this scope.
     const held = await supabaseService.rpc('gridex_record_e66_failure_v1', {
