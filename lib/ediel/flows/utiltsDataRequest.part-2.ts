@@ -484,7 +484,7 @@ async function processInboundUtiltsMessageOnce(params: {
     transactionDispositions[0].issueCodes[0] === 'UTILTS_E66_UNKNOWN_METERING_POINT' &&
     transactionMatches.length === 1 && transactionMatches[0].matchStatus === 'unmatched' &&
     ackPlan.utiltsErrCodes.length === 1 && ackPlan.utiltsErrCodes[0] === 'E10'
-  // An energy service company has no assignment for the point (E10) or the period (E50).
+  // An energy service company has no assignment for the point (E10), the product (E29) or the period (E50).
   const rejectUnassigned = ackPlan.contrlOutcome !== 'negative' && ackPlan.shouldSendUtiltsErr &&
     transactionDispositions.length === 1 && transactionDispositions[0].disposition === 'processability_rejected' &&
     transactionDispositions[0].responseType === 'utilts_err' && transactionDispositions[0].issueCodes.length === 1 &&

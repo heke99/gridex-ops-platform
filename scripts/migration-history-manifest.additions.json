@@ -968,6 +968,7 @@
     "20270120674001_invoice_group_prices_locked_together.sql": "db1a09975e1cc287244ca28e7131f1a4f38e84a5ff31c8d94e6c35d62c508790",
     "20270120675001_method_watch_after_resend.sql": "b214c7fedf0b0909502db7d961a13b6b2c15abf858b23c9c64b6e9bad437e584",
     "20270120676001_invoice_handoff_lock_order.sql": "58f89ef3a8e483dca58b3460b25fbef76ec622bd7a14faeea83b3ef9402fe2e7",
-    "20270120676101_fee_billed_on_invoice.sql": "6fb44a4358ae15fe639221b7efcc8aeda0ef324e10a2bedcc80f75bdfe518c85"
+    "20270120676101_fee_billed_on_invoice.sql": "6fb44a4358ae15fe639221b7efcc8aeda0ef324e10a2bedcc80f75bdfe518c85",
+    "20270120676401_e66_product_not_assigned.sql": "fd4d27bb5f1f6ed57d6225861395e9c09d211ad40798ca40dc21626f3a3cdb45"
   }
 }

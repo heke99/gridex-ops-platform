@@ -93,6 +93,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
   await applyForwardMigration(stack.db(), '20270120673001_inbound_answers_waiting')
   await applyForwardMigration(stack.db(), '20270120673101_e66_checks_before_lock')
+  await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-01-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -1784,6 +1785,7 @@ it.each(ways.flatMap(([name, several], n) => (['före', 'efter'] as const).map((
 }, 600000)
 
 // 25.12e: beslut i flera led, utan någon körning mellan besluten.
+// Proven med en serie delar anläggning. Varje prov har ett eget dygn, och 25–28 har redan värden från 25.9b.
 type Stopped = { source: string; stopped: Awaited<ReturnType<typeof stuck>> }
 const decideAll = async ({ source, stopped }: Stopped, how: 'close' | 'reject') => {
   for (const item of stopped) expect(how === 'close' ? await decide(source, item.transactionId as string | null, 'close', 'Rättas för hand')
@@ -1798,7 +1800,7 @@ const waitsForGridOwner = async (payload: string, several: boolean) => {
 }
 const quiet = () => rows("update gridex_e66_intake.work set ready_at='2030-01-01',lease_actor=null,lease_token=null,lease_until=null where phase not in ('complete','points_complete','closed') returning 1")
 
-it.each(ways.flatMap(([name, several]) => ([['M close', 'N reject'], ['N close', 'M reject'], ['N close', 'M close']] as const).map((order, n) => [name, order.join(', '), order, several, 24 + n] as const)))(
+it.each(ways.flatMap(([name, several]) => ([['M close', 'N reject'], ['N close', 'M reject'], ['N close', 'M close']] as const).map((order, n) => [name, order.join(', '), order, several, [24, 12, 13][n]] as const)))(
   '25.12e: %s, %s: den äldsta filen får ett ärende', async (_name, _order, order, several, day) => {
   await quiet()
   const x = await newerStops(several, day), oldest = await x.send(() => 3)

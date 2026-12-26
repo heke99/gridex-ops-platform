@@ -15,6 +15,7 @@ export const E66_SERIES = [
   '20270120672001_e66_service_company_series',
   '20270120672101_e66_older_file_after_decisions',
   '20270120673101_e66_checks_before_lock',
+  '20270120676401_e66_product_not_assigned',
 ]
 
 export async function applyE66Series(db: PGlite): Promise<void> {

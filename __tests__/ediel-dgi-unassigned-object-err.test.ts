@@ -1,8 +1,8 @@
 // r4456: NY.42, NY.46, D43, M07
 // ediel-defect: G2-DGI-HOLD (steg 9)
 // AGT UTILTS UE1/UE2 och matris v55 E14: E66 till energitjänsteföretaget för en
-// anläggning utan uppdrag ger positivt CONTRL och negativ UTILTS-ERR (E10), och
-// en period utanför uppdraget E50, i stället för en intern hållning.
+// anläggning utan uppdrag ger positivt CONTRL och negativ UTILTS-ERR (E10), en
+// produkt utanför uppdraget E29 och en period utanför uppdraget E50, i stället för en intern hållning.
 import {beforeEach,describe,expect,it,vi} from 'vitest'
 import {createHash} from 'node:crypto'
 const io=vi.hoisted(()=>({rpc:vi.fn()}))
@@ -24,7 +24,7 @@ function native(row:ReturnType<typeof source>,reason='E23',changes:Record<string
 }
 beforeEach(()=>io.rpc.mockReset())
 describe('G2-DGI-HOLD: E66 för anläggning utan uppdrag',()=>{
- it.each([['ediel_periodic_reason_object_not_assigned','E10'],['ediel_periodic_reason_object_period_not_assigned','E50']])('%s ger UTILTS-ERR %s',async(holdReason,err)=>{
+ it.each([['ediel_periodic_reason_object_not_assigned','E10'],['ediel_periodic_reason_object_product_not_assigned','E29'],['ediel_periodic_reason_object_period_not_assigned','E50']])('%s ger UTILTS-ERR %s',async(holdReason,err)=>{
   const row=source(),selected=policy(row);io.rpc.mockResolvedValue({data:native(row,'E23',{status:'held',expectedReasons:[],holdReason}),error:null})
   const authority=await readPeriodicReasonAuthority({message:row,policy:selected}),runtime=runUtiltsRuntimeForMessage(row,{canonicalPolicy:selected,periodicReasonAuthority:authority})
   expect(runtime.transactionDispositions.some(x=>x.disposition==='accepted')).toBe(false)

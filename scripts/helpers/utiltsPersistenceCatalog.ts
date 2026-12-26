@@ -268,7 +268,7 @@ export function committedUnrequestedFilePatch(revision: string, signature: strin
 // The replies of waiting series patch owners in place. The migration declares the predecessor hash and
 // the exact replacement. Every other function is returned unchanged.
 export function committedWaitingReplyBody(revision: string, signature: string, baseBody: string) {
-  return ['20270120654101_e66_reply_before_use.sql', '20270120672101_e66_older_file_after_decisions.sql']
+  return ['20270120654101_e66_reply_before_use.sql', '20270120672101_e66_older_file_after_decisions.sql', '20270120676401_e66_product_not_assigned.sql']
     .reduce((body, migration) => committedDeclaredBody(revision, migration, signature, body), baseBody)
 }
 function committedDeclaredBody(revision: string, migration: string, signature: string, baseBody: string) {

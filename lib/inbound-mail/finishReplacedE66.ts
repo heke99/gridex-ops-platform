@@ -31,10 +31,10 @@ export async function finishReplacedE66(claim: Claim): Promise<'replaced' | 'wai
   }
   let result = await finish()
   if (result.state === 'evaluate') {
-    // Each batch renews the claim, and may already be the last one.
+    // Each batch renews the claim, and may already be the last one. It is one series, so it is always finished here.
     await readyE66PointDelivery(claim.p_company, claim.p_source, [result.transactionId], async () => {
       if (result.state === 'evaluate') result = await finish()
-    })
+    }, Infinity)
   }
   if (result.state === 'complete') return 'replaced'
   if (result.state === 'held') throw new Error('metering_ownership_changed')

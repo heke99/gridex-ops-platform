@@ -52,6 +52,7 @@ beforeAll(async () => {
   await applyForwardMigration(stack.db(), '20270120659201_sharing_metering_values')
   await applyForwardMigration(stack.db(), '20270120672001_e66_service_company_series')
   await applyForwardMigration(stack.db(), '20270120672101_e66_older_file_after_decisions')
+  await applyForwardMigration(stack.db(), '20270120676401_e66_product_not_assigned')
   // Provets klocka går före den riktiga: starttiden läggs före provets första fil.
   await stack.db().exec(`insert into gridex_e66_intake.reply_transport_start(started_at) values ('2026-12-01') on conflict (only_row) do update set started_at=excluded.started_at`)
   for (const c of productionForm.checks.filter((row) =>
@@ -212,6 +213,8 @@ const wire = (point: Point, kwh: number | string = 1) => hourlyDayWire({
   companyId: c.id, actorUserId: c.actor, pointId: point.id, external: point.external, customerId: customer,
   siteId: site, gridId: c.grid, sender: c.ediel, agent: gridex.ediel, receiver: NETWORK,
 }, 2026, 11, 14, () => String(kwh), true, true).raw.replaceAll('23-DDQ-', '23-DGI-').replace('NAD+DDQ', 'NAD+DGI').replaceAll('STS+7++E88::260', 'STS+7++E23::260')
+/** Samma fil med reaktiv energi. Energidelningen gäller bara aktiv energi. */
+const otherProduct = (raw: string) => raw.replaceAll(PRODUCT, '8716867000047').replaceAll('KWH', 'K3')
 const file = (...wires: string[]) => recountEdifactUnt(wires[0].replace('UNT+',
   wires.slice(1).map(w => w.slice(w.indexOf('IDE+24+'), w.indexOf('UNT+'))).join('') + 'UNT+'))
 const send = (payload: string) => inbox.sources.push({ uid: ++serial, source: Buffer.from([
@@ -279,10 +282,11 @@ it('en serie med tillstånd lagras och besvaras', async () => {
   expect(await cases(again)).toEqual([])
 }, 180000)
 
-it.each([['saknat uppdrag', 'E10'], ['period utanför uppdraget', 'E50']])('%s ger UTILTS-ERR %s en gång', async (_name, code) => {
+it.each([['saknat uppdrag', 'E10'], ['produkt utanför uppdraget', 'E29'], ['period utanför uppdraget', 'E50']])('%s ger UTILTS-ERR %s en gång', async (_name, code) => {
   const point = await register()
+  if (code === 'E29') await sharing(point, 'approved')
   if (code === 'E50') await sharing(point, 'approved', '2026-11-20T23:00:00Z')
-  const payload = wire(point)
+  const payload = code === 'E29' ? otherProduct(wire(point)) : wire(point)
   send(payload)
   expect(await run(3)).toBe('[]')
   expect(await work(payload)).toEqual({ phase: 'registration_rejected', waits: false })
@@ -292,14 +296,15 @@ it.each([['saknat uppdrag', 'E10'], ['period utanför uppdraget', 'E50']])('%s g
 })
 
 it('en serie utan uppdrag håller inte resten av filen', async () => {
-  const [own, other, late, last] = [await register(), await register(), await register(), await register()]
+  const [own, other, wrong, late, last] = [await register(), await register(), await register(), await register(), await register()]
   await sharing(own, 'approved'); await sharing(last, 'approved'); await sharing(late, 'approved', '2026-11-20T23:00:00Z')
-  const wires = [own, other, late, last].map(point => wire(point)), payload = file(...wires)
+  await sharing(wrong, 'approved')
+  const wires = [own, other, wrong, late, last].map(point => point === wrong ? otherProduct(wire(point)) : wire(point)), payload = file(...wires)
   send(payload)
   await settle(payload)
   expect(await work(payload)).toEqual({ phase: 'points_complete', waits: false })
-  await expectAnswers(payload, positive(wires[0]), refused(wires[1], 'E10'), refused(wires[2], 'E50'), positive(wires[3]))
-  expect(await Promise.all([own, other, late, last].map(quarters))).toEqual([96, 0, 0, 96])
+  await expectAnswers(payload, positive(wires[0]), refused(wires[1], 'E10'), refused(wires[2], 'E29'), refused(wires[3], 'E50'), positive(wires[4]))
+  expect(await Promise.all([own, other, wrong, late, last].map(quarters))).toEqual([96, 0, 0, 0, 96])
   expect(await cases(payload)).toEqual([])
 }, 180000)
 
