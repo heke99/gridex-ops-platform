@@ -3,6 +3,7 @@ import { isReplacedUnderlay } from "@/lib/billing/underlayPeriodOverlap";
 import { isCanonicalUtiltsDecimal } from "@/lib/ediel/utilts/exactDecimal";
 import { resolveContractStartDate } from "@/lib/customer-contracts/operationalDates";
 import { supabaseService } from "@/lib/supabase/service";
+import { tenantSelect } from "@/lib/supabase/tenantQuery";
 import {
   isPriceArea,
   normalizeBillingMonth,
@@ -717,10 +718,7 @@ export async function calculatePricingPreviewForUnderlay(input: {
 async function loadLockedPrices(companyId: string, underlayIds: string[]) {
   const locked = new Map<string, Record<string, unknown>>();
   for (let offset = 0; offset < underlayIds.length; offset += 200) {
-    const { data, error } = await supabaseService
-      .from("pricing_runs")
-      .select("id,billing_underlay_id,total_ex_vat,total_inc_vat")
-      .eq("company_id", companyId)
+    const { data, error } = await tenantSelect(companyId, "pricing_runs", "id,billing_underlay_id,total_ex_vat,total_inc_vat")
       .eq("status", "locked")
       .in("billing_underlay_id", underlayIds.slice(offset, offset + 200));
     if (error) throw error;

@@ -19,6 +19,7 @@ import { captureFreshEdielSourceRulePackEvidence } from '@/lib/ediel/core/source
 import { createReceivedSourceOwnerSession } from '@/lib/ediel/sources/receivedSourceOwnerSession'
 import { applyInboundBusinessStateMachine } from '@/lib/ediel/flows/inboundBusinessStateMachine'
 import { signInvoiceTestContractCanonically } from '@/lib/ediel/testing/invoiceTestContractLifecycle'
+import { withEarlierAgreement } from './native-fixture-company-identity'
 import { recordNativeDynamicPriceConsent } from './dynamicPriceConsentNative'
 import { buildAgreementPdfAttachment, type AgreementPdfLegalVersion } from '@/lib/customer-contracts/agreementPdf'
 import { archiveSignedCustomerContractPdf } from '@/lib/customer-contracts/documents'
@@ -173,7 +174,7 @@ async function createAdditionalSameCompanyConsumption(base: Awaited<ReturnType<t
  const customerId=created.customer_id,siteId=created.site_id,pointId=created.metering_point_id,contractId=created.contract_id
  expect(customerId).not.toBe(base.customerId);expect(siteId).not.toBe(base.siteId);expect(pointId).not.toBe(base.pointId);expect(contractId).not.toBe(base.contractId);expect(external).not.toBe(base.external)
  await recordNativeDynamicPriceConsent({companyId,customerId,contractId,contractType:'variable_hourly'})
- await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})
+ await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))
  const organizationNumber=sql<string>(`SELECT to_jsonb(organization_number) FROM public.companies WHERE id=${literal(companyId)}`)
  const signed=sql<Record<string,unknown>>(`SELECT to_jsonb(c) FROM public.customer_contracts c WHERE id=${literal(contractId)}`)
  const legalVersions=sql<{type:string;title:string;version:string;id:string;body:string}[]>(`SELECT jsonb_agg(jsonb_build_object('type',module_key,'title',title,'version',coalesce(template_version,left(content_sha256,12)),'id',id,'body',rendered_body)) FROM public.legal_bundle_version_documents WHERE legal_bundle_version_id=${literal(signed.legal_bundle_version_id)}`)

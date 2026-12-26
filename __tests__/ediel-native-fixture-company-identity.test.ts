@@ -1,10 +1,10 @@
 // Fixture allocation component only; actual native replay remains a separate gate.
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { syntheticSwedishOrganizationNumber } from '../e2e/production/helpers/swedish-organization-number.mjs'
-import { nativeFixtureCompanyIdentitySql } from '../scripts/helpers/native-fixture-company-identity'
+import { nativeFixtureCompanyIdentitySql, withEarlierAgreement } from '../scripts/helpers/native-fixture-company-identity'
 
 const own = '00000000-0000-4000-8000-000000000001'
 const foreign = '00000000-0000-4000-8000-000000000002'
@@ -97,4 +97,44 @@ describe('native fixture organization-number allocation under the real company i
     await db.exec('ROLLBACK;')
     expect(await rows()).toEqual(before)
   })
+})
+
+describe('the invoice fee rule is off only while an earlier agreement is signed', () => {
+  const original = 'CREATE OR REPLACE FUNCTION original'
+  function database() {
+    const state = { off: false, exact: true }
+    const sql = <T>(query: string): T => {
+      if (query.includes("AS 'SELECT false'")) { const seen = state.off ? null : original; state.off = true; return seen as unknown as T }
+      expect(query).toContain(original); state.off = false; return state.exact as unknown as T
+    }
+    return { state, sql }
+  }
+  it('is back after success and after a failed signing, and signings at the same time share one window', async () => {
+    const { state, sql } = database()
+    let release = () => {}
+    const slow = withEarlierAgreement(sql, () => new Promise<void>(done => { release = done }))
+    expect(await withEarlierAgreement(sql, async () => state.off)).toBe(true)
+    expect(state.off).toBe(true)
+    release(); await slow
+    expect(state.off).toBe(false)
+    await expect(withEarlierAgreement(sql, async () => { throw Error('signing_failed') })).rejects.toThrow('signing_failed')
+    expect(state.off).toBe(false)
+  })
+  it('waits for another process and refuses a rule that did not come back exactly', async () => {
+    const { state, sql } = database()
+    state.off = true
+    setTimeout(() => { state.off = false }, 50)
+    expect(await withEarlierAgreement(sql, async () => 'signed')).toBe('signed')
+    expect(state.off).toBe(false)
+    state.exact = false
+    await expect(withEarlierAgreement(sql, async () => 'signed')).rejects.toThrow('native_invoice_fee_rule_not_restored')
+  })
+})
+
+// A native file that signs must open the window itself. Otherwise it would depend on another file having left the rule off.
+it('every native file that signs a contract opens the window', () => {
+  const files = ['scripts', 'scripts/helpers'].flatMap(folder => readdirSync(folder).filter(file => /native.*\.ts$/.test(file)).map(file => `${folder}/${file}`))
+  const signing = files.filter(file => /signInvoiceTestContractCanonically\(|rpc\('gridex_(prepare_customer_contract_signature_request|finalize_customer_contract_signature)/.test(readFileSync(file, 'utf8')))
+  expect(signing.length).toBeGreaterThan(8)
+  expect(signing.filter(file => !/withEarlierAgreement\(sql|suspendInvoiceFeeRule\(sql\)/.test(readFileSync(file, 'utf8')))).toEqual([])
 })

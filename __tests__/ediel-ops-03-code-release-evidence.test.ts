@@ -417,9 +417,12 @@ function reviewedPoaConfig(bytes: Buffer) {
 // Återspela bara den exakt granskade ändringen till respektive tidigare pinnad fixtur.
 const reviewedNotNullFixtureSteps: Record<string, { current: string, previous: string, steps: [string, string][] }> = {
   'scripts/helpers/ediel-normal-switch-native-fixture.ts': {
-    current: '2d07f9a19fc5a5de4f0e032b4d065875dc01646c2213e7ed6cbd910529772afd',
+    current: '427b32b20c6516f2eb0e6a1d061acb6948343cf3fffc5704f8fecd6d823963f6',
     previous: '5904d084ddf9bc55cdbca07b039c7d28bb0578de11b4762755492c5dea5a5d70',
     steps: [
+      // Regeln om fakturaavgift är av bara medan fixturens äldre avtal tecknas.
+      ["import {nativeFixtureCompanyIdentitySql,withEarlierAgreement} from", "import {nativeFixtureCompanyIdentitySql} from"],
+      ["await withEarlierAgreement(sql,()=>signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId}))", "await signInvoiceTestContractCanonically({companyId,customerId,contractId,actorUserId})"],
       // Avtalets startval: provet av ett för sent byte skiljer ett valt datum från snarast möjligt.
       ["requestedStartMode?:'earliest_possible'|'specific_date';", ''],
       ['contract_version,requested_start_mode,requested_start_date', 'contract_version,requested_start_date'],

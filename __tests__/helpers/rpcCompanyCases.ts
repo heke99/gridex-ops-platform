@@ -99,6 +99,10 @@ const waitingE66 = `${receivedE66}; delete from gridex_e66_intake.stopped_source
   from gridex_e66_intake.work w where w.company_id=a.company_id;
   insert into gridex_e66_intake.delivery_decisions(company_id,source_id,transaction_id,series_id,decision,reply_code,note,actor_id)
   select company_id,source_id,'PROV',gen_random_uuid(),'reject','E14','PROV','${MEMBER.A}' from gridex_e66_intake.work`
+/** En fil i varje bolag som väntar på ett beslut som nu är ändrat. */
+const decidedE66 = `${receivedE66}; update gridex_e66_intake.work set ready_at='infinity';
+  insert into gridex_e66_intake.decision_waits(source_id,company_id,waits_for,actor_id) select source_id,company_id,'[]','${MEMBER.A}' from gridex_e66_intake.work
+    on conflict (source_id) do update set waits_for=excluded.waits_for`
 const pendingReplies = `${receivedE66}; insert into public.ediel_messages select (jsonb_populate_record(m,jsonb_build_object('id',gen_random_uuid(),'direction','outbound',
   'message_family','CONTRL','message_code','CONTRL','related_message_id',m.id,'status','draft'))).* from public.ediel_messages m join gridex_e66_intake.work w on w.source_id=m.id`
 // Raden är både filen och dess svar.
@@ -269,6 +273,10 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_retry_unsent_ediel_outbox_v1: { args: pick => ({ p_outbox_id: pick('ediel_outbox'), p_send_attempt_id: '70000000-0000-4000-8000-000000000001' }), prepare: () => both('public.ediel_outbox', "status='sending',sent_at=null,locked_by='PROV',locked_at=now(),current_send_attempt_id='70000000-0000-4000-8000-000000000001'") },
   gridex_commit_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_commit_e66_registration_rejection_v1: { prepare: () => qualification },
   gridex_finish_e66_e10_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_registration_rejection_v1: { prepare: () => qualification }, gridex_review_e66_points_v1: { prepare: () => qualification },
+  gridex_commit_e66_unassigned_rejection_v1: { prepare: () => qualification }, gridex_finish_e66_unassigned_rejection_v1: { prepare: () => qualification },
+  gridex_seal_e66_completion_v1: { prepare: () => `${e66.replace("phase='persistence'", "phase='readiness'")}; delete from gridex_e66_intake.completions` },
+  gridex_release_decided_e66_v1: { prepare: () => decidedE66 },
+  gridex_hold_e66_service_decision_v1: { prepare: () => qualification },
   gridex_commit_e66_point_delivery_v1: { args: pick => ({ p_assessment: pick('gridex_received_sources.validation_assessments') }), prepare: () => qualification },
   gridex_read_e66_point_delivery_v1: { prepare: () => qualification },
   gridex_commit_e66_matched_qualification_v1: { args: () => ({ p_transactions: [{ transactionId: 'PROV' }] }), prepare: () => qualification },
