@@ -6,7 +6,7 @@ import { lit, sql } from './utiltsConsumptionNativeSql'
 import {
   committedDurableE66WrapperBody, committedLargeFileStep, committedMixedE66SealBody, committedOtherPeriodMeterBody, committedPatchedBody, committedPersistenceBody, committedPointDeliveryMixedBody, committedPointRequestPatch, committedSeriesChecks, committedReplacedHourPatch, committedResponseActorBody, committedSeriesOutcomePatch, committedAreaSeriesPrecisionBody, committedS01AreaPrecisionBody, committedSc046ReturnStateBody, committedSg11E66WrapperBody, committedSupplyOwnerMeterBody, committedUnrequestedFilePatch, committedWaitingReplyBody, type PersistenceCatalogReceipt,
 } from './utiltsPersistenceCatalog'
-import { committedSeriesAnswers, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
+import { committedSeriesAnswers, seriesAnswersPredecessor, committedValueMeteringBody, valueMetering } from './utiltsSeriesStepCatalog'
 import { createUtiltsPersistenceCatalogFixture, nativeCatalogDiscoverySource, persistenceCatalogBodyPatches, persistenceCatalogOwners, scannerCases } from './utiltsPersistenceCatalogFixture'
 
 export function assertUtiltsConsumptionNativeCatalog() {
@@ -220,9 +220,10 @@ export function assertUtiltsConsumptionNativeCatalog() {
   for (const signature of pointRequestPatches) {
     const fn = catalog.functions.find(row => row.signature === signature)!
     const patch = committedPointRequestPatch(revision, signature)
+    const source = seriesAnswersPredecessor(revision, signature, fn.source)
     const settled = signature.startsWith('public.gridex_sync_current_e66_request_v1(')
-      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(fn.source)) : seriesOutcomePatches.includes(signature)
-      ? committedSeriesOutcomePatch(revision, signature).predecessor(fn.source) : fn.source
+      ? committedReplacedHourPatch(revision, signature).predecessor(committedUnrequestedFilePatch(revision, signature).predecessor(source)) : seriesOutcomePatches.includes(signature)
+      ? committedSeriesOutcomePatch(revision, signature).predecessor(source) : source
     expect(patch.apply(patch.predecessor(settled)), signature).toBe(settled)
     expect(fn.owner, signature).toBe(actual.get(publicEntry)!.owner)
     expect(fn.securityDefiner, signature).toBe(signature.startsWith('public.'))

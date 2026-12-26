@@ -74,20 +74,25 @@ Det som tiden inte räcker till står i en väntelista och tas i nästa körning
 
 **Stora filer.** En fil arbetar högst omkring 20 sekunder per varv när den väl är sparad. Sedan lämnar den plats åt nästa fil och fortsätter i nästa varv eller nästa körning. Inget görs om. Sparandet av hela filen sker i ett steg. Serierna prövas mot filen innan databasens gemensamma lås tas. Bara själva sparandet görs under låset, och där väntar inloggning, kvittenser och andra bolags filer. Ett sparande görs åt gången. Får det inte plats inom 15 sekunder försöker filen igen i nästa körning, och det räknas inte som ett fel på filen. Tar sparandet längre än 45 sekunder sparas inget, och filen blir ett ärende med svarstiden. Ingen ny fil påbörjas senare än 220 sekunder in i körningen. Högst 1 MB och 999 serier läses, som i UTILTS-anvisningen 25-A-5 avsnitt 3.6.20.
 
-Uppmätt lokalt i PostgreSQL 17 på en hårt belastad dator, med 24 timvärden per serie. Det är inte uppmätt i drift.
+Uppmätt lokalt i PostgreSQL 17 på en hårt belastad dator med fyra kärnor. Det är inte uppmätt i drift. En fil som arbetar längre än två minuter per körning gör att nästa hämtning börjar fyra minuter efter den förra. Sista kolumnen räknar med det, men inte med väntan på andra filer.
 
-| Serier i filen | Arbetstid | Körningar |
-| --- | --- | --- |
-| 60 | 6 minuter | 2 |
-| 100 | 17–18 minuter | 5 |
-| 200 | 45 minuter | 13 |
+| Innehåll | Filstorlek | Arbetstid | Körningar | Alla svar klara efter |
+| --- | --- | --- | --- | --- |
+| 500 serier, 24 timvärden | 861 kB | 19 minuter | 6 | omkring 22 minuter |
+| 160 serier, 96 kvartsvärden | 990 kB | 16 minuter | 5 | omkring 18 minuter |
+| 20 serier, 744 timvärden (en månad) | 940 kB | 9 minuter | 3 | omkring 10 minuter |
+| 5 serier, 2 976 kvartsvärden (en månad) | 948 kB | 13 minuter | 4 | omkring 15 minuter |
 
-| Serier i filen | Spara filen | Därav under det gemensamma låset |
-| --- | --- | --- |
-| 200 | 6–8 sekunder (före ändringen 82–88) | 3–5 sekunder |
-| 500 | 18 sekunder | 10 sekunder |
+De två första raderna är uppmätta före den sista förbättringen av långa serier. Ingen körning i de två sista raderna tog längre än 220 sekunder. En månadsfil med 14 880 värden ryms alltså inte i en enda körning, men den delas på flera och blir besvarad inom 30 minuter.
 
-En fil som arbetar längre än två minuter per körning gör att nästa hämtning börjar först fyra minuter efter den förra. Omkring 120 serier med timvärden för ett dygn hinner då besvaras inom 30 minuter. Det är beräknat ur mätningen för 100 serier, ungefär 2 900 värden. Med kvartsvärden för ett dygn motsvarar det omkring 30 serier. Större filer besvaras senare. Att spara 999 serier är inte uppmätt.
+Arbetet växer i takt med antalet värden, inte i kvadrat. En serie med fler än 100 värden sparar varje värde med sin egen del av avtalet och avtalets kontrollsumma. Hela avtalet finns oförändrat en gång per serie. Långa serier sparas 32 värden åt gången, korta 8. En rättelse av en redan sparad månadsserie är inte uppmätt. Den jämförs fortfarande med hela det tidigare avtalet för varje värde och tar längre tid.
+
+**Största filen.** Högst 1 MB och 999 serier läses. 200 serier med kvartsvärden för ett dygn blir omkring 1,2 MB och ryms inte. En större fil får CONTRL i tid och blir direkt ett ärende som säger att filen är större än 1 MB. Inget sparas. 999 serier är inte uppmätt.
+
+| Serier i filen | Spara filen under det gemensamma låset |
+| --- | --- |
+| 200 | 3–5 sekunder |
+| 500 | omkring 8 sekunder (före ändringen 10) |
 
 **Uppskattad kapacitet.** Antalet databasanrop är uppmätt i prov med syntetiska filer. Tiderna bygger på antagandet 10 ms per anrop och ungefär en sekund hos e-postservern. De är inte uppmätta i drift.
 

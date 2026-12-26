@@ -238,6 +238,8 @@ export const reviewedPredecessors: Record<string, Record<string, readonly [guard
       ['40ba2440adbe593006b2cbf74f7fa0db', '9db0d1097be976d7e335d3f781376e3215760ef5f29705eaabd21932164fdb87'],
     'gridex_e66_metering_stage.consume_mixed_chunk_v1(uuid,text,uuid,uuid,uuid,text,integer,integer)':
       ['28b958a259e722ae1a1831ff43373a60', 'b22272f2675c8444b337cbf181fb14752e225c2b9d134a49a36d3cbe62bd085a'],
+    'gridex_e66_metering_stage.seal_mixed_normalization_v1(uuid,text,uuid,uuid,uuid,text)':
+      ['752a2622a1c52ded6ce10ec9c045e874', '951050f4a265b96d7ac233d0f28f57b0f188779776e477edbbe0d497feea7db5'],
     'gridex_e66_intake.store_point_chunk_v1(uuid,text,uuid,uuid,uuid,text)':
       ['39fc2b45f56c4188cf237e78fdd1e24a', '73f77ac8c22a456f9b069f5364b011ba758c9263154e5e6ac4c4e8938b230cc5'],
     'gridex_e66_intake.point_delivery_stored_v1(uuid,text,uuid,text,text,text)':
