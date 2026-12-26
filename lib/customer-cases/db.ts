@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { assessWithdrawal, applyCustomerCaseOperationalStops, createCancellationDraftForCase } from './engine'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { TENANT_SUPPORT_CASE_FILTER } from './supportPolicy'
@@ -566,7 +567,7 @@ type CancellationNoticeCase = Pick<CustomerCaseRow, 'id' | 'company_id' | 'custo
  */
 async function notifyCustomerCancellationFailed(row: CancellationNoticeCase, z03c: EdielMessageRow, ack: EdielMessageRow) {
   if (z03c.company_id !== row.company_id) return
-  await enqueueCustomerLifecycleNotification({
+  return enqueueCustomerLifecycleNotification({
     companyId: row.company_id,
     customerId: row.customer_id,
     eventType: 'supplier_switch.cancellation_failed',
@@ -586,9 +587,9 @@ async function notifyCustomerCancellationFailed(row: CancellationNoticeCase, z03
 
 /** A manual rejection may stop after the case transaction but before its usual notification job. */
 export async function pendingDecidedContrlCancellations(companyId: string, messageIds: string[]) {
-  const cases = await supabaseService.from('customer_cases')
-    .select('id,company_id,customer_id,customer_contract_id,site_id,metering_point_id,supplier_switch_request_id,cancellation_ediel_message_id,metadata')
-    .eq('company_id', companyId).in('cancellation_ediel_message_id', messageIds)
+  const cases = await tenantSelect(companyId, 'customer_cases',
+    'id,company_id,customer_id,customer_contract_id,site_id,metering_point_id,supplier_switch_request_id,cancellation_ediel_message_id,metadata')
+    .in('cancellation_ediel_message_id', messageIds)
     .eq('cancellation_status', 'rejected').eq('status', 'manual_follow_up').eq('cancellation_required', true)
     .is('resolved_at', null).is('closed_at', null)
   if (cases.error) throw cases.error
@@ -601,10 +602,10 @@ export async function pendingDecidedContrlCancellations(companyId: string, messa
   }
   if (!pending.size) return pending
   const key = (id: string) => `lifecycle_notification:z03c_rejected:${id}:switch.cancellation_failed`
-  const jobs = await supabaseService.from('customer_operation_jobs').select('idempotency_key')
-    .eq('company_id', companyId).eq('job_type', 'dispatch_lifecycle_notification').in('idempotency_key', [...pending.keys()].map(key))
+  const jobs = await tenantSelect(companyId, 'customer_operation_jobs', 'idempotency_key')
+    .eq('job_type', 'dispatch_lifecycle_notification').in('idempotency_key', [...pending.keys()].map(key))
   if (jobs.error) throw jobs.error
-  const queued = new Set((jobs.data ?? []).map(job => job.idempotency_key))
+  const queued = new Set(((jobs.data ?? []) as { idempotency_key: string }[]).map(job => job.idempotency_key))
   for (const id of pending.keys()) if (queued.has(key(id))) pending.delete(id)
   return pending
 }
@@ -612,9 +613,11 @@ export async function pendingDecidedContrlCancellations(companyId: string, messa
 export async function finishDecidedContrlCancellation(caseId: string, source: EdielMessageRow, ack: EdielMessageRow) {
   if (!source.company_id || source.company_id !== ack.company_id) throw new Error('ediel_contrl_decision_failed')
   const current = (await pendingDecidedContrlCancellations(source.company_id, [source.id])).get(source.id)
-  if (current && current.row.id === caseId && current.ackId === ack.id && current.row.customer_id === source.customer_id
-    && current.row.supplier_switch_request_id === source.switch_request_id) {
-    await notifyCustomerCancellationFailed(current.row, source, ack)
+  if (current) {
+    if (current.row.id !== caseId || current.ackId !== ack.id || current.row.customer_id !== source.customer_id
+      || current.row.supplier_switch_request_id !== source.switch_request_id) throw new Error('ediel_contrl_decision_failed')
+    const result = await notifyCustomerCancellationFailed(current.row, source, ack)
+    if (!result?.queued) throw new Error('ediel_contrl_decision_failed')
   }
   return { id: caseId }
 }
