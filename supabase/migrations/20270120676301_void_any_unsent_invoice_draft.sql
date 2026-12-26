@@ -109,6 +109,9 @@ BEGIN
  v_hold := gridex_billing_source.underlay_finance_hold_v1(p_company_id, u.id);
  -- Priset släpps bara när ingen annan faktura eller export använder det. Beräkningen och dess bevis finns kvar.
  IF v_hold = 'locked' THEN
+  -- gridex_lock_pricing_run tar priset före underlaget. Avbryt hela makuleringen vid konkurrens, även om priset redan är låst.
+  PERFORM FROM public.pricing_runs p WHERE (p.company_id, p.billing_underlay_id) = (p_company_id, u.id)
+   AND p.status = 'locked' ORDER BY p.id FOR UPDATE NOWAIT;
   PERFORM set_config('app.gridex_pricing_maintenance', 'on', true);
   UPDATE public.pricing_runs p SET status = 'superseded', metadata = coalesce(p.metadata, '{}'::jsonb)
     || jsonb_build_object('draftRelease', jsonb_build_object('at', v_at, 'by', p_actor_user_id, 'invoiceId', c.id))
@@ -127,19 +130,33 @@ DECLARE item record; def text := pg_get_functiondef('public.gridex_release_corre
  first_part constant text := E'   IF EXISTS(SELECT FROM gridex_invoice_groups.drafts g WHERE (g.company_id,g.invoice_id)=(p_company_id,c.id))\n';
  next_part constant text := E'   v_count:=v_count+1;\n  END LOOP;\n  IF v_count=0 AND EXISTS(SELECT FROM gridex_billing_source.grouped_invoice_status_v1(';
  old_part text;
+ releasing constant text := '  PERFORM set_config(''app.gridex_pricing_maintenance'',''on'',true);';
 BEGIN
  IF array_length(string_to_array(def, first_part), 1) IS DISTINCT FROM 2 OR array_length(string_to_array(def, next_part), 1) IS DISTINCT FROM 2 THEN
   RAISE EXCEPTION 'invoice_draft_void_predecessor_changed'; END IF;
  old_part := first_part || split_part(split_part(def, first_part, 2), next_part, 1);
  -- Den flyttade delen ska vara exakt den som kopierades hit.
  IF encode(sha256(convert_to(old_part, 'UTF8')), 'hex') <> '8ec8a9e6aba7b356ccf05b7a179759fc112baadb48d9b9e967264b9060801cbf' THEN RAISE EXCEPTION 'invoice_draft_void_predecessor_changed'; END IF;
+ -- Rättelsen tar också underlaget först. Samma konflikt ska lämna hela uppgiften oförändrad.
+ IF array_length(string_to_array(def, releasing), 1) IS DISTINCT FROM 2 THEN
+  RAISE EXCEPTION 'invoice_draft_void_predecessor_changed'; END IF;
+ def := replace(def, releasing, $prices$  PERFORM FROM public.pricing_runs p WHERE (p.company_id, p.billing_underlay_id) = (p_company_id, u.id)
+   AND p.status = 'locked' ORDER BY p.id FOR UPDATE NOWAIT;
+$prices$ || releasing);
  EXECUTE replace(def, old_part, E'   PERFORM gridex_billing_source.void_single_draft_v1(c,u,p_actor_user_id,v_reason,v_correction,v_task.id,v_at);\n');
 
  def := pg_get_functiondef('public.gridex_void_invoice_fee_group_draft_v1(uuid,uuid,uuid,text,text)'::regprocedure);
  FOR item IN SELECT * FROM (VALUES
   (' reason_value text := nullif(btrim(p_reason), '''');', ' reason_value text := nullif(btrim(p_reason), ''''); fee_locked boolean;'),
   (E' IF fee_runs = ''{}'' THEN RAISE EXCEPTION ''invoice_group_void_not_needed'' USING ERRCODE = ''23514''; END IF;\n',
-   E' -- Utan låst avgift släpps alla priser i utkastet, så att hela månaden kan räknas om.\n fee_locked := fee_runs <> ''{}'';\n IF NOT fee_locked THEN fee_runs := runs; END IF;\n'),
+   E' -- Utan låst avgift släpps alla priser i utkastet, så att hela månaden kan räknas om.\n fee_locked := fee_runs <> ''{}'';\n IF NOT fee_locked THEN fee_runs := runs; END IF;\n' ||
+   $prices$ BEGIN
+  PERFORM FROM public.pricing_runs r WHERE r.company_id = p_company_id AND r.id = ANY(fee_runs)
+   AND r.status = 'locked' ORDER BY r.id FOR UPDATE NOWAIT;
+ EXCEPTION WHEN lock_not_available THEN
+  RAISE EXCEPTION 'invoice_group_source_busy' USING ERRCODE = '55P03';
+ END;
+$prices$),
   ('jsonb_build_object(''invoiceFeeRelease'',', 'jsonb_build_object(CASE WHEN fee_locked THEN ''invoiceFeeRelease'' ELSE ''draftRelease'' END,'),
   ('''invoice_group.fee_draft_voided''', 'CASE WHEN fee_locked THEN ''invoice_group.fee_draft_voided'' ELSE ''invoice_group.draft_voided'' END')
  ) AS p(before, after) LOOP
