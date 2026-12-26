@@ -100,6 +100,22 @@ beforeAll(async () => {
 afterAll(async () => { expect(delivery).not.toHaveBeenCalled(); vi.unstubAllEnvs(); await stack.stop() })
 beforeEach(async () => { await s.clear(); await s.seed('delete from ediel_packaging_contrl_releases; delete from gridex_unattributed_intake.repeated_files') }, 60_000)
 
+it('ett PRODAT som avbröts av två låsfel besvaras en gång när inkorgen är tom', async () => {
+  const lock = { code: '55P03', message: 'lås upptaget' }
+  const attempt = vi.spyOn(await import('@/lib/ediel/flows/inboundProcessing'), 'processInboundEdielMessage')
+    .mockRejectedValueOnce(lock).mockRejectedValueOnce(lock)
+  try {
+    s.deliver(file([prodat('1', ID_A)]))
+    await s.runJob()
+    expect(attempt).toHaveBeenCalledTimes(2)
+    expect(await answers()).toEqual([])
+  } finally { attempt.mockRestore() }
+  expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+  expect((await answers()).map(row => row.slice(1))).toEqual([uci('1').slice(1)])
+  await s.runJob()
+  expect(await answers()).toHaveLength(1)
+}, 240_000)
+
 describe('en fil som hålls får ändå sitt svar', () => {
   it('med ett fel i ett av meddelandena: en negativ CONTRL från adressens ägare, och inget meddelande behandlas', async () => {
     s.deliver(file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]))
