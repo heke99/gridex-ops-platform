@@ -801,7 +801,7 @@ export function utiltsSeriesReplyErrors(
 }
 
 export async function createUtiltsRuntimeAcks(params: {
-  /** Only waiting E66 replies can stop between series. Their next read selects all unfinalized rows. */
+  /** Durable E66 replies can stop between series. Their next read selects unfinalized rows. */
   waitingReplyDeadline?: number
   pointCheckpoint?: () => Promise<void>
   actorUserId: string
@@ -811,6 +811,13 @@ export async function createUtiltsRuntimeAcks(params: {
   testCaseCode?: string | null
 }) {
   const createdIds: string[] = []
+  const expired = () => params.waitingReplyDeadline !== undefined && Date.now() >= params.waitingReplyDeadline
+  const mayStartSeries = async () => {
+    if (expired()) return false
+    // Saving a checkpoint can itself consume the remaining time.
+    if (params.pointCheckpoint) await params.pointCheckpoint()
+    return !expired()
+  }
   const transactionDispositions = params.transactionDispositions ?? []
   const hasSyntaxRejection = transactionDispositions.some((item) => item.disposition === 'syntax_rejected')
   const headerRejection = !hasSyntaxRejection ? params.ackPlan.utiltsHeaderRejection : undefined
@@ -821,6 +828,7 @@ export async function createUtiltsRuntimeAcks(params: {
     throw new Error('utilts_header_ack_plan_inconsistent')
   }
 
+  if (expired()) return createdIds
   if (params.ackPlan.shouldSendContrl && params.ackPlan.contrlOutcome) {
     const contrl = await createAckIfMissing({
       actorUserId: params.actorUserId,
@@ -832,6 +840,7 @@ export async function createUtiltsRuntimeAcks(params: {
     createdIds.push(contrl.id)
   }
 
+  if (expired()) return createdIds
   if (headerRejection) {
     const companyId = stringOrNull(params.sourceMessage.company_id)
     if (!companyId) throw new Error('UTILTS huvudkvittens saknar tenantkoppling')
@@ -842,7 +851,10 @@ export async function createUtiltsRuntimeAcks(params: {
       relatedTransactionReference: null, utiltsHeaderRejected: true,
     })
     createdIds.push(aperak.id)
+    // A resumed turn reuses this message-level APERAK. Only unfinished
+    // series are linked to it, and each link has its own durable receipt.
     for (const [index, disposition] of transactionDispositions.entries()) {
+      if (!await mayStartSeries()) break
       await finalizeUtiltsTransactionAck({ companyId, environment: params.sourceMessage.environment,
         sourceMessageId: params.sourceMessage.id,
         transactionId: resolveUtiltsTransactionId(disposition.transactionId, index),
@@ -868,8 +880,7 @@ export async function createUtiltsRuntimeAcks(params: {
     }
 
     for (const [dispositionIndex, disposition] of transactionDispositions.entries()) {
-      if (params.waitingReplyDeadline !== undefined && Date.now() >= params.waitingReplyDeadline) break
-      if (params.pointCheckpoint) await params.pointCheckpoint()
+      if (!await mayStartSeries()) break
       // Unknown internal evidence is not a national rejection and must never
       // fall through to positive APERAK, even when the sender requested one.
       if (disposition.disposition === 'internal_review' || disposition.responseType === 'none') continue

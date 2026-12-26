@@ -212,7 +212,7 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
       },
     } : {}),
     ...(!mixedEnabled ? {
-      async commitDurableE66PointDelivery(command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string) {
+      async commitDurableE66PointDelivery(command: ReturnType<typeof prepareUtiltsPersistenceRpcArguments>, assessmentId: string, positiveRequested: boolean) {
         if (command.p_actor_user_id !== scope.actorUserId || command.p_company_id !== scope.companyId ||
             command.p_environment !== scope.environment || command.p_source_message_id !== sourceId ||
             command.p_message_code !== 'E66' || !uuid.test(assessmentId) || command.p_transactions.length < 2) {
@@ -223,10 +223,10 @@ export async function qualifyNextDurableE66(scope: DurableE66Scope, onClaim?: E6
         })
         if (saved.error) throw new Error(`e66_point_delivery_failed:${saved.error.message}`)
         if (saved.data !== sourceId) throw new Error('e66_point_delivery_receipt_invalid')
-        const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claimedSource, until)
+        const { checkpoint, finish, batches } = await storeE66PointDelivery(rpc, claimedSource, until, positiveRequested)
         return {
           // More series than one batch are answered on the file's next turn, from the saved decision.
-          checkpoint, replies: new Set((batches[0] ?? []).map(row => row.transactionId)),
+          checkpoint, until, replies: new Set((batches[0] ?? []).map(row => row.transactionId)),
           finish: async () => {
             const end = await finish(1)
             if (end === 'set_aside') heldForRequestReview = true
