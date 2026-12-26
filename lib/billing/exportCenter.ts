@@ -870,6 +870,11 @@ function readSnapshotNumber(
   return typeof cursor === "number" && Number.isFinite(cursor) ? cursor : null;
 }
 
+export const BILLING_EXPORT_AMOUNTS = {
+  sales: "Elförsäljning inkl. moms. Inte kundfordran: avdrag för produktion ingår inte.",
+  production: "Ersättning för produktion inkl. moms. Inte kundfordran.",
+} as const;
+
 function exportRowFromItem(item: BillingExportRunItemRow) {
   const snapshot = item.payload_snapshot ?? {};
   const underlay =
@@ -936,6 +941,8 @@ function exportRowFromItem(item: BillingExportRunItemRow) {
     invoice_address_snapshot: item.invoice_address_snapshot ?? null,
     site_address_snapshot: item.site_address_snapshot ?? null,
     blocker_reasons: item.blocker_reasons ?? [],
+    // Filen är underlaget för elen. Kundens skuld står på fakturan, efter avdrag för produktion.
+    amounts_refer_to: rawEnergyDirection === "production" ? BILLING_EXPORT_AMOUNTS.production : BILLING_EXPORT_AMOUNTS.sales,
   };
 }
 
@@ -1028,6 +1035,7 @@ export function buildBillingExportFile(params: {
       "invoice_address_snapshot",
       "site_address_snapshot",
       "blocker_reasons",
+      "amounts_refer_to",
     ];
     const body = [
       headers.join(";"),
@@ -1078,6 +1086,7 @@ export function buildBillingExportFile(params: {
       "invoice_address_snapshot",
       "site_address_snapshot",
       "blocker_reasons",
+      "amounts_refer_to",
     ];
     return {
       fileName: `${baseName}.xlsx`,

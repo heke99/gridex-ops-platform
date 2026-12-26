@@ -11,11 +11,12 @@ import {
   formatKwh,
   formatPeriod,
   formatInvoiceMoney,
+  portalInvoiceListAmount,
   portalInvoiceStatusLabel,
-  portalInvoiceAmount,
   isSettledByProduction,
   invoiceStatusTone,
-  isCancelledOrCreditedInvoice,
+  isClosedInvoice,
+  isPartlyCreditedInvoice,
   portalInvoiceCreditLine,
 } from '@/lib/customer-portal/format'
 
@@ -83,10 +84,10 @@ export default async function PortalInvoicesPage({
 
                 <div className="text-sm text-slate-600">{formatPeriod(invoice.period_start, invoice.period_end)}</div>
                 <div className="text-sm text-slate-600">
-                  {isCancelledOrCreditedInvoice(invoice.status) || isSettledByProduction(invoice) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
+                  {isClosedInvoice(invoice) || isSettledByProduction(invoice) ? null : <>{portalInvoiceDueDateLabel(invoice.source_system)} {formatDate(invoice.due_date)}</>}
                 </div>
                 <div className="text-sm font-semibold text-slate-950">
-                  {formatInvoiceMoney(portalInvoiceAmount(invoice), invoice.currency)}
+                  {isPartlyCreditedInvoice(invoice) ? 'Kvar att betala ' : null}{formatInvoiceMoney(portalInvoiceListAmount(invoice), invoice.currency)}
                   {portalInvoiceCreditLine(invoice) ? (
                     <div className="mt-1 text-xs font-normal text-slate-500">{portalInvoiceCreditLine(invoice)}</div>
                   ) : null}

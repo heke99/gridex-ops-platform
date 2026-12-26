@@ -3,6 +3,7 @@
 // APERAK eller CONTRL. Riktig mottagning, motor, kvittensmotor och databas. Inget sänds och alla uppgifter är påhittade.
 import { NextRequest } from 'next/server'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyE66Series } from './helpers/e66SeriesMigrations'
 import { applyForwardMigration } from './helpers/forwardMigration'
 import { createNativeRestStack } from './helpers/nativeRestStack'
 import { A, ACTOR, ADDRESS, AGENT, B, file, ID_A, ID_B, id, OPERATOR, prepareSharedAddress, prodat, SENDER, sharedAddress, SMTP_ENV } from './helpers/sharedAddressStack'
@@ -76,6 +77,8 @@ beforeAll(async () => {
   await stack.start(async db => {
     await prepareSharedAddress(db)
     await applyForwardMigration(db, '20270120540500_ediel_contrl_original_lookup')
+    await applyE66Series(db)
+    await applyForwardMigration(db, '20270120654051_reused_reference_single_message')
   })
   // Ombudets svarsrutt för filer med UTILTS.
   await s.seed(`insert into communication_routes(id,company_id,route_name,route_scope,environment_type,target_email,is_active,target_system) values ('${id(110)}','${AGENT}','Svar UTILTS','ediel_ack','production','motpart@example.invalid',true,'production_ediel');
@@ -222,6 +225,35 @@ describe('en fil som kommer igen', () => {
     expect(await answers()).toEqual([...before, uci('4')])
     for (const row of (await s.outbound()).filter(row => row.message_family === 'CONTRL')) await s.rows('select gridex_ediel_technical_ack.require_contrl_v1(m) from ediel_messages m where id=$1', [row.id])
   }, 240_000)
+})
+
+// Teknisk Ediel-anvisning s. 13 och 25: den senaste filen med samma referens avvisas, oavsett meddelandetyp och innehåll.
+describe('ett ensamt meddelande med en redan använd referens', () => {
+  const s04 = (n: string, receiver: string) => e66(n, receiver).replace('BGM+E66', 'BGM+S04')
+  it.each([['PRODAT', () => file([prodat('1', ID_A)]), () => file([prodat('1', ID_A)])], ['PRODAT till ett annat bolag', () => file([prodat('1', ID_A)]), () => file([prodat('2', ID_B)])],
+    ['UTILTS S04', () => utiltsFile([s04('1', ID_A)]), () => utiltsFile([s04('1', ID_A)])], ['APERAK', () => file([aperak('1', ID_A)]), () => file([aperak('2', ID_A)])]])
+  ('%s: negativ CONTRL på den senaste, och den första är orörd', async (_name, one, two) => {
+    s.deliver(one())
+    await s.runJob()
+    const before = await s.inbound(), sent = await answers(), effects = await business()
+    s.deliver(two())
+    await s.runJob()
+    const after = async () => (await answers()).map(row => row[1])
+    const expected = [...sent.map(row => row[1]), uci('4')[1]]
+    expect(await after()).toEqual(expected)
+    expect((await s.inbound()).filter(row => row.company_id !== null)).toEqual(before.filter(row => row.company_id !== null))
+    expect(await business()).toEqual(effects)
+    expect((await files()).at(-1)).toMatchObject({ company_id: null, match_status: 'interchange_file_rejected' })
+    await again()
+    expect(await after()).toEqual(expected)
+  }, 240_000)
+
+  it('ett CONTRL besvaras aldrig, inte heller med en använd referens', async () => {
+    s.deliver(file([contrl('1')]))
+    s.deliver(file([contrl('1')]))
+    await s.runJob()
+    expect(await s.outbound()).toEqual([])
+  }, 180_000)
 })
 
 describe('filer med kvittenser', () => {

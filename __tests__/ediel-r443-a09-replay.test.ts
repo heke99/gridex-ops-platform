@@ -82,6 +82,7 @@ const messages:Row[] = []
 const parses:Row[] = []
 const events:Row[] = []
 const effects:Row[] = []
+const cases:Row[] = []
 function store(name:string) {
   const filters:Row = {}
   let insert:Row|undefined, update:Row|undefined
@@ -112,12 +113,18 @@ function store(name:string) {
     }
     if(name==='ediel_message_events' && insert){events.push(insert);return []}
     if(name==='outbound_requests' && update){effects.push({filters,update});return []}
+    // Granskningen och ärendet för en avvisad fil.
+    if(name==='inbound_processing_jobs'||name==='ediel_unresolved_items') {
+      if(insert&&name==='ediel_unresolved_items')cases.push(insert)
+      return insert?[{id:insert.id}]:[]
+    }
     throw Error('Unexpected storage call '+name)
   }
   return {
     select(){return this},limit(){return this},order(){return this},
     eq(key:string,value:unknown){filters[key]=value;return this},
     is(key:string,value:unknown){filters[key]=value;return this},
+    in(){return this},
     insert(row:Row){insert=row;return this},update(row:Row){update=row;return this},
     async maybeSingle(){return {data:select()[0]??null,error:null}},
     async single(){return {data:select()[0],error:null}},
@@ -132,7 +139,7 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   const reversed = scenario === 'reversed'
   vi.clearAllMocks()
   saved=null
-  for(const rows of [mails,messages,parses,events,effects,observations,io.commits]) rows.length=0
+  for(const rows of [mails,messages,parses,events,effects,cases,observations,io.commits]) rows.length=0
   db=new PGlite()
   const actor=input.actorUserId,company=input.companyId,other=id(99)
   try {
@@ -235,15 +242,32 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   }
   if(reversed){
     mails.push(sourceMail(firstMail,'2026-10-01T08:00:00Z',51),sourceMail(input.inboundEmailMessageId,'2026-10-01T08:15:00Z',52))
-    await expect(run(input.inboundEmailMessageId)).rejects.toThrow('inbound_duplicate_original_pending')
-    expect(parses).toHaveLength(1)
-    expect([messages,events,effects,observations,io.commits]).toEqual([[],[],[],[],[]])
+    // Teknisk Ediel-anvisning s. 13 och 25: brevlådans tid visar att den här filen är den senaste. Den avvisas
+    // med negativ CONTRL, inget läses ur den och den första filen behandlas som vanligt.
+    expect(await run(input.inboundEmailMessageId)).toMatchObject({status:'manual_review',companyId:null,parseResultId:null})
+    const later=mails.find(mail=>mail.id===input.inboundEmailMessageId)!, kept=structuredClone(later)
+    expect(later).toMatchObject({company_id:null,match_status:'interchange_file_rejected',match_payload:{authorizesBusinessEffect:false,interchangeService:{ombudContrl:{
+      status:'planned',dispatch:'technical_endpoint_contrl',sent:false,outcome:'negative',rejectingDefectIds:['A-UNB-DUBBLETT']}}}})
+    const plan=(later.match_payload as {interchangeService:{ombudContrl:{rawPayload:string;rawPayloadSha256:string}}}).interchangeService.ombudContrl
+    expect(plan.rawPayloadSha256).toBe(digest(plan.rawPayload))
+    expect(tokenizeEdifact(plan.rawPayload).segments.filter(s=>s.tag==='UCI').map(s=>s.raw)).toEqual(['UCI+ORIGINAL+90001:ZZ:S+90002:ZZ:R+4'])
+    expect([parses,messages,events,effects,observations,io.commits]).toEqual([[],[],[],[],[],[]])
+    // Samma rad sparas igen när svaret har prövats.
+    expect(new Set(cases.map(row=>row.id)).size).toBe(1)
+    for(const row of cases)expect(row).toMatchObject({company_id:null,inbound_email_message_id:input.inboundEmailMessageId,status:'open'})
+    expect(await run(firstMail)).toMatchObject({status:'processed',companyId:input.companyId})
+    expect(later).toEqual(kept)
+    expect(observations.map(r=>r.classification)).toEqual(['first_reception'])
+    expect(effects).toMatchObject([{filters:{id:id(15),company_id:input.companyId},update:{status:'business_response_received'}}])
+    expect([messages.length,parses.length,io.commits.length]).toEqual([1,1,0])
+    expect(parses[0]).toMatchObject({validation_report:{interchangeService:{ombudContrl:{outcome:'positive',rejectingDefectIds:[]}}}})
     expect(io.smtp).not.toHaveBeenCalled()
+    return
   }
-  expect(await (reversed?run(firstMail):arrive(firstMail,'2026-10-01T08:00:00Z'))).toMatchObject({status:'processed',companyId:input.companyId})
+  expect(await arrive(firstMail,'2026-10-01T08:00:00Z')).toMatchObject({status:'processed',companyId:input.companyId})
   expect(effects).toMatchObject([{filters:{id:id(15),company_id:input.companyId},update:{status:'business_response_received'}}])
   const prior=JSON.parse(JSON.stringify(messages))
-  expect(await (reversed?run(input.inboundEmailMessageId):arrive(input.inboundEmailMessageId,'2026-10-01T08:15:00Z'))).toMatchObject({status:'protocol_response_prepared',companyId:input.companyId})
+  expect(await arrive(input.inboundEmailMessageId,'2026-10-01T08:15:00Z')).toMatchObject({status:'protocol_response_prepared',companyId:input.companyId})
   expect(observations.map(r=>[r.classification,r.isReplay])).toEqual([['first_reception',false],['protocol_duplicate',false]])
   const state={mails,messages,parses,events,effects,saved,commits:io.commits}
   await db.query('insert into proof_snapshot values ($1::jsonb)',[JSON.stringify(state)])
@@ -268,7 +292,7 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   expect((await db.query('select id from gridex_ediel_inbound_receptions.response_requests')).rows).toEqual([{id:observations[1].responseRequestId}])
   expect(saved).toEqual(persisted.saved)
   expect(effects).toEqual(persisted.effects)
-  expect(parses.slice(0,reversed?3:2)).toEqual(persisted.parses)
+  expect(parses.slice(0,2)).toEqual(persisted.parses)
   expect(events).toHaveLength(1)
   expect(effects).toHaveLength(1)
   expect(io.task).not.toHaveBeenCalled()
@@ -280,9 +304,8 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   for(const segment of ['DTM+178:202610010915:203','RFF+ACW:DOC','ERC+40::260','FTX+AAO++103::260+Dubblett av meddelandet',
     'RFF+Z07:735123456789012345','RFF+LI:ORIGINAL-LI']) expect(draft).toContain(segment)
   const order=[firstMail,input.inboundEmailMessageId,input.inboundEmailMessageId]
-  if(reversed)order.unshift(input.inboundEmailMessageId)
   expect(parses.map(row=>row.inbound_email_message_id)).toEqual(order)
-  const firstIndex=reversed?1:0
+  const firstIndex=0
   for(const [index,row] of parses.entries()){
     const report=row.validation_report as {interchangeService:{ombudContrl:{rawPayload:string;rawPayloadSha256:string}}}
     const plan=report.interchangeService.ombudContrl
@@ -294,7 +317,7 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   }
   const bytes=(row:Row)=>(row.validation_report as {interchangeService:{ombudContrl:{rawPayload:string}}}).interchangeService.ombudContrl.rawPayload
   const duplicates=parses.filter(row=>row.inbound_email_message_id===input.inboundEmailMessageId)
-  expect(duplicates).toHaveLength(reversed?3:2)
+  expect(duplicates).toHaveLength(2)
   expect(new Set(duplicates.map(bytes)).size,'CONTRL draft for same duplicate after +17 min').toBe(1)
   // The protected retry may use just the time of the prior qualified plan.
   // Never reuse raw bytes or proceed to the business or 103 ports on drift.
@@ -312,7 +335,7 @@ it.each(['ordered', 'reversed', 'unqualified'])('PROV.A09 and SC014 preserve the
   stored.ombudContrl = retained
   // Replaying the first mail after the duplicate arrived now finds a second
   // UNB. Conversely the earlier mail may disappear from the live lookup.
-  if(!reversed)await expect(run(firstMail)).rejects.toThrow('inbound_reuse_source_changed')
+  await expect(run(firstMail)).rejects.toThrow('inbound_reuse_source_changed')
   mails.splice(mails.findIndex(mail => mail.id === firstMail), 1)
   await expect(run(input.inboundEmailMessageId)).rejects.toThrow('inbound_reuse_source_changed')
   expect(parses).toHaveLength(order.length)
