@@ -438,12 +438,23 @@ async function checkAlarmClaim(
 }
 
 async function isCurrentManualRetry(row: TenantEmailOutboxRow) {
-  const { data: log, error } = await supabaseService.from('communication_logs').select('recipient_email,metadata')
+  const { data: log, error } = await supabaseService.from('communication_logs')
+    .select('recipient_email,metadata,status,provider_message_id,sent_at,delivered_at,bounced_at,complained_at')
     .eq('company_id', row.company_id).eq('id', row.communication_log_id).maybeSingle();
   if (error) throw error;
-  const revision = log?.metadata?.company_email_revision;
-  return !!log && clean(log.recipient_email)?.toLowerCase() === clean(row.to_email)?.toLowerCase() &&
-    (revision == null || revision === row.id);
+  if (!log || clean(log.recipient_email)?.toLowerCase() !== clean(row.to_email)?.toLowerCase()) return false;
+  const revision = log.metadata?.company_email_revision;
+  if (revision != null) return revision === row.id;
+
+  // Older log rows were reused without an outbox revision. A matching
+  // address alone does not establish that this is the remaining attempt.
+  if (log.provider_message_id || log.sent_at || log.delivered_at || log.bounced_at || log.complained_at ||
+      ['sent', 'delivered', 'bounced', 'complained'].includes(log.status)) return false;
+  const sibling = await supabaseService.from('tenant_email_outbox').select('id')
+    .eq('company_id', row.company_id).eq('communication_log_id', row.communication_log_id)
+    .neq('id', row.id).in('status', ['queued', 'processing', 'delivery_uncertain', 'sent']).limit(1).maybeSingle();
+  if (sibling.error) throw sibling.error;
+  return !sibling.data;
 }
 
 async function claimRow(
@@ -527,11 +538,25 @@ async function linkReceipt(receipt: StoredReceipt) {
     if (saved.data) return saved.data as CommunicationLog;
     return markCommunicationSent(logId, messageId, companyId, sentAt, receipt.id);
   });
-  if (!sentLog) return;
-  try {
-    await emitCommunicationSentDomainEvents(sentLog, { source: 'email_outbox' });
-  } catch (error) {
-    console.warn('[email-outbox] sent event failed', safeError(error));
+  if (sentLog) {
+    try {
+      await emitCommunicationSentDomainEvents(sentLog, { source: 'email_outbox' });
+    } catch (error) {
+      console.warn('[email-outbox] sent event failed', safeError(error));
+    }
+  } else {
+    // A previous attempt can have saved the log but failed to apply an early
+    // webhook. Resume only this receipt, without emitting another sent event.
+    const linked = await supabaseService.from('communication_logs').select('id')
+      .eq('company_id', companyId).eq('id', logId).eq('provider', 'resend')
+      .eq('provider_message_id', messageId).maybeSingle();
+    if (linked.error) throw linked.error;
+    if (!linked.data) return;
+    const pending = await supabaseService.from('communication_log_events').select('id')
+      .eq('provider', 'resend').eq('provider_message_id', messageId).is('processed_at', null)
+      .limit(1).maybeSingle();
+    if (pending.error) throw pending.error;
+    if (!pending.data) return;
   }
   try {
     const { replayPendingResendEventsForMessage } = await import("./resendWebhookEvents");

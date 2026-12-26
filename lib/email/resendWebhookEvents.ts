@@ -514,6 +514,14 @@ export async function processResendWebhookEvent(
   event: WebhookEventPayload,
   headers: ResendWebhookHeaders
 ): Promise<ProcessResult> {
+  return applyResendWebhookEvent(event, headers, true)
+}
+
+async function applyResendWebhookEvent(
+  event: WebhookEventPayload,
+  headers: ResendWebhookHeaders,
+  recheckAfterInsert: boolean
+): Promise<ProcessResult> {
   const eventType = String(event.type)
   const known = KNOWN_EVENT_TYPES.has(eventType)
   const providerMessageId = emailIdFromEvent(event)
@@ -553,6 +561,10 @@ export async function processResendWebhookEvent(
   // duplicate; replayPendingResendEventsForMessage applies it once the sender
   // stores the id. Unmatched events never change any tenant row.
   if (known && providerMessageId && !log && !manualOutbox) {
+    // The sender may have linked the receipt and already replayed an empty
+    // queue between our lookup and INSERT. Recheck once after the event is
+    // durable. The normal duplicate check also covers a concurrent replay.
+    if (recheckAfterInsert && !existing && eventRowId) return applyResendWebhookEvent(event, headers, false)
     return {
       ok: true,
       eventType,
