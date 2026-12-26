@@ -14,7 +14,8 @@ export type CustomerMoney = {
 }
 export type LedgerRow = { id: string; kind: string; amountOre: string; periodMonth: string | null; invoiceId: string | null; invoiceNumber: string | null; reason: string | null; bookedBy: string | null; bookedAt: string }
 export type CustomerBalance = CustomerMoney & { history: LedgerRow[]; payouts: Payout[] }
-export type PayoutOverview = { companyId: string; hiddenCustomers: number; customers: CustomerMoney[]; payouts: Payout[] }
+export type PayoutOverview = { companyId: string; hiddenCustomers: number; customers: CustomerMoney[]; payouts: Payout[]; finishedPayouts: number }
+export type ApprovedPayouts = { payouts: Payout[]; count: number; ore: string; hiddenCount: number }
 export type WithoutInvoice = { companyId: string; customerId: string; billingMonth: string; sha256: string; approved: boolean; balanceOre: string
   parts: Array<{ periodMonth: string; productionOre: string; feeOre: string; form: string }>; notices: Array<{ code: string }> }
 
@@ -65,6 +66,24 @@ export async function readPayoutOverview(companyId: string, actorUserId: string)
   if (value.companyId !== companyId || !Array.isArray(value.customers) || !Array.isArray(value.payouts) || [...value.customers, ...value.payouts].some(row => row.companyId !== companyId)) throw new Error('production_balance_scope_invalid')
   return value
 }
+type ApprovedPage = { companyId: string; totalCount: number; totalOre: string; rows: Payout[]; hiddenCount: number; hiddenOre: string; next: string | null }
+/** Alla godkända utbetalningar, sida för sida. Antal och summa måste stämma med databasen, annars lämnas ingen lista ut. */
+export async function readApprovedPayouts(companyId: string, actorUserId: string): Promise<ApprovedPayouts> {
+  // Någon kan godkänna eller betala medan sidorna läses. Då läses allt om från början.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const payouts = new Map<string, Payout>()
+    let after: string | null = null, seen = 0, ore = BigInt(0), hiddenCount = 0, count = 0, total = '0', steady = true
+    do {
+      const page: ApprovedPage = await selfBillingRpc<ApprovedPage>('ediel_production_approved_payouts_v1', { p_company_id: companyId, p_actor_user_id: actorUserId, p_after_id: after })
+      if (page.companyId !== companyId || !Array.isArray(page.rows) || page.rows.some(row => row.companyId !== companyId || row.status !== 'approved') || (page.next !== null && after !== null && page.next <= after)) throw new Error('production_balance_scope_invalid')
+      if (after === null) { count = page.totalCount; total = page.totalOre } else if (page.totalCount !== count || page.totalOre !== total) steady = false
+      for (const row of page.rows) { payouts.set(row.id, row); ore += BigInt(row.amountOre) }
+      seen += page.rows.length + page.hiddenCount; hiddenCount += page.hiddenCount; ore += BigInt(page.hiddenOre); after = page.next
+    } while (after !== null && steady)
+    if (steady && seen === count && payouts.size + hiddenCount === count && String(ore) === total) return { payouts: [...payouts.values()], count, ore: total, hiddenCount }
+  }
+  throw new Error('production_payout_list_incomplete')
+}
 export async function readCustomerBalance(companyId: string, actorUserId: string, customerId: string): Promise<CustomerBalance> {
   const value = await selfBillingRpc<CustomerBalance>('ediel_production_customer_balance_v1', { p_company_id: companyId, p_actor_user_id: actorUserId, p_customer_id: customerId })
   if (value.companyId !== companyId || value.customerId !== customerId || !Array.isArray(value.history) || value.payouts.some(row => row.companyId !== companyId || row.customerId !== customerId)) throw new Error('production_balance_scope_invalid')
@@ -85,9 +104,10 @@ const cell = (value: string | null) => {
 }
 export const csvLine = (row: ReadonlyArray<string | null>) => row.map(cell).join(';')
 /** Godkända utbetalningar som bolaget ska betala i sin bank. Hela kontonumret finns aldrig här. */
-export function payoutsCsv(overview: Pick<PayoutOverview, 'payouts'>): string {
-  const rows = overview.payouts.filter(payout => payout.status === 'approved')
+export function payoutsCsv({ payouts, hiddenCount }: Pick<ApprovedPayouts, 'payouts' | 'hiddenCount'>): string {
+  const rows = payouts.filter(payout => payout.status === 'approved')
   return [['Referens', 'Kund', 'Belopp kr', 'Betalas senast', 'Kontots sista siffror', 'Orsak', 'Godkänd av'],
-    ...rows.map(p => [p.id, p.name ?? '', kronorFromOre(p.amountOre), p.dueOn ?? '', p.accountLastDigits ?? '', PAYOUT_REASON_TEXT[p.reason], p.approvedBy ?? ''])]
+    ...rows.map(p => [p.id, p.name ?? '', kronorFromOre(p.amountOre), p.dueOn ?? '', p.accountLastDigits ?? '', PAYOUT_REASON_TEXT[p.reason], p.approvedBy ?? '']),
+    ...(hiddenCount ? [['', `OBS: ${hiddenCount} godkända utbetalningar till skyddade kunder saknas i listan. Du har inte behörighet att se dem.`, '', '', '', '', '']] : [])]
     .map(csvLine).join('\r\n')
 }

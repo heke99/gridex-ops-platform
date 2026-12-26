@@ -295,6 +295,7 @@ export const CASES: Record<string, Case | Case[]> = {
   ediel_production_without_invoice_v1: { args: () => ({ p_billing_month: '2026-12', p_approve_sha256: null }), prepare: () => unbooked },
   ediel_production_month_report_v1: { args: () => ({ p_month: '2026-12' }) },
   // Uppgiften om specifikationen finns för fakturan i båda bolagen.
+  ediel_production_approved_payouts_v1: { args: () => ({ p_after_id: null, p_limit: 500 }), prepare: () => proposed },
   ediel_production_specifications_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_write: false }), prepare: () => specification },
   ediel_mark_production_specification_v1: { args: pick => ({ p_item_id: pick('customer_invoices'), p_method: 'paper', p_email_log_id: null }), prepare: () => specification },
   gridex_read_portal_production_day_v1: statement,

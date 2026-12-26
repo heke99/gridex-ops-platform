@@ -1,6 +1,7 @@
 import AdminHeader from '@/components/admin/AdminHeader'
 import CompensationFields, { CompensationNotes } from '@/components/admin/production/company/CompensationFields'
 import MonthReportSection from '@/components/admin/production/company/MonthReportSection'
+import { pageFrom } from '@/components/admin/production/company/PageLinks'
 import PayoutSection, { WithoutInvoiceSection } from '@/components/admin/production/company/PayoutSection'
 import SelfBillingFields, { selfBillingFormClass } from '@/components/admin/production/company/SelfBillingFields'
 import SettingsForm from '@/components/admin/production/company/SettingsForm'
@@ -38,7 +39,7 @@ function examplePrice(settings: ProductionSettings | null, compensation: Compens
     feeVatPercent: compensation?.feeVatPercent ?? '25', feeVatConfirmed: Boolean(compensation?.feeVatConfirmedBy), quarterHour: model?.kind === 'quarter_hour', negativePrice: model?.negativePrice === 'pay_negative' ? 'pay_negative' : 'floor_zero' }
 }
 
-export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[]; rapport?: string | string[] }> } = {}) {
+export default async function ProductionPage({ searchParams }: { searchParams?: Promise<{ manad?: string | string[]; rapport?: string | string[]; utbetalningar?: string | string[]; specifikationer?: string | string[] }> } = {}) {
   const admin = await requireAnyPermissionServer(['billing_underlay.read', 'billing.settings.manage'])
   const { companyId } = await resolveAdminSelectedCompanyReadScope(admin, { allowMissing: true })
   const header = <AdminHeader title="Produktion" subtitle="Så får era kunder betalt för elen de producerar. Ni bestämmer själva." userEmail={admin.email} />
@@ -47,7 +48,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
   const asked = await searchParams
   // En felskriven månad visar förra månaden.
   const monthFrom = (value: unknown) => { try { return parseBillingMonth(String(value)).value } catch { return previousStockholmBillingMonth() } }
-  const month = monthFrom(asked?.manad), reportMonth = monthFrom(asked?.rapport)
+  const month = monthFrom(asked?.manad), reportMonth = monthFrom(asked?.rapport), payoutPage = pageFrom(asked?.utbetalningar), specificationPage = pageFrom(asked?.specifikationer)
   const actor = admin.userId, today = stockholmDateForInstant(new Date())
   // Varje del läses för sig. Den som saknar behörighet till en del ser ändå resten.
   const [company, settlement, history, settings, compensation, selfBilling, overview, waiting, report, retention, specifications, canWrite, canPay] = await Promise.all([
@@ -56,7 +57,7 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
     selfBillingRpc<Configuration>('ediel_read_self_billing_v1', { p_company_id: companyId, p_actor_user_id: actor }).catch(() => null),
     readPayoutOverview(companyId, actor).catch(() => null), readProductionWithoutInvoice(companyId, actor, month).catch(() => null),
     readMonthReport(companyId, actor, reportMonth).catch(() => null), readProductionRetention(companyId, actor).catch(() => null),
-    readSpecifications({ companyId, actorUserId: actor }).catch(() => null),
+    readSpecifications({ companyId, actorUserId: actor }, null, false, specificationPage).catch(() => null),
     canPresentOperationalAction(['billing.settings.manage'], companyId), canPresentOperationalAction(['billing_underlay.export'], companyId),
   ])
   const price = examplePrice(settings, compensation), names = new Map((overview?.customers ?? []).flatMap(c => c.name ? [[c.customerId, c.name] as const] : []))
@@ -106,9 +107,9 @@ export default async function ProductionPage({ searchParams }: { searchParams?: 
         </section>
 
         <WithoutInvoiceSection rows={waiting} month={month} names={names} companyId={companyId} canWrite={canPay} />
-        <PayoutSection overview={overview} companyId={companyId} canWrite={canPay} />
+        <PayoutSection page={payoutPage} overview={overview} companyId={companyId} canWrite={canPay} />
         <MonthReportSection report={report} month={reportMonth} retention={retention} />
-        <SpecificationSection list={specifications} companyId={companyId} canWrite={canPay} />
+        <SpecificationSection page={specificationPage} list={specifications} companyId={companyId} canWrite={canPay} />
 
         <section id="texter" className={`${card} text-sm`}>
           <h2 className={title}>Texter till kunden</h2>

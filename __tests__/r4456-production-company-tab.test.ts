@@ -16,6 +16,7 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: { rpc: async (name: 
   if (answer instanceof Error) return { data: null, error: { message: answer.message } }
   return { data: typeof answer === 'function' ? answer(args) : answer ?? null, error: null }
 } } }))
+vi.mock('@/lib/email/communicationLogs', () => ({ findCommunicationLogByIdempotencyKey: async () => null, createCommunicationLog: async () => { throw new Error('inget mejl här') } }))
 vi.mock('@/components/admin/AdminHeader', () => ({ default: () => null }))
 vi.mock('@/lib/admin/actionPresentation', () => ({ canPresentOperationalAction: async () => io.write }))
 vi.mock('@/lib/admin/guards', () => ({ requireAdminActionAccess: async () => { if (io.denied) throw new Error('nekad'); return { userId: 'actor' } } }))
@@ -66,7 +67,7 @@ beforeEach(() => {
     ediel_read_production_settlement_settings_v1: settlement, ediel_production_settlement_history_v1: [], ediel_read_compensation_settings_v1: null,
     ediel_read_production_settings_v1: { today: '2026-12-25', open: true, decisions: [], terms: { receipt_terms: terms, production_contract: terms }, offerGaps: [], supplyStartGaps: [], shutdown: { counts: {}, missingFlows: [] } },
     ediel_read_self_billing_v1: { settings: null, agreement: null, series: null },
-    ediel_production_payout_overview_v1: { companyId: A, hiddenCustomers: 0, customers: [money], payouts: [payout] }, ediel_production_without_invoice_v1: [waiting],
+    ediel_production_payout_overview_v1: { companyId: A, hiddenCustomers: 0, customers: [money], payouts: [payout], finishedPayouts: 0 }, ediel_production_without_invoice_v1: [waiting],
     ediel_production_customer_balance_v1: { ...money, history: [{ id: 'h', kind: 'opening', amountOre: '12345', periodMonth: null, invoiceId: null, invoiceNumber: null, reason: 'Gammalt system', bookedBy: 'P', bookedAt: '2026-12-01T00:00:00Z' }], payouts: [] },
     ediel_save_production_settlement_settings_v1: { id: 'x', replayed: false }, ediel_save_production_terms_v1: 'x', ediel_save_self_billing_terms_v1: { id: 'x', replayed: false, termVersions: 2 },
   }
@@ -150,9 +151,12 @@ describe('fliken Produktion', () => {
     expect(html).not.toContain('Främmande'); expect(html).not.toContain('75,01')
   })
   it('lämnar ut en betalningslista med bara godkända rader och inga formler', async () => {
-    io.answers.ediel_production_payout_overview_v1 = { companyId: A, hiddenCustomers: 0, customers: [], payouts: [payout, { ...payout, id: 'p2', status: 'proposed', name: 'Väntar' }] }
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }
     const csv = await (await exportPayouts()).text()
-    expect(csv).toContain(`"'=Kund; Ett";123,45;2027-01-25;1234;Slutavräkning`); expect(csv).not.toContain('Väntar')
+    expect(csv).toContain(`"'=Kund; Ett";123,45;2027-01-25;1234;Slutavräkning`); expect(csv.split('\r\n')).toHaveLength(2)
+    // En rad som fattas ger ingen fil.
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 2, totalOre: '12345', rows: [payout], hiddenCount: 0, hiddenOre: '0', next: null }; expect((await exportPayouts()).status).toBe(409)
+    io.answers.ediel_production_approved_payouts_v1 = { companyId: A, totalCount: 1, totalOre: '12345', rows: [{ ...payout, status: 'proposed' }], hiddenCount: 0, hiddenOre: '0', next: null }; await expect(exportPayouts()).rejects.toThrow('production_balance_scope_invalid')
     io.denied = true
     await expect(exportPayouts()).rejects.toThrow('nekad')
   })
@@ -287,17 +291,25 @@ describe('specifikationer att skicka', () => {
   const invoice = '34000000-0000-4000-8000-000000000001'
   const row = { companyId: A, itemId: invoice, invoiceId: invoice, exportItemId: null, paperOnly: false, settled: false, documents: [], payouts: [], customerId: CUSTOMER, customerNumber: '1', name: 'Kund Ett', invoiceNumber: 'F1', billingMonth: '2026-11', done: false, closedBy: null, emailLogId: null, emailState: null, tries: 0,
     method: null, email: 'kund@example.test', recipient: 'Kund <Ett>', street: 'Provgatan 1', postalCode: '111 11', city: 'Provstad' }
-  const list = (patch: object = {}, company = A) => ({ companyId: company, hiddenCustomers: 1, rows: [{ ...row, companyId: company, ...patch }] })
+  const list = (patch: object = {}, company = A) => ({ companyId: company, hiddenCustomers: 1, total: 1, rows: [{ ...row, companyId: company, ...patch }] })
   const page = async (patch: object = {}) => { io.answers.ediel_production_specifications_v1 = list(patch); const html = await show(await ProductionPage()); return html.slice(html.indexOf('id="specifikationer"'), html.indexOf('id="texter"')) }
   it('visar mejlknappen bara när kunden har en giltig adress', async () => {
-    const ready = await page(); expect(ready).toContain('Skicka med e-post'); expect(ready).toContain('Skickas till kund@example.test.'); expect(ready).toContain('Jag har skickat den med post'); expect(ready).toContain(`/admin/billing/production/specifikation/${invoice}`); expect(ready).toContain('1 skyddade kunder visas inte för dig.')
+    const ready = await page(); expect(ready).toContain('Skicka med e-post'); expect(ready).toContain('Skickas till kund@example.test.'); expect(ready).toContain('Jag har skickat den med post'); expect(ready).toContain(`/admin/billing/production/specifikation/${invoice}`); expect(ready).toContain('1 skyddade kunder visas inte för dig på den här sidan.')
     for (const patch of [{ email: null }, { email: 'fel' }, { method: 'paper' }, { paperOnly: true }]) { const html = await page(patch); expect(html).not.toContain('Skicka med e-post'); expect(html).toContain('skicka den med post') }
     const queued = await page({ emailLogId: 'x', emailState: 'queued' }); expect(queued).toContain('Mejlet är på väg.'); expect(queued).not.toContain('<button')
     io.write = false; expect(await page()).not.toContain('<button')
     // Ett svar från ett annat bolag visas aldrig.
     io.answers.ediel_production_specifications_v1 = list({}, B); expect(await show(await ProductionPage())).toContain('Listan kunde inte läsas')
   })
+  it('har sidor när listorna är långa, och öppnar rätt sida', async () => {
+    io.answers.ediel_production_specifications_v1 = { ...list(), total: 205 }
+    io.answers.ediel_production_payout_overview_v1 = { companyId: A, hiddenCustomers: 0, customers: [], finishedPayouts: 0, payouts: Array.from({ length: 101 }, (_, i) => ({ ...payout, id: `p${i}`, name: `Mottagare ${i}.` })) }
+    const first = await show(await ProductionPage()); expect(first).toContain('205 totalt. Sida 1 av 3.'); expect(first).toContain('?specifikationer=2#specifikationer'); expect(first).toContain('101 totalt. Sida 1 av 2.'); expect(first).toContain('Mottagare 99.'); expect(first).not.toContain('Mottagare 100.')
+    const second = await show(await ProductionPage({ searchParams: Promise.resolve({ specifikationer: '2', utbetalningar: '2' }) })); expect(second).toContain('Sida 2 av 3.'); expect(second).toContain('Mottagare 100.'); expect(second).not.toContain('Mottagare 99.')
+    expect(args('ediel_production_specifications_v1').map(call => call.p_page)).toEqual([1, 2])
+  })
   it('skickar bara för det valda bolaget och med behörighet', async () => {
+    io.answers.ediel_production_specifications_v1 = list(); io.answers.gridex_acquire_automation_lock = true
     io.answers.ediel_mark_production_specification_v1 = { companyId: A, itemId: invoice, existing: false }
     const paper = { item_id: invoice, method: 'paper' }
     expect(await sendSpecificationAction(idle, form(paper))).toMatchObject({ status: 'saved' }); expect(args('ediel_mark_production_specification_v1')).toEqual([{ p_company_id: A, p_actor_user_id: 'actor', p_item_id: invoice, p_method: 'paper', p_email_log_id: null }])
