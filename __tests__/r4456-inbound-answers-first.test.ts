@@ -192,3 +192,29 @@ it('efter en sista lagring på 45 s startar inga fler förberedelser vid 265 s',
     expect(ports.rpc.mock.calls.filter(([name]) => name === rpc)).toHaveLength(1)
   }
 })
+
+it.each([
+  [199_000, 2_000, 201_000],
+  [200_000, 20_000, 200_000],
+  [219_000, 2_000, 219_000],
+  [285_000, 20_000, null],
+] as const)('väntande mejlkopior delar körningens fasta tidsgräns när %i ms har gått', async (spent, delay, firstTurn) => {
+  const address = 'svar@example.invalid'
+  vi.stubEnv('EDIEL_SMTP_FROM', address)
+  ports.mailboxes.mockResolvedValue([{ id: mailboxId, company_id: null, environment: 'production', email_address: address }])
+  const mail = await import('@/lib/inbound-mail/interchangeReferenceReuse')
+  const list = vi.spyOn(mail, 'listSameMail').mockImplementation(async () => {
+    vi.setSystemTime(Date.now() + delay)
+    return [{ id: id(8), mailbox_id: mailboxId, environment: 'production', company_id: null,
+      updated_at: new Date().toISOString(), match_payload: { sameMailAnswerPending: true } }]
+  })
+  const original = vi.spyOn(mail, 'originalOfSameMail').mockResolvedValue(null)
+  try {
+    const { lastTurn, turns, used } = await round([id(7)], { turn: 45_000, answer: spent })
+    expect(turns).toBe(firstTurn === null ? 0 : 1)
+    if (firstTurn !== null) expect(lastTurn).toBe(firstTurn)
+    expect(used).toBeLessThan(300_000)
+    expect(list).toHaveBeenCalledTimes(spent < 200_000 ? 1 : 0)
+    expect(original).not.toHaveBeenCalled()
+  } finally { list.mockRestore(); original.mockRestore(); vi.unstubAllEnvs() }
+})

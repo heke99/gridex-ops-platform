@@ -354,11 +354,14 @@ export async function runInboundEdielMailEngine(
   const replyBox = scheduled && environment && from && !input.companyId && !input.replayPlatformHistory
     ? configuredMailboxes.find(box => box.environment === environment && box.email_address?.trim().toLowerCase() === from)
     : undefined;
-  if (input.actorUserId && (replyBox || allInboundEmailMessageIds.length > 0)) {
+  // Kopior kan få tid även efter en lång svarskö, men aldrig använda de extra 20 s som första E66-turen har.
+  const sameMailUntil = scheduled
+    ? Math.min(engineStarted + E66_ROUNDS_BUDGET_MS, Math.max(answersUntil, Date.now() + 20_000))
+    : Infinity;
+  if (input.actorUserId && (replyBox || allInboundEmailMessageIds.length > 0) && Date.now() < sameMailUntil) {
     try {
       const { answerSameMail } = await import("@/lib/inbound-mail/answerSameMail");
-      autoProcessErrors.push(...await answerSameMail(allInboundEmailMessageIds, input.actorUserId,
-        scheduled ? Math.max(answersUntil, Date.now() + 20_000) : undefined,
+      autoProcessErrors.push(...await answerSameMail(allInboundEmailMessageIds, input.actorUserId, sameMailUntil,
         replyBox && environment ? { mailboxId: replyBox.id, companyId: replyBox.company_id, environment } : undefined));
     } catch (error) {
       autoProcessErrors.push(`same-mail: ${describeAutoProcessError(error)}`);
