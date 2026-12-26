@@ -22,6 +22,10 @@ BEGIN
   wanted := replace(body, '  v_latest uuid;', $new$  v_latest uuid;
   v_manual boolean := p_response_payload ? 'decidedContrlId';
   v_contrl record;
+  v_case_id uuid;
+  v_actor uuid;
+  v_notice jsonb;
+  v_action text;
   v_reject_source boolean := false;$new$);
   -- När målet är filen själv är målets id och filens id samma. Även då krävs alla tre id,
   -- och beslutets sparade mål måste vara exakt den filen.
@@ -42,7 +46,8 @@ BEGIN
     -- När målet är en begäran är den redan låst. Lås även filen fram till avvisningen.
     BEGIN
     SELECT a.message_received_at, r.source_type, r.source_id, r.request_type, r.created_at, r.sent_at,
-           r.customer_id, r.site_id, r.metering_point_id, m.switch_request_id, m.grid_owner_data_request_id,
+           m.customer_id, m.site_id, m.metering_point_id, m.switch_request_id, m.grid_owner_data_request_id,
+           m.message_code, m.original_message_id, m.outbound_request_id, a.id AS ack_id, i.payload #>> '{decision,decidedBy}' AS decided_by,
            i.payload #> '{context,outboundMatch,candidates}' AS candidates,
            m.contrl_status = 'rejected' AND m.ack_outcome = 'negative' AND m.related_message_id = a.id AS applied
       INTO v_contrl
@@ -98,7 +103,44 @@ BEGIN
     IF v_contrl.applied AND (v_status IS NULL OR v_status = 'syntax_rejected') THEN RETURN 'applied'; END IF;
     p_failed_at := v_contrl.message_received_at;
 
-    -- Bara en träff på begäran har en följdändring. Den sparade och den nuvarande
+    -- Z03C är kopplad till kundärendet genom filen, även vid direktträff.
+    -- Avvisningen gäller annulleringen. Själva bytet behåller sitt utfall.
+    IF v_contrl.message_code = 'Z03' AND v_contrl.original_message_id IS NOT NULL AND v_contrl.switch_request_id IS NOT NULL THEN
+      BEGIN
+        SELECT c.id INTO STRICT v_case_id
+          FROM public.customer_cases c JOIN public.supplier_switch_requests s
+            ON s.company_id = c.company_id AND s.id = c.supplier_switch_request_id AND s.customer_id = c.customer_id
+         WHERE c.company_id = p_company_id AND c.customer_id = v_contrl.customer_id
+           AND c.cancellation_ediel_message_id = v_latest AND s.id = v_contrl.switch_request_id
+           AND s.outbound_z03_message_id::text = v_contrl.original_message_id
+           AND s.site_id = v_contrl.site_id AND s.metering_point_id = v_contrl.metering_point_id
+           AND s.status NOT IN ('cancelled_before_start','completed','rejected','failed')
+           AND (c.site_id IS NULL OR c.site_id = s.site_id) AND (c.metering_point_id IS NULL OR c.metering_point_id = s.metering_point_id)
+           AND c.cancellation_required AND c.cancellation_status IN ('draft_created','sent')
+           AND c.status NOT IN ('resolved','closed','cancelled') AND c.resolved_at IS NULL AND c.closed_at IS NULL
+         FOR UPDATE OF c NOWAIT FOR SHARE OF s NOWAIT;
+      EXCEPTION WHEN no_data_found THEN NULL;
+                WHEN too_many_rows THEN RETURN 'status_mismatch';
+      END;
+      IF v_case_id IS NOT NULL THEN
+        v_actor := v_contrl.decided_by::uuid;
+        IF v_actor IS NULL THEN RETURN 'status_mismatch'; END IF;
+        -- En direktträff ändrar inte begäran men får inte passera ett senare besked eller utskick.
+        IF v_status IS NULL AND v_contrl.outbound_request_id IS NOT NULL THEN
+          PERFORM FROM public.outbound_requests r
+           WHERE r.company_id = p_company_id AND r.id = v_contrl.outbound_request_id AND r.acknowledged_at IS NULL
+             AND (r.customer_id,r.site_id,r.metering_point_id) IS NOT DISTINCT FROM (v_contrl.customer_id,v_contrl.site_id,v_contrl.metering_point_id)
+             AND (r.status IN ('queued','prepared','sent') OR (r.status = 'waiting_attention' AND r.failure_reason = 'Ediel-kvittens saknas'))
+             AND v_latest = (SELECT f.id FROM public.ediel_messages f
+               WHERE f.company_id = r.company_id AND f.outbound_request_id = r.id AND f.direction = 'outbound'
+                 AND f.message_family NOT IN ('CONTRL','APERAK','UTILTS_ERR')
+               ORDER BY f.message_sent_at DESC NULLS LAST, f.id DESC LIMIT 1)
+           FOR SHARE NOWAIT;
+          IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
+        END IF;
+      END IF;
+    END IF;
+    -- Bara en träff på begäran får ändra dess källa. Den sparade och den nuvarande
     -- kopplingen måste stämma, också om källan har fått ett nytt utskick.
     IF v_status IS NOT NULL AND (v_contrl.source_type IN ('supplier_switch_request','grid_owner_data_request')
        OR v_contrl.candidates #>> '{0,source_type}' IN ('supplier_switch_request','grid_owner_data_request')) THEN
@@ -146,6 +188,23 @@ $new$ || guard);
            failure_reason = 'Negativ CONTRL (UCI/0083=4) mottagen via canonical inbound engine.', updated_at = now()
      WHERE company_id = p_company_id AND id = v_latest AND direction = 'outbound';
     IF NOT FOUND THEN RETURN 'status_mismatch'; END IF;
+    IF v_case_id IS NOT NULL THEN
+      v_notice := jsonb_build_object('ackMessageId',v_contrl.ack_id,'ackFamily','CONTRL','outcome','negative',
+        'finalAckReached',false,'processedAt',clock_timestamp(),'manualContrl',true);
+      v_action := 'Annulleringen fick negativ kvittens. Kontrollera feltext, kontakta nätägare och håll fakturering blockerad.';
+      UPDATE public.customer_cases c
+         SET status = 'manual_follow_up', cancellation_status = 'rejected', billing_blocked = true, billing_manual_review = true,
+             next_action = v_action, metadata = c.metadata || jsonb_build_object('cancellationAck',v_notice),
+             updated_by = v_actor, updated_at = clock_timestamp()
+       WHERE c.company_id = p_company_id AND c.id = v_case_id;
+      IF NOT FOUND THEN RAISE EXCEPTION 'decided_contrl_case_update_required'; END IF;
+      INSERT INTO public.customer_case_events(company_id,customer_case_id,customer_id,event_type,event_status,message,payload,created_by)
+      VALUES (p_company_id,v_case_id,v_contrl.customer_id,'cancellation_ack_rejected','error',v_action,v_notice,v_actor);
+      INSERT INTO public.audit_logs(company_id,actor_user_id,entity_type,entity_id,action,new_values,metadata)
+      VALUES (p_company_id,v_actor,'customer_case',v_case_id::text,'cancellation_ack_rejected',
+        jsonb_build_object('customerCaseId',v_case_id,'cancellationEdielMessageId',v_latest,'ackMessageId',v_contrl.ack_id,
+          'outcome','negative','finalAckReached',false),jsonb_build_object('customer_id',v_contrl.customer_id));
+    END IF;
     IF v_status IS NULL THEN RETURN 'applied'; END IF;
     IF v_reject_source THEN
       IF v_contrl.source_type = 'supplier_switch_request' THEN
