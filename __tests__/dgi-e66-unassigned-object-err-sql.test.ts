@@ -24,6 +24,15 @@ const sqlConstant = (name: string) => {
   return literal.replaceAll("''", "'")
 }
 
+/** Läsningen av uppdragen före 25.21. Migreringen nekar om texten inte är exakt den som fanns då. */
+function grantSetBeforeSharing(): string {
+  const schema = fs.readFileSync(path.join(root, 'supabase/schema.sql'), 'utf8')
+  const start = schema.indexOf('CREATE FUNCTION gridex_ediel_ack_replay.current_service_grant_set_v2(')
+  return schema.slice(start, schema.indexOf('\n$$;', start) + 4)
+    .replace('DECLARE candidate uuid; sharing jsonb;', 'DECLARE candidate uuid;')
+    .replace(/ -- r4456 25\.21:[^\n]*\n IF cardinality\(candidates\)=0 THEN\n  sharing:=[\s\S]*?END IF;\n END IF;\n/, '')
+}
+
 describe('G2-DGI-HOLD i databasen', () => {
   it('ändrar bara grenen utan kvalificerande uppdrag', () => {
     const preCapture = execFileSync('git', ['show', `${PRE_PENDING_HOLD_CAPTURE}:supabase/schema.sql`], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -67,6 +76,10 @@ describe('G2-DGI-HOLD i databasen', () => {
       expect(await body()).toBe(before.replace(oldBranch, newBranch))
       for (const file of ['20270120190002_late_periodic_reason', '20270120190003_renewed_periodic_reason', '20270120190004_periodic_customer_change'])
         await db.exec(fs.readFileSync(path.join(root, 'supabase/migrations', file + '.sql'), 'utf8'))
+      // 25.21 ändrar samma funktion en gång till och samtidigt läsningen av uppdragen, som därför läggs in i sin form före.
+      const sharing = fs.readFileSync(path.join(root, 'supabase/migrations/20270120659201_sharing_metering_values.sql'), 'utf8')
+      await db.exec(`SET check_function_bodies = off; CREATE SCHEMA gridex_ediel_ack_replay; ${grantSetBeforeSharing()}`)
+      await db.exec(/DO \$sharing\$[\s\S]*?\$sharing\$;/.exec(sharing)![0])
       expect(await body()).toBe(functionBody('gridex_ediel_services.periodic_reason_projection_v1'))
     } finally { await db.close() }
   })

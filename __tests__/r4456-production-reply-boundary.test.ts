@@ -5,7 +5,8 @@ import { applyForwardMigration } from './helpers/forwardMigration'
 
 const original = {
   'gridex_utilts_binding.e66_protected_request_coverage_v1(uuid,uuid,text,tstzrange)':
-    '70836406c3e179085813e5b83af6f0ccacaa9014769a95f5d00dc1a29316c95b',
+    // 20270120653201 och 20270120661021 ändrade den här funktionen senare. Deras prov jämför svaren före och efter.
+    'd951762b3a095f13cc79f49e3bbef0d273a95e6cee4dfa9d8d37ac755583c613',
   'gridex_e66_intake.read_mixed_e73_evidence_v1(uuid,text,uuid,uuid,text)':
     '5fc6e9a860f6f4e7e7864ab5c0746ab26c7216ea3dacc7652ac3b1e9d641cf86',
   'gridex_e66_intake.mixed_e66_seen_proof_v1(gridex_e66_intake.work)':

@@ -29,7 +29,7 @@ export const ARGUMENTS: Record<string, Value> = {
   p_underlay_id: row('billing_underlays'), p_underlay_ids: rows('billing_underlays'), p_billing_underlay_id: row('billing_underlays'),
   p_run_id: row('billing_automation_runs'), p_retry_id: row('billing_automation_runs'), p_invoice_id: row('customer_invoices'), p_original_invoice_id: row('customer_invoices'),
   p_mailbox: row('ediel_mailboxes'), p_mailboxes: rows('ediel_mailboxes'), p_source: row('ediel_messages'),
-  p_snapshot_id: row('contract_price_snapshots'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
+  p_snapshot_id: row('contract_price_snapshots'), p_pricing_run_id: row('pricing_runs'), p_routes: rows('ediel_route_profiles'), p_series_id: row('normalized_metering_series'),
   p_metering_value_id: row('metering_values'), p_meter_value_ids: rows('metering_values'), p_normalized_value_id: row('normalized_metering_values'),
   p_loss_id: row('ediel_brp_loss_notices'), p_registration_id: row('gridex_brp_changes.registry_registrations'), p_event_id: row('gridex_brp_changes.events'), p_decision_id: row('gridex_ediel_retention.record_decisions'),
   p_user_id: row('company_memberships', 'user_id'), p_contact_user_id: row('company_memberships', 'user_id'), p_handlers: rows('company_memberships', 'user_id'),
@@ -92,7 +92,7 @@ const qualification = `${e66.replace("phase='persistence'", "phase='qualificatio
   update gridex_ediel_inbound_receptions.receptions r set classification='first_reception',canonical_payload_hash=${HASH},received_payload_hash=${HASH},environment='test',source_message_id=w.source_id,inbound_email_message_id=w.mail_id from gridex_e66_intake.work w where w.reception_id=r.id`
 /** En fil utan arbetslås som väntar på en nyare fil. */
 const receivedE66 = `${qualification}; update gridex_e66_intake.work set lease_actor=null,lease_token=null,lease_until=null;
-  update gridex_e66_intake.reply_transport_start set started_at='2020-01-01'; update public.ediel_messages set message_received_at=now(),created_at=now()`
+  delete from gridex_e66_intake.reply_transport_start; insert into gridex_e66_intake.reply_transport_start(started_at) values ('2020-01-01'); update public.ediel_messages set message_received_at=now(),created_at=now()`
 /** En serie i varje bolag som en handläggare har avgjort men som inte är besvarad. */
 const waitingE66 = `${receivedE66}; delete from gridex_e66_intake.stopped_sources; update public.ediel_ack_transaction_results a set environment='test',source_message_id=w.source_id,source_transaction_id='PROV',
   disposition='processability_rejected',planned_response_type='utilts_err',persistence_status='not_applicable',persisted_series_id=null,final_response_type=null,finalized_at=null,response_message_id=null
@@ -287,6 +287,9 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_e66_waiting_replies_v1: { prepare: () => waitingE66 },
   gridex_decide_stuck_e66_v1: { actor: 'platform', args: () => ({ p_transaction: null, p_decision: 'close' }), prepare: () => stuck },
   gridex_step_e66_point_delivery_v1: { prepare: () => qualification }, gridex_finish_e66_point_delivery_v1: { prepare: () => qualification },
+  // Arbetaren har låst bolagets egen brevlåda. Ett annat bolags brevlåda ska nekas som en okänd.
+  ediel_wrong_recipient_mail_due_v1: { args: pick => ({ p_mailbox: pick('ediel_mailboxes'), p_worker: 'PROV', p_claimed_at: '2027-01-02T10:00:00Z' }),
+    prepare: () => `update public.ediel_mailboxes set locked_by='PROV',locked_at='2027-01-02T10:00:00Z' where company_id='${COMPANY.A}'` },
   gridex_can_acknowledge_verified_imap_source_v1: { args: pick => ({ p_mail: pick('inbound_email_messages') }) },
   gridex_normalize_e66_with_customer_outcome_v1: { prepare: () => e66.replace("phase='persistence'", "phase='normalization'") },
   gridex_persist_utilts_consumption_v1: { args: () => ({ p_message_code: 'E31', p_raw_payload: 'PROV' }), prepare: () => message('UTILTS', 'E31', 'inbound', "raw_payload='PROV'") },

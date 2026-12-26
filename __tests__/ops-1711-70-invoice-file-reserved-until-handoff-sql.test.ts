@@ -60,9 +60,9 @@ beforeAll(async () => {
     create table public.invoice_export_runs (id uuid primary key, company_id uuid, provider text, environment text, billing_month text);
     create table public.invoice_export_items (id uuid primary key, company_id uuid, export_run_id uuid, billing_underlay_id uuid, customer_id uuid,
       status text, export_file_id uuid, provider text, environment text, provider_status text, next_retry_at timestamptz, error_code text,
-      metadata jsonb, updated_at timestamptz);
+      metadata jsonb, updated_at timestamptz, pricing_run_id uuid);
     create table public.customer_invoices (id uuid primary key, company_id uuid, invoice_export_item_id uuid, customer_id uuid, status text,
-      invoice_number text, invoice_reference text, calculation_snapshot_sha256 text, due_date date, metadata jsonb, updated_at timestamptz);
+      invoice_number text, invoice_reference text, calculation_snapshot_sha256 text, due_date date, metadata jsonb, updated_at timestamptz, amount_to_pay numeric);
     create table public.invoice_export_files (id uuid primary key, company_id uuid not null, billing_month text not null, environment text not null,
       provider text not null default 'file_export', row_count integer not null, total_inc_vat numeric not null, rows jsonb not null,
       rows_sha256 text not null, created_by uuid not null, created_at timestamptz not null default now(), artifact_archive_version integer,
@@ -91,6 +91,7 @@ beforeAll(async () => {
     create function gridex_billing_source.lock_ordinary_invoice_sources_v1(uuid, uuid[]) returns jsonb language sql as $$ select '{}'::jsonb $$;
     create function gridex_billing_source.assert_invoice_sources_uncorrected_v1(uuid, uuid[]) returns void language sql as $$ select $$;
     create function gridex_billing_source.frozen_ordinary_invoice_source_v1(jsonb) returns boolean language sql as $$ select false $$;
+    create function gridex_billing_source.refuse_locked_invoice_fee_v1(uuid, uuid[]) returns void language sql as $$ select $$;
     create function gridex_case_confirmation.require_underlay_invoice_open_v1(uuid, uuid) returns void language sql as $$ select $$;
   `)
   await db.exec(createFile)
