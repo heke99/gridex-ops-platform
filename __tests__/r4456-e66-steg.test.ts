@@ -1590,7 +1590,11 @@ it('25.9c: frågorna som körs för varje timme slår upp raderna i index', asyn
   expect(await plan(receipts)).toMatch(/metering_application_receipts_value_idx[^]*Index Cond: [^\n]*value_id/)
   expect(await plan(receipts, 'drop index gridex_utilts_binding.metering_application_receipts_value_idx;')).not.toMatch(/Index Cond: [^\n]*value_id/)
   // Versionerna av samma serie och de filer som har lämnat samma värde. Villkoren tas ur funktionerna.
-  const bodies = await rows<{ name: string; body: string }>(`select proname name,prosrc body from pg_proc where proname in ('consume_owned_e66_meter_scoped_v1','meter_source_probe_v1')`)
+  // Sedan 678001 vidarebefordrar de gamla funktionerna anropen till dessa två.
+  const bodies = await rows<{ body: string }>(`select prosrc body from pg_proc where oid in (
+    'gridex_e66_intake.consume_e66_value_v1(uuid,uuid,text,integer,uuid,jsonb,uuid[],text,bytea)'::regprocedure,
+    'gridex_e66_intake.source_probe_of_v1(uuid,uuid,text,integer,jsonb,text)'::regprocedure)`)
+  expect(bodies).toHaveLength(2)
   const conditions = bodies.flatMap(({ body }) => [...body.matchAll(/WHERE (h\.company_id=p_company_id AND coalesce\([^]*?)\s+AND jsonb_build_array\(h\./g)].map(match => match[1]))
   expect(conditions).toHaveLength(3)
   for (const condition of conditions) {
