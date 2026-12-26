@@ -4,6 +4,7 @@
 // No protected Supabase/native, custody or current-market approval is claimed.
 import {readFileSync,existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
+import {utiltsReadingSql} from '../__tests__/helpers/utiltsReadingSql.ts'
 export default async function probe({db,id}) {
 for(const method of ['query','exec']){
  const original=db[method].bind(db)
@@ -36,12 +37,14 @@ async function permission(n,objects,application=null){
  await db.exec(readFileSync(new URL('../supabase/migrations/20261006234527_ediel_z14_original_purpose_correspondence.sql',import.meta.url),'utf8'))
  // Captured DDL dependencies; no invented production columns.
  const schema=readFileSync(new URL('../supabase/schema.sql',import.meta.url),'utf8')
- await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_ediel_ack_replay;CREATE SCHEMA extensions;')
+ await db.exec('CREATE SCHEMA gridex_utilts_binding;CREATE SCHEMA gridex_ediel_ack_replay;CREATE SCHEMA gridex_ediel_technical_ack;CREATE SCHEMA extensions;')
  for(const name of ['public.grid_owner_data_requests','public.meter_reading_series','gridex_utilts_binding.contracts','gridex_utilts_binding.receipts','gridex_ediel_ack_replay.positive_service_scope_receipts','public.ediel_ack_transaction_results','public.customer_supply_periods','public.supplier_switch_requests','public.ediel_service_assignments']){
   const a=schema.indexOf('CREATE TABLE '+name+' (');assert.ok(a>=0);await db.exec(schema.slice(a,schema.indexOf('\n);',a)+4))
  }
  const requestPrimary=schema.match(/ALTER TABLE ONLY public\.grid_owner_data_requests\s+ADD CONSTRAINT [^;]+ PRIMARY KEY \(id\);/)
  assert.ok(requestPrimary);await db.exec(requestPrimary[0])
+ // The three-argument stored_contract_tokens_v1 delegates to the four-argument reader.
+ await db.exec(utiltsReadingSql(schema))
  // Only the hash extension is an explicit embedded-runtime port. SHA-256 is
  // PostgreSQL's actual built-in function; no storage validator is stubbed.
  await db.exec(`CREATE FUNCTION extensions.digest(bytes bytea,algorithm text) RETURNS bytea LANGUAGE plpgsql IMMUTABLE AS $$BEGIN IF algorithm IS DISTINCT FROM 'sha256' THEN RAISE EXCEPTION 'unsupported_fixture_digest';END IF;RETURN sha256(bytes);END$$;`)
