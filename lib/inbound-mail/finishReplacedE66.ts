@@ -14,9 +14,10 @@ type Claim = {
  * A newer file has replaced this one before it was finished. The values that
  * the newer file kept from this file are evaluated for billing first. Hours
  * that no newer file has are stored in turns. Then the database proves the owner
- * of every hour and the older file can be answered.
+ * of every hour and the older file can be answered. When the time is up the
+ * claim runs out by itself, and the next run evaluates only what remains.
  */
-export async function finishReplacedE66(claim: Claim): Promise<'replaced' | 'waiting'> {
+export async function finishReplacedE66(claim: Claim, until: number): Promise<'replaced' | 'waiting'> {
   const rpc = supabaseService.rpc.bind(supabaseService) as unknown as (
     name: 'gridex_finish_replaced_e66_v1', args: Claim,
   ) => PromiseLike<{ data: unknown; error: { message: string } | null }>
@@ -32,9 +33,10 @@ export async function finishReplacedE66(claim: Claim): Promise<'replaced' | 'wai
   let result = await finish()
   if (result.state === 'evaluate') {
     // Each batch renews the claim, and may already be the last one.
-    await readyE66PointDelivery(claim.p_company, claim.p_source, [result.transactionId], async () => {
+    const evaluated = await readyE66PointDelivery(claim.p_company, claim.p_source, [result.transactionId], async () => {
       if (result.state === 'evaluate') result = await finish()
-    })
+    }, until)
+    if (!evaluated && result.state === 'evaluate') return 'waiting'
   }
   if (result.state === 'complete') return 'replaced'
   if (result.state === 'held') throw new Error('metering_ownership_changed')
