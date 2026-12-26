@@ -76,10 +76,13 @@ it('BGM 34 still answers one installation at a time and refuses an error without
 })
 
 // r4456: 25.18. En sen nekande kvittens ändrar inte ett byte som nätägaren redan har bekräftat.
-it.each([['accepted',0],['completed',0],['submitted',1]] as const)('ett nekande svar på hela meddelandet när bytet är %s',async(status,writes)=>{
+// Mottagningen sätter bytet till avvisat först. Samma kvittens ska ändå sluta som misslyckat, men aldrig ändra nätägarens eget nej.
+const byAck='APERAK avvisade Ediel-meddelandet.',byContrl='CONTRL avvisade Ediel-meddelandet.'
+it.each([['accepted',0,null,null],['completed',0,null,null],['submitted',1,null,null],['rejected',1,byAck,null],['rejected',1,byContrl,null],
+ ['rejected',0,'Nätägaren nekade bytet.',null],['rejected',0,null,null],['rejected',0,byContrl,'2026-11-01'],['failed',0,byContrl,null]] as const)('ett nekande svar på hela meddelandet när bytet är %s (%s skrivning, orsak %s, bekräftat %s)',async(status,writes,failure_reason,confirmed_start_date)=>{
  const SWITCH=id(9),source={...original(),switch_request_id:SWITCH},message=answer(reply('27',sequence))
  const tables:Record<string,Row[]>={ediel_messages:[source as unknown as Row,message as unknown as Row],ediel_message_events:[],customer_cases:[],customer_case_events:[],audit_logs:[],
-  supplier_switch_requests:[{id:SWITCH,company_id:COMPANY,status}],supplier_switch_events:[]}
+  supplier_switch_requests:[{id:SWITCH,company_id:COMPANY,status,failure_reason,confirmed_start_date}],supplier_switch_events:[]}
  const db=createFakeSupabase({tables}).client;io.from.mockImplementation((table:string)=>{const query=db.from(table);return Object.assign(query,{single:()=>query.maybeSingle()})})
  io.rpc.mockImplementation(async(name:string)=>{
   if(name==='gridex_read_committed_inbound_ack_v2')return {data:null,error:null}
@@ -90,4 +93,6 @@ it.each([['accepted',0],['completed',0],['submitted',1]] as const)('ett nekande 
  })
  await processInboundAckMessage({actorUserId:ACTOR,message})
  expect(io.rpc.mock.calls.filter(([name])=>name==='gridex_transition_supplier_switch_v1')).toHaveLength(writes)
+ if(writes)expect(io.rpc).toHaveBeenCalledWith('gridex_transition_supplier_switch_v1',expect.objectContaining({p_company_id:COMPANY,p_patch:expect.objectContaining({status:'failed'})}))
+ expect(tables.supplier_switch_events).toEqual([expect.objectContaining({company_id:COMPANY,event_status:writes?'failed':status,payload:expect.objectContaining({ackEdielMessageId:ACK})})])
 })

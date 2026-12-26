@@ -1,8 +1,8 @@
 // Local native-fixture allocation only. Production identity constraints stay authoritative.
 import {isValidSwedishOrganizationNumber} from '../../e2e/production/helpers/swedish-organization-number.mjs'
 
-/** The native fixtures sign private contracts with an invoice fee and stand for agreements made before 2027.
- * The database refuses such agreements from 2027-01-01 (gridex_consumer_invoice_fee_refused_v1), and the signing
+/** The native fixtures sign contracts with an invoice fee and stand for agreements made earlier.
+ * The database refuses such an agreement when it is signed today or later (gridex_consumer_invoice_fee_refused_v1), and the signing
  * command stamps the real time. The disposable replay therefore turns that single rule off. The rule itself is
  * proven in __tests__/r4456-konsument-fakturaavgift-sql.test.ts. */
 export const EARLIER_AGREEMENTS_SQL = `DO $earlier_agreements$

@@ -17,6 +17,8 @@ import { AutomationAlreadyRunningError, acquireAutomationLock, releaseAutomation
 import { readUtiltsFinalDecision } from '@/lib/ediel/flows/utiltsFinalDecisionResult'
 
 export const DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE = 'UTILTS_DGI_ASSIGNMENT_PENDING_APPROVAL'
+/** r4456 25.21: mätvärden som väntar på att en begäran om energidelning avgörs (heldSharingE66Sweep.ts). */
+export const DGI_SHARING_PERMISSION_PENDING_ISSUE = 'UTILTS_DGI_SHARING_PERMISSION_PENDING'
 const PAGE_SIZE = 200
 // Övre gräns för antal sidor per beslut. Nås gränsen rapporteras 'incomplete', aldrig 'done'.
 const MAX_PAGES = 50
@@ -124,14 +126,23 @@ export async function noteHeldDgiE66StillPendingFromFinalDecision(input: { compa
   return true
 }
 
-/** Om meddelandet hålls i väntan på uppdragets godkännande (M-06). */
+/** Om meddelandet hålls i väntan på uppdragets godkännande (M-06) eller energidelningens beslut: bearbetas då bara under claim. */
 export function isHeldDgiE66PendingApproval(message: { readonly validation_report?: unknown }): boolean {
-  return heldForPendingApproval(message as HeldMessage)
+  return heldForPendingApproval(message as HeldMessage) || isHeldForSharingPermission(message)
+}
+
+/** Om meddelandet hålls i väntan på att en begäran om energidelning avgörs. */
+export function isHeldForSharingPermission(message: { readonly validation_report?: unknown }): boolean {
+  return heldWithIssue(message, DGI_SHARING_PERMISSION_PENDING_ISSUE)
 }
 
 function heldForPendingApproval(message: HeldMessage): boolean {
+  return heldWithIssue(message, DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)
+}
+
+function heldWithIssue(message: { readonly validation_report?: unknown }, code: string): boolean {
   const issues = (message.validation_report as { utiltsRuntime?: { validation?: { issues?: unknown } } } | null)?.utiltsRuntime?.validation?.issues
-  return Array.isArray(issues) && issues.some((i) => (i as { code?: unknown } | null)?.code === DGI_ASSIGNMENT_PENDING_APPROVAL_ISSUE)
+  return Array.isArray(issues) && issues.some((i) => (i as { code?: unknown } | null)?.code === code)
 }
 
 /** Samma bolag och miljö, och minst en transaktion med uppdragets objekt inom uppdragets dataperiod. */

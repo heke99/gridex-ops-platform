@@ -12,6 +12,19 @@ export function prodatRulePackEdition(asOf: Date = new Date()): { guideVersion: 
   return { guideVersion, guideRevision }
 }
 
+/** Utgåvan som rutter och utkast anger den, till exempel 26A. */
+export function prodatRouteEdition(asOf: Date = new Date()): string {
+  return prodatRulePackEdition(asOf).guideVersion.replace('.', '')
+}
+
+/** Koden i UNH för en utgåva som anges som 26A eller 27A. Andra värden är redan en kod och lämnas som de är. */
+export function prodatEditionAssociation(version: string): string {
+  if (!Object.hasOwn(RULE_PACK_KEYS, version)) return version
+  const guide = AUTHORITATIVE_EDIEL_GUIDES.find(g => g.family === 'PRODAT' && g.guideRevision.replace('-', '') === version)
+  if (!guide?.associationAssignedCode) throw new Error('prodat_catalog_guide_missing')
+  return guide.associationAssignedCode
+}
+
 /** Z08LK i någon av de kända utgåvorna. Databasen avgör vilken av dem som får sändas i dag. */
 export function isKnownZ08LkProfileKey(key: string | null | undefined): boolean {
   return Object.values(RULE_PACK_KEYS).some((edition) => key === `PRODAT:Z08:LK:${edition}`)

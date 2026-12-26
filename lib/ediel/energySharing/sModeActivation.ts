@@ -63,5 +63,5 @@ export function revokeSModeActivation(rpc: SModeRpc, input: {
 /** Felkod för användaren: bara S-lägets egna koder, annars en allmän. */
 export function sModeActionErrorCode(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error ?? '')
-  return /ediel_smode_[a-z0-9_]+/.exec(message)?.[0] ?? 'ediel_smode_failed'
+  return /(?:ediel_smode|energy_sharing)_[a-z0-9_]+/.exec(message)?.[0] ?? 'ediel_smode_failed'
 }

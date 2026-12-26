@@ -1,7 +1,7 @@
 // components/admin/customers/contracts/ContractForms.tsx
 import Link from "next/link";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
-import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/consumerInvoiceFee";
+import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import { SupplierTerminationKindFields } from "@/components/admin/customers/contracts/SupplierTerminationKindFields";
 import type { OutboundRequestRow } from "@/lib/cis/types";

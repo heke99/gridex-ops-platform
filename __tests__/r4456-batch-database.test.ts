@@ -33,6 +33,7 @@ beforeAll(async()=>{
   await db.exec(`create role service_role;
     ${table('customer_data_tasks')}
     ${table('customer_operation_tasks')}
+    ${table('billing_automation_runs')}
     create table companies(id uuid, status text default 'active', is_active boolean default true,
       billing_automation_enabled boolean default true, invoice_export_enabled boolean default true,
       invoice_export_target_system text default 'file_export', billing_provider_environment text default 'test');

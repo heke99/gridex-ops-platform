@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import { InvoiceFeeNotice } from "@/components/admin/contracts/InvoiceFeeNotice";
-import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/consumerInvoiceFee";
+import { INVOICE_FEE_NOTICE } from "@/lib/customer-contracts/invoiceFeeRule";
 import { DynamicPriceConsentField } from "@/components/admin/customers/DynamicPriceConsentField";
 import {
   CONTRACT_SIGNING_METHOD_LABELS,

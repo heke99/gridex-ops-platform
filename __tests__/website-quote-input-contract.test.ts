@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IntegrationApiClient } from "@/lib/integrations/apiAuth";
 import type { PublicContractOffer } from "@/lib/website/publicContracts";
 import { resolvePublicContractOffer } from "@/lib/website/publicContracts";
@@ -98,9 +98,6 @@ function offer(amount: number): PublicContractOffer {
   };
 }
 
-// Priset i provet har en fakturaavgift. En konsument kan teckna ett sådant avtal till och med 2026.
-beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-15T12:00:00Z") }) });
-afterEach(() => { vi.useRealTimers() });
 beforeEach(() => {
   vi.mocked(resolvePublicContractOffer).mockReset();
   vi.mocked(resolvePricingConfiguration).mockReset();
@@ -145,7 +142,7 @@ describe('public offer read sharing remains an explicit quote-only option', () =
       ...(sharePublicOfferRead ? { sharePublicOfferRead: true } : {}),
     }));
     expect(resolvePublicContractOffer).toHaveBeenCalledTimes(sharePublicOfferRead ? 1 : 4);
-    release(offer(10));
+    release(offer(0));
     await Promise.all(calls);
     expect(persistWebsiteQuote).toHaveBeenCalledTimes(4);
   });
@@ -172,7 +169,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   routePorts.claim.mockResolvedValue({ outcome: 'claimed', recordId: 'unit-record' })
   routePorts.resolution.mockResolvedValue({ id: 'resolution-test', priceArea: 'SE3', gridAreaCode: null, resolverVersion: 'unit', expiresAt: '2027-01-01T00:00:00Z', capabilities: { quote_ready: true }, companyId: 'company-1', priceAreaAssurance: { status: 'verified', source: 'postal_consensus', confidence: 1, priceArea: 'SE3', candidateCount: 1, uniquePriceAreaCount: 1, sourceVersion: 'unit', evidence: {} }, sourceChain: [], blockers: {}, resolvedAt: '2026-10-12T00:00:00Z' })
-  vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(19))
+  vi.mocked(resolvePublicContractOffer).mockResolvedValue(offer(0))
 })
 describe('Website quote commercial request exactness', () => {
   it('rejects missing required customer_type before an idempotency claim or calculation', async () => {

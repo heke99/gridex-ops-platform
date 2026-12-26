@@ -22,7 +22,7 @@ import {
   resolvePublicContractOffer,
   type PublicContractOffer,
 } from "@/lib/website/publicContracts";
-import { CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE, consumerInvoiceFeeRefused } from "@/lib/customer-contracts/consumerInvoiceFee";
+import { OFFER_INVOICE_FEE_REFUSED_MESSAGE, invoiceFeeRefused } from "@/lib/customer-contracts/invoiceFeeRule";
 import { fixedPriceOreForArea } from "@/lib/pricing/fixedAreaPricing";
 import { resolveQuotePublicContractOffer } from "@/lib/website/quotePublicOfferRead";
 import { websiteSettlementForContract } from "@/lib/pricing/websiteSettlement";
@@ -512,10 +512,10 @@ export async function calculateOfferQuote(input: {
       "offer_reference",
     );
   }
-  if (consumerInvoiceFeeRefused({ customerType, energyDirection: offer.energy_direction, invoiceFeeSek: invoiceFeeReadiness.amount })) {
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: invoiceFeeReadiness.amount })) {
     throw new OfferQuoteError(
-      CONSUMER_OFFER_INVOICE_FEE_REFUSED_MESSAGE,
-      "invoice_fee_not_allowed_for_consumer",
+      OFFER_INVOICE_FEE_REFUSED_MESSAGE,
+      "invoice_fee_not_allowed",
       422,
       "offer_reference",
     );
@@ -576,6 +576,9 @@ export async function calculateOfferQuote(input: {
           selectedComponents: commercialSelection.components,
         })
       : frozenPriceComponents;
+  if (invoiceFeeRefused({ energyDirection: offer.energy_direction, invoiceFeeSek: null, components: exactPriceComponents })) {
+    throw new OfferQuoteError(OFFER_INVOICE_FEE_REFUSED_MESSAGE, "invoice_fee_not_allowed", 422, "offer_reference");
+  }
   const snapshotSchema = canonicalSnapshotSchema(exactSnapshot);
   const pricingInterval = quotePricingInterval(offer.contract_type, exactSnapshot);
   const settlement = websiteSettlementForContract({
