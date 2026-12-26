@@ -346,10 +346,16 @@ export async function runInboundEdielMailEngine(
       );
     }
   }
-  if (input.actorUserId && allInboundEmailMessageIds.length > 0) {
+  const from = process.env.EDIEL_SMTP_FROM?.trim().toLowerCase();
+  const replyBox = scheduled && environment && from && !input.companyId && !input.replayPlatformHistory
+    ? configuredMailboxes.find(box => box.environment === environment && box.email_address?.trim().toLowerCase() === from)
+    : undefined;
+  if (input.actorUserId && (replyBox || allInboundEmailMessageIds.length > 0)) {
     try {
       const { answerSameMail } = await import("@/lib/inbound-mail/answerSameMail");
-      autoProcessErrors.push(...await answerSameMail(allInboundEmailMessageIds, input.actorUserId, scheduled ? Math.max(answersUntil, Date.now() + 20_000) : undefined));
+      autoProcessErrors.push(...await answerSameMail(allInboundEmailMessageIds, input.actorUserId,
+        scheduled ? Math.max(answersUntil, Date.now() + 20_000) : undefined,
+        replyBox && environment ? { mailboxId: replyBox.id, companyId: replyBox.company_id, environment } : undefined));
     } catch (error) {
       autoProcessErrors.push(`same-mail: ${describeAutoProcessError(error)}`);
     }

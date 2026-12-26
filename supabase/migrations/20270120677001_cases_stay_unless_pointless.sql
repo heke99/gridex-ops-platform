@@ -33,6 +33,10 @@ REVOKE ALL ON FUNCTION public.gridex_case_outlives_customer_v1(text) FROM PUBLIC
 CREATE INDEX inbound_email_messages_message_id_idx ON public.inbound_email_messages (internet_message_id) WHERE internet_message_id IS NOT NULL;
 CREATE INDEX inbound_email_messages_mailbox_bytes_idx ON public.inbound_email_messages (raw_mailbox_bytes_sha256) WHERE raw_mailbox_bytes_sha256 IS NOT NULL;
 
+-- Endast nya kopior som väntar på att få svara. Läs äldsta försöket först, även när inkorgen är tom.
+CREATE INDEX inbound_email_messages_same_mail_pending_idx ON public.inbound_email_messages (environment, mailbox_id, updated_at, id)
+ WHERE processing_status = 'processed' AND match_status = 'same_mail_again' AND match_payload->>'sameMailAnswerPending' = 'true';
+
 -- Bara brevlådan som svaren sänds från kan svara. Den har tagit emot originalet när exakt samma mejl finns där, hämtat ur brevlådan och prövat
 -- som samma mejl. Annars gäller brevlådan som originalet lästes ur, och svaret hålls som förut.
 CREATE FUNCTION gridex_ediel_technical_ack.answering_mailbox_v1(p_mail uuid, p_company uuid, p_environment text, p_original_address text, p_current_address text) RETURNS text

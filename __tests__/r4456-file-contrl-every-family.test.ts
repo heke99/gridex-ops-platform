@@ -340,6 +340,59 @@ describe('samma mejl i två brevlådor', () => {
     }
   }, 240_000)
 
+  it.each([
+    ['PRODAT', file([prodat('1', ID_A)]), '1'],
+    ['avvisad fil', file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]), '4'],
+  ] as const)('%s får sitt svar efter två misslyckade körningar även när brevlådan är tom', async (_name, payload, outcome) => {
+    const source = mail(payload)
+    await s.seed('update communication_routes set is_active=false')
+    try {
+      inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
+      await s.runJob()
+      inbox.sources.push({ uid: ++uid, source, at: at(11) })
+      await s.runJob()
+      expect((await files()).filter(row => row.match_status === 'same_mail_again')).toMatchObject([{ processing_status: 'processed' }])
+      // Den lästa kopian har arkiverats och hämtas aldrig igen.
+      expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+      expect(await answers()).toEqual([])
+    } finally {
+      await s.seed('update communication_routes set is_active=true')
+    }
+    const originals = await s.inbound(), effects = await business(), cases = (await open()).length
+    expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+    expect((await answers()).map(row => row.slice(1))).toEqual([uci(outcome).slice(1)])
+    const replies = await s.outbound()
+    expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+    expect(await s.outbound()).toEqual(replies)
+    expect((await answers()).map(row => row.slice(1))).toEqual([uci(outcome).slice(1)])
+    expect(await s.inbound()).toEqual(originals)
+    expect(await business()).toEqual(effects)
+    expect(await open()).toHaveLength(cases)
+  }, 240_000)
+
+  it('efter avbrott hämtar bara rätt schemakörning sitt väntande svar och lämnar äldre kopior orörda', async () => {
+    const { runInboundEdielMailEngine } = await import('@/lib/inbound-mail/edielMailboxPoller')
+    const letters = ['NY', 'GAMMAL'].map(ref => mail(file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))], ref), [`Message-ID: <${ref}@example.invalid>`]))
+    for (const source of letters) inbox.sources.push({ uid: ++uid, source, at: at(10), box: OTHER_BOX })
+    await s.runJob()
+    for (const source of letters) inbox.sources.push({ uid: ++uid, source, at: at(11) })
+    // Avbrott efter lagringen men före första svarsförsöket. IMAP lämnar sedan inga fler id.
+    const stopped = vi.spyOn(await import('@/lib/inbound-mail/answerSameMail'), 'answerSameMail').mockRejectedValueOnce(new Error('avbrott'))
+    try { expect((await s.runJob()).debug.autoProcessErrors).toContain('same-mail: avbrott') } finally { stopped.mockRestore() }
+    expect((await files()).filter(row => row.match_status === 'same_mail_again')).toHaveLength(2)
+    // En äldre kopia har ingen markering för väntande svar.
+    await s.seed(`update inbound_email_messages set match_payload=match_payload-'sameMailAnswerPending' where match_status='same_mail_again' and interchange_reference='GAMMAL'`)
+    const options = { actorUserId: ACTOR, environment: 'production', allowMissingMailboxConfig: true }
+    await runInboundEdielMailEngine({ ...options, environment: 'test' })
+    await runInboundEdielMailEngine({ ...options, mailboxId: OTHER_BOX })
+    await runInboundEdielMailEngine({ ...options, includeSeenRecent: true })
+    expect(await answers()).toEqual([])
+    expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
+    expect(await answers()).toEqual([uci('4', 'NY')])
+    await s.runJob()
+    expect(await answers()).toEqual([uci('4', 'NY')])
+  }, 240_000)
+
   it('ett svar går inte ut genom en brevlåda som inte har samma mejl, eller som är stängd', async () => {
     const payload = file([prodat('1', ID_A)])
     inbox.sources.push({ uid: ++uid, source: mail(payload), at: at(10), box: OTHER_BOX }, { uid: ++uid, source: mail(file([prodat('2', ID_A)], 'FIL2'), ['Message-ID: <annat-mejl@example.invalid>']), at: at(12) })
