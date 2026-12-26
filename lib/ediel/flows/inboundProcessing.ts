@@ -163,6 +163,7 @@ function technicalActorRefusal(error:unknown):EdielExecutionFailure|null {
 }
 
 async function createAckBlockedEvent(params: {
+  checkTime?: () => void;
   actorUserId: string;
   sourceMessage: EdielMessageRow;
   ackFamily: "CONTRL" | "APERAK" | "UTILTS_ERR";
@@ -171,7 +172,8 @@ async function createAckBlockedEvent(params: {
   details?: Record<string, unknown>;
 }) {
   noteFailedAnswer(params.error);
-  await createEdielMessageEvent({
+  const record = () => createEdielMessageEvent({
+    checkTime: params.checkTime,
     actorUserId: params.actorUserId,
     edielMessageId: params.sourceMessage.id,
     eventType: "manual_note",
@@ -189,6 +191,12 @@ async function createAckBlockedEvent(params: {
       ...params.details,
     },
   });
+  try { params.checkTime?.(); await record(); }
+  catch (error) {
+    if (error !== SAME_MAIL_DEADLINE || params.error === undefined) throw error;
+    // watchAnswers rapporterar redan avbrott. Ett annat fel får inte bytas ut mot en utgången tidsgräns.
+    if (!isInterruption(params.error)) throw params.error;
+  }
 }
 
 type CreateAckInput = {
@@ -228,7 +236,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
       try{await createOutboxItem({actorUserId:params.actorUserId,message:ack,sourceMessageId:params.sourceMessage.id,status:"queued",queueOnlyIfInserted:true,
         payload:{createdBy:"inbound_backend_automation",ackFamily:params.ackFamily,outcome:params.outcome??null,sourceMessageId:params.sourceMessage.id,
           messageFamily:params.sourceMessage.message_family,messageCode:params.sourceMessage.message_code}});}
-      catch(error){await createAckBlockedEvent({error,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
+      catch(error){await createAckBlockedEvent({error,checkTime:params.checkTime,actorUserId:params.actorUserId,sourceMessage:params.sourceMessage,ackFamily:params.ackFamily,
         reason:`outbox queue misslyckades: ${formatErrorMessage(error, "okänt fel")}`,details:{ackMessageId:ack.id}});throw error;}
       return ack;
     }
@@ -237,6 +245,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
     return prepared.message;
   }
   const ack = await createCanonicalAckMessage({
+    checkTime: params.checkTime,
     actorUserId: params.actorUserId,
     sourceMessage: params.sourceMessage,
     ackFamily: params.ackFamily,
@@ -263,6 +272,7 @@ async function createAckIfMissing(params: CreateAckInput): Promise<EdielMessageR
       },
     }).catch(async (error) => {
       await createAckBlockedEvent({ error,
+        checkTime: params.checkTime,
         actorUserId: params.actorUserId,
         sourceMessage: params.sourceMessage,
         ackFamily: params.ackFamily,
@@ -1071,7 +1081,7 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
   const selectedSyntax=withActiveInboundServiceRejections(validateEdifactSyntax({...message,status:'received',syntax_check_status:'not_checked',validation_report:{},failure_reason:null}),message.raw_payload,await inboundServiceModesForSource(message),interchangeReuse);
   checkTime?.();
   if(selectedSyntax.grammarQualification==='unavailable') {
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
+    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:'Selected UNSM-directory saknar kvalificerad full källgrammatik; inbound hålls före kvittens och affärseffekter.',
       payload:{reason:'ediel_unsm_directory_source_unavailable',issues:selectedSyntax.issues}});
     return message;
@@ -1139,15 +1149,21 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       if(error === SAME_MAIL_DEADLINE) throw error;
       const securityRefusal=technicalActorRefusal(error);
       if(securityRefusal)throw securityRefusal;
-      await createAckBlockedEvent({error,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
+      await createAckBlockedEvent({error,checkTime,actorUserId,sourceMessage:message,ackFamily:'CONTRL',
         reason:formatErrorMessage(error,'Teknisk kvittens kunde inte kvalificeras.')});
     }
   }
   // Ett original utan bolag har inget innehåll att behandla. Dess negativa APERAK väntar på samma väg som CONTRL.
   if(params.answerOnly&&!protectedIntake)return message;
+  // Köningen av CONTRL kan ha tagit den sista tiden. Låt watchAnswers först rapportera ett eventuellt låsfel.
+  try { checkTime?.(); }
+  catch(error) {
+    if(error===SAME_MAIL_DEADLINE)return message;
+    throw error;
+  }
 
   if(interchangeReuse.length&&!selectedSyntax.ok){
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
+    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'validated',eventStatus:'warning',
       message:'UNB/0020 har redan tagits emot från samma avsändare i samma miljö. Negativ CONTRL; inga affärseffekter.',
       payload:{defectId:'A-UNB-DUBBLETT',reason:'interchange_reference_reused',authorizesBusinessEffects:false}});
     return message;
@@ -1161,18 +1177,22 @@ async function processInboundMessage(params: InboundProcessing & { message: Edie
       await noteReferenceHold(actorUserId,message,error);throw error;
     })){
     // The first run may have stopped before its task about field 319 was saved.
+    checkTime?.();
     if(isReceivedProduction(message)&&!inboundBusinessEffectsSuppressed(message))await ensureZ04DReferenceTask(message);
     return message;
   }
 
   if(protectedIntake) {
-    await createEdielMessageEvent({actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
+    checkTime?.();
+    await createEdielMessageEvent({checkTime,actorUserId,edielMessageId:message.id,eventType:'manual_note',eventStatus:'warning',
       message:isInterchangeFile(message.raw_payload)?'Filens original behålls utan bolag. Det bär bara filens CONTRL; meddelandena behandlas var för sig.'
         :'Tekniskt original behålls i skyddad staging utan juridisk tenant eller affärseffekt.',
       payload:{disposition:protectedIntake.disposition,authorizesBusinessEffect:false}});
     // SV.11: rätt adress men fel juridisk mottagare besvaras med ett negativt APERAK.
-    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload))
-      await answerWrongRecipient({actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+    if(acceptedTechnicalAcknowledgementCompanyId&&message.message_family==='PRODAT'&&!isInterchangeFile(message.raw_payload)) {
+      checkTime?.();
+      await answerWrongRecipient({checkTime,actorUserId,sourceMessage:message,companyId:acceptedTechnicalAcknowledgementCompanyId});
+    }
     return message;
   }
 
