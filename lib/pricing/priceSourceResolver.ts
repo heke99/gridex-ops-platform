@@ -1,6 +1,7 @@
 import { divideInvoiceDecimals, invoiceDecimal, invoiceSourceDecimal } from "@/lib/pricing/exactInvoiceDecimal";
+import { isReservedStandardComponentCode } from "@/lib/pricing/commercialModel";
 import { normalizePriceComponent } from "@/lib/pricing/snapshotComponents";
-import { withTemplateConditions } from "@/lib/pricing/templateConditions";
+import { additionReviewMessage, withTemplateConditions } from "@/lib/pricing/templateConditions";
 import { supabaseService } from "@/lib/supabase/service";
 import { mapWithConcurrency } from "@/lib/performance/mapWithConcurrency";
 import { loadMarketPriceSourcePolicies, policySupports, selectMarketPricePreviewRow, selectMarketPriceRow, type MarketPriceSourcePolicy } from "@/lib/pricing/marketPriceSources";
@@ -876,6 +877,12 @@ export async function resolvePricingConfiguration(input: {
       return { ...component, exactAmount: invoiceSourceDecimal(rawAmount, component.amount) };
     })
     .filter((row): row is PriceComponent => Boolean(row));
+  // Kunden såg aldrig de här tilläggen i priset eller avtalstexten, så de tas inte ut (se withStoredFields).
+  const unseen = snapshotComponents.filter(isObject).filter((row) =>
+    !normalizePriceComponent(row) && typeof row.componentType === "string" && row.selected === true && row.eligible !== false &&
+    row.calculationInclusion !== "excluded" && (numberValue(row.amount) ?? 0) !== 0 && !isReservedStandardComponentCode(row.componentCode));
+  if (unseen.length > 0)
+    warnings.push(`Tillägget tas inte ut, eftersom det saknades i priset och avtalstexten som kunden godkände: ${unseen.map((row) => stringValue(row.name) ?? "tillägg utan namn").join(", ")}.`);
   assertNoMidPeriodBoundaries(
     priceComponents,
     input.underlay,
@@ -1155,7 +1162,7 @@ export async function resolvePricingConfiguration(input: {
       components: billed,
     });
     if (known.unknown.length > 0)
-      warnings.push(`Kontrollera om tillägget är en avgift för faktura på papper. Den får inte tas ut. Mallens villkor saknas för: ${known.unknown.join(", ")}.`);
+      warnings.push(additionReviewMessage(known.unknown));
     return {
       baseComponents,
       priceComponents: known.components,

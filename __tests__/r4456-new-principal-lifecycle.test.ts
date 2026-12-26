@@ -169,6 +169,17 @@ afterAll(async () => {
   expect(stack.unsupported).toEqual([])
 })
 
+/** Mallens egna tillägg: ett som alla får och ett som kunden kan välja (25.23). */
+const addition = (reference: string, name: string, amount: number, policy: 'mandatory' | 'customer_optional') => ({
+  component_reference: reference, component_code: reference, internal_name: reference, customer_name: name, internal_description: null, customer_description: null,
+  component_type: 'commercial_fee', amount, unit: 'sek_month', calculation_type: 'per_month', calculation_base: null, vat_treatment: 'standard',
+  selection_policy: policy, default_selected: policy === 'mandatory', customer_can_deselect: policy === 'customer_optional', admin_must_select: false,
+  informational_only: false, lifecycle: 'recurring', periodization_rule: 'none', invoice_line_name: name, accounting_classification: 'electricity_revenue',
+  sort_order: 300, valid_from: null, valid_to: null, website_published: true, metadata: {},
+  conditions: { contract_types: [], price_option_references: [], price_areas: [], customer_types: [], invoice_delivery_methods: [], sales_channels: [],
+    minimum_site_count: null, maximum_site_count: null, minimum_annual_consumption_kwh: null, maximum_annual_consumption_kwh: null, valid_from: null, valid_to: null },
+})
+
 it('tar emot första administratörens inbjudan och väljer det nya bolaget', async () => {
   const { acceptCompanyInvitationAction } = await import('@/app/auth/company-invite/actions')
   const token = invites.get(users[0].email)
@@ -462,7 +473,8 @@ it('publicerar ett fast erbjudande för första kundens område', async () => {
       valid_from: null, valid_to: null, earliest_start_date: null, latest_start_date: null, status: 'active', sort_order: 0, version_number: 1,
       area_prices: [{ price_row_reference: 'fast_se3', price_area: 'SE3', amount: 100, unit: 'ore_per_kwh', vat_treatment: 'standard', valid_from: null, valid_to: null, metadata: {} }],
       metadata: {},
-    }]), commercial_components_json: '[]', invoice_delivery_methods_json: '["email"]',
+    }]), commercial_components_json: JSON.stringify([addition('klimat', 'Klimattillägg', 29, 'mandatory'), addition('service', 'Servicetillägg', 15, 'customer_optional')]),
+    invoice_delivery_methods_json: '["email"]',
   }
   const offer = await submit(async values => {
     const result = await saveContractOfferAction({ status: 'idle', message: null }, values)
@@ -938,6 +950,9 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
   const screen = () => page(agreement({ params: Promise.resolve({ token: token! }) }))
   const terms = await screen()
   expect(terms.includes('Granska och signera ditt elavtal')).toBe(true)
+  // Kunden ser tillägget som ingår innan avtalet signeras, men inte det som ingen har valt.
+  expect(terms).toContain('Klimattillägg: 29 kr/mån')
+  expect(terms).not.toContain('Servicetillägg')
   expect(terms.includes(digitalPoint)).toBe(true)
   expect(terms.includes('name="power_of_attorney_accepted"')).toBe(true)
   const { signContractAction } = await import('@/app/sign/contract/[token]/actions')
@@ -964,6 +979,28 @@ it('låter en andra kund signera digitalt och hämtar det arkiverade avtalet', a
     expect(document.headers.get('content-disposition')).toContain('avtal-' + customer.createdContractId + '.pdf')
     expect(Buffer.from(await document.arrayBuffer()).subarray(0, 5).toString()).toBe('%PDF-')
   } finally { storage.mockRestore() }
+}, 120000)
+
+it('tar med kundens valda tillägg i avtalets pris och på fakturan', async () => {
+  stack.signIn(REGISTRAR, company)
+  const { createContractFromOfferAction } = await import('@/components/admin/customers/contracts/actions')
+  await submit(createContractFromOfferAction, {
+    customer_id: digitalCustomerId, contract_offer_id: offerId, site_id: digitalSiteId, metering_point_id: digitalPointId, signing_method: 'draft',
+    starts_at: startDate, price_option_reference: 'fast_el', invoice_delivery_method: 'email', selected_component_references: 'service',
+  })
+  const { rows } = await stack.db().query<{ status: string; price_snapshot: Record<string, unknown> }>(
+    'select status,price_snapshot from public.customer_contracts where customer_id=$1 order by created_at', [digitalCustomerId])
+  const { resolvePricingConfiguration } = await import('@/lib/pricing/priceSourceResolver')
+  const { calculatePriceComponents } = await import('@/lib/pricing/priceComponentCalculator')
+  const { frozenPriceLines } = await import('@/lib/customer-contracts/frozenPriceDisplay')
+  const priced = async (snapshot: Record<string, unknown>) => {
+    const underlay = { companyId: company, customerId: digitalCustomerId, meteringPointId: digitalPointId, periodStart: startDate, periodEnd: startDate, totalKwh: 96, priceArea: 'SE3' } as never
+    const config = await resolvePricingConfiguration({ companyId: company, underlay, contract: { price_snapshot: snapshot } })
+    return calculatePriceComponents({ underlay, components: config.priceComponents, vatRate: config.vatRate, energySubtotalSek: 96 } as never)
+      .lines.filter(line => line.amountExVat !== 0).map(line => [line.description, line.amountExVat])
+  }
+  expect(await priced(rows.at(-1)!.price_snapshot)).toEqual([['Klimattillägg', 29], ['Servicetillägg', 15]])
+  expect(frozenPriceLines(rows.at(-1)!.price_snapshot).join(' ')).toContain('Servicetillägg: 15 kr/mån')
 }, 120000)
 
 it('registrerar bytet för den digitalt signerande kunden på rätt punkt utan att påbörja leverans', async () => {
@@ -1264,8 +1301,8 @@ if (useNativeTransportProof) {
       totalKwh: 96, status: 'ready_for_review', blocker: null,
       customerInvoiceId: expect.any(String), invoiceExportItemId: expect.any(String),
     }])
-    // 96 kWh at the signed 100 öre/kWh plus 25 percent VAT.
-    expect(drafts[0].amountIncVat).toBe(120)
+    // 96 kWh at the signed 100 öre/kWh, the included addition of 29 SEK per month, plus 25 percent VAT.
+    expect(drafts[0].amountIncVat).toBe(156.25)
     const invoiceExportItemId = drafts[0].invoiceExportItemId!
     expect(after).toContain('/admin/billing/invoices/' + invoiceExportItemId)
     expect(await getInvoiceReviewDetail({ companyId: company, invoiceExportItemId })).toMatchObject({

@@ -133,6 +133,7 @@ const confirmedAhead = both('public.supplier_switch_requests', "status='accepted
 const ending = (mode: string, endedBy: string): Case => ({ args: () => ({ p_mode: mode, p_ended_by: endedBy, p_switch_reason: 'Syntetiskt skäl för provet' }), prepare: () => confirmedAhead })
 const decision = (type: string, scope: string, table?: string): Case => ({ args: pick => ({ p_decision_type: type, p_scope_type: scope, p_scope_id: table ? pick(table) : null }), prepare: () => confirmedAhead })
 const transition = (patch: (pick: Pick) => Row): Case => ({ args: pick => ({ p_request_id: pick('supplier_switch_requests'), p_patch: patch(pick), p_event: { event_type: 'status_changed', message: 'PROV' } }) })
+const newSwitch = (pick: Pick) => ({ customer_id: pick('customers'), site_id: pick('customer_sites'), metering_point_id: pick('metering_points'), status: 'draft', request_type: 'switch', incoming_supplier_name: 'PROV' })
 const intent = { p_intent_key: '60000000-0000-4000-8000-000000000001' }
 
 /** Saldo och utbetalning för kundens produktion. Varje bokning har ett eget nytt begärans-id. */
@@ -159,8 +160,18 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
   gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  gridex_commit_customer_application_provisioning: { args: pick => ({ p_customer_application_id: pick('website_customer_applications'), p_customer_site_id: pick('customer_sites'), p_metering_point_id: pick('metering_points'),
+    p_power_of_attorney_id: pick('powers_of_attorney'), p_operation_id: '60000000-0000-4000-8000-000000000001', p_state: 'pending_review' }),
+    prepare: () => both('public.powers_of_attorney', "status='signed',revoked_at=null,valid_from=null,valid_to=null") },
+  gridex_create_supplier_switch_v1: [{ args: pick => ({ p_request: { ...newSwitch(pick), power_of_attorney_id: pick('powers_of_attorney') }, p_event: {} }) },
+    { args: pick => ({ p_request: { ...newSwitch(pick), authorization_document_id: pick('customer_authorization_documents'), customer_contract_id: pick('customer_contracts') }, p_event: {} }) },
+    { args: pick => ({ p_request: { ...newSwitch(pick), operation_id: pick('customer_operation_jobs', 'operation_id'), lifecycle_block_id: pick('customer_lifecycle_decisions') }, p_event: {} }) }],
   gridex_transition_supplier_switch_v1: [transition(() => ({ status: 'submitted' })),
-    { ...transition(pick => ({ status: 'accepted', inbound_z04_message_id: pick('ediel_messages') })), prepare: () => message('PRODAT', 'Z04') }],
+    { ...transition(pick => ({ status: 'accepted', inbound_z04_message_id: pick('ediel_messages') })), prepare: () => message('PRODAT', 'Z04') },
+    transition(pick => ({ power_of_attorney_id: pick('powers_of_attorney') })), transition(pick => ({ authorization_document_id: pick('customer_authorization_documents') })),
+    transition(pick => ({ operation_id: pick('customer_operation_jobs', 'operation_id') })),
+    ...[['customer_lifecycle_decision', 'customer_lifecycle_decisions'], ['customer_operation_task', 'customer_operation_tasks'], ['customer_case', 'customer_cases']]
+      .map(([source, table]) => transition(pick => ({ lifecycle_block_source: source, lifecycle_block_id: pick(table) })))],
   gridex_z03l_reception_v1: { args: pick => ({ p_request_id: pick('outbound_requests') }), prepare: () => `${message('PRODAT', 'Z03', 'outbound', "transaction_reference='PROV-LI',message_sent_at='2026-12-01T00:00:00Z'")};
     ${both('public.outbound_requests', "message_code='Z03',request_type='supplier_switch',source_type='supplier_switch_request',sent_at='2026-12-01T00:00:00Z'")};
     update public.outbound_requests r set source_id=s.id from public.supplier_switch_requests s where s.company_id=r.company_id;

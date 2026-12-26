@@ -1,3 +1,4 @@
+import { powerOfAttorneyIsWithinValidity } from '@/lib/customers/poaReadiness'
 import type { CustomerContractRow } from '@/lib/customer-contracts/types'
 import type { BillingUnderlayRow, GridOwnerDataRequestRow, MeteringValueRow, OutboundRequestRow } from '@/lib/cis/types'
 import type { CustomerSiteRow, MeteringPointRow } from '@/lib/masterdata/types'
@@ -142,14 +143,7 @@ function sortByUpdatedOrCreated<T extends { updated_at?: string | null; created_
 function isPoaSignedAndValid(poa: PowerOfAttorneyRow, now: Date): boolean {
   if (poa.status !== 'signed') return false
 
-  const validFrom = normalizeDate(poa.valid_from)
-  const validTo = normalizeDate(poa.valid_to)
-  const nowTime = now.getTime()
-
-  if (validFrom > 0 && validFrom > nowTime) return false
-  if (validTo > 0 && validTo < nowTime) return false
-
-  return true
+  return powerOfAttorneyIsWithinValidity(poa, now)
 }
 
 function addIdentityKey(keys: CustomerIdentityKey[], label: string, value: string | null | undefined) {

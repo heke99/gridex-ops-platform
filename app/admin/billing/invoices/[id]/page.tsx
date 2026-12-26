@@ -145,6 +145,12 @@ export default async function InvoiceReviewDetailPage({ params }: Props) {
           </span>
         </div>
 
+        {detail.priceWarnings.length > 0 ? (
+          <p id="price-warning" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            {detail.priceWarnings.join(' ')}
+          </p>
+        ) : null}
+
         {detail.reservationReadFailed ? (
           <p id="reservation" role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
             Avstämningen kunde inte läsas. Läs om sidan för att kontrollera fakturavägen.

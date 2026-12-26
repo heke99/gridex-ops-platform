@@ -43,7 +43,7 @@ function detail() {
     underlay: { id: original, company_id: company, total_kwh: 123 },
     lifecycleStage: 'file_created', exportStatus: { label: 'Fil skapad', needsAction: false },
     fileExport: { id: file, label: 'Fil skapad', needsAction: false },
-    pricingLines: [], pricingRun: {}, approval: { status: 'approved' }, contract: {}, customer: {},
+    pricingLines: [], priceWarnings: [], pricingRun: {}, approval: { status: 'approved' }, contract: {}, customer: {},
   }
 }
 async function render() {
@@ -126,4 +126,13 @@ it.each([true, false])('shows a draft’s measured peaks and whether a compariso
   expect(html).toContain('Största dygn')
   expect(html).toContain('90 kWh')
   expect(html.includes('Ingen uppgift att pröva rimlighet mot')).toBe(noReference)
+})
+
+// r4456: 25.23
+it('visar varningen om manuell kontroll bara när en låst rad behöver den', async () => {
+  expect(await render()).not.toContain('id="price-warning"')
+  data.detail.mockResolvedValue({ ...detail(), priceWarnings: ['Kontrollera raden manuellt.'] })
+  const html = await render()
+  expect(html).toContain('id="price-warning"')
+  expect(html).toContain('Kontrollera raden manuellt.')
 })
