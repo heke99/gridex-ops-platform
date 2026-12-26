@@ -96,3 +96,27 @@ it.each([['timvärden', false], ['timvärden med ett register per serie', true]]
     expect(day[0]).toMatchObject({ quantityKwh: `${n}.1`, registerCode: register ? expect.stringMatching(/^R7359/) : null })
   }
 }, 120_000)
+
+it('en väntad avläsning prövas bara mot serier för samma mätpunkt', async () => {
+  const company = '00000000-0000-4000-8000-000000000001', sql = 'select gridex_received_reading_expectations.consider_utilts_source_v1($1,$2,$3)'
+  const expected = (point: string) => db.query(`insert into gridex_received_reading_expectations.expectations(company_id,environment,source_message_id,first_line_index,contract,contract_hash)
+    values($1,'test',$2,(select count(*) from gridex_received_reading_expectations.expectations),$3,'x')`, [company, OTHER, JSON.stringify({ object: { objectId: point } })])
+  const original = await row<string>("select pg_get_functiondef('gridex_utilts_binding.stored_contract_v1(uuid,uuid,text)'::regprocedure) r")
+  await db.exec(`set session_replication_role=replica; create table public.prov_seen(tx text);
+    create or replace function gridex_utilts_binding.stored_contract_v1(p_company uuid,p_source uuid,p_transaction text) returns jsonb language plpgsql as
+      $$ begin insert into public.prov_seen values(p_transaction); return null; end $$`)
+  try {
+    await db.query('update ediel_messages set company_id=$1 where id=$2', [company, SOURCE])
+    await db.query(`insert into gridex_utilts_binding.receipts(source_message_id,company_id,environment,message_code,raw_hash,source_context,membership,contract_version)
+      values($1,$2,'test','E66',repeat('0',64),'{}',$3,2)`, [SOURCE, company, JSON.stringify(Array.from({ length: SERIES }, (_, n) => `SERIE${n}`))])
+    await db.query(sql, [company, 'test', SOURCE])
+    expect((await db.query('select * from prov_seen')).rows).toEqual([])
+    await expected('735999888300000007')
+    await expected('735999888300099999')
+    await db.query(sql, [company, 'test', SOURCE])
+    expect((await db.query('select * from prov_seen')).rows).toEqual([{ tx: 'SERIE7' }])
+  } finally {
+    await db.exec(original)
+    await db.exec(`drop table public.prov_seen; delete from gridex_utilts_binding.receipts; delete from gridex_received_reading_expectations.expectations; set session_replication_role=origin`)
+  }
+}, 120_000)

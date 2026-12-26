@@ -76,6 +76,14 @@ export async function prepareUtiltsConsumptionContracts(input: {
     if (owned.length === 1) return owned[0]
     return !reference && sourceTransactions.length === sourceTransactionsPhysical.length ? sourceTransactionsPhysical[index] : undefined
   }
+  // A month has one entry per hour. Its own quantities are read once, not once per hour.
+  type Physical = (typeof sourceTransactionsPhysical)[number]
+  const readings = new Map<Physical, ReturnType<typeof readQuantities>>()
+  const readQuantities = (physical: Physical) => ({
+    held: policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision && e66PrecisionHolds(physical, wire.una).size > 0,
+    quantities: physical.observations.flatMap(observation => observation.quantities.map(quantity => ({ quantity, observation }))),
+    volumes: physical.observations.flatMap(observation => observation.quantities).filter(quantity => quantity.qualifier === '136').length,
+  })
   const projected = sourceTransactions.flatMap((value, index) => {
     const tx = value as Record<string, unknown>
     if (!input.allowConsumption || !acceptedIds.has(resolveUtiltsTransactionId(physicalUtiltsReference(tx.transactionId), index))) return []
@@ -84,21 +92,22 @@ export async function prepareUtiltsConsumptionContracts(input: {
       const quantities = Array.isArray(tx.quantities) ? tx.quantities.filter(quantity => (quantity as Record<string,unknown>).qualifier === '136') : []
       const physical = physicalFor(tx, index)
       if (!physical) consumptionConflict('physical_quantity_membership')
-      if (policy.code === 'E66' && policy.guide.guideRevision === UTILTS_25_A_5_SOURCE.guideRevision &&
-          e66PrecisionHolds(physical, wire.una).size) consumptionConflict('physical_quantity_precision')
-      const physicalQuantities = physical.observations.flatMap(observation => observation.quantities)
+      const own = readings.get(physical) ?? readQuantities(physical)
+      readings.set(physical, own)
+      if (own.held) consumptionConflict('physical_quantity_precision')
       // U 25-A-5 pp.47–48, 82, 131. One calendar volume spans this IDE's
       // declared interval, even for a shortened month or an irregular year.
       const calendar = policy.code === 'E66' && (resolution === 'P1M' || resolution === 'P1Y')
-      if (calendar && quantities.length && physicalQuantities.filter(q => q.qualifier === '136').length !== 1)
+      if (calendar && quantities.length && own.volumes !== 1)
         consumptionConflict('observation_interval_unresolved')
       const seriesOrdinals = new Map<string | null, number>()
       return quantities.map(quantity => {
-        const source = quantity as Record<string, unknown>, cursor = physicalCursors.get(physical) ?? 0
-        const at = physicalQuantities.findIndex((candidate, position) => position >= cursor && candidate.raw === source.raw && candidate.qualifier === '136')
-        if (at < 0) consumptionConflict('physical_quantity_membership')
+        const source = quantity as Record<string, unknown>
+        let at = physicalCursors.get(physical) ?? 0
+        while (at < own.quantities.length && (own.quantities[at].quantity.raw !== source.raw || own.quantities[at].quantity.qualifier !== '136')) at++
+        if (at >= own.quantities.length) consumptionConflict('physical_quantity_membership')
         physicalCursors.set(physical, at + 1)
-        const observation = physical.observations.find(observation => observation.quantities.includes(physicalQuantities[at]))!
+        const { observation } = own.quantities[at]
         const register = observation.references.find(reference => reference.qualifier === 'AES' && reference.directReferenceSlot)?.value ?? null
         const ordinal = seriesOrdinals.get(register) ?? 0
         seriesOrdinals.set(register, ordinal + 1)

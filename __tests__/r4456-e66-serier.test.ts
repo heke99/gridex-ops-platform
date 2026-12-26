@@ -55,6 +55,15 @@ vi.mock('@/lib/ediel/ack/prepareSourceAckDraft', async (importOriginal) => {
     },
   }
 })
+// Hur många gånger seriens samtliga kvantiteter prövas innan något sparas.
+const precision = vi.hoisted(() => ({ reads: 0 }))
+vi.mock('@/lib/ediel/utilts/quantityPrecision', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/ediel/utilts/quantityPrecision')>()
+  return { ...actual, e66PrecisionHolds: (...input: Parameters<typeof actual.e66PrecisionHolds>) => {
+    precision.reads += input[0].observations.length
+    return actual.e66PrecisionHolds(...input)
+  } }
+})
 const stack = createNativeRestStack()
 const chain = agentChain(stack, { start: '2026-11-14', end: '2026-11-16' })
 beforeAll(async () => {
@@ -487,6 +496,33 @@ it('fil över 1 MB: CONTRL och ett tydligt ärende i första körningen, inget l
   expect(await values(a.id)).toEqual([])
   expect(await cases(big)).toEqual([expect.objectContaining({ status: 'open', text: expect.stringContaining('större än 1 MB') })])
   expect((await answers(small)).filter(row => row.family === APERAK)).toHaveLength(2)
+}, 600000)
+
+/** Samma serie med fler timmar i följd, som en månadsfil. */
+const longer = (w: string, hours: number) => {
+  const one = w.match(/SEQ\+\+1'[^]*?(?=SEQ\+\+2')/)![0], stamp = (h: number) => new Date(Date.UTC(2026, 10, 14, h)).toISOString().replace(/\D/g, '').slice(0, 12)
+  return w.replace(/202611140000202611150000:719/, `${stamp(0)}${stamp(hours)}:719`).replace(/SEQ\+\+1'[^]*?(?=UNT\+)/,
+    Array.from({ length: hours }, (_, h) => one.replace("SEQ++1'", `SEQ++${h + 1}'`).replace(/DTM\+597:\d{12}/, `DTM+597:${stamp(h)}`)).join(''))
+}
+it('dubbelt så många timmar i serierna ger dubbelt arbete, inte fyrdubbelt', async () => {
+  const measure = async (hours: number) => {
+    const series = (await points(2)).map((point, index) => longer(wire(point.external, 3 + index), hours)), payload = file(...series)
+    const calls = stack.calls!.length
+    Object.assign(slow, { values: 0 })
+    precision.reads = 0
+    send(payload)
+    for (let i = 0; i < 8 && (await state(payload))?.phase !== 'points_complete'; i++) expect(await run()).toBe('[]')
+    await expectAnswers(payload, ...series.map(positive))
+    const [stored] = await rows<{ values: number; bytes: number; longest: number }>(`select count(*)::int as values,sum(length(m.raw_payload::text)+length(n.raw_payload::text))::int bytes,
+        max(jsonb_array_length(m.raw_payload#>'{consumptionContract,observations}'))::int longest
+      from metering_values m join normalized_metering_values n on n.company_id=m.company_id and n.source_metering_value_id=m.id
+      join ediel_messages o on o.id=m.source_ediel_message_id where o.raw_payload=$1`, [payload])
+    expect(stored).toMatchObject({ values: 2 * hours, longest: 1 })
+    expect(slow.values).toBe(2 * hours)
+    return { calls: stack.calls!.length - calls, bytes: stored.bytes, reads: precision.reads }
+  }
+  const short = await measure(120), long = await measure(240)
+  for (const part of ['calls', 'bytes', 'reads'] as const) expect([part, long[part] / short[part] < 2.2]).toEqual([part, true])
 }, 600000)
 
 it('fil som inte hinner klart i körningen är upplåst och fortsätter i nästa utan att något görs om', async () => {

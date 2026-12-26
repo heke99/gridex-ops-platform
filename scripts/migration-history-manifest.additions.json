@@ -958,6 +958,6 @@
     "20270120670101_partner_invoice_event_order.sql": "c3c2a3bc071acb1c61980b6f0d323a9f859895df49e5bdad7522e2bd386c782c",
     "20270120673001_inbound_answers_waiting.sql": "0ae0c32973ecb0a06c10b2e1298326a65b1b015aac02c7a2d2c75012688d2c5b",
     "20270120673101_e66_checks_before_lock.sql": "f31f2e16cb76aea2406a0017149749bdb87478fd476d3488a2d58c7a1b7ccb52",
-    "20270120678001_e66_answers_per_series.sql": "09fc77d89fe4e86d56abeef8fbb48ecf01c02290f13e1d11f1a440aa9e71e519"
+    "20270120678001_e66_answers_per_series.sql": "4efae776673fe37a381fa7da73b5f40b788d28f7f4444041fecf26c97f9fa0ec"
   }
 }
