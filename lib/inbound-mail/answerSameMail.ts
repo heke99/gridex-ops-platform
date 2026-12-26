@@ -6,7 +6,7 @@ import { processInboundEdielMessage } from '@/lib/ediel/flows/inboundProcessing'
 import { describeInterchangeFile } from '@/lib/inbound-mail/edielInboundProcessor'
 import { describeHeldFile } from '@/lib/inbound-mail/unattributedPackagingHold'
 import { recordHeldFileCase } from '@/lib/inbound-mail/heldFileCase'
-import { listSameMail, originalOfSameMail, type SameMailScope } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { listSameMail, originalOfSameMail, SAME_MAIL_DEADLINE, type SameMailScope } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { hasOpenFileCase, INTERCHANGE_FILE_REJECTED } from '@/lib/inbound-mail/unreadableMailCase'
 import { tenantDb, unattributedDb } from '@/lib/supabase/tenantDb'
 import { tenantSelect, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
@@ -16,7 +16,7 @@ type HeldRead = { eq: (column: string, value: string) => { maybeSingle: () => Pr
 
 /** En fil som hölls i sin helhet har sitt svar planerat. Det köas som det är, och ärendet säger att svaret är köat. */
 async function answerHeldOriginal(inboundEmailMessageId: string, environment: 'test' | 'production', actorUserId: string, checkTime: () => void): Promise<void> {
-  await queueHeldFileContrl({ inboundEmailMessageId, actorUserId })
+  await queueHeldFileContrl({ inboundEmailMessageId, actorUserId, checkTime })
   // Har en person avslutat ärendet öppnas det inte igen.
   checkTime()
   if (!await hasOpenFileCase(inboundEmailMessageId)) return
@@ -38,7 +38,7 @@ type Copy = Awaited<ReturnType<typeof listSameMail>>[number]
 
 /** Kvittensmotorn kan logga ett stopp utan att kasta fel. Först när utkorgen har tagit över är svaret klart här. */
 async function answerOriginal(id: string, environment: SameMailScope['environment'], actorUserId: string, checkTime: () => void): Promise<void> {
-  await processInboundEdielMessage({ actorUserId, edielMessageId: id, answerOnly: true })
+  await processInboundEdielMessage({ actorUserId, edielMessageId: id, answerOnly: true, checkTime })
   checkTime()
   const endpoint = await readEdielTechnicalSourceEndpoint(id, { actorUserId, phase: 'prepare' })
   if (!endpoint || endpoint.environment !== environment) throw new Error('same_mail_endpoint_unavailable')
@@ -69,8 +69,7 @@ export async function answerSameMail(inboundEmailMessageIds: string[], actorUser
   if (Date.now() >= until) return []
   const failures: string[] = []
   // Avbryt även mellan två sidor eller två original. Låt kopian behålla sin plats och sin markering för nästa körning.
-  const expired = Symbol('same_mail_deadline')
-  const checkTime = () => { if (Date.now() >= until) throw expired }
+  const checkTime = () => { if (Date.now() >= until) throw SAME_MAIL_DEADLINE }
   for (const copy of await listSameMail(inboundEmailMessageIds, scope)) {
     let done = false
     try {
@@ -89,7 +88,7 @@ export async function answerSameMail(inboundEmailMessageIds: string[], actorUser
       }
       done = true
     } catch (cause) {
-      if (cause === expired) break
+      if (cause === SAME_MAIL_DEADLINE) break
       failures.push(`same-mail ${copy.id}: ${cause instanceof Error ? cause.message : 'failed'}`)
     }
     if (Date.now() >= until) break

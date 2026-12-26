@@ -325,15 +325,18 @@ describe('samma mejl i två brevlådor', () => {
     expect(await answers()).toHaveLength(1)
   }, 240_000)
 
-  it('när tiden tar slut under läsning av kopior väntar svaret till nästa tomma hämtning', async () => {
-    const source = mail(file([prodat('1', ID_A)]))
+  it.each([
+    ['PRODAT', file([prodat('1', ID_A)]), '1', 'interchange_reception_unproven'],
+    ['hållen fil', file([prodat('1', ID_A), wrongCount(prodat('2', ID_B))]), '4', 'packaging_release_reuse_unproven'],
+  ] as const)('%s när tiden tar slut under läsning av kopior väntar svaret till nästa tomma hämtning', async (_name, payload, outcome, readFailure) => {
+    const source = mail(payload)
     for (let n = 0; n < 10; n++) inbox.sources.push({ uid: ++uid, source, at: at(10 + n), box: OTHER_BOX })
     await s.runJob()
     const originals = await s.inbound()
     inbox.sources.push({ uid: ++uid, source, at: at(25) })
     const responder = await import('@/lib/inbound-mail/answerSameMail')
     const skip = vi.spyOn(responder, 'answerSameMail').mockResolvedValueOnce([])
-    let scope
+    let scope: Parameters<typeof responder.answerSameMail>[3]
     try {
       await s.runJob()
       scope = skip.mock.calls[0][3]
@@ -341,32 +344,79 @@ describe('samma mejl i två brevlådor', () => {
     expect(scope?.mailboxId).toBeTruthy()
     expect(await answers()).toEqual([])
 
+    const attempt = async (expired: () => boolean) => {
+      // En sekund återstår. Den sista läsningen tar 1,1 s.
+      const now = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => expired() ? now + 1_100 : now)
+      try { return await responder.answerSameMail([], ACTOR, now + 1_000, scope) }
+      finally { clock.mockRestore() }
+    }
+    const state = async () => ({
+      cases: await s.cases(), blocked: await s.blocked(), drafts: await s.outbound(),
+      tasks: await s.rows('select id,status from customer_operation_tasks order by id'),
+      pending: await s.rows("select id,updated_at,match_payload from inbound_email_messages where match_status='same_mail_again' order by id"),
+    })
+    const before = await state()
+
     // Stoppa före listan, efter listan, efter kopian, mellan sidorna och efter sista sidan.
     for (const reads of [0, 1, 2, 3, 4]) {
-      const start = stack.calls.length, now = Date.now()
-      const clock = vi.spyOn(Date, 'now').mockImplementation(() => stack.calls.length < start + reads ? now : now + 1)
-      try {
-        expect(await responder.answerSameMail([], ACTOR, now + 1, scope)).toEqual([])
-      } finally { clock.mockRestore() }
+      const start = stack.calls.length
+      expect(await attempt(() => stack.calls.length >= start + reads)).toEqual([])
       expect(stack.calls.slice(start).map(call => call.path)).toEqual(Array(reads).fill('inbound_email_messages'))
     }
 
     // Uppslaget kan också bli klart i samma ögonblick som tiden går ut.
     const identity = await import('@/lib/inbound-mail/interchangeReferenceReuse')
-    const read = identity.originalOfSameMail, now = Date.now()
+    const read = identity.originalOfSameMail
     let expired = false
     const late = vi.spyOn(identity, 'originalOfSameMail').mockImplementationOnce(async (...args) => {
       const result = await read(...args)
       expired = true
       return result
     })
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => expired ? now + 1 : now)
-    try { expect(await responder.answerSameMail([], ACTOR, now + 1, scope)).toEqual([]) }
-    finally { clock.mockRestore(); late.mockRestore() }
+    try { expect(await attempt(() => expired)).toEqual([]) }
+    finally { late.mockRestore() }
     expect(expired).toBe(true)
+
+    // Svarsmotorn kontrollerar UNB igen. Första sidan i det inre uppslaget blir det sista anropet.
+    const start = stack.calls.length
+    const pages = () => stack.calls.slice(start).filter(call => call.path === 'inbound_email_messages' && call.query.includes('internet_message_id=eq.'))
+    expect(await attempt(() => pages().length >= 3)).toEqual([])
+    expect(pages()).toHaveLength(3)
+    expect(stack.calls.at(-1)).toBe(pages()[2])
+    expect(await state()).toEqual(before)
+
+    // Ett verkligt läsfel är fortfarande ett fel om tiden råkar gå ut vid samma anrop.
+    expired = false
+    const failed = vi.spyOn(identity, 'findInterchangeReferenceReuse').mockImplementationOnce(async () => {
+      expired = true
+      throw new Error('test_read_failed')
+    })
+    try { expect(await attempt(() => expired)).toEqual([expect.stringContaining(readFailure)]) }
+    finally { failed.mockRestore() }
+    expect(await state()).toEqual(before)
+
+    // Ett redan fattat syntaxbeslut återanvänds. Varken ärendet eller svaret är klart ännu.
+    const decision = 'rpc/ediel_record_technical_syntax_facet_v2'
+    const next = stack.calls.length
+    expect(await attempt(() => stack.calls.slice(next).some(call => call.path === decision))).toEqual([])
+    expect(stack.calls.at(-1)?.path).toBe(decision)
+    expect(await state()).toEqual(before)
+
+    if (outcome === '1') {
+      // Även ett verkligt låsfel som kvittensmotorn sparar som en händelse måste nå anroparen.
+      expired = false
+      const endpoint = vi.spyOn(await import('@/lib/ediel/ack/technicalSyntaxAuthority'), 'readEdielTechnicalSourceEndpoint').mockImplementationOnce(async () => {
+        expired = true
+        throw new Error('test_lock', { cause: { code: '55P03' } })
+      })
+      try { expect(await attempt(() => expired)).toEqual([expect.stringContaining('inbound_answer_interrupted')]) }
+      finally { endpoint.mockRestore() }
+      expect((await state()).tasks).toEqual(before.tasks)
+    }
     expect(await answers()).toEqual([])
     expect(await s.runJob()).toMatchObject({ fetchedMessages: 0, dedupedEmails: 0 })
-    expect((await answers()).map(row => row.slice(1))).toEqual([uci('1').slice(1)])
+    expect((await answers()).map(row => row.slice(1))).toEqual([uci(outcome).slice(1)])
     await s.runJob()
     expect(await answers()).toHaveLength(1)
     expect(await s.inbound()).toEqual(originals)

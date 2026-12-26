@@ -20,7 +20,7 @@ import { assertEdielTenantActor } from '@/lib/ediel/services/authorization'
 import type { EdielMessageRow } from '@/lib/ediel/types'
 import { normalizeEdifactMessageCode, parseEdifactPayload } from '@/lib/inbound-mail/edielEmailParser'
 import { extractPhysicalEdifactCandidate, readRetainedImapMime } from '@/lib/inbound-mail/edielMailboxPoller.part-1'
-import { findInterchangeReferenceReuse } from '@/lib/inbound-mail/interchangeReferenceReuse'
+import { findInterchangeReferenceReuse, SAME_MAIL_DEADLINE } from '@/lib/inbound-mail/interchangeReferenceReuse'
 import { supabaseService } from '@/lib/supabase/service'
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex')
@@ -90,7 +90,7 @@ const REFUSALS: ReadonlyArray<readonly [string, string]> = [
 type Queued = { result: 'queued' | 'already_queued'; ackMessageId: string; companyId: string }
 
 /** Mottagningens eget svar på en hållen fil: planens bytes, från adressens entydiga ägare. Säker att köra om. */
-export async function queueHeldFileContrl(input: { inboundEmailMessageId: string; actorUserId: string }): Promise<Queued> {
+export async function queueHeldFileContrl(input: { inboundEmailMessageId: string; actorUserId: string; checkTime?: () => void }): Promise<Queued> {
   return queueRetainedPlan({ ...input, createdBy: 'inbound_held_file' }, null, args => rpc('ediel_admit_held_file_v1', args))
 }
 
@@ -113,18 +113,25 @@ export async function releaseHeldPackagingContrl(input: {
     args => rpc('gridex_release_held_packaging_contrl_v1', { ...args, p_decision_note: input.decisionNote }))
 }
 
-async function queueRetainedPlan(input: { inboundEmailMessageId: string; actorUserId: string; createdBy: string }, expectedPlanSha256: string | null,
+async function queueRetainedPlan(input: { inboundEmailMessageId: string; actorUserId: string; createdBy: string; checkTime?: () => void }, expectedPlanSha256: string | null,
   admit: (args: Row) => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<Queued> {
+  const { checkTime } = input
+  checkTime?.()
   const [held] = await readHeld(input.inboundEmailMessageId, 1)
   if (!held) return stop('packaging_release_plan_changed')
+  checkTime?.()
   const retained = readRetainedPlan(held)
   if (expectedPlanSha256 !== null && retained.planSha256 !== expectedPlanSha256) return stop('packaging_release_plan_changed')
   const parsed = answeredFileIdentity(parseEdifactPayload(retained.original))
 
   // Utfallet prövas om med dagens regler innan något sparas. Avviker det gäller inte beslutet planen.
   const reuse = await findInterchangeReferenceReuse({ inboundEmailMessageId: input.inboundEmailMessageId, environment: retained.environment,
-    senderEdielId: parsed.senderEdielId, interchangeReference: parsed.interchangeReference, requireSuccessfulRead: true, allowUnindexedSource: true })
-    .catch((cause: unknown) => stop('packaging_release_reuse_unproven', cause))
+    senderEdielId: parsed.senderEdielId, interchangeReference: parsed.interchangeReference, requireSuccessfulRead: true, allowUnindexedSource: true, checkTime })
+    .catch((cause: unknown) => {
+      if (cause === SAME_MAIL_DEADLINE) throw cause
+      return stop('packaging_release_reuse_unproven', cause)
+    })
+  checkTime?.()
   const outcome = retained.plan.outcome === 'positive' ? 'positive' : 'negative'
   // TR.37: en positiv plan för ett original med inledande nollor gjordes innan regeln gällde. Den är
   // bolagets svar på det utbytet och står kvar; en nyare plan är redan negativ. Allt annat prövas som i dag.
@@ -135,6 +142,7 @@ async function queueRetainedPlan(input: { inboundEmailMessageId: string; actorUs
     message_code: parsed.messageCode, environment: retained.environment, raw_payload: retained.original, message_received_at: text(retained.row.received_at) } as unknown as EdielMessageRow)
   if (preview.grammarQualification === 'unavailable' || preview.ok !== (outcome === 'positive')) return stop('packaging_release_outcome_changed')
 
+  checkTime?.()
   const released = await admit({
     p_inbound_email_message_id: input.inboundEmailMessageId, p_expected_plan_sha256: retained.planSha256, p_actor_user_id: input.actorUserId,
     p_parse: { message_family: parsed.messageFamily, message_code: normalizeEdifactMessageCode(parsed.messageFamily, parsed.messageCode),
@@ -148,28 +156,39 @@ async function queueRetainedPlan(input: { inboundEmailMessageId: string; actorUs
   if (!sourceId || !companyId || receipt.outcome !== outcome) return stop('packaging_release_not_saved')
 
   // Beslutet är sparat. Avbryts något härifrån fortsätter en omkörning från samma original.
+  checkTime?.()
   const source = await getEdielMessageById(sourceId)
+  if (!source || source.company_id !== null || source.raw_payload !== retained.original) return stop('packaging_release_source_mismatch')
+  checkTime?.()
   const endpoint = await readEdielTechnicalSourceEndpoint(sourceId, { actorUserId: input.actorUserId, phase: 'prepare' })
-  if (!source || source.company_id !== null || source.raw_payload !== retained.original || !endpoint || endpoint.companyId !== companyId
+  if (!endpoint || endpoint.companyId !== companyId
     || endpoint.environment !== retained.environment || endpoint.sourceHash !== sha256(retained.original)) return stop('packaging_release_source_mismatch')
+  checkTime?.()
   await assertEdielTenantActor({ companyId, actorUserId: input.actorUserId, permission: 'communication.write' })
+  checkTime?.()
   const syntax = assess(source)
   if (syntax.ok !== (outcome === 'positive')) return stop('packaging_release_outcome_changed')
   const execution = { actorUserId: input.actorUserId, phase: 'prepare' } as const
+  checkTime?.()
   await recordEdielTechnicalSyntaxDecision({ companyId, sourceMessageId: sourceId, sourceHash: endpoint.sourceHash,
     syntaxDecision: syntax.ok ? 'accepted' : 'rejected', reasonCodes: syntax.issues.filter(issue => issue.severity === 'error').map(issue => issue.code), execution })
+  checkTime?.()
   await captureEdielTechnicalSyntaxAckEvidence(companyId, sourceId, execution)
 
+  checkTime?.()
   const envelope = parseInterchange(retained.planPayload)
   const interchangeReference = envelope.unb ? segmentComposite(envelope.unb, 5, envelope.una)[0] : null
   if (!interchangeReference || envelope.messages.length !== 1) return stop('packaging_release_plan_changed')
   const draft = buildAckDraftForSource({ actorUserId: input.actorUserId, sourceMessage: source, ackFamily: 'CONTRL', outcome })
   const generated = { generatedInterchangeReference: interchangeReference, generatedMessageReference: '1' }
+  checkTime?.()
   const ack = await createCanonicalAckMessage({ actorUserId: input.actorUserId, sourceMessage: source, ackFamily: 'CONTRL', outcome,
     draft: { ...draft, rawPayload: retained.planPayload, interchangeReference, parsedPayload: { ...draft.parsedPayload, ...generated },
       validationReport: { ...draft.validationReport, ...generated, heldPlanSha256: retained.planSha256 } } })
   if (ack.raw_payload !== retained.planPayload) return stop('packaging_release_ack_conflict')
+  checkTime?.()
   const before = await readQueued(companyId, ack.id)
+  checkTime?.()
   await createOutboxItem({ actorUserId: input.actorUserId, message: ack, sourceMessageId: sourceId, status: 'queued', queueOnlyIfInserted: true,
     payload: { createdBy: input.createdBy, ackFamily: 'CONTRL', outcome, sourceMessageId: sourceId, inboundEmailMessageId: input.inboundEmailMessageId } })
   return { result: before === null ? 'queued' : 'already_queued', ackMessageId: ack.id, companyId }
