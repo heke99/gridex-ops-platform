@@ -28,6 +28,7 @@ vi.mock('@/lib/email/providers', () => ({
   }),
 }))
 
+import { EmailProviderBeforeRequestError } from '@/lib/email/providers/resendProvider'
 import { processManualEmailOutbox } from '@/lib/email/manualEmailOutbox'
 
 const CO = '11111111-1111-4111-8111-111111111111'
@@ -142,6 +143,27 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
     expect(second.scanned).toBe(0)
   })
 
+  it.each([false, true])('holds a provider timeout without trying to queue the PDF again (guard %s)', async guard => {
+    const db = seed()
+    port.db = db
+    port.sendImpl = async () => {
+      if (guard) db.hooks.push(({ table, next }) =>
+        table === 'manual_email_outbox' && String(next.status) === 'queued'
+          ? { code: '23514', message: 'manual_grid_owner_outbox_requires_verified_site_owner' }
+          : null)
+      throw new Error('provider timeout')
+    }
+    try {
+      expect(await processManualEmailOutbox()).toMatchObject({ sent: 0, failed: 0, deliveryUncertain: 1 })
+      expect(outbox(db)).toMatchObject({ status: 'delivery_uncertain', attempts: 1, last_error_code: 'delivery_uncertain',
+        locked_by: null, next_attempt_at: null, attachments: [{ content: PDF }] })
+      expect(db.writes.some(write => write.table === 'manual_email_outbox' && (write.payload as Record<string, unknown>).status === 'queued')).toBe(false)
+      vi.setSystemTime(Date.now() + 16 * 60_000)
+      expect(await processManualEmailOutbox()).toMatchObject({ scanned: 0 })
+      expect(port.sends).toHaveLength(1)
+    } finally { vi.useRealTimers() }
+  })
+
   it('dead-letters when re-queueing after a transient send error hits the guard', async () => {
     const db = seed()
     port.db = db
@@ -150,7 +172,7 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
         table === 'manual_email_outbox' && String(next.status) === 'queued'
           ? { code: '23514', message: 'manual_grid_owner_outbox_requires_verified_site_owner' }
           : null)
-      throw new Error('provider timeout')
+      throw new EmailProviderBeforeRequestError('transient failure before sending')
     }
     await processManualEmailOutbox()
     expect(outbox(db)).toMatchObject({ status: 'failed', attempts: 1, last_error_code: 'outbox_guard_rejected', locked_by: null })
@@ -160,7 +182,7 @@ describe('#4 a DB guard rejection on claim is dead-lettered, not retried forever
   it('a transient send error keeps the row retryable with the attempt persisted', async () => {
     const db = seed()
     port.db = db
-    port.sendImpl = async () => { throw new Error('provider timeout') }
+    port.sendImpl = async () => { throw new EmailProviderBeforeRequestError('transient failure before sending') }
     await processManualEmailOutbox()
     expect(outbox(db)).toMatchObject({ status: 'queued', attempts: 1, last_error_code: 'send_retry', locked_by: null })
     expect((outbox(db).attachments as Array<Record<string, unknown>>)[0].content).toBe(PDF)
