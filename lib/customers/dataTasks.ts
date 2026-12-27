@@ -24,7 +24,7 @@ async function hasOpenTask(input: {
     .eq("company_id", input.companyId)
     .eq("customer_id", input.customerId)
     .eq("task_type", input.taskType)
-    .in("status", ["open", "in_progress", "blocked", "pending_review"])
+    .in("status", ["open", "in_progress", "blocked", "action_required", "pending_review"])
     .limit(1)
 
   query = input.customerSiteId ? query.eq(siteColumn, input.customerSiteId) : query.is(siteColumn, null)
@@ -86,6 +86,8 @@ export async function createCustomerDataTask(input: {
     .insert(payload);
   if (!error) return;
 
+  // The queue and the original source enforce the same company scope.
+  if (error.code === "P7301") throw new Error("Kunduppgiften kunde inte kopplas till rätt bolag och kund.")
   if (!missingSchema(error)) {
     console.warn(
       "[customerDataTasks] Kunde inte skapa customer_data_tasks",

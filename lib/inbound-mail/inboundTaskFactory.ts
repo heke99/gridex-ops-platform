@@ -107,20 +107,30 @@ const COMPANY_LEVEL_REVIEW_TASK_TYPES = new Set([
   'ediel_outbox_reconciliation', 'ediel_prodat_edition_expired', 'ediel_prodat_311_unanswered', 'ediel_utilts_meter_value_review',
 ])
 
+function sourceReference(input: InboundMailTaskInput): string | null {
+  const m = input.metadata
+  for (const id of [m?.sourceId, m?.edielMessageId, m?.inboundEdielMessageId, m?.inboundEmailMessageId, m?.parseResultId]) {
+    if (typeof id === 'string' && id.trim()) return id.trim()
+  }
+  return null
+}
+
 async function createCompanyLevelReviewItem(companyId: string, input: InboundMailTaskInput): Promise<void> {
-  const issueType = input.taskType as string
+  const issueType = cleanId(input.taskType) ?? 'inbound_ediel_mail_review'
+  const knownIssue = COMPANY_LEVEL_REVIEW_TASK_TYPES.has(issueType)
   const candidate = input.metadata?.edielMessageId ?? input.metadata?.inboundEdielMessageId
   const edielMessageId = typeof candidate === 'string' && UUID_RE.test(candidate) ? candidate : null
   const row = {
     company_id: companyId,
     ediel_message_id: edielMessageId,
     issue_type: issueType,
-    title: input.title,
-    description: input.description ?? input.title,
+    title: knownIssue ? input.title : 'Inkommande meddelande saknar kundkoppling',
+    description: knownIssue ? input.description ?? input.title : 'Kontrollera meddelandets referenser och matcha kunden manuellt.',
     status: 'open',
     payload: {
-      sourceId: typeof input.metadata?.sourceId === 'string' ? input.metadata.sourceId : null,
+      sourceId: sourceReference(input),
       inboundEmailMessageId: typeof input.metadata?.inboundEmailMessageId === 'string' ? input.metadata.inboundEmailMessageId : null,
+      ...(!edielMessageId || !knownIssue ? { createdBy: 'inbound_mail_task' } : {}),
       ...(issueType === 'ediel_outbox_reconciliation' && input.metadata?.errorCode === '42501'
         ? reviewDenial(input.metadata.errorName).metadata : {}),
       priority: input.priority ?? 'high',
@@ -147,43 +157,21 @@ export async function createInboundMailTask(input: {
   const companyId = cleanId(input.companyId)
   if (!companyId) return
 
-  // customer_operation_tasks is intentionally customer-scoped and customer_id
-  // is NOT NULL. Unresolved EDIEL/routing issues belong in the EDIEL event and
-  // unresolved-item audit streams until a canonical customer has been matched.
+  // An unresolved customer belongs in the company's review queue. Never guess a customer.
   const customerId = cleanId(input.customerId)
   if (!customerId && input.taskType === 'ediel_duplicate_response_held') {
     await createHeldResponseManualReview(companyId, input)
     return
   }
-  if (!customerId && input.taskType && COMPANY_LEVEL_REVIEW_TASK_TYPES.has(input.taskType)) {
-    await createCompanyLevelReviewItem(companyId, input)
-    return
-  }
   if (!customerId) {
-    console.warn('[inbound-mail] Skipping customer-scoped task because no canonical customer is resolved.', {
-      companyId,
-      taskType: input.taskType ?? 'inbound_ediel_mail_review',
-      sourceId: typeof input.metadata?.sourceId === 'string' ? input.metadata.sourceId : null,
-    })
+    await createCompanyLevelReviewItem(companyId, input)
     return
   }
 
   const taskType = input.taskType ?? 'inbound_ediel_mail_review'
-  const sourceId = typeof input.metadata?.sourceId === 'string' ? input.metadata.sourceId : null
+  const sourceId = sourceReference(input)
 
-  if (sourceId) {
-    const { count, error: existingError } = await supabaseService
-      .from('customer_operation_tasks')
-      .select('id', { count: 'exact', head: true })
-      .eq('company_id', companyId)
-      .eq('customer_id', customerId)
-      .eq('task_type', taskType)
-      .eq('status', 'open')
-      .contains('metadata', { sourceId })
-
-    if (!existingError && (count ?? 0) > 0) return
-  }
-
+  // The insert trigger serializes retries and checks open work in the same transaction.
   const { error } = await supabaseService.from('customer_operation_tasks').insert({
     company_id: companyId,
     customer_id: customerId,
@@ -194,10 +182,10 @@ export async function createInboundMailTask(input: {
     priority: input.priority ?? 'high',
     title: input.title,
     description: input.description ?? input.title,
-    metadata: input.metadata ?? {},
+    metadata: sourceId ? { ...input.metadata, sourceId, inboundTask: true } : input.metadata ?? {},
     created_by: input.actorUserId ?? null,
     updated_by: input.actorUserId ?? null,
   })
 
-  if (error) console.warn('[inbound-mail] Kunde inte skapa task', error)
+  if (error) throw new Error('inbound_task_insert_failed', { cause: error })
 }
