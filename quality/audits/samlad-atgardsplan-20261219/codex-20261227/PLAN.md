@@ -57,6 +57,8 @@ Elmarknadslagen (2026:1281) ersätter ellagen 2027-01-01. Källor och paragrafer
 - Kundmejl går från bolagets verifierade domän. Fullmaktslänken gäller i 7 dagar.
 - **Mallar och villkor:** Gridex tillhandahåller standardmallar som fylls med bolagets uppgifter. Bolaget kan byta till egna villkor.
 - **Produktion är frivillig.** När bolaget slår på den får det Gridex standardvillkor direkt och kan byta till egna. Gränssnittet ska tydligt visa villkor och avgifter.
+- **Bara superadmin får slå på och av produktion för ett bolag** (2026-12-27). Bolagets ägare får göra det längre fram, men inte nu. Bygg behörigheten som en egen rättighet så att den kan ges till ägaren senare.
+- **Standard för produktion** (2026-12-27): kvartspris, 0 öre avdrag, 0 kr månadsavgift och aldrig under 0 öre för kunden. Bolaget kan ändra pris och villkor när produktion är på.
 
 **Förslag som ägaren ska bekräfta innan de byggs:**
 | Nr | Förslag |
@@ -68,8 +70,6 @@ Elmarknadslagen (2026:1281) ersätter ellagen 2027-01-01. Källor och paragrafer
 | B5 | En ny fullmakt som väntar stoppar inte en äldre som gäller |
 | B6 | Kundens intyg om nätavtal räcker, men bytet stoppas om nätägaren säger något annat |
 | B7 | Bolag med egna Mina sidor länkar till en öppen ångersida hos Gridex |
-| B8 | Standard för produktion: kvartspris, 0 öre avdrag, 0 kr månadsavgift, aldrig under 0 öre |
-| B9 | Superadmin och bolagets ägare får slå på produktion. I dag kan bara Gridex göra det |
 
 ---
 
@@ -193,8 +193,8 @@ Produktion är **inget krav**. Kartläggning med rader: `produktion-kartlaggning
 **Steg 2. Av och på.**
 - **Av (standard för nya bolag):** inga produktionsavtal säljs. Menyn och valet "Produktion" döljs om bolaget saknar produktionskunder, saldo och öppna ärenden. Inget går att fastna på.
 - **Mottagning gäller ändå:** får en elkund solceller tar bolaget emot överskottet enligt Gridex standardvillkor. Drift av bolaget får inte stoppas för att egna mottagningsvillkor saknas.
-- **På:** bolaget får direkt standardvillkor, standardpris och standardtext för självfaktura i samma sparning. Har bolaget egna villkor behålls de.
-- **Av igen:** nya avtal stoppas, löpande avtal fortsätter.
+- **På (bara superadmin, prövas även i databasen):** bolaget får direkt standardvillkor, standardpris och standardtext för självfaktura i samma sparning. Har bolaget egna villkor behålls de.
+- **Av igen (bara superadmin):** nya avtal stoppas, löpande avtal fortsätter.
 - Balansansvarig krävs när en produktionspunkt faktiskt ska tas emot. Ändringen i driftkontrollen görs av Ediel-sessionen.
 
 **Steg 3. Standardmallar för produktion,** privat och företag:
@@ -222,6 +222,7 @@ Betalas                       avdrag på elfakturan
 Villkor: Gridex standard v3   [Visa] [Använd egna villkor]
 ```
 
+- Bolagets användare ser om produktion är av eller på, men ingen knapp för att ändra det. Texten säger att Gridex slår på den.
 - Dela dagens långa sida i flikarna Pris och villkor, Utbetalningar och Rapporter. Säg överst om produktion är av eller på.
 - Räkneexempel för en månad: levererad el, ersättning, avgifter, moms och summa.
 - Ta bort momssats och avräkningsval ur erbjudandet. Moms styrs av kunden och självfaktura av kundens val.
@@ -231,7 +232,7 @@ Villkor: Gridex standard v3   [Visa] [Använd egna villkor]
 
 **Steg 5. API:** produktionserbjudande, prismodell, avgifter, villkorsversion, ersättning, saldo och självfaktura, bara när bolaget har produktion.
 
-**Tester:** av stoppar inget annat; mottagning fungerar med av; på ger standard direkt; egen version vinner; ny standard ändrar inget gammalt; kvartspris med avdrag och avgift ger rätt ersättning och faktura; bolag A ser aldrig bolag B:s villkor; självfaktura stoppas utan godkännande.
+**Tester:** av stoppar inget annat; mottagning fungerar med av; på ger standard direkt; egen version vinner; ny standard ändrar inget gammalt; kvartspris med avdrag och avgift ger rätt ersättning och faktura; bolagets ägare och bolagsadmin nekas att slå på eller av, superadmin får; bolag A ser aldrig bolag B:s villkor; självfaktura stoppas utan godkännande.
 
 Jurist och redovisningsansvarig godkänner texterna innan de används.
 
@@ -266,7 +267,7 @@ Jurist och redovisningsansvarig godkänner texterna innan de används.
 ---
 
 ## 6. Före drift, hos ägaren
-- Bekräfta B1–B9 och låt jurist läsa mallarna.
+- Bekräfta B1–B7 och låt jurist läsa mallarna.
 - Bolagen fyller i telefon, webbplats, fakturauppgifter och minst två betalsätt, och publicerar mallar och erbjudanden igen.
 - Verifierade mejldomäner och `SIGNATURE_EVIDENCE_SECRET` (minst 32 tecken).
 - Aktörstest, certifikat, balansansvarig och eSett för varje bolag.
