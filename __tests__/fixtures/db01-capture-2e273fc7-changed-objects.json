@@ -3788,6 +3788,11 @@
   [
    "public",
    "ACL",
+   "FUNCTION gridex_email_review_attempt_v1()"
+  ],
+  [
+   "public",
+   "ACL",
    "FUNCTION gridex_end_customer_keep_switch_v1(p_company_id uuid, p_customer_id uuid, p_actor_user_id uuid, p_switch_reason text, p_ended_by text, p_mode text, p_reason text, p_move_out_date date, p_note text, p_create_follow_up_task boolean)"
   ],
   [
@@ -4523,6 +4528,11 @@
   [
    "public",
    "FUNCTION",
+   "gridex_email_review_attempt_v1()"
+  ],
+  [
+   "public",
+   "FUNCTION",
    "gridex_end_customer_keep_switch_v1(uuid, uuid, uuid, text, text, text, text, date, text, boolean)"
   ],
   [
@@ -5018,6 +5028,16 @@
   [
    "public",
    "TABLE",
+   "manual_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
+   "tenant_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
    "webhook_deliveries"
   ],
   [
@@ -5143,6 +5163,11 @@
   [
    "public",
    "TRIGGER",
+   "manual_email_outbox manual_email_review_attempt_before_write"
+  ],
+  [
+   "public",
+   "TRIGGER",
    "supplier_switch_requests confirmed_switch_case_done"
   ],
   [
@@ -5154,6 +5179,11 @@
    "public",
    "TRIGGER",
    "tenant_counterparty_relations ediel_attested_agent_changed"
+  ],
+  [
+   "public",
+   "TRIGGER",
+   "tenant_email_outbox tenant_email_review_attempt_before_write"
   ]
  ],
  "modified": [
@@ -6126,6 +6156,16 @@
    "public",
    "TABLE",
    "ediel_energy_sharing_s_relations"
+  ],
+  [
+   "public",
+   "TABLE",
+   "manual_email_outbox"
+  ],
+  [
+   "public",
+   "TABLE",
+   "tenant_email_outbox"
   ],
   [
    "public",
