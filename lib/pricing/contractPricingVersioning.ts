@@ -1,3 +1,4 @@
+import { productionPriceModelSchema, type ProductionPriceModel } from "@/lib/production/priceModel";
 import { requiredProductionVatPercent, standardConsumptionVatPercent } from "@/lib/pricing/vat";
 
 export type ContractPricingModel =
@@ -78,6 +79,9 @@ export type ContractPricingInput = {
   powerOfAttorneyRequired?: boolean;
   optionalFeeLines?: unknown;
   productionEnabled?: unknown;
+  /** Trusted server scope and the corresponding offer terms, never browser fields. */
+  companyId?: string;
+  productionTerms?: { companyId: string; model: unknown; versionId?: string };
   productionCompensationOrePerKwh?: unknown;
   productionVatRate?: unknown;
   productionSettlementMode?: unknown;
@@ -172,7 +176,9 @@ export type NormalizedContractPricing = {
     energy_direction: "consumption" | "production";
     production: {
       enabled: boolean;
-      compensation_model: "fixed_compensation";
+      compensation_model: "fixed_compensation" | "quarter_hour";
+      price_model?: ProductionPriceModel;
+      price_model_version_id?: string;
       resolution: "monthly" | "hourly" | "quarterly";
       deduction_ore_per_kwh: number | null;
       premium_ore_per_kwh: number | null;
@@ -271,10 +277,33 @@ function parseFixedPricesByArea(
   return result;
 }
 
-function formatNumber(value: number): string {
-  return new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 4 }).format(
+function formatNumber(value: number, precision = 4): string {
+  return new Intl.NumberFormat("sv-SE", { maximumFractionDigits: precision }).format(
     value,
   );
+}
+
+/** Same terms in the admin preview and customer-facing text. Internal approvals stay out. */
+export function productionPriceText(model: ProductionPriceModel): string {
+  const parts = [model.kind === "quarter_hour"
+    ? "ersättning för producerad el till kvartspris"
+    : `fast grundpris för producerad el ${formatNumber(Number(model.fixedOrePerKwh), 6)} öre/kWh`];
+  const adjustment = Number(model.adjustmentOrePerKwh);
+  if (adjustment !== 0) parts.push(
+    `${adjustment < 0 ? "avdrag" : "påslag"} ${formatNumber(Math.abs(adjustment), 6)} öre/kWh`,
+  );
+  const fee = Number(model.monthlyFeeSekExVat);
+  parts.push(`månadsavgift för produktion ${formatNumber(fee, 6)} kr exklusive moms`);
+  if (fee > 0) parts.push(model.monthlyFeePartialMonth === "per_day"
+    ? "avgiften beräknas per dag för del av månad"
+    : "hela avgiften tas ut även för del av månad");
+  parts.push(model.negativePrice === "floor_zero"
+    ? "ersättningen per kWh är lägst 0 öre"
+    : "vid negativ ersättning betalar kunden");
+  parts.push(model.sharedUnusedCompensated
+    ? "oanvänd delad el ersätts"
+    : "oanvänd delad el ersätts inte");
+  return parts.join(", ");
 }
 
 function booleanFlag(value: unknown, fallback: boolean): boolean {
@@ -635,7 +664,7 @@ export function normalizeContractPricing(
   const vatRate = productionEnabled
     ? optionalNumber(input.vatRate, "Moms", { min: 0, max: 100 }) ?? 25
     : standardConsumptionVatPercent(input.vatRate);
-  const productionCompensationOrePerKwh = optionalNumber(
+  const enteredFixedProductionPrice = optionalNumber(
     input.productionCompensationOrePerKwh,
     "Ersättning för producerad el",
     { min: 0 },
@@ -660,15 +689,34 @@ export function normalizeContractPricing(
   }
   const productionSettlementMode = productionSettlementModeRaw as
     "credit_invoice" | "self_billing";
-  if (
-    productionEnabled &&
-    (productionCompensationOrePerKwh === null ||
-      productionCompensationOrePerKwh <= 0)
-  ) {
-    throw new Error(
-      "Produktionsavräkning kräver en ersättning över 0 öre per producerad kWh.",
-    );
+  let priceModel: ProductionPriceModel | undefined;
+  if (productionEnabled) {
+    const terms = input.productionTerms;
+    if (terms && (!input.companyId?.trim() || terms.companyId !== input.companyId)) {
+      throw new Error("Prismodellen hör inte till avtalets bolag.");
+    }
+    if (!terms && (enteredFixedProductionPrice === null || enteredFixedProductionPrice <= 0)) {
+      throw new Error("Produktionsavräkning kräver en ersättning över 0 öre per producerad kWh.");
+    }
+    const result = productionPriceModelSchema.safeParse(terms ? terms.model : {
+      name: "Fast ersättning", kind: "fixed", fixedOrePerKwh: String(enteredFixedProductionPrice),
+      adjustmentOrePerKwh: "0", monthlyFeeSekExVat: "0", negativePrice: "floor_zero",
+    });
+    if (!result.success) throw new Error("Prismodellen för produktion är ofullständig eller ogiltig.");
+    priceModel = result.data;
+    if (enteredFixedProductionPrice !== null &&
+        (priceModel.kind !== "fixed" || Number(priceModel.fixedOrePerKwh) !== enteredFixedProductionPrice ||
+          Number(priceModel.adjustmentOrePerKwh) !== 0)) {
+      throw new Error("Fast ersättning stämmer inte med den valda prismodellen.");
+    }
   }
+  // Legacy consumers read these two values as a final flat price. Do not
+  // publish one when an adjustment, shared energy or a fee also applies.
+  const adjustment = Number(priceModel?.adjustmentOrePerKwh ?? 0);
+  const productionCompensationOrePerKwh = priceModel
+    ? priceModel.kind === "fixed" && adjustment === 0 && !priceModel.sharedUnusedCompensated &&
+      Number(priceModel.monthlyFeeSekExVat) === 0 ? Number(priceModel.fixedOrePerKwh) : null
+    : enteredFixedProductionPrice;
   const bindingMonths = optionalNumber(input.bindingMonths, "Bindningstid", {
     min: 0,
     integer: true,
@@ -1135,13 +1183,19 @@ export function normalizeContractPricing(
   if (
     productionEnabled &&
     productionCompensationOrePerKwh !== null &&
+    !input.productionTerms &&
     websiteVisibility.production_compensation
   ) {
     priceParts.push(
-      `ersättning för producerad el ${formatNumber(productionCompensationOrePerKwh)} öre/kWh`,
+      `ersättning för producerad el ${formatNumber(productionCompensationOrePerKwh, 6)} öre/kWh`,
     );
   }
-  const publicPriceText = `${priceParts.join(", ")}. Moms ${formatNumber(vatRate)}%.`;
+  if (priceModel && input.productionTerms && websiteVisibility.production_compensation) {
+    priceParts.push(productionPriceText(priceModel));
+  }
+  const publicPriceText = productionEnabled
+    ? `${priceParts.join(", ")}. Moms på ersättningen ${formatNumber(productionVatRate)}%.`
+    : `${priceParts.join(", ")}. Moms ${formatNumber(vatRate)}%.`;
 
   return {
     planName,
@@ -1229,8 +1283,12 @@ export function normalizeContractPricing(
       energy_direction: productionEnabled ? "production" : "consumption",
       production: {
         enabled: productionEnabled,
-        compensation_model: "fixed_compensation",
-        resolution:
+        ...(priceModel ? { price_model: priceModel } : {}),
+        ...(priceModel && input.productionTerms?.versionId
+          ? { price_model_version_id: input.productionTerms.versionId }
+          : {}),
+        compensation_model: priceModel?.kind === "quarter_hour" ? "quarter_hour" : "fixed_compensation",
+        resolution: priceModel?.kind === "quarter_hour" ? "quarterly" :
           input.contractType === "variable_quarterly"
             ? "quarterly"
             : input.contractType === "variable_hourly"
@@ -1238,14 +1296,18 @@ export function normalizeContractPricing(
               : input.contractType === "mixed"
                 ? (requestedSpotIntervalResolution as "monthly" | "hourly" | "quarterly")
                 : "monthly",
-        deduction_ore_per_kwh: null,
-        premium_ore_per_kwh: null,
+        deduction_ore_per_kwh: adjustment < 0 ? -adjustment : null,
+        premium_ore_per_kwh: adjustment > 0 ? adjustment : null,
         fixed_compensation_ore_per_kwh: productionCompensationOrePerKwh,
         compensation_ore_per_kwh: productionCompensationOrePerKwh,
         compensation_sek_per_kwh:
           productionCompensationOrePerKwh === null
             ? null
-            : productionCompensationOrePerKwh / 100,
+            : priceModel
+              // Shift the validated decimal once. Dividing 72.4 by 100 would
+              // produce 0.7240000000000001 and disagree with the signed price.
+              ? Number(productionCompensationOrePerKwh + "e-2")
+              : productionCompensationOrePerKwh / 100,
         vat_rate: productionVatRate / 100,
         vat_rate_percent: productionVatRate,
         vat_treatment: "configured_on_contract",

@@ -14,6 +14,7 @@ const io = vi.hoisted(() => ({
   reads: [] as Array<{ table: string; filters: Row }>,
   writes: [] as Array<{ table: string; row: Row }>,
   rpcError: null as { code: string; message: string } | null,
+  receipt: null as Row | null,
 }))
 
 // External Data API/RPC boundary only. The normalizer, readiness, resolver,
@@ -26,6 +27,7 @@ vi.mock('@/lib/supabase/service', () => ({
       const command = args.p_command
       io.commands.push(command)
       if (io.rpcError) return { data: null, error: io.rpcError }
+      if (io.receipt) return { data: io.receipt, error: null }
       const customer = { ...command.customer, id: 'customer-225', company_id: command.company_id, customer_number: 'SYNTHETIC-225' }
       io.rows.customers = [customer]
       const site = command.site ? { ...command.site, id: 'site-225', company_id: command.company_id } : null
@@ -117,7 +119,7 @@ async function onboard(raw: Row, normalize = true, existingCustomerId?: string) 
 }
 
 beforeEach(() => {
-  io.commands = []; io.rows = {}; io.reads = []; io.writes = []; io.rpcError = null
+  io.commands = []; io.rows = {}; io.reads = []; io.writes = []; io.rpcError = null; io.receipt = null
 })
 
 describe('current-main website facility aliases', () => {
@@ -159,7 +161,7 @@ describe('current-main website facility aliases', () => {
   it('retains nested facility identity and canonical meter IDs through the real onboarding RPC adapter and tenant-filtered reads', async () => {
     const { result, readiness, command } = await onboard(application({ site: undefined }))
     expect(readiness.canStartSwitch).toBe(true)
-    expect(command).toMatchObject({ company_id: COMPANY, channel: 'website', matching_policy: 'link_unique', site: { facility_id: FACILITY }, metering_point: { metering_point_id: 'MP225', meter_point_id: 'MP225', ediel_metering_point_id: 'MP225', site_facility_id: FACILITY, anlage_id: FACILITY, verification_status: 'pending', data_quality_status: 'incomplete' } })
+    expect(command).toMatchObject({ company_id: COMPANY, channel: 'website', matching_policy: 'create_only', update_existing: false, existing_customer_id: null, site: { facility_id: FACILITY }, metering_point: { metering_point_id: 'MP225', meter_point_id: 'MP225', ediel_metering_point_id: 'MP225', site_facility_id: FACILITY, anlage_id: FACILITY, verification_status: 'pending', data_quality_status: 'incomplete' } })
     expect(result.site?.facility_id).toBe(FACILITY)
     expect(result.meteringPoint?.metering_point_id).toBe('MP225')
     expect(io.reads).toEqual([
@@ -215,6 +217,36 @@ describe('current-main website facility aliases', () => {
     await expect(onboard(application({ site: { facility_id: FACILITY } }), true, 'foreign-customer')).rejects.toMatchObject({ code: 'portal_identity_customer_invalid', status: 409 })
     expect(io.commands).toHaveLength(0)
     expect(io.reads).toEqual([{ table: 'customers', filters: { company_id: COMPANY, id: 'foreign-customer' } }])
+  })
+
+  it('keeps the facility in a review request even when the portal identifies a local customer', async () => {
+    io.rows.customers = [{ id: 'existing', company_id: COMPANY }]
+    io.receipt = { ok: false, code: 'ambiguous_customer_match', operation_id: 'review', correlation_id: 'ref', candidate_customer_ids: [] }
+    await expect(onboard(application({ site: undefined }), true, 'existing')).rejects.toMatchObject({
+      code: 'ambiguous_customer_match', stage: 'customer_lookup', action: 'manual_review_required', status: 409,
+    })
+    expect(io.commands).toHaveLength(1)
+    expect(io.commands[0]).toMatchObject({
+      company_id: COMPANY, channel: 'website', matching_policy: 'create_only', update_existing: false,
+      existing_customer_id: 'existing', site: { facility_id: FACILITY }, metering_point: { metering_point_id: 'MP225' },
+    })
+    expect(io.reads).toEqual([{ table: 'customers', filters: { company_id: COMPANY, id: 'existing' } }])
+    expect(io.writes).toEqual([])
+  })
+
+  it.each([
+    { ok: true, code: 'customer_onboarding_committed', operation_id: 'old', created_new_customer: false },
+    { ok: true, code: 'customer_onboarding_committed', operation_id: 'old' },
+    { ok: true, code: 'other', operation_id: 'old', created_new_customer: true },
+    { ok: false, code: 'ambiguous_customer_match', operation_id: '' },
+  ])('stops before reading or linking a customer on an inconsistent receipt %j', async receipt => {
+    io.receipt = { ...receipt, customer_id: 'existing', customer_number: 'SYNTHETIC', correlation_id: 'ref' }
+    await expect(onboard(application({ site: undefined }))).rejects.toMatchObject({
+      code: 'canonical_onboarding_invalid_response', stage: 'customer_lookup',
+    })
+    expect(io.commands).toHaveLength(1)
+    expect(io.reads).toEqual([])
+    expect(io.writes).toEqual([])
   })
 
   it('preserves the canonical positive onboarding flow', async () => {

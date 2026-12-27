@@ -268,6 +268,57 @@ export async function findActiveSwitchLifecycleBlock(
     if (!databaseShapeMissing(error)) throw error
   }
 
+  // Portal withdrawals are scoped to one agreement, even on a shared meter.
+  // Closing a task is not a decision on the legal request. Check the linked
+  // record even for a completed task, as the switch trigger does.
+  if (params.companyId && target.contractId) {
+    const { data: tasks, error: taskError } = await supabase
+      .from('customer_operation_tasks')
+      .select('id, company_id, customer_id, task_type, title, description, metadata, created_at')
+      .eq('company_id', params.companyId)
+      .eq('customer_id', params.customerId)
+      .eq('task_type', 'portal_contract_withdrawal_review')
+      .eq('metadata->>contractId', target.contractId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(1)
+    if (taskError && !databaseShapeMissing(taskError)) throw taskError
+
+    const task = tasks?.[0]
+    const metadata = (task?.metadata ?? {}) as Record<string, unknown>
+    const legalId = exactScopeId(typeof metadata.legalRecordId === 'string' ? metadata.legalRecordId : null)
+    if (task && legalId && metadata.contractId === target.contractId && task.task_type === 'portal_contract_withdrawal_review') {
+      // The portal trigger verifies any merge and puts the task on the
+      // primary card. Its legal record still belongs to the original card.
+      const { data: records, error: recordError } = await supabase
+        .from('customer_legal_records')
+        .select('id')
+        .eq('company_id', params.companyId)
+        .eq('contract_id', target.contractId)
+        .eq('id', legalId)
+        .eq('kind', 'withdrawal_request')
+        .eq('details->>channel', 'portal')
+        .is('closed_at', null)
+        .limit(1)
+      if (recordError) throw recordError
+      if (records?.[0]?.id === legalId) {
+        return {
+          source: 'customer_operation_task',
+          id: String(task.id),
+          companyId: String(task.company_id),
+          customerId: String(task.customer_id),
+          contractId: target.contractId,
+          siteId: null,
+          meteringPointId: null,
+          decisionType: 'withdrawal',
+          title: String(task.title ?? 'Pröva kundens ånger'),
+          reason: String(task.description ?? 'Kunden har begärt att få ångra avtalet på Mina sidor.'),
+          createdAt: task.created_at ? String(task.created_at) : null,
+        }
+      }
+    }
+  }
+
   // Scope before the row limit: a metering-point task uses its point even when a
   // site is also stored, so newer wrong-object tasks cannot hide an older hold.
   const taskScopes = ['and(metering_point_id.is.null,site_id.is.null)']

@@ -181,6 +181,23 @@ const unbooked = `delete from gridex_production_settings.settled_invoices; delet
   update public.customer_invoices set status='paid',partner_invoice_reference=id::text; update gridex_production_settings.compensation_statements set period_month='2026-11',supersedes_id=null,invoiceable=true,holds='[]',alert=null,amount_ore=100,result='{"amountSekIncVat":1,"feesSekIncVat":0,"lines":[{"vatStatus":"exempt"}]}'`
 
 export const CASES: Record<string, Case | Case[]> = {
+  // The withdrawal intent is keyed by the customer case ID.
+  // Both companies have publishable portal receipts. Only the case ID changes.
+  gridex_publish_withdrawal_confirmation_v1: {
+    args: (pick, graph) => ({
+      p_case_id: pick('customer_cases'),
+      p_payload: { toEmail: graph.value('customers', 'A', 'email'), from: 'sender@example.invalid',
+        senderEmail: 'sender@example.invalid', subject: 'Prov', html: '<p>Prov</p>', text: 'Prov', branding: {} },
+    }),
+    prepare: () => `update public.customer_legal_records set kind='withdrawal_request', closed_at=null,
+        details='{"channel":"portal","receiptReference":"ANGER-AABB0011"}'::jsonb;
+      update public.customer_cases w set case_type='withdrawal', source='customer_portal_withdrawal_v1',
+        customer_contract_id=r.contract_id, withdrawal_requested_at=r.created_at,
+        metadata=jsonb_build_object('legalRecordId',r.id,'receiptReference',r.details->>'receiptReference')
+        from public.customer_legal_records r where w.company_id=r.company_id and w.customer_id=r.customer_id;
+      update gridex_case_confirmation.withdrawal_intents q set state='pending',completed_at=null,case_id=w.id
+        from public.customer_cases w where q.company_id=w.company_id and q.customer_id=w.customer_id`,
+  },
   gridex_queue_company_email_v1: {
     args: pick => {
       const id = pick('communication_logs')
@@ -210,6 +227,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
   gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  // A:s offert når kontrollen av offertens innehåll. En främmande referens
+  // måste ge exakt samma svar som en okänd, innan någon kund får kopplas.
+  gridex_onboard_customer_graph: { args: (pick, graph) => {
+    const id = graph.id('website_customer_applications', 'A')
+    return { p_command: { company_id: COMPANY.A, channel: 'website', idempotency_key: 'website:' + id,
+      quote: { application_id: id, quote_reference: pick('website_contract_quotes', 'quote_reference'), quote_hash: 'incorrect' },
+      customer: {}, contract: {} } }
+  } },
   gridex_commit_customer_application_provisioning: { args: pick => ({ p_customer_application_id: pick('website_customer_applications'), p_customer_site_id: pick('customer_sites'), p_metering_point_id: pick('metering_points'),
     p_power_of_attorney_id: pick('powers_of_attorney'), p_operation_id: '60000000-0000-4000-8000-000000000001', p_state: 'pending_review' }),
     prepare: () => both('public.powers_of_attorney', "status='signed',revoked_at=null,valid_from=null,valid_to=null") },
@@ -414,10 +439,10 @@ export const CASES: Record<string, Case | Case[]> = {
     update public.metering_permissions q set outbound_z13_message_id=m.id from public.ediel_messages m where m.company_id=q.company_id;
     update gridex_service_permission.origins o set message_id=m.id,message_code='Z13',permission_id=q.id,assignment_id=a.id,basis=jsonb_build_object('companyId',m.company_id,'customerId',m.customer_id,'permissionId',q.id,'assignmentId',a.id,'mode','V','environment','test','legalReceiverId','40001')
       from public.ediel_messages m join public.metering_permissions q on q.company_id=m.company_id join public.ediel_service_assignments a on a.company_id=m.company_id where m.company_id=o.company_id` },
-  gridex_invoice_has_metering_credit_v1: { prepare: () => `${message('UTILTS', 'E66')}; ${both('public.customer_invoices', "status='credited',amount_inc_vat=100,invoice_number='PROV-1',partner_invoice_reference='PROV-'||company_id")};
-    update public.customer_invoices i set billing_underlay_id=u.id from public.billing_underlays u where u.company_id=i.company_id;
-    update gridex_invoice_groups.single_credit_notes n set credit_number='KR-000001',currency='SEK',original_invoice_id=i.id,original_invoice_number=i.invoice_number,mode='full',amount_ex_vat=-80,vat_amount=-20,amount_inc_vat=-100 from public.customer_invoices i where i.company_id=n.company_id;
-    update gridex_billing_source.correction_decisions d set decision='credited',underlay_id=u.id from public.billing_underlays u where u.company_id=d.company_id;
+  gridex_invoice_has_metering_credit_v1: { prepare: () => `${message('UTILTS', 'E66')}; ${both('public.customer_invoices', "status='credited',currency='SEK',amount_inc_vat=100,invoice_number='PROV-1',partner_invoice_reference='PROV-'||company_id")};
+    update public.customer_invoices i set billing_underlay_id=u.id,customer_id=u.customer_id from public.billing_underlays u where u.company_id=i.company_id;
+    update gridex_invoice_groups.single_credit_notes n set credit_number='KR-000001',currency='SEK',original_invoice_id=i.id,original_invoice_number=i.invoice_number,mode='full',issued_at='2026-12-01T10:00:00Z',amount_ex_vat=-80,vat_amount=-20,amount_inc_vat=-100 from public.customer_invoices i where i.company_id=n.company_id;
+    update gridex_billing_source.correction_decisions d set decision='credited',decided_at='2026-12-01T10:01:00Z',underlay_id=u.id from public.billing_underlays u where u.company_id=d.company_id;
     update gridex_billing_source.correction_journal j set underlay_id=u.id,new_source_message_id=m.id from public.billing_underlays u join public.ediel_messages m on m.company_id=u.company_id where u.company_id=j.company_id;
     insert into public.audit_logs(company_id,actor_type,actor_user_id,entity_type,entity_id,action,request_id,correlation_id,resource_type,resource_id,new_values,metadata) select d.company_id,'user',d.actor_user_id,'billing_underlay',d.underlay_id::text,'billing_underlay_correction.credited','PROV','PROV','billing_underlay',d.underlay_id::text,jsonb_build_object('creditReference',n.credit_number),jsonb_build_object('taskId',d.task_id) from gridex_billing_source.correction_decisions d join gridex_invoice_groups.single_credit_notes n on n.company_id=d.company_id` },
   gridex_register_bilateral_prodat_agreement_v1: { args: () => ({ p_first_day: '2027-02-01', p_last_day: '2027-02-28' }), prepare: () => `update public.platform_actor_identifiers set identifier_type='EdielId',identifier_value=left(id::text,8),is_verified=true,valid_from=null,valid_to=null;

@@ -70,7 +70,11 @@ async function withdrawalNotice(
     return { tone: "warning", message: "Kvittot för din begäran kunde inte visas just nu. Kontakta kundtjänst om du är osäker på om begäran kom fram." };
   }
   if (!stored) return null;
-  const receiptText = ` Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`;
+  const received = stored.receivedAt ? ` Mottaget ${stockholmStopTime.format(new Date(stored.receivedAt))} svensk tid.` : "";
+  const receiptText = `${received} Ditt kvittonummer är ${stored.reference}. Spara det om du behöver kontakta oss.`;
+  if (stored.withinDeadline === null) {
+    return { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet. Vi prövar den manuellt.${receiptText}` };
+  }
   return stored.withinDeadline
     ? { tone: "success", message: `Vi har tagit emot din begäran om att ångra avtalet.${receiptText}` }
     : {
@@ -111,9 +115,12 @@ export default async function PortalContractsPage({
   const siteById = new Map(sites.map((site) => [site.id, site]));
   const cards = contracts.map((contract) => {
     const site = contract.site_id ? siteById.get(contract.site_id) : undefined;
+    const customer = context.customers?.find((row) => row.id === contract.customer_id);
+    const customerName = customer?.company_name || customer?.full_name || [customer?.first_name, customer?.last_name].filter(Boolean).join(" ");
+    const canRequest = !!contract.withdrawal_deadline_at || ["signed", "active", "terminated", "expired", "cancelled"].includes(contract.status ?? "");
     const rolling = isVariableOrSpotContractType(contract.contract_type) && (contract.binding_months ?? 0) <= 0;
     return {
-      contract, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
+      contract, customerName, canRequest, site: site?.customer_id === contract.customer_id ? site : null, notice: noticeDates?.get(contract.id), rolling,
       bindingEndsOn: rolling ? null : contractCommitment(contract).bindingEndsOn,
     };
   });
@@ -166,7 +173,7 @@ export default async function PortalContractsPage({
         {deliveryEnds === null ? (
           <p role="status" className="text-sm text-slate-600">Verifierade leveransslut kunde inte hämtas. Försök igen.</p>
         ) : null}
-        {cards.map(({ contract, site, notice, rolling, bindingEndsOn }) => (
+        {cards.map(({ contract, customerName, canRequest, site, notice, rolling, bindingEndsOn }) => (
           <article
             key={contract.id}
             className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
@@ -202,14 +209,18 @@ export default async function PortalContractsPage({
                 Ångerrätt till och med {withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}. Bara kontots ägare kan ångra avtalet.
               </p>
             ) : null}
-            {contract.withdrawal_deadline_at && (context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
+            {canRequest && (context.withdrawalCustomerIds ?? context.requestResponseCustomerIds ?? []).includes(contract.customer_id) ? (
               <form action={submitPortalWithdrawalAction} className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                 <input type="hidden" name="contract_id" value={contract.id} />
                 <span className="text-slate-600">
-                  Ångerrätt till och med {withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}.
+                  {customerName ? `${customerName}. ` : ""}
+                  {contract.withdrawal_deadline_at
+                    ? `Ångerrätt till och med ${withdrawalLastDayForDisplay(contract.withdrawal_deadline_at) || "—"}.`
+                    : "Vi prövar din begäran manuellt."}
+                  {" "}Du får ett kvitto här och via e-post om vi har din e-postadress.
                 </span>
                 <button type="submit" className="rounded-full border border-slate-900 px-4 py-2 font-semibold text-slate-900">
-                  Ångra avtalet
+                  Bekräfta ånger
                 </button>
               </form>
             ) : null}
