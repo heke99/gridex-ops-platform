@@ -258,6 +258,8 @@ describe('a route created from the registry', () => {
     expect(await mappings(CLIENT_A)).toEqual([])
   })
   it.each(["application_reference='23-DGI-E66-S'", "metadata=metadata-'subaddress_status'",
+    `metadata=metadata||'{"requires_certificate":true}'`, `metadata=metadata||'{"requiresCertificate":"yes"}'`,
+    `metadata=metadata||'{"certificate_required":false,"requires_certificate":"1"}'`,
     `metadata=metadata||'{"blank_subaddress_requires_review":true}'`])('requires explicit proof for the address and reference %s', async change => {
     await registerVerifiedNetwork(db, CLIENT_A)
     await seed(db, `delete from ediel_route_profiles where company_id='${CLIENT_A}'; delete from communication_routes where company_id='${CLIENT_A}';

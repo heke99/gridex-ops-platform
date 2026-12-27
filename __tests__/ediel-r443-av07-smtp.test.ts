@@ -1,3 +1,4 @@
+import type { EdielRouteRuntimeRow } from '@/lib/ediel/config'
 import { sendEdielMessageViaSmtp } from '@/lib/ediel/transport/index.part-2'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const registrations = vi.hoisted(() => [] as Array<{company_id: string | null, email_address: string, is_shared_platform_mailbox: boolean}>)
@@ -57,7 +58,8 @@ vi.mock('@/lib/ediel/rulebook/sendGuards', () => ({ assertRegistryRulebookAllows
 vi.mock('@/lib/ediel/core/sourceRulePackEvidence', () => ({ captureEdielSourceRulePackEvidence: async () => null }))
 vi.mock('@/lib/ediel/sources/correctionOutboundDispatch', () => ({ sendCorrectionFencedEmail: av07.fence }))
 vi.mock('@/lib/ediel/db', () => ({ createEdielMessageEvent: async () => {}, getEdielRouteProfileByCommunicationRouteId:av07.profile }))
-vi.mock('@/lib/ediel/transport/smtpFromMailbox', () => ({
+vi.mock('@/lib/ediel/transport/smtpFromMailbox', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/ediel/transport/smtpFromMailbox')>(),
   resolveEdielSmtpFrom: async () => {
     mailboxGate.onLookup()
     return { from: 'sender@example.invalid', source: 'configured_default' }
@@ -124,6 +126,49 @@ describe('AV07 at E73 SMTP entry', () => {
     await expect(sendEdielMessageViaSmtp(row, { actorUserId: 'staff' })).rejects.toThrow('synthetic AV07 hold')
     expect(av07.check).toHaveBeenCalledExactlyOnceWith(row, 'staff')
     expect(av07.fence).not.toHaveBeenCalled()
+  })
+
+  it.each(['own', 'shared', 'fallback', 'changed', 'revoked', 'different'])('binds E73 SMTP to the approved mailbox: %s', async mode => {
+    const own = 'own@example.invalid'
+    const shared = 'shared@example.invalid'
+    const mailbox = mode === 'shared' ? shared : own
+    const row = { ...message('E73', raw), grid_owner_id: 'grid', sender_email: mode === 'different' ? shared : mailbox }
+    const sender = { legalActorId: 'legal', transportActorId: 'legal', transportRelationId: null,
+      companyId: 'a', legal: '99001', transport: '99001' }
+    const grid = vi.spyOn(await import('@/lib/ediel/transport/gridOwnerUtilts'), 'resolveGridOwnerUtiltsTransport')
+    const readiness = await import('@/lib/ediel/mailReadiness')
+    const config = readiness.assertEdielSmtpReadiness()
+    const mail = vi.spyOn(readiness, 'assertEdielSmtpReadiness')
+    let user = mode === 'fallback' ? shared : mailbox
+    const delivered = vi.fn()
+    try {
+      grid.mockResolvedValue({ runtime: {} as EdielRouteRuntimeRow, sender })
+      mail.mockImplementation(() => ({ ...config, from: shared, user }))
+      registrations.push({ company_id: mode === 'shared' ? null : 'a', email_address: mailbox, is_shared_platform_mailbox: mode === 'shared' })
+      av07.profile.mockResolvedValue({ id: 'profile', mailbox, encryption_mode: 'none' })
+      av07.check.mockResolvedValue({ profileId: 'profile', certificateId: null, fingerprints: [],
+        authority: { ...authority, ...sender, legalSender: sender.legal, transportSender: sender.transport } })
+      av07.fence.mockImplementationOnce(async input => {
+        if (mode === 'changed') user = shared
+        if (mode === 'revoked') registrations.length = 0
+        await input.finalProviderGate({ ...binding(input), from: input.envelopeFrom })
+        delivered(input.envelopeFrom, input.raw.toString('ascii'))
+        throw new Error('synthetic provider boundary')
+      })
+      const sending = sendEdielMessageViaSmtp(row, { actorUserId: 'staff' })
+      if (mode === 'own' || mode === 'shared') {
+        await expect(sending).rejects.toThrow('synthetic provider boundary')
+        expect(delivered).toHaveBeenCalledWith(mailbox, expect.stringContaining('From: ' + mailbox + '\r\n'))
+      } else {
+        await expect(sending).rejects.toThrow(mode === 'different' ? 'grid_owner_utilts_tls_required' : 'ediel_original_mailbox_smtp_custody_required')
+        expect(delivered).not.toHaveBeenCalled()
+        expect(av07.fence).toHaveBeenCalledTimes(mode === 'fallback' || mode === 'different' ? 0 : 1)
+      }
+    } finally {
+      registrations.length = 0
+      grid.mockRestore()
+      mail.mockRestore()
+    }
   })
 
   it('reaches the synthetic provider only after three matching agreement checks', async () => {

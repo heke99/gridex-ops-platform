@@ -122,10 +122,10 @@ beforeEach(async () => {
     [id(2),id(3),id(1),id(9),id(8),id(4),'99002',address])
 })
 
-function prepare(mimeMode = 'ediel-singlepart-base64', transportException: unknown = null) {
+function prepare(mimeMode = 'ediel-singlepart-base64', transportException: unknown = null, from: string | null = profile.mailbox) {
   return db.query(`SELECT gridex_transport_exception.stage_v1($1::jsonb,'{"proceed":true}'::jsonb)`,
     [JSON.stringify({ action: 'prepare', companyId: id(2), messageId: id(5), actorUserId: id(13),
-      attemptId: id(14), binding: { mimeMode, transportException } })])
+      attemptId: id(14), binding: { mimeMode, transportException, from: from ?? undefined } })])
 }
 
 const refusal = 'grid_owner_utilts_tls_required'
@@ -140,6 +140,17 @@ describe('Förberedelse av produktionsförsök till nätägare', () => {
     await expect(prepare()).rejects.toThrow('transport_exception_actual_approved_plaintext_source_required')
     await prepare('ediel-smime-enveloped')
     expect((await db.query('SELECT * FROM gridex_transport_exception.operations')).rows).toEqual([])
+  })
+
+  it('binder E73 till den faktiska avsändaren även när meddelandets adress är korrekt', async () => {
+    await db.exec("UPDATE ediel_messages SET sender_email='sender@example.invalid'")
+    await prepare(undefined, null, 'SENDER@example.invalid')
+    await expect(prepare(undefined, null, 'shared@example.invalid')).rejects.toThrow(refusal)
+    await expect(prepare(undefined, null, null)).rejects.toThrow(refusal)
+    await expect(prepare(undefined, null, '')).rejects.toThrow(refusal)
+    await db.exec('UPDATE ediel_messages SET sender_email=NULL')
+    await prepare()
+    await expect(prepare(undefined, null, 'shared@example.invalid')).rejects.toThrow(refusal)
   })
 
   it('tillåter en uttrycklig E73 när kopplingen stämmer med registervägen', async () => {

@@ -599,7 +599,15 @@ export async function sendEdielMessageViaSmtp(
   const edielMail = assertEdielSmtpReadiness()
   // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
   // The mailbox address is used only when the SMTP account authenticates as it.
-  const fromDecision = await resolveTransportSmtpFrom(message, { from: edielMail.from, user: edielMail.user })
+  const resolveAttemptSender = (smtp: typeof edielMail) => {
+    if (!gridOwnerUtilts) return resolveTransportSmtpFrom(message, { from: smtp.from, user: smtp.user })
+    const mailbox = routeProfile?.mailbox
+    const declared = message.sender_email?.trim().toLowerCase()
+    if (!mailbox || (declared && declared !== mailbox)) throw new Error('grid_owner_utilts_tls_required')
+    // Like a bound receipt, this route cannot move to the configured fallback.
+    return resolveBoundAckSmtpFrom(message, mailbox, smtp.user)
+  }
+  const fromDecision = await resolveAttemptSender(edielMail)
   const from = fromDecision.from
   await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
@@ -783,7 +791,7 @@ export async function sendEdielMessageViaSmtp(
             throw new Error('utilts_e73_agreement_required')
           }
           const currentMail = assertEdielSmtpReadiness()
-          const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
+          const current = await resolveAttemptSender(currentMail)
           if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
           // Sender resolution may wait on the mailbox. Revalidate the sealed
           // agreement afterwards, then check local settings without more I/O.

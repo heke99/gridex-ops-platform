@@ -229,6 +229,8 @@ describe('Nätägarens UTILTS-profil i produktion', () => {
   it.each([
     { tls_required: false }, { tlsRequired: true, tls_required: false }, { encryption_mode: 'smime' },
     { bilateralSmimeException: true }, { allowNonProdatSmime: true }, { signing_mode: 'smime' },
+    { requires_certificate: true }, { requiresCertificate: 'yes' }, { requires_certificate: '1' },
+    { certificateRequired: false, requires_certificate: 'true' },
     { certificateRequired: true }, { receiver_certificate_id: uid(15) }, { sourceTargetConflict: true },
     { representation_requires_mandate: true }, { transportSecurityMode: 'encrypted' },
   ])('stoppar en ändrad registerväg innan bolagets profil godkänns %j', async metadata => {

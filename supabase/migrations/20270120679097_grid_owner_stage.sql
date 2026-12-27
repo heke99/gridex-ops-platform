@@ -47,7 +47,7 @@ REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_sender_v1(uuid,text
 
 -- Use the same current register, unique route pair and qualified EL source
 -- as opening. This narrows transport only. It never grants business rights.
-CREATE FUNCTION gridex_ediel_readiness.grid_owner_e73_delivery_v1(m public.ediel_messages)
+CREATE FUNCTION gridex_ediel_readiness.grid_owner_e73_delivery_v1(m public.ediel_messages,actual_from text)
 RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
 DECLARE
  source jsonb;
@@ -88,6 +88,7 @@ BEGIN
   AND coalesce(p.metadata->>'actor_setting_id',selected_setting::text)=selected_setting::text
   AND EXISTS(SELECT FROM gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(m.company_id,selected_setting) box
     WHERE box.mailbox=p.mailbox AND box.mailbox<>lower(r.target_email)
+      AND box.mailbox=lower(actual_from)
       AND (p.mailbox_id IS NULL OR p.mailbox_id=box.mailbox_id)
       AND (nullif(btrim(m.sender_email),'') IS NULL OR lower(btrim(m.sender_email))=box.mailbox))
   AND (p.application_reference IS NULL OR p.application_reference=m.application_reference)
@@ -101,7 +102,7 @@ BEGIN
   AND gridex_ediel_readiness.grid_owner_e73_sender_v1(m.company_id,legal_id,m.sender_ediel_id,m.application_reference)) IS TRUE;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RETURN false;
 END $$;
-REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_delivery_v1(public.ediel_messages)
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.grid_owner_e73_delivery_v1(public.ediel_messages,text)
  FROM PUBLIC,anon,authenticated,service_role;
 
 -- Reuse the production preparation fence. Accepted attempts, PRODAT and
@@ -147,7 +148,7 @@ DECLARE
        AND (cr.grid_owner_id IS NOT NULL OR cr.market_party_role='grid_owner' OR cr.route_group='grid_owner'))) THEN
     IF (b IS NOT NULL AND b<>'null'::jsonb)
      OR i#>>'{binding,mimeMode}' IS DISTINCT FROM 'ediel-singlepart-base64'
-     OR gridex_ediel_readiness.grid_owner_e73_delivery_v1(m) IS NOT TRUE
+     OR gridex_ediel_readiness.grid_owner_e73_delivery_v1(m,i#>>'{binding,from}') IS NOT TRUE
      THEN RAISE EXCEPTION 'grid_owner_utilts_tls_required'; END IF;
     RETURN;
    END IF;

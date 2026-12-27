@@ -356,7 +356,7 @@ export async function evaluateRouteProfileProductionReadiness(
 const registryTlsValues = new Map<string, unknown>([
   ['tlsrequired', true], ['bilateralsmimeexception', false], ['allownonprodatsmime', false],
   ['encryptionmode', 'none'], ['signingmode', 'none'], ['transportsecuritymode', 'unencrypted'],
-  ['certificaterequired', false], ['receivercertificateid', null], ['certificateid', null],
+  ['certificaterequired', false], ['requirescertificate', false], ['receivercertificateid', null], ['certificateid', null],
 ])
 
 function registryTlsReady(record: JsonRecord): boolean {
