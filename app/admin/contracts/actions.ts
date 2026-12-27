@@ -497,6 +497,14 @@ async function saveContractOfferActionImpl(
       p_actor_user_id: actor.userId,
     },
   );
+  if (productionTerms && commandError?.code === "23514") {
+    if (commandError.message === "production_price_version_changed") {
+      throw new ProductionPriceError("Prisversionen är ogiltig eller har ändrats. Hämta och kontrollera villkoren på nytt.");
+    }
+    if (commandError.message === "production_offers_closed") {
+      throw new ProductionPriceError("Bolaget måste vara öppet för produktionsavtal.");
+    }
+  }
   if (commandError) throw commandError;
   if (!commandData || typeof commandData !== "object")
     throw new Error("Avtalskommandot returnerade inget resultat.");

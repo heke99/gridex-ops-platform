@@ -169,6 +169,16 @@ it('rejects a replaced version even for identical prices, a changed model, a fut
   expect(port.write).not.toHaveBeenCalled()
 })
 
+it.each([
+  ['production_offers_closed', 'Bolaget måste vara öppet'],
+  ['production_price_version_changed', 'Hämta och kontrollera villkoren på nytt'],
+])('returns the refusal at write time without retrying as a manual price, %s', async (message, text) => {
+  const form = draft((await preview()).version)
+  port.write.mockResolvedValueOnce({ data: null, error: { code: '23514', message } })
+  expect(await submit(form)).toMatchObject({ status: 'error', message: expect.stringContaining(text) })
+  expect(port.write).toHaveBeenCalledOnce()
+})
+
 it('binds the selection to its company and refuses conflicting or missing selections', async () => {
   const { version } = await preview()
   for (const [key, value] of [
@@ -195,15 +205,54 @@ it('checks authority before returning any price', async () => {
 })
 
 it('carries the admin price through a local signature and calculates with it after the company changes price', async () => {
-  const snapshot = await save(draft((await preview()).version))
+  const selected = await save(draft((await preview()).version))
+  const command = port.write.mock.calls[0][1]
+  const { applyForwardMigration } = await import('./helpers/forwardMigration')
   const { createNewBusinessDatabase, seed } = await import('./helpers/newBusinessGateDatabase')
   const { prepareSigning, seedSignable, signOnline, tokenHash } = await import('./helpers/signableContractFixture')
   const db = await createNewBusinessDatabase()
   try {
     await prepareSigning(db)
+    await applyForwardMigration(db, '20270120679121_production_offer_price_at_save')
+    const asService = () => db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
+    const write = (company: string, snapshot = selected) => db.query<{ result: { ok: boolean; offer: { id: string } } }>(
+      'select public.gridex_upsert_internal_contract_offer_v3($1,$2,$3,$4,$5) as result',
+      [company, command.p_offer_id, JSON.stringify(command.p_payload), JSON.stringify(snapshot), command.p_actor_user_id],
+    )
+    await asService()
+    await expect(write(CLIENT_A)).rejects.toMatchObject({ code: '23514', message: 'production_offers_closed' })
+    await db.exec('reset role')
+    await seed(db, `
+      insert into gridex_production_settings.offer_decisions(company_id,enabled,valid_from,reason,decided_by)
+      values ('${CLIENT_A}',true,current_date-1,'Lokalt test','${REGISTRAR}'), ('${CLIENT_B}',true,current_date-1,'Lokalt test','${REGISTRAR}');
+      insert into gridex_production_settings.term_versions(id,company_id,kind,price_model,valid_from,created_by)
+      values ('${terms.id}','${CLIENT_A}','production_contract','${JSON.stringify(quarter)}',current_date-1,'${REGISTRAR}'),
+        ('${uid(503)}','${CLIENT_B}','production_contract','${JSON.stringify(quarter)}',current_date-1,'${REGISTRAR}');`)
+    await asService()
+    const changed = { code: '23514', message: 'production_price_version_changed' }
+    await expect(write(CLIENT_B)).rejects.toMatchObject(changed)
+    await expect(write(CLIENT_A, { ...selected, production: { ...selected.production,
+      price_model: { ...quarter, adjustmentOrePerKwh: '99' } } })).rejects.toMatchObject(changed)
+    const { result } = (await write(CLIENT_A)).rows[0]
+    expect(result.ok).toBe(true)
+    await db.exec('reset role')
+    // A later version does not modify or invalidate a saved offer, even
+    // when it is signed after the new version is posted.
+    await seed(db, `insert into gridex_production_settings.term_versions(id,company_id,kind,price_model,valid_from,created_by)
+      values ('${uid(502)}','${CLIENT_A}','production_contract','${JSON.stringify({ ...quarter, adjustmentOrePerKwh: '99' })}',current_date-1,'${REGISTRAR}');`)
+    await asService()
+    await expect(write(CLIENT_A)).rejects.toMatchObject(changed)
+    await db.exec('reset role')
+    const offers = await db.query<{ id: string; commercial_snapshot: Record<string, unknown> }>(
+      'select id,commercial_snapshot from contract_offers where company_id in ($1,$2)', [CLIENT_A, CLIENT_B],
+    )
+    expect(offers.rows).toHaveLength(1)
+    expect(offers.rows[0].id).toBe(result.offer.id)
+    const snapshot = offers.rows[0].commercial_snapshot
+    expect(snapshot.production).toEqual(selected.production)
     const t = await seedSignable(db, 5000, CLIENT_A, { status: 'draft' })
-    // Only the synthetic draft, publication and company configuration are seeded.
-    // Preparation and signature both run with the actual database checks enabled.
+    // Seed the synthetic publication and customer draft with the actual
+    // stored price. Preparation and signature run with the normal checks.
     await seed(db, `
       delete from customer_contract_signature_requests where id='${t.request}';
       update public_contract_offers set energy_direction='production' where id='${t.offer}';
@@ -218,7 +267,7 @@ it('carries the admin price through a local signature and calculates with it aft
         values('${CLIENT_A}','info@example.invalid','Test','example.invalid','verified','verified_domain',true);
       insert into public.company_email_templates(company_id,template_key,name,subject,body_html,body_text)
         values('${CLIENT_A}','contract.confirmation_sent','Test','Test','<p>Test</p>','Test');`)
-    await db.exec(`select set_config('request.jwt.claims','{"role":"service_role"}',false); set role service_role`)
+    await asService()
     await db.query(
       `select gridex_prepare_customer_contract_signature_request_v1(
          $1,$2,$3,$4,'kund@example.invalid',now()+interval '1 day',$5,'internal')`,
