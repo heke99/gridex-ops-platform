@@ -1,11 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
 import { certificateMessageScopeBlocker } from '@/lib/ediel/certificateScope'
-import { evaluateProductionTransportSecurity } from '@/lib/ediel/config'
-import { resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
+import { evaluateProductionTransportSecurity, type EdielRouteRuntimeRow } from '@/lib/ediel/config'
+import { requireRegistryDispatchSource } from '@/lib/actor-registry/registryMarketSource'
+import { resolveCanonicalActorContext } from '@/lib/ediel/core/actorRegistry'
+import { operationalProfileRole, processActorRole } from '@/lib/ediel/core/marketRole'
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+import { isEdielAckPlaintextTlsFamily, resolveRouteTransportSecurityMode } from '@/lib/ediel/partyRegistry'
 import { RECIPIENT_CERTIFICATE_PROBLEMS, type RecipientCertificateProblem } from '@/lib/ediel/recipientCertificateProblems'
 import { REPLY_ROUTE_FAMILY } from '@/lib/ediel/replyRoutes'
 import { listedUtiltsReference } from '@/lib/ediel/rulebook/operationalGuideProjection'
-import { senderSettingProductionLockStatus, type SenderSettingRow } from '@/lib/ediel/senderSettingsResolver'
+import { resolveSenderSettings, senderSettingProductionLockStatus, type SenderSettingRow } from '@/lib/ediel/senderSettingsResolver'
 import { supabaseService } from '@/lib/supabase/service'
 import { tenantDb } from '@/lib/supabase/tenantDb'
 import { describeCertificate, resolveOutboundRecipientCertificate, routeReceiverSubaddress } from '@/lib/ediel/security/outboundRecipientCertificate'
@@ -347,6 +351,132 @@ export async function evaluateRouteProfileProductionReadiness(
   }
 }
 
+// A network E73 profile can be prepared without a recipient certificate.
+// Its approval still binds the current company, actor, registry source,
+// communication route and exactly one active company mapping.
+async function evaluateNetworkRequest(
+  input: RouteProfileProductionReadinessInput, profile: RouteProfileRow, route: CommunicationRouteRow,
+): Promise<RouteProfileProductionReadinessResult> {
+  const companyId = text(profile.company_id), ownerId = text(route.grid_owner_id)
+  const saved = metadata(profile.metadata), channel = metadata(route.auth_config)
+  const held = (code: string, message: string): RouteProfileProductionReadinessResult => ({
+    routeProfileId: profile.id, ready: false, status: 'blocked', warnings: [], updates: {}, evidence: {},
+    blockers: [{ code, message, severity: 'blocking' }],
+  })
+  const live = profile.is_production_ready === true && profile.production_mode === 'live'
+  const approval = input.approveProduction === true && !live
+  // The attestation flow exclusively owns the version of a prepared profile.
+  if (!companyId || !ownerId || profile.id !== input.routeProfileId || profile.communication_route_id !== route.id ||
+    route.company_id !== companyId || route.environment_type !== 'production' || profile.environment_type !== 'production' ||
+    route.route_group !== 'grid_owner' || route.market_party_role !== 'grid_owner' || route.is_active !== true ||
+    profile.is_active !== true || profile.is_enabled !== true || profile.is_test_route === true ||
+    profile.transport_profile_id != null || profile.transport_type !== 'smtp' ||
+    (profile.direction != null && profile.direction !== 'outbound') ||
+    typeof profile.route_version !== 'number' || 'preparedForApproval' in saved || 'quarantineReason' in saved ||
+    (!live && (!approval || !text(input.actorUserId) || profile.production_mode !== 'disabled' || profile.is_production_ready !== false))) {
+    return held('production_route_profile_not_ready', 'Kontrollera att rätt bolag, profil och kanal är aktiva och att vägen får öppnas.')
+  }
+  const now = Date.now()
+  if ((profile.valid_from != null && !(Date.parse(String(profile.valid_from)) <= now)) ||
+    (profile.valid_to != null && !(Date.parse(String(profile.valid_to)) > now))) {
+    return held('production_route_profile_not_ready', 'Profilen gäller inte vid kontrollen.')
+  }
+  const policy = approval && profile.security_policy_status === 'not_checked' ? 'approved' : profile.security_policy_status
+  const runtime = {
+    ...profile, route_profile_id: profile.id, grid_owner_id: ownerId, communication_route_active: route.is_active,
+    route_scope: route.route_scope, route_type: route.route_type, target_system: route.target_system,
+    endpoint: route.endpoint, target_email: route.target_email, security_policy_status: policy,
+  } as Partial<EdielRouteRuntimeRow>
+  if (!gridOwnerUtiltsTlsAllowed(runtime) || (profile.message_code != null && profile.message_code !== 'E73') ||
+    ['91100', '91109'].includes(profile.receiver_ediel_id ?? '') ||
+    !/^[0-9]{5}$/.test(profile.sender_ediel_id ?? '') || !/^[0-9]{5}$/.test(profile.receiver_ediel_id ?? '') ||
+    !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(route.target_email ?? '') ||
+    route.target_email !== route.endpoint || profile.smtp_to !== route.target_email || profile.receiver_email !== route.target_email ||
+    route.counterparty_ediel_id !== profile.receiver_ediel_id || (saved.blank_subaddress_requires_review ?? false) !== false ||
+    (saved.receiver_subaddress_status != null && saved.receiver_subaddress_status !== 'not_required_confirmed')) {
+    return held('grid_owner_utilts_tls_required', 'Kontrollera nätägarens adress och obligatorisk TLS utan S/MIME.')
+  }
+
+  const role = processActorRole(profile.application_reference)
+  const sender = await resolveSenderSettings({ companyId, environment: 'production', messageFamily: 'UTILTS', messageCode: 'E73',
+    senderEdielId: profile.sender_ediel_id, applicationReference: profile.application_reference, actorRole: role })
+  if (sender.status !== 'resolved' || sender.matches.length !== 1 ||
+    senderSettingProductionLockStatus(sender.setting, 'production') !== 'approved') {
+    return held('production_send_locked', 'Bolagets sändningsinställning är inte entydig och godkänd.')
+  }
+  const selected = sender.setting
+  const actorRole = operationalProfileRole(selected)
+  if (!actorRole || (role && role !== actorRole)) return held('sender_mismatch', 'Kontrollera att rätt marknadsroll är vald.')
+  const actor = await resolveCanonicalActorContext('production', companyId, actorRole, 'UTILTS')
+  if (selected.company_id !== companyId || selected.environment !== 'production' || actor.actorRole !== actorRole ||
+    !/^[0-9]{5}$/.test(actor.senderEdielId) || selected.id !== actor.actor.id || actor.legalActorEdielId !== profile.sender_ediel_id ||
+    actor.legalActorEdielId === profile.receiver_ediel_id || actor.senderEdielId === profile.receiver_ediel_id ||
+    [profile.actor_setting_id, saved.sender_settings_id, saved.actor_setting_id].some(id => id != null && id !== selected.id)) {
+    return held('sender_mismatch', 'Kontrollera bolagets eget Ediel-id och eventuellt ombud.')
+  }
+
+  const source = await requireRegistryDispatchSource({
+    companyId, communicationRouteId: route.id, routeProfileId: profile.id, environment: 'production',
+    messageFamily: 'UTILTS', applicationReference: profile.application_reference ?? null,
+  })
+  const problem = () => held('registry_route_not_verified', 'Kontrollera den aktuella EL-källan, nätägaren och bolagets koppling till den.')
+  if (source.routeId !== channel.platform_actor_route_id || source.routeId !== saved.platform_actor_route_id ||
+    source.market !== 'EL' || !source.roles.includes('grid_owner') || source.legalEdielId !== profile.receiver_ediel_id ||
+    source.actorId !== source.wire.actorId || source.wire.interchangePartyId !== profile.receiver_ediel_id ||
+    source.wire.environment !== 'production' || source.wire.family !== 'UTILTS' || source.wire.partyId !== source.legalEdielId ||
+    source.wire.subaddress !== null || source.wire.address !== route.target_email || lower(source.wire.transport) !== 'smtp' ||
+    (source.wire.applicationReference !== null && source.wire.applicationReference !== profile.application_reference) ||
+    [channel.platform_market_actor_id, saved.platform_market_actor_id].some(id => id != null && source.actorId !== id)) return problem()
+
+  const db = tenantDb(companyId).unscoped()
+  const { getPlatformActorRoute } = await import('@/lib/ediel/routeMaterializer')
+  const [partner, registry, mapping] = await Promise.all([
+    db.from('grid_owners')
+      .select('id,company_id,ediel_id,platform_market_actor_id,actor_registry_status,manual_review_required,manual_review_reason,excluded_from_electricity_scope,utilts_ready_for_metering_flow,default_utilts_subaddress')
+      .eq('id', ownerId).eq('environment', 'production').eq('is_active', true).eq('lifecycle_status', 'active')
+      .eq('not_seen_in_latest_import', false).or(`company_id.eq.${companyId},company_id.is.null`).maybeSingle(),
+    getPlatformActorRoute(source.routeId),
+    db.from('company_market_party_routes')
+      .select('id,company_id,route_profile_id,communication_route_id,platform_actor_route_id,market_party_id,active,message_family,message_code,environment')
+      .eq('company_id', companyId)
+      .or(`route_profile_id.eq.${profile.id},communication_route_id.eq.${route.id},and(market_party_id.eq.${source.actorId},message_family.eq.UTILTS,environment.eq.production)`)
+      .maybeSingle(),
+  ])
+  if (partner.error || mapping.error) throw partner.error ?? mapping.error
+  const owner = partner.data, link = mapping.data
+  const day = new Date().toISOString().slice(0, 10)
+  if (!owner || owner.id !== ownerId || owner.platform_market_actor_id !== source.actorId || owner.ediel_id !== profile.receiver_ediel_id ||
+    owner.actor_registry_status !== 'verified' || owner.manual_review_required !== false || owner.manual_review_reason != null ||
+    owner.excluded_from_electricity_scope !== false || text(owner.default_utilts_subaddress) ||
+    (owner.company_id === null ? owner.utilts_ready_for_metering_flow !== true : owner.company_id !== companyId) ||
+    !registry || registry.id !== source.routeId || registry.actor_id !== source.actorId || registry.registry_market !== 'EL' ||
+    registry.environment !== 'production' || registry.message_family !== 'UTILTS' || registry.status !== 'active' ||
+    registry.is_verified !== true || registry.auto_send_allowed !== true || registry.communication_address !== route.target_email ||
+    registry.interchange_party_id !== profile.receiver_ediel_id || registry.party_id !== profile.receiver_ediel_id ||
+    registry.application_reference !== source.wire.applicationReference || lower(registry.communication_type) !== 'smtp' ||
+    registry.subaddress !== null || registry.metadata?.subaddress_status !== 'not_required_confirmed' ||
+    (registry.metadata?.blank_subaddress_requires_review ?? false) !== false ||
+    (registry.metadata?.message_code ?? null) !== (link?.message_code ?? null) ||
+    (registry.valid_from != null && registry.valid_from > day) || (registry.valid_to != null && registry.valid_to < day) ||
+    !link || link.company_id !== companyId || link.active !== true || link.communication_route_id !== route.id ||
+    link.route_profile_id !== profile.id || link.market_party_id !== source.actorId || link.platform_actor_route_id !== source.routeId ||
+    link.message_family !== 'UTILTS' || link.environment !== 'production' ||
+    (link.message_code != null && link.message_code !== 'E73')) return problem()
+
+  const updates: JsonRecord = {}
+  if (approval) {
+    Object.assign(updates, { security_policy_status: 'approved', is_production_ready: true, production_mode: 'live' })
+    await applyRouteProfileUpdates({ profile, updates, actorUserId: input.actorUserId, approval: true,
+      metadataUpdates: { production_ready_approved_at: new Date().toISOString(), production_readiness_blockers: [],
+        receiver_subaddress_status: 'not_required_confirmed', blank_subaddress_requires_review: false } })
+  }
+  return { routeProfileId: profile.id, ready: true, status: 'ready', blockers: [], warnings: [], updates,
+    evidence: { routeProfileId: profile.id, communicationRouteId: route.id, companyMarketPartyRouteId: link.id,
+      platformActorRouteId: source.routeId, sourceSha256: source.sourceSha256, messageFamily: 'UTILTS',
+      receiverEdielId: profile.receiver_ediel_id, senderEdielId: actor.legalActorEdielId, receiverEmail: route.target_email,
+      environment: 'production', productionSendLockStatus: 'approved', encryptionMode: 'none', certificate: {} } }
+}
+
 async function evaluateOnce(
   input: RouteProfileProductionReadinessInput,
 ): Promise<RouteProfileProductionReadinessResult> {
@@ -379,6 +509,22 @@ async function evaluateOnce(
   const receiverId = receiverEdielId(profile, route)
   const receiverEmail = bestReceiverEmail(profile, route)
   const production = env === 'production'
+  const transportFamily = family === 'UTILTS' && upper(text(profile.business_code) ?? text(profile.message_code)) === 'ERR' ? 'UTILTS_ERR' : family
+  const owner = route && (route.grid_owner_id != null || route.market_party_role === 'grid_owner' || route.route_group === 'grid_owner')
+  if (production && transportFamily === 'UTILTS' && !owner && metadata(profile.metadata).platform_actor_route_id != null) {
+    return { routeProfileId: profile.id, ready: false, status: 'blocked', warnings: [], updates: {}, evidence: {},
+      blockers: [{ code: 'registry_route_not_verified', message: 'Registrerad UTILTS-profil saknar styrkt kanal.', severity: 'blocking' }] }
+  }
+  if (production && transportFamily === 'UTILTS' && owner && route) {
+    return evaluateNetworkRequest(input, profile, route)
+  }
+  if (production && owner && isEdielAckPlaintextTlsFamily(transportFamily) &&
+    (!gridOwnerReceiptTlsAllowed(profile as Parameters<typeof gridOwnerReceiptTlsAllowed>[0]) ||
+      (transportFamily === 'UTILTS_ERR' && [profile.message_code, profile.business_code]
+        .some(code => text(code) && !['ERR', 'UTILTS_ERR'].includes(upper(code)))))) {
+    return { routeProfileId: profile.id, ready: false, status: 'blocked', warnings: [], updates: {}, evidence: {},
+      blockers: [{ code: 'grid_owner_receipt_tls_required', message: 'Kvittensvägen kräver TLS utan S/MIME.', severity: 'blocking' }] }
+  }
   // Before an approval the mode that sending uses decides, and a plaintext permission counts only for PRODAT.
   const agreedMode = resolveRouteTransportSecurityMode({ transportSecurityMode: text(profile.transport_security_mode), encryptionMode: text(profile.encryption_mode) })
   const approvalNeedsSmime = input.approveProduction === true && ['required_encrypted', 'encrypted'].includes(agreedMode) &&
@@ -395,10 +541,11 @@ async function evaluateOnce(
       productionMode: profile.production_mode ?? null,
     })
   }
-  // Approval requires what sending requires: S/MIME, except for the receipts. The certificate is checked below.
+  // Approval uses the same channel scope and transport policy as sending.
   if (production && input.approveProduction) {
-    const { issues } = evaluateProductionTransportSecurity({ messageFamily: family === 'UTILTS' && (text(profile.business_code) ?? text(profile.message_code))?.toUpperCase() === 'ERR' ? 'UTILTS_ERR' : family,
-      runtime: { ...profile, environment: 'production', allow_unencrypted_production: false } as never })
+    const { issues } = evaluateProductionTransportSecurity({ messageFamily: transportFamily,
+      runtime: { ...profile, environment: 'production', allow_unencrypted_production: false,
+        grid_owner_id: route?.grid_owner_id, route_scope: route?.route_scope } as never })
     for (const issue of issues) if (issue.key !== 'certificate_missing') addIssue(blockers, issue.key, issue.label)
   }
   if (!route) addIssue(blockers, 'communication_route_missing', 'Communication route saknas för profilen.')
