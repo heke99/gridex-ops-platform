@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requirePlatformAdminActionAccess } from '@/lib/admin/guards'
-import { STOPPED_RESPONSE, verifyManualResponse } from '@/lib/ediel/operations/manualResponses'
+import { STOPPED_RESPONSE, verifyManualResponse, visibleReceipt } from '@/lib/ediel/operations/manualResponses'
 import { canWriteOperationTaskCompany } from '@/lib/operations/db'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { supabaseService } from '@/lib/supabase/service'
@@ -33,5 +33,21 @@ export async function closeWrongRecipientContrl(form:FormData) {
 async function resolve(input:Record<string,string | boolean | null>) {
   const {data,error} = await supabaseService.rpc('gridex_resolve_ediel_review_v1',input)
   if (error || data !== true) throw new Error('Kontrollera uppgiften och svarsfristen. Läs in sidan igen.')
+  revalidatePath('/admin/ediel/unresolved')
+}
+
+export async function closeEdielFollowUp(form: FormData) {
+  const { userId,companyId } = await requirePlatformAdminActionAccess()
+  const item=form.get('itemId'), message=form.get('messageId'), version=form.get('version')
+  const note=form.get('note'), type=form.get('type')
+  if (!companyId || companyId!==form.get('companyId') || typeof item!=='string' || !isUuid(item)
+    || typeof message!=='string' || !isUuid(message) || typeof version!=='string' || !Number.isFinite(Date.parse(version))
+    || typeof type!=='string' || typeof note!=='string' || !note.trim() || note.length>1000
+    || !await canWriteOperationTaskCompany(await createSupabaseServerClient(),companyId)
+    || !await visibleReceipt(companyId,item,message,type)) throw new Error('Kontrollera bolag, meddelande och motivering.')
+  const { data,error }=await supabaseService.rpc('gridex_finish_ediel_follow_up_v1',{
+    p_company:companyId,p_item:item,p_message:message,p_type:type,p_version:version,p_note:note.trim(),p_actor:userId,
+  })
+  if (error || data!==true) throw new Error('Granskningen kunde inte avslutas. Läs in sidan igen.')
   revalidatePath('/admin/ediel/unresolved')
 }
