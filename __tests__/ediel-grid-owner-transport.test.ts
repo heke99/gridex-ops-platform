@@ -7,7 +7,7 @@ const route = {
   environment: 'production', message_standard: 'edifact', message_family: 'UTILTS', payload_format: 'edifact',
   company_id: 'company-a', grid_owner_id: 'owner-a', communication_route_id: 'route-a', route_profile_id: 'profile-a',
   sender_ediel_id: '99001', receiver_ediel_id: '99002', target_email: 'grid@example.invalid',
-  route_type: 'ediel_partner', route_scope: 'meter_values', target_system: 'production_ediel',
+  endpoint: 'grid@example.invalid', route_type: 'ediel_partner', route_scope: 'meter_values', target_system: 'production_ediel',
   is_enabled: true, communication_route_active: true, default_test_flag: 0, security_policy_status: 'approved',
   tls_required: true, transport_security_mode: 'unencrypted', encryption_mode: 'none', signing_mode: 'none',
   certificate_required: false, receiver_certificate_id: null, certificate_id: null,
@@ -16,6 +16,7 @@ const route = {
 
 const profile = {
   ...route, id: route.route_profile_id, transport_type: 'smtp', is_active: true, smtp_to: route.target_email,
+  production_mode: 'live', is_production_ready: true, receiver_email: route.target_email,
 } as unknown as EdielRouteProfileRow
 const own = {
   companyId: route.company_id, legal: route.sender_ediel_id, transport: route.sender_ediel_id,
@@ -35,6 +36,9 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
     const viaAgent = { ...message, sender_ediel_id: '99003', unb_sender_id: '99003', unb_receiver_id: route.receiver_ediel_id }
     const authorised = { ...own, transport: '99003', transportActorId: 'agent', transportRelationId: 'mandate' }
     expect(gridOwnerUtiltsMatches(route, profile, viaAgent, authorised)).toBe(true)
+    expect(gridOwnerUtiltsMatches({ ...route, endpoint: null }, profile, viaAgent, authorised)).toBe(false)
+    expect(gridOwnerUtiltsMatches(route, profile,
+      { ...message, sender_ediel_id: route.receiver_ediel_id }, { ...authorised, transport: route.receiver_ediel_id })).toBe(false)
     for (const other of [
       own, { ...authorised, legal: '99003' }, { ...authorised, companyId: 'company-b' },
       { ...authorised, transport: '99004' }, { ...authorised, transportActorId: own.legalActorId },
@@ -63,7 +67,8 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
     { communication_route_active: false }, { is_enabled: false }, { security_policy_status: 'blocked' },
     { company_id: null }, { target_email: null }, { grid_owner_id: null }, { receiver_ediel_id: null },
     { route_profile_id: '' }, { route_scope: 'supplier_switch' }, { receiver_sub_address: 'PRODAT' },
-    { application_reference: '23-DGI-E66-S' }, { business_code: 'E74' }, { subaddress_required: true },
+    { application_reference: '23-DGI-E66-S' }, { sender_ediel_id: route.receiver_ediel_id }, { endpoint: 'other@example.invalid' },
+    { business_code: 'E74' }, { subaddress_required: true },
     { default_test_flag: 1 }, { message_standard: 'xml' }, { application_reference: '23-DDQ-E31-S' },
   ] satisfies Partial<EdielRouteRuntimeRow>[])('håller ofullständig eller motstridig väg %j', change => {
     const runtime = { ...route, ...change }
@@ -84,7 +89,8 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
   })
 
   it.each([
-    { counterparty_ediel_id: '99003' }, { own_ediel_id: '99003' }, { subaddress_required: true },
+    { production_mode: 'disabled' }, { production_mode: 'shadow' }, { is_production_ready: false },
+    { receiver_email: 'other@example.invalid' }, { counterparty_ediel_id: '99003' }, { own_ediel_id: '99003' }, { subaddress_required: true },
     { own_subaddress: 'X' }, { counterparty_subaddress: 'X' },
     { id: 'other' }, { is_active: false }, { smtp_to: 'other@example.invalid' }, { message_code: 'E74' },
     { company_id: 'company-b' }, { tls_required: false }, { receiver_certificate_id: 'old' },
@@ -100,6 +106,16 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
       ...prodat, transport_security_mode: 'required_encrypted', encryption_mode: 'smime',
       certificate_required: true, certificate_id: 'recipient',
     } }).ok).toBe(true)
+  })
+
+  it('känner igen en sparad ERR-kvittens och kräver TLS även för PRODAT', () => {
+    const err = { ...route, business_code: 'ERR' }
+    expect(evaluateProductionTransportSecurity({ runtime: err }).ok).toBe(true)
+    expect(evaluateProductionTransportSecurity({ runtime: err, messageFamily: 'UTILTS' }).ok).toBe(false)
+    expect(evaluateProductionTransportSecurity({ runtime: {
+      ...route, message_family: 'PRODAT', tls_required: false, encryption_mode: 'smime',
+      certificate_required: true, transport_security_mode: 'required_encrypted', certificate_id: 'recipient',
+    } }).ok).toBe(false)
   })
 
   it.each(['CONTRL', 'APERAK', 'UTILTS_ERR'])('kvittensen %s går över TLS utan S/MIME', messageFamily => {

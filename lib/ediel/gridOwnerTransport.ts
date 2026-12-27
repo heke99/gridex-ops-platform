@@ -27,6 +27,10 @@ function present(value: unknown): value is string {
 const requestReferences = new Set([...references.E66, ...references.S02]
   .filter(reference => reference.split('-')[1] === 'DDQ' || reference === '23-DGI-E66-T'))
 
+export function gridOwnerE73Reference(value: unknown): boolean {
+  return present(value) && requestReferences.has(value)
+}
+
 export function gridOwnerUtiltsRoute(route: Route, family: string | null | undefined): boolean {
   return route.environment === 'production' && family === 'UTILTS' && present(route.grid_owner_id)
 }
@@ -64,8 +68,10 @@ export function gridOwnerUtiltsTlsAllowed(route: Route): boolean {
     && route.communication_route_active === true && route.route_type === 'ediel_partner'
     && route.route_scope === 'meter_values' && route.target_system === 'production_ediel'
     && (route.business_code == null || route.business_code === 'E73')
-    && (route.application_reference === null || (present(route.application_reference) && requestReferences.has(route.application_reference)))
+    && (route.application_reference === null || gridOwnerE73Reference(route.application_reference))
     && present(route.target_email) && present(route.receiver_ediel_id) && present(route.sender_ediel_id)
+    && route.sender_ediel_id !== route.receiver_ediel_id
+    && (route.endpoint == null || route.endpoint === route.target_email)
 }
 
 // The registered sender is the legal party. The interchange can instead
@@ -88,6 +94,9 @@ export function gridOwnerUtiltsMatches(
 ): boolean {
   return gridOwnerUtiltsTlsAllowed(route) && tlsProfile(profile)
     && profile.is_active === true && profile.transport_type === 'smtp'
+    && 'production_mode' in profile && profile.production_mode === 'live'
+    && 'is_production_ready' in profile && profile.is_production_ready === true
+    && 'receiver_email' in profile && profile.receiver_email === route.target_email
     && profile.company_id === route.company_id && profile.id === route.route_profile_id
     && profile.communication_route_id === route.communication_route_id
     && profile.sender_ediel_id === route.sender_ediel_id && profile.receiver_ediel_id === route.receiver_ediel_id
@@ -98,12 +107,13 @@ export function gridOwnerUtiltsMatches(
     && message.company_id === route.company_id && message.grid_owner_id === route.grid_owner_id
     && message.communication_route_id === route.communication_route_id
     && message.route_profile_id === route.route_profile_id
+    && route.endpoint === route.target_email && sender.transport !== route.receiver_ediel_id
     && senderMatches(route, message, sender) && message.receiver_ediel_id === route.receiver_ediel_id
     && (message.unb_sender_id == null || message.unb_sender_id === message.sender_ediel_id)
     && (message.unb_receiver_id == null || message.unb_receiver_id === message.receiver_ediel_id)
     && !present(message.unb_sender_subaddress) && !present(message.unb_receiver_subaddress)
     && !present(message.sender_sub_address) && !present(message.receiver_sub_address) && message.receiver_email === route.target_email
-    && present(message.application_reference) && requestReferences.has(message.application_reference)
+    && gridOwnerE73Reference(message.application_reference)
     && (route.application_reference === null || message.application_reference === route.application_reference)
     && [profile.message_code, profile.business_code, route.business_code]
       .every(code => code == null || code === message.message_code)

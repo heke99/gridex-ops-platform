@@ -190,7 +190,9 @@ export function evaluateProductionTransportSecurity(params: {
   const runtime = params.runtime
   const issues: EdielRouteRuntimeIssue[] = []
   const overrideActive = hasActiveUnencryptedProductionOverride(runtime, params.now)
-  const family = sanitize(params.messageFamily ?? runtime.message_family)?.toUpperCase()
+  const family = sanitize(params.messageFamily ?? (
+    runtime.message_family === 'UTILTS' && runtime.business_code === 'ERR' ? 'UTILTS_ERR' : runtime.message_family
+  ))?.toUpperCase()
   const transportSecurityMode = resolveRouteTransportSecurityMode({
     transportSecurityMode: runtime.transport_security_mode,
     encryptionMode: runtime.encryption_mode,
@@ -222,6 +224,13 @@ export function evaluateProductionTransportSecurity(params: {
         resolution: 'Kontrollera kvittensprofilen och obligatorisk TLS före sändning.',
       })
     }
+  } else if (runtime.grid_owner_id && family === 'PRODAT' && runtime.tls_required === false) {
+    issues.push({
+      key: 'grid_owner_prodat_tls_required',
+      severity: 'error',
+      label: 'Nätägarens PRODAT-väg kräver TLS',
+      resolution: 'Kontrollera att SMTP kräver TLS vid sändning av PRODAT.',
+    })
   } else if (gridOwnerUtiltsRoute(runtime, family)) {
     if (!gridOwnerUtiltsTlsAllowed(runtime)) {
       issues.push({
