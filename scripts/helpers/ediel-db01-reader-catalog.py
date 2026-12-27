@@ -296,6 +296,9 @@ READER_SCOPE_BY_SCHEMA = {
     # after a confirmed loss (20270120665001); nothing else in the reader scope changes.
     '2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106':
         'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
+    # Capture 52077850103: Enforce the existing address version on facility replies. Same reader scope.
+    '183b555c69483d8da747449655af5e23978edb0baddef8f265345eed44f157f6':
+        'bd8386d9365111612e1fa233c4f9fb368690971ee546de273fcb99276fa8326b',
 }
 MIGRATION = 'supabase/migrations/20261124023900_portal_verified_supply_ends.sql'
 MIGRATION_SHA256 = '1069dcccc590d76fe0ce24f47400be5d83decc079d695c058c3cbb224db9aaa3'
