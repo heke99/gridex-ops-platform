@@ -4,7 +4,7 @@ import { beforeAll, afterAll, expect, it } from 'vitest'
 
 const db = new PGlite()
 beforeAll(async () => {
-  await db.exec(poaEndedStateFixture())
+  await db.exec(poaEndedStateFixture(true))
   await db.exec(
     "SET ROLE service_role; INSERT INTO powers_of_attorney VALUES(1,1,1,'signed'),(2,1,1,'draft'),(3,2,2,'revoked'),(4,1,1,'expired'),(5,1,1,'revoked')",
   )
@@ -127,4 +127,76 @@ it('does not mix companies, customers, contracts, documents or disjoint scopes',
   await portalInsert(56, 50, '2001-12-18T08:00:00Z')
   const rows = await db.query('SELECT id FROM powers_of_attorney WHERE id BETWEEN 50 AND 56 AND status=\'signed\'')
   expect(rows.rows).toEqual([{ id: 56 }])
+})
+
+it('revokes historical grants by the bound document or the legacy id and preserves other mandates', async () => {
+  const snapshot = () => db.query(
+    'SELECT id,status,revoked_at IS NOT NULL AS stamped FROM authorization_scopes WHERE id BETWEEN 90 AND 95 ORDER BY id',
+  )
+  expect((await snapshot()).rows).toEqual([90,91,92,93,94,95].map(id => ({ id, status: 'active', stamped: false })))
+  await db.exec("UPDATE powers_of_attorney SET status='revoked' WHERE id=90 AND company_id=90")
+  expect((await snapshot()).rows).toEqual([90,91,92,93,94,95].map(id => {
+    const stamped = id !== 91 && id !== 92
+    return { id, status: stamped ? 'revoked' : 'active', stamped }
+  }))
+  const active = await db.query("SELECT id FROM authorization_scopes WHERE customer_id=9 AND company_id=90 AND status='active' AND revoked_at IS NULL")
+  expect(active.rows).toEqual([{ id: 91 }])
+  await expect(db.exec("UPDATE authorization_scopes SET status='active',revoked_at=NULL WHERE id=90")).rejects.toThrow(conflict)
+  await expect(db.exec("UPDATE authorization_scopes SET status='active' WHERE id=91")).rejects.toThrow(conflict)
+})
+
+it('rejects conflicting or stale identities for a grant even as service_role', async () => {
+  await db.exec(`INSERT INTO powers_of_attorney(id,company_id,customer_id,status,revoked_at,valid_to,expires_at) VALUES
+    (60,60,6,'signed',NULL,NULL,NULL),(61,60,6,'revoked',NULL,NULL,NULL),
+    (62,61,6,'signed',NULL,NULL,NULL),(63,60,7,'signed',NULL,NULL,NULL),
+    (64,60,6,'signed',now(),NULL,NULL),(65,60,6,'signed',NULL,current_date-2,NULL),
+    (66,60,6,'signed',NULL,NULL,now()-interval '1 minute'),(67,60,6,'draft',NULL,NULL,NULL);
+    INSERT INTO customer_authorization_documents(id,company_id,customer_id,power_of_attorney_id)
+      VALUES(60,60,6,60),(61,60,6,61),(62,61,6,62),(63,60,7,63),(64,60,6,NULL);`)
+  const grant = (doc: number | null, metadata: Record<string, unknown>) => db.query(
+    `INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status,metadata)
+     VALUES(60,60,6,$1,'active',$2::jsonb)`, [doc, JSON.stringify(metadata)],
+  )
+  for (const id of [61,62,63,64,65,66,67,68,'malformed']) {
+    await expect(grant(null, { powerOfAttorneyId: String(id) })).rejects.toThrow(conflict)
+  }
+  for (const doc of [61,62,63,64,99]) await expect(grant(doc, {})).rejects.toThrow(conflict)
+  await expect(grant(60, { powerOfAttorneyId: '60', power_of_attorney_id: '61' })).rejects.toThrow(conflict)
+  await expect(grant(61, { powerOfAttorneyId: '60' })).rejects.toThrow(conflict)
+  await expect(grant(62, { powerOfAttorneyId: '62' })).rejects.toThrow(conflict)
+  await grant(60, { powerOfAttorneyId: '60', power_of_attorney_id: '60' })
+  await expect(db.exec("UPDATE authorization_scopes SET metadata='{}',authorization_document_id=NULL WHERE id=60")).rejects.toThrow(conflict)
+  expect((await db.query('SELECT authorization_document_id FROM authorization_scopes WHERE id=60')).rows)
+    .toEqual([{ authorization_document_id: 60 }])
+})
+
+it('keeps pending verification in draft and allows later activation only for a valid mandate', async () => {
+  await db.exec(`INSERT INTO powers_of_attorney(id,company_id,customer_id,status) VALUES(70,70,7,'pending_verification');
+    INSERT INTO customer_authorization_documents(id,company_id,customer_id,power_of_attorney_id) VALUES(70,70,7,70);
+    INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status,metadata)
+      VALUES(70,70,7,70,'active','{"power_of_attorney_id":"70"}')`)
+  const state = async () => (await db.query('SELECT status FROM authorization_scopes WHERE id=70')).rows
+  expect(await state()).toEqual([{ status: 'draft' }])
+  await db.exec(`UPDATE powers_of_attorney SET status='signed' WHERE id=70;
+    UPDATE authorization_scopes SET status='active',metadata=metadata||'{"powerOfAttorneyId":"70"}' WHERE id=70`)
+  expect(await state()).toEqual([{ status: 'active' }])
+  await db.exec("UPDATE powers_of_attorney SET status='revoked' WHERE id=70")
+  expect(await state()).toEqual([{ status: 'revoked' }])
+  await expect(db.exec("UPDATE authorization_scopes SET status='active',revoked_at=NULL WHERE id=70")).rejects.toThrow(conflict)
+  expect(await state()).toEqual([{ status: 'revoked' }])
+})
+
+it('leaves grants unrelated to a power of attorney alone and keeps functions internal', async () => {
+  await db.exec(`INSERT INTO customer_authorization_documents(id,company_id,customer_id,document_type)
+      VALUES(80,80,8,'other');
+    INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status)
+      VALUES(80,80,8,80,'active'),(81,80,8,NULL,'active')`)
+  expect((await db.query("SELECT id FROM authorization_scopes WHERE company_id=80 AND status='active' ORDER BY id")).rows)
+    .toEqual([{ id: 80 }, { id: 81 }])
+  const result = await db.query(`SELECT p.prosecdef AS definer,
+      has_function_privilege('authenticated',p.oid,'execute') OR has_function_privilege('anon',p.oid,'execute') AS exposed
+    FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+      AND p.proname IN ('gridex_require_current_scope_poa_v1','gridex_power_of_attorney_revoke_scopes_v1')
+    ORDER BY p.proname`)
+  expect(result.rows).toEqual([{ definer: true, exposed: false }, { definer: false, exposed: false }])
 })

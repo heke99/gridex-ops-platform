@@ -947,8 +947,9 @@ function poaReferenceConflict() {
     'POWER_OF_ATTORNEY_REFERENCE_CONFLICT', 409, 'power_of_attorney')
 }
 
-function checkPoaHistoryConflict(error: { code: string; message: string }) {
-  if (error.code === '55000' && error.message === 'power_of_attorney_reference_conflict') {
+function checkPoaHistoryConflict(error: unknown) {
+  const { code, message } = asRecord(error)
+  if (code === '55000' && message === 'power_of_attorney_reference_conflict') {
     throw poaReferenceConflict()
   }
 }
@@ -1313,6 +1314,10 @@ async function writePowerOfAttorney(input: {
         legal_bundle_version_document_id: poaModule.id,
         document_reference: input.poa.document_reference,
       },
+    }).catch((error: unknown) => {
+      // A cached signed row can be revoked before its scope is written.
+      checkPoaHistoryConflict(error)
+      throw error
     })
     await ensurePoaPdfArchive({ companyId: input.client.company_id, customerId: input.identity.customer_id, powerOfAttorneyId })
   }

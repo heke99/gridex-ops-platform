@@ -71,6 +71,16 @@ function transaction() {
   }
 }
 
+// Observe the lock dependency before allowing the first writer to commit.
+async function waitForLock(writer: string, blocker: string) {
+  expect(writer).toMatch(/^\d+$/)
+  expect(blocker).toMatch(/^\d+$/)
+  expect(writer).not.toBe(blocker)
+  await vi.waitFor(() => {
+    expect(sql(`SELECT ${blocker}=ANY(pg_blocking_pids(${writer}));`)).toBe('t')
+  }, { timeout: 5000, interval: 25 })
+}
+
 it.each(['COMMIT', 'ROLLBACK'])(
   'waits for the pending revocation before inserting a different reference (%s)',
   async (decision) => {
@@ -94,14 +104,8 @@ it.each(['COMMIT', 'ROLLBACK'])(
       expect(status).toBe('signed')
       const blocker = await revoke.read(`UPDATE powers_of_attorney SET status='revoked',revoked_at='2001-12-19T08:00:00Z'
         WHERE company_id=${company} AND id=${company} RETURNING pg_backend_pid()`)
-      expect(writer).toMatch(/^\d+$/)
-      expect(blocker).toMatch(/^\d+$/)
-      expect(writer).not.toBe(blocker)
       portal.finish(insert(18) + ' COMMIT')
-      // Observe the actual lock dependency before releasing the revoker.
-      await vi.waitFor(() => {
-        expect(sql(`SELECT ${blocker}=ANY(pg_blocking_pids(${writer}));`)).toBe('t')
-      }, { timeout: 5000, interval: 25 })
+      await waitForLock(writer, blocker)
       revoke.finish(decision)
       expect(await revoke.closed).toBe(0)
       if (decision === 'COMMIT') {
@@ -122,3 +126,106 @@ it.each(['COMMIT', 'ROLLBACK'])(
   },
   30000,
 )
+
+function signedMandate(id: number, draft = false) {
+  sql(`SET ROLE service_role;
+    INSERT INTO powers_of_attorney(id,company_id,customer_id,scope,reference,status)
+      VALUES(${id},${id},5,'supplier_switch','original','signed');
+    INSERT INTO customer_authorization_documents(id,company_id,customer_id,power_of_attorney_id)
+      VALUES(${id},${id},5,${id});
+    ${draft ? `INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status,metadata)
+      VALUES(${id},${id},5,${id},'draft','{"power_of_attorney_id":"${id}"}');` : ''}`)
+}
+
+const grant = (company: number, id = company) =>
+  `INSERT INTO authorization_scopes(id,company_id,customer_id,authorization_document_id,status,metadata)
+     VALUES(${id},${company},5,${id},'active','{"powerOfAttorneyId":"${id}"}')`
+const revokeMandate = (id: number) =>
+  `UPDATE powers_of_attorney SET status='revoked',revoked_at='2001-12-19T08:00:00Z' WHERE company_id=${id} AND id=${id}`
+const grants = (company: number) =>
+  sql(`SELECT id,status,revoked_at IS NOT NULL FROM authorization_scopes WHERE company_id=${company} ORDER BY id;`)
+
+it.each([
+  ['insert', 'COMMIT', 300], ['insert', 'ROLLBACK', 400],
+  ['activate', 'COMMIT', 500], ['activate', 'ROLLBACK', 600],
+] as const)('checks a cached signed mandate again at scope %s after %s', async (kind, decision, id) => {
+  signedMandate(id, kind === 'activate')
+  const portal = transaction()
+  const revoke = transaction()
+  try {
+    const [writer, status] = (await portal.read(
+      `SELECT pg_backend_pid(),status FROM powers_of_attorney WHERE company_id=${id} AND id=${id}`,
+    )).split('|')
+    expect(status).toBe('signed')
+    const blocker = await revoke.read(revokeMandate(id) + ' RETURNING pg_backend_pid()')
+    const action = kind === 'insert' ? grant(id) :
+      `UPDATE authorization_scopes SET status='active',metadata=metadata||'{"powerOfAttorneyId":"${id}"}' WHERE id=${id}`
+    portal.finish(action + '; COMMIT')
+    await waitForLock(writer, blocker)
+    revoke.finish(decision)
+    expect(await revoke.closed).toBe(0)
+    if (decision === 'ROLLBACK') {
+      expect(await portal.closed).toBe(0)
+      expect(grants(id)).toBe(`${id}|active|f`)
+      return
+    }
+    expect(await portal.closed).toBe(3)
+    expect(portal.errors()).toContain('55000: power_of_attorney_reference_conflict')
+    const prior = kind === 'insert' ? '' : `${id}|revoked|t`
+    expect(grants(id)).toBe(prior)
+    // Only a genuinely new decision can have a new active grant.
+    sql(`SET ROLE service_role;
+      INSERT INTO powers_of_attorney(id,company_id,customer_id,scope,reference,status,accepted_source,accepted_at)
+        VALUES(${id+1},${id},5,'supplier_switch','different','signed','customer_portal','2001-12-20T08:00:00Z');
+      INSERT INTO customer_authorization_documents(id,company_id,customer_id,power_of_attorney_id)
+        VALUES(${id+1},${id},5,${id+1});
+      ${grant(id, id+1)};`)
+    expect(grants(id)).toBe([prior, `${id+1}|active|f`].filter(Boolean).join('\n'))
+  } finally {
+    portal.finish('ROLLBACK')
+    revoke.finish('ROLLBACK')
+    await Promise.all([portal.closed, revoke.closed])
+  }
+}, 30000)
+
+it('a revocation waiting for an earlier grant also revokes the just-committed scope', async () => {
+  const id = 700
+  signedMandate(id)
+  const portal = transaction()
+  const revoke = transaction()
+  try {
+    const blocker = await portal.read(grant(id) + ' RETURNING pg_backend_pid()')
+    const writer = await revoke.read('SELECT pg_backend_pid()')
+    revoke.finish(revokeMandate(id) + '; COMMIT')
+    await waitForLock(writer, blocker)
+    portal.finish('COMMIT')
+    expect(await portal.closed).toBe(0)
+    expect(await revoke.closed).toBe(0)
+    expect(grants(id)).toBe('700|revoked|t')
+  } finally {
+    portal.finish('ROLLBACK')
+    revoke.finish('ROLLBACK')
+    await Promise.all([portal.closed, revoke.closed])
+  }
+}, 30000)
+
+it('a locked mandate cannot be used to activate a draft ahead of revocation', async () => {
+  const id = 800
+  signedMandate(id, true)
+  const portal = transaction()
+  const revoke = transaction()
+  try {
+    expect(await portal.read('SELECT status FROM powers_of_attorney WHERE company_id=800 AND id=800')).toBe('signed')
+    expect(await revoke.read('SELECT id FROM powers_of_attorney WHERE company_id=800 AND id=800 FOR UPDATE')).toBe('800')
+    portal.finish("UPDATE authorization_scopes SET status='active' WHERE id=800; COMMIT")
+    expect(await portal.closed).toBe(3)
+    expect(portal.errors()).toContain('55000: power_of_attorney_reference_conflict')
+    revoke.finish(revokeMandate(id) + '; COMMIT')
+    expect(await revoke.closed).toBe(0)
+    expect(grants(id)).toBe('800|revoked|t')
+  } finally {
+    portal.finish('ROLLBACK')
+    revoke.finish('ROLLBACK')
+    await Promise.all([portal.closed, revoke.closed])
+  }
+}, 30000)

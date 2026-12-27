@@ -18,6 +18,7 @@ const database = vi.hoisted(() => ({
   sideEffects: [] as string[],
   poaReads: [] as Array<{ columns: string[]; ids: unknown[] }>,
   beforePoaUpdate: null as null | (() => void),
+  beforeScopeWrite: null as null | (() => void),
   beforePoaInsert: null as null | ((row: Row) => { code: string; message: string }),
 }))
 
@@ -138,6 +139,7 @@ vi.mock('@/lib/customers/poaEvidenceCompletion', () => ({
 }))
 vi.mock('@/lib/legal/authorizationChain', () => ({
   ensureAuthorizationDocumentFromPowerOfAttorney: async (input: Row) => {
+    database.beforeScopeWrite?.()
     database.sideEffects.push(`authorization:${input.powerOfAttorneyId}`)
   },
 }))
@@ -217,6 +219,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-27T09:00:00Z'))
   database.sideEffects = []
   database.poaReads = []
+  database.beforeScopeWrite = null
   database.beforePoaUpdate = null
   database.beforePoaInsert = null
   database.tables = {
@@ -355,6 +358,30 @@ describe('tenant sync resend while the fullmakt is revoked at the same time', ()
       expect(database.sideEffects).toEqual([])
     },
   )
+
+  it('reports the scope conflict after reusing a signed row and does not continue to PDF or events', async () => {
+    const stored = endedPoa({ status: 'signed', metadata: { externally_sendable: true } })
+    database.tables.powers_of_attorney = [stored]
+    database.beforePoaUpdate = () => { throw new Error('a signed row must not be rewritten') }
+    database.beforeScopeWrite = () => {
+      Object.assign(stored, { status: 'revoked', revoked_at: '2026-12-19T08:00:00Z' })
+      throw { code: '55000', message: 'power_of_attorney_reference_conflict' }
+    }
+
+    await expect(syncTenantCustomerRecords({ client, identity, payload: payload() })).rejects.toMatchObject({
+      status: 409, code: 'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',
+    })
+    expect(stored.status).toBe('revoked')
+    expect(database.sideEffects).toEqual(['evidence:ended-poa'])
+  })
+
+  it('does not mask unrelated scope failures as revocations', async () => {
+    database.tables.powers_of_attorney = [endedPoa({ status: 'signed', metadata: { externally_sendable: true } })]
+    const failure = { code: '55000', message: 'unexpected_scope_failure' }
+    database.beforeScopeWrite = () => { throw failure }
+    await expect(syncTenantCustomerRecords({ client, identity, payload: payload() })).rejects.toBe(failure)
+    expect(database.sideEffects).toEqual(['evidence:ended-poa'])
+  })
 
   it('does not overwrite a revocation made after the row was read', async () => {
     const stored = endedPoa({ id: 'draft-poa', status: 'draft', signed_at: null })

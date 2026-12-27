@@ -105,4 +105,124 @@ CREATE TRIGGER powers_of_attorney_tenant_acceptance_guard_tg
   FOR EACH ROW WHEN (NEW.accepted_source='customer_portal' AND NEW.scope='supplier_switch'
     AND NEW.status IN ('signed','draft'))
   EXECUTE FUNCTION public.gridex_check_portal_poa_history_v1();
+
+-- The portal can reuse a previously read signed row without updating it.
+-- Resolve the mandate again when granting access, including draft activation.
+-- The existing pending-verification trigger runs first and leaves a draft.
+CREATE FUNCTION public.gridex_require_current_scope_poa_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $fn$
+DECLARE
+  document_poa public.powers_of_attorney.id%TYPE;
+  document_type text;
+  mandate_id public.powers_of_attorney.id%TYPE;
+  camel text := NEW.metadata->>'powerOfAttorneyId';
+  snake text := NEW.metadata->>'power_of_attorney_id';
+  mandate record;
+BEGIN
+  IF NEW.authorization_document_id IS NOT NULL THEN
+    SELECT d.power_of_attorney_id, d.document_type INTO document_poa, document_type
+      FROM public.customer_authorization_documents d
+      WHERE d.company_id=NEW.company_id AND d.customer_id=NEW.customer_id
+        AND d.id=NEW.authorization_document_id FOR SHARE OF d;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+  END IF;
+
+  -- Leave authorizations unrelated to a mandate alone. An existing link
+  -- cannot be removed to turn a stale write into such an authorization.
+  IF document_poa IS NULL AND document_type IS DISTINCT FROM 'power_of_attorney'
+     AND camel IS NULL AND snake IS NULL THEN
+    IF TG_OP='UPDATE' AND (OLD.metadata->>'powerOfAttorneyId' IS NOT NULL
+       OR OLD.metadata->>'power_of_attorney_id' IS NOT NULL
+       OR (OLD.authorization_document_id IS DISTINCT FROM NEW.authorization_document_id
+          AND EXISTS (SELECT FROM public.customer_authorization_documents old_doc
+            WHERE old_doc.company_id=OLD.company_id AND old_doc.customer_id=OLD.customer_id
+              AND old_doc.id=OLD.authorization_document_id AND old_doc.power_of_attorney_id IS NOT NULL))) THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  mandate_id := coalesce(document_poa::text,camel,snake);
+  IF mandate_id IS NULL OR (NEW.authorization_document_id IS NOT NULL AND document_poa IS NULL)
+     OR camel<>mandate_id::text OR snake<>mandate_id::text
+     OR NEW.revoked_at IS NOT NULL
+     OR (TG_OP='UPDATE' AND (OLD.revoked_at IS NOT NULL OR OLD.status='revoked')) THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+
+  -- An UPDATE already owns the scope row. A revoker locks the mandate
+  -- first and then its scopes. Do not deadlock or abort that revocation.
+  IF TG_OP='UPDATE' THEN
+    SELECT p.status,p.revoked_at,p.expires_at,p.valid_to,p.valid_until INTO mandate
+      FROM public.powers_of_attorney p WHERE p.company_id=NEW.company_id
+        AND p.customer_id=NEW.customer_id AND p.id=mandate_id FOR SHARE OF p NOWAIT;
+  ELSE
+    SELECT p.status,p.revoked_at,p.expires_at,p.valid_to,p.valid_until INTO mandate
+      FROM public.powers_of_attorney p WHERE p.company_id=NEW.company_id
+        AND p.customer_id=NEW.customer_id AND p.id=mandate_id FOR SHARE OF p;
+  END IF;
+  IF NOT FOUND OR mandate.status IS NULL OR mandate.status NOT IN ('signed','accepted','active')
+     OR mandate.revoked_at IS NOT NULL
+     OR least(mandate.expires_at,
+        public.gridex_poa_validity_end_v1(mandate.valid_to,mandate.valid_until)) <= clock_timestamp() THEN
+    RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+EXCEPTION WHEN invalid_text_representation OR lock_not_available THEN
+  RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_require_current_scope_poa_v1() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE TRIGGER authorization_scopes_require_current_poa_tg
+  BEFORE INSERT OR UPDATE OF status,authorization_document_id,metadata,revoked_at ON public.authorization_scopes
+  FOR EACH ROW WHEN (NEW.status='active')
+  EXECUTE FUNCTION public.gridex_require_current_scope_poa_v1();
+
+-- Preserve owner, ACL and the definer path. Revoke a grant by its document
+-- within this company and customer, or by the historical metadata key on
+-- a document-less grant. Never write another mandate's attached document.
+DO $precondition$
+BEGIN
+  IF NOT EXISTS (
+    SELECT FROM pg_proc p
+    WHERE p.oid='public.gridex_power_of_attorney_revoke_scopes_v1()'::regprocedure
+      AND p.prosecdef AND p.prorettype='trigger'::regtype
+      AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=
+        'e9fb365c92c21a4aa9ed701883d97d383866a258556196638e28834cb52bb740'
+  ) THEN
+    RAISE EXCEPTION 'power_of_attorney_revocation_prerequisite_changed' USING ERRCODE='55000';
+  END IF;
+END
+$precondition$;
+
+CREATE OR REPLACE FUNCTION public.gridex_power_of_attorney_revoke_scopes_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'pg_temp'
+AS $fn$
+BEGIN
+  IF NEW.company_id IS NULL OR NEW.status IS DISTINCT FROM 'revoked' THEN
+    RETURN NEW;
+  END IF;
+  UPDATE public.authorization_scopes s
+     SET status = 'revoked',
+         revoked_at = coalesce(s.revoked_at, NEW.revoked_at, statement_timestamp()),
+         updated_at = statement_timestamp()
+   WHERE s.company_id = NEW.company_id
+     AND s.customer_id = NEW.customer_id
+     AND (
+       (s.authorization_document_id IS NULL AND
+         coalesce(s.metadata->>'powerOfAttorneyId',s.metadata->>'power_of_attorney_id')=NEW.id::text)
+       OR EXISTS (
+         SELECT FROM public.customer_authorization_documents d
+         WHERE d.company_id=NEW.company_id AND d.customer_id=NEW.customer_id
+           AND d.id=s.authorization_document_id AND d.power_of_attorney_id=NEW.id
+       )
+     )
+     AND (s.status IS DISTINCT FROM 'revoked' OR s.revoked_at IS NULL);
+  RETURN NEW;
+END
+$fn$;
 COMMIT;
