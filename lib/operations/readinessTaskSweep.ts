@@ -3,8 +3,11 @@ import { evaluateSiteSwitchReadiness } from './readiness'
 import type { CustomerOperationTaskRow, SwitchReadinessResult } from './types'
 
 const active = ['open', 'in_progress', 'blocked', 'action_required']
+// The task writer records a readinessCode but no binding to a switch,
+// contract or specific mandate. A site-level signature cannot prove that
+// the exact mandate required by an existing switch has been verified.
 const codes = [
-  'power_of_attorney_missing', 'power_of_attorney_not_signed', 'metering_point_missing',
+  'metering_point_missing',
   'meter_point_id_missing', 'grid_owner_missing', 'grid_area_missing', 'price_area_missing',
   'current_supplier_missing', 'move_in_date_missing',
 ]
@@ -12,29 +15,23 @@ type Candidate = Pick<CustomerOperationTaskRow, 'id' | 'company_id' | 'customer_
   'metering_point_id' | 'task_type' | 'metadata' | 'status' | 'updated_at'>
 
 async function check(company: string, customer: string, site: string, now: Date) {
-  const [location, points, powers] = await Promise.all([
+  const [location, points] = await Promise.all([
     supabaseService.from('customer_sites').select('*').eq('company_id', company)
       .eq('customer_id', customer).eq('id', site).maybeSingle(),
     supabaseService.from('metering_points').select('*', { count:'exact' }).eq('company_id', company)
       .eq('site_id', site).order('created_at', { ascending:false }),
-    supabaseService.from('powers_of_attorney').select('*', { count:'exact' }).eq('company_id', company)
-      .eq('customer_id', customer).order('created_at', { ascending:false }),
   ])
-  // An incomplete page can hide a newer mandate or the actual candidate.
-  if (location.error || points.error || powers.error || !points.data || !powers.data ||
-    points.count !== points.data.length || powers.count !== powers.data.length) {
+  // An incomplete page can hide the actual candidate.
+  if (location.error || points.error || !points.data || points.count !== points.data.length) {
     throw new Error('Beredskapsunderlaget är ofullständigt.')
   }
   if (location.data?.company_id !== company || location.data.customer_id !== customer || location.data.id !== site) return null
-  return evaluateSiteSwitchReadiness({site:location.data, meteringPoints:points.data, powersOfAttorney:powers.data, now})
+  return evaluateSiteSwitchReadiness({site:location.data, meteringPoints:points.data, powersOfAttorney:[], now})
 }
 
 function resolved(task: Candidate, result: SwitchReadinessResult) {
   if (result.siteId !== task.site_id || result.customerId !== task.customer_id ||
       (task.metering_point_id && result.candidateMeteringPointId !== task.metering_point_id)) return false
-  if (task.task_type.startsWith('power_of_attorney_')) {
-    return !!result.latestPowerOfAttorneyId && !result.issues.some(issue => issue.code.startsWith('power_of_attorney_'))
-  }
   // With no candidate the evaluator cannot assess its identity, grid owner or area.
   if (!result.candidateMeteringPointId && !['current_supplier_missing','move_in_date_missing'].includes(task.task_type)) return false
   return !result.issues.some(issue => issue.taskType === task.task_type)
@@ -65,7 +62,7 @@ export async function runNightlyReadinessTasks(input: {actorUserId:string; now?:
   let companyCursor: string | undefined
   while (true) {
     let list = supabaseService.from('companies').select('id').eq('is_active',true)
-      .eq('lifecycle_status','active').is('suspended_at',null).order('id').limit(100)
+      .eq('status','active').eq('is_paused',false).eq('lifecycle_status','active').is('suspended_at',null).order('id').limit(100)
     if (companyCursor) list=list.gt('id',companyCursor)
     const companies = await list
     if (companies.error || !companies.data) throw new Error('Bolagen kunde inte kontrolleras.')
