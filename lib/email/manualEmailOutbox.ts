@@ -14,7 +14,7 @@ import {
 import { getTenantOperationDecision } from '@/lib/tenant/operationPolicy'
 import { assertPlatformSchemaReady } from '@/lib/platform/schemaReadiness'
 import { supabaseService } from '@/lib/supabase/service'
-import { tenantSelect, tenantUpdate } from '@/lib/supabase/tenantQuery'
+import { tenantSelect, tenantUpdate, type TenantUpdateQuery } from '@/lib/supabase/tenantQuery'
 import { CUSTOMER_PROCESSING_RESTRICTED, isOutboundItemProcessingRestricted } from '@/lib/gdpr/restriction'
 import { poaMailEvidenceIssues, poaMailEvidenceFingerprint } from '@/lib/email/poaMailEvidence'
 
@@ -73,12 +73,64 @@ function retryAt(attempts: number): string {
 async function readRequest(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,request_type,status,dispatch_status,metadata,parsed_payload,updated_at')
+    .select('id,company_id,customer_id,customer_site_id,request_type,status,dispatch_status,dispatch_error_code,last_error_code,metadata,parsed_payload,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
   if (error) throw error
   return data as JsonRecord | null
+}
+
+// A requeue saves the reviewed attempt in the outbox before replacing the
+// provider receipt. Only the most recent approval on this row can release
+// the corresponding delivery hold. Unrelated or unbound reviews stay open.
+function latestApproval(row: JsonRecord | null): string | null {
+  const history = row?.reviewed_delivery_attempts
+  return Array.isArray(history) ? clean(jsonObject(history.at(-1))?.delivery_review_id) : null
+}
+
+function isReviewedDelivery(current: JsonRecord, outboxId: string, reviewId: string | null): boolean {
+  const meta = jsonObject(current.metadata)
+  // The facility lookup can restate this hold while the row is uncertain,
+  // or find it queued after approval. It cannot approve a different hold.
+  const reasonMatches = current.last_error_code == null ||
+    (current.last_error_code === 'manual_email_delivery_uncertain' && meta?.blocked_reason === current.last_error_code)
+  return Boolean(reviewId && ['needs_review', 'manual_email_queued'].includes(String(current.status)) &&
+    current.dispatch_status === 'failed' && current.dispatch_error_code === 'delivery_uncertain' && reasonMatches &&
+    meta?.manual_email_error_code === 'delivery_uncertain' && meta.manual_email_review_id === reviewId &&
+    meta.manual_email_review_outbox_id === outboxId && meta.delivery_failed !== true &&
+    jsonObject(meta.counterparty_reply)?.requires_review !== true)
+}
+
+const DISPATCH_LINKS = [
+  'manual_email_outbox_id', 'manual_email_provider_message_id', 'manual_email_sent_at',
+  'last_follow_up_outbox_id', 'last_follow_up_provider_message_id', 'last_follow_up_sent_at',
+]
+const REVIEW_LINKS = ['manual_email_review_id', 'manual_email_review_outbox_id']
+
+function guardRequestVersion(update: TenantUpdateQuery, request: JsonRecord, reviewed: boolean) {
+  let guarded = update.eq('status', request.status)
+  if (request.updated_at) guarded = guarded.eq('updated_at', request.updated_at)
+  const meta = jsonObject(request.metadata) ?? {}
+  for (const key of [...DISPATCH_LINKS, ...REVIEW_LINKS]) {
+    const column = `metadata->>${key}`
+    guarded = meta[key] == null ? guarded.is(column, null) : guarded.eq(column, meta[key])
+  }
+  const reminder = jsonObject(meta.last_follow_up)?.outbox_id
+  guarded = reminder == null ? guarded.is('metadata->last_follow_up->>outbox_id', null)
+    : guarded.eq('metadata->last_follow_up->>outbox_id', reminder)
+  if (reviewed) {
+    guarded = guarded.eq('dispatch_status', 'failed').eq('dispatch_error_code', 'delivery_uncertain')
+      .eq('metadata->>manual_email_error_code', 'delivery_uncertain')
+    guarded = request.last_error_code == null ? guarded.is('last_error_code', null)
+      : guarded.eq('last_error_code', request.last_error_code).eq('metadata->>blocked_reason', request.last_error_code)
+    const reply = jsonObject(meta.counterparty_reply)?.requires_review
+    guarded = reply == null ? guarded.is('metadata->counterparty_reply->>requires_review', null)
+      : guarded.eq('metadata->counterparty_reply->>requires_review', String(reply))
+    guarded = meta.delivery_failed == null ? guarded.is('metadata->>delivery_failed', null)
+      : guarded.eq('metadata->>delivery_failed', String(meta.delivery_failed))
+  }
+  return guarded
 }
 
 async function advanceLinkedRequest(input: {
@@ -87,13 +139,33 @@ async function advanceLinkedRequest(input: {
   outboxId: string
   providerMessageId: string | null
   followUpKind?: string | null
-}) {
+  approvedReviewId: string | null
+  requestAtSend: JsonRecord | null
+}, retries = 2): Promise<void> {
   if (!input.requestId) return
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) throw new Error('Länkat nätägarärende saknas i samma tenant.')
   const now = new Date().toISOString()
-  const baseMetadata = current.metadata && typeof current.metadata === 'object' ? current.metadata as JsonRecord : {}
-  const requestUpdate = await supabaseService
+  const baseMetadata = { ...jsonObject(current.metadata) }
+  const previous = jsonObject(input.requestAtSend?.metadata)
+  // A concurrent reply or another dispatch owns its own decision. A simple
+  // schedule or note change can be merged on a fresh version of this request.
+  if (DISPATCH_LINKS.some(key => previous?.[key] !== baseMetadata[key])) return
+  const reviewed = isReviewedDelivery(current, input.outboxId, input.approvedReviewId)
+  // The original hold may have been projected while the approved attempt
+  // was already in transport. Its exact ID still identifies the review.
+  if (!reviewed && (current.status === 'needs_review' || REVIEW_LINKS.some(key => previous?.[key] !== baseMetadata[key]))) return
+  if (reviewed) {
+    const others = await tenantSelect(input.companyId, 'manual_email_outbox', 'id')
+      .eq('request_id', input.requestId).eq('status', 'delivery_uncertain').limit(1)
+    if (others.error) throw others.error
+    if (others.data?.length) return
+    if (baseMetadata.blocked_reason === 'manual_email_delivery_uncertain') delete baseMetadata.blocked_reason
+    delete baseMetadata.manual_email_error_code
+    delete baseMetadata.manual_email_review_id
+    delete baseMetadata.manual_email_review_outbox_id
+  }
+  const dispatch = supabaseService
     .from('grid_owner_information_requests')
     .update(input.followUpKind
       ? {
@@ -113,6 +185,9 @@ async function advanceLinkedRequest(input: {
       : {
           status: 'waiting_manual_response',
           dispatch_status: 'waiting_response',
+          ...(reviewed ? { dispatch_error_code: null, dispatch_error_message: null } : {}),
+          ...(reviewed && current.last_error_code === 'manual_email_delivery_uncertain'
+            ? { last_error_code: null, last_error_message: null } : {}),
           sent_at: now,
           metadata: {
             ...baseMetadata,
@@ -124,9 +199,11 @@ async function advanceLinkedRequest(input: {
         })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
-    .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response', ...(input.followUpKind && isPartialManualSupplierReply(current) ? ['manual_response_received'] : [])])
-    .select('id')
+    .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response',
+      ...(reviewed ? ['needs_review'] : []), ...(input.followUpKind && isPartialManualSupplierReply(current) ? ['manual_response_received'] : [])])
+  const requestUpdate = await guardRequestVersion(dispatch, current, reviewed).select('id')
   if (requestUpdate.error) throw requestUpdate.error
+  if (!requestUpdate.data?.length && retries) return advanceLinkedRequest(input, retries - 1)
   if (!requestUpdate.data?.length) throw new Error('Nätägarärendet kunde inte flyttas till vänteläge.')
 
   const customerId = clean(current.customer_id)
@@ -171,35 +248,39 @@ async function markLinkedRequestFailed(input: {
   if (!input.requestId) return
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) return
+  let reviewed = false
   if (input.uncertain) {
     // A reviewer can approve a new attempt before this worker reports the
     // previous one. Verify the outbox after reading the linked request.
     const { id, reviewId } = input.uncertain
     if (!reviewId) return
-    const active = await tenantSelect(input.companyId, 'manual_email_outbox', 'id')
+    const active = await tenantSelect(input.companyId, 'manual_email_outbox', 'id,reviewed_delivery_attempts')
       .eq('id', id).eq('request_id', input.requestId)
       .eq('status', 'delivery_uncertain').eq('delivery_review_id', reviewId).maybeSingle()
     if (active.error) throw active.error
     if (!active.data) return
+    reviewed = isReviewedDelivery(current, id, latestApproval(active.data as unknown as JsonRecord))
   }
   const now = new Date().toISOString()
   const baseMetadata = current.metadata && typeof current.metadata === 'object' ? current.metadata as JsonRecord : {}
-  let dispatch = supabaseService
+  const dispatch = supabaseService
     .from('grid_owner_information_requests')
     .update({
       status: 'needs_review',
       dispatch_status: 'failed',
       dispatch_error_code: input.errorCode,
       dispatch_error_message: input.message.slice(0, 500),
-      metadata: { ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode },
+      metadata: {
+        ...baseMetadata, manual_email_failed_at: now, manual_email_error_code: input.errorCode,
+        ...(input.uncertain ? { manual_email_review_outbox_id: input.uncertain.id, manual_email_review_id: input.uncertain.reviewId } : {}),
+      },
       updated_at: now,
     })
     .eq('company_id', input.companyId)
     .eq('id', input.requestId)
-    .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response'])
-    .eq('status', current.status)
-  if (current.updated_at) dispatch = dispatch.eq('updated_at', current.updated_at)
-  const result = await dispatch.select('id')
+    .in('status', ['manual_email_queued', 'ready_to_send_manual_email', 'manual_email_sent', 'waiting_manual_response',
+      ...(reviewed ? ['needs_review'] : [])])
+  const result = await guardRequestVersion(dispatch, current, reviewed).select('id')
   if (result.error) throw result.error
 }
 
@@ -823,6 +904,8 @@ export async function processManualEmailOutbox(input?: {
           requestId,
           outboxId: id,
           providerMessageId,
+          approvedReviewId: latestApproval(row),
+          requestAtSend: request,
           followUpKind: clean(recipientResolution.follow_up_kind),
         })
       } catch (linkedError) {

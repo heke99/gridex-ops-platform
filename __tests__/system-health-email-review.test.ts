@@ -573,3 +573,151 @@ it('does not acknowledge a negative notice if the active request keeps changing'
     expect(io.send).toHaveBeenCalledTimes(1)
   } finally { vi.restoreAllMocks() }
 })
+
+async function acceptedWithUncertainDelivery(receipt = 'initial') {
+  io.send.mockImplementationOnce(async () => {
+    io.failAfterSend = true
+    return { providerMessageId: receipt }
+  })
+  expect(await tick()).toMatchObject({ deliveryUncertain: 1 })
+  expect(await requestState()).toMatchObject({ status: 'needs_review', dispatch_error_code: 'delivery_uncertain' })
+  return reviewForm('manual')
+}
+
+it.each(['initial', 'replacement'])('links a reviewed retry to the request once for receipt %s', async receipt => {
+  await prepareManualDispatch()
+  const form = await acceptedWithUncertainDelivery()
+  const approvals = await Promise.allSettled([requeue(form), requeue(form)])
+  expect(approvals.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+  io.send.mockResolvedValueOnce({ providerMessageId: receipt })
+  const result = await tick()
+  expect(await snapshot('manual')).toMatchObject({ status: 'sent', provider_message_id: receipt,
+    reviewed_delivery_attempts: [{ provider_message_id: 'initial' }] })
+  expect(await requestState()).toMatchObject({ status: 'waiting_manual_response', dispatch_status: 'waiting_response',
+    dispatch_error_code: null, metadata: { manual_email_provider_message_id: receipt, manual_email_outbox_id: ids.manual } })
+  expect(result).toMatchObject({ sent: 1, errors: [] })
+  expect(await tick()).toMatchObject({ scanned: 0 })
+  expect(io.send).toHaveBeenCalledTimes(2)
+})
+
+it('recovers the latest of two reviewed local failures and keeps both receipts', async () => {
+  await prepareManualDispatch()
+  const first = await acceptedWithUncertainDelivery()
+  await requeue(first)
+  const second = await acceptedWithUncertainDelivery('second')
+  await expect(requeue(first)).rejects.toThrow()
+  await requeue(second)
+  io.send.mockResolvedValueOnce({ providerMessageId: 'third' })
+  expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+  expect(await snapshot('manual')).toMatchObject({ status: 'sent', provider_message_id: 'third',
+    reviewed_delivery_attempts: [{ provider_message_id: 'initial' }, { provider_message_id: 'second' }] })
+  expect(await requestState()).toMatchObject({ status: 'waiting_manual_response', dispatch_error_code: null,
+    metadata: { manual_email_provider_message_id: 'third' } })
+})
+
+it.each(['before', 'between'])('keeps a negative notice arriving %s a reviewed retry is linked', async phase => {
+  await prepareManualDispatch()
+  const form = await acceptedWithUncertainDelivery('saved-receipt')
+  if (phase === 'before') await notice('email.failed')
+  await requeue(form)
+  if (phase === 'between') betweenRequestReadAndWrite(() => notice('email.failed'))
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  try {
+    expect(await tick()).toMatchObject({ sent: 1 })
+    expect(await snapshot('manual')).toMatchObject({ status: 'sent', delivery_status: 'failed' })
+    expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed',
+      metadata: { manual_email_provider_message_id: 'saved-receipt' } })
+    expect(await notice('email.failed')).toMatchObject({ duplicate: true })
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['other review', 'other attempt', 'operator note'])('protects a concurrent %s on a reviewed retry', async cause => {
+  await prepareManualDispatch()
+  await requeue(await acceptedWithUncertainDelivery())
+  io.send.mockResolvedValueOnce({ providerMessageId: 'replacement' })
+  betweenRequestReadAndWrite(() => io.db.query(`update grid_owner_information_requests set
+    updated_at=clock_timestamp(),last_error_code=case when $1='other review' then 'counterparty_reply_requires_review' else null end,
+    metadata=metadata || $2::jsonb where id=$3 and company_id=$4`, [cause,
+    JSON.stringify({ operator_note: 'keep', ...(cause === 'other attempt' ? { manual_email_review_id: id(89) } : {}) }),
+    requestId, company]))
+  try {
+    expect(await tick()).toMatchObject({ sent: 1 })
+    expect(await requestState()).toMatchObject({ status: cause === 'operator note' ? 'waiting_manual_response' : 'needs_review',
+      metadata: { operator_note: 'keep' } })
+    expect(io.send).toHaveBeenCalledTimes(2)
+  } finally { vi.restoreAllMocks() }
+})
+
+it('keeps a concurrent reminder schedule while linking the receipt of the same reminder', async () => {
+  await prepareManualDispatch()
+  await io.db.query(`update grid_owner_information_requests set status='waiting_manual_response',dispatch_status='waiting_response',
+    sent_at=$1,metadata=$2::jsonb where id=$3`, [time, JSON.stringify({ manual_email_outbox_id: id(21),
+    manual_email_provider_message_id: 'direct', manual_email_sent_at: time }), requestId])
+  await io.db.query(`update manual_email_outbox set recipient_resolution='{"follow_up_kind":"reminder","follow_up_number":1}'
+    where id=$1`, [ids.manual])
+  const reminder = { kind: 'reminder', outbox_id: ids.manual, number: 1, queued_at: time, idempotency_key: 'manual-test' }
+  betweenRequestReadAndWrite(() => io.db.query(`update grid_owner_information_requests set
+    follow_up_count=1, next_follow_up_at=now()+interval '72 hours', metadata=metadata || $1::jsonb, updated_at=clock_timestamp()
+    where id=$2 and company_id=$3`, [JSON.stringify({ last_follow_up: reminder }), requestId, company]))
+  io.send.mockResolvedValueOnce({ providerMessageId: 'reminder' })
+  try {
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    expect(await requestState()).toMatchObject({ status: 'waiting_manual_response', follow_up_count: 1,
+      next_follow_up_at: expect.any(Date), metadata: { last_follow_up: reminder,
+        manual_email_provider_message_id: 'direct', last_follow_up_provider_message_id: 'reminder' } })
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['earlier refusal', 'different row', 'unbound review', 'other uncertain delivery'])(
+  'leaves a separate hold untouched after an outbox retry (%s)', async mode => {
+    await prepareManualDispatch()
+    await requeue(await acceptedWithUncertainDelivery())
+    if (mode === 'other uncertain delivery') {
+      await io.db.query(`insert into manual_email_outbox(id,company_id,request_id,to_email,subject,idempotency_key,status)
+        values ($1,$2,$3,'recipient@example.invalid','Test','other','delivery_uncertain')`, [id(77), company, requestId])
+    } else {
+      await io.db.query(`update grid_owner_information_requests set metadata=metadata || $1::jsonb
+        where id=$2 and company_id=$3`, [JSON.stringify(mode === 'earlier refusal' ? { delivery_failed: true }
+        : mode === 'different row' ? { manual_email_review_outbox_id: id(77) } : { manual_email_review_id: null }), requestId, company])
+    }
+    const before = await requestState()
+    io.send.mockResolvedValueOnce({ providerMessageId: 'approved' })
+    expect(await tick()).toMatchObject({ sent: 1 })
+    expect(await requestState()).toEqual(before)
+    expect(await snapshot('manual')).toMatchObject({ status: 'sent', provider_message_id: 'approved',
+      reviewed_delivery_attempts: [{ provider_message_id: 'initial' }] })
+  })
+
+it('matches a reviewed hold projected while the approved second attempt is in transport', async () => {
+  await prepareManualDispatch()
+  const commit = io.db.transaction.bind(io.db)
+  const started = Promise.withResolvers<void>()
+  const accepted = Promise.withResolvers<void>()
+  io.send.mockImplementationOnce(async () => {
+    io.failAfterSend = true
+    io.beforeRequestWrite.mockImplementationOnce(() => {
+      vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+        await requeue(await reviewForm('manual'))
+        const retry = tick()
+        await Promise.race([started.promise, retry])
+        const result = await commit(callback)
+        accepted.resolve()
+        expect(await retry).toMatchObject({ sent: 1 })
+        return result
+      })
+    })
+    return { providerMessageId: 'original' }
+  }).mockImplementationOnce(async () => {
+    started.resolve()
+    await accepted.promise
+    return { providerMessageId: 'later' }
+  })
+  try {
+    expect(await tick()).toMatchObject({ deliveryUncertain: 1 })
+    expect(await snapshot('manual')).toMatchObject({ status: 'sent', provider_message_id: 'later' })
+    expect(await requestState()).toMatchObject({ status: 'waiting_manual_response',
+      dispatch_error_code: null, metadata: { manual_email_provider_message_id: 'later' } })
+    expect(io.send).toHaveBeenCalledTimes(2)
+  } finally { accepted.resolve(); vi.restoreAllMocks() }
+})

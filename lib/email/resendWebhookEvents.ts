@@ -444,7 +444,7 @@ async function flagRequestDeliveryFailed(
 
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,metadata,status,dispatch_status,last_error_code,updated_at')
+    .select('id,company_id,customer_id,customer_site_id,metadata,status,dispatch_status,dispatch_error_code,last_error_code,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -459,6 +459,13 @@ async function flagRequestDeliveryFailed(
     request.metadata && typeof request.metadata === 'object' && !Array.isArray(request.metadata)
       ? (request.metadata as Record<string, unknown>)
       : {}
+
+  // The retry can already be accepted while the request still shows its
+  // previous delivery hold. Let the sender replay this event once linked.
+  if (request.status === 'needs_review' && request.dispatch_error_code === 'delivery_uncertain' &&
+      (request.last_error_code == null || request.last_error_code === 'manual_email_delivery_uncertain') &&
+      baseMetadata.manual_email_review_outbox_id === outboxId &&
+      baseMetadata.manual_email_review_id) return 'pending'
 
   // The request retains the original dispatch and the latest reminder.
   // A corrected direct send may be more recent than that reminder.
