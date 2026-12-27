@@ -222,9 +222,11 @@ export async function requeueUncertainManualEmail(input: {
   outboxId: string
   companyId: string
   actorUserId: string
+  reviewedEmailAttemptId: string | null
 }) {
   const now = new Date().toISOString()
-  const { data, error } = await supabaseService
+  const reviewed = input.reviewedEmailAttemptId
+  const update = supabaseService
     .from('manual_email_outbox')
     .update({
       status: 'queued',
@@ -240,10 +242,10 @@ export async function requeueUncertainManualEmail(input: {
     .eq('company_id', input.companyId)
     .eq('id', input.outboxId)
     .eq('status', 'delivery_uncertain')
-    .select('id')
-    .maybeSingle()
+  const guarded = reviewed === null ? update.is('delivery_review_id', null) : update.eq('delivery_review_id', reviewed)
+  const { data, error } = await guarded.select('id').maybeSingle()
   if (error) throw error
-  if (!data) return { ok: false as const, error: 'Utskicket är inte längre i osäkert leveransläge.' }
+  if (!data) return { ok: false as const, error: 'Transportförsöket har ändrats. Ladda om och granska det nya utfallet.' }
   return { ok: true as const, outboxId: String(data.id) }
 }
 
