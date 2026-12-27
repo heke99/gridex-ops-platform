@@ -52,13 +52,14 @@ const scope = { companyId: id(1), customerId: id(2), contractId: id(3), signatur
 const mail = id(6)
 const read = async () => (await io.db.query(`select * from tenant_email_outbox where id = '${mail}'`)).rows[0]
 const tick = () => processTenantEmailOutbox({ companyId: scope.companyId })
-const requeue = () => requeueUncertainTenantEmail({ outboxId: mail, companyId: scope.companyId, actorUserId: id(7) })
+const requeue = () => review(mail)
 const receipt = { status: 'sent', providerMessageId: 'new-receipt' }
 const sender = { from: 'sender@example.invalid', senderEmail: 'sender@example.invalid', mode: 'platform' }
 
 beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await applyForwardMigration(io.db, '20270120679051_company_email_receipt')
+  await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
   await prepareServiceRole(io.db)
   await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
   await io.db.exec(`set session_replication_role = replica;
@@ -829,8 +830,12 @@ it('bevarar ett redan lagrat kvitto när en äldre köpost saknar version', asyn
   expect((await io.db.query('select status from tenant_email_outbox where id=$1', [oldId])).rows).toEqual([{ status: 'delivery_uncertain' }])
 })
 
-const review = (outboxId: string, actor = 7) =>
-  requeueUncertainTenantEmail({ outboxId, companyId: scope.companyId, actorUserId: id(actor) })
+async function review(outboxId: string, actor = 7) {
+  const { rows } = await io.db.query<{ delivery_review_id: string | null }>(
+    'select delivery_review_id from tenant_email_outbox where company_id=$1 and id=$2', [scope.companyId, outboxId])
+  return requeueUncertainTenantEmail({ outboxId, companyId: scope.companyId, actorUserId: id(actor),
+    reviewedEmailAttemptId: rows[0]?.delivery_review_id })
+}
 
 it('låter en handläggare välja rätt mottagare och behåller den valda nyckeln vid omförsök', async () => {
   const { oldId, latest, to } = await legacyPair(true)
