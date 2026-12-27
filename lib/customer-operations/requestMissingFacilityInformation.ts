@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { guardFacilityAddress, manualFacilityIssue } from './manualFacilityAddress'
 import { requestMissingFacilityInformation as requestMissingFacilityInformationCore } from '@/lib/customer-operations/requestMissingFacilityInformationCore'
 
 type RequestInput = Parameters<typeof requestMissingFacilityInformationCore>[0]
@@ -20,7 +21,7 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
   const now = new Date().toISOString()
   const latest = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,case_reference,poa_id,metadata')
+    .select('id,case_reference,poa_id,metadata,channel,request_type,customer_id,customer_site_id,created_at,grid_owner_id,site_address_hash,last_error_code')
     .eq('company_id', input.companyId)
     .eq('customer_id', input.customerId)
     .eq('customer_site_id', input.siteId)
@@ -30,13 +31,13 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
     .maybeSingle()
   if (latest.error) throw latest.error
 
-  const request = (latest.data as JsonRecord | null) ?? null
-  const requestId = clean(request?.id)
-  if (requestId) {
+  let request = (latest.data as JsonRecord | null) ?? null
+  if (request && await manualFacilityIssue(input.companyId, request)) request = null
+  if (request && clean(request.id)) {
     const metadata = request?.metadata && typeof request.metadata === 'object' && !Array.isArray(request.metadata)
       ? request.metadata as JsonRecord
       : {}
-    const blocked = await supabaseService
+    const update = supabaseService
       .from('grid_owner_information_requests')
       .update({
         status: 'needs_review',
@@ -54,9 +55,10 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
         updated_by: clean(input.actorUserId),
       })
       .eq('company_id', input.companyId)
-      .eq('id', requestId)
-      .select('id')
+      .eq('id', String(request.id))
+    const blocked = await guardFacilityAddress(update, request).select('id')
     if (blocked.error) throw blocked.error
+    if (!blocked.data?.length) request = null
   }
 
   const siteUpdate = await supabaseService
@@ -76,7 +78,7 @@ async function blockForUnverifiedCanonicalGridOwner(input: RequestInput, message
 
   return {
     status: 'needs_review',
-    requestId,
+    requestId: clean(request?.id),
     caseReference: clean(request?.case_reference),
     channel: 'manual_email',
     emailOutboxId: null,

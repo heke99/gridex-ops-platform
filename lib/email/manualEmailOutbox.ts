@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { getEmailProvider } from '@/lib/email/providers'
+import { guardFacilityAddress, manualFacilityIssue, manualFacilityRequest, SITE_ADDRESS_REVIEW } from '@/lib/customer-operations/manualFacilityAddress'
 import type { EmailAttachment } from '@/lib/email/providers/types'
 import { isEdielReservedSender, resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
 import {
@@ -75,7 +76,7 @@ function retryAt(attempts: number): string {
 async function readRequest(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,request_type,status,dispatch_status,dispatch_error_code,last_error_code,metadata,parsed_payload,updated_at')
+    .select('id,company_id,customer_id,customer_site_id,request_type,channel,grid_owner_id,site_address_hash,created_at,status,dispatch_status,dispatch_error_code,last_error_code,metadata,parsed_payload,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -111,7 +112,7 @@ const DISPATCH_LINKS = [
 const REVIEW_LINKS = ['manual_email_review_id', 'manual_email_review_outbox_id']
 
 function guardRequestVersion(update: TenantUpdateQuery, request: JsonRecord, reviewed: boolean) {
-  let guarded = update.eq('status', request.status)
+  let guarded = guardFacilityAddress(update.eq('status', request.status), request)
   if (request.updated_at) guarded = guarded.eq('updated_at', request.updated_at)
   const meta = jsonObject(request.metadata) ?? {}
   for (const key of [...DISPATCH_LINKS, ...REVIEW_LINKS]) {
@@ -365,6 +366,20 @@ export async function requeueUncertainManualEmail(input: {
 }) {
   const now = new Date().toISOString()
   const reviewed = input.reviewedEmailAttemptId
+  const pending = await tenantSelect(input.companyId, 'manual_email_outbox',
+    'id,request_id,idempotency_key,delivery_review_id,stale_reason:recipient_resolution->>stale_reason')
+    .eq('id', input.outboxId).eq('status', 'delivery_uncertain').maybeSingle()
+  if (pending.error) throw pending.error
+  const queue = pending.data as JsonRecord | null
+  const changed = { ok: false as const, error: 'Transportförsöket har ändrats. Ladda om och granska det nya utfallet.' }
+  if (!queue || (queue.delivery_review_id ?? null) !== reviewed) return changed
+  const requestId = clean(queue.request_id)
+  if (requestId) {
+    const request = await readRequest(input.companyId, requestId)
+    if (!request) return changed
+    const issue = await manualFacilityIssue(input.companyId, request, { queue })
+    if (issue) return { ok: false as const, error: issue.message }
+  }
   const update = supabaseService
     .from('manual_email_outbox')
     .update({
@@ -381,10 +396,11 @@ export async function requeueUncertainManualEmail(input: {
     .eq('company_id', input.companyId)
     .eq('id', input.outboxId)
     .eq('status', 'delivery_uncertain')
-  const guarded = reviewed === null ? update.is('delivery_review_id', null) : update.eq('delivery_review_id', reviewed)
+  const linked = requestId ? update.eq('request_id', requestId) : update.is('request_id', null)
+  const guarded = reviewed === null ? linked.is('delivery_review_id', null) : linked.eq('delivery_review_id', reviewed)
   const { data, error } = await guarded.select('id').maybeSingle()
   if (error) throw error
-  if (!data) return { ok: false as const, error: 'Transportförsöket har ändrats. Ladda om och granska det nya utfallet.' }
+  if (!data) return changed
   return { ok: true as const, outboxId: String(data.id) }
 }
 
@@ -449,7 +465,7 @@ export function normalizeRfcMessageId(value: string): string {
 async function readRequestForSend(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,request_type,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload,updated_at')
+    .select('id,company_id,customer_id,customer_site_id,request_type,channel,site_address_hash,created_at,last_error_code,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -839,6 +855,15 @@ export async function processManualEmailOutbox(input?: {
       // Re-check the power of attorney right before the provider call: it may
       // have been revoked, replaced or expired since the row was queued.
       const request = requestId ? await readRequestForSend(companyId, requestId) : null
+      // A new review or a new contact cannot change the site for which this
+      // document was prepared. Check before rewriting any recipient fields.
+      if (request) {
+        const issue = await manualFacilityIssue(companyId, request, { queue: row })
+        if (issue) {
+          priorReceiptRequest = request
+          throw new PermanentManualSendError(issue.code, issue.message)
+        }
+      }
       if (clean(recipientResolution.follow_up_kind)) {
         const partial = request && isPartialManualSupplierReply(request)
         const samePartialReply = partial && clean(recipientResolution.follow_up_reply_source_hash) === clean(jsonObject(request.parsed_payload)?.sourceHash)
@@ -929,23 +954,25 @@ export async function processManualEmailOutbox(input?: {
             .maybeSingle()
           if (changed.error) throw changed.error
           if (!changed.data) throw new Error('manual_email_claim_lost_before_recipient_update')
-          const requestChanged = await supabaseService
+          const update = supabaseService
             .from('grid_owner_information_requests')
             .update({ recipient_email: contact.email, recipient_contact_channel_id: contact.contactChannelId, updated_at: new Date().toISOString() })
             .eq('company_id', companyId)
             .eq('id', String(request.id))
-            .select('id')
+          const requestChanged = await guardFacilityAddress(update, request).select('id')
           if (requestChanged.error) throw requestChanged.error
+          if (!requestChanged.data?.length) throw new Error('manual_email_claim_lost_before_recipient_update')
           console.info('[manual-email-outbox] recipient re-resolved at send time', { outboxId: id, requestId, contactChannelId: contact.contactChannelId })
           toEmail = contact.email
         } else if (contact.contactChannelId && clean(request.recipient_contact_channel_id) !== contact.contactChannelId) {
-          const requestChanged = await supabaseService
+          const update = supabaseService
             .from('grid_owner_information_requests')
             .update({ recipient_contact_channel_id: contact.contactChannelId, updated_at: new Date().toISOString() })
             .eq('company_id', companyId)
             .eq('id', String(request.id))
-            .select('id')
+          const requestChanged = await guardFacilityAddress(update, request).select('id')
           if (requestChanged.error) throw requestChanged.error
+          if (!requestChanged.data?.length) throw new Error('manual_email_claim_lost_before_recipient_update')
         }
       }
 
@@ -964,6 +991,16 @@ export async function processManualEmailOutbox(input?: {
       }
       const siteAtSend = await readProjectionVersion(companyId, 'customer_sites', request?.customer_site_id)
       const customerAtSend = await readProjectionVersion(companyId, 'customers', request?.customer_id)
+      if (request && requestId && manualFacilityRequest(request)) {
+        const latest = await readRequest(companyId, requestId)
+        if (!latest || ['customer_id', 'customer_site_id', 'request_type', 'channel', 'site_address_hash', 'grid_owner_id']
+          .some(field => latest[field] !== request[field])) throw new Error('manual_email_claim_lost_before_recipient_update')
+        const issue = await manualFacilityIssue(companyId, latest, { queue: row })
+        if (issue) {
+          priorReceiptRequest = latest
+          throw new PermanentManualSendError(issue.code, issue.message)
+        }
+      }
       // The guard checks above can take time. Leave an expired reservation to
       // stale-claim recovery, and never send after another worker took over.
       const reservation = await tenantSelect(companyId, 'manual_email_outbox', 'locked_at,to_email,request_id')
@@ -1105,7 +1142,14 @@ export async function processManualEmailOutbox(input?: {
         failureUpdate = await markClaimedRowFailed({ companyId, id, workerId, row, attempts, errorCode: terminalCode, message: errorMessage(failureUpdate.error) })
       }
       if (failureUpdate.error) result.errors.push(`failure-update ${id}: ${failureUpdate.error.message}`)
-      else if (!failureUpdate.data) result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
+      else if (!failureUpdate.data) {
+        result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
+        // The address transaction can already have retired our reservation.
+        if (errorCode === SITE_ADDRESS_REVIEW.code) {
+          result.skipped += 1
+          continue
+        }
+      }
       if (terminal && failureUpdate.data) {
         await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, priorReceiptRequest }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)

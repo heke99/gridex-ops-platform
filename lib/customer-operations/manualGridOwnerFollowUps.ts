@@ -10,6 +10,7 @@
 
 import { createCustomerDataTask } from '@/lib/customers/dataTasks'
 import { supabaseService } from '@/lib/supabase/service'
+import { manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
 import { poaMailEvidence } from '@/lib/email/poaMailEvidence'
 import { ensurePoaVerificationReference } from '@/lib/customers/poaEvidenceCompletion'
 import { addBusinessDays } from '@/lib/ediel/calendar/marketCalendar'
@@ -148,6 +149,11 @@ async function processRequest(request: JsonRecord, now: Date): Promise<FollowUpO
   const sentAtRaw = clean(request.sent_at) ?? clean(jsonObject(request.metadata).manual_email_sent_at)
   const sentAt = sentAtRaw ? new Date(sentAtRaw) : null
   if (!sentAt || Number.isNaN(sentAt.getTime())) return 'skipped'
+  const issue = await manualFacilityIssue(companyId, request)
+  if (issue) {
+    await markNeedsReview(request, issue.code, issue.message)
+    return 'needs_review'
+  }
 
   const nextFollowUpAt = clean(request.next_follow_up_at)
   if (!nextFollowUpAt) {
@@ -326,7 +332,7 @@ export async function runManualGridOwnerFollowUpWatchdog(input: { limit?: number
   const limit = Math.min(Math.max(Number(input.limit ?? 25) || 25, 1), 100)
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,grid_owner_id,poa_id,request_type,status,channel,case_reference,sent_at,follow_up_count,next_follow_up_at,metadata,parsed_payload')
+    .select('id,company_id,customer_id,customer_site_id,grid_owner_id,site_address_hash,created_at,last_error_code,poa_id,request_type,status,channel,case_reference,sent_at,follow_up_count,next_follow_up_at,metadata,parsed_payload')
     .in('status', ['waiting_manual_response', 'manual_response_received'])
     .eq('channel', 'manual_email')
     .lt('follow_up_count', MAX_FOLLOW_UPS)

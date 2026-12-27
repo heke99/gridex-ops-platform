@@ -69,6 +69,9 @@ class Query implements PromiseLike<Result> {
   private right(column: string, value: unknown) {
     if (column.includes('->>')) return this.bind(value === null ? null : String(value))
     // PostgREST läser ett filtervärde mot en jsonb-kolumn som JSON, inte som text.
+    if (this.table === 'grid_owner_information_requests' && column === 'metadata' && typeof value === 'string') {
+      return `${this.bind(value)}::jsonb`
+    }
     if (column.endsWith('_payload') && typeof value === 'string') value = JSON.parse(value)
     return `(jsonb_populate_record(null::public.${ident(this.table)}, ${this.bind(JSON.stringify({ [column]: value }))}::jsonb)).${ident(column)}`
   }

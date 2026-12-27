@@ -1,4 +1,5 @@
 import { supabaseService } from '@/lib/supabase/service'
+import { guardFacilityAddress, manualFacilityIssue } from '@/lib/customer-operations/manualFacilityAddress'
 import { resolveEnergyContext } from '@/lib/energy/resolver'
 import {
   DEFAULT_OPS_PAPILITE_GRID_OWNER_MIN_CONFIDENCE,
@@ -100,13 +101,14 @@ async function wakeCanonicalGridOwner(input: {
 async function reconcileUnsentFacilityRequest(input: {
   companyId: string
   siteId: string
+  site: JsonRecord
   gridOwnerId: string
   gridAreaCode: string | null
   priceArea: string | null
 }) {
   const { data: requests, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,status,grid_owner_id,dispatch_status')
+    .select('id,status,company_id,customer_id,customer_site_id,grid_owner_id,dispatch_status,channel,request_type,site_address_hash,created_at,updated_at,last_error_code,address_stale:metadata->stale,address_stale_reason:metadata->>stale_reason')
     .eq('company_id', input.companyId)
     .eq('customer_site_id', input.siteId)
     .in('request_type', ['facility_lookup', 'facility_identifier_lookup'])
@@ -122,30 +124,21 @@ async function reconcileUnsentFacilityRequest(input: {
     .order('created_at', { ascending: false })
   if (error) throw error
 
-  const requestRows = (requests ?? []) as JsonRecord[]
-  const requestIds = requestRows
-    .map((request) => clean(request.id))
-    .filter((value): value is string => Boolean(value))
-  if (requestIds.length === 0) return
-
-  const { data: outboxRows, error: outboxError } = await supabaseService
-    .from('manual_email_outbox')
-    .select('request_id')
-    .in('request_id', requestIds)
-    .eq('external_delivery', true)
-    .in('status', ['queued', 'sending', 'sent', 'delivered'])
-  if (outboxError) throw outboxError
-
-  const sentRequestIds = new Set(
-    (outboxRows ?? [])
-      .map((row) => clean(row.request_id))
-      .filter((value): value is string => Boolean(value)),
-  )
-
-  for (const request of requestRows) {
+  for (const request of (requests ?? []) as JsonRecord[]) {
     const requestId = clean(request.id)
-    if (!requestId || sentRequestIds.has(requestId)) continue
-    const { error: updateError } = await supabaseService
+    if (!requestId || (request.customer_id && request.customer_id !== input.site.customer_id)) continue
+    // An unsent draft may acquire its first verified owner. Once any mail
+    // exists, even an uncertain attempt cannot follow a different owner.
+    let mail = supabaseService.from('manual_email_outbox').select('request_id')
+      .eq('company_id', input.companyId).eq('request_id', requestId).eq('external_delivery', true)
+    if (!request.grid_owner_id || request.grid_owner_id === input.gridOwnerId) {
+      mail = mail.in('status', ['queued', 'sending', 'sent', 'delivered'])
+    }
+    const linked = await mail.limit(1)
+    if (linked.error) throw linked.error
+    if (linked.data?.length) continue
+    if (await manualFacilityIssue(input.companyId, request, { site: input.site, unboundDraft: true })) continue
+    let update = supabaseService
       .from('grid_owner_information_requests')
       .update({
         grid_owner_id: input.gridOwnerId,
@@ -161,6 +154,10 @@ async function reconcileUnsentFacilityRequest(input: {
       })
       .eq('id', requestId)
       .eq('company_id', input.companyId)
+      .eq('customer_site_id', input.siteId)
+      .eq('status', request.status)
+    if (request.updated_at) update = update.eq('updated_at', request.updated_at)
+    const { error: updateError } = await guardFacilityAddress(update, request)
     if (updateError) {
       console.warn('[pending-exact-address] unsent request reconciliation skipped', {
         requestId,
@@ -274,6 +271,7 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
           await reconcileUnsentFacilityRequest({
             companyId,
             siteId,
+            site,
             gridOwnerId: canonicalGridOwnerId,
             gridAreaCode: canonicalGridAreaCode,
             priceArea: clean(site.price_area_code) ?? papilite.priceArea,
@@ -363,7 +361,7 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
       const canonicalGridOwnerId = clean(refreshed?.grid_owner_id)
       const canonicalGridAreaCode = clean(refreshed?.grid_area_code)
       const canonicalPriceArea = clean(refreshed?.price_area_code)
-      if (!canonicalGridOwnerId || !canonicalGridAreaCode) {
+      if (!refreshed || !canonicalGridOwnerId || !canonicalGridAreaCode) {
         await recordAttempt(jobId, previousResult, {
           exact_address_status: 'point_resolved_but_grid_owner_not_ready',
           exact_address_resolution_id: resolved.resolutionId ?? null,
@@ -378,6 +376,7 @@ export async function processPendingExactAddressResolutions(input: { limit?: num
       await reconcileUnsentFacilityRequest({
         companyId,
         siteId,
+        site: refreshed,
         gridOwnerId: canonicalGridOwnerId,
         gridAreaCode: canonicalGridAreaCode,
         priceArea: canonicalPriceArea,
