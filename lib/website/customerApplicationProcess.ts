@@ -30,6 +30,30 @@ import { ApplicationSchema, WebsiteQuoteSettlementSchema, applicationBusinessKey
 import { WEBSITE_APPLICATION_SIGNED_CONTRACT_STATUS, WebsiteApplicationError, calculatedEarliestStartDate, clean, controlledBusinessBlockingReason, controlledBusinessErrorCode, controlledBusinessNextStep, controlledBusinessStatus, errorMessage, isControlledBusinessError, isUuid, missingSchema, normalizedEmail, operationalErrorMessage, reviewAuditEvent, schemaRepairStatus, stage, technicalBlockingReason, timelineEvent, updateCustomerIntakeStatus, validationError } from "./customerApplicationShared";
 import type { CustomerRow, RequestAuditMetadata } from "./customerApplicationShared";
 
+function identityReviewReceipt(id: string) {
+  return successResponse({
+    application_id: id,
+    status: "manual_review",
+    next_step: "Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.",
+    can_start_switch: false,
+    can_send_agreement_confirmation: false,
+    can_activate_customer: false,
+  });
+}
+
+// A match is deliberately stored without a customer or a contract. Never
+// enter provisioning repair, POA repair or account linking on this replay.
+function replayIdentityReview(
+  row: NonNullable<Awaited<ReturnType<typeof loadIdempotentApplication>>>,
+  samePayload: boolean,
+) {
+  return samePayload && row.status === "manual_review" &&
+    row.error_code === "ambiguous_customer_match" && row.error_stage === "customer_lookup" &&
+    !row.customer_id && !row.contract_id && !row.customer_site_id && !row.metering_point_id
+    ? identityReviewReceipt(row.id)
+    : null;
+}
+
 function canonicalQuoteSettlement(
   quote: WebsiteQuoteRecord,
   offer: PublicContractOffer,
@@ -342,6 +366,8 @@ export async function processWebsiteCustomerApplication(input: {
           idempotencyPayloadMismatchError(existingIdempotent, payloadHash),
         );
       }
+      const review = replayIdentityReview(existingIdempotent, existingPayloadHash === payloadHash);
+      if (review) return review;
       if (isFailedIdempotentApplication(existingIdempotent, body)) {
         applicationRowId = existingIdempotent.id;
         const resumed = await stage("application_workflow", () =>
@@ -537,6 +563,8 @@ export async function processWebsiteCustomerApplication(input: {
           idempotencyPayloadMismatchError(reservation.application, payloadHash),
         );
       }
+      const review = replayIdentityReview(reservation.application, winnerPayloadHash === payloadHash);
+      if (review) return review;
       if (reservation.application.status === "processing") {
         return failureResponse(
           new WebsiteApplicationError({
@@ -1685,6 +1713,11 @@ export async function processWebsiteCustomerApplication(input: {
             workflowError,
           );
         });
+    }
+
+    if (appError.code === "ambiguous_customer_match" && failedApplication?.id) {
+      // The database already created the identity case. No facility issue.
+      return identityReviewReceipt(failedApplication.id);
     }
 
     if (controlledBusinessError && failedApplication?.id) {
