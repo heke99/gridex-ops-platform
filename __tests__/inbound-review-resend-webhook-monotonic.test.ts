@@ -190,7 +190,7 @@ describe('#2 webhook processing failures are retried, never lost', () => {
 describe('coordinator #6 delivery failure flags only waiting requests of the same tenant', () => {
   const seed = (status: string, requestCompany = 'co-1') => {
     db.tables.communication_logs = []
-    db.tables.manual_email_outbox = [{ id: 'out-1', company_id: 'co-1', request_id: 'req-1', delivery_status: 'sent', provider_message_id: 'msg-1' }]
+    db.tables.manual_email_outbox = [{ id: 'out-1', company_id: 'co-1', request_id: 'req-1', status: 'sent', delivery_status: 'sent', provider_message_id: 'msg-1' }]
     db.tables.grid_owner_information_requests = [{ id: 'req-1', company_id: requestCompany, customer_site_id: 'site-1', status, metadata: {} }]
     db.tables.customer_sites = [{ id: 'site-1', company_id: requestCompany, facility_data_status: 'complete' }]
   }
@@ -219,7 +219,7 @@ describe('coordinator #6 delivery failure flags only waiting requests of the sam
 describe('API-33 a negative delivery is not acknowledged until the site follow-up is stored', () => {
   const seed = () => {
     db.tables.communication_logs = []
-    db.tables.manual_email_outbox = [{ id: 'out-1', company_id: 'co-1', request_id: 'req-1', delivery_status: 'sent', provider_message_id: 'msg-1' }]
+    db.tables.manual_email_outbox = [{ id: 'out-1', company_id: 'co-1', request_id: 'req-1', status: 'sent', delivery_status: 'sent', provider_message_id: 'msg-1' }]
     db.tables.grid_owner_information_requests = [{ id: 'req-1', company_id: 'co-1', customer_site_id: 'site-1', status: 'waiting_manual_response', metadata: {} }]
     db.tables.customer_sites = [{ id: 'site-1', company_id: 'co-1', facility_data_status: 'complete' }]
   }
