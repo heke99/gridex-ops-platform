@@ -18,7 +18,7 @@ function mustNotInclude(file, needle, why) {
 }
 
 const confirmation = 'lib/operations/businessActions/sendCustomerConfirmation.ts'
-const process = 'lib/website/customerApplicationProcess.ts'
+const application = 'lib/website/customerApplicationProcess.ts'
 const communication = 'lib/website/customerApplicationCommunication.ts'
 const continuation = 'lib/website/customerApplicationRepair.ts'
 const workflow = 'lib/customer-operations/customerCardWorkflow.ts'
@@ -37,12 +37,30 @@ mustInclude(barrel, './customerApplicationRepair', 'continuation/repair entrypoi
 
 // 3. API handoff truth: the request returns accepted+pending only after the
 // durable continuation exists. It explicitly claims no queued/sent e-mail yet.
-mustInclude(process, 'continuation_job_id: workflow.continuationJobId', 'accepted response is backed by a durable continuation job')
-mustInclude(process, "workflow_state: 'canonical_data_committed'", 'accepted response reports the committed workflow state')
-mustInclude(process, 'queued: [],', 'accepted response does not claim worker e-mails are already queued')
-mustInclude(process, 'sent: [],', 'accepted response does not claim provider-confirmed delivery')
-mustInclude(process, 'pending: true', 'accepted response declares asynchronous communication pending')
-mustInclude(process, "source_of_truth: 'communication_logs'", 'accepted response declares the canonical communication source')
+for (const [moduleName, entry, payload] of [
+  ['customerApplicationCommit', 'commitWebsiteApplication', 'processingResponsePayload'],
+  ['customerApplicationPersistence', 'resumeCommittedIdempotentApplication', 'resumedPayload'],
+]) {
+  const file = `lib/website/${moduleName}.ts`
+  mustInclude(application, `from './${moduleName}'`, 'application processing delegates to the response owner')
+  mustInclude(application, `${entry}(`, 'application processing calls the response owner')
+
+  // Check each response separately. Workflow metadata elsewhere in the file
+  // must not stand in for a missing field in the response to the caller.
+  const handler = read(file).split(`export async function ${entry}(`)[1]?.split(/^}\s*$/m)[0] ?? ''
+  const [before, declaration] = handler.split(`const ${payload}`)
+  const response = declaration?.split('\n  };')[0] ?? ''
+  if (!before.includes('if (!workflow.continuationJobId)') || !handler.includes(`return ${payload};`)) {
+    failures.push(`Missing continuation check or return of ${payload} in ${file}`)
+  }
+  for (const field of [
+    "status: 'accepted'", 'continuation_job_id: workflow.continuationJobId',
+    "workflow_state: 'canonical_data_committed'", 'communication: {', 'queued: [],',
+    'sent: [],', 'pending: true', "source_of_truth: 'communication_logs'",
+  ]) {
+    if (!response.includes(field)) failures.push(`Missing "${field}" in ${file} (${payload})`)
+  }
+}
 
 // 4. Worker dispatch truth is derived from the canonical trigger result and is
 // summarized from communication_logs statuses. A failed initial event aborts
