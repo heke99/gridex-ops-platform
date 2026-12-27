@@ -77,13 +77,15 @@ async function* originalKeys(companyId: string, requestId: string, queue?: Row) 
 // later, recorded change away from its own version still invalidates it if
 // the site is now back at that address. PostgreSQL compares the timestamp
 // including microseconds. Never fetch the address or the rest of the snapshot.
-async function changedSince(companyId: string, row: Row, hash: string) {
+async function changedSince(companyId: string, row: Row, hash: string | null) {
   const created = text(row.created_at)
   if (!created || !Number.isFinite(Date.parse(created))) return false
-  const changes = evidenceRows(() => tenantSelect(companyId, 'customer_site_address_history', 'id,address_hash,changed:snapshot->derived_context_invalidated')
-    .eq('customer_id', row.customer_id).eq('customer_site_id', row.customer_site_id)
-    .gt('created_at', created).neq('address_hash', hash)
-    .eq('snapshot->>derived_context_invalidated', 'true'))
+  const changes = evidenceRows(() => {
+    const query = tenantSelect(companyId, 'customer_site_address_history', 'id,address_hash,changed:snapshot->derived_context_invalidated')
+      .eq('customer_id', row.customer_id).eq('customer_site_id', row.customer_site_id)
+      .gt('created_at', created).eq('snapshot->>derived_context_invalidated', 'true')
+    return hash ? query.neq('address_hash', hash) : query
+  })
   for await (const change of changes) {
     const version = text(change.address_hash)
     if (change.changed === true && version && version !== hash) return true
@@ -91,12 +93,20 @@ async function changedSince(companyId: string, row: Row, hash: string) {
   return false
 }
 
-export async function manualFacilityIssue(companyId: string, row: Row, options: {
-  site?: Row
-  queue?: Row
-  unboundDraft?: boolean
-} = {}) {
+type FacilityEvidence = { site?: Row; queue?: Row; unboundDraft?: boolean }
+
+export async function manualFacilityIssue(companyId: string, row: Row, options: FacilityEvidence = {}) {
   if (!manualFacilityRequest(row)) return null
+  return bindingIssue(companyId, row, options, false)
+}
+
+// A repeated completion does not update the request. Recheck its binding
+// before running the continuation, including on the Ediel channel.
+export async function facilityReplyIssue(companyId: string, row: Row) {
+  return bindingIssue(companyId, row, {}, true)
+}
+
+async function bindingIssue(companyId: string, row: Row, options: FacilityEvidence, reply: boolean) {
   if (invalidated(row) || options.queue?.stale_reason === SITE_ADDRESS_REVIEW.code ||
       (options.queue?.recipient_resolution as Row | null)?.stale_reason === SITE_ADDRESS_REVIEW.code) return SITE_ADDRESS_REVIEW
   if (!row.customer_site_id || !row.customer_id) return null
@@ -106,7 +116,7 @@ export async function manualFacilityIssue(companyId: string, row: Row, options: 
     const original = originalBinding(companyId, row, key.idempotency_key)
     if (!original) continue
     if (hash && hash !== original.hash) return SITE_ADDRESS_REVIEW
-    if (owner && !sameId(owner, original.owner)) return OWNER_REVIEW
+    if ((owner || reply) && !sameId(owner, original.owner)) return OWNER_REVIEW
     hash ??= original.hash
   }
   let site = options.site
@@ -116,11 +126,13 @@ export async function manualFacilityIssue(companyId: string, row: Row, options: 
     if (current.error) throw current.error
     site = (current.data as Row | null) ?? undefined
   }
-  if (!site || !sameId(site.company_id, companyId) || !sameId(site.customer_id, row.customer_id) || !sameId(site.id, row.customer_site_id)) return null
-  if (hash && ((text(site.address_hash) && hash !== text(site.address_hash)) || await changedSince(companyId, row, hash))) {
-    return SITE_ADDRESS_REVIEW
+  if (!site || !sameId(site.company_id, companyId) || !sameId(site.customer_id, row.customer_id) || !sameId(site.id, row.customer_site_id)) {
+    return reply ? SITE_ADDRESS_REVIEW : null
   }
-  if (!options.unboundDraft && owner && text(site.grid_owner_id) && !sameId(owner, site.grid_owner_id)) return OWNER_REVIEW
+  const current = text(site.address_hash)
+  if (hash && (reply || current) && hash !== current) return SITE_ADDRESS_REVIEW
+  if ((hash || reply) && await changedSince(companyId, row, hash)) return SITE_ADDRESS_REVIEW
+  if (!options.unboundDraft && owner && (reply || text(site.grid_owner_id)) && !sameId(owner, site.grid_owner_id)) return OWNER_REVIEW
   return null
 }
 

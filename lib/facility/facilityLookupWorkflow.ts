@@ -1,5 +1,6 @@
 import { revalidatePath } from 'next/cache'
 import { canMarkFacilityLookupSentManually } from '@/lib/facility/facilityLookupStatus'
+import { facilityReplyIssue, SITE_ADDRESS_REVIEW } from '@/lib/customer-operations/manualFacilityAddress'
 import { supabaseService } from '@/lib/supabase/service'
 import { emitCustomerProcessEvent, emitFacilityLookupCompletedEvent } from '@/lib/customer-operations/customerProcessEvents'
 import { evaluateAndRunNextCustomerStep } from '@/lib/customer-operations/customerProcessNextStepEngine'
@@ -141,6 +142,14 @@ export function isFacilityLookupRequestType(value: unknown): boolean {
   return FACILITY_LOOKUP_REQUEST_TYPES.includes(String(value ?? '') as (typeof FACILITY_LOOKUP_REQUEST_TYPES)[number])
 }
 
+function checkFacilityWriteError(error: { code?: string; message?: string }) {
+  if (error.code !== '23514') return
+  if (error.message === SITE_ADDRESS_REVIEW.code) throw new Error(SITE_ADDRESS_REVIEW.message)
+  if (error.message === 'grid_owner_verification_required') {
+    throw new Error('Kontrollera nätägaren och den tidigare begäran innan du går vidare.')
+  }
+}
+
 async function loadFacilityRequest(companyId: string, requestId: string): Promise<FacilityLookupRequestRow> {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
@@ -192,7 +201,10 @@ export async function markFacilityLookupSentManually(input: MarkFacilityLookupSe
     channel: input.manualChannel, note: text(input.note),
   }
 
-  if (!recordedManually) {
+  if (recordedManually) {
+    const issue = await facilityReplyIssue(input.companyId, request)
+    if (issue) throw new Error(issue.message)
+  } else {
     let update = supabaseService
       .from('grid_owner_information_requests')
       .update({
@@ -217,7 +229,10 @@ export async function markFacilityLookupSentManually(input: MarkFacilityLookupSe
       : update.is('updated_at', null)
 
     const { data, error } = await update.select('id').maybeSingle()
-    if (error) throw error
+    if (error) {
+      checkFacilityWriteError(error)
+      throw error
+    }
     if (!data) throw new Error('Anläggningsbegäran har ändrats. Ladda om innan du markerar den som skickad.')
   }
 
@@ -286,6 +301,7 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
     p_note: text(input.note),
   })
   if (error) {
+    checkFacilityWriteError(error)
     throw new Error(`facility_completion_failed:${error.code ?? 'unknown'}:${error.message ?? 'unknown'}`)
   }
 
@@ -324,6 +340,11 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
       operationId: completion.operationId ?? text(request.operation_id),
       nextStep: null,
     }
+  }
+
+  if (completion.alreadyCompleted) {
+    const issue = await facilityReplyIssue(input.companyId, request)
+    if (issue) throw new Error(issue.message)
   }
 
   const result: SuccessfulFacilityLookupCompletion = {
