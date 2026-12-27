@@ -213,9 +213,9 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       companyId,
       sourceId: input.applicationRowId,
     }),
-    matching_policy: input.existingCustomerId ? "link_selected" : "link_unique",
+    matching_policy: "create_only",
     existing_customer_id: input.existingCustomerId ?? null,
-    update_existing: true,
+    update_existing: false,
     customer: {
       customer_type: customer.customer_type,
       status: "active",
@@ -578,7 +578,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
 
   if (!result.ok) {
     throw new WebsiteApplicationError({
-      message: "Flera möjliga kunder hittades. Ansökan har blockerats för manuell identitetsgranskning.",
+      message: "Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.",
       status: 409,
       code: "ambiguous_customer_match",
       stage: "customer_lookup",

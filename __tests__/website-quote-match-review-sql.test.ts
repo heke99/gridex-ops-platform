@@ -57,6 +57,9 @@ beforeAll(async () => {
   for (const name of [
     'gridex_new_external_tenant_reference',
     'gridex_new_public_resource_reference',
+    'gridex_normalize_swedish_identity',
+    'gridex_swedish_legal_identity_v1',
+    'gridex_customer_legal_identity_key_v1',
     'gridex_normalize_org_number',
     'gridex_normalize_personal_number',
     'gridex_normalize_email',
@@ -89,16 +92,26 @@ beforeAll(async () => {
   for (const name of [
     'gridex_onboard_customer_graph_core',
     'gridex_onboard_customer_graph_quote_commit_v2',
-    'gridex_onboard_customer_graph',
     'canonical_onboard_customer_graph',
   ])
     await db.exec(fn(name))
+  // A fresh schema capture already includes the repair. Always install
+  // the real pre-repair adapter from its defining migration for this test.
+  const source = read('supabase/migrations/20260730220000_canonical_price_option_publication_api_completion.sql')
+  const adapter = source.match(/create or replace function public\.gridex_onboard_customer_graph\(.*?\n\$\$;/s)
+  assert.ok(adapter)
+  await db.exec(adapter[0])
   await query("INSERT INTO companies(id,name) VALUES ($1,'A'),($2,'B')", [a, b])
   await query(
     `INSERT INTO customers(id,company_id,status,customer_type,full_name,personal_number,customer_number)
     VALUES ($1,$2,'active','private','A','199001011234','T1'),($3,$4,'active','private','B','198502029876','T2')`,
     [customer, a, other, b],
   )
+  await db.exec(extract(/CREATE UNIQUE INDEX ux_customers_company_personal_number .*?;/))
+  await db.exec(extract(/CREATE UNIQUE INDEX ux_customers_company_org_number .*?;/))
+  await db.exec(extract(/CREATE UNIQUE INDEX customers_company_legal_identity_uidx .*?;/))
+  await db.exec(extract(/CREATE TRIGGER customers_legal_identity_key_tg .*?;/))
+  await db.exec('UPDATE customers SET personal_number=personal_number')
   await db.exec(read(migration))
 }, 30000)
 
@@ -243,13 +256,13 @@ it('never runs a resolved staff link again as a public write', async () => {
 })
 
 it('returns no candidate identities, even when two customers match', async () => {
-  const cmd = await reservation('197003033333')
   await query(
-    `INSERT INTO customers(company_id,status,customer_type,full_name,personal_number,customer_number)
-    VALUES ($1,'active','private','One','197003033333','T3'),($1,'active','private','Two','197003033333','T4')`,
+    `INSERT INTO customers(company_id,status,customer_type,full_name,org_number,customer_number)
+    VALUES ($1,'active','business','Company','5560360793','T4')`,
     [a],
   )
-  const result = await run(cmd)
+  const cmd = await reservation('199001011234')
+  const result = await run({ ...cmd, customer: { ...cmd.customer, org_number: '5560360793' } })
   expect(result).toMatchObject({ ok: false, code: 'ambiguous_customer_match', candidate_customer_ids: [] })
   expect(
     await query(
@@ -262,4 +275,35 @@ it('returns no candidate identities, even when two customers match', async () =>
 it('rejects a non-canonical website channel before it can skip the quote checks', async () => {
   const cmd = await reservation('199001011234')
   await expect(run({ ...cmd, channel: ' Website ' })).rejects.toThrow('unsupported_onboarding_channel')
+})
+
+it.each([true, false])('keeps a legacy ten-digit customer in review, selected=%s', async (selected) => {
+  const cmd = await reservation('198112189876')
+  const legacy = randomUUID()
+  await query(
+    `INSERT INTO customers(id,company_id,status,customer_type,full_name,personal_number,customer_number)
+    VALUES ($1,$2,'active','private','Legacy','811218-9876',$3)`,
+    [legacy, a, legacy],
+  )
+  try {
+    const result = await run({ ...cmd, existing_customer_id: selected ? legacy : null })
+    expect(result).toMatchObject({ ok: false, code: 'ambiguous_customer_match' })
+    expect(
+      await query(
+        'SELECT candidate_customer_ids FROM customer_match_review_cases WHERE onboarding_operation_id=$1',
+        [result.operation_id],
+      ),
+    ).toEqual([{ candidate_customer_ids: [legacy] }])
+    expect(await query('SELECT personal_number FROM customers WHERE id=$1', [legacy])).toEqual([
+      { personal_number: '811218-9876' },
+    ])
+  } finally {
+    await query('DELETE FROM customers WHERE id=$1', [legacy])
+  }
+})
+
+it('preserves the source used by the existing audit check', async () => {
+  const rows = await query(`SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') AS sha
+    FROM pg_proc WHERE oid='public.gridex_onboard_customer_graph_quote_commit_v2(jsonb)'::regprocedure`)
+  expect(rows).toEqual([{ sha: '14eefb36d7a955d34761612ee8aa6fef0b7f771ffbc287673eddc9a45ef24fd1' }])
 })

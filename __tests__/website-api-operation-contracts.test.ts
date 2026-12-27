@@ -125,6 +125,7 @@ vi.mock('@/lib/supabase/service', () => {
         return { data: rows.sort((a, b) => String(b.time_start).localeCompare(String(a.time_start))).slice(0, 20), error: null }
       }
       if (name === 'canonical_onboard_customer_graph') {
+        if (io.failingRead === 'match_review') return { data: { ok: false, code: 'ambiguous_customer_match', candidate_customer_ids: [], operation_id: id(82), correlation_id: id(83) }, error: null }
         // Finite transactional RPC receipt. This records the real command and
         // supplies resources for subsequent real rereads; PostgreSQL itself is
         // not executed or claimed by this transport fixture.
@@ -905,6 +906,40 @@ describe('Website operations: mounted routes against published contracts', () =>
     expect(io.queries.filter(query => query.table === 'website_customer_applications').every(query => query.mode === 'select')).toBe(true)
     expect(io.rpcs.some(call => call.name === 'canonical_onboard_customer_graph')).toBe(false)
     expect(io.queries.some(query => query.table === 'customers' && query.mode !== 'select')).toBe(false)
+  })
+  it('returns a neutral review receipt twice without linking a customer, and rejects changed input', async () => {
+    const legalResponse = await legalGET(request('/api/v1/website/legal-bundle?offer_reference=' + OFFER_REFERENCE))
+    expect(legalResponse.status).toBe(200)
+    const legal = asRecord((await legalResponse.json()).data)
+    const quoteResponse = await quotePOST(request('/api/v1/website/quote', 'POST', quoteRequest(), 'synthetic-fresh-quote-key'))
+    expect(quoteResponse.status).toBe(201)
+    const quote = asRecord((await quoteResponse.json()).data)
+    const payload = {
+      external_customer_id: 'synthetic-customer', offer_reference: OFFER_REFERENCE, quote_reference: quote.quote_reference, resolution_id: RESOLUTION,
+      annual_consumption_kwh: 12000, price_option_reference: 'fixed_standard', invoice_delivery_method: 'email', selected_component_references: [], site_count: 1,
+      customer: { customer_type: 'private', first_name: 'Synthetic', last_name: 'Applicant', personal_number: '198112189876', email: 'synthetic@example.invalid' },
+      site: { street: 'Synthetic street 1', postal_code: '58220', city: 'Linkoping', country: 'SE' },
+      contract: { requested_start_date: START, requested_start_mode: 'specific_date' },
+      legal_bundle_version: legal.bundle_version, legal_acceptances: (legal.requirements as Row[]).map(row => ({ requirement_code: row.requirement_code, document_reference: row.document_reference, document_version: row.document_version, document_hash: row.document_hash, accepted: true, accepted_at: NOW })), settlement: quote.settlement,
+    }
+    const path = '/api/v1/website/customer-applications'; requestContract(path, payload)
+    io.failingRead = 'match_review'
+    const submit = (data: Row) => applicationPOST(request(path, 'POST', data, 'review-application-key'))
+    const first = await submit(payload)
+    const second = await submit(payload)
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    const receipt = (await first.json()).data
+    expect((await second.json()).data).toEqual(receipt)
+    expect(receipt).toMatchObject({ status: 'manual_review', warnings: [], supplier_switch: { can_create_request: false, can_dispatch: false } })
+    expect(JSON.stringify(receipt)).not.toContain('ambiguous_customer_match')
+    expect(receipt).not.toHaveProperty('customer_reference')
+    expect(receipt).not.toHaveProperty('contract_reference')
+    expect((await submit({ ...payload, external_customer_id: 'changed-customer' })).status).toBe(409)
+    const commands = io.rpcs.filter(call => call.name === 'canonical_onboard_customer_graph')
+    expect(commands).toHaveLength(1)
+    expect(commands[0].args.p_command).toMatchObject({ matching_policy: 'create_only', update_existing: false })
+    expect(io.queries.filter(q => ['customers','customer_portal_accounts','customer_portal_identities','customer_contracts'].includes(q.table) && q.mode !== 'select')).toEqual([])
   })
   it('fresh application runs exact offer/quote/legal validation and attributes canonical intake and queued continuation to the credential company', async () => {
     const legalResponse = await legalGET(request('/api/v1/website/legal-bundle?offer_reference=' + OFFER_REFERENCE))
