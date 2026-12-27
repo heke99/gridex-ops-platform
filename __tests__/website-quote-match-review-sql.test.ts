@@ -233,6 +233,24 @@ it('preserves quote integrity and tenant checks before review', async () => {
   ).toEqual([])
 })
 
+it('returns the same rejection for foreign and unknown quote references without using the local offer', async () => {
+  const cmd = await reservation('199001011234')
+  const foreign = randomUUID()
+  await query(
+    `INSERT INTO website_contract_quotes(company_id,quote_reference,quote_hash,offer_reference,energy_direction)
+     VALUES ($1,$2,'hash',$2,'consumption')`,
+    [b, foreign],
+  )
+  for (const reference of [foreign, randomUUID()]) {
+    const attempt = { ...cmd, quote: { ...cmd.quote, quote_reference: reference } }
+    await expect(run(attempt)).rejects.toMatchObject({ code: 'P0002', message: 'website_quote_not_found_for_tenant' })
+  }
+  expect(await query('SELECT id FROM customer_onboarding_operations WHERE idempotency_key=$1', [cmd.idempotency_key])).toEqual([])
+  expect(await query('SELECT status FROM website_contract_quotes WHERE quote_reference IN ($1,$2)', [cmd.quote.quote_reference, foreign]))
+    .toEqual([{ status: 'active' }, { status: 'active' }])
+  expect(await run(cmd)).toMatchObject({ ok: false, code: 'ambiguous_customer_match' })
+})
+
 it('rejects a receipt bound to a different application', async () => {
   const cmd = await reservation('199001011234')
   await expect(run({ ...cmd, idempotency_key: 'website:' + randomUUID() })).rejects.toThrow(

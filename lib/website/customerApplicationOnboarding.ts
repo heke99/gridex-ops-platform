@@ -576,7 +576,7 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       : null,
   }, tenantContext);
 
-  if (!result.ok) {
+  if (result.ok === false && result.code === "ambiguous_customer_match" && clean(result.operation_id)) {
     throw new WebsiteApplicationError({
       message: "Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.",
       status: 409,
@@ -586,6 +586,16 @@ export async function onboardCanonicalWebsiteCustomerGraph(input: {
       details: {
         correlation_id: result.correlation_id,
       },
+    });
+  }
+
+  // A match is saved by the database. A stale or incomplete success receipt
+  // is neither a review case nor authority to continue with an existing customer.
+  if (result.ok !== true || result.code !== "customer_onboarding_committed" || result.created_new_customer !== true) {
+    throw new WebsiteApplicationError({
+      message: "Det gick inte att bekräfta kundregistreringen.",
+      code: "canonical_onboarding_invalid_response",
+      stage: "customer_lookup",
     });
   }
 

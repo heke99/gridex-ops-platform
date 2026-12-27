@@ -210,6 +210,14 @@ export const CASES: Record<string, Case | Case[]> = {
   gridex_register_customer_lifecycle_decision_v1: [decision('withdrawal', 'customer'), decision('withdrawal', 'contract', 'customer_contracts'), decision('cancelled', 'contract', 'customer_contracts'),
     decision('withdrawal', 'site', 'customer_sites'), decision('withdrawal', 'metering_point', 'metering_points')],
   gridex_save_company_invoice_reference_v1: { args: () => ({ p_expected_revision: 0, p_reference: { information_url: 'https://prov.example.invalid/kund', terms_url: 'https://prov.example.invalid/avtal', advice_contact: 'Prov rådgivning' } }), prepare: () => both('public.companies', 'legal_company_id=null') },
+  // A:s offert når kontrollen av offertens innehåll. En främmande referens
+  // måste ge exakt samma svar som en okänd, innan någon kund får kopplas.
+  gridex_onboard_customer_graph: { args: (pick, graph) => {
+    const id = graph.id('website_customer_applications', 'A')
+    return { p_command: { company_id: COMPANY.A, channel: 'website', idempotency_key: 'website:' + id,
+      quote: { application_id: id, quote_reference: pick('website_contract_quotes', 'quote_reference'), quote_hash: 'incorrect' },
+      customer: {}, contract: {} } }
+  } },
   gridex_commit_customer_application_provisioning: { args: pick => ({ p_customer_application_id: pick('website_customer_applications'), p_customer_site_id: pick('customer_sites'), p_metering_point_id: pick('metering_points'),
     p_power_of_attorney_id: pick('powers_of_attorney'), p_operation_id: '60000000-0000-4000-8000-000000000001', p_state: 'pending_review' }),
     prepare: () => both('public.powers_of_attorney', "status='signed',revoked_at=null,valid_from=null,valid_to=null") },
