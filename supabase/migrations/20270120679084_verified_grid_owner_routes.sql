@@ -18,6 +18,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catal
      WHEN 'signingmode' THEN v<>'"none"'::jsonb
      WHEN 'transportsecuritymode' THEN v<>'"unencrypted"'::jsonb
      WHEN 'certificaterequired' THEN v<>'false'::jsonb
+     WHEN 'requirescertificate' THEN v<>'false'::jsonb
      WHEN 'receivercertificateid' THEN v<>'null'::jsonb
      WHEN 'certificateid' THEN v<>'null'::jsonb
      ELSE false END)
@@ -251,8 +252,8 @@ BEGIN
    sender_proof:=gridex_ediel_readiness.verified_grid_owner_sender_v1(company.id,role_key,company.production_ediel_id,split_part(identity_unb,':',1));
    IF sender_proof IS NULL THEN CONTINUE; END IF;
    v_mailbox:=identity_now#>>'{edielAddresses,0}';
-   IF (v_mailbox ~ '^[^[:space:]@<>]+@[^[:space:]@<>]+\.[^[:space:]@<>]+$') IS NOT TRUE
-    OR (family='UTILTS' AND (company.ediel_shared_transport_mode NOT IN ('shared_platform_mailbox','company_specific_mailbox')
+   IF (v_mailbox ~ '^[^[:space:]@<>;,]+@[^[:space:]@<>;,]+\.[^[:space:]@<>;,]+$') IS NOT TRUE
+    OR (family='UTILTS' AND (company.ediel_shared_transport_mode IS NULL OR company.ediel_shared_transport_mode NOT IN ('shared_platform_mailbox','company_specific_mailbox')
        OR (company.ediel_shared_transport_mode='company_specific_mailbox' AND NOT EXISTS(
          SELECT FROM public.ediel_mailboxes m WHERE m.environment='production' AND m.is_active
            AND m.company_id=company.id AND lower(btrim(m.email_address))=v_mailbox))))
@@ -327,7 +328,15 @@ BEGIN
      AND CASE WHEN family='UTILTS' THEN nullif(r.subaddress,'') IS NULL
        AND applications ? 'E73' AND cap->'codes' ? 'E73'
        AND coalesce(nullif(r.metadata->>'message_code',''),'E73')='E73'
-       AND (own.message_code IS NULL OR own.message_code='E73')
+       AND (own.id IS NULL OR own.message_code IS NOT DISTINCT FROM nullif(r.metadata->>'message_code',''))
+       AND coalesce(r.metadata->>'blank_subaddress_requires_review','false')='false'
+       AND setting.actor_role IN ('supplier','electricity_supplier','energy_service_company')
+       AND coalesce(setting.role,setting.actor_role) IN ('supplier','electricity_supplier','energy_service_company')
+       AND (r.application_reference IS NOT NULL OR NOT EXISTS(
+        SELECT FROM public.ediel_actor_settings other WHERE other.company_id=company.id
+         AND other.environment='production' AND other.is_active AND other.id<>setting.id
+         AND (other.valid_from IS NULL OR other.valid_from<=current_date) AND (other.valid_to IS NULL OR other.valid_to>=current_date)
+         AND other.actor_role IN ('supplier','electricity_supplier','energy_service_company')))
        AND (r.application_reference IS NULL OR (gridex_registry_import.utilts_request_application_v1(r.application_reference)
         AND (split_part(r.application_reference,'-',2)='DDQ' OR r.application_reference='23-DGI-E66-T')))
       ELSE nullif(r.subaddress,'') IS NULL OR (r.subaddress=btrim(r.subaddress) AND nullif(btrim(r.subaddress),'') IS NOT NULL) END
@@ -450,6 +459,40 @@ BEGIN
  RETURN public.ediel_release_reply_route_v1(p_approver,p_company_id,profile_id,version,v_smtp_from,smtp_host,smtp_port)->>'status'='opened';
 END $$;
 REVOKE ALL ON FUNCTION gridex_ediel_readiness.open_verified_grid_owner_reply_v1(uuid,uuid,uuid,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Before opening a new, older or prepared UTILTS route, verify the saved
+-- pair and actual sender using the same predicates as SMTP. During a
+-- partial installation no UTILTS route can open without 79094–79097.
+CREATE FUNCTION gridex_ediel_readiness.verified_grid_owner_meter_v1(
+ p_company uuid,p_profile uuid,p_registry uuid,p_target jsonb
+) RETURNS boolean LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$
+BEGIN
+ IF to_regprocedure('gridex_ediel_readiness.grid_owner_e73_sender_v1(uuid,text,text,text)') IS NULL
+ THEN RETURN false; END IF;
+ RETURN EXISTS(
+  SELECT FROM public.ediel_route_profiles p JOIN public.communication_routes cr
+   ON cr.company_id=p.company_id AND cr.id=p.communication_route_id
+  WHERE p.id=p_profile AND p.company_id=p_company AND cr.route_group='grid_owner' AND cr.target_email=cr.endpoint
+   AND cr.grid_owner_id::text=p_target->>'owner' AND p_target->>'family'='UTILTS'
+   AND p.actor_setting_id::text=p_target->>'setting' AND p.application_reference IS NOT DISTINCT FROM p_target->>'application'
+   AND p.actor_setting_id=gridex_ediel_readiness.legacy_utilts_setting_v1(p_company,p.application_reference)
+   AND p.is_production_route IS NOT FALSE AND gridex_ediel_readiness.grid_owner_utilts_tls_v1(p,cr)
+   AND gridex_registry_import.grid_owner_utilts_tls_v1(p.metadata)
+   AND gridex_ediel_readiness.legacy_utilts_pair_v1(p_company,cr.grid_owner_id,p_registry,(p_target->>'actor')::uuid,
+     p.receiver_ediel_id,cr.id,p.id,true)
+   AND EXISTS(SELECT FROM gridex_ediel_readiness.grid_owner_utilts_mailbox_v1(p_company,p.actor_setting_id) box
+     WHERE box.mailbox=p.mailbox AND box.mailbox<>lower(cr.target_email)
+      AND (p.mailbox_id IS NULL OR p.mailbox_id=box.mailbox_id))
+   AND EXISTS(SELECT FROM jsonb_array_elements_text(
+     gridex_ediel_readiness.verified_grid_owner_applications_v1(p_target->>'role','UTILTS')->'E73') actual(ref)
+    WHERE (p.application_reference IS NULL OR p.application_reference=actual.ref)
+     AND (split_part(actual.ref,'-',2)='DDQ' OR actual.ref='23-DGI-E66-T')
+     AND gridex_ediel_readiness.new_business_role_v1(split_part(actual.ref,'-',2))=p_target->>'role'
+     AND gridex_ediel_readiness.grid_owner_e73_sender_v1(p_company,p.sender_ediel_id,split_part(p_target->>'unb',':',1),actual.ref))
+  FOR SHARE OF p,cr);
+END $$;
+REVOKE ALL ON FUNCTION gridex_ediel_readiness.verified_grid_owner_meter_v1(uuid,uuid,uuid,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
 
 -- Hela vägen läggs till i en transaktion. Läs om underlaget efter
 -- certifikatkontrollen. Om uppgifterna ändrades får nästa körning pröva på nytt.
@@ -667,6 +710,10 @@ BEGIN
    UPDATE public.company_market_party_routes SET metadata=CASE WHEN metadata=v_previous THEN v_meta ELSE metadata||jsonb_build_object('sourceSha256',v_meta->'sourceSha256') END WHERE id=v_mapping AND company_id=p_company_id;
   END IF;
  END IF;
+ IF v_meter THEN
+  IF gridex_ediel_readiness.verified_grid_owner_meter_v1(p_company_id,v_profile,v_registry,p_candidate) IS NOT TRUE
+  THEN RAISE EXCEPTION 'verified_route_state_changed' USING ERRCODE='GX084'; END IF;
+ END IF;
  IF v_live AND gridex_ediel_readiness.open_verified_grid_owner_reply_v1(p_company_id,(p_candidate->>'approver')::uuid,
   v_registry,v_family,p_projection->'smtp') IS NOT TRUE THEN RAISE EXCEPTION 'verified_reply_route_held' USING ERRCODE='GX084'; END IF;
  IF gridex_registry_import.dispatch_source_v1(p_company_id,v_channel,v_profile,'production',v_family,v_app)->>'routeId' IS DISTINCT FROM v_registry::text
@@ -770,6 +817,8 @@ BEGIN
     OR target->'owner' IS DISTINCT FROM pending.proof->'owner'
     OR (pending.certificate IS NOT NULL AND target->'receiverScopes'->pending.certificate::text IS DISTINCT FROM pending.proof->'receiverScope')
     OR (pending.certificate IS NULL AND (target->>'family' IS DISTINCT FROM 'UTILTS' OR target->'receiverScopes' IS DISTINCT FROM '{}'::jsonb))
+    OR (pending.certificate IS NULL AND gridex_ediel_readiness.verified_grid_owner_meter_v1(
+      p_company_id,pending.id,pending.registry,target) IS NOT TRUE)
     OR target->'setting' IS DISTINCT FROM pending.proof->'sender_settings_id'
     OR target->'actor' IS DISTINCT FROM pending.proof->'platform_market_actor_id'
   THEN RAISE EXCEPTION 'verified_route_preparation_changed'; END IF;
