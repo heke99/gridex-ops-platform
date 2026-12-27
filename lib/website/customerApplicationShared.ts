@@ -257,6 +257,9 @@ export function calculatedEarliestStartDate(): string {
 }
 
 export function operationalErrorMessage(error: unknown): string {
+  if (error instanceof WebsiteApplicationError && error.code === "ambiguous_customer_match") {
+    return "Vi behöver kontrollera uppgifterna innan ansökan kan gå vidare.";
+  }
   const message =
     error instanceof WebsiteApplicationError
       ? error.message
@@ -298,6 +301,7 @@ export function technicalBlockingReason(error: WebsiteApplicationError) {
 }
 
 const CONTROLLED_BUSINESS_ERROR_CODES = new Set<string>([
+  "ambiguous_customer_match",
   "facility_data_invalid",
   "customer_information_mismatch",
   "grid_owner_rejected_request",
