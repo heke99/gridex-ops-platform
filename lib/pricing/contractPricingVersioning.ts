@@ -81,7 +81,7 @@ export type ContractPricingInput = {
   productionEnabled?: unknown;
   /** Trusted server scope and the corresponding offer terms, never browser fields. */
   companyId?: string;
-  productionTerms?: { companyId: string; model: unknown };
+  productionTerms?: { companyId: string; model: unknown; versionId?: string };
   productionCompensationOrePerKwh?: unknown;
   productionVatRate?: unknown;
   productionSettlementMode?: unknown;
@@ -178,6 +178,7 @@ export type NormalizedContractPricing = {
       enabled: boolean;
       compensation_model: "fixed_compensation" | "quarter_hour";
       price_model?: ProductionPriceModel;
+      price_model_version_id?: string;
       resolution: "monthly" | "hourly" | "quarterly";
       deduction_ore_per_kwh: number | null;
       premium_ore_per_kwh: number | null;
@@ -280,6 +281,29 @@ function formatNumber(value: number, precision = 4): string {
   return new Intl.NumberFormat("sv-SE", { maximumFractionDigits: precision }).format(
     value,
   );
+}
+
+/** Same terms in the admin preview and customer-facing text. Internal approvals stay out. */
+export function productionPriceText(model: ProductionPriceModel): string {
+  const parts = [model.kind === "quarter_hour"
+    ? "ersättning för producerad el till kvartspris"
+    : `fast grundpris för producerad el ${formatNumber(Number(model.fixedOrePerKwh), 6)} öre/kWh`];
+  const adjustment = Number(model.adjustmentOrePerKwh);
+  if (adjustment !== 0) parts.push(
+    `${adjustment < 0 ? "avdrag" : "påslag"} ${formatNumber(Math.abs(adjustment), 6)} öre/kWh`,
+  );
+  const fee = Number(model.monthlyFeeSekExVat);
+  parts.push(`månadsavgift för produktion ${formatNumber(fee, 6)} kr exklusive moms`);
+  if (fee > 0) parts.push(model.monthlyFeePartialMonth === "per_day"
+    ? "avgiften beräknas per dag för del av månad"
+    : "hela avgiften tas ut även för del av månad");
+  parts.push(model.negativePrice === "floor_zero"
+    ? "ersättningen per kWh är lägst 0 öre"
+    : "vid negativ ersättning betalar kunden");
+  parts.push(model.sharedUnusedCompensated
+    ? "oanvänd delad el ersätts"
+    : "oanvänd delad el ersätts inte");
+  return parts.join(", ");
 }
 
 function booleanFlag(value: unknown, fallback: boolean): boolean {
@@ -1159,23 +1183,15 @@ export function normalizeContractPricing(
   if (
     productionEnabled &&
     productionCompensationOrePerKwh !== null &&
+    !input.productionTerms &&
     websiteVisibility.production_compensation
   ) {
     priceParts.push(
       `ersättning för producerad el ${formatNumber(productionCompensationOrePerKwh, 6)} öre/kWh`,
     );
   }
-  if (priceModel && productionCompensationOrePerKwh === null && websiteVisibility.production_compensation) {
-    priceParts.push(priceModel.kind === "quarter_hour"
-      ? "ersättning för producerad el till kvartspris"
-      : `fast grundpris för producerad el ${formatNumber(Number(priceModel.fixedOrePerKwh), 6)} öre/kWh`);
-    if (adjustment !== 0) priceParts.push(
-      `${adjustment < 0 ? "avdrag" : "påslag"} ${formatNumber(Math.abs(adjustment), 6)} öre/kWh`,
-    );
-    priceParts.push(`månadsavgift för produktion ${formatNumber(Number(priceModel.monthlyFeeSekExVat), 6)} kr exklusive moms`);
-    priceParts.push(priceModel.negativePrice === "floor_zero"
-      ? "ersättningen per kWh är lägst 0 öre"
-      : "vid negativ ersättning betalar kunden");
+  if (priceModel && input.productionTerms && websiteVisibility.production_compensation) {
+    priceParts.push(productionPriceText(priceModel));
   }
   const publicPriceText = productionEnabled
     ? `${priceParts.join(", ")}. Moms på ersättningen ${formatNumber(productionVatRate)}%.`
@@ -1268,6 +1284,9 @@ export function normalizeContractPricing(
       production: {
         enabled: productionEnabled,
         ...(priceModel ? { price_model: priceModel } : {}),
+        ...(priceModel && input.productionTerms?.versionId
+          ? { price_model_version_id: input.productionTerms.versionId }
+          : {}),
         compensation_model: priceModel?.kind === "quarter_hour" ? "quarter_hour" : "fixed_compensation",
         resolution: priceModel?.kind === "quarter_hour" ? "quarterly" :
           input.contractType === "variable_quarterly"
