@@ -1,3 +1,4 @@
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
@@ -182,14 +183,16 @@ export function evaluateProductionTransportSecurity(params: {
     | 'allow_unencrypted_production'
     | 'allow_unencrypted_production_expires_at'
     | 'allow_unencrypted_production_reason'
-  > & { message_family?: string | null; tls_required?: boolean | null }
+  > & Partial<EdielRouteRuntimeRow>
   messageFamily?: string | null
   now?: Date
 }): EdielProductionTransportSecurityResult {
   const runtime = params.runtime
   const issues: EdielRouteRuntimeIssue[] = []
   const overrideActive = hasActiveUnencryptedProductionOverride(runtime, params.now)
-  const family = sanitize(params.messageFamily ?? runtime.message_family)?.toUpperCase()
+  const family = sanitize(params.messageFamily ?? (
+    runtime.message_family === 'UTILTS' && runtime.business_code === 'ERR' ? 'UTILTS_ERR' : runtime.message_family
+  ))?.toUpperCase()
   const transportSecurityMode = resolveRouteTransportSecurityMode({
     transportSecurityMode: runtime.transport_security_mode,
     encryptionMode: runtime.encryption_mode,
@@ -210,8 +213,34 @@ export function evaluateProductionTransportSecurity(params: {
     }
   }
 
-  // TR-09: a receipt may leave without S/MIME, but never without required TLS.
-  if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
+  const receiptRoute = runtime.route_scope === 'ediel_ack' || runtime.message_family === REPLY_ROUTE_FAMILY
+  if (receiptRoute || (runtime.grid_owner_id && isEdielAckPlaintextTlsFamily(family))) {
+    if ((family && family !== REPLY_ROUTE_FAMILY && !isEdielAckPlaintextTlsFamily(family)) ||
+      !gridOwnerReceiptTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_receipt_tls_required',
+        severity: 'error',
+        label: 'Kvittensvägen kräver TLS utan S/MIME',
+        resolution: 'Kontrollera kvittensprofilen och obligatorisk TLS före sändning.',
+      })
+    }
+  } else if (runtime.grid_owner_id && family === 'PRODAT' && runtime.tls_required === false) {
+    issues.push({
+      key: 'grid_owner_prodat_tls_required',
+      severity: 'error',
+      label: 'Nätägarens PRODAT-väg kräver TLS',
+      resolution: 'Kontrollera att SMTP kräver TLS vid sändning av PRODAT.',
+    })
+  } else if (gridOwnerUtiltsRoute(runtime, family)) {
+    if (!gridOwnerUtiltsTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_utilts_tls_required',
+        severity: 'error',
+        label: 'Nätägarens UTILTS-väg kräver en godkänd TLS-profil',
+        resolution: 'Kontrollera nätägare, adress och obligatorisk TLS utan S/MIME. Granska en avvikande profil innan den används.',
+      })
+    }
+  } else if (encryptionMode !== 'smime' && isEdielAckPlaintextTlsFamily(family)) {
     if (!edielAckPlaintextOverTlsAllowed({ messageFamily: family, tlsRequired: runtime.tls_required,
       transportSecurityMode: runtime.transport_security_mode, encryptionMode: runtime.encryption_mode })) {
       issues.push({

@@ -71,6 +71,7 @@ import { computeCanonicalAckDueAt, deriveEdielAckDefaults } from '@/lib/ediel/co
 import { inferInboundAiListExternalReference } from '@/lib/ediel/core/referenceRegistry'
 import { resolveInboundAcceptedVersions } from '@/lib/ediel/core/kernel'
 import { getEdielRouteProfileByCommunicationRouteId } from '@/lib/ediel/db'
+import { gridOwnerReceiptBlocked, receiptTransportFamily, resolveGridOwnerUtiltsTransport } from '@/lib/ediel/transport/gridOwnerUtilts'
 import { supabaseService } from '@/lib/supabase/service'
 
 
@@ -519,6 +520,11 @@ export async function sendEdielMessageViaSmtp(
   const routeProfile = await resolveSmtpRouteProfile(message)
   if (message.receiver_email !== recipient) throw new Error('ediel_single_recipient_required')
   const ackProfile = boundAck ? JSON.stringify(routeProfile) : null
+  const gridOwnerUtilts = await resolveGridOwnerUtiltsTransport(message, routeProfile)
+  if (gridOwnerUtilts && (!checkE73 || transportException || controlledBinding ||
+    (params?.smtpMimeMode != null && params.smtpMimeMode !== 'ediel-singlepart-base64'))) {
+    throw new Error('grid_owner_utilts_tls_required')
+  }
   assertGasApplicabilitySendBoundary({...message,routeApplicationReference:routeProfile?.application_reference})
   const overrideEncryptionMode = encryptionModeFromMimeMode(params?.smtpMimeMode)
   const requestedEncryptionMode =
@@ -562,17 +568,21 @@ export async function sendEdielMessageViaSmtp(
     || effectiveCertificateId !== controlledBinding.certificateId)) {
     throw new Error('ops04_controlled_transport_binding_changed')
   }
-  // TR-09 (owner decision 2026-12-07): a production receipt (CONTRL, APERAK,
-  // UTILTS-ERR) is sent without S/MIME, but only over an agreed unencrypted
-  // route profile that requires TLS; S/MIME and unverified profiles still apply.
+  const receiptFamily = receiptTransportFamily(message)
+  if (gridOwnerReceiptBlocked(message, routeProfile, effectiveEncryptionMode)) {
+    throw new Error('ediel_ack_plaintext_verified_tls_route_required')
+  }
   const ackPlaintext=message.environment==='production'&&!plaintextException&&effectiveEncryptionMode!=='smime'
-    &&isEdielAckPlaintextTlsFamily(message.message_family)
-  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:message.message_family,tlsRequired:routeProfile?.tls_required,
+    &&isEdielAckPlaintextTlsFamily(receiptFamily)
+  if(ackPlaintext&&!edielAckPlaintextOverTlsAllowed({messageFamily:receiptFamily,tlsRequired:routeProfile?.tls_required,
     transportSecurityMode:routeProfile?.transport_security_mode,encryptionMode:routeProfile?.encryption_mode}))
     throw new Error('ediel_ack_plaintext_verified_tls_route_required')
   // Legacy route-level "allow unencrypted production" is never an incident
   // source. Only an exact private current capability can reserve plaintext.
-  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext)
+  if (gridOwnerUtilts && (effectiveEncryptionMode !== 'none' || effectiveCertificateId != null)) {
+    throw new Error('grid_owner_utilts_tls_required')
+  }
+  if(message.environment==='production'&&effectiveEncryptionMode!=='smime'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   if(plaintextException){
     if(!routeProfile||routeProfile.tls_required!==true||routeProfile.transport_security_mode==='needs_verification')
@@ -589,7 +599,15 @@ export async function sendEdielMessageViaSmtp(
   const edielMail = assertEdielSmtpReadiness()
   // A-SMTP-FROM: From is the Ediel mailbox address of this message lane.
   // The mailbox address is used only when the SMTP account authenticates as it.
-  const fromDecision = await resolveTransportSmtpFrom(message, { from: edielMail.from, user: edielMail.user })
+  const resolveAttemptSender = (smtp: typeof edielMail) => {
+    if (!gridOwnerUtilts) return resolveTransportSmtpFrom(message, { from: smtp.from, user: smtp.user })
+    const mailbox = routeProfile?.mailbox
+    const declared = message.sender_email?.trim().toLowerCase()
+    if (!mailbox || (declared && declared !== mailbox)) throw new Error('grid_owner_utilts_tls_required')
+    // Like a bound receipt, this route cannot move to the configured fallback.
+    return resolveBoundAckSmtpFrom(message, mailbox, smtp.user)
+  }
+  const fromDecision = await resolveAttemptSender(edielMail)
   const from = fromDecision.from
   await raiseSmtpFromFallbackAlarm(message, fromDecision).catch(() => false)
   const replyTo = edielMail.replyTo
@@ -599,7 +617,8 @@ export async function sendEdielMessageViaSmtp(
   const fileName = attachmentNameForAttempt(message, extension)
   const routeEncryptionMode = effectiveEncryptionMode
   const mimeMode = resolveSmtpMimeMode(plaintextException?'ediel-singlepart-base64':params?.smtpMimeMode, routeEncryptionMode)
-  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext)
+  if (gridOwnerUtilts && mimeMode !== 'ediel-singlepart-base64') throw new Error('grid_owner_utilts_tls_required')
+  if(message.environment==='production'&&mimeMode!=='ediel-smime-enveloped'&&!plaintextException&&!ackPlaintext&&!gridOwnerUtilts)
     throw new Error('transport_exception_actual_approved_plaintext_source_required')
   const transportIdentity = () => ({
     id: message.id, company_id: message.company_id, environment: message.environment,
@@ -696,10 +715,23 @@ export async function sendEdielMessageViaSmtp(
   let encryptedRecipients: string[] | null = null
   const recheckE73 = async () => {
     if (!checkE73 || !e73Original) return
+    if (gridOwnerUtilts) {
+      const current = await resolveSmtpRouteProfile(message)
+      if (!isDeepStrictEqual(routeProfile, current) ||
+        !isDeepStrictEqual(gridOwnerUtilts, await resolveGridOwnerUtiltsTransport(message, current))) {
+        throw new Error('grid_owner_utilts_tls_required')
+      }
+    }
     const fresh = await checkE73(e73Original, actorUserId)
     if (!isDeepStrictEqual(message, e73Original) || !e73Evidence?.authority || !fresh ||
       !isDeepStrictEqual(fresh.authority, e73Evidence.authority) || fresh.profileId !== routeProfile?.id ||
       fresh.certificateId !== effectiveCertificateId || fresh.certificateId !== e73Evidence.certificateId ||
+      (gridOwnerUtilts && (fresh.certificateId !== null || fresh.fingerprints.length !== 0 ||
+        fresh.authority.legalActorId !== gridOwnerUtilts.sender.legalActorId ||
+        fresh.authority.transportActorId !== gridOwnerUtilts.sender.transportActorId ||
+        fresh.authority.transportRelationId !== gridOwnerUtilts.sender.transportRelationId ||
+        fresh.authority.legalSender !== gridOwnerUtilts.sender.legal ||
+        fresh.authority.transportSender !== gridOwnerUtilts.sender.transport)) ||
       fresh.profileId !== e73Evidence.profileId || message.raw_payload !== e73Original.raw_payload ||
       message.id !== e73Original.id || message.receiver_email !== e73Original.receiver_email ||
       JSON.stringify(fresh.fingerprints) !== JSON.stringify(e73Evidence.fingerprints) ||
@@ -759,7 +791,7 @@ export async function sendEdielMessageViaSmtp(
             throw new Error('utilts_e73_agreement_required')
           }
           const currentMail = assertEdielSmtpReadiness()
-          const current = await resolveTransportSmtpFrom(message, { from: currentMail.from, user: currentMail.user })
+          const current = await resolveAttemptSender(currentMail)
           if (current.from !== from || currentMail.replyTo !== replyTo) throw new Error('utilts_e73_agreement_required')
           // Sender resolution may wait on the mailbox. Revalidate the sealed
           // agreement afterwards, then check local settings without more I/O.

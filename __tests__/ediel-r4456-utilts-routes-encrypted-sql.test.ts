@@ -1,10 +1,11 @@
 // r4456: TR.07, TR.11, TR.15, NY.55
-// Nya UTILTS-rutter i produktion skapas krypterade och befintliga rättas. Migreringen och databasens
+// Historiska 20270102203000. De aktuella verifierade nätägarvägarna prövas även i r4456-utilts-route-release-sql.test.ts.
 // egen materialisering körs i PGlite. Ruttläget (vyn) är en tabell som provet fyller.
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { certificateMessageScopeBlocker, certificateSubaddressScopeBlocker } from '@/lib/ediel/certificateScope'
+import { beforeNetworkTransport } from './helpers/utiltsRouteTransportMigration'
 
 type Row = Record<string, unknown>
 const schema = readFileSync('supabase/schema.sql', 'utf8')
@@ -48,7 +49,7 @@ beforeAll(async () => {
   // 20270120500000 made two edits of its own: PRODAT routes get edition 27.A from 2027-04-01.
   const guides = editions.slice(editions.indexOf("('public.gridex_materialize_company_operational_routes("))
   const [previousGuide, previousCode] = quoted(guides, 'old'), [currentGuide, currentCode] = quoted(guides, 'new')
-  await db.exec(schema.slice(start, schema.indexOf('$$;', start) + 3).replace(currentGuide, () => previousGuide).replace(currentCode, () => previousCode).replace(declaration, () => '').replace(registryValues, () => '').replace(enabled, () => quoted(later, 'old')[2])
+  await db.exec(beforeNetworkTransport(schema.slice(start, schema.indexOf('$;', start) + 3)).replace(currentGuide, () => previousGuide).replace(currentCode, () => previousCode).replace(declaration, () => '').replace(registryValues, () => '').replace(enabled, () => quoted(later, 'old')[2])
     .replace(currentInsert, () => previousInsert).replace(currentUpdate, () => previousUpdate))
   await db.exec(migration)
 }, 120_000)
