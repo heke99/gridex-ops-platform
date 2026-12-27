@@ -1,3 +1,4 @@
+import { gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { postgrestEq } from '@/lib/ediel/matching/postgrestFilter'
 import { resolveVerifiedUtiltsApplicationReference } from '@/lib/ediel/rulebook/utiltsApplicationReference'
 import { segmentComposite, segmentUntrimmedRaw, tokenizeEdifact } from '@/lib/ediel/core/edifactTokenizer'
@@ -15,9 +16,12 @@ type ScopedSelect = ReturnType<ReturnType<typeof import('@/lib/supabase/service'
 
 const keys = [
   'companyId', 'transactionId', 'legalSender', 'legalReceiver', 'mandateId', 'routeId',
-  'certificateId', 'agreementId', 'seriesId', 'periodStart', 'periodEnd',
+  'agreementId', 'seriesId', 'periodStart', 'periodEnd',
 ] as const
-type Binding = Readonly<Record<typeof keys[number], string> & {
+type TransportBinding =
+  | { certificateId: string; tlsProfileId?: never }
+  | { certificateId: null; tlsProfileId: string }
+type Binding = Readonly<Record<typeof keys[number], string> & TransportBinding & {
   environment: 'test' | 'production'
   role: 'DDQ' | 'DGI'
   requested: 'S02' | 'E66'
@@ -66,6 +70,10 @@ function locations(b: E73LocationSource) {
  * validation, agreement qualification, AV07 activation or dispatch. */
 export function reviewE73Locations(s: E73LocationScope, b: E73LocationSource | null, raw: string) {
   if (!b || !keys.every(k => clean(s[k]) && s[k] === b[k]) ||
+    s.certificateId !== b.certificateId || s.tlsProfileId !== b.tlsProfileId ||
+    (s.certificateId === null
+      ? s.environment !== 'production' || !clean(s.tlsProfileId)
+      : s.tlsProfileId !== undefined || !clean(s.certificateId)) ||
     !['test','production'].includes(s.environment) || s.environment !== b.environment ||
     s.role !== b.role || s.requested !== b.requested || s.installation !== b.installation ||
     !validUtiltsEdielIdentity(b.legalSender) || !validUtiltsEdielIdentity(b.legalReceiver) ||
@@ -185,14 +193,23 @@ function agreementTerms(scope: Binding, candidate: E73LocationSource) {
 }
 const staffBeforeRoute = Symbol('staff-before-route')
 
+// Identity only. This check grants neither rights to the metering series nor dispatch.
+export async function verifyE73TransportSender(input: {
+  companyId: string
+  legalSender: string
+  transportSender: string
+  role: 'DDQ' | 'DGI'
+}) {
+  return checkE73Sender({ ...input, environment: 'production' })
+}
+
 async function checkE73Sender(input: {
   companyId: string
   environment: 'test' | 'production'
-  actorUserId: string
   legalSender: string
   transportSender: string | typeof staffBeforeRoute
   role: 'DDQ' | 'DGI'
-}): Promise<string> {
+}) {
   const denied = new Error('utilts_e73_agreement_required')
   try {
     const { companyId, environment, legalSender, role } = input
@@ -204,6 +221,7 @@ async function checkE73Sender(input: {
     const now = new Date()
     const { identity, evidence } = await resolveCanonicalTenantEdielIdentityWithEvidence({
       companyId, environment, asOf: now.toISOString(), requireExactCounts: true, transportCalendar: 'E73',
+      requireVerifiedTransport: environment === 'production',
     })
     const transportSender = input.transportSender === staffBeforeRoute
       ? identity.transportEdielId : input.transportSender
@@ -213,17 +231,29 @@ async function checkE73Sender(input: {
       !clean(identity.legalActorId) || !clean(identity.transportActorId) ||
       identity.legalEdielId !== legalSender || identity.transportEdielId !== transportSender ||
       !identity.roleCodes.includes(marketRole)) throw denied
+    const { legalActorId, transportActorId, transportRelationId } = identity
+    const actors = { legalActorId, transportActorId, transportRelationId }
+    const { createIdentityEvaluation } = await import('@/lib/ediel/tenant/tenantEdielIdentityEvidence')
+    const at = createIdentityEvaluation(evidence.evaluatedAt, true, true, 'E73')
+    if (environment === 'production') {
+      // Reject duplicate legal records even if both state the same number.
+      const ids = evidence.records.identifiers.filter(row => at.active(row))
+      const agents = evidence.records.relations.filter(row => at.active(row))
+      if (ids.length !== 1 || ids[0].actor_id !== legalActorId || ids[0].identifier_value !== legalSender ||
+        agents.length !== (identity.representedByTransportAgent ? 1 : 0) ||
+        (agents.length === 1 && (agents[0].id !== transportRelationId ||
+          agents[0].counterparty_actor_id !== transportActorId))) throw denied
+    }
     if (identity.representedByTransportAgent === false) {
       if (identity.transportRelationId !== null || identity.transportActorId !== identity.legalActorId ||
         transportSender !== legalSender) throw denied
-      return identity.legalActorId
+      return actors
     }
     if (identity.representedByTransportAgent !== true || !identity.transportRelationId ||
       identity.transportActorId === identity.legalActorId || transportSender === legalSender) throw denied
 
     // The canonical evidence excludes agreement dates. Read only the selected
     // enabled relation for this tenant, environment and transport actor.
-    const { createIdentityEvaluation } = await import('@/lib/ediel/tenant/tenantEdielIdentityEvidence')
     const { stockholmDateForInstant } = await import('@/lib/time/stockholm')
     const { parseSourceReceiptInstant } = await import('./receivedSourceInventory')
     const { tenantDb } = await import('@/lib/supabase/tenantDb')
@@ -232,7 +262,6 @@ async function checkE73Sender(input: {
       .eq('environment', environment).eq('id', identity.transportRelationId)
       .eq('counterparty_actor_id', identity.transportActorId).eq('relation_type', EDIEL_TRANSPORT_AGENT_RELATION_TYPE)
       .eq('is_enabled', true).maybeSingle<Relation>()
-    const at = createIdentityEvaluation(evidence.evaluatedAt, true, true, 'E73')
     const today = stockholmDateForInstant(now)
     if (error || !relation || !at.active(relation) || typeof relation.edi_agreement_reference !== 'string' || !clean(relation.edi_agreement_reference) ||
       !Array.isArray(relation.mandate_roles) || !relation.mandate_roles.some((code: unknown) =>
@@ -241,7 +270,7 @@ async function checkE73Sender(input: {
         typeof day === 'string' && day <= today && parseSourceReceiptInstant(day + 'T00:00:00Z') !== null)) throw denied
     const active = evidence.records.transportIdentifiers.filter(row => at.active(row, true))
     if (active.length !== 1 || active[0].is_verified !== true || active[0].identifier_value !== transportSender) throw denied
-    return identity.legalActorId
+    return actors
   } catch {
     throw denied
   }
@@ -358,17 +387,42 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const networkActorId = owner.data.platform_market_actor_id
   const receiver = owner.data.ediel_id
   const p = profile.data
+  let transport: TransportBinding
+  if (environment === 'production') {
+    // The metering agreement authorizes a request, never S/MIME. Bind this
+    // request to the selected network's verified TLS profile instead.
+    if (route.data.market_party_role !== 'grid_owner' || route.data.counterparty_ediel_id !== receiver ||
+      p.environment_type !== 'production' || p.is_test_route === true || p.transport_type !== 'smtp' ||
+      p.sender_ediel_id === receiver || p.smtp_to !== p.receiver_email ||
+      p.receiver_certificate_id !== null || p.certificate_id !== null ||
+      (m && (m.test_flag !== 0 || m.sender_sub_address?.trim() || m.receiver_sub_address?.trim())) ||
+      m?.expected_receiver_certificate_id != null || m?.was_smime_encrypted === true || m?.cms_expected_receiver_present === true ||
+      !gridOwnerUtiltsTlsAllowed({
+        ...p, grid_owner_id: ownerId, route_scope: route.data.route_scope, route_type: route.data.route_type,
+        route_profile_id: p.id, target_system: route.data.target_system, target_email: route.data.target_email,
+        communication_route_active: route.data.is_active,
+      })) throw denied
+    transport = { certificateId: null, tlsProfileId: profileId }
+  } else {
+    if (!isEvidenceUuid(p.receiver_certificate_id)) throw denied
+    transport = { certificateId: p.receiver_certificate_id }
+  }
   // communication_routes uses ediel_environment_type. A test profile
   // has a coarse environment and may also pin one specific test lane.
   const lane = route.data.environment_type
   if (!(environment === 'production' ? lane === 'production' : ['tgt_test','agt_test','bilateral_test'].includes(lane)) ||
     (p.environment_type != null && p.environment_type !== lane)) throw denied
-  const sender = p.sender_ediel_id
+  // In production the profile names the legal party. The technical sender
+  // is independently confirmed below, including for drafts without a saved UNB.
+  const sender = environment === 'production'
+    ? (sealed ? m?.sender_ediel_id : input.expected?.sender)
+    : p.sender_ediel_id
+  if (typeof sender !== 'string' || (environment === 'production' && sender === receiver)) throw denied
   const { parseSourceReceiptInstant: instant } = await import('./receivedSourceInventory')
   const now = new Date().toISOString()
   const at = instant(now)!
   if (!isEvidenceUuid(networkActorId) || !validUtiltsEdielIdentity(receiver) || p.receiver_ediel_id !== receiver ||
-    !clean(p.receiver_email) || !isEvidenceUuid(p.receiver_certificate_id) || p.is_active !== true ||
+    !clean(p.receiver_email) || p.is_active !== true ||
     (route.data.counterparty_ediel_id != null && route.data.counterparty_ediel_id !== receiver) ||
     (route.data.target_email != null && route.data.target_email !== p.receiver_email) ||
     (p.smtp_to != null && p.smtp_to !== p.receiver_email) ||
@@ -424,7 +478,9 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   const legalSender = a.terms?.legalEdielId
   const mandateId = a.terms?.mandateId
   if (!isEvidenceUuid(mandateId)) throw denied
-  const actorId = await checkE73Sender({ companyId, environment, actorUserId, legalSender, transportSender:sender, role })
+  if (environment === 'production' && p.sender_ediel_id !== legalSender) throw denied
+  const actors = await checkE73Sender({ companyId, environment, legalSender, transportSender:sender, role })
+  const actorId = actors.legalActorId
   const meter = point.data
   const area = e73GridAreaCode(site.data.grid_area_code)
   const { e73InstallationDirection } = await import('./e73RequestCodes')
@@ -481,7 +537,7 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
     ('legalSupplier' in structure ? structure.legalSupplier : structure.legalSender) !== legalSender || structure.legalNetwork !== receiver ||
     prodatDate203(periodStart) !== prodatDate203(period.start) || prodatDate203(periodEnd) !== prodatDate203(period.end)) throw denied
   const binding: Binding = { companyId, environment, transactionId, role, requested, legalSender, legalReceiver:receiver,
-    routeId, certificateId:p.receiver_certificate_id, mandateId, seriesId:pointId, agreementId:a.id, periodStart, periodEnd,
+    routeId, ...transport, mandateId, seriesId:pointId, agreementId:a.id, periodStart, periodEnd,
     installation }
   const candidate: E73LocationSource = { ...binding, networkRole:'MDR', objectKind:'point', objectId, agency:'9',
     area, queryRight:true, receiveRight:true, routeVerified:true,
@@ -495,28 +551,34 @@ export async function assertE73RequestAgreement(input: RequestCheck) {
   // The transport profile scopes the certificate. UTILTS UNB still omits subaddresses.
   const receiverSubaddress = routeReceiverSubaddress(p)
   if (m?.receiver_sub_address != null && m.receiver_sub_address !== receiverSubaddress) throw denied
-  const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:p.receiver_certificate_id,
-    receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
-    smtpTo:p.receiver_email, ownEdielId:sender })
-  // TR.14: another valid certificate may lead only when the one on the route was skipped.
-  if (certificate?.id !== p.receiver_certificate_id &&
-    !certificate?.skippedCertificates?.some(skipped => skipped.id === p.receiver_certificate_id)) throw denied
-  const fingerprints = certificate.recipientCertificates.map(leaf => {
-    const value = leaf.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase()
-    if (!value || !/^[a-f0-9]{64}$/.test(value) || !leaf.id) throw denied
-    return leaf.id + ':' + value
-  }).sort()
-  if (!fingerprints.includes(certificate.id + ':' + certificate.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase())) throw denied
+  let fingerprints: string[] = []
+  if (transport.certificateId !== null) {
+    const certificate = await resolveOutboundRecipientCertificate({ companyId, environment, certificateId:transport.certificateId,
+      receiverEdielId:receiver, receiverSubaddress, messageFamily:'UTILTS', businessCode:'E73', routeProfileId:profileId,
+      smtpTo:p.receiver_email, ownEdielId:sender })
+    // TR.14: another valid certificate may lead only when the one on the route was skipped.
+    if (certificate?.id !== transport.certificateId &&
+      !certificate?.skippedCertificates?.some(skipped => skipped.id === transport.certificateId)) throw denied
+    fingerprints = certificate.recipientCertificates.map(leaf => {
+      const value = leaf.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase()
+      if (!value || !/^[a-f0-9]{64}$/.test(value) || !leaf.id) throw denied
+      return leaf.id + ':' + value
+    }).sort()
+    if (!fingerprints.includes(certificate.id + ':' + certificate.fingerprintSha256?.replace(/[:\s]/g,'').toLowerCase())) throw denied
+  }
   // Two independently valid approvals need not authorize the same dispatch.
   const authority = {
+    ...(environment === 'production' ? { ...actors, legalSender, transportSender: sender } : {}),
     receiverSubaddress, agreementId:a.id, sourceReference:a.source_reference, actorId, actorUserId, networkActorId, mandateId, role,
     documentId:role === 'DDQ' ? q.authorization_document_id : null, dgiSource:dgi?.source ?? null,
   }
-  const evidence = {profileId,certificateId:p.receiver_certificate_id,fingerprints,dgi,authority}
+  const evidence = { profileId, certificateId: transport.certificateId, fingerprints, dgi, authority }
   // The initial mandate check protects certificate access. A certificate or
   // bilateral lookup can finish after revocation or expiry. Re-read the same
   // DDQ mandate before releasing evidence for any stage, including retries.
   const finish = async () => {
+    if (environment === 'production' && !isDeepStrictEqual(actors,
+      await verifyE73TransportSender({ companyId, legalSender, transportSender: sender, role }))) throw denied
     if (role === 'DDQ') {
       await checkDdq({ companyId, customerId, siteId, pointId, mandateId, documentId: authority.documentId })
       const finishedAt = instant(new Date().toISOString())!
@@ -722,7 +784,7 @@ export async function staffE73Document(input: {
   if (terms.series.objectKind!=='point' || terms.series.agency!=='9' ||
     !['consumption','production','förbrukning','produktion'].includes(String(site.data.site_type ?? '').trim().toLowerCase()) ||
     terms.series.installation!==e73InstallationDirection(site.data.site_type)) throw denied
-  await checkE73Sender({companyId,actorUserId,environment,legalSender:terms.legalEdielId,
+  await checkE73Sender({companyId,environment,legalSender:terms.legalEdielId,
     transportSender:staffBeforeRoute,role:'DDQ'})
   const scope=await db.from('authorization_scopes').select('authorization_document_id')
     .eq('company_id',companyId).eq('customer_id',customerId).eq('id',mandateId).eq('status','active')
