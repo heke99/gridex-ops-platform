@@ -12836,6 +12836,7 @@ CREATE TABLE public.tenant_email_outbox (
     blocked_at timestamp with time zone,
     company_status_snapshot text,
     withdrawal_uncertain_attempt_id uuid,
+    delivery_review_id uuid,
     CONSTRAINT tenant_email_outbox_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'processing'::text, 'delivery_uncertain'::text, 'sent'::text, 'failed'::text, 'cancelled'::text, 'blocked_tenant_state'::text])))
 );
 
@@ -128894,6 +128895,46 @@ end $_$;
 COMMENT ON FUNCTION public.gridex_edit_unsigned_customer_contract_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_edit_id uuid, p_expected_updated_at timestamp with time zone, p_patch jsonb, p_acknowledge_current_terms boolean) IS 'Atomic actor/tenant-scoped unsigned proposal edit. Commercial edits author a new one-off/current-terms agreement, preserve original ledgers and revoke old links; never customer consent or mail dispatch.';
 
 --
+-- Name: gridex_email_review_attempt_v1(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.gridex_email_review_attempt_v1() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+  IF TG_TABLE_NAME='manual_email_outbox' THEN
+    -- Keep only structured transport evidence on the original protected
+    -- row, with the same lifetime. Never copy free text or message content.
+    IF TG_OP='INSERT' THEN
+      NEW.reviewed_delivery_attempts := NULL;
+    ELSE
+      NEW.reviewed_delivery_attempts := OLD.reviewed_delivery_attempts;
+      IF OLD.status='delivery_uncertain' AND NEW.status='queued' THEN
+        NEW.reviewed_delivery_attempts := coalesce(OLD.reviewed_delivery_attempts,'[]'::jsonb) ||
+          jsonb_strip_nulls(jsonb_build_object(
+            'delivery_review_id', OLD.delivery_review_id,
+            'delivery_uncertain_at', OLD.delivery_uncertain_at,
+            'delivery_status', OLD.delivery_status,
+            'attempts', OLD.attempts,
+            'provider_message_id', OLD.provider_message_id,
+            'last_error_code', CASE WHEN OLD.last_error_code='delivery_uncertain' THEN 'delivery_uncertain' END,
+            'failure_reason', CASE
+              WHEN starts_with(OLD.last_error, 'delivery_uncertain_after_provider_acceptance:') THEN 'delivery_uncertain_after_provider_acceptance'
+              WHEN OLD.last_error='Providerleveransen måste kontrolleras innan nytt försök.' THEN 'delivery_uncertain_after_stale_processing_lock'
+            END));
+      END IF;
+    END IF;
+  ELSIF NEW.email_type='withdrawal_received' THEN
+    -- Withdrawal has its own attempt ID and provider acceptance protocol.
+    NEW.delivery_review_id := NULL;
+    RETURN NEW;
+  END IF;
+  NEW.delivery_review_id := CASE WHEN NEW.status='delivery_uncertain' THEN gen_random_uuid() END;
+  RETURN NEW;
+END $$;
+
+--
 -- Name: gridex_end_contract_channel(uuid, uuid, text, uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -223009,6 +223050,8 @@ CREATE TABLE public.manual_email_outbox (
     blocked_at timestamp with time zone,
     company_status_snapshot text,
     operation_decision_snapshot jsonb,
+    delivery_review_id uuid,
+    reviewed_delivery_attempts jsonb,
     CONSTRAINT manual_email_outbox_delivery_status_check CHECK (((delivery_status IS NULL) OR (delivery_status = ANY (ARRAY['queued'::text, 'sent'::text, 'delivered'::text, 'delivery_delayed'::text, 'bounced'::text, 'complained'::text, 'failed'::text, 'suppressed'::text, 'delivery_uncertain'::text, 'blocked_tenant_state'::text])))),
     CONSTRAINT manual_email_outbox_external_recipient_check CHECK (((external_delivery = false) OR ((actual_recipient_email IS NOT NULL) AND (lower(actual_recipient_email) = lower(to_email))))),
     CONSTRAINT manual_email_outbox_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'delivery_uncertain'::text, 'blocked_tenant_state'::text])))
@@ -263410,6 +263453,12 @@ CREATE TRIGGER manual_email_outbox_multi_site_source_tg BEFORE INSERT OR UPDATE 
 CREATE TRIGGER manual_email_outbox_verified_site_owner_tg BEFORE INSERT OR UPDATE OF status, external_delivery, request_id, company_id, to_email ON public.manual_email_outbox FOR EACH ROW EXECUTE FUNCTION public.gridex_assert_verified_site_owner_for_manual_outbox();
 
 --
+-- Name: manual_email_outbox manual_email_review_attempt_before_write; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER manual_email_review_attempt_before_write BEFORE INSERT OR UPDATE ON public.manual_email_outbox FOR EACH ROW EXECUTE FUNCTION public.gridex_email_review_attempt_v1();
+
+--
 -- Name: manual_inbound_messages manual_inbound_part_custody_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -264164,6 +264213,12 @@ CREATE TRIGGER tenant_counterparty_relations_transport_agent_notice BEFORE INSER
 --
 
 CREATE TRIGGER tenant_counterparty_routes_tenant_guard BEFORE INSERT OR UPDATE ON public.tenant_counterparty_routes FOR EACH ROW EXECUTE FUNCTION public.gridex_assert_tenant_reference();
+
+--
+-- Name: tenant_email_outbox tenant_email_review_attempt_before_write; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER tenant_email_review_attempt_before_write BEFORE INSERT OR UPDATE ON public.tenant_email_outbox FOR EACH ROW WHEN (((new.status = 'delivery_uncertain'::text) OR (new.delivery_review_id IS NOT NULL))) EXECUTE FUNCTION public.gridex_email_review_attempt_v1();
 
 --
 -- Name: tenant_legal_overrides tenant_legal_overrides_immutable; Type: TRIGGER; Schema: public; Owner: -
@@ -328093,6 +328148,12 @@ GRANT ALL ON FUNCTION public.gridex_edifact_rff_value(p_raw text, p_qualifier te
 
 REVOKE ALL ON FUNCTION public.gridex_edit_unsigned_customer_contract_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_edit_id uuid, p_expected_updated_at timestamp with time zone, p_patch jsonb, p_acknowledge_current_terms boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gridex_edit_unsigned_customer_contract_v1(p_company_id uuid, p_customer_id uuid, p_contract_id uuid, p_actor_user_id uuid, p_edit_id uuid, p_expected_updated_at timestamp with time zone, p_patch jsonb, p_acknowledge_current_terms boolean) TO service_role;
+
+--
+-- Name: FUNCTION gridex_email_review_attempt_v1(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.gridex_email_review_attempt_v1() FROM PUBLIC;
 
 --
 -- Name: FUNCTION gridex_end_contract_channel(p_company_id uuid, p_offer_id uuid, p_channel text, p_actor_user_id uuid); Type: ACL; Schema: public; Owner: -
