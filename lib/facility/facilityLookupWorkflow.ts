@@ -28,6 +28,7 @@ type AtomicFacilityCompletion = {
   ok: boolean
   code?: string | null
   alreadyCompleted?: boolean
+  alreadyApplied?: boolean
   requestId: string
   customerId: string
   customerSiteId: string
@@ -120,6 +121,7 @@ function atomicResult(value: unknown): AtomicFacilityCompletion {
     ok: row.ok === true,
     code: text(row.code),
     alreadyCompleted: row.alreadyCompleted === true,
+    alreadyApplied: row.alreadyApplied === true,
     requestId: text(row.requestId) ?? '',
     customerId: text(row.customerId) ?? '',
     customerSiteId: text(row.customerSiteId) ?? '',
@@ -342,7 +344,9 @@ export async function completeFacilityLookup(input: CompleteFacilityLookupInput)
     }
   }
 
-  if (completion.alreadyCompleted) {
+  // An automatic retry returns the saved result of the original write,
+  // so alreadyCompleted can still be false when alreadyApplied is true.
+  if (completion.alreadyCompleted || completion.alreadyApplied) {
     const issue = await facilityReplyIssue(input.companyId, request)
     if (issue) throw new Error(issue.message)
   }
