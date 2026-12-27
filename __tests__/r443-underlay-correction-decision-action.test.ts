@@ -66,6 +66,8 @@ it('nekar utan behörighet, i ett annat bolag och för en annan uppgiftstyp, uta
 it('visar databasens kända avslag och döljer inte ett okänt fel', async () => {
   io.rpc.mockResolvedValue({ data: null, error: { message: 'billing_correction_invoice_not_issued' } })
   expect(await submit({})).toBe('billing_correction_invoice_not_issued')
+  io.rpc.mockResolvedValue({ data: null, error: { message: 'billing_correction_full_credit_required' } })
+  expect(await submit({ decision: 'credited', credit_reference: 'KR-000001' })).toBe('billing_correction_full_credit_required')
   io.rpc.mockResolvedValue({ data: null, error: { message: 'constructor' } })
   await expect(submit({})).rejects.toEqual({ message: 'constructor' })
 })
