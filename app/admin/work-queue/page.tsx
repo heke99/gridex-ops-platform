@@ -31,7 +31,7 @@ export const dynamic = 'force-dynamic'
 
 type ActiveCustomer = {
   id: string
-  company_id: string | null
+  company_id: string
   customer_number: string | null
   full_name: string | null
   first_name: string | null
@@ -74,6 +74,8 @@ function operationRows<T>(data: unknown, requestedCustomerIds?: readonly string[
 
 type QueueItem = {
   id: string
+  companyId: string
+  automationSource?: 'event' | 'job'
   operationId?: string | null
   taskCompanyId?: string
   isSupplyEndTask?: boolean
@@ -140,6 +142,7 @@ function rankPriority(priority: QueueItem['priority']) {
 
 type OperationEventActionRow = {
   id: string
+  company_id: string
   customer_id: string
   operation_id: string | null
   title: string
@@ -154,7 +157,7 @@ type OperationEventActionRow = {
 async function loadOperationEventActions(supabase: SupabaseClient, companyId: string | null): Promise<OperationEventActionRow[]> {
   let query = supabase
     .from('customer_operation_events')
-    .select('id, customer_id, operation_id, title, message, status, action_required, severity, action_url, occurred_at')
+    .select('id, company_id, customer_id, operation_id, title, message, status, action_required, severity, action_url, occurred_at')
     .eq('action_required', true)
     .order('occurred_at', { ascending: false })
     .limit(100)
@@ -166,6 +169,7 @@ async function loadOperationEventActions(supabase: SupabaseClient, companyId: st
 
 type OperationJobActionRow = {
   id: string
+  company_id: string
   customer_id: string
   operation_id: string | null
   job_type: string
@@ -177,7 +181,7 @@ type OperationJobActionRow = {
 async function loadOperationJobActions(supabase: SupabaseClient, companyId: string | null): Promise<OperationJobActionRow[]> {
   let query = supabase
     .from('customer_operation_jobs')
-    .select('id, customer_id, operation_id, job_type, status, last_error, created_at')
+    .select('id, company_id, customer_id, operation_id, job_type, status, last_error, created_at')
     .or(OPERATION_NON_TERMINAL_STATUS_FILTER)
     .order('created_at', { ascending: false })
     .limit(100)
@@ -212,12 +216,23 @@ async function loadCustomersByIds(supabase: SupabaseClient, companyId: string | 
   return rows
 }
 
-// OPS-1711-65: the summary and a direct read can return the same source object;
-// merge its representations by source and ID before grouping by operation.
+// An operation ID can be reused by different customers, even in one company.
+function operationKey(companyId: string, customerId: string, operationId?: string | null) {
+  return companyId && customerId && textValue(operationId)
+    ? JSON.stringify(['operation', companyId, customerId, operationId])
+    : null
+}
+
+function sourceKey(item: QueueItem) {
+  return JSON.stringify(['source', item.companyId, item.customerId, item.source, item.id])
+}
+
+// OPS-1711-65: merge summary and direct reads of the same customer's source
+// object before grouping by operation.
 function mergeSourceRepresentations(items: QueueItem[]): QueueItem[] {
   const bySource = new Map<string, QueueItem>()
   for (const item of items) {
-    const key = `${item.source}:${item.id}`
+    const key = sourceKey(item)
     const current = bySource.get(key)
     bySource.set(key, current ? { ...current, ...item, operationId: item.operationId ?? current.operationId } : item)
   }
@@ -227,9 +242,7 @@ function mergeSourceRepresentations(items: QueueItem[]): QueueItem[] {
 function consolidateActionItems(items: QueueItem[]): QueueItem[] {
   const byOperation = new Map<string, QueueItem>()
   for (const item of mergeSourceRepresentations(items).filter(isOperationActionRequired)) {
-    // Resources with the same operation id are one business chain. Legacy rows
-    // without a correlation id stay visible rather than hiding another action.
-    const key = item.operationId ? `operation:${item.operationId}` : `${item.source}:${item.id}`
+    const key = operationKey(item.companyId, item.customerId, item.operationId) ?? sourceKey(item)
     const current = byOperation.get(key)
     // Priority decides first; time only breaks ties between equal priorities, so a
     // newer normal action cannot hide an older critical blocker (OPS-1711-66).
@@ -296,17 +309,17 @@ async function loadActiveCustomers(supabase: SupabaseClient, companyId: string |
   return customerRows(data, companyId)
 }
 
-async function safeRows<T>(
+async function safeRows<T extends Record<string, unknown>>(
   supabase: SupabaseClient,
   table: string,
   companyId: string | null,
   select: string,
   filters: CountFilter[],
-  customerIds: string[],
+  customersById: ReadonlyMap<string, ActiveCustomer>,
   limit = 50,
 ): Promise<T[]> {
-  if (customerIds.length === 0) return []
-
+  if (!customersById.size) return []
+  const customerIds = [...customersById.keys()]
   let query = supabase
     .from(table)
     .select(select)
@@ -330,6 +343,7 @@ async function safeRows<T>(
   const { data, error } = await query
   if (error) throw error
   return operationRows<T>(data, customerIds)
+    .filter(row => customersById.get(String(row.customer_id))?.company_id === row.company_id)
 }
 
 export default async function AdminWorkQueuePage() {
@@ -369,9 +383,15 @@ export default async function AdminWorkQueuePage() {
     ...operationJobRows.map((row) => row.customer_id),
   ])]), 'WORK_QUEUE_ACTION_CUSTOMERS_UNAVAILABLE')
   const operationCustomersById = new Map(operationEventCustomers.map((customer) => [customer.id, customer]))
-  let activeCustomers: ActiveCustomer[] = []
-  const items: QueueItem[] = dbQueueRows.map((row) => ({
+  const activeCustomers = await readRows(() => loadActiveCustomers(supabase, companyId, isPlatformAdmin), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
+  const customersById = new Map(activeCustomers.map((customer) => [customer.id, customer]))
+  const items: QueueItem[] = dbQueueRows.filter(row => {
+    // The summary can include customers outside the limited direct read.
+    const customer = customersById.get(row.customerId) ?? operationCustomersById.get(row.customerId)
+    return !customer || customer.company_id === row.companyId
+  }).map((row) => ({
     id: row.id,
+    companyId: row.companyId,
     taskCompanyId: row.source === 'Ärende' ? row.companyId : undefined,
     source: row.source,
     customerId: row.customerId,
@@ -389,11 +409,16 @@ export default async function AdminWorkQueuePage() {
     actionLabel: row.actionLabel,
   }))
 
+  const operationsWithEvent = new Set<string>()
   for (const event of operationEventRows) {
     const customer = operationCustomersById.get(event.customer_id)
-    if (!customer) continue
+    if (!customer || event.company_id !== customer.company_id) continue
+    const key = operationKey(customer.company_id, customer.id, event.operation_id)
+    if (key) operationsWithEvent.add(key)
     items.push({
       id: event.id,
+      automationSource: 'event',
+      companyId: customer.company_id,
       operationId: event.operation_id,
       source: isPlatformAdmin ? 'Automation' : 'Uppföljning',
       customerId: customer.id,
@@ -410,13 +435,15 @@ export default async function AdminWorkQueuePage() {
     })
   }
 
-  const operationIdsWithEvent = new Set(operationEventRows.map((event) => event.operation_id).filter((value): value is string => Boolean(value)))
   for (const job of operationJobRows) {
-    if (job.operation_id && operationIdsWithEvent.has(job.operation_id)) continue
     const customer = operationCustomersById.get(job.customer_id)
-    if (!customer) continue
+    if (!customer || job.company_id !== customer.company_id) continue
+    const key = operationKey(customer.company_id, customer.id, job.operation_id)
+    if (key && operationsWithEvent.has(key)) continue
     items.push({
       id: job.id,
+      automationSource: 'job',
+      companyId: customer.company_id,
       operationId: job.operation_id,
       source: isPlatformAdmin ? 'Automation' : 'Uppföljning',
       customerId: customer.id,
@@ -434,45 +461,41 @@ export default async function AdminWorkQueuePage() {
     })
   }
 
-  activeCustomers = await readRows(() => loadActiveCustomers(supabase, companyId, isPlatformAdmin), 'WORK_QUEUE_CUSTOMERS_UNAVAILABLE')
-  const customerIds = activeCustomers.map((customer) => customer.id)
-  const customersById = new Map(activeCustomers.map((customer) => [customer.id, customer]))
-
   const [blockers, infoRequests, gridOwnerRequests, facilityRequests, operationTasks, switchRequests] = await Promise.all([
     safeRows<Record<string, unknown>>(
       supabase,
       'customer_blockers',
       companyId,
-      'id, customer_id, blocker_type, severity, status, title, description, created_at',
+      'id, company_id, customer_id, blocker_type, severity, status, title, description, created_at',
       [{ column: 'status', op: 'in', value: ['open', 'pending_review', 'action_required'] }],
-      customerIds,
+      customersById,
       80,
     ),
     safeRows<Record<string, unknown>>(
       supabase,
       'customer_info_requests',
       companyId,
-      `id, customer_id, operation_id, request_type, target_party_type, target_party_name, status, ediel_message_id, created_at${isPlatformAdmin ? ', blocker_reason, notes' : ''}`,
+      `id, company_id, customer_id, operation_id, request_type, target_party_type, target_party_name, status, ediel_message_id, created_at${isPlatformAdmin ? ', blocker_reason, notes' : ''}`,
       [{ column: 'status', op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }],
-      customerIds,
+      customersById,
       80,
     ),
     safeRows<Record<string, unknown>>(
       supabase,
       'grid_owner_data_requests',
       companyId,
-      `id, customer_id, operation_id, request_scope, status, created_at${isPlatformAdmin ? ', failure_reason, notes' : ''}`,
+      `id, company_id, customer_id, operation_id, request_scope, status, created_at${isPlatformAdmin ? ', failure_reason, notes' : ''}`,
       [{ column: 'status', op: 'in', value: ['pending', 'sent', 'failed'] }],
-      customerIds,
+      customersById,
       50,
     ),
     safeRows<Record<string, unknown>>(
       supabase,
       'grid_owner_information_requests',
       companyId,
-      `id, customer_id, customer_site_id, operation_id, request_type, status, dispatch_status, dispatch_error_code, channel, outbound_request_id, ediel_message_id, created_at, updated_at`,
+      `id, company_id, customer_id, customer_site_id, operation_id, request_type, status, dispatch_status, dispatch_error_code, channel, outbound_request_id, ediel_message_id, created_at, updated_at`,
       [{ column: 'status', op: 'or', value: OPERATION_NON_TERMINAL_STATUS_FILTER }],
-      customerIds,
+      customersById,
       80,
     ),
     safeRows<Record<string, unknown>>(
@@ -481,16 +504,16 @@ export default async function AdminWorkQueuePage() {
       companyId,
       'id, company_id, customer_id, task_type, status, priority, title, description, created_at, due_at',
       [{ column: 'status', op: 'or', value: `status.in.(${WORK_QUEUE_TASK_STATUSES.join(',')}),and(task_type.eq.${SUPPLY_END_TASK_TYPE},status.in.(${ACTIVE_SUPPLY_END_TASK_STATUSES.join(',')}))` }],
-      customerIds,
+      customersById,
       80,
     ),
     safeRows<Record<string, unknown>>(
       supabase,
       'supplier_switch_requests',
       companyId,
-      'id, customer_id, operation_id, status, request_type, created_at',
+      'id, company_id, customer_id, operation_id, status, request_type, created_at',
       [{ column: 'status', op: 'in', value: ['draft', 'ready', 'queued', 'submitted', 'accepted', 'pending', 'open'] }],
-      customerIds,
+      customersById,
       50,
     ),
   ].map(promise => readRows(() => promise, 'WORK_QUEUE_DETAILS_UNAVAILABLE')))
@@ -502,6 +525,7 @@ export default async function AdminWorkQueuePage() {
     items.push({
       id: String(row.id),
       source: 'Saknas',
+      companyId: customer.company_id,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: textValue(row.title) ?? taskTypeLabel(row.blocker_type),
@@ -543,6 +567,7 @@ export default async function AdminWorkQueuePage() {
       id: String(row.id),
       operationId: textValue(row.operation_id),
       source: 'Uppgiftsbegäran',
+      companyId: customer.company_id,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: processState?.title ?? (isOperationActionRequired({ status }) ? 'Uppgiftsbegäran behöver åtgärd' : `Väntar på ${target}`),
@@ -564,6 +589,7 @@ export default async function AdminWorkQueuePage() {
       id: String(row.id),
       operationId: textValue(row.operation_id),
       source: 'Nätägare',
+      companyId: customer.company_id,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: 'Begäran till nätägare',
@@ -601,6 +627,7 @@ export default async function AdminWorkQueuePage() {
       id: String(row.id),
       operationId: textValue(row.operation_id),
       source: 'Nätägaruppgifter',
+      companyId: customer.company_id,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: failed || reviewRequired ? 'Nätägarbegäran behöver granskning' : waiting ? 'Väntar på anläggningssvar' : 'Nätägarbegäran redo att skickas',
@@ -620,7 +647,8 @@ export default async function AdminWorkQueuePage() {
     items.push({
       id: String(row.id),
       source: 'Ärende',
-      taskCompanyId: row.company_id === customer.company_id ? customer.company_id ?? undefined : undefined,
+      companyId: customer.company_id,
+      taskCompanyId: customer.company_id,
       isSupplyEndTask: row.task_type === SUPPLY_END_TASK_TYPE,
       finalInvoice: row.task_type === SUPPLY_END_TASK_TYPE ? finalInvoiceDeadline(row.due_at) : null,
       customerId: customer.id,
@@ -642,6 +670,7 @@ export default async function AdminWorkQueuePage() {
       id: String(row.id),
       operationId: textValue(row.operation_id),
       source: 'Leverantörsbyte',
+      companyId: customer.company_id,
       customerId: customer.id,
       customerLabel: customerLabel(customer),
       title: 'Leverantörsbyte behöver uppföljning',
@@ -869,7 +898,7 @@ export default async function AdminWorkQueuePage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
                   {sortedItems.map((item) => (
-                    <tr key={`${item.source}-${item.id}`} className="hover:bg-slate-50">
+                    <tr key={`${item.automationSource ?? item.source}-${item.id}`} className="hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <div className="font-bold text-slate-950">{item.customerLabel}</div>
                         <p className="mt-1 text-xs text-slate-600">{formatDate(item.createdAt)}</p>
