@@ -76,7 +76,7 @@ beforeAll(async () => {
     await query('INSERT INTO customer_contracts VALUES ($1,$2,$3,$4,$4,$5)', [id, a, owner, site, meter])
   await submit(old)
   await submit(closed, a, owner, true)
-  await db.exec(readFileSync('supabase/migrations/20270120679091_portal_withdrawal_hold.sql', 'utf8'))
+  await db.exec(readFileSync('supabase/migrations/20270120679100_portal_withdrawal_hold.sql', 'utf8'))
 }, 30000)
 afterAll(async () => {
   await db.close()
