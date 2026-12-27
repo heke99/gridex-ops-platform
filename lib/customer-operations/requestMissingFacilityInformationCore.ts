@@ -43,6 +43,7 @@ import {
 } from '@/lib/customers/poaReadiness'
 import {
   MANUAL_POA_SELECT,
+  inspectManualRequestOutbox,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   poaScopeAllows,
@@ -1055,11 +1056,33 @@ export async function requestMissingFacilityInformation(
   let emailOutboxId: string | null = null
   let alreadyQueued = false
 
-  // Existing outbox rows for this request decide whether a new e-mail may be
-  // queued. Only a queued/sending row means "already queued"; a sent, failed,
-  // blocked or uncertain row never silently masks the review signal.
-  const existingOutbox = await readRequestOutboxRows({ companyId: input.companyId, requestId })
-  let activeOutbox = existingOutbox.find((row) => ACTIVE_OUTBOX_STATUSES.has(String(row.status)))
+  // The worker persists the receipt before updating the request. A retry of
+  // this lookup must not open another provider key in that gap, or if the
+  // projection failed or the request is held for an independent review.
+  const requestStatus = clean(request.status) ?? ''
+  const recipientResolution = resolveManualRecipient(contact)
+  const { existingOutbox, originals, receipt, issue } = await inspectManualRequestOutbox({
+    companyId: input.companyId, requestId, request, poaId: clean(poa.id),
+    recipient: recipientResolution.selected_to_email ?? contact.email, atSend: false,
+  })
+  if (receipt) {
+    const unconfirmed = !clean(receipt.provider_message_id) && !clean(receipt.sent_at) && !CONVERSATION_STATUSES.has(requestStatus)
+    const held = issue.code === 'delivery_failed' || unconfirmed || requestStatus === 'needs_review' || existingOutbox.some(row => row.status === 'delivery_uncertain')
+    if (held) {
+      return {
+        status: 'needs_review', requestId, caseReference, channel: 'manual_email',
+        emailOutboxId: clean(receipt.id), poaId: clean(poa.id),
+        nextAction: issue, blockers: [issue],
+      }
+    }
+    return {
+      status: 'waiting_manual_response', requestId, caseReference, channel: 'manual_email',
+      emailOutboxId: clean(receipt.id), poaId: clean(poa.id),
+      nextAction: { code: 'manual_request_in_progress', message: 'Begäran är redan skickad till nätägaren. Invänta svar.' },
+      blockers: [],
+    }
+  }
+  let activeOutbox = originals.find((row) => ACTIVE_OUTBOX_STATUSES.has(String(row.status)))
   const activeAttachments = Array.isArray(activeOutbox?.attachments) ? activeOutbox.attachments as JsonRecord[] : []
   const staleAttachment = activeAttachments.some((attachment) => String(attachment.kind ?? '').startsWith('power_of_attorney')
     && (clean(attachment.poa_id) !== clean(poa.id) || (attachment.poa_evidence_fingerprint && attachment.poa_evidence_fingerprint !== poaMailEvidenceFingerprint(poa))))
@@ -1076,7 +1099,6 @@ export async function requestMissingFacilityInformation(
     }
     activeOutbox = undefined
   }
-  const requestStatus = clean(request.status) ?? ''
   if (!activeOutbox && CONVERSATION_STATUSES.has(requestStatus)) {
     // The grid owner already has this request; the follow-up watchdog owns
     // reminders. Never queue a duplicate from a repeated trigger.
@@ -1102,7 +1124,6 @@ export async function requestMissingFacilityInformation(
     }
   }
 
-  const recipientResolution = resolveManualRecipient(contact)
   if (!activeOutbox && !recipientResolution.externally_sendable && (recipientResolution.environment === 'production' || !recipientResolution.selected_to_email)) {
     const code = recipientResolution.environment === 'production' ? 'production_safe_recipient_override' : 'manual_ops_environment_not_production'
     const message = recipientResolution.environment === 'production'
@@ -1324,21 +1345,6 @@ export async function requestMissingFacilityInformation(
 
 const ACTIVE_OUTBOX_STATUSES: ReadonlySet<string> = new Set(['queued', 'sending'])
 const CONVERSATION_STATUSES: ReadonlySet<string> = new Set(['manual_email_sent', 'waiting_manual_response', 'manual_response_received'])
-
-async function readRequestOutboxRows(input: { companyId: string; requestId: string }): Promise<JsonRecord[]> {
-  const { data, error } = await supabaseService
-    .from('manual_email_outbox')
-    .select('id,status,idempotency_key,to_email,created_at,attachments')
-    .eq('company_id', input.companyId)
-    .eq('request_id', input.requestId)
-    .order('created_at', { ascending: false })
-    .limit(50)
-  if (error) {
-    if (missingSchema(error)) return []
-    throw error
-  }
-  return Array.isArray(data) ? (data as JsonRecord[]) : data ? [data as JsonRecord] : []
-}
 
 async function patchSiteNextAction(input: {
   companyId: string

@@ -7,6 +7,7 @@
 // the provider is called.
 
 import { supabaseService } from '@/lib/supabase/service'
+import { tenantSelect } from '@/lib/supabase/tenantQuery'
 import { derivePowerOfAttorneyLifecycleStatus } from '@/lib/customers/poaReadiness'
 import { resolveCurrentInfoRequestScopeAuthorization } from '@/lib/onboarding/infoRequestAuthorization'
 import { powerOfAttorneyCoverageFromScopes } from '@/lib/operations/powerOfAttorneyWorkflow'
@@ -149,6 +150,77 @@ export async function readPowerOfAttorneyForSend(input: { companyId: string; poa
 export const MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE = 'current_supplier_contract_information_request'
 
 const record = (value: unknown): JsonRecord => value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
+
+const NEGATIVE_DELIVERIES = new Set(['failed', 'bounced', 'suppressed', 'complained'])
+
+export function isManualFacilityFollowUp(row: JsonRecord): boolean {
+  return Boolean(clean(record(row.recipient_resolution).follow_up_kind) ||
+    clean(row.idempotency_key)?.startsWith('manual-facility-follow-up:'))
+}
+
+type RequestOutboxCheck = {
+  companyId: string
+  requestId: string
+  request: JsonRecord
+  recipient: string
+  poaId: string | null
+  atSend: boolean
+}
+
+// The contact can change between queueing and transport. Check the same
+// request, original dispatches and final recipient at both points.
+export async function inspectManualRequestOutbox(input: RequestOutboxCheck) {
+  const existingOutbox = await readRequestOutboxRows(input)
+  const originals = existingOutbox.filter(row => !isManualFacilityFollowUp(row))
+  const reply = record(record(input.request.metadata).counterparty_reply)
+  for (const receipt of originals) {
+    if (receipt.status !== 'sent') continue
+    const address = clean(receipt.actual_recipient_email) ?? clean(receipt.to_email)
+    if (address && address.toLowerCase() !== input.recipient.toLowerCase()) continue
+    const failed = NEGATIVE_DELIVERIES.has(String(receipt.delivery_status))
+    // A negative delivery notice requires contact review. Resolving a
+    // separate reply or replacing a POA cannot undo that notice.
+    if (!failed && reply.requires_review === false) {
+      // Only a replacement for the rejected POA or an operator's resolution
+      // of a later reply may authorize another send to this same contact.
+      const reviewedAt = Date.parse(String(reply.reviewed_at))
+      if (clean(reply.reviewed_by) && (clean(reply.resolution_note)?.length ?? 0) >= 8 &&
+          reviewedAt <= Date.now() && Date.parse(String(receipt.sent_at)) < reviewedAt) continue
+      if (input.poaId && reply.resolved_with_poa_id === input.poaId && clean(reply.poa_id) && reply.poa_id !== input.poaId) {
+        // Check the archived POA id without fetching a previous attachment.
+        const evidence = await tenantSelect(input.companyId, 'manual_email_outbox', 'id')
+          .eq('request_id', input.requestId).eq('id', receipt.id).eq('status', 'sent')
+          .eq('attachments->0->>poa_id', reply.poa_id).maybeSingle()
+        if (evidence.error) throw evidence.error
+        if (evidence.data) continue
+      }
+    }
+    const issue = failed
+      ? { code: 'delivery_failed', message: 'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.' }
+      : { code: 'manual_email_not_queued', message: 'Ett tidigare utskick finns registrerat. Granska ärendet innan nytt utskick.' }
+    return { existingOutbox, originals, receipt, issue }
+  }
+  return { existingOutbox, originals, receipt: null, issue: null }
+}
+
+async function readRequestOutboxRows(input: RequestOutboxCheck): Promise<JsonRecord[]> {
+  const rows: JsonRecord[] = []
+  const pageSize = 50
+  const columns = 'id,status,delivery_status,provider_message_id,idempotency_key,to_email,actual_recipient_email,recipient_resolution,sent_at,created_at'
+  // An old original still counts even after later reminders. Read in a
+  // stable order across pages, including rows created at the same instant.
+  for (;;) {
+    let query = tenantSelect(input.companyId, 'manual_email_outbox', input.atSend ? columns : columns + ',attachments')
+      .eq('request_id', input.requestId)
+    if (input.atSend) query = query.eq('status', 'sent')
+    const { data, error } = await query.order('created_at', { ascending: true })
+      .order('id', { ascending: true }).range(rows.length, rows.length + pageSize - 1)
+    if (error) throw error
+    const page = (data ?? []) as unknown as JsonRecord[]
+    rows.push(...page)
+    if (page.length < pageSize) return rows.reverse()
+  }
+}
 
 export function isManualSupplierInformationRequest(request: JsonRecord): boolean {
   return request.request_type === MANUAL_SUPPLIER_INFORMATION_REQUEST_TYPE || record(request.metadata).target_party === 'current_supplier'

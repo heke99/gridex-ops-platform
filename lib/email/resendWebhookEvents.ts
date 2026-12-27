@@ -434,14 +434,10 @@ const DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES = [
   'waiting_manual_response',
 ]
 
-async function flagRequestDeliveryFailed(
-  companyId: string, requestId: string, outboxId: string, providerMessageId: string, sentAt: unknown, message: string | null,
-  retries = 2,
-): Promise<'pending' | void> {
-  const now = new Date().toISOString()
-  const tenantMessage =
-    'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
+const DELIVERY_LINKS = ['manual_email_outbox_id', 'manual_email_provider_message_id', 'manual_email_sent_at',
+  'last_follow_up_outbox_id', 'last_follow_up_provider_message_id', 'last_follow_up_sent_at']
 
+async function readDeliveryRequest(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
     .select('id,company_id,customer_id,customer_site_id,metadata,status,dispatch_status,dispatch_error_code,last_error_code,updated_at')
@@ -452,7 +448,17 @@ async function flagRequestDeliveryFailed(
     if (isMissingSchema(error)) return
     throw error
   }
-  const request = (data as Record<string, unknown> | null) ?? null
+  return (data as Record<string, unknown> | null) ?? null
+}
+
+async function flagRequestDeliveryFailed(
+  companyId: string, requestId: string, outboxId: string, providerMessageId: string, sentAt: unknown, message: string | null,
+  retries = 2,
+): Promise<'pending' | void> {
+  const now = new Date().toISOString()
+  const tenantMessage =
+    'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
+  const request = await readDeliveryRequest(companyId, requestId)
   if (!request) return
 
   const baseMetadata =
@@ -488,8 +494,14 @@ async function flagRequestDeliveryFailed(
   const alreadyFlaggedByDeliveryFailure = request.status === 'needs_review' &&
     ((request.dispatch_status === 'failed' && request.last_error_code === 'delivery_failed') ||
       (request.last_error_code == null && baseMetadata.delivery_failed === true))
+  if (!alreadyFlaggedByDeliveryFailure && !DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
+  const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
+  const siteResult = siteId ? await supabaseService.from('customer_sites')
+    .select('id,customer_id,facility_data_status,updated_at')
+    .eq('company_id', companyId).eq('id', siteId).maybeSingle() : null
+  if (siteResult?.error) throw siteResult.error
+  const site = siteResult?.data
   if (!alreadyFlaggedByDeliveryFailure) {
-    if (!DELIVERY_FAILURE_FLAGGABLE_REQUEST_STATUSES.includes(String(request.status ?? ''))) return
     const changed = await flagRequestRow(companyId, requestId, request, baseMetadata, message ?? tenantMessage, now)
     if (changed === null) return
     if (!changed) {
@@ -504,16 +516,43 @@ async function flagRequestDeliveryFailed(
     }
   }
 
-  const siteId = typeof request.customer_site_id === 'string' ? request.customer_site_id : null
-  if (siteId) {
+  if (siteId && site && (!site.customer_id || !request.customer_id || site.customer_id === request.customer_id)) {
+    const stillCurrent = async () => {
+      const current = await readDeliveryRequest(companyId, requestId)
+      const metadata = current?.metadata as Record<string, unknown> | null
+      return current?.status === 'needs_review' && current.customer_site_id === siteId && current.customer_id === request.customer_id &&
+        ((current.dispatch_status === 'failed' && current.last_error_code === 'delivery_failed') ||
+          (current.last_error_code == null && metadata?.delivery_failed === true)) &&
+        DELIVERY_LINKS.every(key => metadata?.[key] === baseMetadata[key])
+    }
+    if (!await stillCurrent()) return
     // The webhook is acknowledged only when the site follow-up is stored too;
     // a failure here surfaces as a 5xx so Resend redelivers the event.
-    const siteUpdate = await supabaseService
-      .from('customer_sites')
-      .update({ facility_data_status: 'needs_review', next_action: tenantMessage, updated_at: now })
-      .eq('company_id', companyId)
-      .eq('id', siteId)
+    const updateSite = () => {
+      const update = supabaseService.from('customer_sites')
+        .update({ facility_data_status: 'needs_review', next_action: tenantMessage, updated_at: now })
+        .eq('company_id', companyId).eq('id', siteId)
+      return site.customer_id ? update.eq('customer_id', site.customer_id) : update
+    }
+    let update = updateSite()
+    if (site.updated_at) update = update.eq('updated_at', site.updated_at)
+    if (site.facility_data_status) update = update.eq('facility_data_status', site.facility_data_status)
+    // On redelivery the request was flagged by the first attempt. A newer
+    // site decision can have landed while that attempt's site write failed.
+    if (alreadyFlaggedByDeliveryFailure && request.updated_at && site.updated_at) {
+      update = update.lte('updated_at', request.updated_at)
+    }
+    const siteUpdate = await update.select('id')
     if (siteUpdate.error) throw siteUpdate.error
+    // The sender can still be writing "waiting" for this very receipt.
+    // Only that exact projection may be replaced after a version conflict.
+    const sentVersion = baseMetadata[`${latest}_sent_at`]
+    if (!siteUpdate.data?.length && latestOutbox === outboxId && latestReceipt === providerMessageId &&
+        typeof sentVersion === 'string' && Number.isFinite(Date.parse(sentVersion)) && await stillCurrent()) {
+      const pending = await updateSite().eq('updated_at', sentVersion).eq('facility_data_status', 'waiting_manual_response')
+        .eq('next_action', 'Väntar på svar från nätägaren.')
+      if (pending.error) throw pending.error
+    }
   }
 }
 
@@ -540,8 +579,7 @@ async function flagRequestRow(
     .eq('id', requestId)
     .eq('status', request.status)
   if (request.updated_at) dispatch = dispatch.eq('updated_at', request.updated_at)
-  for (const key of ['manual_email_outbox_id', 'manual_email_provider_message_id', 'manual_email_sent_at',
-    'last_follow_up_outbox_id', 'last_follow_up_provider_message_id', 'last_follow_up_sent_at']) {
+  for (const key of DELIVERY_LINKS) {
     const column = `metadata->>${key}`
     dispatch = baseMetadata[key] == null ? dispatch.is(column, null) : dispatch.eq(column, baseMetadata[key])
   }

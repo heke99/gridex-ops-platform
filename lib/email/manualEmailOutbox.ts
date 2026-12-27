@@ -4,6 +4,8 @@ import type { EmailAttachment } from '@/lib/email/providers/types'
 import { isEdielReservedSender, resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
+  inspectManualRequestOutbox,
+  isManualFacilityFollowUp,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   readPowerOfAttorneyForSend,
@@ -133,6 +135,16 @@ function guardRequestVersion(update: TenantUpdateQuery, request: JsonRecord, rev
   return guarded
 }
 
+// Read the projection versions before transport. A decision entered while
+// the provider is responding must not be overwritten when the receipt lands.
+async function readProjectionVersion(companyId: string, table: 'customer_sites' | 'customers', id: unknown) {
+  if (!id) return null
+  const columns = table === 'customer_sites' ? 'id,customer_id,facility_data_status,updated_at' : 'id,updated_at'
+  const result = await tenantSelect(companyId, table, columns).eq('id', id).maybeSingle()
+  if (result.error) throw result.error
+  return result.data as unknown as JsonRecord | null
+}
+
 async function advanceLinkedRequest(input: {
   companyId: string
   requestId: string | null
@@ -141,6 +153,8 @@ async function advanceLinkedRequest(input: {
   followUpKind?: string | null
   approvedReviewId: string | null
   requestAtSend: JsonRecord | null
+  siteAtSend: JsonRecord | null
+  customerAtSend: JsonRecord | null
 }, retries = 2): Promise<void> {
   if (!input.requestId) return
   const current = await readRequest(input.companyId, input.requestId)
@@ -151,6 +165,7 @@ async function advanceLinkedRequest(input: {
   // A concurrent reply or another dispatch owns its own decision. A simple
   // schedule or note change can be merged on a fresh version of this request.
   if (DISPATCH_LINKS.some(key => previous?.[key] !== baseMetadata[key])) return
+  if (current.customer_site_id !== input.requestAtSend?.customer_site_id || current.customer_id !== input.requestAtSend?.customer_id) return
   const reviewed = isReviewedDelivery(current, input.outboxId, input.approvedReviewId)
   // The original hold may have been projected while the approved attempt
   // was already in transport. Its exact ID still identifies the review.
@@ -210,25 +225,38 @@ async function advanceLinkedRequest(input: {
   const siteId = clean(current.customer_site_id)
   const supplierInformation = isManualSupplierInformationRequest(current)
   const waitingMessage = supplierInformation ? 'Väntar på avtalsuppgifter från nuvarande elhandlare.' : 'Väntar på svar från nätägaren.'
-  if (siteId) {
-    const siteUpdate = await supabaseService
-      .from('customer_sites')
-      .update({ ...(supplierInformation ? {} : { facility_data_status: 'waiting_manual_response' }), next_action: waitingMessage, updated_at: now })
-      .eq('company_id', input.companyId)
-      .eq('id', siteId)
-      .select('id')
-    if (siteUpdate.error) throw siteUpdate.error
-    if (!siteUpdate.data?.length) throw new Error('Anläggningen för nätägarärendet saknas i samma tenant.')
+  if (siteId || customerId) {
+    const linked = await readRequest(input.companyId, input.requestId)
+    const meta = jsonObject(linked?.metadata)
+    const key = input.followUpKind ? 'last_follow_up' : 'manual_email'
+    if (!linked || linked.customer_site_id !== current.customer_site_id || linked.customer_id !== current.customer_id ||
+        !(linked.status === 'waiting_manual_response' || (input.followUpKind && isPartialManualSupplierReply(linked))) ||
+        meta?.[`${key}_outbox_id`] !== input.outboxId || meta?.[`${key}_provider_message_id`] !== input.providerMessageId ||
+        meta?.[`${key}_sent_at`] !== now) return
   }
-  if (customerId) {
-    const customerUpdate = await supabaseService
-      .from('customers')
-      .update({ next_action: waitingMessage, updated_at: now })
-      .eq('company_id', input.companyId)
-      .eq('id', customerId)
-      .select('id')
+  let siteChanged = false
+  if (siteId) {
+    const site = input.siteAtSend
+    if (!site || (site.customer_id && customerId && site.customer_id !== customerId)) throw new Error('Anläggningen för nätägarärendet saknas i samma tenant.')
+    let update = tenantUpdate(input.companyId, 'customer_sites', {
+      ...(supplierInformation ? {} : { facility_data_status: 'waiting_manual_response' }), next_action: waitingMessage, updated_at: now,
+    }).eq('id', siteId)
+    if (site.customer_id) update = update.eq('customer_id', site.customer_id)
+    if (site.updated_at) update = update.eq('updated_at', site.updated_at)
+    if (site.facility_data_status) update = update.eq('facility_data_status', site.facility_data_status)
+    const siteUpdate = await update.select('id')
+    if (siteUpdate.error) throw siteUpdate.error
+    siteChanged = !siteUpdate.data?.length
+  }
+  if (customerId && !siteChanged) {
+    const customer = input.customerAtSend
+    if (!customer) throw new Error('Kunden för nätägarärendet saknas i samma tenant.')
+    // The site trigger can already have refreshed the customer's summary.
+    // Keep that summary or any newer operator decision on a version conflict.
+    let update = tenantUpdate(input.companyId, 'customers', { next_action: waitingMessage, updated_at: now }).eq('id', customerId)
+    if (customer.updated_at) update = update.eq('updated_at', customer.updated_at)
+    const customerUpdate = await update.select('id')
     if (customerUpdate.error) throw customerUpdate.error
-    if (!customerUpdate.data?.length) throw new Error('Kunden för nätägarärendet saknas i samma tenant.')
   }
   if (supplierInformation && clean(baseMetadata.customer_info_request_id)) {
     const cir = await supabaseService.from('customer_info_requests').update({ status: 'waiting_response', sent_at: now, updated_at: now })
@@ -244,8 +272,22 @@ async function markLinkedRequestFailed(input: {
   errorCode: string
   message: string
   uncertain?: { id: string; reviewId: string | null }
+  priorReceiptRequest?: JsonRecord | null
 }) {
   if (!input.requestId) return
+  if (input.priorReceiptRequest) {
+    // The earlier receipt and any error linking it still belong to the
+    // original send. Only return this queued request to contact review.
+    const queued = input.priorReceiptRequest
+    if (queued.status !== 'manual_email_queued') return
+    const hold = tenantUpdate(input.companyId, 'grid_owner_information_requests', {
+      status: 'needs_review', dispatch_status: 'failed',
+      last_error_code: input.errorCode, last_error_message: input.message, updated_at: new Date().toISOString(),
+    }).eq('id', input.requestId)
+    const result = await guardRequestVersion(hold, queued, false).select('id')
+    if (result.error) throw result.error
+    return
+  }
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) return
   let reviewed = false
@@ -407,7 +449,7 @@ export function normalizeRfcMessageId(value: string): string {
 async function readRequestForSend(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,request_type,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload')
+    .select('id,company_id,customer_id,customer_site_id,request_type,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -587,6 +629,7 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
     let providerAccepted = false
+    let priorReceiptRequest: JsonRecord | null = null
     try {
       const claimDecision = await getTenantOperationDecision(companyId, 'email.send')
       if (!claimDecision.allowed) {
@@ -785,6 +828,15 @@ export async function processManualEmailOutbox(input?: {
         if (!contact) {
           throw new PermanentManualSendError('grid_owner_contact_missing', 'Nätägarens verifierade kontaktväg saknas vid utskick. Utskicket stoppades.')
         }
+        if (requestId && !isManualFacilityFollowUp(row)) {
+          const { issue } = await inspectManualRequestOutbox({
+            companyId, requestId, request, poaId: clean(request.poa_id), recipient: contact.email, atSend: true,
+          })
+          if (issue) {
+            priorReceiptRequest = request
+            throw new PermanentManualSendError(issue.code, issue.message)
+          }
+        }
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
           const previous = toEmail
           recipientResolution = {
@@ -840,6 +892,8 @@ export async function processManualEmailOutbox(input?: {
           throw new PermanentManualSendError('poa_attachment_mismatch', 'Bilagan hör till ett annat eller äldre fullmaktsunderlag. Skapa om utskicket med den aktuella fullmakten.')
         }
       }
+      const siteAtSend = await readProjectionVersion(companyId, 'customer_sites', request?.customer_site_id)
+      const customerAtSend = await readProjectionVersion(companyId, 'customers', request?.customer_id)
       // The guard checks above can take time. Leave an expired reservation to
       // stale-claim recovery, and never send after another worker took over.
       const reservation = await tenantSelect(companyId, 'manual_email_outbox', 'locked_at,to_email,request_id')
@@ -906,6 +960,8 @@ export async function processManualEmailOutbox(input?: {
           providerMessageId,
           approvedReviewId: latestApproval(row),
           requestAtSend: request,
+          siteAtSend,
+          customerAtSend,
           followUpKind: clean(recipientResolution.follow_up_kind),
         })
       } catch (linkedError) {
@@ -980,8 +1036,8 @@ export async function processManualEmailOutbox(input?: {
       }
       if (failureUpdate.error) result.errors.push(`failure-update ${id}: ${failureUpdate.error.message}`)
       else if (!failureUpdate.data) result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
-      if (terminal) {
-        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message }).catch((error) => {
+      if (terminal && failureUpdate.data) {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, priorReceiptRequest }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)
         })
       }
