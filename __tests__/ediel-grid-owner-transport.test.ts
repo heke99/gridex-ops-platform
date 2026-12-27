@@ -17,24 +17,41 @@ const route = {
 const profile = {
   ...route, id: route.route_profile_id, transport_type: 'smtp', is_active: true, smtp_to: route.target_email,
 } as unknown as EdielRouteProfileRow
+const own = {
+  companyId: route.company_id, legal: route.sender_ediel_id, transport: route.sender_ediel_id,
+  legalActorId: 'actor', transportActorId: 'actor', transportRelationId: null,
+}
 const message = {
   ...route, receiver_email: route.target_email, message_code: 'E73', test_flag: 0, direction: 'outbound',
 } as unknown as EdielMessageRow
 
 describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bilateralt S/MIME-avtal', () => {
   it('godtar en verifierad TLS-väg för UTILTS utan mottagarcertifikat', () => {
-    expect(gridOwnerUtiltsMatches(route, profile, message)).toBe(true)
+    expect(gridOwnerUtiltsMatches(route, profile, message, own)).toBe(true)
     expect(evaluateProductionTransportSecurity({ runtime: route })).toMatchObject({ ok: true, overrideActive: false })
+  })
+
+  it('skiljer på bolagets eget id och ombudets id i UNB', () => {
+    const viaAgent = { ...message, sender_ediel_id: '99003', unb_sender_id: '99003', unb_receiver_id: route.receiver_ediel_id }
+    const authorised = { ...own, transport: '99003', transportActorId: 'agent', transportRelationId: 'mandate' }
+    expect(gridOwnerUtiltsMatches(route, profile, viaAgent, authorised)).toBe(true)
+    for (const other of [
+      own, { ...authorised, legal: '99003' }, { ...authorised, companyId: 'company-b' },
+      { ...authorised, transport: '99004' }, { ...authorised, transportActorId: own.legalActorId },
+      { ...authorised, transportRelationId: null }, { ...authorised, transportRelationId: '' },
+    ]) {
+      expect(gridOwnerUtiltsMatches(route, profile, viaAgent, other)).toBe(false)
+    }
   })
 
   it('kräver en stödd referens i meddelandet även när profilen är generell', () => {
     const generic = { ...route, application_reference: null }
     const selected = { ...profile, application_reference: null }
-    for (const reference of ['23-DDQ-E66-S', '23-DDQ-E66-T', '23-DGI-E66-S', '23-DGI-E66-T', '23-DDQ-S02-S']) {
-      expect(gridOwnerUtiltsMatches(generic, selected, { ...message, application_reference: reference })).toBe(true)
+    for (const reference of ['23-DDQ-E66-S', '23-DDQ-E66-T', '23-DGI-E66-T', '23-DDQ-S02-S']) {
+      expect(gridOwnerUtiltsMatches(generic, selected, { ...message, application_reference: reference }, own)).toBe(true)
     }
-    for (const reference of [null, '', '23-DDQ-PRODAT', '23-DDQ-E31-S']) {
-      expect(gridOwnerUtiltsMatches(generic, selected, { ...message, application_reference: reference })).toBe(false)
+    for (const reference of [null, '', '23-DGI-E66-S', '23-DDQ-PRODAT', '23-DDQ-E31-S']) {
+      expect(gridOwnerUtiltsMatches(generic, selected, { ...message, application_reference: reference }, own)).toBe(false)
     }
   })
 
@@ -46,6 +63,7 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
     { communication_route_active: false }, { is_enabled: false }, { security_policy_status: 'blocked' },
     { company_id: null }, { target_email: null }, { grid_owner_id: null }, { receiver_ediel_id: null },
     { route_profile_id: '' }, { route_scope: 'supplier_switch' }, { receiver_sub_address: 'PRODAT' },
+    { application_reference: '23-DGI-E66-S' }, { business_code: 'E74' }, { subaddress_required: true },
     { default_test_flag: 1 }, { message_standard: 'xml' }, { application_reference: '23-DDQ-E31-S' },
   ] satisfies Partial<EdielRouteRuntimeRow>[])('håller ofullständig eller motstridig väg %j', change => {
     const runtime = { ...route, ...change }
@@ -58,16 +76,20 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
     { message_family: 'PRODAT' }, { message_family: 'UTILTS_ERR' }, { message_code: 'ERR' }, { message_code: 'E74' },
     { communication_route_id: 'route-b' }, { route_profile_id: 'profile-b' }, { grid_owner_id: 'owner-b' },
     { receiver_email: 'other@example.invalid' }, { receiver_ediel_id: '99003' }, { sender_ediel_id: '99003' },
+    { unb_sender_id: '99003' }, { unb_receiver_id: '99003' },
+    { unb_sender_subaddress: 'X' }, { unb_receiver_subaddress: 'X' },
     { application_reference: '23-DDQ-E66-T' }, { receiver_sub_address: 'PRODAT' },
   ] satisfies Partial<EdielMessageRow>[])('lånar aldrig en annan parts eller ett annat meddelandes profil %j', change => {
-    expect(gridOwnerUtiltsMatches(route, profile, { ...message, ...change })).toBe(false)
+    expect(gridOwnerUtiltsMatches(route, profile, { ...message, ...change }, own)).toBe(false)
   })
 
   it.each([
+    { counterparty_ediel_id: '99003' }, { own_ediel_id: '99003' }, { subaddress_required: true },
+    { own_subaddress: 'X' }, { counterparty_subaddress: 'X' },
     { id: 'other' }, { is_active: false }, { smtp_to: 'other@example.invalid' }, { message_code: 'E74' },
     { company_id: 'company-b' }, { tls_required: false }, { receiver_certificate_id: 'old' },
   ])('stoppar byte av profil mellan läsningarna %j', change => {
-    expect(gridOwnerUtiltsMatches(route, { ...profile, ...change }, message)).toBe(false)
+    expect(gridOwnerUtiltsMatches(route, { ...profile, ...change }, message, own)).toBe(false)
   })
 
   it('kräver fortsatt S/MIME för vanlig PRODAT och använder aldrig ett UTILTS-undantag', () => {
@@ -83,6 +105,21 @@ describe('Svenska kraftnät 24.A §3.1, produktionsväg till nätägare utan bil
   it.each(['CONTRL', 'APERAK', 'UTILTS_ERR'])('kvittensen %s går över TLS utan S/MIME', messageFamily => {
     const runtime = { ...route, message_family: messageFamily }
     expect(evaluateProductionTransportSecurity({ runtime, messageFamily }).ok).toBe(true)
-    expect(evaluateProductionTransportSecurity({ runtime: { ...runtime, tls_required: false }, messageFamily }).ok).toBe(false)
+    const reply = { ...runtime, grid_owner_id: null, route_scope: 'ediel_ack', message_family: 'EDIEL_ACK' }
+    expect(evaluateProductionTransportSecurity({ runtime: reply, messageFamily }).ok).toBe(true)
+    expect(evaluateProductionTransportSecurity({ runtime: reply }).ok).toBe(true)
+    expect(evaluateProductionTransportSecurity({ runtime: reply, messageFamily: 'PRODAT' }).ok).toBe(false)
+    for (const profile of [runtime, reply, { ...reply, message_family: null }]) {
+      for (const tls_required of [true, false]) {
+        const smime = {
+          ...profile, tls_required, encryption_mode: 'smime' as const, certificate_id: 'cert',
+          transport_security_mode: 'required_encrypted',
+        }
+        expect(evaluateProductionTransportSecurity({ runtime: smime, messageFamily }).ok).toBe(false)
+      }
+      for (const change of [{ tls_required: false }, { certificate_required: true }, { signing_mode: 'smime' }]) {
+        expect(evaluateProductionTransportSecurity({ runtime: { ...profile, ...change }, messageFamily }).ok).toBe(false)
+      }
+    }
   })
 })

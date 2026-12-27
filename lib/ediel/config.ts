@@ -1,4 +1,4 @@
-import { gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
+import { gridOwnerReceiptTlsAllowed, gridOwnerUtiltsRoute, gridOwnerUtiltsTlsAllowed } from '@/lib/ediel/gridOwnerTransport'
 import { instantMicros } from '@/lib/time/instantMicros'
 import { isPrescribedEdielResponse } from '@/lib/ediel/prescribedResponse'
 import type { EdielActorRole } from '@/lib/ediel/core/marketRole'
@@ -211,7 +211,18 @@ export function evaluateProductionTransportSecurity(params: {
     }
   }
 
-  if (gridOwnerUtiltsRoute(runtime, family)) {
+  const receiptRoute = runtime.route_scope === 'ediel_ack' || runtime.message_family === REPLY_ROUTE_FAMILY
+  if (receiptRoute || (runtime.grid_owner_id && isEdielAckPlaintextTlsFamily(family))) {
+    if ((family && family !== REPLY_ROUTE_FAMILY && !isEdielAckPlaintextTlsFamily(family)) ||
+      !gridOwnerReceiptTlsAllowed(runtime)) {
+      issues.push({
+        key: 'grid_owner_receipt_tls_required',
+        severity: 'error',
+        label: 'Kvittensvägen kräver TLS utan S/MIME',
+        resolution: 'Kontrollera kvittensprofilen och obligatorisk TLS före sändning.',
+      })
+    }
+  } else if (gridOwnerUtiltsRoute(runtime, family)) {
     if (!gridOwnerUtiltsTlsAllowed(runtime)) {
       issues.push({
         key: 'grid_owner_utilts_tls_required',
