@@ -18,6 +18,7 @@ const database = vi.hoisted(() => ({
   sideEffects: [] as string[],
   poaReads: [] as Array<{ columns: string[]; ids: unknown[] }>,
   beforePoaUpdate: null as null | (() => void),
+  beforePoaInsert: null as null | ((row: Row) => { code: string; message: string }),
 }))
 
 // gridex_power_of_attorney_revocation_stamp_v1: revoked stamps revoked_at,
@@ -34,6 +35,7 @@ function query(table: string) {
   let maximum = Infinity
   let patch: Row | null = null
   let inserted: Row | null = null
+  let insertError: { code: string; message: string } | null = null
   let columns = ['*']
   const matching = () => {
     const rows = database.tables[table].filter((row) => filters.every((filter) => filter(row))).slice(offset, offset + maximum)
@@ -92,6 +94,10 @@ function query(table: string) {
     insert: (value: Row) => {
       const row: Row = { id: `${table}-${database.tables[table].length + 1}`, ...value }
       if (table === 'powers_of_attorney') {
+        if (database.beforePoaInsert) {
+          insertError = database.beforePoaInsert(row)
+          return port
+        }
         revocationStamp(row)
       }
       database.tables[table].push(row)
@@ -99,6 +105,7 @@ function query(table: string) {
       return port
     },
     maybeSingle: async () => {
+      if (insertError) return { data: null, error: insertError }
       if (inserted) return { data: { id: inserted.id, status: inserted.status }, error: null }
       const rows = matching()
       if (patch) applyPatch(rows)
@@ -121,7 +128,9 @@ vi.mock('@/lib/events/domainEvents', () => ({
   attemptWebhookFanoutFastPath: async () => undefined,
   replayScopedDomainEvent: async () => undefined,
 }))
-vi.mock('@/lib/customer-portal/customerResolver', () => ({ isMissingPortalSchemaError: () => false }))
+vi.mock('@/lib/customer-portal/customerResolver', () => ({
+  isMissingPortalSchemaError: (error: { code: string }) => error.code === 'PGRST204',
+}))
 vi.mock('@/lib/customers/poaEvidenceCompletion', () => ({
   completePoaCaptureEvidence: async (input: Row) => {
     database.sideEffects.push(`evidence:${input.powerOfAttorneyId}`)
@@ -209,6 +218,7 @@ beforeEach(() => {
   database.sideEffects = []
   database.poaReads = []
   database.beforePoaUpdate = null
+  database.beforePoaInsert = null
   database.tables = {
     customer_contracts: [
       {
@@ -310,6 +320,42 @@ describe('tenant sync resend of a fullmakt that is still open', () => {
 })
 
 describe('tenant sync resend while the fullmakt is revoked at the same time', () => {
+  // The SQL and native tests check the trigger and its wait for the other
+  // transaction. Here the port returns that conflict after the paged read.
+  it.each([null, '23514', 'PGRST204'])(
+    'reports a concurrent revocation without completing a new reference (first error %s)',
+    async (firstError) => {
+      const prior = endedPoa({ status: 'signed' })
+      database.tables.powers_of_attorney = [prior]
+      const attempts: Row[] = []
+      database.beforePoaInsert = (row) => {
+        attempts.push(row)
+        if (attempts.length === 1 && firstError) return { code: firstError, message: 'synthetic' }
+        Object.assign(prior, { status: 'revoked', revoked_at: '2026-12-19T08:00:00Z' })
+        return { code: '55000', message: 'power_of_attorney_reference_conflict' }
+      }
+
+      const request = payload('new-reference')
+      await expect(syncTenantCustomerRecords({ client, identity, payload: request })).rejects.toMatchObject({
+        status: 409,
+        code: 'POWER_OF_ATTORNEY_REFERENCE_CONFLICT',
+      })
+      expect(database.poaReads.map(read => read.ids)).toEqual([[], [prior.id]])
+      expect(attempts.map(row => row.status)).toEqual(firstError ? ['signed', 'draft'] : ['signed'])
+      for (const attempt of attempts) {
+        expect(attempt).toMatchObject({
+          company_id: COMPANY, customer_id: CUSTOMER, contract_id: CONTRACT, scope: 'supplier_switch',
+          reference: 'new-reference', accepted_source: 'customer_portal',
+          accepted_at: request.power_of_attorney!.accepted_at,
+          fullmakt_snapshot: { scopes: SCOPES, legal_bundle_version_document_id: MODULE },
+        })
+      }
+      expect(powersOfAttorney()).toHaveLength(1)
+      expect(prior).toMatchObject({ status: 'revoked', revoked_at: '2026-12-19T08:00:00Z' })
+      expect(database.sideEffects).toEqual([])
+    },
+  )
+
   it('does not overwrite a revocation made after the row was read', async () => {
     const stored = endedPoa({ id: 'draft-poa', status: 'draft', signed_at: null })
     database.tables.powers_of_attorney = [stored]

@@ -947,6 +947,12 @@ function poaReferenceConflict() {
     'POWER_OF_ATTORNEY_REFERENCE_CONFLICT', 409, 'power_of_attorney')
 }
 
+function checkPoaHistoryConflict(error: { code: string; message: string }) {
+  if (error.code === '55000' && error.message === 'power_of_attorney_reference_conflict') {
+    throw poaReferenceConflict()
+  }
+}
+
 async function listExistingPowerOfAttorneys(input: {
   companyId: string
   customerId: string
@@ -1166,6 +1172,11 @@ async function writePowerOfAttorney(input: {
   const fallbackPayload = nonNull({
     company_id: input.client.company_id,
     customer_id: input.identity.customer_id,
+    // Preserve the history guard's identity and acceptance time on every write.
+    contract_id: contractId,
+    accepted_source: 'customer_portal',
+    accepted_at: acceptedAt,
+    legal_text_version_id: poaModule.legalTextVersionId,
     site_id: siteId,
     metering_point_id: meteringPointId,
     scope: 'supplier_switch',
@@ -1230,6 +1241,7 @@ async function writePowerOfAttorney(input: {
         persistedAsSigned = result.data?.status === 'signed'
         break
       }
+      checkPoaHistoryConflict(result.error)
       if (!isMissingPortalSchemaError(result.error)) {
         if (result.error.code === '23514' && payload.status === 'signed') {
           const retry = {
@@ -1263,6 +1275,7 @@ async function writePowerOfAttorney(input: {
             persistedAsSigned = false
             break
           }
+          checkPoaHistoryConflict(retryResult.error)
         }
         throw result.error
       }

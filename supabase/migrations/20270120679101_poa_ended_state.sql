@@ -28,4 +28,81 @@ REVOKE ALL ON FUNCTION public.gridex_keep_ended_power_of_attorney_v1() FROM PUBL
 
 CREATE TRIGGER powers_of_attorney_terminal_guard_tg BEFORE UPDATE ON public.powers_of_attorney
   FOR EACH ROW EXECUTE FUNCTION public.gridex_keep_ended_power_of_attorney_v1();
+
+-- The portal's paged read is a preflight only. A different external reference
+-- can make a resend an INSERT instead of an UPDATE of the revoked row.
+CREATE FUNCTION public.gridex_check_portal_poa_history_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $fn$
+DECLARE
+  prior record;
+  prior_scopes text[];
+  stopped_at timestamptz;
+  document_id text := coalesce(NEW.legal_bundle_version_document_id::text,
+    NEW.evidence_payload->>'legal_bundle_version_document_id',
+    NEW.fullmakt_snapshot->>'legal_bundle_version_document_id');
+  -- tenantSync always persists the normalized scopes in the snapshot, even
+  -- when completing a draft whose original signed_scope_snapshot is empty.
+  incoming_scopes jsonb := NEW.fullmakt_snapshot->'scopes';
+BEGIN
+  -- Lock live rows too. A concurrent revocation still looks signed at the
+  -- start of this statement. FOR SHARE waits for that UPDATE and checks the
+  -- committed version, holding the lock until this write commits or aborts.
+  FOR prior IN
+    SELECT p.reference, p.status, p.revoked_at,
+      least(p.expires_at, public.gridex_poa_validity_end_v1(p.valid_to,p.valid_until)) AS validity_end,
+      coalesce(p.legal_bundle_version_document_id::text,
+        nullif(btrim(p.evidence_payload->>'legal_bundle_version_document_id'),''),
+        nullif(btrim(p.fullmakt_snapshot->>'legal_bundle_version_document_id'),''),
+        nullif(btrim(p.metadata->>'legal_bundle_document_id'),''),
+        p.legal_text_version_id::text) AS prior_document,
+      CASE
+        WHEN jsonb_typeof(p.signed_scope_snapshot)='array' THEN p.signed_scope_snapshot
+        WHEN jsonb_typeof(p.evidence_payload->'scopes')='array' THEN p.evidence_payload->'scopes'
+        WHEN jsonb_typeof(p.fullmakt_snapshot->'scopes')='array' THEN p.fullmakt_snapshot->'scopes'
+        WHEN jsonb_typeof(p.scope_summary->'scopes')='array' THEN p.scope_summary->'scopes'
+        ELSE '[]'::jsonb
+      END AS scopes
+    FROM public.powers_of_attorney p
+    WHERE p.company_id=NEW.company_id AND p.customer_id=NEW.customer_id
+      AND p.contract_id IS NOT DISTINCT FROM NEW.contract_id
+      AND p.scope=NEW.scope AND p.id IS DISTINCT FROM NEW.id
+    ORDER BY p.id FOR SHARE OF p
+  LOOP
+    IF prior.revoked_at IS NULL
+       AND prior.status NOT IN ('revoked','expired','rejected','replaced','annulled','superseded')
+       AND (prior.validity_end IS NULL OR prior.validity_end > statement_timestamp()) THEN
+      CONTINUE;
+    END IF;
+    IF NEW.reference IS NOT NULL AND NEW.reference=prior.reference THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+    IF prior.prior_document IS NOT NULL AND document_id IS NOT NULL
+       AND prior.prior_document <> document_id
+       AND prior.prior_document IS DISTINCT FROM NEW.legal_text_version_id::text THEN
+      CONTINUE;
+    END IF;
+    -- Unknown or empty archived scopes cannot rule out a supplier switch.
+    SELECT array_agg(lower(btrim(s))) INTO prior_scopes
+      FROM jsonb_array_elements_text(prior.scopes) AS scope_value(s)
+      WHERE btrim(s)<>'';
+    IF prior_scopes IS NOT NULL AND jsonb_typeof(incoming_scopes)='array'
+       AND jsonb_array_length(incoming_scopes)>0 AND NOT (incoming_scopes ?| prior_scopes) THEN
+      CONTINUE;
+    END IF;
+    stopped_at := coalesce(prior.revoked_at, prior.validity_end);
+    IF stopped_at IS NULL OR NEW.accepted_at IS NULL
+       OR NEW.accepted_at <= stopped_at OR NEW.accepted_at > statement_timestamp() THEN
+      RAISE EXCEPTION 'power_of_attorney_reference_conflict' USING ERRCODE='55000';
+    END IF;
+  END LOOP;
+  RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.gridex_check_portal_poa_history_v1() FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE TRIGGER powers_of_attorney_tenant_acceptance_guard_tg
+  BEFORE INSERT OR UPDATE OF accepted_at,accepted_source,status ON public.powers_of_attorney
+  FOR EACH ROW WHEN (NEW.accepted_source='customer_portal' AND NEW.scope='supplier_switch'
+    AND NEW.status IN ('signed','draft'))
+  EXECUTE FUNCTION public.gridex_check_portal_poa_history_v1();
 COMMIT;
