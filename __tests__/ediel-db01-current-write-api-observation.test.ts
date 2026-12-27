@@ -173,9 +173,9 @@ const changed51791206983 = JSON.parse(readFileSync('__tests__/fixtures/db01-capt
 // Capture 51807160921: collection 14 (20270120632001 to 20270120640001).
 const captured51807160921Schema = '46c086d94180b53b83ad46d920c503869b7e1de05738d584d5df853b27b4ca84'
 const changed51807160921 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-46c086d9-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
-// Capture 52025168961: collection 15 (20270120641001 to 20270120679061).
-const captured52025168961Schema = '35ac86e8e7d2f5439def9f6bd8cdd5bd517c4f7fe0466fb11e2d53a033e12dc1'
-const changed52025168961 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-35ac86e8-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
+// Capture 52036754023: collection 15 (20270120641001 to 20270120679071).
+const captured52036754023Schema = '2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106'
+const changed52036754023 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-2e273fc7-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51641992666 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-e21ac3ce-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51625818591 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-6bcb6512-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
 const changed51586895434 = JSON.parse(readFileSync('__tests__/fixtures/db01-capture-1017ed72-changed-objects.json', 'utf8')) as { changed: string[][]; modified: string[][]; removed: string[][] }
@@ -420,7 +420,7 @@ describe('DB01 closed current write API source projection', () => {
   it('installs the same successor for the combined delivery capture 3f59de29', () => {
     expect(installProbe({ builder: true, schema: capturedCombinedDeliverySchema }).sql).toBe(installProbe({ builder: true, schema: capturedValueConstraintsSchema }).sql)
   })
-  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52025168961Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
+  it.each([capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema])('qualifies capture %s only when the successor body is the installed one', (schema) => {
     const result = installProbe({ schema })
     expect(result.error).toBeNull()
     expect(result.receipt.current_write_api_projection).toMatchObject({ status: 'PASS', native_or_approval_credit: false, source_schema_sha256: schema })
@@ -1292,7 +1292,7 @@ print(json.dumps(out))`], { encoding: 'utf8' })) as string[]
       active_generated_outputs_origin?: {raw_output_sha256?: Record<string, string>}
     }
     const schemaSha256 = createHash('sha256').update(capture).digest('hex')
-    expect(schemaSha256).toBe(captured52025168961Schema)
+    expect(schemaSha256).toBe(captured52036754023Schema)
     expect(schemaSha256).toBe(manifest.active_generated_outputs_origin?.raw_output_sha256?.['schema.sql'])
     expect(schemaSha256).not.toBe(db01ContrlSchemaSha256)
     expect(contrlProbe({}, capture, schemaSha256)).toMatchObject({
@@ -1336,7 +1336,7 @@ if len(definitions)!=1 or len(calls)!=1:
 donor={'path':'supabase/migrations/20261030130400_ediel_contrl_retained_source_linear.sql','mode':'100644','git_blob_oid':'5855a585e4fedfbd13122471e77baff118224a7d','sha256':'118237935cf39160870272f9a8fc384a435218613309994294793bfe416c2f75'}
 pre='142f25b2cfdb260e7183a2ceb5fcb309498bd0bc9b86ce297738743f9434707e';post='e1ce86e1838a96ecb8b17b70c32c1b21e662ca37d173627a9722f6b76ca00ffa';schema=sys.argv[2]
 before={'oid':'12345','metadata_sha256':'a'*64,'body_sha256':pre};after={**before,'body_sha256':post}
-record={'schema':'db01_current_contrl_source_v1','status':'PASS','exit_code':0,'native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'donor':donor,'preimage_sha256':pre,'postimage_sha256':post,'expected_definition_sha256':'3a30784f46f6f86905f19f5e8e0a8719b1485bdba39f1cecd331df7c66cd5be6' if schema=='35ac86e8e7d2f5439def9f6bd8cdd5bd517c4f7fe0466fb11e2d53a033e12dc1' else '72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d','catalog_before':before,'catalog_after':after}
+record={'schema':'db01_current_contrl_source_v1','status':'PASS','exit_code':0,'native_or_approval_credit':False,'source_sha':'synthetic-head','source_schema_sha256':schema,'donor':donor,'preimage_sha256':pre,'postimage_sha256':post,'expected_definition_sha256':'3a30784f46f6f86905f19f5e8e0a8719b1485bdba39f1cecd331df7c66cd5be6' if schema=='2e273fc7401c7296eaad023466a3c4edd7f28b0916510704bdf8b859213f9106' else '72f56c36a939142fd80ea0630a90c002fcec206437238010634530e46f34927d','catalog_before':before,'catalog_after':after}
 receipt={'checkout_sha':'synthetic-head','root_source':{'blobs':{donor['path']:{k:v for k,v in donor.items() if k!='path'},'supabase/schema.sql':{'sha256':schema}}},'current_contrl_source_install':record}
 if case=='missing':del receipt['current_contrl_source_install']
 if case=='failed':record['status']='EXECUTED_UNQUALIFIED'
@@ -2212,7 +2212,7 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
     input: JSON.stringify([readPr1266SchemaCapture(), contrlFixtureSchema]), encoding: 'utf8', timeout: 150_000,
   }))
   expect(result).toEqual({
-    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52025168961Schema],
+    schemaPins: [previousWriterSchema, billnegSchema, capturedInvoiceSchema, capturedCustomerSyncSchema, capturedArchiveReadSchema, capturedClassificationReadSchema, capturedFindingsSchema, capturedMatchedE66Schema, capturedMixedE66RepliesSchema, capturedSessionAckSchema, capturedAc0048c2Schema, capturedRoleProfileSchema, capturedT3017RestoreSchema, capturedFollowupSchema, capturedRcFollowupSchema, capturedP9GrantRevocationSchema, capturedP11LegacyTablesSchema, capturedP11OnP9Schema, capturedRetentionPurgeC30Schema, capturedRetentionPurgeSchema, capturedAudit19UnregSchema, capturedP4AuditSchema, capturedPortalRetentionSchema, capturedRetentionFiscalYearSchema, capturedSysActorSchema, capturedTestWipeSchema, capturedTerm0105Schema, capturedSchemaBatchSchema, capturedCreditSchema, capturedBatch1319Schema, capturedS1BatchSchema, capturedS2TrainSchema, capturedS3PreCorrectionSchema, capturedS3PreGuardSchema, capturedS3PreAckSchema, capturedS3TrainSchema, capturedS4TrainSchema, capturedS4RestSchema, capturedS4ProtSchema, capturedS8RestSchema, capturedS8WithdrawalSchema, capturedS8SplitScopeSchema, capturedReleaseReceiptSchema, capturedCrlProposalSchema, capturedHeldE66SweepAlarmSchema, capturedRevokeTruncateSchema, capturedEdi07CrlAdminSchema, capturedAvtalslankPreparationSchema, capturedTerminationFirstNoticeSchema, capturedWorkspaceSchema, capturedNoticeCalendarSchema, capturedInitialInviteSchema, capturedDb176Schema, capturedAckValiditySchema, capturedK06Schema, capturedDirectionCoverageSchema, capturedWatchSupplySchema, capturedMixedWatchSchema, capturedE66SeparateSchema, capturedApprovalSchema, capturedAgtScopeSchema, capturedE73MonthSchema, capturedBindingSchema, capturedR15Schema, capturedNoticePrecisionSchema, capturedE33SettlementSchema, capturedT26G03Schema, capturedConvergenceSchema, capturedTerminationNoticeReceivedSchema, capturedNoticeReceivedGuardSchema, capturedValueConstraintsSchema, capturedCombinedDeliverySchema, captured51156461620Schema, captured51200425407Schema, captured51223054102Schema, captured51225262559Schema, captured51534254639Schema, captured51547749540Schema, captured51556392815Schema, captured51578143885Schema, captured51586895434Schema, captured51625818591Schema, captured51641968002Schema, captured51671183104Schema, captured51641992666Schema, captured51672469814Schema, captured51711458254Schema, captured51717850457Schema, captured51791206983Schema, captured51807160921Schema, captured52036754023Schema],
     oldSchema: 'bf4370087bed7d9ed8ff754a9c3468443b60d05442f7f9b85d42dc77a0f5538b',
     post949Schema,
     historicalSchema: currentSchema,
@@ -4280,11 +4280,11 @@ with tempfile.TemporaryDirectory(prefix='db01-writer-source-closure-') as folder
       canonical_definitions_sha256: '6dd6c08a5f663b173529b48aaf6fece18ebca5e47e07d6017cab45d5c5994b95',
       before_catalog_sha256: '925b1b88935c2dec2f53ec7a2e4887cfba2d4774bcfb77e330666c559230fbd9',
     } },
-    // Capture 52025168961: collection 15 (20270120641001 to 20270120679061).
-    s57Schema: captured52025168961Schema,
-    s57ChangedList: changed52025168961.changed,
-    s57Modified: changed52025168961.modified,
-    s57Removed: changed52025168961.removed,
+    // Capture 52036754023: collection 15 (20270120641001 to 20270120679071).
+    s57Schema: captured52036754023Schema,
+    s57ChangedList: changed52036754023.changed,
+    s57Modified: changed52036754023.modified,
+    s57Removed: changed52036754023.removed,
     s57WriterNamesAdded: [[
       'gridex_business_expectations.reanchor_after_resend_v1',
       'gridex_e66_intake.decided_rejection_facet_v1',

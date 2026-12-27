@@ -70810,6 +70810,7 @@ export type Database = {
           complained_at: string | null
           created_at: string
           delivered_at: string | null
+          delivery_review_id: string | null
           delivery_status: string | null
           delivery_uncertain_at: string | null
           external_delivery: boolean
@@ -70830,6 +70831,7 @@ export type Database = {
           recipient_resolution: Json | null
           reply_to: string | null
           request_id: string | null
+          reviewed_delivery_attempts: Json | null
           sent_at: string | null
           status: string
           subject: string
@@ -70850,6 +70852,7 @@ export type Database = {
           complained_at?: string | null
           created_at?: string
           delivered_at?: string | null
+          delivery_review_id?: string | null
           delivery_status?: string | null
           delivery_uncertain_at?: string | null
           external_delivery?: boolean
@@ -70870,6 +70873,7 @@ export type Database = {
           recipient_resolution?: Json | null
           reply_to?: string | null
           request_id?: string | null
+          reviewed_delivery_attempts?: Json | null
           sent_at?: string | null
           status?: string
           subject: string
@@ -70890,6 +70894,7 @@ export type Database = {
           complained_at?: string | null
           created_at?: string
           delivered_at?: string | null
+          delivery_review_id?: string | null
           delivery_status?: string | null
           delivery_uncertain_at?: string | null
           external_delivery?: boolean
@@ -70910,6 +70915,7 @@ export type Database = {
           recipient_resolution?: Json | null
           reply_to?: string | null
           request_id?: string | null
+          reviewed_delivery_attempts?: Json | null
           sent_at?: string | null
           status?: string
           subject?: string
@@ -90303,6 +90309,7 @@ export type Database = {
           customer_case_id: string | null
           customer_id: string | null
           dead_letter_at: string | null
+          delivery_review_id: string | null
           delivery_uncertain_at: string | null
           email_type: string
           failed_at: string | null
@@ -90344,6 +90351,7 @@ export type Database = {
           customer_case_id?: string | null
           customer_id?: string | null
           dead_letter_at?: string | null
+          delivery_review_id?: string | null
           delivery_uncertain_at?: string | null
           email_type: string
           failed_at?: string | null
@@ -90385,6 +90393,7 @@ export type Database = {
           customer_case_id?: string | null
           customer_id?: string | null
           dead_letter_at?: string | null
+          delivery_review_id?: string | null
           delivery_uncertain_at?: string | null
           email_type?: string
           failed_at?: string | null
