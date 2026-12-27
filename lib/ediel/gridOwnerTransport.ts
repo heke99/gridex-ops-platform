@@ -6,7 +6,14 @@ import type { EdielMessageRow, EdielRouteProfileRow } from '@/lib/ediel/types'
 // Standard grid-owner exchange without a bilateral S/MIME agreement.
 // This is not an exception to the PRODAT certificate policy.
 type Route = Partial<EdielRouteRuntimeRow>
-type Profile = Partial<EdielRouteProfileRow>
+type Profile = Partial<Pick<EdielRouteProfileRow,
+  'environment' | 'message_family' | 'message_standard' | 'payload_format' | 'tls_required' |
+  'transport_security_mode' | 'encryption_mode' | 'signing_mode' | 'certificate_required' |
+  'receiver_certificate_id' | 'certificate_id' | 'allow_unencrypted_production' | 'is_enabled' |
+  'default_test_flag' | 'security_policy_status' | 'receiver_subaddress' | 'receiver_sub_address' |
+  'receiver_message_subaddress' | 'sender_subaddress' | 'sender_sub_address' | 'subaddress_required' |
+  'own_subaddress' | 'counterparty_subaddress' | 'own_ediel_id' | 'sender_ediel_id' |
+  'counterparty_ediel_id' | 'receiver_ediel_id'>>
 
 type Sender = {
   companyId: string

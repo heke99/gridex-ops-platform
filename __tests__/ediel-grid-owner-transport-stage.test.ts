@@ -56,11 +56,11 @@ beforeAll(async () => {
     CREATE FUNCTION gridex_registry_import.dispatch_source_v1(uuid,uuid,uuid,text,text,text)
     RETURNS jsonb LANGUAGE sql AS $$
       SELECT jsonb_build_object('routeId', registry, 'actorId', actor, 'ok', qualified)
-      FROM source_result WHERE company_id=$1 AND channel=$2 AND profile=$3 AND $4='production' AND $5='UTILTS'
+      FROM public.source_result WHERE company_id=$1 AND channel=$2 AND profile=$3 AND $4='production' AND $5='UTILTS'
     $$;
     CREATE FUNCTION gridex_ediel_readiness.legacy_grid_owner_utilts_source_v1(uuid,uuid,uuid,text,text,jsonb)
     RETURNS boolean LANGUAGE sql AS $$
-      SELECT EXISTS(SELECT FROM source_result WHERE company_id=$1 AND owner=$2 AND registry=$3
+      SELECT EXISTS(SELECT FROM public.source_result WHERE company_id=$1 AND owner=$2 AND registry=$3
         AND receiver=$4 AND address=$5 AND qualified AND $6->>'ok'='true')
     $$;
     CREATE FUNCTION gridex_transport_exception.prodat_plaintext_without_certificate_v1(uuid,public.ediel_messages)
