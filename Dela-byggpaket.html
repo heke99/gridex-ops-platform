@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<title>Dela byggpaket 1 · Gridex</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f5;color:#142d38;font:17px/1.53 system-ui,sans-serif}
+main{width:min(680px,94%);margin:7vh auto;padding:clamp(20px,5vw,46px);border:1px solid #d6e3e3;border-radius:20px;background:white}
+h1{font-size:clamp(26px,5vw,40px);line-height:1.16;letter-spacing:-.03em;margin:12px 0}
+small{font-size:13px;font-weight:650;letter-spacing:.06em;color:#026c5a}p{margin:12px 0 22px}
+label,a{font:inherit;font-weight:600;cursor:pointer;padding:12px 18px;border-radius:9px;display:inline-block;text-decoration:none}
+label{background:#09695a;color:#fff}label:focus-within,a:focus-visible{outline:3px solid #de9b36;outline-offset:3px}
+input{width:1px;height:1px;opacity:0;position:absolute}
+a{display:block;color:#044d46;background:#e1f4ef;border:1px solid #b6dfd3;margin-bottom:8px;overflow-wrap:anywhere}
+a.done{color:#34494f;background:#f3f6f7;border-color:#dbe4e6}
+#status{margin-top:20px;overflow-wrap:anywhere}
+footer{border-top:1px solid #d7e4e6;margin-top:24px;padding-top:16px;color:#425b60;font-size:15px}
+progress{width:100%;accent-color:#09695a}
+</style><main><small>GRIDEX &nbsp; / &nbsp; LOKALT VERKTYG</small>
+<h1>Dela byggpaket 1</h1>
+<p>Välj originalfilen <strong>Gridex_Ediel_R44_5_6_Byggpaket_1.zip</strong>. Verktyget läser den lokalt på din dator. Originalet lämnas orört.</p>
+<label>Välj ZIP-fil<input type="file" id="file" accept=".zip,application/zip"></label>
+<div id="status" role="status" aria-live="polite"></div><progress id="progress" max="1" value="0" hidden></progress><div id="parts"></div>
+<footer>Varje del är cirka 20 MiB eller mindre. Spara alla delar och bifoga dem tillsammans i den privata Codex-chatten. Lägg dem aldrig okrypterade i ett offentligt repo. Verktyget gör inga nätverksanrop.</footer>
+</main><script>
+"use strict";
+const file=document.getElementById("file"),parts=document.getElementById("parts"),statusText=document.getElementById("status"),meter=document.getElementById("progress");
+const chunk=20*1024*1024, enc=new TextEncoder(), urls=[];
+const table=Uint32Array.from({length:256},(_,c)=>{for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);return c>>>0});
+function crc(b){let c=0xffffffff;for(let i=0;i<b.length;i++)c=table[(c^b[i])&255]^(c>>>8);return (~c)>>>0}
+function u16(n){return Uint8Array.of(n,n>>>8)}
+function u32(n){return Uint8Array.of(n,n>>>8,n>>>16,n>>>24)}
+function zip(rows){
+ const data=[],dir=[];let off=0,length=0;
+ for(const [name,bytes] of rows){
+   const label=enc.encode(name),sz=u32(bytes.size||bytes.length),checksum=u32(crc(bytes));
+   const fixed=[u16(20),u16(0),u16(0),u16(0),u16(33),checksum,sz,sz,u16(label.length),u16(0)];
+   data.push(u32(0x04034b50),...fixed,label,bytes);
+   dir.push(u32(0x02014b50),u16(20),...fixed,u16(0),u16(0),u16(0),u32(0),u32(off),label);
+   off+=30+label.length+bytes.length;length+=46+label.length
+ }
+ return new Blob([...data,...dir,u32(0x06054b50),u16(0),u16(0),u16(rows.length),u16(rows.length),u32(length),u32(off),u16(0)],{type:"application/zip"})
+}
+async function sha(b){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("")}
+function clearLinks(){parts.replaceChildren();while(urls.length)URL.revokeObjectURL(urls.pop())}
+file.onchange=async()=>{
+ const f=file.files[0];if(!f)return;
+ file.disabled=true;clearLinks();meter.hidden=false;meter.value=0;
+ try{
+  if(!crypto.subtle)throw Error("Spara sidan och öppna den på din dator i Chrome, Edge, Safari eller Firefox.");
+  const n=Math.ceil(f.size/chunk),hashes=[];
+  if(!/\.zip$/i.test(f.name)||f.size<22||n>9999||new DataView(await f.slice(0,2).arrayBuffer()).getUint16(0)!==0x504b)throw Error("Välj en ZIP-fil i original.");
+  const data=async i=>new Uint8Array(await f.slice(i*chunk,(i+1)*chunk).arrayBuffer());
+  for(let i=0;i<n;i++){statusText.textContent="Läser del "+(i+1)+" av "+n+" …";hashes.push(await sha(await data(i)));meter.value=(i+1)/(2*n)}
+  const listSha256=await sha(enc.encode(hashes.join("\n")));
+  const pad=x=>String(x).padStart(Math.max(3,String(n).length),"0");
+  const fragment=document.createDocumentFragment();
+  for(let i=0;i<n;i++){
+   statusText.textContent="Förbereder del "+(i+1)+" av "+n+" …";
+   const bytes=await data(i);if(await sha(bytes)!==hashes[i])throw Error("Originalfilen ändrades. Välj den igen.");
+   const meta=enc.encode(JSON.stringify({version:1,name:f.name,bytes:f.size,index:i+1,count:n,sha256:hashes[i],listSha256}));
+   const blob=zip([["del.json",meta],["del.bin",bytes]]);
+   const a=document.createElement("a");a.href=URL.createObjectURL(blob);urls.push(a.href);
+   a.download="Gridex-"+listSha256.slice(0,10)+"-del-"+pad(i+1)+"-av-"+pad(n)+".zip";
+   const txt="del "+(i+1)+" av "+n+" · "+(blob.size/1048576).toFixed(1).replace(".",",")+" MiB";
+   a.textContent="Spara "+txt;a.onclick=()=>{a.className="done";a.textContent="Hämta igen · "+txt};
+   fragment.append(a);meter.value=(n+i+1)/(2*n)
+  }
+  statusText.textContent="Klart. Klicka på varje del nedan och bifoga alla "+n+" i samma chatt.";parts.append(fragment);
+ }catch(e){clearLinks();statusText.textContent="Kunde inte dela filen. "+e.message}
+ finally{file.disabled=false;file.value="";meter.hidden=true}
+};
+</script></html>
