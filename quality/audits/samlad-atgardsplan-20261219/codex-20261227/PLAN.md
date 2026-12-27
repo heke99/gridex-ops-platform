@@ -60,13 +60,13 @@ Elmarknadslagen (2026:1281) ersätter ellagen 2027-01-01. Källor och paragrafer
 - **Bara superadmin får slå på och av produktion för ett bolag** (2026-12-27). Bolagets ägare får göra det längre fram, men inte nu. Bygg behörigheten som en egen rättighet så att den kan ges till ägaren senare.
 - **Standard för produktion** (2026-12-27): kvartspris, 0 öre avdrag, 0 kr månadsavgift och aldrig under 0 öre för kunden. Bolaget kan ändra pris och villkor när produktion är på.
 
-**Förslag som ägaren ska bekräfta innan de byggs:**
-| Nr | Förslag |
+**Godkänt av ägaren 2026-12-27 (B4 med ägarens ändring):**
+| Nr | Beslut |
 |---|---|
 | B1 | Start utan begäran om tidig start: sista ångerdagen + 4 dagar för byte, + 1 dag för inflytt |
 | B2 | Bytet återtas automatiskt när ångern gäller |
 | B3 | Ett avtal får vänta högst 30 dagar på att bolaget godkänns, sedan godkänner kunden igen |
-| B4 | Superadmin publicerar standardmallen, bolagets ägare publicerar den egna |
+| B4 | Gridex tar fram och superadmin publicerar standardmallar och standardvillkor, även för produktion. De fylls automatiskt med bolagets uppgifter. Bolaget får dem direkt, kan byta till egna villkor och tillbaka. Bolagets ägare publicerar de egna |
 | B5 | En ny fullmakt som väntar stoppar inte en äldre som gäller |
 | B6 | Kundens intyg om nätavtal räcker, men bytet stoppas om nätägaren säger något annat |
 | B7 | Bolag med egna Mina sidor länkar till en öppen ångersida hos Gridex |
@@ -267,7 +267,7 @@ Jurist och redovisningsansvarig godkänner texterna innan de används.
 ---
 
 ## 6. Före drift, hos ägaren
-- Bekräfta B1–B7 och låt jurist läsa mallarna.
+- Låt jurist läsa mallarna.
 - Bolagen fyller i telefon, webbplats, fakturauppgifter och minst två betalsätt, och publicerar mallar och erbjudanden igen.
 - Verifierade mejldomäner och `SIGNATURE_EVIDENCE_SECRET` (minst 32 tecken).
 - Aktörstest, certifikat, balansansvarig och eSett för varje bolag.
