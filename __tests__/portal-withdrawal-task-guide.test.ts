@@ -10,12 +10,15 @@ import type { CustomerOperationTaskRow } from '@/lib/operations/types'
 vi.mock('server-only', () => ({}))
 
 const id = (n: number) => '13800000-0000-4000-8000-' + String(n).padStart(12, '0')
-const task = {
+const task: CustomerOperationTaskRow = {
   id: id(1), company_id: id(2), customer_id: id(3), task_type: 'portal_contract_withdrawal_review',
-  status: 'open', due_at: null, created_at: '2026-12-29T10:00:00Z',
+  site_id: null, metering_point_id: null, status: 'open', priority: 'high',
+  title: 'Pröva kundens ånger', description: null, assigned_to: null, due_at: null, resolved_at: null,
+  created_at: '2026-12-29T10:00:00Z', updated_at: '2026-12-29T10:00:00Z',
+  created_by: null, updated_by: null,
   metadata: { customerCaseId: id(4), legalRecordId: id(5), receiptReference: 'ANGER-1234ABCD',
     receivedChannel: 'portal', scopeType: 'contract', scopeId: id(6), contractId: id(6) },
-} as CustomerOperationTaskRow
+}
 const row = {
   id: id(4), company_id: id(2), customer_id: id(3), customer_contract_id: id(6),
   source: 'customer_portal_withdrawal_v1', case_type: 'withdrawal',
