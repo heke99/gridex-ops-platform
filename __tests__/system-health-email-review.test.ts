@@ -8,7 +8,8 @@ import { pgliteServiceClient, prepareServiceRole } from './helpers/pgliteService
 
 const io = vi.hoisted(() => ({
   db: null as unknown as PGlite, platform: true, send: vi.fn(), failAfterSend: false,
-  beforeWrite: vi.fn(), beforeRequestWrite: vi.fn(), restriction: vi.fn(), failReviewRead: false, failedReads: 0,
+  beforeWrite: vi.fn(), beforeRequestWrite: vi.fn(), beforeSiteWrite: vi.fn(), beforeCustomerWrite: vi.fn(),
+  restriction: vi.fn(), failReviewRead: false, failedReads: 0,
 }))
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
@@ -21,6 +22,8 @@ vi.mock('@/lib/supabase/service', () => ({ supabaseService: pgliteServiceClient(
     }
     if (kind === 'update' && ['tenant_email_outbox', 'manual_email_outbox'].includes(target)) io.beforeWrite(target)
     if (kind === 'update' && target === 'grid_owner_information_requests') io.beforeRequestWrite()
+    if (kind === 'update' && target === 'customer_sites') io.beforeSiteWrite()
+    if (kind === 'update' && target === 'customers') io.beforeCustomerWrite()
     if (io.failAfterSend && kind === 'update' && target === 'manual_email_outbox') {
       io.failAfterSend = false
       throw new Error('simulated_receipt_write_failure')
@@ -83,7 +86,7 @@ beforeAll(async () => {
   io.db = await createFullCanonicalDatabase()
   await applyForwardMigration(io.db, '20270120679071_email_review_attempt')
   await prepareServiceRole(io.db)
-  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs'])
+  await insertMigrationReferenceRows(io.db, ['gridex_correction_process.epochs', 'gridex_ediel_retention.process_class_catalog'])
   await io.db.exec(`set request.jwt.claims='{"role":"service_role"}';
     set session_replication_role=replica;
     insert into auth.users(id) values ('${actor}');
@@ -103,6 +106,8 @@ beforeEach(async () => {
   io.failAfterSend = false
   io.beforeWrite.mockReset()
   io.beforeRequestWrite.mockReset()
+  io.beforeSiteWrite.mockReset()
+  io.beforeCustomerWrite.mockReset()
   io.restriction.mockReset().mockResolvedValue(false)
   io.failReviewRead = false
   io.failedReads = 0
@@ -112,6 +117,7 @@ beforeEach(async () => {
     delete from tenant_email_outbox where id='${ids.tenant}';
     delete from manual_email_outbox where id='${ids.manual}' or request_id='${requestId}';
     delete from communication_log_events where provider_event_id like 'review-%';
+    delete from gridex_facility_diagnostics.request_diagnostics where request_id='${requestId}';
     delete from grid_owner_information_requests where id='${requestId}';
     insert into tenant_email_outbox(id,company_id,customer_id,communication_log_id,email_type,to_email,subject,html_body,status)
       values ('${ids.tenant}','${company}','${customer}','${log}','customer_notice','test@example.invalid','Test','Test','queued');
@@ -502,6 +508,149 @@ it.each(['before', 'after'])('handles a current failure %s a new direct dispatch
   } finally { vi.restoreAllMocks() }
 })
 
+const linkedSite = id(205)
+async function prepareSiteDispatch() {
+  await prepareManualDispatch()
+  const owner = id(206)
+  await io.db.exec(`set session_replication_role=replica;
+    delete from customer_sites where id='${linkedSite}';
+    delete from grid_owners where id='${owner}';
+    insert into grid_owners(id,company_id,name,owner_code)
+      values ('${owner}','${company}','Synthetic owner','SYN');
+    insert into customer_sites(id,company_id,customer_id,site_name,status,grid_owner_id,grid_area_code,resolution_status)
+      values ('${linkedSite}','${company}','${customer}','Synthetic','active','${owner}','ABC','grid_area_master_validated');
+    update grid_owner_information_requests set customer_id='${customer}',customer_site_id='${linkedSite}',grid_owner_id='${owner}'
+      where id='${requestId}';
+    set session_replication_role=origin;`)
+}
+
+const linkedState = async () => (await io.db.query(`select s.next_action, s.facility_data_status,
+  c.latest_customer_action, c.updated_at from customer_sites s join customers c on c.id=s.customer_id and c.company_id=s.company_id
+  where s.id=$1`, [linkedSite])).rows[0]
+
+function interruptWrite(mock: typeof io.beforeSiteWrite, change: () => Promise<unknown>, after = false) {
+  const commit = io.db.transaction.bind(io.db)
+  mock.mockImplementationOnce(() => {
+    vi.spyOn(io.db, 'transaction').mockImplementationOnce(async callback => {
+      if (!after) await change()
+      const result = await commit(callback)
+      if (after) await change()
+      return result
+    })
+  })
+}
+
+it.each(['first', 'retry', 'site write', 'after', 'reverse'])('preserves a concurrent failure on the site and customer (%s)', async mode => {
+  await prepareSiteDispatch()
+  if (mode === 'retry') await requeue(await acceptedWithUncertainDelivery())
+  const fail = () => notice('email.failed')
+  if (mode === 'first' || mode === 'retry') interruptWrite(io.beforeRequestWrite, fail, true)
+  if (mode === 'site write') interruptWrite(io.beforeSiteWrite, fail)
+  if (mode === 'reverse') {
+    // The webhook sees the old site. The sender's waiting update lands
+    // between the webhook's request update and its guarded site update.
+    const commit = io.db.transaction.bind(io.db)
+    io.beforeSiteWrite.mockImplementationOnce(() => {
+      vi.spyOn(io.db, 'transaction').mockImplementationOnce(async waitingWrite => {
+        let saved: unknown
+        interruptWrite(io.beforeSiteWrite, async () => { saved = await commit(waitingWrite) })
+        await fail()
+        return saved
+      })
+    })
+  }
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  try {
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    if (mode === 'after') {
+      expect(await linkedState()).toMatchObject({ facility_data_status: 'waiting_manual_response' })
+      await fail()
+    }
+    expect(await fail()).toMatchObject({ duplicate: true })
+    expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed' })
+    expect(await snapshot('manual')).toMatchObject({ provider_message_id: 'saved-receipt', delivery_status: 'failed' })
+    expect(await linkedState()).toMatchObject({ facility_data_status: 'needs_review',
+      next_action: expect.stringMatching(/Kontrollera kontaktväg/), latest_customer_action: expect.stringMatching(/Kontrollera kontaktväg/) })
+    expect(io.send).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['sending', 'linking', 'site write', 'failure', 'failure site write'])('preserves the operator decision during %s', async mode => {
+  await prepareSiteDispatch()
+  const change = () => io.db.query(`update customer_sites set facility_data_status='needs_review', next_action='Operator decision',
+    updated_at=clock_timestamp() where id=$1`, [linkedSite])
+  io.send.mockImplementationOnce(async () => {
+    if (mode === 'sending') await change()
+    return { providerMessageId: 'saved-receipt' }
+  })
+  if (mode === 'linking') interruptWrite(io.beforeRequestWrite, change, true)
+  if (mode === 'site write') interruptWrite(io.beforeSiteWrite, change)
+  try {
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    if (mode.startsWith('failure')) {
+      if (mode === 'failure') interruptWrite(io.beforeRequestWrite, change, true)
+      else interruptWrite(io.beforeSiteWrite, change)
+      expect(await notice('email.failed')).toMatchObject({ tracked: true })
+      expect(await notice('email.failed')).toMatchObject({ duplicate: true })
+      expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed' })
+    }
+    expect(await linkedState()).toMatchObject({ next_action: 'Operator decision', facility_data_status: 'needs_review',
+      latest_customer_action: expect.stringMatching(/Operator decision/) })
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each(['linking', 'failure'])('preserves a concurrent reply changing only the request during %s', async mode => {
+  await prepareSiteDispatch()
+  const reply = () => io.db.query(`update grid_owner_information_requests set status='manual_response_received',
+    dispatch_status='response_received',updated_at=clock_timestamp() where id=$1`, [requestId])
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  try {
+    if (mode === 'failure') expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    const before = await linkedState()
+    interruptWrite(io.beforeRequestWrite, reply, true)
+    if (mode === 'failure') expect(await notice('email.failed')).toMatchObject({ tracked: true })
+    else expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    expect(await requestState()).toMatchObject({ status: 'manual_response_received' })
+    expect(await linkedState()).toEqual(before)
+    expect(io.send).toHaveBeenCalledTimes(1)
+  } finally { vi.restoreAllMocks() }
+})
+
+it.each([true, false])('retries a failed site write before acknowledging the provider event (new decision %s)', async newer => {
+  await prepareSiteDispatch()
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+  io.beforeSiteWrite.mockImplementationOnce(() => { throw new Error('transient_site_write_error') })
+  await expect(notice('email.failed')).rejects.toMatchObject({ stage: 'manual_outbox_status_failed' })
+  expect(await requestState()).toMatchObject({ status: 'needs_review', last_error_code: 'delivery_failed' })
+  expect(await linkedState()).toMatchObject({ facility_data_status: 'waiting_manual_response' })
+  if (newer) await io.db.query(`update customer_sites set facility_data_status='needs_review',next_action='Operator decision',
+    updated_at=clock_timestamp() where id=$1`, [linkedSite])
+  expect(await notice('email.failed')).toMatchObject({ duplicate: false, tracked: true })
+  expect(await linkedState()).toMatchObject({ facility_data_status: 'needs_review',
+    next_action: newer ? 'Operator decision' : expect.stringMatching(/Kontrollera kontaktväg/) })
+  expect(await notice('email.failed')).toMatchObject({ duplicate: true })
+  expect(io.send).toHaveBeenCalledTimes(1)
+})
+
+it('preserves a concurrent customer version when there is no linked site', async () => {
+  await prepareManualDispatch()
+  await io.db.query('update grid_owner_information_requests set customer_id=$1 where id=$2', [customer, requestId])
+  let saved: unknown
+  interruptWrite(io.beforeCustomerWrite, async () => {
+    saved = (await io.db.query(`update customers set latest_customer_action='Customer decision',updated_at=clock_timestamp()
+      where id=$1 returning latest_customer_action,updated_at`, [customer])).rows[0]
+  })
+  io.send.mockResolvedValueOnce({ providerMessageId: 'saved-receipt' })
+  try {
+    expect(await tick()).toMatchObject({ sent: 1, errors: [] })
+    expect(saved).toBeTruthy()
+    expect((await io.db.query('select latest_customer_action,updated_at from customers where id=$1', [customer])).rows[0]).toEqual(saved)
+    expect(await requestState()).toMatchObject({ status: 'waiting_manual_response' })
+  } finally { vi.restoreAllMocks() }
+})
+
 function betweenRequestReadAndWrite(change: () => Promise<unknown>) {
   const commit = io.db.transaction.bind(io.db)
   io.beforeRequestWrite.mockImplementationOnce(() => {
@@ -579,7 +728,10 @@ async function acceptedWithUncertainDelivery(receipt = 'initial') {
     io.failAfterSend = true
     return { providerMessageId: receipt }
   })
-  expect(await tick()).toMatchObject({ deliveryUncertain: 1 })
+  const result = await tick()
+  expect(result).toMatchObject({ deliveryUncertain: 1 })
+  expect(result.errors.join(' ')).not.toMatch(/linked-request|delivery-uncertain-update/)
+  expect(await snapshot('manual')).toMatchObject({ status: 'delivery_uncertain', delivery_review_id: expect.any(String) })
   expect(await requestState()).toMatchObject({ status: 'needs_review', dispatch_error_code: 'delivery_uncertain' })
   return reviewForm('manual')
 }
