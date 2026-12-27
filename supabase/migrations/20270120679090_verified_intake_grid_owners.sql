@@ -43,7 +43,7 @@ BEGIN
      AND (i.valid_from IS NULL OR i.valid_from<=current_date) AND (i.valid_to IS NULL OR i.valid_to>=current_date))
  ), owner_keys AS MATERIALIZED (
   -- Beräkna varje söknyckel en gång. Ta med alla spärrade rader.
-  SELECT g.id,g.company_id,g.platform_market_actor_id,btrim(g.ediel_id) ediel_id,
+  SELECT g AS owner_row,g.id,g.company_id,g.platform_market_actor_id,btrim(g.ediel_id) ediel_id,
     translate(g.org_number,' -','') org,translate(g.organization_number,' -','') org_alt,
     public.gridex_grid_owner_name_key(g.name) name_key
   FROM public.grid_owners g WHERE g.environment='production' AND (g.company_id=p_company_id OR g.company_id IS NULL)
@@ -52,7 +52,8 @@ BEGIN
   SELECT c.* FROM candidates c WHERE NOT EXISTS(SELECT FROM owner_keys other
     WHERE other.id<>c.id AND (other.company_id=p_company_id OR (other.company_id IS NULL AND c.company_id IS NULL))
       AND (other.platform_market_actor_id=c.actor_id OR other.ediel_id=c.ediel_id
-        OR c.org IN (other.org,other.org_alt) OR other.name_key=c.name_key))
+        OR other.name_key=c.name_key OR (c.org IN (other.org,other.org_alt)
+          AND NOT gridex_registry_import.distinct_grid_owner_identities_v1(c.actor_id,c.ediel_id,c.org,other.owner_row))))
  ), declarations AS MATERIALIZED (
   -- En avvisad källrad kan sakna aktörskoppling. Den får ändå aldrig
   -- låta en tidigare uppgift om elnät gå före en ny roll eller marknad.
