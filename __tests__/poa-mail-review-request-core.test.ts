@@ -456,6 +456,107 @@ it.each(['failed', 'bounced', 'suppressed', 'complained'])('keeps %s under revie
     metadata: { operator_note: 'retain' } })
 })
 
+it.each(['failed', 'bounced', 'suppressed', 'complained', 'sent', 'delivered', 'delivery_delayed'])(
+  'checks the final address against a previous %s original at delivery time', async delivery => {
+    for (const repeat of [true, false]) {
+      const row = { ...accepted, delivery_status: delivery, actual_recipient_email: accepted.to_email.toUpperCase() }
+      const metadata = { manual_email_outbox_id: accepted.id, manual_email_provider_message_id: accepted.provider_message_id,
+        manual_email_sent_at: accepted.sent_at }
+      const db = seed({ request: { status: 'needs_review', poa_id: POA, last_error_code: 'delivery_failed', metadata },
+        outbox: [row] })
+      port.db = db
+      port.send.mockReset().mockResolvedValue({ providerMessageId: 'unwanted' })
+      db.tables.customer_sites[0].resolution_status = 'grid_area_master_validated'
+      const lookup = () => requestFromAutomation({
+        companyId: CO, customerId: 'cu-1', siteId: 'site-1', actorUserId: null, source: 'facility_lookup_automation',
+      })
+      const tick = () => processManualEmailOutbox({ companyId: CO })
+      const original = structuredClone(row)
+      const address = db.tables.grid_owner_contact_channels[0]
+      address.email = 'corrected@owner.example'
+      expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+      address.email = accepted.to_email
+      if (repeat) expect(await lookup()).toMatchObject({ emailOutboxId: accepted.id })
+      await tick()
+      expect(port.send).not.toHaveBeenCalled()
+      expect(db.tables.manual_email_outbox[0]).toEqual(original)
+      expect(db.tables.manual_email_outbox[1]).toMatchObject({ status: 'failed', to_email: 'corrected@owner.example' })
+      expect(db.tables.grid_owner_information_requests[0]).toMatchObject({ status: 'needs_review', metadata })
+      expect(await tick()).toMatchObject({ scanned: 0 })
+      expect(port.send).not.toHaveBeenCalled()
+    }
+  })
+
+it.each(['direct', 'repeat', 'reply'])('retains the first receipt and its failed request projection after an address reversal (%s)', async mode => {
+  const db = seed({ request: { status: 'ready_to_send_manual_email', poa_id: POA } })
+  db.tables.customer_sites[0].resolution_status = 'grid_area_master_validated'
+  port.db = db
+  const lookup = () => requestFromAutomation({
+    companyId: CO, customerId: 'cu-1', siteId: 'site-1', actorUserId: null, source: 'facility_lookup_automation',
+  })
+  const tick = () => processManualEmailOutbox({ companyId: CO })
+  const address = db.tables.grid_owner_contact_channels[0]
+  const request = db.tables.grid_owner_information_requests[0]
+  const receipts = new Map<string, string>()
+  port.send.mockReset().mockImplementation(async ({ idempotencyKey }) => {
+    if (!receipts.has(idempotencyKey)) receipts.set(idempotencyKey, 'receipt-' + receipts.size)
+    return { providerMessageId: receipts.get(idempotencyKey) }
+  })
+  expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  let interrupted = false
+  db.hooks.push(({ table, next }) => {
+    if (!interrupted && table === 'grid_owner_information_requests' && next.status === 'waiting_manual_response') {
+      interrupted = true
+      return { code: '08006', message: 'temporary request write failure' }
+    }
+    if (mode === 'reply' && table === 'manual_email_outbox' && next.status === 'failed') {
+      request.status = 'manual_response_received'
+    }
+    return null
+  })
+  expect(await tick()).toMatchObject({ sent: 1 })
+  expect(request).toMatchObject({ status: 'needs_review', dispatch_error_code: 'post_send_projection_failed' })
+  const original = structuredClone(db.tables.manual_email_outbox[0])
+  address.email = 'corrected@owner.example'
+  expect(await lookup()).toMatchObject({ status: 'manual_email_queued' })
+  address.email = accepted.to_email
+  if (mode === 'repeat') expect(await lookup()).toMatchObject({ emailOutboxId: original.id })
+  expect(await tick()).toMatchObject({ sent: 0, failed: 1 })
+  expect(await tick()).toMatchObject({ scanned: 0 })
+  expect(request).toMatchObject({ status: mode === 'reply' ? 'manual_response_received' : 'needs_review',
+    dispatch_error_code: 'post_send_projection_failed', metadata: { manual_email_error_code: 'post_send_projection_failed' } })
+  expect(db.tables.manual_email_outbox[0]).toEqual(original)
+  expect([...receipts.values()]).toEqual(['receipt-0'])
+  expect(port.send).toHaveBeenCalledTimes(1)
+})
+
+it.each(['corrected', 'changed again', 'authorization', 'review', 'company', 'other request', 'reminder'])(
+  'allows a valid original after changing the contact (%s)', async mode => {
+    const metadata = mode === 'authorization' ? { counterparty_reply: { requires_review: true, poa_id: 'earlier-poa' } }
+      : mode === 'review' ? { counterparty_reply: { requires_review: false, reviewed_by: 'operator',
+        reviewed_at: '2026-09-08T11:00:00Z', resolution_note: 'Synthetic correction' } } : {}
+    const previous = {
+      ...accepted, idempotency_key: 'earlier-key',
+      ...(mode === 'company' ? { company_id: 'other-company' } : {}),
+      ...(mode === 'other request' ? { request_id: 'other-request' } : {}),
+      ...(mode === 'authorization' ? { attachments: [{ kind: 'power_of_attorney_archived_pdf', poa_id: 'earlier-poa' }] } : {}),
+      ...(mode === 'reminder' ? { idempotency_key: 'manual-facility-follow-up:' + REQ + ':reminder:2' } : {}),
+      ...(mode === 'corrected' || mode === 'changed again' ? { delivery_status: 'bounced' } : {}),
+    }
+    const db = seed({ request: { status: mode === 'review' ? 'ready_to_send_manual_email' : 'needs_review',
+      metadata, poa_id: mode === 'authorization' ? 'earlier-poa' : POA }, outbox: [previous] })
+    const contact = db.tables.grid_owner_contact_channels[0]
+    if (mode === 'corrected' || mode === 'changed again') contact.email = 'corrected@owner.example'
+    port.db = db
+    port.send.mockReset().mockResolvedValue({ providerMessageId: 'replacement' })
+    expect(await run()).toMatchObject({ status: 'manual_email_queued' })
+    if (mode === 'changed again') contact.email = 'newly-verified@owner.example'
+    expect(await processManualEmailOutbox({ companyId: CO })).toMatchObject({ sent: 1, errors: [] })
+    expect(port.send).toHaveBeenCalledTimes(1)
+    expect(port.send).toHaveBeenCalledWith(expect.objectContaining({ to: contact.email }))
+    expect(db.tables.manual_email_outbox[1]).toMatchObject({ status: 'sent', to_email: contact.email, provider_message_id: 'replacement' })
+  })
+
 it.each(['company', 'request', 'address', 'authorization', 'review'])('keeps a valid new attempt after a different %s', async mode => {
   const previous = {
     ...accepted, idempotency_key: 'legacy',

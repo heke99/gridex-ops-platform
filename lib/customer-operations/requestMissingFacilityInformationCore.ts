@@ -43,6 +43,7 @@ import {
 } from '@/lib/customers/poaReadiness'
 import {
   MANUAL_POA_SELECT,
+  inspectManualRequestOutbox,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   poaScopeAllows,
@@ -1058,26 +1059,20 @@ export async function requestMissingFacilityInformation(
   // The worker persists the receipt before updating the request. A retry of
   // this lookup must not open another provider key in that gap, or if the
   // projection failed or the request is held for an independent review.
-  const existingOutbox = await readRequestOutboxRows({ companyId: input.companyId, requestId })
-  const originals = existingOutbox.filter(row => !clean(jsonObject(row.recipient_resolution)?.follow_up_kind)
-    && !clean(row.idempotency_key)?.startsWith('manual-facility-follow-up:'))
   const requestStatus = clean(request.status) ?? ''
   const recipientResolution = resolveManualRecipient(contact)
-  const recipient = recipientResolution.selected_to_email ?? contact.email
-  const poaId = String(poa.id)
-  const receipt = originals.find(row => matchesOriginalSend(row, request, recipient, poaId))
+  const { existingOutbox, originals, receipt, issue } = await inspectManualRequestOutbox({
+    companyId: input.companyId, requestId, request, poaId: clean(poa.id),
+    recipient: recipientResolution.selected_to_email ?? contact.email, atSend: false,
+  })
   if (receipt) {
-    const failed = NEGATIVE_DELIVERIES.has(String(receipt.delivery_status))
     const unconfirmed = !clean(receipt.provider_message_id) && !clean(receipt.sent_at) && !CONVERSATION_STATUSES.has(requestStatus)
-    const held = failed || unconfirmed || requestStatus === 'needs_review' || existingOutbox.some(row => row.status === 'delivery_uncertain')
+    const held = issue.code === 'delivery_failed' || unconfirmed || requestStatus === 'needs_review' || existingOutbox.some(row => row.status === 'delivery_uncertain')
     if (held) {
-      const code = failed ? 'delivery_failed' : 'manual_email_not_queued'
-      const message = failed ? 'E-post till nätägaren kunde inte levereras. Kontrollera kontaktväg.'
-        : 'Ett tidigare utskick finns registrerat. Granska ärendet innan nytt utskick.'
       return {
         status: 'needs_review', requestId, caseReference, channel: 'manual_email',
         emailOutboxId: clean(receipt.id), poaId: clean(poa.id),
-        nextAction: { code, message }, blockers: [{ code, message }],
+        nextAction: issue, blockers: [issue],
       }
     }
     return {
@@ -1350,49 +1345,6 @@ export async function requestMissingFacilityInformation(
 
 const ACTIVE_OUTBOX_STATUSES: ReadonlySet<string> = new Set(['queued', 'sending'])
 const CONVERSATION_STATUSES: ReadonlySet<string> = new Set(['manual_email_sent', 'waiting_manual_response', 'manual_response_received'])
-const NEGATIVE_DELIVERIES = new Set(['failed', 'bounced', 'suppressed', 'complained'])
-
-function matchesOriginalSend(row: JsonRecord, request: JsonRecord, recipient: string, poaId: string): boolean {
-  if (row.status !== 'sent') return false
-  const address = clean(row.actual_recipient_email) ?? clean(row.to_email)
-  if (address && address.toLowerCase() !== recipient.toLowerCase()) return false
-  // A negative delivery notice requires contact review. Resolving a
-  // separate reply or replacing a POA cannot undo that notice.
-  if (NEGATIVE_DELIVERIES.has(String(row.delivery_status))) return true
-  const reply = jsonObject(jsonObject(request.metadata)?.counterparty_reply)
-  if (reply?.requires_review === false) {
-    // A replacement for the rejected POA, or an operator's resolution of
-    // a later reply, may authorize a new dispatch to the same contact.
-    const evidence = Array.isArray(row.attachments) ? row.attachments.find(item => clean(item?.poa_id)) : null
-    const sentPoa = clean(evidence?.poa_id) ?? clean(request.poa_id)
-    if (reply.resolved_with_poa_id === poaId && sentPoa && sentPoa !== poaId && reply.poa_id === sentPoa) return false
-    const reviewedAt = Date.parse(String(reply.reviewed_at))
-    if (clean(reply.reviewed_by) && (clean(reply.resolution_note)?.length ?? 0) >= 8 &&
-        reviewedAt <= Date.now() && Date.parse(String(row.sent_at)) < reviewedAt) return false
-  }
-  return true
-}
-
-async function readRequestOutboxRows(input: { companyId: string; requestId: string }): Promise<JsonRecord[]> {
-  const rows: JsonRecord[] = []
-  const pageSize = 50
-  // An old original still counts even after later reminders. Read in a
-  // stable order across pages, including rows created at the same instant.
-  for (;;) {
-    const { data, error } = await supabaseService
-      .from('manual_email_outbox')
-      .select('id,status,delivery_status,provider_message_id,idempotency_key,to_email,actual_recipient_email,recipient_resolution,sent_at,created_at,attachments')
-      .eq('company_id', input.companyId)
-      .eq('request_id', input.requestId)
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(rows.length, rows.length + pageSize - 1)
-    if (error) throw error
-    const page = (data ?? []) as JsonRecord[]
-    rows.push(...page)
-    if (page.length < pageSize) return rows.reverse()
-  }
-}
 
 async function patchSiteNextAction(input: {
   companyId: string

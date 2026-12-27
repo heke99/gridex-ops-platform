@@ -4,6 +4,8 @@ import type { EmailAttachment } from '@/lib/email/providers/types'
 import { isEdielReservedSender, resolveManualMailboxEnvironment } from '@/lib/email/manualOperationsMailbox'
 import {
   MANUAL_CONTACT_CHANNEL_TYPES,
+  inspectManualRequestOutbox,
+  isManualFacilityFollowUp,
   findGridOwnerManualContact,
   manualPoaIsCurrentlyValid,
   readPowerOfAttorneyForSend,
@@ -270,8 +272,22 @@ async function markLinkedRequestFailed(input: {
   errorCode: string
   message: string
   uncertain?: { id: string; reviewId: string | null }
+  priorReceiptRequest?: JsonRecord | null
 }) {
   if (!input.requestId) return
+  if (input.priorReceiptRequest) {
+    // The earlier receipt and any error linking it still belong to the
+    // original send. Only return this queued request to contact review.
+    const queued = input.priorReceiptRequest
+    if (queued.status !== 'manual_email_queued') return
+    const hold = tenantUpdate(input.companyId, 'grid_owner_information_requests', {
+      status: 'needs_review', dispatch_status: 'failed',
+      last_error_code: input.errorCode, last_error_message: input.message, updated_at: new Date().toISOString(),
+    }).eq('id', input.requestId)
+    const result = await guardRequestVersion(hold, queued, false).select('id')
+    if (result.error) throw result.error
+    return
+  }
   const current = await readRequest(input.companyId, input.requestId)
   if (!current) return
   let reviewed = false
@@ -433,7 +449,7 @@ export function normalizeRfcMessageId(value: string): string {
 async function readRequestForSend(companyId: string, requestId: string) {
   const { data, error } = await supabaseService
     .from('grid_owner_information_requests')
-    .select('id,company_id,customer_id,customer_site_id,request_type,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload')
+    .select('id,company_id,customer_id,customer_site_id,request_type,status,grid_owner_id,poa_id,requires_poa,recipient_email,recipient_contact_channel_id,metadata,parsed_payload,updated_at')
     .eq('company_id', companyId)
     .eq('id', requestId)
     .maybeSingle()
@@ -613,6 +629,7 @@ export async function processManualEmailOutbox(input?: {
       continue
     }
     let providerAccepted = false
+    let priorReceiptRequest: JsonRecord | null = null
     try {
       const claimDecision = await getTenantOperationDecision(companyId, 'email.send')
       if (!claimDecision.allowed) {
@@ -810,6 +827,15 @@ export async function processManualEmailOutbox(input?: {
         const contact = await findGridOwnerManualContact({ companyId, gridOwnerId, channelType })
         if (!contact) {
           throw new PermanentManualSendError('grid_owner_contact_missing', 'Nätägarens verifierade kontaktväg saknas vid utskick. Utskicket stoppades.')
+        }
+        if (requestId && !isManualFacilityFollowUp(row)) {
+          const { issue } = await inspectManualRequestOutbox({
+            companyId, requestId, request, poaId: clean(request.poa_id), recipient: contact.email, atSend: true,
+          })
+          if (issue) {
+            priorReceiptRequest = request
+            throw new PermanentManualSendError(issue.code, issue.message)
+          }
         }
         if (contact.email.toLowerCase() !== toEmail.toLowerCase()) {
           const previous = toEmail
@@ -1010,8 +1036,8 @@ export async function processManualEmailOutbox(input?: {
       }
       if (failureUpdate.error) result.errors.push(`failure-update ${id}: ${failureUpdate.error.message}`)
       else if (!failureUpdate.data) result.errors.push(`failure-update ${id}: claim_lost_before_failure_persistence`)
-      if (terminal) {
-        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message }).catch((error) => {
+      if (terminal && failureUpdate.data) {
+        await markLinkedRequestFailed({ companyId, requestId, errorCode: terminalCode, message, priorReceiptRequest }).catch((error) => {
           result.errors.push(`linked-request ${id}: ${errorMessage(error)}`)
         })
       }
